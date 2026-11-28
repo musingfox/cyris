@@ -194,6 +194,8 @@ class GeminiEmbedder:
             if response.status_code == 429:
                 # Exponential backoff: a full-corpus pass gets rate-limited partway
                 # through, and the whole batch is lost if we give up here.
+                if attempt == MAX_RETRIES - 1:
+                    break  # no request follows, so a wait would be dead time
                 wait = 3 * 2**attempt
                 logger.warning("Embedding rate-limited, retrying in %ds", wait)
                 await asyncio.sleep(wait)
@@ -260,6 +262,8 @@ class WorkersAIEmbedder:
             self.usage.api_seconds += time.monotonic() - started
             self.usage.requests += 1
             if response.status_code == 429:
+                if attempt == MAX_RETRIES - 1:
+                    break  # no request follows, so a wait would be dead time
                 wait = 3 * 2**attempt
                 logger.warning("Workers AI rate-limited, retrying in %ds", wait)
                 await asyncio.sleep(wait)
