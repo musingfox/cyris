@@ -355,6 +355,51 @@ class TestDiscordEmbeds:
         desc = build_discord_embeds(content)[-1]["description"]
         assert "no canonical link" not in desc
 
+    def test_one_article_received_and_kept_is_a_full_share(self):
+        content = DigestContent(
+            date="2026-04-10",
+            period="morning",
+            sources_processed=1,
+            articles_received=1,
+            articles_included=1,
+        )
+
+        assert "**1** (100.0%)" in build_discord_embeds(content)[-1]["description"]
+
+    @pytest.mark.parametrize(("synthetic", "dead"), [(2, 0), (0, 1)])
+    def test_either_link_count_alone_reports_both_counts(self, synthetic, dead):
+        content = DigestContent(
+            date="2026-04-10",
+            period="morning",
+            sources_processed=1,
+            articles_received=3,
+            articles_included=2,
+            synthetic_url_count=synthetic,
+            dead_link_count=dead,
+        )
+
+        line = f"⚠️ {translator('en')('notify.link_health', synthetic=synthetic, dead=dead)}"
+        assert line in build_discord_embeds(content)[-1]["description"].split("\n")
+
+    @pytest.mark.parametrize(("calls", "shown"), [(0, False), (1, True)])
+    def test_the_cost_line_follows_whether_any_llm_call_was_made(self, calls, shown):
+        usage = UsageStats(
+            model="claude-haiku-4-5", input_tokens=1000, output_tokens=100, api_calls=calls
+        )
+        content = DigestContent(
+            date="2026-04-10",
+            period="morning",
+            sources_processed=1,
+            articles_received=1,
+            articles_included=1,
+            usage=usage,
+        )
+
+        lines = build_discord_embeds(content)[-1]["description"].split("\n")
+
+        assert usage.estimated_cost is not None
+        assert any(line.startswith("💰") for line in lines) is shown
+
 
 class TestDiscordPayload:
     def test_a_degraded_run_adds_factual_content_line(self):
@@ -390,6 +435,38 @@ class TestDiscordPayload:
             "⚠️ Degraded digest: the configured LLM could not be used this run, "
             "so some or all of it is unscored or plain excerpts."
         )
+
+    def test_a_degraded_run_names_a_model_that_sorts_after_none(self):
+        content = DigestContent(
+            date="2026-04-10",
+            period="morning",
+            sources_processed=1,
+            articles_received=1,
+            articles_included=1,
+            usage=UsageStats(model="openai/gpt-oss-120b", input_tokens=0),
+        )
+
+        payload = build_discord_payload(content, degraded=True)
+
+        assert payload["content"] == (
+            f"⚠️ {translator('en')('notify.degraded_model', model='openai/gpt-oss-120b')}"
+        )
+
+    def test_a_stored_issue_with_no_llm_is_degraded_without_naming_a_model(self):
+        """An issue read back from its JSON carries an equal "none", not the constant itself."""
+        stored = DigestContent(
+            date="2026-04-10",
+            period="morning",
+            sources_processed=1,
+            articles_received=1,
+            articles_included=1,
+            usage=UsageStats(model=NO_LLM_MODEL, input_tokens=0),
+        ).model_dump_json()
+        content = DigestContent.model_validate_json(stored)
+
+        payload = build_discord_payload(content, degraded=True)
+
+        assert payload["content"] == f"⚠️ {translator('en')('notify.degraded')}"
 
     def test_healthy_usage_omits_content_line(self):
         content = DigestContent(
@@ -659,6 +736,143 @@ class TestDiscordPayloadLimitsInBytes:
 
         assert _bytes(title) <= 256
         assert title == "標" * 85
+
+
+MORE_ONLINE = f"*{translator('en')('notify.more_online')}*"
+
+
+def _sized_story(n: int, size: int) -> tuple[DigestSection, str]:
+    """A pebble whose rendered item (`### [title](link)` and its summary) is `size` bytes."""
+    head = f"### [S{n}](https://ex.com/{n})\n"
+    summary = "x" * (size - _bytes(head))
+    item = DigestItem(title=f"S{n}", summary=summary, sources=["Src"], urls=[f"https://ex.com/{n}"])
+    return DigestSection(heading=f"S{n}", items=[item]), head + summary
+
+
+def _stories_issue(sections: list[DigestSection]) -> DigestContent:
+    return DigestContent(
+        date="2026-04-10",
+        period="morning",
+        sources_processed=3,
+        articles_received=100,
+        articles_included=10,
+        featured_articles=sections,
+    )
+
+
+def _room_for_sections(content: DigestContent) -> int:
+    """The embed total, read by name, less what the stats embed takes of it."""
+    stats = build_discord_embeds(content, ONLINE)[-1]
+    return notify._DISCORD_EMBED_TOTAL - _counted(stats)
+
+
+def _total(embeds: list[dict]) -> int:
+    return sum(_counted(e) for e in embeds)
+
+
+def _two_pages(sizes: list[int], first_page: int) -> tuple[DigestContent, list[str], str, int]:
+    """Stories on two embeds: one item of `first_page` bytes, then items of `sizes`.
+
+    Returns the issue, the later items' texts, the first item's text, and the room the second
+    embed has left.
+    """
+    lead, lead_text = _sized_story(0, first_page)
+    rest = [_sized_story(n + 1, size) for n, size in enumerate(sizes)]
+    content = _stories_issue([lead, *(s for s, _ in rest)])
+    room = _room_for_sections(content) - _bytes("Stories") - first_page - _bytes("Stories")
+    return content, [t for _, t in rest], lead_text, room
+
+
+def _kept(texts: list[str]) -> str:
+    return "\n".join(["\n\n".join(texts), MORE_ONLINE])
+
+
+class TestDiscordPayloadCutsAtItems:
+    """Each test builds an issue whose sizes put a cut exactly where `_fit_embeds` or
+    `_cut_at_items` draws its line. The text is ASCII, so a byte is a character."""
+
+    def test_the_last_story_that_fits_the_total_is_kept(self):
+        """Three items and the marker leave ten bytes of the room unused, clear of the two the
+        cut always keeps spare; a fourth is too long."""
+        _, _, _, room = _two_pages([700, 700, 700, 1000], 3500)
+        third = room - _bytes(MORE_ONLINE) - 1 - (700 + 2) - (700 + 2) - 10
+        content, texts, lead_text, room = _two_pages([700, 700, third, 1000], 3500)
+        assert _bytes(_kept(texts[:3])) == room - 10
+
+        embeds = build_discord_payload(content, ONLINE)["embeds"]
+
+        assert [(e["title"], e["description"]) for e in embeds[:-1]] == [
+            ("Stories", lead_text),
+            ("Stories", _kept(texts[:3])),
+        ]
+        assert _total(embeds) <= notify._DISCORD_EMBED_TOTAL
+
+    def test_a_story_that_would_overflow_the_total_by_one_byte_is_left_out(self):
+        """A fourth item, with the marker, would end one byte past the total."""
+        _, _, _, room = _two_pages([700, 702, 700, 703, 1000], 3503)
+        third = room + 1 - _bytes(MORE_ONLINE) - 1 - (700 + 2) - (702 + 2) - (703 + 2)
+        content, texts, _, room = _two_pages([700, 702, third, 703, 1000], 3503)
+        assert _bytes(_kept(texts[:4])) == room + 1
+        assert _bytes(_kept(texts[:3])) < room
+
+        embeds = build_discord_payload(content, ONLINE)["embeds"]
+
+        assert _total(embeds) <= notify._DISCORD_EMBED_TOTAL
+        assert embeds[1]["description"] == _kept(texts[:3])
+
+    def test_a_marker_that_does_not_fit_is_left_out_with_every_section_after_it(self):
+        """No story of the third embed fits and the room is one byte short of the marker: the
+        section is dropped, and so is the topic after it, though the topic alone would fit."""
+        p, p_text = _sized_story(0, 3000)
+        r, _ = _sized_story(2, 2000)
+        base = topics_only_issue("en", "x")
+        topics = [e for e in build_discord_embeds(base, ONLINE) if e["title"] == "Topics"]
+        assert _bytes(topics[0]["description"]) <= _bytes(MORE_ONLINE)
+
+        def issue(q_size: int) -> tuple[DigestContent, str]:
+            q, q_text = _sized_story(1, q_size)
+            return base.model_copy(update={"featured_articles": [p, q, r]}), q_text
+
+        probe, _ = issue(2500)
+        q_size = _room_for_sections(probe) - 3 * _bytes("Stories") - 3000 - _bytes(MORE_ONLINE) + 1
+        content, q_text = issue(q_size)
+
+        embeds = build_discord_payload(content, ONLINE)["embeds"]
+
+        assert [e["description"] for e in embeds[:-1]] == [p_text, q_text]
+        assert _total(embeds) <= notify._DISCORD_EMBED_TOTAL
+
+    def test_a_story_between_4096_bytes_and_the_room_is_left_out_with_the_marker_alone(self):
+        """One item over an embed's 4096 is never shown, even when the total would hold it."""
+        big, _ = _sized_story(0, 4500)
+        content = _stories_issue([big])
+        assert _room_for_sections(content) - _bytes("Stories") > 4500
+
+        embeds = build_discord_payload(content, ONLINE)["embeds"]
+
+        assert [(e["title"], e["description"]) for e in embeds[:-1]] == [("Stories", MORE_ONLINE)]
+
+    def test_the_sixth_section_where_the_total_runs_out_still_shows_its_marker(self):
+        """Tracking, three Stories embeds (short, long, short), a short topic, then a topic too
+        long for the room: the sixth section is the one the total runs out in."""
+        stories = [_sized_story(0, 100)[0], _sized_story(1, 4000)[0], _sized_story(2, 100)[0]]
+        topics = topics_only_issue("en", "x", "y" * 4100).news_clusters
+        content = four_layer_issue().model_copy(
+            update={"featured_articles": stories, "fan_sections": [], "news_clusters": topics}
+        )
+
+        embeds = build_discord_payload(content, ONLINE)["embeds"]
+
+        assert [e["title"] for e in embeds[:-1]] == [
+            "Tracking",
+            "Stories",
+            "Stories",
+            "Stories",
+            "Topics",
+            "Topics",
+        ]
+        assert embeds[-2]["description"] == MORE_ONLINE
+        assert _total(embeds) <= notify._DISCORD_EMBED_TOTAL
 
 
 class TestSendDiscord:
