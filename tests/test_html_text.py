@@ -102,3 +102,8 @@ def test_a_page_given_as_bytes_is_decoded_by_its_own_meta_charset():
     ).encode("big5")
 
     assert body[:30] in page_text(page)
+
+
+@pytest.mark.parametrize("teaser", ["<p>Shares of AT&T", "<p>Notes from the Q&A"])
+def test_a_teaser_ending_in_an_ampersand_word_keeps_its_text(teaser):
+    assert plain_text(teaser) == teaser.removeprefix("<p>")
