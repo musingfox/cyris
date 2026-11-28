@@ -129,6 +129,20 @@ def test_a_step_another_instance_applied_first_is_recorded_not_raised() -> None:
     assert _recorded(db) == ["R"]
 
 
+def test_a_failed_step_whose_precondition_still_holds_is_not_recorded() -> None:
+    db = SqliteD1()
+    step = Step(
+        "F",
+        ("SELECT * FROM no_such_table",),
+        Requires("stored_articles", "no_such_column", False),
+    )
+
+    with pytest.raises(D1Error, match="migration F failed"):
+        apply_schema(db, steps=(step,))
+
+    assert "F" not in _recorded(db)
+
+
 def test_a_missing_table_never_satisfies_a_requirement() -> None:
     db = SqliteD1(with_schema=False)
 
