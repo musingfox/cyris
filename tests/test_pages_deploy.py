@@ -5,9 +5,11 @@ import json
 
 import httpx
 import pytest
+from fakes import ModuleStandIn
 
 from cyris.adapters.output import pages_deploy
 from cyris.adapters.output.pages_deploy import (
+    MAX_BUCKET_FILES,
     DeploymentRecord,
     PagesClient,
     PagesDeployError,
@@ -397,3 +399,111 @@ def test_rereading_a_deployment_cloudflare_does_not_know_is_an_error(monkeypatch
 
     assert len(seen) == 1
     assert caught.value.status == 404
+
+
+def _upload_protocol(monkeypatch, missing=lambda hashes: hashes, answer=None):
+    """Answer the direct-upload protocol for pages_deploy alone; return what it was sent."""
+    seen = {"uploads": [], "manifest": None}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if answer is not None:
+            return answer
+        if path.endswith("/upload-token"):
+            return httpx.Response(200, json={"success": True, "result": {"jwt": "j"}})
+        if path.endswith("/check-missing"):
+            hashes = json.loads(request.content)["hashes"]
+            return httpx.Response(200, json={"success": True, "result": missing(hashes)})
+        if path.endswith("/assets/upload"):
+            seen["uploads"].append(json.loads(request.content))
+            return httpx.Response(200, json={"success": True, "result": None})
+        if path.endswith("/upsert-hashes"):
+            return httpx.Response(200, json={"success": True, "result": None})
+        if path.endswith("/deployments"):
+            body = request.content.decode("utf-8", "replace")
+            seen["manifest"] = json.loads(
+                body.split('name="manifest"')[1].split("\r\n\r\n")[1].split("\r\n")[0]
+            )
+            return httpx.Response(200, json={"success": True, "result": {"id": "dep-1"}})
+        raise AssertionError(f"unexpected call: {path}")
+
+    class Routed(httpx.Client):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **{**kw, "transport": httpx.MockTransport(handler)})
+
+    # Only the name pages_deploy reads: every other user of httpx keeps the real Client.
+    monkeypatch.setattr(pages_deploy, "httpx", ModuleStandIn(httpx, Client=Routed))
+    return seen
+
+
+def _file(path: str, contents: bytes) -> dict:
+    return {
+        "path": path,
+        "hash": asset_hash(contents, path.rsplit(".", 1)[-1]),
+        "contents": contents,
+        "content_type": "text/html",
+    }
+
+
+def test_a_new_page_is_hashed_typed_and_deployed_beside_the_archive(monkeypatch):
+    page = b"<html>new issue</html>"
+    seen = _upload_protocol(monkeypatch, missing=lambda hashes: [h for h in hashes if h != "old"])
+
+    _, manifest = PagesClient("acct", "tok", "proj").deploy_manifest(
+        {"/2026-11-27-morning.html": page},
+        {"/2026-11-26-morning.html": "old"},
+        recover=lambda path: None,
+    )
+
+    expected = {
+        "/2026-11-26-morning.html": "old",
+        "/2026-11-27-morning.html": asset_hash(page, "html"),
+    }
+    assert manifest == expected
+    assert seen["manifest"] == expected
+    assert seen["uploads"] == [
+        [
+            {
+                "key": asset_hash(page, "html"),
+                "value": base64.b64encode(page).decode("ascii"),
+                "metadata": {"contentType": "text/html"},
+                "base64": True,
+            }
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [[5, 6], [1, 10], [6, 5, 6]],
+    ids=["one-past", "small-then-the-cap", "after-a-split"],
+)
+def test_no_upload_holds_more_than_the_byte_cap(monkeypatch, sizes):
+    monkeypatch.setattr(pages_deploy, "MAX_BUCKET_BYTES", 10)
+    seen = _upload_protocol(monkeypatch)
+    files = [_file(f"/{i}.html", bytes([97 + i]) * size) for i, size in enumerate(sizes)]
+
+    PagesClient("acct", "tok", "proj").deploy_files(files)
+
+    uploaded = [item for upload in seen["uploads"] for item in upload]
+    assert sorted(item["key"] for item in uploaded) == sorted(f["hash"] for f in files)
+    for upload in seen["uploads"]:
+        assert sum(len(base64.b64decode(item["value"])) for item in upload) <= 10
+
+
+def test_no_upload_holds_more_than_the_file_cap(monkeypatch):
+    seen = _upload_protocol(monkeypatch)
+    files = [_file(f"/{i}.html", str(i).encode()) for i in range(MAX_BUCKET_FILES + 1)]
+
+    PagesClient("acct", "tok", "proj").deploy_files(files)
+
+    uploaded = [item for upload in seen["uploads"] for item in upload]
+    assert sorted(item["key"] for item in uploaded) == sorted(f["hash"] for f in files)
+    assert max(len(upload) for upload in seen["uploads"]) <= MAX_BUCKET_FILES
+
+
+def test_an_answer_without_success_true_is_a_failed_step(monkeypatch):
+    _upload_protocol(monkeypatch, answer=httpx.Response(200, json={"result": []}))
+
+    with pytest.raises(PagesDeployError):
+        PagesClient("acct", "tok", "proj").has_deployments()
