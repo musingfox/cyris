@@ -215,3 +215,53 @@ async def test_an_empty_reply_is_reported_rather_than_returned_blank(caplog):
     assert route.call_count == 1
     assert response.text == ""
     assert "returned no text" in caplog.text
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503])
+async def test_a_retryable_status_is_retried_once_then_answered(backoff_sleeps, status):
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(
+            side_effect=[
+                httpx.Response(status, json={}),
+                _envelope({"response": "ok", "usage": {}}),
+            ]
+        )
+        await WorkersAIClient("test-cf-token", ACCOUNT, MODEL, max_retries=2).complete("Hi.")
+
+    assert route.call_count == 2
+    assert len(backoff_sleeps) == 1 and backoff_sleeps[0] > 0
+
+
+@pytest.mark.parametrize("retries", [0, 1, 2])
+async def test_a_persistent_503_is_tried_retries_plus_one_times(backoff_sleeps, retries):
+    """A wait before each retry and none after the last try, each positive and longer than the
+    one before; how long is tuning, not asserted."""
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(
+            return_value=httpx.Response(
+                503, json={"success": False, "errors": [{"code": 1, "message": "busy"}]}
+            )
+        )
+        with pytest.raises(RuntimeError):
+            await WorkersAIClient("test-cf-token", ACCOUNT, MODEL, max_retries=retries).complete(
+                "Hi."
+            )
+
+    assert route.call_count == retries + 1
+    assert len(backoff_sleeps) == retries
+    assert all(wait > 0 for wait in backoff_sleeps)
+    assert all(
+        later > earlier for earlier, later in zip(backoff_sleeps, backoff_sleeps[1:], strict=False)
+    )
+
+
+async def test_a_plain_400_is_refused():
+    """Context overflow can arrive as a plain 400, here with a body that is not JSON."""
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(
+            return_value=httpx.Response(400, text="prompt is too long")
+        )
+        with pytest.raises(RuntimeError, match="HTTP 400"):
+            await _client().complete("Hi.")
+
+    assert route.call_count == 1
