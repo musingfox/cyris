@@ -29,6 +29,7 @@ from cyris.adapters.store.tenant_gateway import (
     GatewayD1Client,
     OperatorD1Client,
     OperatorQueryError,
+    TenantDbError,
 )
 from cyris.config import (
     OPERATOR_TENANT_ENV_VAR,
@@ -222,6 +223,44 @@ def test_a_server_error_is_retried_as_the_gateways_are(monkeypatch: pytest.Monke
         _client(down).query("SELECT 1")
 
     assert len(calls) == MAX_ATTEMPTS
+
+
+def _answering(*answers: tuple[int, dict]):
+    """A route answering each (status, body) in turn, the last one repeating."""
+    calls: list[httpx.Request] = []
+
+    def route(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        status, body = answers[min(len(calls), len(answers)) - 1]
+        return httpx.Response(status, json=body)
+
+    return route, calls
+
+
+@pytest.mark.parametrize("body", [{"rows": []}, {"changes": 0}], ids=["no-changes", "no-rows"])
+def test_an_answer_missing_rows_or_changes_is_refused(body: dict) -> None:
+    route, _ = _answering((200, body))
+
+    with pytest.raises(TenantDbError, match="answered no rows and changes"):
+        _client(route).query("SELECT 1")
+
+
+@pytest.mark.parametrize(("status", "retried"), [(500, True), (503, True), (499, False)])
+def test_a_server_error_is_retried_and_any_other_refusal_is_not(
+    monkeypatch: pytest.MonkeyPatch, status: int, retried: bool
+) -> None:
+    from cyris.adapters.store import d1
+
+    monkeypatch.setattr(d1, "RETRY_BACKOFF_SECONDS", 0)
+    route, calls = _answering((status, {"error": "refused"}), (200, {"rows": [], "changes": 0}))
+
+    if retried:
+        assert _client(route).query("SELECT 1").rows == []
+        assert len(calls) == 2
+    else:
+        with pytest.raises(TenantDbError):
+            _client(route).query("SELECT 1")
+        assert len(calls) == 1
 
 
 # Choosing the operator's store
