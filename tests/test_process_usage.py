@@ -21,6 +21,12 @@ def test_linux_reports_ru_maxrss_in_kib() -> None:
     assert peak_rss_bytes(146_484, "linux") == 146_484 * 1024
 
 
+def test_a_darwin_platform_string_made_at_run_time_reads_bytes() -> None:
+    """`sys.platform` equals "darwin" on macOS but is not the literal object; built the same
+    way here, an equal string made at run time."""
+    assert peak_rss_bytes(5, "".join(["dar", "win"])) == 5
+
+
 @pytest.mark.parametrize(
     ("platform", "maxrss", "expected"),
     [("darwin", 2_097_152, 2_097_152), ("linux", 2_048, 2_097_152)],
