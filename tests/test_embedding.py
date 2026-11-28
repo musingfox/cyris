@@ -7,7 +7,12 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-from cyris.adapters.embedding import DETAIL_CHARS, GeminiEmbedder, WorkersAIEmbedder
+from cyris.adapters.embedding import (
+    DETAIL_CHARS,
+    MAX_RETRIES,
+    GeminiEmbedder,
+    WorkersAIEmbedder,
+)
 from cyris.entrypoints.cli import app
 from cyris.service_layer.ports import EmbeddingRejectedError
 
@@ -392,6 +397,30 @@ async def test_a_429_is_retried_and_never_the_typed_rejection(patched_client, ba
             await embedder.embed(["anything"])
 
     assert len(calls) == 10
+
+
+@pytest.mark.parametrize(
+    "embedder",
+    [GeminiEmbedder("k"), WorkersAIEmbedder("tok", "acct")],
+    ids=["gemini", "workers_ai"],
+)
+async def test_the_last_429_raises_without_a_wait_nothing_follows(
+    patched_client, backoff_sleeps, embedder
+):
+    """A wait after the final request is dead time: no request comes after it."""
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(429)
+
+    patched_client(handler)
+    with pytest.raises(RuntimeError, match="rate-limited"):
+        await embedder.embed(["anything"])
+
+    assert len(calls) == MAX_RETRIES
+    assert len(backoff_sleeps) == len(calls) - 1
+    assert backoff_sleeps == sorted(set(backoff_sleeps))
 
 
 async def test_a_refusal_that_quotes_the_key_back_has_it_scrubbed(patched_client):
