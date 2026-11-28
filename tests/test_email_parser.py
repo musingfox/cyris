@@ -80,6 +80,21 @@ class TestStripTrackingParams:
         url = "https://example.com/?c=abc123&ref=keep"
         assert strip_tracking_params(url) == "https://example.com/?ref=keep"
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "mailto:editor@pjwu.test?subject=Hello%20there&utm_source=x",
+            "//cdn.pjwu.test/p/1?utm_source=x",
+        ],
+        ids=["mailto", "scheme-relative"],
+    )
+    def test_a_link_without_scheme_or_host_is_returned_verbatim(self, url):
+        assert strip_tracking_params(url) == url
+
+    def test_a_blank_non_tracking_parameter_is_kept(self):
+        url = "https://pjwu.test/p?ref=&id=7&utm_source=x"
+        assert strip_tracking_params(url) == "https://pjwu.test/p?ref=&id=7"
+
 
 class TestNewsletterSendDateParsed:
     def test_iso_z_date_parsed_to_utc(self):
@@ -93,6 +108,21 @@ class TestNewsletterSendDateParsed:
         }
         result = parse_newsletter(payload, "Test")
         assert result.date == datetime(2026, 7, 28, 4, 0, tzinfo=UTC)
+
+    @pytest.mark.parametrize(
+        ("header", "instant"),
+        [
+            ("2026-11-03T08:00:00Z", datetime(2026, 11, 3, 8, tzinfo=UTC)),
+            ("2026-11-03T08:00:00+08:00", datetime(2026, 11, 3, 0, tzinfo=UTC)),
+            ("2026-11-03T08:00:00", datetime(2026, 11, 3, 8, tzinfo=UTC)),
+        ],
+        ids=["z", "offset", "naive"],
+    )
+    def test_an_iso_date_header_is_read_as_its_own_instant(self, header, instant):
+        payload = {"from": "list@pjwu.test", "subject": "Issue", "headers": {"Date": header}}
+        result = parse_newsletter(payload, "Test")
+        assert result.date.tzinfo is not None
+        assert result.date == instant
 
     def test_rfc2822_with_positive_offset(self):
         # T2
@@ -311,6 +341,15 @@ class TestStripTrackingParamsExtra:
                 extra_params=frozenset({"c2id", "media_id"}),
             )
             == "https://x.com/a/b?ref=keep"
+        )
+
+    def test_extra_params_that_repeat_a_base_key_still_strip_it(self):
+        assert (
+            strip_tracking_params(
+                "https://pjwu.test/p/1?fbclid=abc&post_id=9&ref=keep",
+                extra_params=frozenset({"fbclid", "post_id"}),
+            )
+            == "https://pjwu.test/p/1?ref=keep"
         )
 
     def test_non_url_with_extra_params_unchanged(self):
