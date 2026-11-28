@@ -15,6 +15,7 @@ from cyris.adapters.fetch.onboarding_cards import (
     CARDS_TOTAL,
     OnboardingArticles,
     draw_cards,
+    rss_sources,
 )
 from cyris.adapters.fetch.rss_worker_source import (
     POLL_CONCURRENCY,
@@ -72,6 +73,14 @@ class TestTheDraw:
 
         assert [a.url for a in draw.cards] == ["https://a.test/3", "https://a.test/2"]
 
+    @pytest.mark.parametrize(("count", "cards"), [(2, 1), (5, 2)])
+    def test_the_cards_come_from_the_older_half(self, count: int, cards: int) -> None:
+        draw = draw_cards(_feed("A", count), {"A": SOURCES["A"]})
+
+        assert [a.url for a in draw.cards] == [
+            f"https://a.test/{n}" for n in range(count - 1, count - 1 - cards, -1)
+        ]
+
     def test_a_source_with_one_article_gives_no_card_and_is_not_empty(self) -> None:
         draw = draw_cards(_feed("A", 1), {"A": SOURCES["A"]})
 
@@ -116,6 +125,17 @@ class TestTheDraw:
         draw = draw_cards(twice, {"A": SOURCES["A"]})
 
         assert len({a.url for a in draw.cards}) == len(draw.cards) == CARDS_PER_SOURCE
+
+    def test_only_an_rss_source_with_an_address_can_give_cards(self) -> None:
+        letters = SourceConfig(
+            name="Letters",
+            type="newsletter",
+            url="https://letters.test/archive",
+            email_match="letters@letters.test",
+        )
+        sources = {s.name: s for s in (SOURCES["A"], letters, SourceConfig(name="Bare"))}
+
+        assert list(rss_sources(sources)) == ["A"]
 
 
 class FakeSource:
@@ -208,6 +228,10 @@ class TestTheWorkerPoll:
             await CloudflareRssSource(WORKER, "tok").poll(2)
 
         assert route.call_count == 1
+
+    @pytest.mark.parametrize("feeds", [0, 1, POLL_CONCURRENCY])
+    def test_a_small_poll_waits_one_batch(self, feeds: int) -> None:
+        assert poll_timeout_seconds(feeds) == POLL_FEED_TIMEOUT_SECONDS + POLL_WRITE_MARGIN_SECONDS
 
     def test_twelve_feeds_wait_three_batches_and_the_writes(self) -> None:
         assert poll_timeout_seconds(12) == 3 * POLL_FEED_TIMEOUT_SECONDS + POLL_WRITE_MARGIN_SECONDS
