@@ -9,6 +9,7 @@ from fakes import CompoundSelectLimitedD1, CountingD1, SqliteD1
 from cyris.adapters.fetch.email_parser import ParsedNewsletter
 from cyris.adapters.fetch.newsletter import newsletter_article
 from cyris.adapters.store.d1_store import D1ArticleStore
+from cyris.adapters.store.newsletter_dedup import resolve_stored_url
 from cyris.domain.models import NEWSLETTER_SOURCE_TYPE, Article, Lane, SourceConfig
 from cyris.service_layer.fetching import fetch_all_articles
 
@@ -169,3 +170,41 @@ def test_a_batch_without_newsletters_issues_no_pre_read() -> None:
     store.save(articles, now=NOW)
 
     assert db.query_count == 1
+
+
+# Built at run time, as a source's type read back from settings is: equal to the constant,
+# not the same object.
+RUNTIME_NEWSLETTER = "".join(["news", "letter"])
+
+
+def test_a_later_issue_of_a_runtime_typed_source_is_kept_under_its_synthetic_url(store) -> None:
+    store.save([_issue("a", "Issue 1").model_copy(update={"source_type": RUNTIME_NEWSLETTER})])
+    later = _issue("b", "Issue 2").model_copy(update={"source_type": RUNTIME_NEWSLETTER})
+
+    result = store.save([later], now=NOW)
+
+    assert result.saved_count == 1
+    assert [a.title for a in store.get_by_urls(["newsletter:b"])] == ["Issue 2"]
+
+
+def test_a_duplicate_issue_skips_only_itself(store) -> None:
+    store.save([_issue("a", "Issue 1")], now=NOW)
+
+    result = store.save([_issue("a", "Issue 1"), _rss("Post")], now=NOW)
+
+    assert (result.saved_count, result.skipped_count) == (1, 1)
+    assert [a.title for a in store.get_by_urls(["https://b.com/1"])] == ["Post"]
+
+
+def test_a_held_link_is_kept_only_for_a_later_issue_of_the_same_newsletter() -> None:
+    holders = {NAV: ("Issue B", "NL")}
+    later = _issue("a", "Issue A").model_copy(update={"source_type": RUNTIME_NEWSLETTER})
+
+    # A subject sorting before the holder's is still a different issue.
+    assert resolve_stored_url(later, holders) == "newsletter:a"
+    for other in (
+        later.model_copy(update={"source_type": "rss"}),
+        later.model_copy(update={"source_type": "atom"}),
+        later.model_copy(update={"source_name": "Zeta Letters"}),
+    ):
+        assert resolve_stored_url(other, holders) is None, other
