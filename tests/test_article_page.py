@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 import respx
+from fakes import ModuleStandIn
 
 from cyris.adapters.fetch import article_page
 from cyris.adapters.fetch.article_page import PAGE_CONCURRENCY, lengthen_articles
@@ -146,6 +147,40 @@ async def test_a_redirected_page_is_followed_to_its_body() -> None:
     assert out.url == url
 
 
+@pytest.mark.parametrize(("past_the_cap", "read"), [(0, True), (1, False)], ids=["cap", "one-over"])
+async def test_a_page_is_read_through_exactly_the_redirect_cap(
+    monkeypatch, past_the_cap: int, read: bool
+) -> None:
+    """The cap is the client's own `max_redirects`, read off the client lengthen_articles made."""
+    made: list[httpx.AsyncClient] = []
+
+    class Recorded(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs) -> None:
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(article_page, "httpx", ModuleStandIn(httpx, AsyncClient=Recorded))
+
+    def hop(request: httpx.Request) -> httpx.Response:
+        (client,) = made
+        n = int(request.url.path.rsplit("/", 1)[-1])
+        if n == client.max_redirects + past_the_cap:
+            return _html()
+        return httpx.Response(301, headers={"Location": f"/hop/{n + 1}"})
+
+    async with respx.mock:
+        hops = respx.get(url__regex=r"^https://pjwu\.test/hop/\d+$").mock(side_effect=hop)
+        (out,) = await _lengthen([_article("https://pjwu.test/hop/0")])
+
+    (client,) = made
+    if read:
+        assert "Paragraph 11" in out.content
+    else:
+        assert out.content == TEASER
+    # Within the cap, every redirect and then the page; past it, every request the cap allows.
+    assert hops.call_count == client.max_redirects + 1
+
+
 @pytest.mark.parametrize("extra", [0, 1, 500], ids=["exactly-the-window", "one-over", "long"])
 async def test_a_feed_text_as_long_as_the_window_sends_no_request(extra: int) -> None:
     content = "x" * (WINDOW + extra)
@@ -175,6 +210,18 @@ async def test_a_page_that_fails_or_says_less_keeps_the_feed_text(answer) -> Non
     url = "https://pjwu.test/writing/others-standards/"
     async with respx.mock:
         page = respx.get(url).mock(side_effect=[answer])
+        (out,) = await _lengthen([_article(url)])
+
+    assert page.call_count == 1
+    assert out.content == TEASER
+
+
+async def test_a_page_body_as_long_as_the_feed_text_keeps_the_feed_text(monkeypatch) -> None:
+    same_length = "x" * len(TEASER)
+    monkeypatch.setattr(article_page, "page_text", lambda markup: same_length)
+    url = "https://pjwu.test/writing/others-standards/"
+    async with respx.mock:
+        page = respx.get(url).mock(return_value=_html())
         (out,) = await _lengthen([_article(url)])
 
     assert page.call_count == 1
@@ -296,6 +343,16 @@ async def test_a_local_host_in_any_spelling_is_never_fetched(host: str) -> None:
 
     assert not anything.called
     assert out.content == TEASER
+
+
+async def test_a_public_host_sorting_before_localhost_is_read() -> None:
+    url = "https://blog.example.com/writing/others-standards/"
+    async with respx.mock:
+        page = respx.get(url).mock(return_value=_html())
+        (out,) = await _lengthen([_article(url)])
+
+    assert page.call_count == 1
+    assert "Paragraph 11" in out.content
 
 
 @pytest.mark.parametrize("host", LOCAL_HOSTS)

@@ -276,6 +276,21 @@ class CountingD1(SqliteD1):
         return super().query(sql, params)
 
 
+class ModuleStandIn:
+    """`module`, except the names given: a stand-in for one module's global of that name.
+
+    `monkeypatch.setattr(pages_deploy, "httpx", ModuleStandIn(httpx, Client=Routed))` changes
+    what pages_deploy reads and nothing any other module reads.
+    """
+
+    def __init__(self, module, **names):
+        self._module = module
+        self.__dict__.update(names)
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+
 class CompoundSelectLimitedD1(SqliteD1):
     """SqliteD1 that also enforces D1's compound-SELECT ceiling.
 
