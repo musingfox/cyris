@@ -1,6 +1,7 @@
 import pytest
-from fakes import CountingD1, SqliteD1
+from fakes import BoundParamsLimitedD1, CountingD1, SqliteD1
 
+from cyris.adapters.store.d1 import MAX_BOUND_PARAMS
 from cyris.adapters.store.stories import D1StoryStore
 from cyris.domain.models import StoryRecord
 
@@ -88,3 +89,14 @@ def test_save_batches_writes_within_the_bound_param_budget() -> None:
     assert written == 62  # 2 stories + 60 members
     # 1 stories statement + 2 member statements (60 rows, 50 per) + 2 stale-row deletes
     assert queries == 5
+
+
+def test_a_save_keeps_every_statement_within_the_parameter_budget() -> None:
+    db = BoundParamsLimitedD1()
+    # One story more than a statement of story rows can bind (id, digest_date, period, heading,
+    # created_at). Not the whole budget: the stale-row delete binds every story id at once.
+    n = MAX_BOUND_PARAMS // 5 + 1
+    records = [StoryRecord(id=f"s{i}", heading="H", urls=[f"u{i}"]) for i in range(n)]
+
+    assert D1StoryStore(db).save("2026-11-27", "morning", records) == 2 * n
+    assert db.query("SELECT COUNT(*) AS n FROM stories").rows == [{"n": n}]

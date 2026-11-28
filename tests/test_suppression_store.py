@@ -3,8 +3,9 @@
 from datetime import UTC, datetime
 
 import pytest
-from fakes import CountingD1, SqliteD1
+from fakes import BoundParamsLimitedD1, CountingD1, SqliteD1
 
+from cyris.adapters.store.d1 import MAX_BOUND_PARAMS
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.adapters.store.suppressions import D1Suppressions
 from cyris.domain.models import Article, Lane
@@ -109,3 +110,13 @@ def test_recording_leaves_the_article_pending_and_unstamped() -> None:
     ).rows
     assert after == before
     assert after == [{"state": "pending", "triaged_at": None, "rejection_reason": None}]
+
+
+def test_a_record_keeps_every_statement_within_the_parameter_budget() -> None:
+    db = BoundParamsLimitedD1()
+    # One row per parameter the budget allows: every writer binding a row's worth must chunk.
+    rows = [_suppression(f"c{i}") for i in range(MAX_BOUND_PARAMS)]
+
+    D1Suppressions(db, MODEL).record(RUN_AT, "morning", rows)
+
+    assert len(_rows(db)) == MAX_BOUND_PARAMS
