@@ -3,13 +3,20 @@
 import os
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 import pytest
+from fakes import ModuleStandIn
 
 from cyris.adapters.store import local_d1
 from cyris.adapters.store.d1 import SCHEMA_PATH, D1Error
-from cyris.adapters.store.local_d1 import LocalD1Client, split_statements
+from cyris.adapters.store.local_d1 import (
+    FIRST_OPEN_ATTEMPTS,
+    LocalD1Client,
+    split_statements,
+    take_digest_run_lock,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -92,6 +99,12 @@ def test_transaction_control_is_refused_before_anything_runs(client, sql):
     assert client.query("SELECT COUNT(*) AS n FROM t").rows == [{"n": 0}]
 
 
+@pytest.mark.parametrize("sql", ["/**/ BEGIN", "/*/ */ BEGIN"], ids=["empty", "slash-inside"])
+def test_a_transaction_keyword_behind_an_odd_comment_is_refused(client, sql):
+    with pytest.raises(D1Error, match="transaction control"):
+        client.query(sql)
+
+
 def test_a_trigger_body_that_ends_with_end_is_not_transaction_control(client):
     client.query(
         "CREATE TRIGGER bump AFTER INSERT ON t BEGIN UPDATE t SET v = v + 1; END;\n"
@@ -172,6 +185,76 @@ def test_first_open_waits_out_a_lock_the_busy_timeout_does_not(tmp_path, monkeyp
     release.join()
     holder.close()
     assert c.query("PRAGMA journal_mode").rows == [{"journal_mode": "wal"}]
+
+
+def test_the_wal_switch_is_tried_every_attempt_before_giving_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(local_d1, "BUSY_TIMEOUT_SECONDS", 0)
+    path = tmp_path / "cyris.sqlite3"
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN EXCLUSIVE")
+    sleeps = []
+
+    def sleep(_seconds):
+        sleeps.append(1)
+        # Released just before the last attempt.
+        if len(sleeps) == FIRST_OPEN_ATTEMPTS - 1:
+            holder.execute("COMMIT")
+
+    monkeypatch.setattr(local_d1, "time", ModuleStandIn(time, sleep=sleep))
+    try:
+        c = LocalD1Client(path)
+    finally:
+        if holder.in_transaction:
+            holder.execute("ROLLBACK")
+        holder.close()
+
+    assert c.query("PRAGMA journal_mode").rows == [{"journal_mode": "wal"}]
+
+
+class _BusyOnce:
+    """A connection whose first WAL switch meets the extended busy code `code`."""
+
+    def __init__(self, real, code: int) -> None:
+        self._real = real
+        self._code = code
+
+    def execute(self, sql, *args):
+        if sql.startswith("PRAGMA journal_mode") and self._code:
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode = self._code
+            self._code = 0
+            raise error
+        return self._real.execute(sql, *args)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+    def __setattr__(self, name, value):
+        if name.startswith("_"):
+            object.__setattr__(self, name, value)
+        else:
+            setattr(self._real, name, value)
+
+
+def test_an_extended_busy_code_is_waited_out(tmp_path, monkeypatch):
+    # SQLITE_BUSY_RECOVERY (517). Only the names local_d1 reads are replaced.
+    busy = ModuleStandIn(sqlite3, connect=lambda *a, **k: _BusyOnce(sqlite3.connect(*a, **k), 517))
+    monkeypatch.setattr(local_d1, "sqlite3", busy)
+    monkeypatch.setattr(local_d1, "time", ModuleStandIn(time, sleep=lambda _s: None))
+
+    c = LocalD1Client(tmp_path / "cyris.sqlite3")
+
+    assert c.query("PRAGMA journal_mode").rows == [{"journal_mode": "wal"}]
+
+
+def test_the_run_lock_creates_the_store_directory(tmp_path):
+    store = tmp_path / "a" / "b" / "cyris.sqlite3"
+
+    fd = take_digest_run_lock(store)
+
+    assert fd is not None
+    os.close(fd)
+    assert store.parent.is_dir()
 
 
 def test_first_open_gives_up_with_a_d1_error(tmp_path, monkeypatch):
