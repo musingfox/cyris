@@ -235,3 +235,62 @@ async def test_a_candidate_with_no_parts_raises_the_output_budget_error():
 
     assert isinstance(raised.value, RuntimeError)
     assert route.call_count == 1
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503])
+async def test_a_retryable_status_is_retried_once_then_answered(backoff_sleeps, status):
+    async with respx.mock:
+        route = respx.post(GENERATE_URL).mock(
+            side_effect=[httpx.Response(status, json={}), _ok_response()]
+        )
+        await GeminiClient(api_key="k", model="gemini-2.5-flash", max_retries=2).complete("hi")
+
+    assert route.call_count == 2
+    assert len(backoff_sleeps) == 1 and backoff_sleeps[0] > 0
+
+
+@pytest.mark.parametrize("retries", [0, 1, 2])
+async def test_a_persistent_503_is_tried_retries_plus_one_times(backoff_sleeps, retries):
+    """A wait before each retry and none after the last try, each positive and longer than the
+    one before; how long is tuning, not asserted."""
+    async with respx.mock:
+        route = respx.post(GENERATE_URL).mock(
+            return_value=httpx.Response(
+                503, json={"error": {"code": 503, "status": "UNAVAILABLE", "message": "overloaded"}}
+            )
+        )
+        with pytest.raises(httpx.HTTPStatusError):
+            await GeminiClient(api_key="k", model="gemini-2.5-flash", max_retries=retries).complete(
+                "hi"
+            )
+
+    assert route.call_count == retries + 1
+    assert len(backoff_sleeps) == retries
+    assert all(wait > 0 for wait in backoff_sleeps)
+    assert all(
+        later > earlier for earlier, later in zip(backoff_sleeps, backoff_sleeps[1:], strict=False)
+    )
+
+
+@pytest.mark.parametrize("status", [s for s in range(400, 500) if s != 429])
+async def test_every_4xx_with_an_error_body_is_the_structured_error(status):
+    error = {"error": {"code": status, "status": "FAILED_PRECONDITION", "message": "why"}}
+    async with respx.mock:
+        route = respx.post(GENERATE_URL).mock(return_value=httpx.Response(status, json=error))
+        with pytest.raises(GeminiAPIError) as raised:
+            await GeminiClient(api_key="k", model="gemini-2.5-flash", max_retries=0).complete("hi")
+
+    assert route.call_count == 1
+    assert (raised.value.code, raised.value.message) == (status, "why")
+
+
+@pytest.mark.parametrize("status", [500, 504])
+async def test_a_5xx_with_an_error_body_stays_the_plain_http_error(status):
+    error = {"error": {"code": status, "status": "INTERNAL", "message": "busy"}}
+    async with respx.mock:
+        route = respx.post(GENERATE_URL).mock(return_value=httpx.Response(status, json=error))
+        with pytest.raises(httpx.HTTPStatusError) as raised:
+            await GeminiClient(api_key="k", model="gemini-2.5-flash", max_retries=0).complete("hi")
+
+    assert route.call_count == 1
+    assert not isinstance(raised.value, GeminiAPIError)
