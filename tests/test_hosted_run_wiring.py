@@ -40,6 +40,7 @@ from cyris.adapters.hosted import (
     NOT_SENT,
     OPERATOR_ORIGIN,
     TaggedLines,
+    send_operator_alert,
     skip_digest_notification,
 )
 from cyris.adapters.hosted_votes import sync_hosted_votes
@@ -53,6 +54,7 @@ from cyris.adapters.store.tenant_gateway import GatewayD1Client, apply_hosted_sc
 from cyris.domain.models import Article, Lane
 from cyris.entrypoints.cli import app
 from cyris.service_layer import run_digest as run_digest_module
+from cyris.service_layer.alerts import RunAlert
 from cyris.service_layer.run_digest import RunOptions, run_digest
 
 pytestmark = pytest.mark.integration
@@ -440,6 +442,24 @@ async def test_an_operator_alert_that_cannot_be_sent_leaves_the_runs_own_error(
 
     # The refused operator alert is logged; the reader's channels still had their attempt.
     assert (operator.call_count, discord.call_count, mail.call_count) == (1, 1, 1)
+
+
+async def test_an_operator_alert_that_cannot_be_posted_raises_nothing() -> None:
+    alert = RunAlert(
+        kind="run_failed",
+        period="morning",
+        started_at=datetime(2026, 11, 27, 8, tzinfo=UTC),
+        timezone="UTC",
+        language="en",
+        error="RuntimeError: boom",
+    )
+    with respx.mock:
+        operator = respx.post(f"{OPERATOR_ORIGIN}/t/alpha/alert").mock(
+            side_effect=httpx.ConnectError("no route")
+        )
+        assert await send_operator_alert("alpha", alert) is None
+
+    assert operator.call_count == 1
 
 
 async def test_a_hosted_runs_newsletters_are_its_own_queue_and_a_preview_leaves_them(

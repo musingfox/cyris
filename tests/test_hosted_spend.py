@@ -50,7 +50,7 @@ from cyris.adapters.hosted_spend import (
 )
 from cyris.adapters.store.tenant_gateway import apply_hosted_schema
 from cyris.domain.models import _PRICES_PER_MTOK, Article, DigestContent, Lane, UsageStats
-from cyris.service_layer.ports import NoulAnswer
+from cyris.service_layer.ports import LLMResponse, NoulAnswer
 from cyris.service_layer.run_digest import RunOptions, run_digest
 
 pytestmark = pytest.mark.integration
@@ -344,6 +344,54 @@ async def test_an_embed_call_that_raised_part_way_still_counts_the_batches_it_go
 
     assert meter.report()["embedded_texts"] == 2
     assert meter.report()["embedding_tokens_estimated"] == 20
+
+
+async def test_a_second_embed_call_that_raised_counts_only_what_it_embedded() -> None:
+    """The first call embeds three texts; the second gets one batch of two through, of four."""
+    meter = SpendMeter(HAIKU)
+    embedder = MeteredEmbedder(UsageEmbedder(fail_after=5), meter, "gemini")
+    await embedder.embed(["a", "b", "c"])
+
+    with pytest.raises(RuntimeError, match="went away"):
+        await embedder.embed(["d", "e", "f", "g"])
+
+    assert meter.report()["embedded_texts"] == 5
+
+
+def test_an_unpriced_model_is_charged_the_dearest_input_rate_for_its_input() -> None:
+    meter = SpendMeter("someones-model")
+    meter.count_llm(LLMResponse(text="", input_tokens=1_000_000, output_tokens=0))
+
+    report = meter.report()
+
+    assert report["llm_usd"] == max(rates[0] for rates in _PRICES_PER_MTOK.values())
+    assert report["unpriced_tokens"] == 1_000_000
+
+
+def test_unpriced_llm_and_embedding_tokens_add_up() -> None:
+    meter = SpendMeter("someones-model")
+    meter.count_llm(LLMResponse(text="", input_tokens=3, output_tokens=0))
+    # A Workers AI answer that reported no neurons: its one 1-byte text is 1 unpriced token.
+    meter.count_embedding(["a"], "workers_ai", None)
+
+    assert meter.report()["unpriced_tokens"] == 4
+
+
+def test_gemini_embedding_tokens_are_priced_whatever_equal_string_names_the_provider() -> None:
+    """count_embedding takes the provider as a plain str: here an equal "gemini" built at run
+    time, not the literal object."""
+    meter = SpendMeter(HAIKU)
+    meter.count_embedding(["abc"], "".join(["gem", "ini"]), None)
+
+    assert meter.report()["unpriced_tokens"] == 0
+
+
+def test_a_chinese_clef_state_is_estimated_from_its_utf8_bytes() -> None:
+    """Thirty CJK characters count as their UTF-8 bytes, three each, not as escaped ASCII: the
+    same estimate as ninety ASCII letters in the same state."""
+    assert len("中".encode()) == 3
+
+    assert estimated_clef_tokens({"t": "中" * 30}, "") == estimated_clef_tokens({"t": "x" * 90}, "")
 
 
 def test_a_ledger_that_cannot_answer_lets_the_run_spend_and_a_lost_report_is_said() -> None:

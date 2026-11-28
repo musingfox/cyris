@@ -277,3 +277,41 @@ async def test_a_candidate_with_no_parts_raises_the_output_budget_error():
 
     assert isinstance(raised.value, RuntimeError)
     assert route.call_count == 1
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503])
+async def test_a_retryable_status_is_retried_once_then_answered(backoff_sleeps, status):
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(
+            side_effect=[
+                httpx.Response(status, json={}),
+                httpx.Response(200, json=CATALOG_GEMINI_RESPONSE),
+            ]
+        )
+        await AIGatewayClient("test-cf-token", ACCOUNT, MODEL, max_retries=2).complete("Hi.")
+
+    assert route.call_count == 2
+    assert len(backoff_sleeps) == 1 and backoff_sleeps[0] > 0
+
+
+@pytest.mark.parametrize("retries", [0, 1, 2])
+async def test_a_persistent_503_is_tried_retries_plus_one_times(backoff_sleeps, retries):
+    """A wait before each retry and none after the last try, each positive and longer than the
+    one before; how long is tuning, not asserted."""
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(
+            return_value=httpx.Response(
+                503, json={"error": {"code": 503, "status": "UNAVAILABLE", "message": "overloaded"}}
+            )
+        )
+        with pytest.raises(AIGatewayError):
+            await AIGatewayClient("test-cf-token", ACCOUNT, MODEL, max_retries=retries).complete(
+                "Hi."
+            )
+
+    assert route.call_count == retries + 1
+    assert len(backoff_sleeps) == retries
+    assert all(wait > 0 for wait in backoff_sleeps)
+    assert all(
+        later > earlier for earlier, later in zip(backoff_sleeps, backoff_sleeps[1:], strict=False)
+    )

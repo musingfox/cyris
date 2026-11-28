@@ -1,6 +1,7 @@
 """Tests for promotion sync from the Cloudflare Worker."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import httpx
@@ -9,13 +10,15 @@ from fakes import SqliteD1
 
 from cyris.adapters.promotions import (
     PromotedArticle,
+    apply_promotions,
     pull_promotions,
     sync_promotions,
     topic_votes,
+    unrecorded,
 )
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.adapters.store.topics import D1TopicStore
-from cyris.domain.models import Article, ArticleState, Lane, TopicRecord
+from cyris.domain.models import Article, ArticleState, Lane, TopicRecord, TopicVote
 from cyris.domain.triage import RejectReason
 
 pytestmark = pytest.mark.integration
@@ -370,3 +373,83 @@ def test_a_vote_is_dated_after_the_readers_last_change_of_direction():
     (vote,) = topic_votes(promotions, topic_of, datetime.now(UTC))
 
     assert (vote.direction, vote.clicked_at) == (1, datetime(2026, 10, 30, 9, 10, tzinfo=UTC))
+
+
+T0 = datetime(2026, 11, 27, 9, 0, tzinfo=UTC)
+
+
+class _RecordingStore:
+    """The two ArticleRepository calls apply_promotions makes, recorded."""
+
+    def __init__(self, urls: set[str]) -> None:
+        self.urls, self.verdicts = urls, []
+
+    def get_by_urls(self, urls):
+        return [SimpleNamespace(url=u) for u in urls if u in self.urls]
+
+    def record_verdicts(self, *, accepted, rejected, at):
+        self.verdicts.append((sorted(accepted), sorted(rejected)))
+
+
+def test_only_a_down_vote_rejects_and_a_legacy_deep_vote_accepts():
+    promotions = [
+        PromotedArticle(url="u-up", vote="up"),
+        PromotedArticle(url="u-down", vote="down"),
+        PromotedArticle(url="u-deep", vote="deep"),
+    ]
+    store = _RecordingStore({"u-up", "u-down", "u-deep"})
+
+    apply_promotions(promotions, store, at=T0)
+
+    assert store.verdicts == [(["u-deep", "u-up"], ["u-down"])]
+
+
+def test_a_url_no_topic_holds_does_not_stop_the_topic_votes_after_it():
+    promotions = [PromotedArticle(url="raw", vote="up"), PromotedArticle(url="member", vote="down")]
+
+    votes = topic_votes(promotions, {"member": "t"}, T0)
+
+    assert [(v.topic_id, v.direction) for v in votes] == [("t", -1)]
+
+
+def test_a_legacy_deep_vote_is_an_up_vote_on_its_topic():
+    votes = topic_votes([PromotedArticle(url="member", vote="deep")], {"member": "t"}, T0)
+
+    assert [(v.topic_id, v.direction) for v in votes] == [("t", 1)]
+
+
+def _vote(topic: str, direction: int, seconds: float) -> TopicVote:
+    return TopicVote(
+        topic_id=topic, direction=direction, clicked_at=T0 + timedelta(seconds=seconds)
+    )
+
+
+@pytest.mark.parametrize("other", ["a", "c"], ids=["sorts-before", "sorts-after"])
+def test_a_recorded_vote_on_another_topic_is_not_this_click(other):
+    """Upvoting two topics within a minute is two votes."""
+    vote = _vote("b", 1, 10)
+
+    assert unrecorded([vote], [_vote(other, 1, 0)]) == [vote]
+
+
+def test_votes_on_other_topics_between_do_not_split_one_click():
+    recorded = [_vote("b", 1, 0), _vote("a", -1, 10), _vote("c", -1, 15), _vote("a", 1, 20)]
+
+    assert unrecorded([_vote("b", 1, 30)], recorded) == []
+
+
+@pytest.mark.parametrize("direction", [1, -1], ids=["up", "down"])
+def test_a_turn_the_other_way_between_splits_the_click_whichever_way(direction):
+    """up, down, up (or down, up, down) within the window is three votes."""
+    vote = _vote("b", direction, 20)
+
+    assert unrecorded([vote], [_vote("b", direction, 0), _vote("b", -direction, 10)]) == [vote]
+
+
+def test_a_same_direction_vote_between_does_not_split_the_click():
+    assert unrecorded([_vote("b", 1, 20)], [_vote("b", 1, 0), _vote("b", 1, 10)]) == []
+
+
+@pytest.mark.parametrize("at", [-30, 40], ids=["before-both", "after-both"])
+def test_a_turn_outside_the_two_clicks_does_not_split_them(at):
+    assert unrecorded([_vote("b", 1, 20)], [_vote("b", 1, 0), _vote("b", -1, at)]) == []

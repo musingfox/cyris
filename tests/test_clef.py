@@ -235,3 +235,48 @@ async def test_a_non_string_model_is_dropped_to_none():
 
     assert answer.model is None
     assert route.call_count == 1
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503])
+async def test_a_retryable_status_is_retried_once_then_answered(backoff_sleeps, status):
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(
+            side_effect=[httpx.Response(status, json={}), httpx.Response(200, json=ANSWER)]
+        )
+        await ClefClient("tok-clef", ACCOUNT, max_retries=2).ask(STATE, "I")
+
+    assert route.call_count == 2
+    assert len(backoff_sleeps) == 1 and backoff_sleeps[0] > 0
+
+
+@pytest.mark.parametrize("retries", [0, 1, 2])
+async def test_a_persistent_503_is_tried_retries_plus_one_times(backoff_sleeps, retries):
+    """A wait before each retry and none after the last try, each positive and longer than the
+    one before; how long is tuning, not asserted."""
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(
+            return_value=httpx.Response(
+                503, json={"success": False, "errors": [{"code": 1, "message": "busy"}]}
+            )
+        )
+        with pytest.raises(ClefError):
+            await ClefClient("tok-clef", ACCOUNT, max_retries=retries).ask(STATE, "I")
+
+    assert route.call_count == retries + 1
+    assert len(backoff_sleeps) == retries
+    assert all(wait > 0 for wait in backoff_sleeps)
+    assert all(
+        later > earlier for earlier, later in zip(backoff_sleeps, backoff_sleeps[1:], strict=False)
+    )
+
+
+@pytest.mark.parametrize("noul", [0, 1])
+async def test_a_certain_probability_is_an_answer(noul):
+    answer = json.loads(json.dumps(ANSWER))
+    answer["result"]["answers"]["q"]["noul"] = noul
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(return_value=httpx.Response(200, json=answer))
+        result = await _client().ask(STATE, "I")
+
+    assert route.call_count == 1
+    assert result.noul == float(noul)

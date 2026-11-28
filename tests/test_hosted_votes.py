@@ -135,3 +135,13 @@ def test_a_failed_write_leaves_every_vote_queued_for_the_next_run(tenant):
 
     assert db.query("SELECT count(*) AS n FROM hosted_votes").rows[0]["n"] == 1
     assert not any(stamped for _, stamped in _stamped(db).values())
+
+
+def test_every_vote_read_leaves_the_queue_not_only_the_first(tenant):
+    db, articles, topics = tenant
+    for i, vote in enumerate(("up", "down", "up")):
+        db.query(QUEUE, [URLS[i], vote, f"2026-11-20T09:00:0{i}+00:00"])
+
+    sync_hosted_votes(db, articles, topics)
+
+    assert db.query("SELECT count(*) AS n FROM hosted_votes").rows[0]["n"] == 0
