@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -12,6 +13,7 @@ from cyris.adapters.embedding import (
     MAX_RETRIES,
     GeminiEmbedder,
     WorkersAIEmbedder,
+    provider_message,
 )
 from cyris.entrypoints.cli import app
 from cyris.service_layer.ports import EmbeddingRejectedError
@@ -497,3 +499,122 @@ async def test_a_key_straddling_the_trim_leaves_no_prefix_behind(patched_client,
         assert len(raised.value.detail) <= DETAIL_CHARS
         for size in range(10, len(_REAL_LENGTH_KEY) + 1):
             assert _REAL_LENGTH_KEY[:size] not in str(raised.value)
+
+
+def _vectors_for(request: httpx.Request) -> httpx.Response:
+    """One vector per text asked for, in either provider's shape."""
+    body = json.loads(request.content)
+    if "requests" in body:
+        return httpx.Response(
+            200, json={"embeddings": [{"values": [1.0, 0.0]} for _ in body["requests"]]}
+        )
+    return httpx.Response(200, json=workers_response([[1.0, 0.0] for _ in body["text"]]))
+
+
+async def test_every_4xx_but_408_and_429_is_a_refusal(patched_client, backoff_sleeps):
+    """408 is the API timing out, not refusing: it stays the plain HTTP error. 429 is retried."""
+    for status in [s for s in range(400, 500) if s != 429]:
+        patched_client(lambda request, status=status: httpx.Response(status, json={"error": "no"}))
+        for embedder in (GeminiEmbedder("k"), WorkersAIEmbedder("tok", "acct")):
+            expected = httpx.HTTPStatusError if status == 408 else EmbeddingRejectedError
+            with pytest.raises(expected) as raised:
+                await embedder.embed(["anything"])
+            assert type(raised.value) is expected, status
+
+
+def test_an_empty_error_list_falls_back_to_the_body():
+    response = httpx.Response(400, json={"success": False, "errors": []})
+
+    assert provider_message(response) == response.text
+
+
+@pytest.mark.parametrize(
+    "embedder",
+    [GeminiEmbedder("k"), WorkersAIEmbedder("tok", "acct")],
+    ids=["gemini", "workers_ai"],
+)
+async def test_texts_past_one_batch_are_all_embedded(patched_client, backoff_sleeps, embedder):
+    """BATCH_SIZE + 1 distinct texts: two requests, the second carrying the one left over."""
+    sent: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sent.append(len(body.get("requests", body.get("text", []))))
+        return _vectors_for(request)
+
+    patched_client(handler)
+    texts = [f"title {n}" for n in range(embedder.BATCH_SIZE + 1)]
+
+    vectors = await embedder.embed(texts)
+
+    assert sent == [embedder.BATCH_SIZE, 1]
+    assert vectors == [[1.0, 0.0]] * len(texts)
+    assert embedder.usage.embedded == len(texts)
+
+
+@pytest.mark.parametrize(
+    "embedder",
+    [GeminiEmbedder("k"), WorkersAIEmbedder("tok", "acct")],
+    ids=["gemini", "workers_ai"],
+)
+async def test_one_request_is_metered_once_at_its_duration(patched_client, monkeypatch, embedder):
+    """A fresh meter and one request the provider takes 150.257 s to answer."""
+    clock = [100.0]
+    monotonic = SimpleNamespace(monotonic=lambda: clock[0])
+    monkeypatch.setattr("cyris.adapters.embedding.time", monotonic)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        clock[0] += 150.257
+        return _vectors_for(request)
+
+    patched_client(handler)
+
+    await embedder.embed(["one title"])
+
+    assert embedder.usage.requests == 1
+    assert embedder.usage.api_seconds == pytest.approx(150.257, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "embedder",
+    [GeminiEmbedder("k"), WorkersAIEmbedder("tok", "acct")],
+    ids=["gemini", "workers_ai"],
+)
+async def test_a_rate_limited_batch_backs_off_exponentially(
+    patched_client, backoff_sleeps, embedder
+):
+    """Each wait is positive and one fixed multiple, over 1, of the one before. Which multiple,
+    and where it starts, is tuning."""
+    patched_client(lambda request: httpx.Response(429))
+
+    with pytest.raises(RuntimeError, match="rate-limited"):
+        await embedder.embed(["anything"])
+
+    assert len(backoff_sleeps) == MAX_RETRIES - 1
+    assert all(wait > 0 for wait in backoff_sleeps)
+    ratios = [
+        later / earlier for earlier, later in zip(backoff_sleeps, backoff_sleeps[1:], strict=False)
+    ]
+    assert ratios[0] > 1
+    assert all(ratio == pytest.approx(ratios[0]) for ratio in ratios)
+
+
+async def test_input_tokens_add_up_across_answers(patched_client):
+    patched_client(lambda request: httpx.Response(200, json=workers_response([[1.0, 0.0]], 24)))
+    embedder = WorkersAIEmbedder("tok", "acct")
+
+    for text in ("a", "b"):
+        await embedder.embed([text])
+
+    assert embedder.usage.input_tokens == 48
+
+
+async def test_a_cost_metric_other_than_input_tokens_is_not_counted_as_them(patched_client):
+    answer = workers_response([[1.0, 0.0]], 7)
+    answer["result"]["meta"]["cost_metric_name_1"] = "output_tokens"
+    patched_client(lambda request: httpx.Response(200, json=answer))
+    embedder = WorkersAIEmbedder("tok", "acct")
+
+    await embedder.embed(["a"])
+
+    assert embedder.usage.input_tokens == 0
