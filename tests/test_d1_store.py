@@ -1,13 +1,23 @@
 """D1-specific behaviour. The shared contract lives in test_d1_store_contract.py."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpx
 import pytest
-from fakes import CompoundSelectLimitedD1, SqliteD1, insert_stored, make_config
+import respx
+from fakes import (
+    BoundParamsLimitedD1,
+    CompoundSelectLimitedD1,
+    SqliteD1,
+    insert_stored,
+    make_config,
+)
 
 from cyris.adapters.output.usage_log import append_usage_d1
-from cyris.adapters.store.d1 import D1Client, D1Error, chunk_rows
+from cyris.adapters.store import d1 as d1_mod
+from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, D1Client, D1Error, chunk_rows
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.bootstrap import build_store
 from cyris.config import Config, StoreConfig
@@ -248,6 +258,50 @@ def test_a_client_error_is_not_retried(monkeypatch) -> None:
     assert len(calls) == 1
 
 
+D1_URL = "https://api.cloudflare.com/client/v4/accounts/a/d1/database/b/query"
+
+
+def _d1_answer(status: int) -> httpx.Response:
+    if status < 400:
+        return httpx.Response(status, json={"success": True, "result": [{"results": []}]})
+    return httpx.Response(status, json={"errors": [{"message": "refused"}]})
+
+
+@respx.mock
+def test_a_query_posts_its_params() -> None:
+    route = respx.post(D1_URL).mock(return_value=_d1_answer(200))
+
+    D1Client(account_id="a", database_id="b", api_token="c").query("SELECT ?, ?", [1, "x"])
+
+    assert route.call_count == 1
+    assert json.loads(route.calls.last.request.content) == {
+        "sql": "SELECT ?, ?",
+        "params": [1, "x"],
+    }
+
+
+@respx.mock
+def test_a_server_error_is_retried_and_a_client_error_is_not(monkeypatch) -> None:
+    monkeypatch.setattr(d1_mod, "RETRY_BACKOFF_SECONDS", 0)
+    client = D1Client(account_id="a", database_id="b", api_token="c")
+
+    answers = [_d1_answer(status) for status in (500, 200, 499, 200)]
+    route = respx.post(D1_URL).mock(side_effect=answers)
+
+    assert client.query("SELECT 1").rows == []
+    assert route.call_count == 2
+    # The highest 4xx is still the request's own fault, so it is not asked again.
+    with pytest.raises(D1Error, match="HTTP 499"):
+        client.query("SELECT 1")
+    assert route.call_count == 3
+
+
+def test_a_row_wider_than_half_the_budget_goes_alone() -> None:
+    width = MAX_BOUND_PARAMS // 2 + 1
+
+    assert chunk_rows(["a", "b", "c"], width) == [["a"], ["b"], ["c"]]
+
+
 def test_scores_survive_a_batch_past_d1s_compound_select_ceiling() -> None:
     """A scoring run of more than five articles must still write every score.
 
@@ -312,3 +366,72 @@ def test_a_listed_article_reads_its_lane_back() -> None:
     [listed] = store.list_articles(state=None, limit=10)
 
     assert listed.source_lane == Lane.READ
+
+
+SAVED_AT = datetime(2026, 11, 27, 8, tzinfo=UTC)
+
+
+def _urls(n: int) -> list[str]:
+    return [f"https://a.test/{i:03d}" for i in range(n)]
+
+
+def test_nothing_to_save_or_update_reports_nothing(store: D1ArticleStore) -> None:
+    result = store.save([])
+
+    assert (result.saved_count, result.skipped_count) == (0, 0)
+    assert store.update_states({}, "2026-11-27") == 0
+
+
+def test_a_partly_held_batch_counts_its_skips(store: D1ArticleStore) -> None:
+    store.save([_article("https://a.test/held")], now=SAVED_AT)
+
+    result = store.save(
+        [_article(u, i) for i, u in enumerate(["https://a.test/held", *_urls(2)])], now=SAVED_AT
+    )
+
+    assert (result.saved_count, result.skipped_count) == (2, 1)
+
+
+def test_every_url_past_the_first_batch_is_reached(store: D1ArticleStore) -> None:
+    urls = _urls(100)
+    store.save([_article(u, i) for i, u in enumerate(urls)], now=SAVED_AT)
+
+    assert len(store.get_by_urls(urls)) == 100
+    verdicts = {u: (ArticleState.ACCEPTED, None) for u in urls}
+    assert store.update_states(verdicts, "2026-11-27") == 100
+    assert store.update_triage_timestamp(urls, SAVED_AT) == 100
+    assert store.record_verdicts(accepted=[], rejected=urls, at=SAVED_AT) == 100
+    assert {a.state for a in store.get_by_urls(urls)} == {ArticleState.REJECTED}
+
+
+@pytest.mark.parametrize(
+    ("state", "stamped"),
+    [(ArticleState.ACCEPTED, True), (ArticleState.REJECTED, True), (ArticleState.PENDING, False)],
+)
+def test_only_undoing_to_pending_clears_the_human_stamp(
+    store: D1ArticleStore, state: ArticleState, stamped: bool
+) -> None:
+    url = "https://a.test/voted"
+    store.save([_article(url)], now=SAVED_AT)
+    store.record_verdicts(accepted=[url], rejected=[], at=SAVED_AT)
+
+    assert store.update_article_state(url, state, reason="not_interested")
+
+    (row,) = store.get_by_urls([url])
+    assert (row.triaged_at is not None) is stamped
+
+
+def test_scores_are_written_within_the_parameter_budget() -> None:
+    store = D1ArticleStore(BoundParamsLimitedD1())
+    # One row per parameter the budget allows: every writer binding a row's worth must chunk.
+    urls = _urls(MAX_BOUND_PARAMS)
+    store.save([_article(u, i) for i, u in enumerate(urls)], now=SAVED_AT)
+
+    assert store.update_scores({u: (0.5, "en") for u in urls}) == MAX_BOUND_PARAMS
+
+
+def test_the_default_listing_is_newest_first(store: D1ArticleStore) -> None:
+    store.save([_article("https://a.test/old", 1)], now=SAVED_AT - timedelta(days=1))
+    store.save([_article("https://a.test/new", 2)], now=SAVED_AT)
+
+    assert [a.url for a in store.list_articles()] == ["https://a.test/new", "https://a.test/old"]
