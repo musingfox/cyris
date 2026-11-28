@@ -12,6 +12,7 @@ import pytest
 from fakes import SqliteD1
 
 from cyris.adapters.output.hosted_pages import SITE_PATH, HostedPages, tenant_site
+from cyris.adapters.store.d1 import QueryResult
 from cyris.adapters.store.tenant_gateway import HOSTED_SCHEMA_PATH, apply_hosted_schema
 
 pytestmark = pytest.mark.unit
@@ -87,6 +88,37 @@ def test_serves_compares_the_whole_stored_body() -> None:
     assert site.serves(DIGEST, _pages()[DIGEST])
     assert not site.serves(DIGEST, b"<html>an older render</html>")
     assert not site.serves("/2026-11-17-evening.html", b"")
+
+
+def test_serves_is_false_for_a_body_that_only_starts_with_the_expected_one() -> None:
+    site, _ = _site()
+    assert site.publish({DIGEST: b"<html>page</html> and more"}, "2026-11-18-morning")
+
+    assert not site.serves(DIGEST, b"<html>page</html>")
+    assert site.serves(DIGEST, b"<html>page</html> and more")
+
+
+def _reporting(changes: int) -> HostedPages:
+    """A site whose every write reports `changes` changed rows, whatever it stored."""
+    site, db = _site()
+    real = db.query
+
+    def query(sql, params=None):
+        return QueryResult(rows=real(sql, params).rows, changes=changes)
+
+    db.query = query  # type: ignore[method-assign]
+    return site
+
+
+@pytest.mark.parametrize("changes", [0, 2])
+def test_a_page_write_that_changed_other_than_one_row_fails_the_publish(changes: int) -> None:
+    assert not _reporting(changes).publish({DIGEST: b"<html>page</html>"}, "2026-11-18-morning")
+
+
+@pytest.mark.parametrize("changes", [0, 2])
+def test_an_interest_write_that_changed_other_than_one_row_raises(changes: int) -> None:
+    with pytest.raises(RuntimeError):
+        _reporting(changes).publish_interest(lambda at: "<html>map</html>")
 
 
 def test_a_raw_page_over_a_statements_100_kb_is_bound_not_written_into_the_statement() -> None:
