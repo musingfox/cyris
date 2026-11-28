@@ -118,3 +118,26 @@ async def test_sends_no_output_config_without_effort():
     body = json.loads(route.calls.last.request.content)
     assert "output_config" not in body
     assert "thinking" not in body
+
+
+async def test_sends_the_system_prompt_and_temperature_it_was_given():
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_ok([_text("{}")]))
+        client = _client()
+        await client.complete("Hi.", system="Be brief.", temperature=0.5)
+        await client.complete("Hi.")
+
+    assert route.call_count == 2
+    given, bare = (json.loads(call.request.content) for call in route.calls)
+    assert (given["system"], given["temperature"]) == ("Be brief.", 0.5)
+    assert "system" not in bare and "temperature" not in bare
+
+
+async def test_reads_past_a_redacted_thinking_block():
+    redacted = {"type": "redacted_thinking", "data": "opaque"}
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_ok([redacted, _text('{"a": 1}')]))
+        response = await _client().complete("Hi.")
+
+    assert route.call_count == 1
+    assert response.text == '{"a": 1}'
