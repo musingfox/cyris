@@ -408,6 +408,15 @@ class TestHarvestUrlCandidates:
             text_content="",
         ) == ["https://a.com/p/x", "https://a.com/p/x"]
 
+    def test_only_an_anchors_href_is_a_candidate(self):
+        html = (
+            '<html><head><link rel="stylesheet" href="https://fonts.pjwu.test/css"></head><body>'
+            '<a href="https://pjwu.test/p/1" title="https://pjwu.test/title" class="btn" '
+            'data-saferedirecturl="https://www.google.com/url?q=https://pjwu.test/p/1">Read</a>'
+            "</body></html>"
+        )
+        assert harvest_url_candidates(html_content=html) == ["https://pjwu.test/p/1"]
+
     def test_malformed_html_still_returns_collected_anchors(self):
         assert harvest_url_candidates(
             html_content='<a href="https://a.com/p/x">1</a><b>未閉合',
@@ -453,6 +462,18 @@ class TestSelectPrimaryContentUrl:
             select_primary_content_url(candidates, from_domain="s.com")
             == "https://www.s.com/posts/issue-1"
         )
+
+    def test_a_foreign_host_sorting_after_the_homepage_is_not_the_senders(self):
+        own, foreign = "https://pjwu.test/p/one", "https://zeta.test/news/two"
+        assert select_primary_content_url([own, foreign], sender_host="pjwu.test") == own
+        assert select_primary_content_url([foreign], sender_host="pjwu.test") is None
+
+    def test_a_foreign_host_sorting_after_the_from_domain_is_not_the_senders(self):
+        own, foreign = "https://pjwu.test/p/one", "https://zeta.test/news/two"
+        # Built at run time, as sender_domain builds it: equal, not the same object.
+        domain = "".join(["pjwu", ".test"])
+        assert select_primary_content_url([own, foreign], from_domain=domain) == own
+        assert select_primary_content_url([foreign], from_domain=domain) is None
 
     def test_configured_homepage_host_beats_the_from_domain(self):
         candidates = ["https://s.com/posts/issue-1", "https://esp.example/p/issue-1-copy"]

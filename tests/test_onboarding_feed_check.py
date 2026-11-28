@@ -9,6 +9,7 @@ reaches the network. What a browser does with the answer is
 import asyncio
 import gzip
 import json
+import signal
 import threading
 from pathlib import Path
 
@@ -20,7 +21,15 @@ from fakes import SqliteD1
 
 import cyris
 from cyris.adapters.fetch import feed_check
-from cyris.adapters.fetch.feed_check import MAX_BYTES, MAX_REDIRECTS, FeedChecker, GuardedHttp
+from cyris.adapters.fetch.feed_check import (
+    MAX_BYTES,
+    MAX_REDIRECTS,
+    FeedChecker,
+    FeedCheckError,
+    GuardedHttp,
+    feed_link,
+    unique_name,
+)
 from cyris.adapters.store.source_store import D1SourceStore
 from cyris.domain.models import SourceConfig
 from cyris.entrypoints.triage_server import TriageServer
@@ -144,6 +153,17 @@ class TestAFeedThatPasses:
         assert home.call_count == 1
         assert feed.call_count == 1
 
+    @pytest.mark.parametrize("element", ["a", "section"])
+    def test_only_a_link_element_names_the_feed(self, element: str) -> None:
+        wrong = (
+            f'<{element} rel="alternate" type="application/rss+xml" href="/wrong.xml">x</{element}>'
+        )
+        right = '<link rel="alternate" type="application/rss+xml" href="/feed.xml">'
+
+        assert feed_link(f"<html><body>{wrong}</body></html>", "https://slow.test/") is None
+        page = f"<html><body>{wrong}{right}</body></html>"
+        assert feed_link(page, "https://slow.test/") == "https://slow.test/feed.xml"
+
 
 class TestARefusal:
     async def test_a_home_page_without_a_feed_link_is_refused_by_name(self) -> None:
@@ -179,6 +199,18 @@ class TestARefusal:
         )
         # A 4xx is not tried again.
         assert gone.call_count == 1
+
+    async def test_a_400_answer_is_refused_by_its_status(self) -> None:
+        checker = FeedChecker(GuardedHttp(resolve=_public))
+        async with respx.mock:
+            bad = respx.get("https://slow.test/feed.xml").mock(
+                return_value=httpx.Response(400, content=RSS, headers=XML)
+            )
+            with pytest.raises(FeedCheckError) as caught:
+                await checker.check("https://slow.test/feed.xml")
+
+        assert (caught.value.code, caught.value.fields.get("status")) == ("http_status", "400")
+        assert bad.call_count == 1
 
     async def test_an_html_error_page_is_not_quoted(self) -> None:
         async with respx.mock:
@@ -484,6 +516,33 @@ class TestOnlyPublicAddresses:
         assert status == 422 and "too large" in body["error"]
         assert huge.call_count == 1
 
+    async def test_an_answer_of_exactly_the_cap_is_read(self, monkeypatch) -> None:
+        monkeypatch.setattr(feed_check, "MAX_BYTES", 1024)
+        http = GuardedHttp(resolve=_public)
+        async with respx.mock:
+            big = respx.get("https://slow.test/big.xml").mock(
+                return_value=httpx.Response(200, content=b"x" * 1024, headers=XML)
+            )
+            response = await http.get("https://slow.test/big.xml")
+
+        assert len(response.content) == 1024
+        assert big.call_count == 1
+
+    async def test_a_scoped_link_local_answer_is_not_public(self) -> None:
+        async def scoped(host: str) -> list[str]:
+            return ["fe80::1%en0"]
+
+        checker = FeedChecker(GuardedHttp(resolve=scoped))
+        async with respx.mock:
+            anything = respx.route().mock(
+                return_value=httpx.Response(200, content=RSS, headers=XML)
+            )
+            with pytest.raises(FeedCheckError) as caught:
+                await checker.check("https://slow.test/feed.xml")
+
+        assert caught.value.code == "not_public"
+        assert not anything.called
+
     async def test_a_name_that_turns_private_after_the_check_is_never_connected(self) -> None:
         """No respx: the connect itself must refuse, before any socket is opened."""
         answers = iter([[PUBLIC], ["127.0.0.1"]])
@@ -584,6 +643,30 @@ class TestAFeedAlreadyListed:
         # Its title, then the title with the host, are both taken.
         assert (status, body["name"]) == (200, "Slow Reads (slow.test) 2")
         assert feed.call_count == 1
+
+    def test_a_title_that_is_its_host_takes_a_number_not_the_host_again(self) -> None:
+        # Built at run time, as a feed's parsed title is: equal to the host, not the same object.
+        title = "".join(["slow", ".test"])
+
+        assert unique_name(title, "https://slow.test/feed.xml", ["slow.test"]) == "slow.test 2"
+
+    def test_a_clashing_title_sorting_after_its_host_takes_the_host(self) -> None:
+        assert unique_name("zines", "https://slow.test/feed.xml", ["Zines"]) == "zines (slow.test)"
+
+    def test_a_third_clash_takes_the_next_number(self) -> None:
+        def stop(signum, frame):
+            raise AssertionError("unique_name did not return")
+
+        taken = ["Slow Reads", "Slow Reads (slow.test)", "Slow Reads (slow.test) 2"]
+        previous = signal.signal(signal.SIGALRM, stop)
+        signal.alarm(5)
+        try:
+            name = unique_name("Slow Reads", "https://slow.test/feed.xml", taken)
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+
+        assert name == "Slow Reads (slow.test) 3"
 
 
 def _catalog_text(catalog: str, key: str) -> str:

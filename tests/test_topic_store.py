@@ -1,8 +1,9 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from fakes import SqliteD1
+from fakes import BoundParamsLimitedD1, SqliteD1
 
+from cyris.adapters.store.d1 import MAX_BOUND_PARAMS
 from cyris.adapters.store.topics import D1TopicStore
 from cyris.domain.models import TopicKind, TopicRecord, TopicTag, TopicVote
 
@@ -178,3 +179,55 @@ def test_every_recorded_vote_reads_back(store) -> None:
     store.record_topic_votes(votes)
 
     assert sorted(store.topic_votes(), key=lambda v: v.topic_id) == votes
+
+
+def test_a_topic_is_stamped_at_its_utc_instant(store) -> None:
+    seen = datetime(2026, 10, 30, 16, tzinfo=timezone(timedelta(hours=8)))
+
+    written = store.save_topics(
+        "2026-10-30", "morning", [_topic("a", "u1", tags=(("x", TopicKind.ENTITY),))], seen
+    )
+
+    # One topic row, one member row, one tag row.
+    assert written == 3
+    (summary,) = store.topics_by_ids(["a"])
+    assert summary.last_seen == datetime(2026, 10, 30, 8, tzinfo=UTC)
+
+
+def test_topic_writes_keep_within_the_parameter_budget() -> None:
+    store = D1TopicStore(BoundParamsLimitedD1())
+    # One row per parameter the budget allows: every writer binding a row's worth must chunk.
+    topics = [
+        _topic(f"t{i:03d}", f"u{i}a", f"u{i}b", tags=((f"tag{i}", TopicKind.ENTITY),))
+        for i in range(MAX_BOUND_PARAMS)
+    ]
+
+    store.save_topics("2026-10-30", "morning", topics, T0)
+    votes = [
+        TopicVote(topic_id=t.id, direction=1, clicked_at=T0 + timedelta(seconds=i))
+        for i, t in enumerate(topics)
+    ]
+
+    assert store.record_topic_votes(votes) == MAX_BOUND_PARAMS
+    assert len(store.topics_by_ids([t.id for t in topics])) == MAX_BOUND_PARAMS
+
+
+def test_a_url_is_named_by_its_newest_topic_whichever_was_saved_first(store) -> None:
+    store.save_topics("2026-10-30", "evening", [_topic("new", "u1")], T0 + timedelta(hours=12))
+    store.save_topics("2026-10-30", "morning", [_topic("old", "u1")], T0)
+
+    assert store.topics_of_urls(["u1"]) == {"u1": "new"}
+
+
+def test_every_topic_read_back_keeps_its_tags(store) -> None:
+    topics = [
+        _topic(f"t{i:03d}", f"u{i}", tags=((f"tag{i:03d}", TopicKind.ENTITY),)) for i in range(100)
+    ]
+    store.save_topics("2026-10-30", "morning", topics, T0)
+
+    read = store.recent_topics(T0 - timedelta(hours=1), T0 + timedelta(hours=1))
+
+    assert len(read) == 100
+    assert {t.id: [tag.tag for tag in t.tags] for t in read} == {
+        f"t{i:03d}": [f"tag{i:03d}"] for i in range(100)
+    }

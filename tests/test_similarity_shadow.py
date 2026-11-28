@@ -1,6 +1,7 @@
 import pytest
-from fakes import CountingD1, SqliteD1
+from fakes import BoundParamsLimitedD1, CountingD1, SqliteD1
 
+from cyris.adapters.store.d1 import MAX_BOUND_PARAMS
 from cyris.adapters.store.similarity_shadow import D1SimilarityShadow
 from cyris.domain.similarity import SimilarityVerdict
 
@@ -67,3 +68,14 @@ def test_no_verdicts_send_no_statement() -> None:
     D1SimilarityShadow(db, "m").record(RUN_AT, "morning", [])
 
     assert db.query_count == 0
+
+
+def test_a_record_keeps_every_statement_within_the_parameter_budget() -> None:
+    db = BoundParamsLimitedD1()
+    # One row per parameter the budget allows: every writer binding a row's worth must chunk.
+    verdicts = [verdict(f"c{i}") for i in range(MAX_BOUND_PARAMS)]
+
+    D1SimilarityShadow(db, "m").record(RUN_AT, "morning", verdicts)
+
+    rows = db.query("SELECT COUNT(*) AS n FROM vote_similarity_shadow").rows
+    assert rows == [{"n": MAX_BOUND_PARAMS}]

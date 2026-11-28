@@ -1,5 +1,6 @@
 """Grade-D settings in D1, and a D1 deployment that reads them from nowhere else."""
 
+import json
 import logging
 
 import pytest
@@ -86,6 +87,19 @@ def test_a_key_left_behind_by_an_older_build_is_ignored_not_applied(settings):
     )
 
     assert settings.all() == {}
+
+
+def test_an_unknown_stored_key_hides_no_other_setting():
+    db = SqliteD1()
+    key = WRITABLE_KEYS[0]
+    # The unknown key sorts first, so it is read before the writable one.
+    for name, value in (("a.no_such_key", "x"), (key, "kept")):
+        db.query(
+            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+            [name, json.dumps(value), "2026-11-27T00:00:00+00:00"],
+        )
+
+    assert D1Settings(db).all() == {key: "kept"}
 
 
 def test_the_discord_webhook_is_writable_from_the_settings_page(settings):

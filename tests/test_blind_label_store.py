@@ -146,6 +146,16 @@ class TestSample:
 
         assert [r["url"] for r in db.query("SELECT url FROM blind_labels").rows] == ["old"]
 
+    def test_a_draw_at_the_kept_draws_instant_is_refused(self) -> None:
+        db = SqliteD1()
+        labels = D1BlindLabels(db)
+        labels.replace_sample([row("old", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
+
+        with pytest.raises(ValueError, match="later than"):
+            labels.replace_sample([row("new", 0)], seed=2, since=SINCE, drawn_at=DRAWN)
+
+        assert [r["url"] for r in db.query("SELECT url FROM blind_labels").rows] == ["old"]
+
     def test_a_hundred_rows_go_in_one_statement_under_the_parameter_budget(self) -> None:
         db = BudgetD1()
 

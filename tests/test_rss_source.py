@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import feed_image_cases
+import httpx
 import pytest
 from captioned_post import CAPTIONED_IMAGE, FIRST_SENTENCE, POST_HTML
 
@@ -40,6 +41,19 @@ def _http_returning(*bodies: bytes) -> AsyncMock:
         responses.append(response)
     http.get.side_effect = responses
     return http
+
+
+def _atom(*entries: str) -> bytes:
+    return (
+        '<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom">'
+        f"<title>Feed</title><id>urn:feed</id>{''.join(entries)}</feed>"
+    ).encode()
+
+
+async def _read(body: bytes) -> list:
+    return await RssSource(_http_returning(body)).fetch_articles(
+        after=AFTER, before=BEFORE, sources={"F": SourceConfig(name="F", url="https://a.test/feed")}
+    )
 
 
 @pytest.mark.asyncio
@@ -340,3 +354,126 @@ async def test_the_conversion_runs_in_the_thread_that_parses_the_feed(monkeypatc
     assert len(converted_on) == 3
     assert loop_thread not in converted_on
     assert len(to_thread_calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_an_atom_entry_is_dated_by_published_else_updated():
+    both = (
+        "<entry><title>both</title><id>urn:1</id><link href='https://a.test/both'/>"
+        "<published>2026-03-18T08:00:00Z</published><updated>2026-03-18T09:00:00Z</updated></entry>"
+    )
+    updated = (
+        "<entry><title>updated</title><id>urn:2</id><link href='https://a.test/updated'/>"
+        "<updated>2026-03-18T10:00:00Z</updated></entry>"
+    )
+
+    articles = await _read(_atom(both, updated))
+
+    assert [(a.url, a.published_at.hour) for a in articles] == [
+        ("https://a.test/both", 8),
+        ("https://a.test/updated", 10),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_entry_keeps_its_seconds_and_nothing_more():
+    (article,) = await _read(_feed(_item("A", "https://a.test/1", "Wed, 18 Mar 2026 10:15:42 GMT")))
+
+    assert article.published_at == datetime(2026, 3, 18, 10, 15, 42, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_an_undated_entry_skips_only_itself():
+    undated = "<item><title>undated</title><link>https://a.test/undated</link></item>"
+
+    articles = await _read(
+        _feed(undated, _item("dated", "https://a.test/dated", "Wed, 18 Mar 2026 10:00:00 GMT"))
+    )
+
+    assert [a.url for a in articles] == ["https://a.test/dated"]
+
+
+@pytest.mark.asyncio
+async def test_the_window_is_half_open():
+    articles = await _read(
+        _feed(
+            _item("at-after", "https://a.test/at-after", "Tue, 17 Mar 2026 00:00:00 GMT"),
+            _item("inside", "https://a.test/inside", "Wed, 18 Mar 2026 10:00:00 GMT"),
+            _item("at-before", "https://a.test/at-before", "Thu, 19 Mar 2026 00:00:00 GMT"),
+            _item("later", "https://a.test/later", "Fri, 20 Mar 2026 10:00:00 GMT"),
+        )
+    )
+
+    assert [a.url for a in articles] == ["https://a.test/at-after", "https://a.test/inside"]
+
+
+@pytest.mark.asyncio
+async def test_an_entry_without_a_link_is_no_article():
+    linkless = "<item><title>none</title><pubDate>Wed, 18 Mar 2026 09:00:00 GMT</pubDate></item>"
+
+    articles = await _read(
+        _feed(linkless, _item("linked", "https://a.test/linked", "Wed, 18 Mar 2026 10:00:00 GMT"))
+    )
+
+    assert [a.url for a in articles] == ["https://a.test/linked"]
+
+
+@pytest.mark.asyncio
+async def test_an_entrys_id_is_its_guid_else_its_url():
+    guid = (
+        "<entry><title>g</title><id>urn:guid:1</id><link href='https://a.test/g'/>"
+        "<author><name>Ada</name></author><published>2026-03-18T08:00:00Z</published></entry>"
+    )
+
+    (with_guid,) = await _read(_atom(guid))
+    (without,) = await _read(
+        _feed(_item("plain", "https://a.test/plain", "Wed, 18 Mar 2026 10:00:00 GMT"))
+    )
+
+    assert (with_guid.id, with_guid.author) == ("urn:guid:1", "Ada")
+    assert without.id == "https://a.test/plain"
+
+
+@pytest.mark.asyncio
+async def test_a_newsletter_with_an_address_is_not_polled():
+    letters = SourceConfig(
+        name="L", type="newsletter", url="https://letters.test/archive", email_match="l@l.test"
+    )
+    http = _http_returning(_feed(_item("A", "https://a.test/1", "Wed, 18 Mar 2026 10:00:00 GMT")))
+
+    articles = await RssSource(http).fetch_articles(
+        after=AFTER,
+        before=BEFORE,
+        sources={"F": SourceConfig(name="F", url="https://a.test/feed"), "L": letters},
+    )
+
+    assert [call.args[0] for call in http.get.await_args_list] == ["https://a.test/feed"]
+    assert [a.url for a in articles] == ["https://a.test/1"]
+
+
+@pytest.mark.asyncio
+async def test_every_one_of_many_failed_feeds_is_a_failed_fetch():
+    """Past CPython's small-int cache, so two equal counts are two objects."""
+    http = AsyncMock()
+    http.get.side_effect = httpx.ConnectError("down")
+    sources = {f"F{i}": SourceConfig(name=f"F{i}", url=f"https://a.test/{i}") for i in range(257)}
+
+    with pytest.raises(RuntimeError, match="every feed failed"):
+        await RssSource(http).fetch_articles(after=AFTER, before=BEFORE, sources=sources)
+
+
+@pytest.mark.asyncio
+async def test_a_media_content_marked_medium_image_is_the_picture():
+    media = '<media:content url="https://a.test/pic.jpg" medium="image"/>'
+    item = (
+        "<item><title>A</title><link>https://a.test/1</link>"
+        f"<pubDate>Wed, 18 Mar 2026 10:00:00 GMT</pubDate>{media}</item>"
+    )
+    body = (
+        '<?xml version="1.0"?><rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">'
+        f"<channel><title>Feed</title>{item}</channel></rss>"
+    ).encode()
+
+    (article,) = await _read(body)
+
+    assert article.image_url == "https://a.test/pic.jpg"

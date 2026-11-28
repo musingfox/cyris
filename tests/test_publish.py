@@ -6,12 +6,14 @@ from pathlib import Path
 
 import httpx
 import pytest
+import respx
+from fakes import ModuleStandIn
 
 from cyris.adapters.output import pages_deploy
 from cyris.adapters.output import publish as publish_mod
 from cyris.adapters.output.html_digest import HtmlDigestWriter
-from cyris.adapters.output.pages_deploy import DeploymentRecord
-from cyris.adapters.output.publish import publish_site
+from cyris.adapters.output.pages_deploy import DeploymentRecord, PagesDeployError
+from cyris.adapters.output.publish import page_serves, publish_site
 from cyris.domain.models import DigestContent
 from cyris.service_layer import vote_order
 
@@ -482,3 +484,159 @@ def test_pages_own_redirect_to_the_clean_url_still_reads(monkeypatch, read):
     _redirected(monkeypatch, "https://proj.pages.dev/2026-08-20-morning")
 
     assert _ARCHIVE_READS[read]()
+
+
+def _pages_answer(monkeypatch, *answers) -> list[str]:
+    """publish's own httpx.get answers each body in turn, the last repeating; an exception is
+    raised instead. Only the name publish reads is replaced."""
+    calls: list[str] = []
+
+    def get(url, **_kwargs):
+        calls.append(url)
+        answer = answers[min(len(calls), len(answers)) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return httpx.Response(200, content=answer, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(publish_mod, "httpx", ModuleStandIn(httpx, get=get))
+    return calls
+
+
+class _CountingManifest(_Manifest):
+    def __init__(self) -> None:
+        super().__init__()
+        self.loads = 0
+
+    def load(self) -> dict[str, str]:
+        self.loads += 1
+        return super().load()
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_a_probe_failing_other_than_404_refuses_the_first_publish(monkeypatch, status):
+    """Only a 404 means the project is absent; anything else is a site we cannot read."""
+    runs = _fake_deploy(monkeypatch)
+    created = []
+
+    def refused(_self):
+        raise PagesDeployError("no", status)
+
+    monkeypatch.setattr(publish_mod.PagesClient, "has_deployments", refused)
+    monkeypatch.setattr(publish_mod.PagesClient, "create_project", lambda _self: created.append(1))
+    _pages_answer(monkeypatch, LIVE_PAGE.encode())
+
+    assert _publish() is False
+    assert (created, runs) == ([], [])
+
+
+def test_a_missing_token_stops_the_publish_before_any_read(monkeypatch):
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN")
+    runs = _fake_deploy(monkeypatch)
+    _pages_answer(monkeypatch, LIVE_PAGE.encode())
+    manifest = _CountingManifest()
+
+    assert publish_site({"/x.html": b"x"}, SLUG, manifest, "cyris-digest", _Receipts()) is False
+    assert (manifest.loads, runs) == (0, [])
+
+
+def _spend_on_deploy(monkeypatch, left: float, record: DeploymentRecord = LANDED) -> None:
+    """A deploy that leaves `left` seconds of the publish budget, on a clock the test holds."""
+    now = [0.0]
+    monkeypatch.setattr(publish_mod, "_clock", lambda: now[0])
+    _fake_deploy(monkeypatch, records=(record,))
+    deploy = publish_mod.PagesClient.deploy_manifest
+
+    def spending(*args, **kwargs):
+        now[0] = publish_mod.PUBLISH_BUDGET_SECONDS - left
+        return deploy(*args, **kwargs)
+
+    monkeypatch.setattr(publish_mod.PagesClient, "deploy_manifest", spending)
+
+
+def test_no_stage_poll_starts_without_budget_for_its_worst_case(monkeypatch):
+    active = DeploymentRecord("dep-1", "https://ab12.cyris-digest.pages.dev", "deploy", "active")
+    # One second short of a poll's worst case: its wait, then a request that times out.
+    worst_case = publish_mod.STAGE_INTERVAL_SECONDS + pages_deploy.TIMEOUT_SECONDS
+    _spend_on_deploy(monkeypatch, left=worst_case - 1, record=active)
+    polled = []
+    monkeypatch.setattr(
+        publish_mod.PagesClient, "get_deployment", lambda _self, _id: polled.append(1) or active
+    )
+    _pages_answer(monkeypatch, LIVE_PAGE.encode())
+
+    _publish()
+
+    assert polled == []
+
+
+@pytest.mark.parametrize(("short_by", "live"), [(1, False), (0, True)], ids=["short", "exact"])
+def test_the_live_page_check_starts_only_when_its_worst_case_fits(monkeypatch, short_by, live):
+    worst_case = publish_mod.VERIFY_INTERVAL_SECONDS + publish_mod.VERIFY_TIMEOUT_SECONDS
+    _spend_on_deploy(monkeypatch, left=worst_case - short_by)
+    calls = _pages_answer(monkeypatch, LIVE_PAGE.encode())
+
+    assert _publish() is live
+    assert bool(calls) is live
+
+
+def test_a_failed_page_check_is_polled_again(monkeypatch):
+    _fake_deploy(monkeypatch)
+    calls = _pages_answer(monkeypatch, httpx.ConnectError("dropped"), LIVE_PAGE.encode())
+
+    assert _publish() is True
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        '<html><head><meta name="cyris-issue" content="2026-08-21-morning"></head></html>',
+        "<html><head><title>CYRIS // 2026-08-21 · morning</title></head></html>",
+    ],
+    ids=["later-receipt", "neighbouring-legacy-title"],
+)
+def test_a_page_naming_another_issue_is_not_live(monkeypatch, page):
+    _fake_deploy(monkeypatch)
+    _pages_answer(monkeypatch, page.encode())
+
+    assert _publish() is False
+
+
+def test_the_live_page_check_follows_a_redirect(monkeypatch):
+    _fake_deploy(monkeypatch)
+    with respx.mock:
+        moved = respx.get(f"https://cyris-digest.pages.dev/{SLUG}").mock(
+            return_value=httpx.Response(308, headers={"Location": f"/{SLUG}/"})
+        )
+        landing = respx.get(f"https://cyris-digest.pages.dev/{SLUG}/").mock(
+            return_value=httpx.Response(200, text=LIVE_PAGE)
+        )
+
+        assert _publish() is True
+
+    assert (moved.call_count, landing.call_count) == (1, 1)
+
+
+def test_the_byte_check_wants_exactly_the_rendered_bytes(monkeypatch):
+    rendered = "<html>the rendered issue</html>"
+    expected = rendered.encode()
+
+    # Bytes equal to the render, but not the same object as it.
+    _pages_answer(monkeypatch, rendered.encode())
+    assert page_serves("cyris-digest", f"/{SLUG}.html", expected)
+    _pages_answer(monkeypatch, expected + b"<!-- an older tail -->")
+    assert not page_serves("cyris-digest", f"/{SLUG}.html", expected)
+
+
+@respx.mock
+def test_the_byte_check_follows_a_redirect():
+    expected = b"<html>the rendered issue</html>"
+    moved = respx.get(f"https://cyris-digest.pages.dev/{SLUG}").mock(
+        return_value=httpx.Response(308, headers={"Location": f"/{SLUG}/"})
+    )
+    landing = respx.get(f"https://cyris-digest.pages.dev/{SLUG}/").mock(
+        return_value=httpx.Response(200, content=expected)
+    )
+
+    assert page_serves("cyris-digest", f"/{SLUG}.html", expected)
+    assert (moved.call_count, landing.call_count) == (1, 1)

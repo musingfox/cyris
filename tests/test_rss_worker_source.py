@@ -55,6 +55,19 @@ async def test_rows_map_to_articles_with_lane_from_config():
 
 @respx.mock
 @pytest.mark.asyncio
+async def test_a_buffered_rows_author_is_kept():
+    route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[ROW]))
+
+    (article,) = await CloudflareRssSource(WORKER, "tok").fetch_articles(
+        after=AFTER, before=BEFORE, sources={}
+    )
+
+    assert route.call_count == 1
+    assert article.author == "Ada"
+
+
+@respx.mock
+@pytest.mark.asyncio
 async def test_a_buffered_image_url_reaches_the_article():
     rows = [{**ROW, "image_url": "https://a.test/1.jpg"}]
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=rows))

@@ -127,3 +127,14 @@ def test_both_problems_are_named_when_both_hold() -> None:
 def test_a_stored_time_in_the_workers_z_form_is_read_as_utc() -> None:
     health = FeedHealth("Feed", 0, None, None, None, "2026-09-01T00:00:00.000Z")
     assert health.problems(NOW) == [f"no article in {QUIET_DAYS} days"]
+
+
+@pytest.mark.parametrize(
+    "stamp", ["2026-10-01T00:00:00", "2026-10-01T08:00:00+08:00"], ids=["naive", "offset"]
+)
+def test_a_stamp_is_read_as_its_own_instant(stamp: str) -> None:
+    """Both name 2026-10-01 00:00 UTC, exactly QUIET_DAYS before `now`."""
+    health = FeedHealth("Feed", 0, None, None, None, stamp)
+    now = datetime(2026, 10, 1, tzinfo=UTC) + timedelta(days=QUIET_DAYS)
+
+    assert health.findings(now) == ["quiet"]

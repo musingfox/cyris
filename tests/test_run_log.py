@@ -132,3 +132,11 @@ def test_newest_skips_a_preview_and_carries_the_published_link() -> None:
 
 def test_newest_with_no_run_is_none() -> None:
     assert D1RunLog(SqliteD1(), "").newest() is None
+
+
+def test_a_run_that_was_not_degraded_is_recorded_as_zero() -> None:
+    log = D1RunLog(SqliteD1(), "sha")
+
+    log.record({"status": "ok", "period": "morning", "dry_run": False, "degraded": False})
+
+    assert log.last()["degraded"] == 0

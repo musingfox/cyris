@@ -94,3 +94,15 @@ def test_a_missing_token_is_named_on_stderr(tmp_path, fake_d1, monkeypatch, caps
     assert code != 0
     assert "CLOUDFLARE_API_TOKEN" in capsys.readouterr().err
     assert fake_d1.queries == []
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["flat", "with-a-subdirectory"])
+def test_only_the_archives_files_are_listed(tmp_path, fake_d1, nested):
+    page = tmp_path / ("archive/a.html" if nested else "a.html")
+    page.parent.mkdir(exist_ok=True)
+    page.write_bytes(b"hello")
+    (tmp_path / ".DS_Store").write_bytes(b"junk")
+
+    assert backfill.main(["--html-dir", str(tmp_path), "--database-id", "x"]) == 0
+    path = "/" + page.relative_to(tmp_path).as_posix()
+    assert D1PagesManifest(fake_d1).load() == {path: asset_hash(b"hello", "html")}

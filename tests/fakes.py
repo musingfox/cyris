@@ -276,6 +276,36 @@ class CountingD1(SqliteD1):
         return super().query(sql, params)
 
 
+class ModuleStandIn:
+    """`module`, except the names given: a stand-in for one module's global of that name.
+
+    `monkeypatch.setattr(pages_deploy, "httpx", ModuleStandIn(httpx, Client=Routed))` changes
+    what pages_deploy reads and nothing any other module reads.
+    """
+
+    def __init__(self, module, **names):
+        self._module = module
+        self.__dict__.update(names)
+
+    def __getattr__(self, name):
+        return getattr(self._module, name)
+
+
+class BoundParamsLimitedD1(SqliteD1):
+    """SqliteD1 that also enforces D1's bound-parameter ceiling.
+
+    stdlib sqlite3 binds thousands of parameters, so a statement D1 refuses passes here.
+    The ceiling is read from `MAX_BOUND_PARAMS` by name, the number every writer chunks by.
+    """
+
+    def query(self, sql, params=None):
+        from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, D1Error
+
+        if len(params or []) > MAX_BOUND_PARAMS:
+            raise D1Error(f"HTTP 400: too many SQL variables ({len(params)}): SQLITE_ERROR")
+        return super().query(sql, params)
+
+
 class CompoundSelectLimitedD1(SqliteD1):
     """SqliteD1 that also enforces D1's compound-SELECT ceiling.
 
