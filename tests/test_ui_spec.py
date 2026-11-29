@@ -919,7 +919,7 @@ def test_the_page_title_is_the_display_component(page: str) -> None:
     } <= set(_parsed(page)[".display"])
 
 
-def test_the_raw_page_head_is_the_prototype_page_head() -> None:
+def test_the_raw_page_head_is_a_gapped_grid() -> None:
     assert _parsed("raw")[".page-head"] == {
         "display: grid",
         "gap: var(--s-4)",
@@ -973,7 +973,7 @@ def test_every_meta_row_is_one_base_rule() -> None:
     assert digest[".meta"] == layout | digest[".label"]
 
 
-def test_the_masthead_is_the_prototype_digest_head() -> None:
+def test_the_masthead_takes_the_digest_head_rules() -> None:
     digest = _parsed("digest")
     assert {
         "display: grid",
@@ -1150,7 +1150,7 @@ def test_digest_prose_stops_at_the_measure(key: str) -> None:
     assert _declared(_parsed("digest")[key], "max-width") == ["var(--measure-wide)"]
 
 
-def test_archive_rows_are_the_prototype_rows_and_wrap_them_on_phones() -> None:
+def test_archive_rows_share_the_list_row_and_wrap_on_phones() -> None:
     index = _parsed("index")
     # The row itself is the shared list row; the archive adds only its columns.
     assert 'class="list-row archive-row"' in _source("index")
@@ -1175,7 +1175,7 @@ def test_the_digest_link_takes_taps_over_its_whole_card_or_row() -> None:
     assert rules[".btn.sm.digest-link::after"] == {"inset: 0"}
 
 
-def test_the_headline_card_is_the_prototype_card() -> None:
+def test_the_headline_card_rules() -> None:
     index = _parsed("index")
     card = index[".front-card"]
     assert {
@@ -1211,7 +1211,7 @@ def test_the_raw_state_column_fits_the_larger_state_label() -> None:
     assert "grid-template-columns: 96px 1fr auto" in raw["@media (max-width: 720px) | .raw-row"]
 
 
-def test_the_triage_card_is_the_prototype_card() -> None:
+def test_the_triage_card_rules() -> None:
     raw = _parsed("raw")
     card = raw[".card"]
     assert {
@@ -1246,7 +1246,7 @@ def test_raw_rows_put_the_title_on_its_own_line_at_the_one_breakpoint() -> None:
     assert [key for key in raw if key.startswith("@media (max-width: 640px)")] == []
 
 
-def test_raw_rows_are_the_prototype_rows() -> None:
+def test_raw_rows_are_list_rows_with_their_own_columns() -> None:
     raw = _parsed("raw")
     # The row itself is the shared list row; raw adds its columns and baseline.
     assert 'class="list-row raw-row"' in _source("raw")
