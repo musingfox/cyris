@@ -9,8 +9,8 @@ tenant's own issue. Then it gives each tenant a newsletter address and invites a
 Why each tenant has a SQLite Durable Object of its own is
 [ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md), and why its pages are
 stored there too is [ADR-0029](decisions/0029-a-hosted-tenants-pages-live-in-its-durable-object.md).
-What the hosted Worker is, and what it does not do yet, is in `docs/architecture.md` §6, *Hosted
-mode is a separate Worker*. Why the tenant list is a registry Durable Object and not a line of
+What the hosted Worker is is in `docs/architecture.md` §6, *Hosted mode is a separate Worker*,
+and what it refuses is [below](#what-the-worker-refuses). Why the tenant list is a registry Durable Object and not a line of
 config is [ADR-0030](decisions/0030-the-operator-registry-is-one-sqlite-durable-object.md).
 Why each tenant's RSS is polled hourly by this Worker into a buffer in the tenant's own object,
 and what that costs against Cloudflare's limits, is

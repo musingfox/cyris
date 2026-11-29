@@ -235,7 +235,7 @@ Every vote lands on an article a reader already saw, so nothing measures what th
 throws away. A blind-label round does: it draws filter candidates, kept and rejected,
 news and not, shows them on `/labels` without the pipeline's verdict, and scores the
 filter and the embedding preference against the answers. The sample and its answers are
-D1 `blind_labels` (`docs/architecture.md` §4).
+D1 `blind_labels` (described in `src/cyris/adapters/store/schema.sql`).
 
 1. If the deployment's image predates `/labels`, ship one first, as in
    [Two ways to ship a new image](#two-ways-to-ship-a-new-image).
