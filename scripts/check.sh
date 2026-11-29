@@ -8,3 +8,6 @@ bun install --frozen-lockfile
 uv run ruff check src/ tests/ scripts/
 uv run ruff format --check src/ tests/ scripts/
 uv run pytest
+# Advisory only: names a docs/architecture.md section whose covered paths changed while it did not.
+# It prints and never fails, and `|| true` keeps even a crash from changing this script's status.
+uv run python scripts/docs_path_reminder.py || true

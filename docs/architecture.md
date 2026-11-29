@@ -29,6 +29,7 @@ Pipeline: **Fetch → Store → Score → Process → Output**, orchestrated end
 `service_layer/run_digest.py`. The CLI parses arguments and calls it; it holds no logic of its own.
 
 ## 2. Wiring
+<!-- covers: src/cyris/bootstrap.py, src/cyris/service_layer/ports.py, src/cyris/adapters/store/d1.py -->
 
 ```mermaid
 flowchart TB
@@ -64,6 +65,7 @@ and what `build_deps` puts in them. Every D1 store reaches its tables through on
 D1 over REST, a local SQLite file, a hosted tenant's Durable Object, or the operator's route to one.
 
 ### Local filesystem: a local install's home, never a cloud deployment's
+<!-- covers: src/cyris/config.py, src/cyris/adapters/store/local_d1.py, docker-compose.yml -->
 
 A cloud deployment has no local disk and writes nothing locally; publishing and embedding touch no
 disk ([ADR-0004](decisions/0004-publish-over-pages-rest-without-r2.md),
@@ -82,6 +84,7 @@ The `--output PATH` that `cyris run --dry-run` and `cyris regenerate` take write
 person to open and nothing else; it is not a store and needs no place in §4.
 
 ### Two wiring strengths
+<!-- covers: src/cyris/service_layer/ports.py, src/cyris/bootstrap.py -->
 
 A boundary **via Protocol** (`ports.py`) is cheap to swap: a new implementation never touches the
 core. A **direct injection** is every other `Deps` field: the core calls it directly, so a second
@@ -93,6 +96,7 @@ tenant's run meters both, and Clef, in `adapters/hosted_spend.py`
 ([ADR-0038](decisions/0038-a-hosted-tenants-ai-spend-is-metered-in-the-registry.md)).
 
 ### `diagnostics/` — the tools that inspect the deployment
+<!-- covers: src/cyris/diagnostics/** -->
 
 `src/cyris/diagnostics/` holds the tools whose subject is the deployment rather than the digest.
 `tests/test_core_imports.py` fails if `service_layer/` or `domain/` imports `cyris.adapters` or
@@ -105,6 +109,7 @@ blocking HTTP client ([ADR-0002](decisions/0002-article-repository-stays-synchro
 ## 3. How a digest is made
 
 ### 3.1 Two ingestion paths
+<!-- covers: workers/rss/**, workers/newsletter/**, src/cyris/adapters/fetch/**, src/cyris/service_layer/ingest.py, docker/crontab -->
 
 ```mermaid
 flowchart LR
@@ -209,6 +214,7 @@ hostname allowlist, and has its own rule set — see
 `adapters/fetch/newsletter.py`.
 
 ### 3.2 From articles to a digest
+<!-- covers: src/cyris/service_layer/**, src/cyris/domain/**, src/cyris/adapters/clef.py, src/cyris/adapters/store/suppressions.py, src/cyris/adapters/store/digests.py, src/cyris/adapters/store/newsletter_dedup.py -->
 
 `fetch_all_articles` merges every `FetchSource`, **deduplicating by URL — last source wins**. A
 source that throws is logged and skipped; the run continues degraded rather than failing. The
@@ -327,6 +333,7 @@ A run whose scoring, filter or summarize step went on without the LLM's answer i
 (`is_degraded_run` in `domain/models.py`), and its notification, page and mail say so.
 
 ## 4. Data residency
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, workers/app/src/tenant_registry.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -372,12 +379,14 @@ store and the RSS buffer share one database on purpose, with different lifecycle
   in R2 `musingfox-media`, outside the pipeline (§6).
 
 ### One store, one truth
+<!-- covers: src/cyris/adapters/store/d1.py, src/cyris/config.py -->
 
 `D1ArticleStore` satisfies `ArticleRepository`, and `[store] backend` picks where its tables are:
 `d1` over Cloudflare, or `sqlite`, the default, in the local file. **They are alternatives, never a
 pair** ([ADR-0003](decisions/0003-one-home-per-backend.md)).
 
 ## 5. Configuration: four grades
+<!-- covers: src/cyris/config.py, src/cyris/settings_fields.json -->
 
 Every setting belongs to exactly one grade. Mixing them is what makes a deployment un-portable.
 What each of these choices costs to host is `docs/hosting-and-cost.md`.
@@ -390,6 +399,7 @@ What each of these choices costs to host is `docs/hosting-and-cost.md`.
 | **D · Runtime-mutable** | **D1 `settings`**, or the same table in a `sqlite` install's file | a write, effective next run (the type size: within a minute) | the reader, in the UI |
 
 ### Where each grade is listed
+<!-- covers: src/cyris/config.py, workers/app/src/index.js, workers/app/src/router.js, src/cyris/settings_fields.json, .env.example, src/cyris/diagnostics/config_show.py, src/cyris/diagnostics/doctor.py -->
 
 No table here lists the settings; each grade's own home is the list.
 
@@ -409,6 +419,7 @@ No table here lists the settings; each grade's own home is the list.
 (`diagnostics/config_show.py`); judging them is `cyris doctor`'s job (`diagnostics/doctor.py`).
 
 ### Provider defaults, and why these values
+<!-- covers: src/cyris/provider_defaults.json, src/cyris/reasoning_effort_defaults.json -->
 
 `src/cyris/provider_defaults.json` holds what a provider runs with when the config names a
 provider but no model, and the embedding model each provider defaults to.
@@ -451,6 +462,7 @@ measured per embedding model
 ([ADR-0017](decisions/0017-suppression-is-a-relative-outlier-with-a-reason-and-a-clock.md)).
 
 ### Where a Preview's settings live
+<!-- covers: wrangler.toml -->
 
 A Preview of `cyris-app` (`[previews]` in `wrangler.toml`, such as `staging`, reached as
 [ADR-0021](decisions/0021-previews-answer-only-on-a-preview-only-custom-domain.md) records)
@@ -497,6 +509,7 @@ The failure would be silent, because every write lands somewhere real. Suppose a
 A Preview's durable state takes a place in §4 like any other.
 
 ### Where grade D lives
+<!-- covers: src/cyris/settings_fields.json, src/cyris/settings_starting_values.json, settings.example.toml, src/cyris/bootstrap.py -->
 
 D1 `settings` is a key/value table of dotted paths into `AppConfig`, JSON-encoded.
 `bootstrap.load_effective_config` is the **single seam** every entrypoint resolves through. Why
@@ -534,6 +547,7 @@ row that holds a newsletter source's review stays
 ([ADR-0050](decisions/0050-mail-from-an-unknown-sender-becomes-a-source-the-reader-keeps-or-stops.md)).
 
 ### The schedule and its catch-up
+<!-- covers: workers/app/src/schedule.js, src/cyris/service_layer/schedule.py, workers/app/test/schedule_cases.json, wrangler.toml -->
 
 The tick is an hourly Workers Cron Trigger (the repo-root `wrangler.toml`) running
 `cyris run --if-due`. **The Worker asks the schedule first and wakes the container only on a
@@ -561,6 +575,7 @@ Credentials never live in `cyris.toml`. Each config model injects its own from t
 find.
 
 ## 6. Deployment, and how it fails
+<!-- covers: wrangler.toml, wrangler.hosted.toml, .github/workflows/**, docker/entrypoint.sh, workers/app/src/index.js, workers/app/src/hosted.js, src/cyris/entrypoints/**, src/cyris/adapters/output/publish.py, src/cyris/adapters/output/pages_deploy.py, src/cyris/adapters/store/migrations.py, scripts/prune_archive.py, scripts/backfill_pages_manifest.py -->
 
 ```
 Cloudflare
