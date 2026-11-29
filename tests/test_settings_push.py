@@ -7,6 +7,7 @@ from fakes import SqliteD1, settings_toml
 from typer.testing import CliRunner
 
 from cyris.adapters.store.settings import D1Settings
+from cyris.config import GRADE_D_KEYS
 from cyris.entrypoints.cli import app
 
 pytestmark = pytest.mark.integration
@@ -41,6 +42,35 @@ def test_an_empty_d1_gets_every_key_from_a_complete_file(tmp_path: Path, d1: Sql
     assert result.stdout.rstrip().endswith(
         f"Added 27 of 27 settings from {config_path}; 0 kept; 0 still missing."
     )
+
+
+def test_a_sqlite_installs_push_fills_an_empty_d1(tmp_path: Path, monkeypatch) -> None:
+    """The load applied the schema to the local file, not to the D1 the push reaches."""
+    db = SqliteD1(with_schema=False)
+    monkeypatch.setattr("cyris.adapters.store.d1.D1Client", lambda **_kw: db)
+    monkeypatch.setenv("CYRIS_STORE_DATABASE_ID", "db")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "tok")
+    store = f'[store]\nbackend = "sqlite"\nsqlite_path = "{tmp_path / "s.sqlite3"}"\n\n'
+
+    result, _ = _push(tmp_path, store + settings_toml())
+
+    assert result.exit_code == 0, result.output
+    assert set(D1Settings(db).all()) == set(GRADE_D_KEYS)
+
+
+def test_an_invalid_row_hides_no_valid_row_from_the_push(tmp_path: Path, d1: SqliteD1) -> None:
+    # Read back in insertion order: the invalid row comes before the valid one.
+    d1.query(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
+        ["digest.max_articles_per_digest", "0", "2026-09-19T00:00:00+00:00"],
+    )
+    D1Settings(d1).set({"llm_provider.model": "gemini-3.8-flash"})
+
+    result, _ = _push(tmp_path, settings_toml(**{"llm_provider.model": "gemini-3.7-flash"}))
+
+    assert result.exit_code == 0, result.output
+    assert D1Settings(d1).all()["llm_provider.model"] == "gemini-3.8-flash"
 
 
 def test_a_row_d1_holds_is_kept_whatever_the_file_says(tmp_path: Path, d1: SqliteD1) -> None:

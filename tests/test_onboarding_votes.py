@@ -6,7 +6,8 @@ on it, as `/labels` does, so a vote is a human verdict with `triaged_at`. A card
 the reader left alone is never sent, so it has no row at all. The wizard's own
 vote-similarity body is stored here through the real route too.
 
-The handlers are called directly with the body the page sends: what a browser
+A vote goes through the route with no socket bound (`tests/pairclient.py`); the
+other handlers are called directly with the body the page sends. What a browser
 does with them is `scripts/onboarding_probe.py`'s.
 """
 
@@ -16,6 +17,7 @@ from unittest import mock
 
 import pytest
 from fakes import SqliteD1
+from pairclient import ask
 
 from cyris.adapters.fetch.onboarding_cards import CARDS_PER_SOURCE, OnboardingArticles
 from cyris.adapters.store.d1_store import D1ArticleStore
@@ -124,7 +126,10 @@ async def _cards(deployment: Deployment) -> tuple[int, dict]:
 
 
 async def _vote(deployment: Deployment, votes) -> tuple[int, dict]:
-    return await _call(deployment.server._handle_post_onboarding_votes, {"votes": votes})
+    answer = await ask(
+        deployment.server._app, "POST", "/api/onboarding/votes", json={"votes": votes}
+    )
+    return answer.status, answer.json()
 
 
 class TestTheCards:
@@ -180,6 +185,8 @@ class TestTheVotes:
         )
 
         assert status == 200, body
+        # The wizard reads a write's answer by its `ok`.
+        assert body["ok"] is True
         assert (body["accepted"], body["rejected"]) == ([up], [down])
         rows = deployment.rows()
         assert set(rows) == {up, down}
@@ -232,6 +239,7 @@ class TestTheVotes:
         status, body = await _vote(deployment, [{"url": gone, "vote": "down"}])
 
         assert status == 409 and body["missing"] == [gone]
+        assert body["ok"] is False
         assert deployment.rows() == {}
 
     @pytest.mark.parametrize(

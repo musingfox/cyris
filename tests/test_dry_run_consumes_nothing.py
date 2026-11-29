@@ -54,6 +54,21 @@ def test_a_run_acks_the_newsletter_queue(cfg) -> None:
     assert _newsletter_source(build_deps(cfg))._ack_enabled is True
 
 
+def test_a_newsletter_worker_without_its_token_is_not_pulled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
+    monkeypatch.delenv("CYRIS_WORKER_TOKEN", raising=False)
+    config_path = tmp_path / "cyris.toml"
+    config_path.write_text(CONFIG.format(vault=tmp_path), encoding="utf-8")
+    sources_path = tmp_path / "sources.yaml"
+    sources_path.write_text(SOURCES, encoding="utf-8")
+
+    deps = build_deps(load_files(config_path, sources_path, TEST_SETTINGS))
+
+    assert [s for s in deps.fetch_sources if type(s).__name__ == "CloudflareNewsletterSource"] == []
+
+
 def test_a_preview_leaves_the_newsletter_queue_alone(cfg) -> None:
     assert _newsletter_source(build_deps(cfg, dry_run=True))._ack_enabled is False
 

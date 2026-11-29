@@ -212,6 +212,21 @@ def test_each_provider_builds_its_own_embedder(monkeypatch):
     assert type(build_embedder(cfg)).__name__ == "GeminiEmbedder"
 
 
+def test_an_embedder_named_gemini_at_run_time_is_gemini(monkeypatch):
+    from cyris.bootstrap import make_embedder
+
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    # Built at run time, as a settings row or a form decodes it: equal, not the same object.
+    provider = "".join(["gem", "ini"])
+
+    try:
+        embedder = make_embedder(provider, "")
+    except IndexError as e:  # gemini reads one variable; it is never keyed as Workers AI
+        embedder = e
+
+    assert isinstance(embedder, GeminiEmbedder), embedder
+
+
 def test_the_feature_off_means_no_embedder_at_all():
     from fakes import make_config
 
@@ -358,6 +373,91 @@ def test_vote_sim_refuses_a_threshold_option(tmp_path: Path, monkeypatch) -> Non
     result = runner.invoke(app, ["vote-sim", "--threshold", "0.5", "--sources", str(sources)])
 
     assert result.exit_code == 2
+
+
+class _UpDownEmbedder:
+    """Upvotes on one axis, downvotes on another; each candidate's up cosine is in its title."""
+
+    UPS = {f"P{i}": 0.05 + 0.09 * i for i in range(10)}
+
+    def __init__(self) -> None:
+        self.usage = None
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        out = []
+        for text in texts:
+            if text.startswith("U"):
+                out.append([0.0, 1.0, 0.0])
+            elif text.startswith("S"):
+                out.append([1.0, 0.0, 0.0])
+            else:
+                up = self.UPS[text]
+                out.append([0.3, up, (1 - 0.09 - up * up) ** 0.5])
+        return out
+
+
+def _closest_to_upvotes(tmp_path: Path, monkeypatch, *, enabled: bool) -> list[str]:
+    """The titles vote-sim lists closest to the upvotes."""
+    from datetime import UTC, datetime, timedelta
+
+    from fakes import seeded_sqlite
+
+    from cyris.adapters.store.d1_store import D1ArticleStore
+    from cyris.domain.models import Article, Lane
+
+    def build_embedder(cfg):
+        # As the real one: no embedder while the feature is off.
+        return _UpDownEmbedder() if cfg.app.vote_similarity.enabled else None
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("cyris.bootstrap.build_embedder", build_embedder)
+    state = tmp_path / "state.sqlite3"
+    (tmp_path / "cyris.toml").write_text(f'[store]\nsqlite_path = "{state}"\n')
+    client = seeded_sqlite(
+        state, **{"vote_similarity.enabled": enabled, "vote_similarity.provider": "gemini"}
+    )
+    sources = tmp_path / "sources.yaml"
+    sources.write_bytes((Path(__file__).parent.parent / "sources.example.yaml").read_bytes())
+    now = datetime.now(UTC)
+    titles = ["U0", "U1", "U2", "S0", "S1", "S2", *_UpDownEmbedder.UPS]
+    store = D1ArticleStore(client)
+    store.save(
+        [
+            Article(
+                id=i,
+                title=title,
+                url=f"https://example.com/{title}",
+                content="c",
+                published_at=now - timedelta(hours=1),
+                source_name="Src",
+                source_lane=Lane.READ,
+            )
+            for i, title in enumerate(titles)
+        ]
+    )
+    store.record_verdicts(
+        accepted=[f"https://example.com/U{i}" for i in range(3)],
+        rejected=[f"https://example.com/S{i}" for i in range(3)],
+        at=now,
+    )
+
+    result = runner.invoke(app, ["vote-sim", "--show", "2", "--sources", str(sources)])
+
+    assert result.exit_code == 0, result.output
+    section = result.output.split("CLOSEST TO UPVOTES")[1]
+    return [line.split()[-1] for line in section.splitlines() if line.startswith("  ")]
+
+
+def test_vote_sim_lists_the_candidates_nearest_the_upvotes_first(tmp_path, monkeypatch) -> None:
+    closest = _closest_to_upvotes(tmp_path, monkeypatch, enabled=True)
+
+    assert closest == ["P9", "P8"]
+
+
+def test_vote_sim_previews_while_the_feature_is_off(tmp_path, monkeypatch) -> None:
+    closest = _closest_to_upvotes(tmp_path, monkeypatch, enabled=False)
+
+    assert closest == ["P9", "P8"]
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404])

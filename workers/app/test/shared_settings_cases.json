@@ -558,6 +558,29 @@
       "answer": {"ok": false, "field": "vote_similarity.provider", "error": "Embedding provider is locked here. Not included in your plan."}
     },
     {
+      "name": "a vote save is not refused over a locked key the route does not save",
+      "path": "/api/settings/vote-similarity",
+      "locked": {"llm_provider.provider": "operator-set"},
+      "stored": {"llm_provider.provider": "anthropic", "llm_provider.model": "claude-haiku-5-5", "vote_similarity.provider": "workers_ai", "vote_similarity.model": "", "vote_similarity.enabled": false, "vote_similarity.max_seeds": 100},
+      "body": {"enabled": false, "provider": "workers_ai", "model": "", "max_seeds": 200},
+      "status": 200,
+      "answer": {
+        "ok": true,
+        "values": {"vote_similarity.enabled": false, "vote_similarity.provider": "workers_ai", "vote_similarity.model": "", "vote_similarity.max_seeds": 200},
+        "detail": "Not checked here: the service's operator provides the embedder.",
+        "note": "Saved. The next digest run picks this up."
+      },
+      "self_hosted": {
+        "status": 200,
+        "answer": {
+          "ok": true,
+          "values": {"vote_similarity.enabled": false, "vote_similarity.provider": "workers_ai", "vote_similarity.model": "", "vote_similarity.max_seeds": 200},
+          "detail": "Not checked: vote similarity is off. Turning it on checks the embedder first.",
+          "note": "Saved. The next digest run picks this up."
+        }
+      }
+    },
+    {
       "name": "the locked webhook turned off as it is held is saved",
       "path": "/api/settings/notify",
       "locked": {"notify.discord_webhook_url": "operator-set"},

@@ -4,6 +4,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fakes import FakeLLM, RecordingD1, make_config
@@ -261,13 +262,62 @@ def test_a_rerun_dry_run_writes_the_render_and_one_run_record(tmp_path: Path, wi
     wire(cfg, deps)
     out = tmp_path / "out.html"
 
-    result = _run(tmp_path, "2026-10-14", "evening", "--mode", "rerun", "--output", str(out))
+    # Built at run time, as argv hands it over: equal to the literal, not the same object.
+    mode = "".join(["re", "run"])
+    result = _run(tmp_path, "2026-10-14", "evening", "--mode", mode, "--output", str(out))
 
     assert result.exit_code == 0, result.output
     assert out.read_text(encoding="utf-8") == rendered[-1]
     rows = db.query("SELECT dry_run, summary FROM digest_runs").rows
     assert [row["dry_run"] for row in rows] == [1]
     assert json.loads(rows[0]["summary"])["rerun_of"] == "2026-10-14"
+
+
+def test_a_rerun_whose_publish_lands_says_so_and_exits_0(tmp_path: Path, wire) -> None:
+    db = RecordingD1()
+    cfg = _config(tmp_path)
+    published: list[str] = []
+    deps = _rerun_deps(
+        tmp_path,
+        db,
+        cfg,
+        [_scores(), _sections()],
+        publish_site=lambda pages, slug: published.append(slug) or True,
+    )
+    deps = replace(deps, page_serves=lambda path, body: True)
+    deps.store.save([_article()])
+    D1DigestInputStore(db).save(*ISSUE, [_article().url])
+    wire(cfg, deps)
+
+    result = _run(tmp_path, "2026-10-14", "evening", "--mode", "rerun", "--publish")
+
+    assert result.exit_code == 0, result.output
+    assert len(published) == 1
+    assert f"Published {published[0]}" in result.stdout
+
+
+def test_a_publishing_rerun_with_nothing_pending_publishes_nothing_and_fails(
+    tmp_path: Path, wire, monkeypatch
+) -> None:
+    """A rerun whose recorded inputs suppression dropped ends `no_pending` and publishes
+    nothing; with --publish that is a failure, not a published issue."""
+    published: list[str] = []
+    cfg = _config(tmp_path)
+    deps = _rerun_deps(
+        tmp_path, RecordingD1(), cfg, [], publish_site=lambda p, s: published.append(s) or True
+    )
+    wire(cfg, deps)
+
+    async def nothing_pending(deps, options):
+        return SimpleNamespace(status="no_pending", rendered=None, later=None, slug=None)
+
+    monkeypatch.setattr("cyris.service_layer.run_digest.run_digest", nothing_pending)
+
+    result = _run(tmp_path, "2026-10-14", "evening", "--mode", "rerun", "--publish")
+
+    assert result.exit_code == 1, result.output
+    assert "Published" not in result.stdout
+    assert published == []
 
 
 def test_the_regenerate_wiring_has_no_vote_sync(tmp_path: Path, monkeypatch) -> None:

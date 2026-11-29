@@ -58,11 +58,11 @@ def run(tmp_path, *args):
     )
 
 
-def draw(tmp_path, *extra, min_rejected="4"):
+def draw(tmp_path, *extra, min_rejected="4", size="8"):
     return run(
         tmp_path,
         "draw",
-        *("--since", SINCE, "--seed", "3", "--size", "8", "--min-rejected", min_rejected),
+        *("--since", SINCE, "--seed", "3", "--size", size, "--min-rejected", min_rejected),
         *extra,
     )
 
@@ -246,6 +246,100 @@ class TestReport:
         assert result.exit_code == 1
         assert "No item is labeled up or down yet" in result.output
         assert embedder.payloads == []
+
+    def test_skipped_and_unanswered_items_are_counted_apart(self, deployment, monkeypatch) -> None:
+        tmp_path, db = deployment
+        assert draw(tmp_path).exit_code == 0
+        rows = db.query("SELECT url FROM blind_labels ORDER BY position").rows
+        for row, label in zip(rows, ["up", "skip", "skip"], strict=False):
+            db.query("UPDATE blind_labels SET label = ? WHERE url = ?", [label, row["url"]])
+        monkeypatch.setattr("cyris.bootstrap.make_embedder", lambda p, m: FakeEmbedder(set()))
+
+        result = run(tmp_path, "report")
+
+        assert result.exit_code == 0, result.output
+        unanswered = len(rows) - 3
+        assert f"1 labeled (1 up, 0 down), 2 skipped, {unanswered} unanswered of {len(rows)}." in (
+            result.output
+        )
+
+    def test_each_stratum_and_each_group_is_tallied_from_its_own_items(
+        self, deployment, monkeypatch
+    ) -> None:
+        from cyris.diagnostics.blind_labels import STRATA
+
+        # Each stratum's three items, in STRATA's order: four different tallies, one with a skip.
+        patterns = [
+            ["up", "down", "down"],
+            ["up", "up", "down"],
+            ["up", "skip", "down"],
+            ["up"] * 3,
+        ]
+        tmp_path, db = deployment
+        assert draw(tmp_path, size=str(sum(map(len, patterns)))).exit_code == 0
+        rows = db.query(
+            "SELECT url, news, pipeline_state, stratum_size FROM blind_labels ORDER BY position"
+        ).rows
+        by_stratum: dict = {}
+        for r in rows:
+            by_stratum.setdefault((bool(r["news"]), r["pipeline_state"] == "rejected"), []).append(
+                r
+            )
+        expected = {}
+        ups: set[str] = set()
+        for (news, rejected), pattern in zip(STRATA, patterns, strict=True):
+            cell = by_stratum[(news, rejected)]
+            assert len(cell) == len(pattern)
+            for r, label in zip(cell, pattern, strict=True):
+                db.query("UPDATE blind_labels SET label = ? WHERE url = ?", [label, r["url"]])
+                db.query(
+                    "UPDATE stored_articles SET triaged_at = ? WHERE url = ?", [AFTER, r["url"]]
+                )
+                if label == "up":
+                    ups.add(r["url"])
+            name = f"{'news' if news else 'non-news'} · {'rejected' if rejected else 'kept'}"
+            labeled = sum(label != "skip" for label in pattern)
+            up = pattern.count("up")
+            expected[name] = [
+                str(cell[0]["stratum_size"]),
+                str(labeled),
+                str(up),
+                str(labeled - up),
+            ]
+        # One up item reads as disliked and one down item as liked, so the AUC has an interval.
+        up_urls = sorted(ups)
+        down_urls = sorted({r["url"] for r in rows} - ups)
+        embedder = FakeEmbedder((ups - {up_urls[0]}) | {down_urls[0]})
+        put(db, "seed-up", title="Liked", triaged_at=AFTER)
+        put(db, "seed-down", title="Disliked", state="rejected", triaged_at=AFTER)
+        put(db, "seed-down-2", title="Disliked too", state="rejected", triaged_at=AFTER)
+        monkeypatch.setattr("cyris.bootstrap.make_embedder", lambda p, m: embedder)
+
+        result = run(tmp_path, "report")
+
+        assert result.exit_code == 0, result.output
+        lines = result.output.splitlines()
+        for name, values in expected.items():
+            found = [line for line in lines if line.strip().startswith(name + " ")]
+            assert len(found) == 1, (name, result.output)
+            assert found[0].split()[-4:] == values, found[0]
+        labeled_in = {
+            group: sum(
+                sum(label != "skip" for label in pattern)
+                for (news, _), pattern in zip(STRATA, patterns, strict=True)
+                if news == (group == "news")
+            )
+            for group in ("news", "non-news")
+        }
+        for group, count in labeled_in.items():
+            found = [line for line in lines if line.startswith(f"{group} ")]
+            assert len(found) == 1, (group, result.output)
+            assert found[0].split()[1] == str(count), found[0]
+        assert "Seeds: 1 up, 2 down human votes" in result.output
+        found = [line for line in lines if line.startswith("AUC ") and "95% CI " in line]
+        assert len(found) == 1, result.output
+        low, high = (float(found[0].split("95% CI ")[1].split()[i]) for i in (0, 2))
+        assert low < high, found[0]
 
 
 def test_the_labels_probe_verdict_words_name_a_lane_not_a_tier() -> None:

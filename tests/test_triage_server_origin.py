@@ -13,7 +13,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 from multidict import CIMultiDict
 
-from cyris.entrypoints.triage_server import TriageServer
+from cyris.entrypoints.triage_server import CROSS_ORIGIN, TriageServer
 
 pytestmark = pytest.mark.unit
 
@@ -108,6 +108,8 @@ class TestHost:
             ("192.168.1.5", "192.168.1.5"),
             ("cyris.lan", "cyris.lan:8766"),
             ("cyris.lan", "CYRIS.lan:8766"),
+            # A loopback name given to --host is still answered on.
+            ("localhost", "localhost:8766"),
             ("fd00::1", "[fd00::1]:8766"),
             ("fd00:0::1", "[fd00::1]:8766"),
         ],
@@ -164,6 +166,13 @@ class TestOrigin:
             "POST", PROBE, host=OWN, origin="https://evil.example", content_type=content_type
         )
         _assert_refused(response, "https://evil.example")
+
+    async def test_a_cross_site_write_is_refused_with_its_reason(self) -> None:
+        """The settings page words a 403 from its own catalog only when `reason` says so."""
+        response = await _answer("POST", PROBE, host=OWN, origin="https://evil.example")
+
+        assert response.status == 403
+        assert _body(response).get("reason") == CROSS_ORIGIN
 
     @pytest.mark.parametrize(
         "origin",

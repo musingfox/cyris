@@ -132,6 +132,78 @@ def test_articles_list_urls(setup_store: tuple[Path, Path, Path, D1ArticleStore]
     assert len(lines) == 2
 
 
+def _at_run_time(text: str) -> str:
+    """`text` built at run time, as argv hands it over: equal, not the same object."""
+    return "".join(list(text))
+
+
+def _listed(config_path: Path, sources_path: Path, *args: str):
+    paths = ["--config", str(config_path), "--sources", str(sources_path)]
+    return runner.invoke(app, ["articles", "list", *args, *paths])
+
+
+def test_a_listed_state_is_the_only_state_listed(
+    setup_store: tuple[Path, Path, Path, D1ArticleStore],
+) -> None:
+    _tmp_path, config_path, sources_path, store = setup_store
+    store.update_article_state("https://example.com/2", ArticleState.ACCEPTED)
+
+    def urls(*state: str) -> set[str]:
+        result = _listed(config_path, sources_path, "--format", "urls", *state)
+        assert result.exit_code == 0, result.output
+        return set(result.stdout.split())
+
+    assert urls() == {"https://example.com/1"}
+    assert urls("--state", _at_run_time("pending")) == {"https://example.com/1"}
+    assert urls("--state", _at_run_time("accepted")) == {"https://example.com/2"}
+    assert urls("--state", _at_run_time("all")) == {
+        "https://example.com/1",
+        "https://example.com/2",
+    }
+
+
+def test_a_typed_format_is_the_format_printed(
+    setup_store: tuple[Path, Path, Path, D1ArticleStore],
+) -> None:
+    _tmp_path, config_path, sources_path, _store = setup_store
+
+    as_json = _listed(config_path, sources_path, "--format", _at_run_time("json"))
+    as_urls = _listed(config_path, sources_path, "--format", _at_run_time("urls"))
+
+    assert as_json.stdout.lstrip().startswith("["), as_json.stdout
+    assert {a["url"] for a in json.loads(as_json.stdout)} == {
+        "https://example.com/1",
+        "https://example.com/2",
+    }
+    assert sorted(as_urls.stdout.split()) == ["https://example.com/1", "https://example.com/2"]
+
+
+def test_a_long_title_is_listed_in_the_table(
+    setup_store: tuple[Path, Path, Path, D1ArticleStore],
+) -> None:
+    _tmp_path, config_path, sources_path, store = setup_store
+    # Far longer than a table row shows; the row's width is not this test's to pin.
+    title = "A headline that runs on " + "and on " * 40
+    store.save(
+        [
+            Article(
+                id=3,
+                title=title,
+                url="https://example.com/3",
+                content="c",
+                published_at=datetime.now(UTC),
+                source_name="Source A",
+                source_lane=Lane.READ,
+            )
+        ]
+    )
+
+    result = _listed(config_path, sources_path)
+
+    assert result.exit_code == 0, result.output
+    assert "A headline that runs on" in result.stdout
+
+
 def test_articles_accept_without_vault(
     setup_store: tuple[Path, Path, Path, D1ArticleStore],
 ) -> None:
@@ -262,6 +334,25 @@ def test_articles_clean(setup_store: tuple[Path, Path, Path, D1ArticleStore]) ->
     assert "1" in result.stdout or "Deleted" in result.stdout
 
 
+def test_articles_clean_asks_before_it_deletes(
+    setup_store: tuple[Path, Path, Path, D1ArticleStore],
+) -> None:
+    _tmp_path, config_path, sources_path, store = setup_store
+    store.update_article_state("https://example.com/1", ArticleState.REJECTED, reason="x")
+
+    result = runner.invoke(
+        app,
+        ["articles", "clean", "--older-than", "0",
+         "--config", str(config_path), "--sources", str(sources_path)],
+        input="n\n",
+    )  # fmt: skip
+
+    assert result.exit_code == 0, result.output
+    assert [a.url for a in store.list_articles(state=ArticleState.REJECTED)] == [
+        "https://example.com/1"
+    ]
+
+
 def test_articles_score_persists_tags_when_d1_available(
     setup_store: tuple[Path, Path, Path, D1ArticleStore],
     monkeypatch: pytest.MonkeyPatch,
@@ -304,3 +395,49 @@ def test_articles_score_persists_tags_when_d1_available(
     assert result.exit_code == 0, result.stdout
     assert db.query("SELECT name FROM tags").rows == [{"name": "ai policy"}]
     assert db.query("SELECT COUNT(*) AS n FROM article_tags").rows == [{"n": 1}]
+
+
+def test_articles_score_takes_only_pending_articles_unless_forced(
+    setup_store: tuple[Path, Path, Path, D1ArticleStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fakes import FakeLLM, SqliteD1
+
+    import cyris.bootstrap as bootstrap
+
+    _tmp_path, config_path, sources_path, _store = setup_store
+    db = SqliteD1()
+    seed_d1_settings(db)
+    now = datetime.now(UTC)
+    store = D1ArticleStore(db)
+    store.save(
+        [
+            Article(
+                id=n,
+                title=f"{state.value} story",
+                url=f"https://example.com/{state.value}",
+                content="Content",
+                published_at=now,
+                source_name="Source A",
+                source_lane=Lane.READ,
+            )
+            for n, state in enumerate([ArticleState.PENDING, ArticleState.ACCEPTED])
+        ],
+        now=now,
+    )
+    store.update_article_state("https://example.com/accepted", ArticleState.ACCEPTED)
+    monkeypatch.setattr(bootstrap, "build_d1_client", lambda cfg: db)
+
+    def scored(*force: str) -> str:
+        llm = FakeLLM(json.dumps({"scores": [{"id": 0, "score": 80, "language": "en"}]}))
+        monkeypatch.setattr(bootstrap, "build_llm", lambda cfg: llm)
+        paths = ["--config", str(config_path), "--sources", str(sources_path)]
+        result = runner.invoke(app, ["articles", "score", *force, *paths])
+        assert result.exit_code == 0, result.output
+        return "\n".join(call["prompt"] for call in llm.calls)
+
+    unforced = scored()
+    forced = scored("--force")
+
+    assert "pending story" in unforced and "accepted story" not in unforced
+    assert "pending story" in forced and "accepted story" in forced

@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import signal
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
@@ -360,9 +361,11 @@ def test_a_d1_server_leaves_the_votes_to_the_clouds_queue(
     assert _vote_answers(config, monkeypatch) == ({"authorized": True, "votes": False}, 405)
 
 
-def _post_run_status(config: tuple[Path, Path], monkeypatch) -> tuple[int, list]:
+def _post_run_status(
+    config: tuple[Path, Path], monkeypatch, *, record: bool = True
+) -> tuple[int, list]:
     """The status `POST /run` gets from the server the command builds, and the runs it
-    started. The run itself is recorded, never spawned."""
+    started. The run itself is recorded, never spawned, unless `record` is False."""
     config_path, _ = config
     with config_path.open("a") as toml:
         toml.write(
@@ -370,10 +373,11 @@ def _post_run_status(config: tuple[Path, Path], monkeypatch) -> tuple[int, list]
             f'sqlite_path = "{config_path.parent / "state" / "cyris.sqlite3"}"\n'
         )
     started: list[tuple[str | None, str | None]] = []
-    monkeypatch.setattr(
-        "cyris.entrypoints.cli._start_detached_run",
-        lambda _config, _sources, period, date: started.append((period, date)),
-    )
+    if record:
+        monkeypatch.setattr(
+            "cyris.entrypoints.cli._start_detached_run",
+            lambda _config, _sources, period, date: started.append((period, date)),
+        )
     _LocalServer.built = []
     monkeypatch.setattr("cyris.entrypoints.triage_server.TriageServer", _LocalServer)
 
@@ -397,3 +401,31 @@ def test_a_sqlite_server_still_accepts_post_run(config: tuple[Path, Path], monke
 
     assert status == 200
     assert started == [("morning", None)]
+
+
+def test_a_run_the_server_starts_does_not_hold_up_its_exit(
+    config: tuple[Path, Path], monkeypatch
+) -> None:
+    """Python waits for every non-daemon thread at exit, so a reaper that is not a daemon
+    keeps a stopped `cyris triage-ui` alive until the run it started ends."""
+    finish = threading.Event()
+
+    class Child:
+        pid = 4242
+
+        def __init__(self, argv, **kwargs) -> None:
+            pass
+
+        def wait(self) -> int:
+            finish.wait(5)
+            return 0
+
+    monkeypatch.setattr("cyris.entrypoints.cli.subprocess.Popen", Child)
+    try:
+        status, _ = _post_run_status(config, monkeypatch, record=False)
+        reapers = [t for t in threading.enumerate() if t.name == f"cyris-run-{Child.pid}"]
+    finally:
+        finish.set()
+
+    assert status == 200
+    assert [t.daemon for t in reapers] == [True]

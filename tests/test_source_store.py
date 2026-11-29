@@ -7,9 +7,10 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from fakes import SqliteD1
+from fakes import BoundParamsLimitedD1, SqliteD1
 
 from cyris.adapters.fetch.newsletter_worker_source import CloudflareNewsletterSource
+from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, D1Error
 from cyris.adapters.store.source_store import D1SourceStore
 from cyris.domain.models import SOURCE_DECISIONS, Lane, SourceConfig
 
@@ -174,13 +175,21 @@ def test_a_review_is_set_and_dropped_and_an_ordinary_row_carries_none(store: D1S
     assert all("review" not in json.loads(row["config"]) for row in rows)
 
 
-def test_push_batches_past_the_bound_parameter_limit(store: D1SourceStore) -> None:
+def test_push_batches_past_the_bound_parameter_limit() -> None:
+    store = D1SourceStore(BoundParamsLimitedD1())
+    # More rows than one statement may bind values for, whatever each row binds.
+    count = MAX_BOUND_PARAMS + 1
     sources = _sources(
-        *[SourceConfig(name=f"Feed {i}", url=f"https://a.test/{i}") for i in range(60)]
+        *[SourceConfig(name=f"Feed {i}", url=f"https://a.test/{i}") for i in range(count)]
     )
 
-    assert store.replace_all(sources) == 60
-    assert len(store.list_sources()) == 60
+    try:
+        written = store.replace_all(sources)
+    except D1Error as e:  # every statement stays under the ceiling; D1 refuses none
+        written = e
+
+    assert written == count
+    assert len(store.list_sources()) == count
 
 
 def _write_config(tmp_path: Path, backend: str) -> tuple[Path, Path]:
@@ -261,3 +270,26 @@ def test_sources_list_on_an_empty_table_says_runs_stop(tmp_path: Path, monkeypat
         "D1 has no sources; runs stop until you add one on /settings or run `cyris sources push`."
     )
     assert "fall back" not in result.stdout
+
+
+def test_sources_list_shows_each_feeds_address(tmp_path: Path, monkeypatch) -> None:
+    from typer.testing import CliRunner
+
+    from cyris.entrypoints.cli import app
+
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "tok")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+    db = SqliteD1()
+    monkeypatch.setattr("cyris.adapters.store.d1.D1Client", lambda **_kw: db)
+    store = D1SourceStore(db)
+    store.upsert(SourceConfig(name="Feed", url="https://a.test/feed"))
+    store.upsert(SourceConfig(name="Letter", type="newsletter", email_match="from:a@b.test"))
+    config_path, sources_path = _write_config(tmp_path, "d1")
+
+    result = CliRunner().invoke(
+        app, ["sources", "list", "--config", str(config_path), "--sources", str(sources_path)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Feed — https://a.test/feed" in result.stdout
+    assert "Letter — —" in result.stdout

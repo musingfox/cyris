@@ -324,6 +324,22 @@ def test_write_dry_run(tmp_path, sample_digest_content, capsys):
     assert "<!DOCTYPE html>" in captured.out
 
 
+@pytest.mark.parametrize("page", ["digest", "raw"])
+def test_a_page_is_written_into_a_directory_not_made_yet(tmp_path, sample_digest_content, page):
+    writer = HtmlDigestWriter(tmp_path / "agent-vault" / "html")
+    write = {
+        "digest": lambda: writer.write(sample_digest_content),
+        "raw": lambda: writer.write_raw("2026-04-15", "evening", [], "en"),
+    }[page]
+
+    try:
+        path = write()
+    except OSError as e:  # a fresh install's first run writes the page; it is not refused
+        path = e
+
+    assert isinstance(path, Path) and path.is_file(), path
+
+
 def test_render_index_with_digests(tmp_path):
     """C3 Test 1: Index with multiple digest files shows links in desc order."""
     # Create digest files
@@ -547,6 +563,14 @@ def test_a_run_whose_issue_is_not_listed_leaves_the_newest_on_the_card(tmp_path)
     assert _card_line("2026-04-15", "evening") in _card(html)
 
 
+def test_an_older_issue_rendered_again_is_the_card_not_the_newest(tmp_path):
+    names = ["2026-04-20-evening.html", "2026-04-10-evening.html"]
+
+    html = HtmlDigestWriter(tmp_path).render_index(names, content=_content("2026-04-10", "evening"))
+
+    assert _card_line("2026-04-10", "evening") in _card(html)
+
+
 def test_a_single_issue_is_the_card_with_no_panel_below_it(tmp_path):
     html = HtmlDigestWriter(tmp_path).render_index(["2026-04-15-evening.html"])
 
@@ -694,6 +718,17 @@ def test_a_group_lead_gives_the_card_its_heading(tmp_path):
     assert '<h2 lang="">Group heading</h2>' in _card_for(tmp_path, content)
 
 
+def test_a_group_leads_card_carries_the_issues_language_with_features_after_it(tmp_path):
+    content = _content(
+        "2026-04-15",
+        "evening",
+        output_language="zh-Hant",
+        featured_articles=[_group(), DigestSection(heading="Gamma", items=_items("Gamma"))],
+    )
+
+    assert '<h2 lang="zh-Hant">Group heading</h2>' in _card_for(tmp_path, content)
+
+
 def test_the_card_title_is_escaped(tmp_path):
     content = _content(
         "2026-04-15",
@@ -826,6 +861,25 @@ def test_a_panels_first_row_is_never_marked(tmp_path):
     assert firsts == ["list-row archive-row", "list-row archive-row", "list-row archive-row"]
 
 
+def test_the_second_issue_of_each_day_in_a_month_is_marked_same_day(tmp_path):
+    names = [
+        "2026-04-16-evening.html",
+        "2026-04-15-evening.html",
+        "2026-04-15-morning.html",
+        "2026-04-14-evening.html",
+        "2026-04-14-morning.html",
+    ]
+
+    html = HtmlDigestWriter(tmp_path).render_index(names)
+
+    assert _row_classes(html) == [
+        ("2026-04-15 evening", "list-row archive-row"),
+        ("2026-04-15 morning", "list-row archive-row same-day"),
+        ("2026-04-14 evening", "list-row archive-row"),
+        ("2026-04-14 morning", "list-row archive-row same-day"),
+    ]
+
+
 def _rows(html: str) -> list[str]:
     """Every archive row's markup, whitespace between tags removed."""
     return re.findall(r'<div class="list-row archive-row[^"]*">.*?</div>', _tight(html))
@@ -878,6 +932,22 @@ def test_write_index(tmp_path):
     content = index_path.read_text()
     assert "<!DOCTYPE html>" in content
     assert "2026-04-15-morning.html" in content
+
+
+def test_the_written_archive_names_its_issues_by_their_starts(tmp_path):
+    names = ["2026-04-15-evening.html", "2026-04-14-evening.html"]
+    for name in names:
+        (tmp_path / name).write_text("<html></html>")
+    starts = {
+        ("2026-04-15", "evening"): datetime(2026, 4, 15, 18, 5, tzinfo=UTC),
+        ("2026-04-14", "evening"): datetime(2026, 4, 14, 19, 40, tzinfo=UTC),
+    }
+    writer = HtmlDigestWriter(tmp_path, starts=lambda: starts)
+
+    written = writer.write_index(tmp_path).read_text(encoding="utf-8")
+
+    assert writer.render_index(names, starts=starts) != writer.render_index(names)
+    assert written == writer.render_index(names, starts=starts)
 
 
 def test_the_local_archive_leads_with_this_runs_issue(tmp_path):
@@ -1405,6 +1475,34 @@ def test_write_raw_groups_by_source_and_escapes(tmp_path):
     assert html.index("Kept") < html.index("Unscored")
     assert "3 articles" in html
     assert 'href="2026-08-20-morning.html"' in html
+
+
+def test_a_raw_group_lists_its_articles_highest_score_first(tmp_path):
+    scored = [("zero", 0.0), ("thirty", 30.0), ("one", 1.0), ("eighty", 80.0), ("unscored", None)]
+    articles = [_stored(f"art-{title}", "Src", score=score) for title, score in scored]
+
+    html = HtmlDigestWriter(tmp_path).render_raw("2026-04-15", "evening", articles, "en")
+
+    assert sorted((a.title for a in articles), key=html.index) == [
+        "art-eighty",
+        "art-thirty",
+        "art-one",
+        "art-zero",
+        "art-unscored",
+    ]
+
+
+def test_raw_groups_go_largest_first_then_by_name(tmp_path):
+    sizes = {"Aaaa-source": 1, "Bb-source": 2, "Cc-source": 2}
+    articles = [
+        _stored(f"{name} {n}", name, score=10.0)
+        for name, size in sizes.items()
+        for n in range(size)
+    ]
+
+    html = HtmlDigestWriter(tmp_path).render_raw("2026-04-15", "evening", articles, "en")
+
+    assert sorted(sizes, key=html.index) == ["Bb-source", "Cc-source", "Aaaa-source"]
 
 
 def test_the_raw_page_links_only_an_http_address(tmp_path):
