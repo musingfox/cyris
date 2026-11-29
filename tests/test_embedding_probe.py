@@ -183,3 +183,22 @@ async def test_a_placeholder_key_is_not_redacted_out_of_ordinary_words(
     check = await probe_embedder("gemini", "m")
 
     assert check.detail == "m refused: 503 API key not valid"
+
+
+async def test_a_workers_ai_refusal_that_quotes_the_token_back_is_redacted(requests) -> None:
+    """The token, not the account id beside it, is the secret the detail must not carry."""
+    requests.answer(
+        lambda r: httpx.Response(
+            200,
+            json={
+                "success": False,
+                "errors": [{"code": 10000, "message": "bad token sentinel-cf-token"}],
+            },
+        )
+    )
+
+    check = await probe_embedder("workers_ai", "")
+
+    assert len(requests) == 1
+    assert check.status == "fail"
+    assert "sentinel-cf-token" not in check.detail
