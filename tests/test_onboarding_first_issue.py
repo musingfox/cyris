@@ -6,11 +6,11 @@ newest recorded run back, which is how the page tells when its run ended.
 Which key is safe at each hour is `tests/test_first_issue_period.py`'s.
 """
 
-import json
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
+from pairclient import ask
 
 from cyris.domain.models import SourceConfig
 from cyris.entrypoints.triage_server import TriageServer
@@ -83,8 +83,9 @@ def _server(
 
 
 async def _get(server: TriageServer) -> tuple[int, dict]:
-    response = await server._handle_get_first_issue(None)
-    return response.status, json.loads(response.text)
+    """The route's answer, through the app with no socket bound."""
+    answer = await ask(server._app, "GET", "/api/onboarding/first-issue")
+    return answer.status, answer.json()
 
 
 def _local(hour: int, minute: int = 0) -> datetime:
@@ -95,6 +96,8 @@ async def test_between_the_two_hours_the_first_issue_is_todays_morning() -> None
     status, body = await _get(_server(at=_local(10, 30)))
 
     assert status == 200
+    # The wizard reads the answer by its `ok` before it opens the first issue.
+    assert body["ok"] is True
     assert (body["date"], body["period"], body["published"]) == ("2026-10-20", "morning", False)
     assert body["today"] == "2026-10-20"
     assert (body["sources"], body["timezone"], body["hours"]) == (
@@ -192,4 +195,5 @@ async def test_a_failed_read_says_why() -> None:
     status, body = await _get(_server(at=_local(10), run_log=FailingRunLog()))
 
     assert status == 500
+    assert body["ok"] is False
     assert body["error"] == "D1 timed out"
