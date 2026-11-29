@@ -25,8 +25,9 @@ MAX_TOPIC_TAGS = 5
 # 300 names of 34 characters are about as long as a full batch's articles at a 500-character
 # snippet, so names of that length at most double a batch's prompt; names in Chinese take
 # half that, and 300 names at MAX_TOPIC_NAME_LENGTH make it about 4.3 times.
-# grade A: the list goes into every filter batch, and 300 names at most double a batch's prompt
-# (measured 2026-11-10).
+# grade A: the list goes into every filter batch; 300 names of 34 characters at most double a
+# batch's prompt, but the bound is the cap, not the doubling: at MAX_TOPIC_NAME_LENGTH it is about
+# 4.3 times (measured 2026-11-10).
 MAX_RECENT_TOPICS = 300
 
 # An upvote lengthens a topic's stay on the recent list, but never past this many lifetimes
