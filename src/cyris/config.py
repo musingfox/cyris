@@ -272,7 +272,7 @@ class DigestConfig(BaseModel):
     # HTML page it serves (workers/app/src/type_scale.js holds the same steps).
     type_scale: Literal[0.875, 1, 1.125]
     # Order the headlines and Features by the reader's topic votes; false keeps the
-    # model's order. See docs/architecture.md §3.2.
+    # model's order. See docs/architecture.md §3.2, *The vote order*.
     rank_by_preference: bool
     # Which judge scores the vote order: cosine, a stored name kept, is the topic order
     # (ADR-0023); clef is the Workers AI model, and an issue it cannot fully score

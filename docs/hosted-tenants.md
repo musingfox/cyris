@@ -9,8 +9,8 @@ tenant's own issue. Then it gives each tenant a newsletter address and invites a
 Why each tenant has a SQLite Durable Object of its own is
 [ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md), and why its pages are
 stored there too is [ADR-0029](decisions/0029-a-hosted-tenants-pages-live-in-its-durable-object.md).
-What the hosted Worker is, and what it does not do yet, is in `docs/architecture.md` §6, *Hosted
-mode is a separate Worker*. Why the tenant list is a registry Durable Object and not a line of
+What the hosted Worker is is in `docs/architecture.md` §6, *Hosted mode is a separate Worker*,
+and what it refuses is [below](#what-the-worker-refuses). Why the tenant list is a registry Durable Object and not a line of
 config is [ADR-0030](decisions/0030-the-operator-registry-is-one-sqlite-durable-object.md).
 Why each tenant's RSS is polled hourly by this Worker into a buffer in the tenant's own object,
 and what that costs against Cloudflare's limits, is
@@ -79,6 +79,36 @@ around the key and the value, and one pair of matching quotes around the value a
 nothing else is unescaped. `secrets` offers to write what you typed into it.
 The service token's pair, which `secrets` never asks for, you add by hand, and it is kept in
 clear text, so keep the file out of backups and shares.
+
+## What the Worker refuses
+
+These hold whatever a step below does; the code named with each is where it is enforced.
+
+- **The registry is the truth for tenants and schedules.** Every tenant route but `register`
+  refuses a tenant the registry does not hold, a run starts only for an active one, and the
+  hourly tick reads each tenant's schedule from the registry, never from the tenant's own
+  `settings`, which its run container can rewrite (ADR-0032).
+- **An operator route refuses a browser posting from another site**, before any tenant is looked
+  up: every operator POST refuses an `Origin` that is not the Worker's, or a `Sec-Fetch-Site` of
+  `cross-site` or `same-site` (`crossSite` in `workers/app/src/hosted_session.js`). The Access
+  cookie is `SameSite=None`, so a page anywhere could otherwise post with your sign-in and, through
+  `query`, run any SQL. curl and `cyris --tenant` send neither header.
+- **A `/t/` path opens only its own session's tenant.** A request with no live session is sent to
+  `/login` before any tenant is looked up, and a session gets one fixed 404 for every path of any
+  other tenant, registered or not (ADR-0033). Every `/t/` page is sandboxed by its Content Security
+  Policy, and every answer of the Worker carries `nosniff`, `noindex` and `no-referrer`
+  (`privateHeaders` in `workers/app/src/hosted_pages.js`). A page's `Content-Type` is the Worker's,
+  by its path's extension, never the type its row stores, which the tenant's container can rewrite.
+- **The settings page's writes need this Worker's own `Origin`** (`sameOrigin`), and no route reads
+  a `Referer` (ADR-0043).
+- **A run container holds no credential and no binding.** It reaches its own tenant's object, your
+  alert webhook and its spend ledger only through the gateways its run object registers before
+  every start, each bound to that tenant and answering only that tenant's path (`TenantDbGateway`,
+  `OperatorAlertGateway` in `workers/app/src/hosted_alerts.js`, `SpendGateway` in
+  `workers/app/src/hosted_spend.js`; ADR-0028, ADR-0035, ADR-0038). A run that cannot read its
+  month may spend, and is still charged.
+- **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
+  server**, since a tenant's runs are this Worker's to start (ADR-0036).
 
 ## 0. Before you start
 

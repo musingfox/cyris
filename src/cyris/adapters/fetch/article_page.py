@@ -62,7 +62,7 @@ def _private_literal(host: str) -> bool:
     and localhost or a name under it (RFC 6761 reserves them for loopback).
     """
     # WHY no DNS: a name that resolves to a private address is not refused here; the owner
-    # accepted that risk (architecture.md §3.2), and through the proxy the proxy resolves it.
+    # accepted that risk (ADR-0053), and through the proxy the proxy resolves it.
     name = host.strip("[]").lower()
     name = name.removesuffix(".")
     if name == "localhost" or name.endswith(".localhost"):

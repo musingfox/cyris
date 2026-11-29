@@ -106,6 +106,23 @@ The rss, vote and newsletter Workers deploy outside any workflow. `deploy_trial.
 trial's copies when their code changed, and production's copies then need the same
 deploy by hand.
 
+### Deploying the `staging` Preview
+
+`wrangler preview` builds the Dockerfile that `[[previews.containers]]` names on the machine that
+runs it, and passes that entry's `image_vars` as build arguments, so the commit `/api/build`
+reports has to be one of them. Render `wrangler.preview-staging.toml` at the repo root
+(gitignored): a copy of `wrangler.toml` whose `[[previews.containers]]` gains
+`image_vars = { GIT_SHA = "<HEAD>" }`. Then run:
+
+```sh
+wrangler preview --config wrangler.preview-staging.toml --name staging --env-file /dev/null
+```
+
+A plain `wrangler preview` from the tracked file deploys too, but its image answers
+`{"git_sha": ""}`. The render is done by hand for now. `tests/test_preview_config.py` keeps
+`image_vars` out of the tracked file and holds the rendered name ignored. The Preview's own
+settings are `docs/architecture.md` §5, *Where a Preview's settings live*.
+
 ## Which image is running
 
 ```sh
@@ -218,7 +235,7 @@ Every vote lands on an article a reader already saw, so nothing measures what th
 throws away. A blind-label round does: it draws filter candidates, kept and rejected,
 news and not, shows them on `/labels` without the pipeline's verdict, and scores the
 filter and the embedding preference against the answers. The sample and its answers are
-D1 `blind_labels` (`docs/architecture.md` §4).
+D1 `blind_labels` (described in `src/cyris/adapters/store/schema.sql`).
 
 1. If the deployment's image predates `/labels`, ship one first, as in
    [Two ways to ship a new image](#two-ways-to-ship-a-new-image).

@@ -77,7 +77,7 @@ regions = ["WNAM", "ENAM"]
 # billing metrics instead. Workers Logs retains them for 7 days on the Paid
 # plan, and `run_digest` writes one `run_summary` JSON line per run so that
 # window answers "what did last night cost". The permanent record is still D1
-# `usage_log` — see docs/architecture.md §4.
+# `usage_log` — see src/cyris/adapters/store/schema.sql.
 [observability]
 enabled = true
 

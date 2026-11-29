@@ -75,6 +75,16 @@ Either works; the first trial (2026-10-06) runs on production's.
   and `CYRIS_APP_WORKER_NAME` stay out of it, because the rendered config sets them and a
   secret of the same name would shadow the value.
 - **The vote Worker's token is its own value**, never the one the rss Worker gets.
+- **A trial shares nothing with production.** Its rss Worker binds the trial's own D1, the one
+  its app uses, and its newsletter Worker the trial's own `NEWSLETTERS` KV namespace.
+- **The wizard state's `TRIAL_NEWSLETTER_KV_ID` alone says whether a trial has a newsletter
+  Worker**, in `provision_trial.py`, `deploy_trial.py` and `reset_trial.py` alike. A rendered
+  config on disk with no id is a state to report, never to act on, and a config whose KV id
+  differs from the state's stops `reset_trial.py` before any KV delete.
+- **`deploy_trial.py` runs `cyris doctor` on the trial's D1 once the deploy answers**, because a
+  D1 missing a required key serves the new commit while every run exits at once. Doctor applies
+  the schema to the database its `.env` names, so the script first checks that this is the
+  state's `TRIAL_D1_ID`, and stops before any deploy when it is not.
 - **The first boot runs from a scratch directory with an empty environment**, so this
   checkout's production `.env` is never read; see
   [running the CLI](install-cloudflare.md#running-the-cli-against-the-deployment) for why
@@ -113,7 +123,9 @@ What each does and refuses is in its `--help`.
 
 Seeds live in `~/cyris-trial-seeds/`, outside the repo: they hold production's real
 articles, and the repo is public. An offsite copy goes to a private R2 bucket, never the
-public `musingfox-media`. `seed_trial.py save` reads production, so the owner runs it.
+public `musingfox-media`. `seed_trial.py save` reads production, so the owner runs it. A
+`restore` never writes a trial's `settings` or `pages_*` rows, which name production's
+notification targets and Pages project.
 
 A seed does not replace D1 Time Travel, which restores a database to any minute of the
 last 30 days: `wrangler d1 time-travel restore <database> --timestamp=<RFC 3339>`
