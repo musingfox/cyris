@@ -2,6 +2,16 @@
 
 Only genuine IO boundaries get a Protocol here; single-implementation
 components are injected directly.
+
+Spend is part of both provider ports, in each one's own shape. `llm-compare`
+and `embed-compare` exist to answer "which provider costs less", so the number
+they read cannot be an undeclared attribute a second implementation is free to
+omit. The two shapes stay separate because the lifetimes differ:
+`LLMResponse.neurons` is what one call cost and `UsageStats.add` sums it, while
+`Embedder.usage` (`EmbeddingUsage`) accumulates across the batches one `embed`
+run makes. `None` is the answer for a provider that reports nothing — Gemini's
+`batchEmbedContents` returns bare vectors, and `0.0` there would read as a
+measured cost of nothing.
 """
 
 from collections.abc import Awaitable, Callable
