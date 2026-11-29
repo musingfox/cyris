@@ -639,7 +639,7 @@ the Worker's `PROTECTED` only matches a path exactly equal to `/settings` (`work
   while its save is out, and its fields show the disabled opacity.
 - Every notice that reports a save, a retire or a load is a polite live region (`role="status"`), so a
   screen reader reads its result out.
-- The settings template (`src/cyris/entrypoints/templates/settings.html.j2`) and `settings.js` govern the fields' names, help text and dependency lines.
+- The fields' help text is the `settings_help.*` keys in `src/cyris/locales/en.json`.
 - **Output language and Timezone are selects,** never free text. Output language offers each
   language `service_layer/languages.json` lists, in its order, valued by its BCP 47 tag and shown by
   the file's name for it, such as `繁體中文 (Traditional Chinese)`. Timezone offers every zone the
