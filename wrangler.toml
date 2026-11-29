@@ -21,8 +21,8 @@ preview_urls = false
 # The Worker's own name, handed to the container: a run asks Cloudflare which
 # custom domains this Worker has, so the Discord digest link can name one.
 # Must equal `name` above; tests/test_deploy_inputs.py holds them together.
-[vars]
 # grade A: the service the container's domain lookup names, so it is this Worker's own name.
+[vars]
 CYRIS_APP_WORKER_NAME = "cyris-app"
 
 # The hourly tick that used to be docker/crontab + supercronic. It is
