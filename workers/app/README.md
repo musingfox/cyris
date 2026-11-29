@@ -39,7 +39,7 @@ string `undefined`.
 A `ui` instance is also told `CYRIS_BEHIND_APP_WORKER=true`, a literal in `src/index.js` and no
 setting of yours, because this Worker has already checked the Access JWT and keeps the public URL
 when it forwards. Without it, `cyris triage-ui` refuses any Host that does not name the
-server itself (`docs/architecture.md` §6).
+server itself (`docs/architecture.md` §6, *The local server checks Host and Origin*).
 
 ## Auth
 

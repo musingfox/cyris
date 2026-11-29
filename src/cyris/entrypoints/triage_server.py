@@ -692,8 +692,9 @@ class TriageServer:
         self._issue_topics = issue_topics
         # The pages' votes are taken here only on a local `cyris triage-ui` whose store is
         # the local SQLite file. Behind the app Worker the Worker answers /api/vote itself and
-        # queues the vote for the run (`docs/architecture.md` §6). On D1 a vote stays the
-        # cloud's: each write would block this loop on D1's REST round trips, and a later
+        # queues the vote for the run (`docs/architecture.md` §6, *The reader-facing surfaces
+        # share one hostname*). On D1 a vote stays the cloud's: each write would block this
+        # loop on D1's REST round trips, and a later
         # `promote-sync` would stamp an older queued vote over it at the sync's time (ADR-0044).
         self._takes_votes = article_store is not None and store_is_local and not behind_app_worker
         # The wizard's card reader, over the run's own RSS edge

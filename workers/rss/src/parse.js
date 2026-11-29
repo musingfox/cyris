@@ -116,8 +116,8 @@ function isImage(node) {
   return medium === "image" || type.startsWith("image/");
 }
 
-// The picture the feed names for its entry, as docs/architecture.md §4 *Article image
-// URL* orders the places. Only the feed: the article page is never fetched for one.
+// The picture the feed names for its entry, in the order `_entry_image` in
+// src/cyris/adapters/fetch/rss_source.py reads the places (tests/test_feed_image_parity.py). Only the feed: the article page is never fetched for one.
 // A `media:content` or `enclosure` counts only when it says it is an image, since
 // either may as well be the episode's audio or video. YouTube's feed puts its media
 // elements inside `media:group`, so that is read the same as the entry. A thumbnail

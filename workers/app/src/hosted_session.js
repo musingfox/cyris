@@ -93,7 +93,8 @@ export const isEmail = (email) => email.length <= 254 && EMAIL.test(email);
 
 // Whether a browser sent this request from another site: an `Origin` that is not this one, or a
 // `Sec-Fetch-Site` that says so. A request with neither, such as curl, is no browser's, so no
-// page can have forged it. As the local server's check (docs/architecture.md §6).
+// page can have forged it. As the local server's check (docs/architecture.md §6, *The local
+// server checks Host and Origin*).
 export function crossSite(request) {
   const origin = request.headers.get("Origin");
   if (origin !== null && origin !== new URL(request.url).origin) return true;

@@ -35,7 +35,7 @@ from cyris.service_layer.ports import (
 
 @cache
 def _provider_defaults() -> dict:
-    """Per-provider model defaults; see docs/architecture.md §5."""
+    """Per-provider model defaults; see docs/architecture.md §5, *Provider defaults*."""
     raw = (files("cyris") / "provider_defaults.json").read_text(encoding="utf-8")
     return {k: v for k, v in json.loads(raw).items() if not k.startswith("_")}
 

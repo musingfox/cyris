@@ -15,7 +15,7 @@
 -- That covers first creation only. A database that already exists is changed by a
 -- versioned step in adapters/store/migrations.py (ADR-0016), never by an edit here:
 -- an ADD COLUMN written here would reach a fresh deployment and never an existing one.
--- See docs/architecture.md §6.
+-- See docs/architecture.md §6, *A first boot creates its own tables*.
 --
 -- To apply it by hand anyway (inspection, or a database cyris never opens):
 --   wrangler d1 execute cyris-rss --remote --file=src/cyris/adapters/store/schema.sql
