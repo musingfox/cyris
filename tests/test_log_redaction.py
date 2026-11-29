@@ -62,6 +62,40 @@ def test_a_webhook_url_inside_a_traceback_loses_its_token(caplog):
     assert WEBHOOK_MASK in text
 
 
+def test_a_traceback_a_command_logs_through_its_only_handler_loses_its_token(tmp_path, monkeypatch):
+    """In a run the command's stream handler is the root's only one, so its filter is the
+    first to see a record's traceback: nothing formatted the record's `exc_text` before it."""
+    from typer.testing import CliRunner
+
+    from cyris.entrypoints.cli import app
+
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "handlers", [])
+
+    def load_and_fail(*_args, **_kwargs):
+        try:
+            raise RuntimeError(f"Client error '401 Unauthorized' for url '{WEBHOOK}'")
+        except RuntimeError:
+            logging.getLogger("test.redaction").warning("Discord webhook failed", exc_info=True)
+        raise ValueError("no configuration")
+
+    monkeypatch.setattr("cyris.bootstrap.load_effective_config", load_and_fail)
+
+    level = root.level
+    try:
+        result = CliRunner().invoke(
+            app,
+            ["promote-sync", "--config", str(tmp_path / "cyris.toml"),
+             "--sources", str(tmp_path / "sources.yaml")],
+        )  # fmt: skip
+    finally:
+        # With no handler, basicConfig sets the root's level too; later tests read the default.
+        root.setLevel(level)
+
+    assert "Discord webhook failed" in result.output and "RuntimeError" in result.output
+    assert TOKEN not in result.output
+
+
 def test_an_ordinary_message_is_left_exactly_as_it_was(caplog):
     """A redactor that rewrites unrelated lines trades one defect for another."""
     message = "Fetched 61 article(s) from 43 source(s) in 12.4s"
