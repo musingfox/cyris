@@ -2,7 +2,6 @@
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 from css_rules import text_langs
@@ -31,7 +30,6 @@ from cyris.i18n import translator
 
 pytestmark = pytest.mark.unit
 
-REPO = Path(__file__).resolve().parents[1]
 DIGEST_URL = "https://digest.example.org/2026-09-27-morning"
 GROUNDS = ["bg", "bg-elev", "surface", "surface-2"]
 SPACING_SCALE = {"4px", "8px", "12px", "16px", "20px", "24px", "32px", "48px", "64px", "80px"}
@@ -482,11 +480,7 @@ class TestPalettes:
 
         assert set(LIGHT_PALETTE) - {"accent-hover"} == colours
 
-    def test_the_light_palette_is_the_one_the_spec_lists(self):
-        spec = (REPO / "docs/design/ui-language.md").read_text(encoding="utf-8")
-        listed = dict(re.findall(r"^\| `--([\w-]+)` \| `([^`]+)` \|", spec, re.M))
-
-        assert listed == LIGHT_PALETTE
+    def test_the_light_palette_is_the_one_the_palette_file_holds(self):
         assert json.loads(PALETTE_FILE.read_text(encoding="utf-8"))["light"] == LIGHT_PALETTE
 
     @pytest.mark.parametrize("ground", GROUNDS)

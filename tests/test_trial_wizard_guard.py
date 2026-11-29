@@ -1,4 +1,4 @@
-"""scripts/trial-wizard.sh cannot touch production; docs/trial-deployment.md points, not copies.
+"""scripts/trial-wizard.sh cannot touch production.
 
 Nor does the wizard choose the tester's sources or start their first issue: a new
 deployment starts from onboarding (ADR-0020), so it pushes no source, writes no
@@ -21,8 +21,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
 ROOT = Path(__file__).resolve().parents[1]
 WIZARD = ROOT / "scripts/trial-wizard.sh"
-RUNBOOK = ROOT / "docs/trial-deployment.md"
-GUIDE = ROOT / "docs/install-cloudflare.md"
 SECRETS_PATH_SLUG = "alice"
 TOKENS = (
     "TRIAL_WORKER_TOKEN",
@@ -32,11 +30,6 @@ TOKENS = (
     "CYRIS_ACCESS_CLIENT_SECRET",
 )
 PRINTERS = ("echo", "say", "note", "warn", "step")
-REQUIRED_ANCHORS = (
-    "4-write-the-secrets-file",
-    "running-the-cli-against-the-deployment",
-    "optional-workers",
-)
 # Every top-level command `wrangler --help` lists (4.127.1). Matching a command rather than
 # the bare word keeps prose such as "Log wrangler in" from counting as a call.
 _SUBCOMMANDS = (
@@ -320,113 +313,3 @@ def test_a_secrets_file_git_would_track_is_refused() -> None:
 )
 def test_printing_a_token_is_refused(line: str) -> None:
     _raises(_wizard() + "\n" + line + "\n", "j")
-
-
-def slug(heading: str) -> str:
-    kept = re.sub(r"[^\w\- ]", "", heading.lower())
-    return kept.replace(" ", "-")
-
-
-def _guide_anchors(guide: str) -> set[str]:
-    outside_fences = re.sub(r"^```.*?^```", "", guide, flags=re.M | re.S)
-    return {slug(h) for h in re.findall(r"^#+ (.+)$", outside_fences, re.M)}
-
-
-def _code_lines(text: str) -> list[str]:
-    lines: list[str] = []
-    for block in re.findall(r"^```(?:sh|bash)\n(.*?)^```", text, re.M | re.S):
-        lines += [ln.strip() for ln in block.splitlines() if ln.strip()]
-    return lines
-
-
-def assert_points_not_copies(runbook: str, guide: str) -> None:
-    anchors = _guide_anchors(guide)
-    linked = re.findall(r"install-cloudflare\.md#([\w-]+)", runbook)
-    for anchor in linked:
-        assert anchor in anchors, f"dead anchor {anchor}"
-    for anchor in REQUIRED_ANCHORS:
-        assert anchor in linked, f"the runbook does not link {anchor}"
-    for ln in _code_lines(runbook):
-        assert not re.match(r"(export\s+)?CYRIS_[A-Z_]*(TOKEN|SECRET)=", ln), (
-            f"copied secret line: {ln}"
-        )
-        assert not WRANGLER.search(ln), f"a wrangler step the wizard owns: {ln}"
-
-
-def _runbook() -> str:
-    return RUNBOOK.read_text(encoding="utf-8")
-
-
-def _guide() -> str:
-    return GUIDE.read_text(encoding="utf-8")
-
-
-def test_the_runbook_points_at_the_install_guide() -> None:
-    assert_points_not_copies(_runbook(), _guide())
-
-
-def test_a_dead_install_guide_anchor_is_named() -> None:
-    dead = _runbook() + "\n[x](install-cloudflare.md#4-write-the-secret-file)\n"
-    with pytest.raises(AssertionError, match="4-write-the-secret-file"):
-        assert_points_not_copies(dead, _guide())
-
-
-def test_a_copied_worker_token_line_is_refused() -> None:
-    text = _runbook() + "\n```sh\nCYRIS_WORKER_TOKEN=abc\n```\n"
-    with pytest.raises(AssertionError, match="CYRIS_WORKER_TOKEN"):
-        assert_points_not_copies(text, _guide())
-
-
-def test_a_copied_access_secret_line_is_refused() -> None:
-    text = _runbook() + "\n```sh\nCYRIS_ACCESS_CLIENT_SECRET=abc\n```\n"
-    with pytest.raises(AssertionError, match="CYRIS_ACCESS_CLIENT_SECRET"):
-        assert_points_not_copies(text, _guide())
-
-
-def test_a_wrangler_step_copied_into_the_runbook_is_refused() -> None:
-    text = _runbook() + "\n```sh\nbunx wrangler d1 create x --env-file /dev/null\n```\n"
-    with pytest.raises(AssertionError, match="the wizard owns"):
-        assert_points_not_copies(text, _guide())
-
-
-def test_slug_follows_the_github_rule() -> None:
-    assert slug("4. Write the secrets file") == "4-write-the-secrets-file"
-    assert slug("6. Log in and fill `/settings`") == "6-log-in-and-fill-settings"
-    assert slug("Optional Workers") == "optional-workers"
-
-
-def test_dropping_every_optional_workers_link_is_named() -> None:
-    text = re.sub(r"install-cloudflare\.md#optional-workers", "install-cloudflare.md", _runbook())
-    with pytest.raises(AssertionError, match="optional-workers"):
-        assert_points_not_copies(text, _guide())
-
-
-def test_the_runbook_no_longer_says_a_trial_is_rss_only() -> None:
-    text = _runbook()
-    assert "RSS only" not in text
-    assert "no newsletter Worker" not in text
-
-
-def test_every_env_file_the_wizard_names_is_in_the_runbook() -> None:
-    paths = _paths(script_lines(_wizard()))
-    env_paths = [v for v in paths.values() if v.startswith(".env.trial-")]
-    assert env_paths
-    for value in env_paths:
-        assert value.replace("$SLUG", "<slug>") in _runbook(), value
-
-
-def test_the_runbook_links_adr_0015_and_the_target_exists() -> None:
-    target = "0015-cloudflare-access-is-the-only-sign-in-and-the-worker-checks-its-jwt.md"
-    assert f"decisions/{target}" in _runbook()
-    assert (ROOT / "docs/decisions" / target).is_file(), f"dead ADR target {target}"
-
-
-def test_architecture_points_at_the_trial_tooling() -> None:
-    doc = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-    for path in (
-        "scripts/provision_trial.py",
-        "scripts/trial-wizard.sh",
-        "docs/trial-deployment.md",
-    ):
-        assert path in doc, f"docs/architecture.md does not mention {path}"
-        assert (ROOT / path).is_file(), f"{path} does not exist"

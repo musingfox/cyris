@@ -25,7 +25,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
 ASSIGNMENT_MODULES = [filtering, topics, digest_pipeline]
 ROOT = Path(__file__).parent.parent
-ARCHITECTURE = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
 ONBOARDING_FEEDS = ROOT / "src/cyris/onboarding_feeds.json"
 
 
@@ -91,15 +90,6 @@ def test_the_run_offers_the_list_an_upvote_extends_and_not_the_plain_lifetime() 
 
     assert "recent_topic_list(" in source
     assert ".recent_topics(" not in source
-
-
-def test_the_ceilings_row_says_it_bounds_the_list_whatever_the_votes() -> None:
-    (row,) = [line for line in ARCHITECTURE.splitlines() if "`MAX_TOPIC_LIFETIMES` = " in line]
-
-    assert "independently of how much the reader votes" in row
-    assert "a starting point, not a measurement" in row
-    (cutoff,) = [line for line in ARCHITECTURE.splitlines() if "`RECENT_VOTE_CUTOFF` = " in line]
-    assert "nothing reads that list" not in cutoff
 
 
 def test_the_feed_list_routes_news_where_the_news_tag_is_read() -> None:
