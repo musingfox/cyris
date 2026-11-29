@@ -1,6 +1,7 @@
 """Backfilling D1 pages_manifest from a local html directory."""
 
 import importlib
+import subprocess
 import sys
 from pathlib import Path
 
@@ -106,3 +107,15 @@ def test_only_the_archives_files_are_listed(tmp_path, fake_d1, nested):
     assert backfill.main(["--html-dir", str(tmp_path), "--database-id", "x"]) == 0
     path = "/" + page.relative_to(tmp_path).as_posix()
     assert D1PagesManifest(fake_d1).load() == {path: asset_hash(b"hello", "html")}
+
+
+def test_run_as_a_command_without_its_flags_it_is_a_usage_error():
+    """`python scripts/backfill_pages_manifest.py` reaches argparse, and touches nothing."""
+    done = subprocess.run(
+        [sys.executable, str(Path(_SCRIPTS) / "backfill_pages_manifest.py")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 2, done.stderr
