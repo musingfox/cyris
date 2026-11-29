@@ -144,9 +144,9 @@ class TestMain:
     def test_a_reminder_does_not_change_the_exit_code(self, monkeypatch, capsys):
         answers = {
             "merge-base": "abc\n",
-            "diff --name-only": "src/store/x.py\n",
+            "diff --no-color --name-only": "src/store/x.py\n",
             "ls-files": "",
-            "diff -U0": "",
+            "diff --no-color -U0": "",
         }
 
         def fake_git(root, *args):

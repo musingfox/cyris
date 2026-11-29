@@ -140,9 +140,9 @@ def main() -> int:
     try:
         sections = parse_sections((root / DOC).read_text(encoding="utf-8"))
         base = _merge_base(root)
-        changed = _git(root, "diff", "--name-only", "--no-renames", base).splitlines()
+        changed = _git(root, "diff", "--no-color", "--name-only", "--no-renames", base).splitlines()
         changed += _git(root, "ls-files", "--others", "--exclude-standard").splitlines()
-        diff = _git(root, "diff", "-U0", "--no-renames", base, "--", DOC)
+        diff = _git(root, "diff", "--no-color", "-U0", "--no-renames", base, "--", DOC)
         for line in reminders(sections, changed, changed_lines(diff)):
             print(line)
     except Exception as error:  # a reminder must never fail the gate
