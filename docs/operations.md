@@ -106,6 +106,23 @@ The rss, vote and newsletter Workers deploy outside any workflow. `deploy_trial.
 trial's copies when their code changed, and production's copies then need the same
 deploy by hand.
 
+### Deploying the `staging` Preview
+
+`wrangler preview` builds the Dockerfile that `[[previews.containers]]` names on the machine that
+runs it, and passes that entry's `image_vars` as build arguments, so the commit `/api/build`
+reports has to be one of them. Render `wrangler.preview-staging.toml` at the repo root
+(gitignored): a copy of `wrangler.toml` whose `[[previews.containers]]` gains
+`image_vars = { GIT_SHA = "<HEAD>" }`. Then run:
+
+```sh
+wrangler preview --config wrangler.preview-staging.toml --name staging --env-file /dev/null
+```
+
+A plain `wrangler preview` from the tracked file deploys too, but its image answers
+`{"git_sha": ""}`. The render is done by hand for now. `tests/test_preview_config.py` keeps
+`image_vars` out of the tracked file and holds the rendered name ignored. The Preview's own
+settings are `docs/architecture.md` §5, *Where a Preview's settings live*.
+
 ## Which image is running
 
 ```sh
