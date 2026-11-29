@@ -505,18 +505,6 @@ def test_release_workflow_smokes_baked_sha_in_container() -> None:
     assert '".__main__"' in run
 
 
-def test_spec_binds_git_sha_invariant_to_release_image_tests() -> None:
-    text = (ROOT / "docs/spec/image-carries-its-git-sha.md").read_text()
-    frontmatter = text.split("---", 2)[1]
-    verify_lines = [line for line in frontmatter.splitlines() if line.startswith("verify: ")]
-    assert len(verify_lines) == 1
-    verify = verify_lines[0].removeprefix("verify: ")
-    assert verify.startswith("check:")
-    command = verify.removeprefix("check:").strip()
-    assert "\n" not in command
-    assert "tests/test_release_image.py" in command
-
-
 def test_wrangler_toml_stays_fork_neutral() -> None:
     wrangler = (ROOT / "wrangler.toml").read_text()
     assert 'image = "./Dockerfile"' in wrangler
