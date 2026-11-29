@@ -145,3 +145,55 @@ def test_the_cli_exits_2_on_a_none_arm(tmp_path, monkeypatch, d1):
     assert result.exit_code == 2
     # The refusal is drawn in a box that wraps at the terminal's width.
     assert "none is not a model to compare" in " ".join(result.output.replace("│", " ").split())
+
+
+def test_the_cli_compares_the_articles_stored_in_its_window(tmp_path, monkeypatch, d1):
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from fakes import seed_d1_settings
+    from typer.testing import CliRunner
+
+    from cyris.adapters.store.d1_store import D1ArticleStore
+    from cyris.adapters.store.source_store import D1SourceStore
+    from cyris.domain.models import Article, Lane, SourceConfig
+    from cyris.entrypoints.cli import app
+
+    seed_d1_settings(d1, **{"llm_provider.provider": "openai"})
+    D1SourceStore(d1).upsert(SourceConfig(name="Feed", url="https://a.test/feed"))
+    an_hour_ago = datetime.now(UTC) - timedelta(hours=1)
+    D1ArticleStore(d1).save(
+        [
+            Article(
+                id=1,
+                title="In the window",
+                url="https://a.test/1",
+                content="c",
+                published_at=an_hour_ago,
+                source_name="Feed",
+                source_lane=Lane.READ,
+            )
+        ],
+        now=an_hour_ago,
+    )
+    monkeypatch.setattr(
+        "cyris.bootstrap.build_llm", lambda cfg: SimpleNamespace(model=cfg.model or "stub")
+    )
+    compared: list = []
+    monkeypatch.setattr(
+        "cyris.diagnostics.compare.compare_llms",
+        lambda arms, articles, *a, **k: compared.append(articles) or [],
+    )
+    config = tmp_path / "cyris.toml"
+    config.write_text(
+        f'[html_output]\nenabled = true\n[agent_vault]\npath = "{tmp_path / "vault"}"\n'
+    )
+
+    result = CliRunner().invoke(
+        app,
+        ["llm-compare", "--arm", "anthropic:claude-x", "--config", str(config),
+         "--sources", str(tmp_path / "sources.yaml")],
+    )  # fmt: skip
+
+    assert result.exit_code == 0, result.output
+    assert [[a.url for a in articles] for articles in compared] == [["https://a.test/1"]]
