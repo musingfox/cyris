@@ -1,12 +1,11 @@
 """Shared helpers for the tests that hold the reader-facing CSS to the UI spec.
 
-It parses CSS from pages and stylesheets into comparable rules, reads the parts
-of ``docs/design/ui-language.md`` the tests check against (the section 2 tokens
-and colour exceptions), names what breaks the spec (colour literals, hand-written
-font stacks, unscaled font sizes, off-spec transitions, shadows, off-scale
-spacing, rem sizes, off-token radii, style attributes, repeated component
-blocks), maps which CSS partials a page template includes, and renders the fixed
-index, digest and raw pages those checks read.
+It parses CSS from pages and stylesheets into comparable rules, holds the colour
+exceptions the tests allow (the tokens come from ``_tokens.css.j2``), names what
+breaks the spec (colour literals, hand-written font stacks, unscaled font sizes,
+off-spec transitions, shadows, off-scale spacing, rem sizes, off-token radii, style
+attributes, repeated component blocks), maps which CSS partials a page template
+includes, and renders the fixed index, digest and raw pages those checks read.
 """
 
 import functools
@@ -32,7 +31,18 @@ from cyris.domain.models import (
 _COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _WHITESPACE = re.compile(r"\s+")
 
-UI_SPEC = Path(__file__).resolve().parents[1] / "docs" / "design" / "ui-language.md"
+REPO = Path(__file__).resolve().parents[1]
+
+# The colour literals a page may write outside `:root`, in canonical form. Section 2
+# of docs/design/ui-language.md points here; a new one is added here, with its reason.
+COLOUR_EXCEPTIONS = frozenset(
+    {
+        "rgba(198,255,61,.45)",  # the brand square's glow
+        "rgba(7,7,10,.88)",  # the site bar's translucent background
+        "#d4ff66",  # the primary button's dark hover background
+        "rgba(0,0,0,.55)",  # the digest hover focus's drop shadow, darker than --bg
+    }
+)
 
 # The section 4 components `_components.css.j2` defines, keyed as parse_style_block
 # keys them. Listed rather than derived so a component that goes missing, or a
@@ -306,38 +316,19 @@ def canonical_colour(literal: str) -> str:
     return re.sub(r"(?<![\d.])0\.", ".", _WHITESPACE.sub("", literal.lower()))
 
 
-def spec_colour_exceptions(markdown: str) -> set[str]:
-    """Read the colour literals the spec's ``Allowed literal exceptions`` bullet allows."""
-    lines = markdown.splitlines()
-    start = next((i for i, line in enumerate(lines) if "Allowed literal exceptions" in line), None)
-    if start is None:
-        raise ValueError("the spec has no Allowed literal exceptions line")
-    bullet = [lines[start]]
-    for line in lines[start + 1 :]:
-        if not line.strip() or not line[0].isspace() or line.lstrip().startswith("- "):
-            break
-        bullet.append(line)
-    spans = re.findall(r"`([^`]+)`", " ".join(bullet))
-    allowed = {canonical_colour(span) for span in spans if _COLOUR.fullmatch(span)}
-    if not allowed:
-        raise ValueError("the spec's Allowed literal exceptions line names no colour")
-    return allowed
-
-
 def colour_literals(css_source: str) -> list[str]:
-    """Return every colour literal outside ``:root`` that the spec does not allow.
+    """Return every colour literal outside ``:root`` that ``COLOUR_EXCEPTIONS`` lacks.
 
     Declaration values are scanned in canonical form, so ``rgba(198, 255, 61,
     0.45)`` and ``rgba(198,255,61,.45)`` are one literal.
     """
-    allowed = spec_colour_exceptions(UI_SPEC.read_text())
     found = []
     for key, declarations in _rules(css_source).items():
         if key == ":root":
             continue
         for declaration in declarations:
             for literal in _COLOUR.findall(declaration.split(":", 1)[1]):
-                if (colour := canonical_colour(literal)) not in allowed:
+                if (colour := canonical_colour(literal)) not in COLOUR_EXCEPTIONS:
                     found.append(colour)
     return found
 
@@ -353,17 +344,6 @@ def mirror_diff(style_css: str, partial_css: str) -> list[str]:
 def _rules(source: str) -> dict[str, RuleDeclarations]:
     """Parse an HTML page's style blocks, or bare CSS when there are none."""
     return parse_style_block(source if "<style" in source else f"<style>{source}</style>")
-
-
-def spec_token_fence(markdown: str) -> str:
-    """Return the first ``css`` fence after the spec's ``## 2.`` heading."""
-    section = re.search(r"^## 2\.", markdown, re.MULTILINE)
-    if section is None:
-        raise ValueError("the spec has no '## 2.' heading")
-    fence = re.search(r"^```css\n(.*?)^```", markdown[section.end() :], re.MULTILINE | re.DOTALL)
-    if fence is None:
-        raise ValueError("the spec's section 2 has no css fence")
-    return fence.group(1)
 
 
 def root_declarations(css_source: str) -> list[str]:
