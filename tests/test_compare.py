@@ -6,6 +6,7 @@ matters most — an arm that never reached its model is not a result.
 """
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,13 +16,17 @@ from test_vote_similarity import FakeEmbedder, FakeStore, article
 from typer.testing import CliRunner
 
 from cyris.diagnostics.compare import (
+    EmbedArm,
+    EmbedComparison,
     NothingToCompareError,
+    build_embedding_arms,
     compare_embedders,
     compare_llms,
     margin,
 )
 from cyris.domain.models import Article, ArticleState, Lane, SourceConfig
 from cyris.entrypoints.cli import app
+from cyris.service_layer.ports import LLMResponse
 
 pytestmark = pytest.mark.integration
 
@@ -210,8 +215,6 @@ def test_the_cli_no_longer_holds_the_comparison_logic() -> None:
 
 
 def test_each_arm_is_named_with_its_embedder() -> None:
-    from cyris.diagnostics.compare import build_embedding_arms
-
     arms = build_embedding_arms("acct", "gemini-key", "workers-token")
 
     assert [name for name, _ in arms] == ["gemini", "workers_ai"]
@@ -222,3 +225,116 @@ def test_embed_compare_refuses_a_cutoff_option(flag: str) -> None:
     result = CliRunner().invoke(app, ["embed-compare", flag, "0.5"])
 
     assert result.exit_code == 2
+
+
+@dataclass
+class _Cut:
+    suppressed_urls: list[str]
+
+
+def test_each_arm_lists_what_it_alone_suppressed() -> None:
+    comparison = EmbedComparison(
+        checked_at=datetime(2026, 11, 29, tzinfo=UTC),
+        hours=24,
+        candidates=[],
+        arms=[
+            EmbedArm("gemini", _Cut(["a", "both"]), None, 0.0),
+            EmbedArm("workers_ai", _Cut(["b", "both"]), None, 0.0),
+        ],
+    )
+
+    assert comparison.agreed == {"both"}
+    assert comparison.only == {"gemini_only": ["a"], "workers_ai_only": ["b"]}
+
+
+@pytest.mark.parametrize(
+    ("account_id", "token"), [("acct", ""), ("", "workers-token")], ids=["no-token", "no-account"]
+)
+def test_the_embedding_arms_need_both_cloudflare_credentials(account_id: str, token: str) -> None:
+    """Refused while building, before either arm has paid for an embedding."""
+    with pytest.raises(NothingToCompareError):
+        build_embedding_arms(account_id, "gemini-key", token)
+
+
+class _Clock:
+    """compare's `time`: it starts where a machine's uptime would, not at 0, and moves only
+    when an arm works, so an arm's wall time is exactly what that arm spent. Either clock an
+    elapsed time is read from answers it."""
+
+    def __init__(self) -> None:
+        self.now = 5000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    perf_counter = monotonic
+
+
+@pytest.fixture
+def clock(monkeypatch) -> _Clock:
+    clock = _Clock()
+    monkeypatch.setattr("cyris.diagnostics.compare.time", clock)
+    return clock
+
+
+class _TimedEmbedder(_ScaledEmbedder):
+    def __init__(self, clock: _Clock, per_call: float, shift: float = 0.0) -> None:
+        super().__init__(shift)
+        self._clock, self._per_call = clock, per_call
+        self.spent = 0.0
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self._clock.now += self._per_call
+        self.spent += self._per_call
+        return await super().embed(texts)
+
+
+async def test_an_embedding_arm_is_timed_by_its_own_run(clock: _Clock) -> None:
+    gemini, workers = _TimedEmbedder(clock, 0.03), _TimedEmbedder(clock, 0.07, shift=0.2)
+
+    comparison = await compare_embedders(
+        _WINDOW_SEEDS,
+        [("gemini", gemini), ("workers_ai", workers)],
+        _WINDOW,
+        hours=24,
+        max_seeds=200,
+        checked_at=datetime(2026, 9, 5, tzinfo=UTC),
+    )
+
+    assert 0 < gemini.spent < workers.spent
+    assert [arm.wall_seconds for arm in comparison.arms] == [
+        pytest.approx(gemini.spent),
+        pytest.approx(workers.spent),
+    ]
+
+
+class _TimedLLM(FakeLLM):
+    def __init__(self, clock: _Clock, per_call: float) -> None:
+        super().__init__(responses="{}")
+        self._clock, self._per_call = clock, per_call
+        self.spent = 0.0
+
+    async def complete(self, prompt: str, **kwargs) -> LLMResponse:
+        self._clock.now += self._per_call
+        self.spent += self._per_call
+        return await super().complete(prompt, **kwargs)
+
+
+def test_an_llm_arm_is_timed_by_its_own_run(clock: _Clock) -> None:
+    cfg = make_config(sources={"Src": SourceConfig(name="Src", url="http://s", lane=Lane.SKIM)})
+    fast, slow = _TimedLLM(clock, 0.03), _TimedLLM(clock, 0.07)
+
+    rows = compare_llms(
+        [("fast", fast), ("slow", slow)],
+        [_article("http://a.com/1")],
+        {},
+        cfg,
+        period="morning",
+        render=lambda content: "# digest",
+    )
+
+    assert 0 < fast.spent < slow.spent
+    assert [(row.label, row.wall_seconds) for row in rows] == [
+        ("fast", pytest.approx(fast.spent)),
+        ("slow", pytest.approx(slow.spent)),
+    ]

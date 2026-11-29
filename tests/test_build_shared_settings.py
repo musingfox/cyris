@@ -13,6 +13,8 @@ import hashlib
 import importlib.util
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urljoin
 
@@ -139,3 +141,16 @@ def test_the_committed_build_is_what_the_script_builds_now(tmp_path) -> None:
         f"{build_script.OUT.relative_to(ROOT)} is stale: run "
         "`uv run python scripts/build_shared_settings.py` and commit the file it writes"
     )
+
+
+def test_run_as_a_command_it_answers_with_argparses_usage() -> None:
+    """`python scripts/build_shared_settings.py --help` reaches argparse, and writes nothing."""
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/build_shared_settings.py"), "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("usage:")

@@ -1,6 +1,8 @@
 """`cyris config show`: every graded setting, its effective value, and where that came from."""
 
+import json
 import re
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
@@ -8,13 +10,15 @@ from fakes import SqliteD1, seed_d1_settings, settings_toml
 from typer.testing import CliRunner
 
 from cyris.adapters.store.feed_health import UNHEALTHY_FAILURE_STREAK
-from cyris.bootstrap import default_model
+from cyris.bootstrap import default_model, embedding_defaults
 from cyris.config import B_GRADE_ENV_VARS, GRADE_D_KEYS
+from cyris.diagnostics.config_show import IDENTITY, SECRETS
 from cyris.entrypoints.cli import app
 
 pytestmark = pytest.mark.integration
 
 runner = CliRunner()
+_REGISTRY = json.loads((files("cyris.diagnostics") / "config_show.json").read_text("utf-8"))
 
 # Long enough that a printed suffix or prefix could not be mistaken for the whole.
 SECRET = "sk-fake-" + "q" * 32
@@ -129,6 +133,76 @@ def test_an_empty_llm_model_shows_the_provider_default(tmp_path: Path, d1: Sqlit
     value, source = _rows(result.stdout)["llm_provider.model"]
     assert value == f'"{default_model("gemini")}"'
     assert source.startswith("default")
+
+
+def test_only_an_empty_model_is_shown_as_its_provider_default(tmp_path: Path, d1: SqliteD1) -> None:
+    """Other empty settings (a style prompt, a mail address) are shown as the empty value stored."""
+    seed_d1_settings(
+        d1,
+        **{
+            "llm_provider.provider": "gemini",
+            "llm_provider.model": "",
+            "vote_similarity.provider": "gemini",
+            "vote_similarity.model": "",
+            "digest.style_prompt": "",
+            "notify.email_to": "",
+        },
+    )
+
+    rows = _rows(_show(tmp_path, None).stdout)
+
+    assert rows["llm_provider.model"][0] == f'"{default_model("gemini")}"'
+    assert rows["llm_provider.model"][1].startswith("default")
+    assert rows["vote_similarity.model"][0] == f'"{embedding_defaults("gemini")["model"]}"'
+    assert rows["vote_similarity.model"][1].startswith("default")
+    assert rows["digest.style_prompt"] == ('""', "D1 settings")
+    assert rows["notify.email_to"] == ('""', "D1 settings")
+
+
+def _grade_of_each_row(output: str) -> dict[str, str]:
+    """Each printed key → the grade title it is listed under; a key listed twice fails."""
+    titles = set(_REGISTRY["grades"].values())
+    grade_of, current = {}, None
+    for line in output.splitlines():
+        if line in titles:
+            current = line
+        elif current is not None and line.strip():
+            key = re.split(r"\s{2,}", line.strip())[0]
+            assert key not in grade_of, f"{key} is listed twice"
+            grade_of[key] = current
+    return grade_of
+
+
+def test_each_row_is_listed_once_under_its_own_grade(tmp_path: Path, d1: SqliteD1) -> None:
+    seed_d1_settings(d1)
+
+    grade_of = _grade_of_each_row(_show(tmp_path, None).stdout)
+
+    titles = _REGISTRY["grades"]
+    expected = {
+        **{key: titles["A"] for key in [*_REGISTRY["baked"], *_REGISTRY["baked_env"]]},
+        **{key: titles["B"] for key in IDENTITY},
+        **{key: titles["C"] for key in SECRETS},
+        **{key: titles["D"] for key in GRADE_D_KEYS},
+    }
+    assert grade_of == expected
+
+
+def test_each_baked_environment_name_is_listed_with_its_value(
+    tmp_path: Path, d1: SqliteD1, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Which commit the image was built from, and whether it runs behind the app Worker."""
+    names = _REGISTRY["baked_env"]
+    for i, name in enumerate(names):
+        monkeypatch.setenv(name, f"baked-{i}")
+    seed_d1_settings(d1)
+
+    rows = _rows(_show(tmp_path, None).stdout)
+
+    assert names
+    assert {name: rows.get(name) for name in names} == {
+        name: (f'"baked-{i}"', "environment") for i, name in enumerate(names)
+    }
 
 
 def test_a_secret_from_dotenv_shows_only_that_it_is_set(

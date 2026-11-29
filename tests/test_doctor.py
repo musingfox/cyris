@@ -56,6 +56,25 @@ def _by_name(checks: list[doctor.Check], name: str) -> doctor.Check:
     return next(c for c in checks if c.name.startswith(name))
 
 
+_MARKS = {"✓": "ok", "!": "warn", "✗": "fail", "–": "skip"}
+
+
+def _reported(cfg: Config, monkeypatch) -> dict[str, str]:
+    """Each check `cyris doctor` prints for `cfg`, name → status, as the reader sees it."""
+    from typer.testing import CliRunner
+
+    from cyris.entrypoints.cli import app
+
+    monkeypatch.setattr("cyris.bootstrap.load_effective_config", lambda *a, **k: cfg)
+    result = CliRunner().invoke(app, ["doctor"])
+    statuses = {}
+    for line in result.stdout.splitlines():
+        mark, _, rest = line.partition(" ")
+        if mark in _MARKS:
+            statuses[rest.split(" — ")[0]] = _MARKS[mark]
+    return statuses
+
+
 async def test_a_clean_local_setup_has_no_failures(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
     cfg = _config(tmp_path, llm_provider={"provider": "anthropic"})
@@ -138,6 +157,14 @@ async def test_a_vault_that_could_not_be_created_fails(tmp_path: Path) -> None:
     assert _by_name(await doctor.run_checks(cfg), "agent vault").status == "fail"
 
 
+def test_an_existing_writable_vault_is_reported_ok(tmp_path: Path, monkeypatch) -> None:
+    cfg = _sqlite_config(tmp_path)
+    cfg.app.agent_vault.path.mkdir()
+
+    assert _reported(cfg, monkeypatch).get("agent vault") == "ok"
+    assert list(cfg.app.agent_vault.path.iterdir()) == []
+
+
 async def test_an_unopenable_sqlite_file_fails_naming_the_path(tmp_path: Path) -> None:
     cfg = _sqlite_config(tmp_path)
     cfg.app.store.sqlite_path.parent.parent.mkdir(parents=True, exist_ok=True)
@@ -186,6 +213,24 @@ async def test_the_sources_check_names_where_they_came_from(tmp_path: Path) -> N
     check = _by_name(await doctor.run_checks(cfg), "sources")
 
     assert check.detail.endswith("— from the SQLite store")
+
+
+async def test_a_feed_without_a_url_is_no_usable_source(tmp_path: Path) -> None:
+    cfg = _config(tmp_path)
+    cfg.sources = {"Feed": SourceConfig(name="Feed", url=None)}
+
+    check = _by_name(await doctor.run_checks(cfg), "sources")
+
+    assert (check.status, check.detail) == ("fail", "no usable sources")
+
+
+async def test_an_email_only_deployment_has_usable_sources(tmp_path: Path) -> None:
+    cfg = _config(tmp_path)
+    cfg.sources = {
+        "Letter": SourceConfig(name="Letter", type="newsletter", email_match="news@letter.test")
+    }
+
+    assert _by_name(await doctor.run_checks(cfg), "sources").status == "ok"
 
 
 async def test_no_sources_is_not_a_failure_but_a_wait(tmp_path: Path) -> None:
@@ -388,6 +433,45 @@ async def test_the_rss_hint_does_not_tell_a_reader_to_add_a_second_hourly_ingest
     assert "Run `cyris ingest` hourly" not in check.fix
 
 
+@pytest.mark.parametrize(
+    ("url", "token", "probed"),
+    [
+        ("https://w.test", "worker-token", True),
+        ("https://w.test", "", False),
+        ("", "worker-token", False),
+    ],
+    ids=["both", "url-only", "token-only"],
+)
+async def test_a_worker_is_probed_only_with_both_its_url_and_token(
+    tmp_path: Path, url: str, token: str, probed: bool
+) -> None:
+    """As the run wires them: a Worker missing either half is not configured, and not asked."""
+    cfg = _config(tmp_path)
+    for table in (cfg.app.rss, cfg.app.newsletter, cfg.app.promote):
+        table.worker_url, table.token = url, token
+
+    with respx.mock:
+        stats = respx.get("https://w.test/stats").respond(200, json={})
+        letters = respx.get("https://w.test/newsletters").respond(200, json=[])
+        other = respx.route().respond(500)
+        checks = await doctor.run_checks(cfg)
+
+    statuses = {
+        name: _by_name(checks, name).status
+        for name in ("rss buffer", "newsletter worker", "promote worker")
+    }
+    if probed:
+        assert statuses == {"rss buffer": "ok", "newsletter worker": "ok", "promote worker": "ok"}
+    else:
+        assert statuses == {
+            "rss buffer": "warn",
+            "newsletter worker": "skip",
+            "promote worker": "skip",
+        }
+    assert (stats.call_count, letters.call_count) == ((1, 1) if probed else (0, 0))
+    assert other.call_count == 0
+
+
 async def test_a_working_account_token_is_not_called_invalid(tmp_path: Path, monkeypatch) -> None:
     """The bug this replaced: /user/tokens/verify rejects account-owned tokens,
     so doctor called a token invalid three lines under a check that had just
@@ -558,6 +642,21 @@ async def test_the_resolved_store_class_is_reported_not_the_configured_name(
 
     assert check.status == "ok"
     assert "D1ArticleStore" in check.detail
+
+
+@pytest.mark.parametrize("class_name", ["JsonStore", "AStore"], ids=["sorts-after", "sorts-before"])
+async def test_a_build_wired_to_another_store_class_fails(
+    tmp_path: Path, monkeypatch, class_name: str
+) -> None:
+    other = type(class_name, (), {"count_by_state": lambda self: {"pending": 1}})
+    monkeypatch.setattr("cyris.bootstrap.build_store", lambda cfg: other())
+    cfg = _config(tmp_path)
+    cfg.app.store.backend = "d1"
+
+    check = _by_name(await doctor.run_checks(cfg), "store wiring")
+
+    assert check.status == "fail"
+    assert class_name in check.detail
 
 
 async def test_a_missing_config_file_on_d1_is_ok_and_names_the_environment(
@@ -1375,6 +1474,30 @@ class TestLastRun:
         assert check.status == "warn"
         assert "HTTP 500" in check.detail
 
+    @pytest.mark.parametrize(
+        ("ran", "deployed"),
+        [("bbbbbbb2", "aaaaaaa1"), ("aaaaaaa1", "bbbbbbb2")],
+        ids=["later", "earlier"],
+    )
+    async def test_a_last_run_on_another_sha_than_the_deployment_warns(
+        self, tmp_path: Path, monkeypatch, ran: str, deployed: str
+    ) -> None:
+        """Right after a release the two differ either way round; neither is the deployed image."""
+        monkeypatch.setenv("CYRIS_ACCESS_CLIENT_ID", "cid")
+        monkeypatch.setenv("CYRIS_ACCESS_CLIENT_SECRET", "sek-9f3")
+        self._with_run(monkeypatch, ran)
+
+        with respx.mock:
+            build = respx.get("https://dep.test/api/build").respond(200, json={"git_sha": deployed})
+            other = respx.route().respond(500)
+            checks = await doctor.run_checks(
+                self._d1_config(tmp_path), deployment_url="https://dep.test"
+            )
+
+        assert build.call_count == 1
+        assert other.call_count == 0
+        assert _by_name(checks, "last run").status == "warn"
+
     async def test_the_line_follows_the_deployment_image_from_one_fetch(
         self, tmp_path: Path, monkeypatch
     ) -> None:
@@ -1916,6 +2039,38 @@ async def test_mail_without_cloudflare_credentials_warns(tmp_path: Path, monkeyp
 
     assert check.status == "warn"
     assert "CLOUDFLARE_API_TOKEN" in check.detail
+
+
+@pytest.mark.parametrize("only", ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])
+async def test_mail_with_only_one_cloudflare_credential_warns(
+    tmp_path: Path, monkeypatch, only: str
+) -> None:
+    """Sending needs both, so either one alone is the same warning as neither."""
+    monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
+    monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
+    monkeypatch.setenv(only, "value-0123456789")
+    cfg = _config(tmp_path)
+    cfg.app.notify.email_to = "me@example.org"
+
+    assert _by_name(await doctor.run_checks(cfg), "mail").status == "warn"
+
+
+def test_mail_skips_when_only_another_notify_setting_is_missing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Any missing notify key leaves the whole table unset, the mail keys stored or not."""
+    from fakes import load_files, stored_settings
+
+    monkeypatch.delenv("CYRIS_STORE_BACKEND", raising=False)
+    cfg = load_files(
+        tmp_path / "cyris.toml",
+        tmp_path / "nope.yaml",
+        stored_settings(omit=["notify.discord_webhook_url"]),
+    )
+    assert cfg.app.notify is None
+    assert "notify.email_to" not in cfg.missing_settings
+
+    assert _reported(cfg, monkeypatch).get("mail") == "skip"
 
 
 async def test_a_notify_table_missing_only_the_mail_keys_is_reported_not_raised(

@@ -89,6 +89,22 @@ def test_equal_weights_keep_the_order_sent(shipped) -> None:
     assert i18n.accept_language("en;q=0.5, zh-TW;q=0.5") == "en"
 
 
+def test_a_language_weighted_zero_alone_is_never_chosen(shipped) -> None:
+    """q=0 says "not this one", so with no other shipped language listed none is chosen."""
+    assert i18n.accept_language("zh-TW;q=0") is None
+    assert i18n.accept_language("zh-TW;q=0, fr") is None
+
+
+def test_a_language_weighted_one_outranks_a_lower_weight(shipped) -> None:
+    assert i18n.accept_language("zh-TW;q=1, en;q=0.5") == "zh-Hant"
+
+
+def test_no_weight_and_a_weight_of_one_are_equal_and_keep_the_order_sent(shipped) -> None:
+    """RFC 9110: a tag without q has q=1."""
+    assert i18n.accept_language("en;q=1, zh-TW") == "en"
+    assert i18n.accept_language("zh-TW, en;q=1") == "zh-Hant"
+
+
 def test_a_translator_is_one_per_catalog_not_per_tag(shipped) -> None:
     assert i18n.translator("zh-TW") is i18n.translator("zh-Hant")
     assert i18n.translator("ja") is i18n.translator("en")

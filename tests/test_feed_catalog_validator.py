@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from validate_feed_catalog import (  # noqa: E402
     RECENT_WINDOW_DAYS,
+    FeedResult,
     _print_report,
     _recent_count,
     evaluate_feed,
@@ -81,6 +83,68 @@ def test_parse_with_feedparser_reads_dates_and_skips_undated_entries() -> None:
     dates = parse_with_feedparser(xml)
     assert len(dates) == 2
     assert _recent_count(dates, NOW) == 1
+
+
+def _atom(*entries: tuple[datetime | None, datetime | None]) -> bytes:
+    """entries: (published, updated), either one left out when None."""
+
+    def stamp(tag: str, dt: datetime | None) -> str:
+        return f"<{tag}>{dt.strftime('%Y-%m-%dT%H:%M:%SZ')}</{tag}>" if dt else ""
+
+    body = "".join(
+        f"<entry><title>e{i}</title><id>e{i}</id>{stamp('published', published)}"
+        f"{stamp('updated', updated)}</entry>"
+        for i, (published, updated) in enumerate(entries)
+    )
+    return f'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">{body}</feed>'.encode()
+
+
+def _to_the_second(dates: list[datetime]) -> list[datetime]:
+    # Which entries and which of their dates count is the point, not sub-second time.
+    return [d.replace(microsecond=0) for d in dates]
+
+
+def test_an_entry_updated_since_it_was_published_counts_once_at_its_published_date() -> None:
+    """As RssSource._entry_published reads it: a long-ago article updated this week is not new."""
+    xml = _atom((STALE, RECENT), (STALE - timedelta(days=1), RECENT))
+
+    assert _to_the_second(parse_with_feedparser(xml)) == [STALE, STALE - timedelta(days=1)]
+
+
+def test_an_undated_entry_is_skipped_and_an_updated_only_one_counts_its_update() -> None:
+    undated = b"""<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>a</title><link>https://example.test/a</link></item></channel></rss>"""
+
+    assert parse_with_feedparser(undated) == []
+    assert _to_the_second(parse_with_feedparser(_atom((None, RECENT)))) == [RECENT]
+
+
+def test_a_feed_is_usable_only_with_no_error_and_both_parsers_recent() -> None:
+    def result(feedparser_recent: int, worker_recent: int, error: str | None = None) -> FeedResult:
+        return FeedResult(
+            "F", "https://example.test/", 5, feedparser_recent, 5, worker_recent, error
+        )
+
+    assert result(1, 1).usable is True
+    assert result(0, 0).usable is False
+    assert result(0, 1).usable is False
+    assert result(1, 0).usable is False
+    assert result(1, 1, error="HTTP 404").usable is False
+
+
+@pytest.mark.asyncio
+async def test_each_feed_is_fetched_at_its_own_url() -> None:
+    asked: list[str] = []
+
+    async def fetch(url: str) -> bytes:
+        asked.append(url)
+        raise RuntimeError("offline")
+
+    sources = [SourceConfig(name=n, url=f"https://{n}.example.test/feed") for n in ("one", "two")]
+    results = await validate_catalog(sources, fetch, now=NOW)
+
+    assert sorted(asked) == ["https://one.example.test/feed", "https://two.example.test/feed"]
+    assert [r.usable for r in results] == [False, False]
 
 
 def test_parse_with_worker_agrees_with_feedparser_on_a_clean_feed() -> None:
@@ -208,3 +272,14 @@ def test_load_catalog_reads_the_real_file() -> None:
     sources = load_catalog(root / "src" / "cyris" / "onboarding_feeds.json")
     assert len(sources) > 0
     assert all(isinstance(s, SourceConfig) for s in sources)
+
+
+def test_run_as_a_command_it_answers_with_argparses_usage() -> None:
+    """`python scripts/validate_feed_catalog.py --help` reaches argparse, and fetches nothing."""
+    script = Path(__file__).resolve().parent.parent / "scripts" / "validate_feed_catalog.py"
+    done = subprocess.run(
+        [sys.executable, str(script), "--help"], capture_output=True, text=True, timeout=60
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("usage:")

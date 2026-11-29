@@ -58,6 +58,17 @@ class TestFilterScore:
         # Kept and up: 1 x 1 news, 1 x 10 non-news, out of 2 + 20 kept.
         assert filter_score(rows).precision == pytest.approx(11 / 22)
 
+    def test_a_stratum_labeled_at_an_uneven_rate_still_counts_by_its_pool_share(self) -> None:
+        # Kept: 5 labeled of a pool of 10, each standing for 2. Rejected: 2 of 7, each for 3.5.
+        rows = labeled(3, 2, KEPT, size=10) + labeled(1, 1, REJECTED, size=7)
+
+        score = filter_score(rows)
+
+        kept_up = 3 * 10 / 5
+        assert score.labeled == 7
+        assert score.precision == pytest.approx(kept_up / 10)
+        assert score.recall == pytest.approx(kept_up / (kept_up + 1 * 7 / 2))
+
     def test_a_pending_row_is_kept_like_an_accepted_one(self) -> None:
         rows = labeled(1, 0, ArticleState.PENDING, size=1) + labeled(1, 0, REJECTED, size=1)
 
@@ -76,6 +87,10 @@ class TestAuc:
 
     def test_a_tie_between_classes_counts_half(self) -> None:
         assert auc([0.5, 0.5], [True, False]) == 0.5
+
+    def test_a_tie_between_scores_computed_apart_counts_half(self) -> None:
+        # Two equal scores that are not one object, as two items with the same title embed.
+        assert auc([float("0.5"), float("0.5")], [True, False]) == 0.5
 
     def test_one_class_alone_has_no_auc(self) -> None:
         assert auc([0.1, 0.2], [True, True]) is None

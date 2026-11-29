@@ -2,6 +2,7 @@
 
 import importlib
 import logging
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -756,3 +757,59 @@ def test_a_save_failure_after_the_deploy_is_completed_by_rerun(world, monkeypatc
 
     assert f"/{A}.html" not in D1PagesManifest(world.d1).load()
     assert f"/{A}-raw.html" not in D1PagesManifest(world.d1).load()
+
+
+def _issue_with_only_its_digests_row(d1, slug):
+    """Saved but never published, or saved before digest_inputs: no inputs, no page."""
+    d1.query(
+        "INSERT INTO digests (date, period, content, raw_page, saved_at) "
+        "VALUES (?, ?, '{}', 0, '2026-10-01T00:00:00')",
+        list(_split(slug)),
+    )
+    d1.statements.clear()
+
+
+def test_an_issue_holding_only_its_digests_row_is_pruned(world):
+    manifest = ["/index.html", f"/{B}.html", f"/{C}.html"]
+    _seed(world.d1, [B, C], manifest)
+    _issue_with_only_its_digests_row(world.d1, A)
+    world.site.set_index([p for p in manifest if p != "/index.html"])
+
+    assert prune.main([A, "--yes"]) == 0
+
+    assert _stored(world.d1) == {B, C}
+
+
+def test_the_index_redeployed_never_links_an_issue_that_had_no_pages(world):
+    manifest = ["/index.html", f"/{B}.html", f"/{C}.html"]
+    _seed(world.d1, [B, C], manifest)
+    _issue_with_only_its_digests_row(world.d1, A)
+    world.site.set_index([p for p in manifest if p != "/index.html"])
+
+    assert prune.main([A, "--yes"]) == 0
+
+    index = world.site.deploys[-1]["/index.html"].decode()
+    assert A not in index
+    assert B in index and C in index
+
+
+def test_the_index_redeployed_is_in_the_archives_language(world):
+    world.config.app.digest = SimpleNamespace(output_language="zh-Hant")
+    _three_issues(world)
+
+    assert prune.main([A, "--yes"]) == 0
+
+    assert '<html lang="zh-Hant">' in world.site.deploys[-1]["/index.html"].decode()
+
+
+def test_run_as_a_command_it_answers_with_argparses_usage():
+    """`python scripts/prune_archive.py --help` reaches argparse, and touches nothing."""
+    done = subprocess.run(
+        [sys.executable, str(Path(_SCRIPTS) / "prune_archive.py"), "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("usage:")

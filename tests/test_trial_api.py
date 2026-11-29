@@ -6,6 +6,8 @@ the first trial's tokens on 2026-10-06.
 
 import importlib.util
 import io
+import math
+import subprocess
 import sys
 from pathlib import Path
 
@@ -157,6 +159,22 @@ def test_the_token_is_sent_and_never_printed(capsys) -> None:
     assert TOKEN not in captured.out + captured.err
 
 
+@pytest.mark.parametrize("flag", [arg for arg in CHECK if arg.startswith("--")])
+def test_check_token_without_a_required_flag_is_a_usage_error_before_any_request(
+    flag: str,
+) -> None:
+    """Not a token without that permission: the token is never read, let alone sent."""
+    at = CHECK.index(flag)
+    argv = CHECK[:at] + CHECK[at + 2 :]
+    cf = Cloudflare()
+
+    with pytest.raises(SystemExit) as exited:
+        trial_api.main(argv, io.StringIO(TOKEN + "\n"), cf.client_for)
+
+    assert exited.value.code == 2
+    assert cf.requests == []
+
+
 def test_no_token_on_stdin_is_refused(capsys) -> None:
     cf = Cloudflare()
     assert trial_api.main(CHECK, io.StringIO(""), cf.client_for) == 1
@@ -298,3 +316,61 @@ def test_the_wait_only_reads() -> None:
     wait(d1, Clock(), "--after", "4")
     assert len(d1.sql) == 1
     assert d1.sql and all(s.startswith('{"sql":"SELECT * FROM digest_runs') for s in d1.sql)
+
+
+class UptimeClock(Clock):
+    """Starts where `time.monotonic` does on a running machine, not at 0, and fails a wait
+    that never ends rather than hanging. How often a wait reads the clock is its own business,
+    so the cap is a wide multiple of the polls `timeout` at `interval` allows."""
+
+    def __init__(self, timeout: float, interval: float) -> None:
+        super().__init__()
+        self.now = 5000.0
+        self.reads_left = 10 * (math.ceil(timeout / interval) + 2)
+
+    def __call__(self) -> float:
+        self.reads_left -= 1
+        assert self.reads_left >= 0, "the wait never ended"
+        return self.now
+
+
+def test_a_wait_on_a_running_machines_clock_polls_until_the_run_appears(capsys) -> None:
+    d1 = D1(_rows(RUN_4), _rows(RUN_4), _rows(RUN_5))
+
+    code = wait(d1, UptimeClock(900, 15), "--after", "4", "--timeout", "900", "--interval", "15")
+
+    assert code == 0
+    assert len(d1.sql) == 3
+    assert "run 5: status ok" in capsys.readouterr().out
+
+
+def test_a_wait_gives_up_at_a_timeout_its_interval_does_not_divide() -> None:
+    clock = UptimeClock(40, 15)
+    d1 = D1(_rows(RUN_4))
+
+    assert wait(d1, clock, "--after", "4", "--timeout", "40", "--interval", "15") == 2
+    assert len(d1.sql) == math.ceil(40 / 15) + 1
+
+
+def test_a_wait_past_a_run_id_beyond_the_small_ints_waits_for_the_next_one(capsys) -> None:
+    """Ids grow with every run, so the one given is compared by value, not identity."""
+    given, new = {**RUN_5, "id": 300}, {**RUN_5, "id": 301}
+    d1 = D1(_rows(given), _rows(new))
+
+    assert wait(d1, UptimeClock(900, 15), "--after", "300") == 0
+    assert len(d1.sql) == 2
+    assert "run 301: status ok" in capsys.readouterr().out
+
+
+def test_run_as_a_command_it_answers_with_argparses_usage() -> None:
+    """`python scripts/trial_api.py --help` reaches argparse, and reads no token."""
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/trial_api.py"), "--help"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("usage:")
