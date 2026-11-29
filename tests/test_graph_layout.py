@@ -362,6 +362,124 @@ OVERLAP_MAPS = {
 }
 
 
+# The group tests lay out in a 4:3 box of their own, not the page's: the group graphs are
+# calibrated at 4:3, and in a wider box a group's far ends can sit farther apart than the nearest
+# tags of two groups with the layout unchanged, so a new page ratio would fail them for nothing.
+GROUP_WIDTH, GROUP_HEIGHT = 480.0, 360.0
+
+# Maps of co-occurring groups in the group box turned upright, as (tags, co-occurring pairs,
+# groups), keyed by their group sizes. In a box whose width the margin divides, a start radius of
+# 0 in x would put every tag on one vertical line.
+TALL_BOX_GROUPS = {
+    "3-3-3-2": (
+        [
+            "LLM",
+            "ai",
+            "compilers",
+            "databases",
+            "hardware",
+            "python",
+            "space",
+            "typescript",
+            "wasm",
+            "z-index",
+            "zig",
+        ],
+        [
+            ("LLM", "ai"),
+            ("LLM", "compilers"),
+            ("ai", "compilers"),
+            ("databases", "hardware"),
+            ("databases", "python"),
+            ("hardware", "python"),
+            ("space", "typescript"),
+            ("space", "wasm"),
+            ("typescript", "wasm"),
+            ("z-index", "zig"),
+        ],
+        [
+            ["LLM", "ai", "compilers"],
+            ["databases", "hardware", "python"],
+            ["space", "typescript", "wasm"],
+            ["z-index", "zig"],
+        ],
+    ),
+    "3-3-3-3": (
+        [
+            "alignment",
+            "cloud",
+            "hardware",
+            "llm",
+            "networking",
+            "os",
+            "rust",
+            "taiwan",
+            "typescript",
+            "wasm",
+            "web",
+            "開源",
+        ],
+        [
+            ("alignment", "cloud"),
+            ("alignment", "hardware"),
+            ("cloud", "hardware"),
+            ("llm", "networking"),
+            ("llm", "os"),
+            ("networking", "os"),
+            ("rust", "taiwan"),
+            ("rust", "typescript"),
+            ("taiwan", "typescript"),
+            ("wasm", "web"),
+            ("wasm", "開源"),
+            ("web", "開源"),
+        ],
+        [
+            ["alignment", "cloud", "hardware"],
+            ["llm", "networking", "os"],
+            ["rust", "taiwan", "typescript"],
+            ["wasm", "web", "開源"],
+        ],
+    ),
+    "3-4-4": (
+        [
+            "LLM",
+            "a11y",
+            "alignment",
+            "c++",
+            "devops",
+            "japan",
+            "networking",
+            "python",
+            "swift",
+            "人工智慧",
+            "資安",
+        ],
+        [
+            ("LLM", "a11y"),
+            ("LLM", "alignment"),
+            ("a11y", "alignment"),
+            ("c++", "devops"),
+            ("c++", "japan"),
+            ("c++", "networking"),
+            ("devops", "japan"),
+            ("devops", "networking"),
+            ("japan", "networking"),
+            ("python", "swift"),
+            ("python", "人工智慧"),
+            ("python", "資安"),
+            ("swift", "人工智慧"),
+            ("swift", "資安"),
+            ("人工智慧", "資安"),
+        ],
+        [
+            ["LLM", "a11y", "alignment"],
+            ["c++", "devops", "japan", "networking"],
+            ["python", "swift", "人工智慧", "資安"],
+        ],
+    ),
+}
+
+
 def _graph(tags, edges) -> InterestGraph:
     nodes = [InterestNode(tag, 1, 0, "up", 0.0) for tag in tags]
     return InterestGraph(nodes=nodes, edges=[InterestEdge(a, b) for a, b in edges])
@@ -391,6 +509,27 @@ def _few_tags(seed: int) -> list[InterestGraph]:
     return graphs
 
 
+# Groups of co-occurring tags, each group contiguous in tag order, as their sizes. The layout
+# starts tags on a circle in tag order, so groups whose tags alternate start mixed and can stay
+# mixed, clean as it is (a-c, b-d ends with each pair across the box). Two groups of 2 to 8 tags,
+# three of 2 to 5 and four of 2 or 3; (4, 2) and (5, 3) are left out: how far apart their groups
+# end depends on ITERATIONS and the cooling, so they would pin a tuning, not the property.
+GROUP_SIZES = [
+    *((a, b) for a in range(2, 9) for b in range(2, 9) if (a, b) not in {(4, 2), (5, 3)}),
+    *itertools.product(range(2, 6), repeat=3),
+    *itertools.product(range(2, 4), repeat=4),
+]
+
+
+def _groups(sizes) -> tuple[InterestGraph, list[list[str]]]:
+    tags = [f"g{i:02d}" for i in range(sum(sizes))]
+    groups, start = [], 0
+    for size in sizes:
+        groups.append(tags[start : start + size])
+        start += size
+    return _graph(tags, [p for g in groups for p in itertools.combinations(g, 2)]), groups
+
+
 def _full_maps() -> list[InterestGraph]:
     """Maps of the most tags the interest graph keeps: a ring, no edges, and clusters of ten."""
     tags = [f"t{i:02d}" for i in range(MAX_INTEREST_NODES)]
@@ -414,6 +553,20 @@ def _circles(html: str) -> list[tuple[float, float, float]]:
         attr = dict(re.findall(r'\b(cx|cy|r)="([^"]+)"', tag))
         out.append((float(attr["cx"]), float(attr["cy"]), float(attr["r"])))
     return out
+
+
+def _within_and_across(points, groups) -> tuple[float, float]:
+    """The farthest two tags of one group, and the nearest two of different groups."""
+    within = max(
+        math.dist(points[a], points[b]) for g in groups for a, b in itertools.combinations(g, 2)
+    )
+    across = min(
+        math.dist(points[a], points[b])
+        for g, h in itertools.combinations(groups, 2)
+        for a in g
+        for b in h
+    )
+    return within, across
 
 
 def _margin_cases():
@@ -485,3 +638,23 @@ def test_a_handful_of_tags_never_draw_over_each_other(graph) -> None:
     assert len(circles) == len(graph.nodes)
     for (ax, ay, ar), (bx, by, br) in itertools.combinations(circles, 2):
         assert math.hypot(ax - bx, ay - by) >= ar + br
+
+
+@pytest.mark.parametrize("sizes", GROUP_SIZES, ids=str)
+def test_tags_that_co_occur_sit_closer_than_tags_of_another_group(sizes) -> None:
+    graph, groups = _groups(sizes)
+
+    points = layout(graph, width=GROUP_WIDTH, height=GROUP_HEIGHT)
+
+    within, across = _within_and_across(points, groups)
+    assert within < across
+
+
+@pytest.mark.parametrize("name", sorted(TALL_BOX_GROUPS))
+def test_co_occurring_groups_sit_apart_in_a_tall_box(name) -> None:
+    tags, edges, groups = TALL_BOX_GROUPS[name]
+
+    points = layout(_graph(tags, edges), width=GROUP_HEIGHT, height=GROUP_WIDTH)
+
+    within, across = _within_and_across(points, groups)
+    assert within < across
