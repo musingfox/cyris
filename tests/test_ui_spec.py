@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 from css_rules import (
+    COLOUR_EXCEPTIONS,
     COMPONENT_SELECTORS,
-    UI_SPEC,
+    REPO,
     box_shadows,
     canonical_colour,
     colour_literals,
@@ -27,7 +28,6 @@ from css_rules import (
     receipt_fixtures,
     rem_values,
     spacing_literals,
-    spec_colour_exceptions,
     split_selector_list,
     style_attributes,
     unscaled_font_sizes,
@@ -53,7 +53,7 @@ from css_computed import find_browser  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
 STYLE = Path(cyris.entrypoints.__file__).parent / "static" / "style.css"
-WEBSITE = UI_SPEC.parents[2] / "website" / "index.html"
+WEBSITE = REPO / "website" / "index.html"
 
 
 def _source(name: str) -> str:
@@ -191,15 +191,6 @@ async def test_the_shared_body_rule_has_no_deck_layout(triage: TestClient) -> No
     assert {"background: var(--bg)", "color: var(--text)"} <= set(body)
     properties = {declaration.split(":", 1)[0] for declaration in body}
     assert not properties & {"display", "overflow", "touch-action", "min-height", "font-size"}
-
-
-def test_the_allowed_colours_are_the_spec_exceptions() -> None:
-    assert spec_colour_exceptions(UI_SPEC.read_text()) == {
-        "rgba(198,255,61,.45)",
-        "rgba(7,7,10,.88)",
-        "#d4ff66",
-        "rgba(0,0,0,.55)",
-    }
 
 
 @pytest.mark.parametrize("source", GUARDED)
@@ -732,6 +723,7 @@ def test_the_onboarding_script_keeps_the_scroll_and_dialog_rules() -> None:
     assert not _uses_confirm(_source("onboarding"))
 
 
+# The settings categories and their order; docs/design/ui-language.md §6 points here.
 SETTINGS_HASHES = [
     "#model",
     "#digest",
@@ -746,11 +738,6 @@ def _hash_targets(html: str) -> set[str]:
     """The element ids a category hash would scroll to, which it must never do."""
     ids = set(re.findall(r'\bid="([^"]+)"', html))
     return ids & {category.lstrip("#") for category in SETTINGS_HASHES}
-
-
-def test_the_settings_hashes_are_the_ui_language_table() -> None:
-    table = re.findall(r"^\| `(#\w+)` \|", UI_SPEC.read_text(), re.MULTILINE)
-    assert table == SETTINGS_HASHES
 
 
 def test_an_element_named_like_a_category_is_reported() -> None:
@@ -1694,7 +1681,7 @@ def test_the_website_writes_no_colour_outside_its_palettes_and_the_spec_exceptio
     light = re.compile(r':root\[data-theme="light"\]\s*\{[^}]*\}')
     outside = light.sub("", WEBSITE.read_text(), count=1)
 
-    assert set(colour_literals(outside)) <= spec_colour_exceptions(UI_SPEC.read_text())
+    assert set(colour_literals(outside)) <= COLOUR_EXCEPTIONS
 
 
 def test_the_websites_light_primary_label_reads_on_hover() -> None:
@@ -2087,7 +2074,6 @@ def test_the_timezone_names_no_region_of_its_own(page: str, control: str) -> Non
     assert f'<select class="select" id="{control}"></select>' in _source(page)
 
 
-REPO = UI_SPEC.parents[2]
 PAGES = ["index", "digest", "raw", "settings", "labels", "onboarding", "interest"]
 
 

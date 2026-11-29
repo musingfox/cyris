@@ -14,14 +14,12 @@ import pytest
 from css_rules import (
     COMPONENT_SELECTORS,
     CSS_PARTIALS,
-    UI_SPEC,
     include_sites,
     mirror_diff,
     parse_style_block,
     receipt_fixtures,
     root_declarations,
     rule_occurrences,
-    spec_token_fence,
     split_selector_list,
 )
 from jinja2 import DebugUndefined, Environment, meta
@@ -83,43 +81,48 @@ def _style_text(html: str) -> str:
 
 
 @pytest.fixture(scope="module")
-def spec_tokens() -> list[str]:
-    return root_declarations(spec_token_fence(UI_SPEC.read_text()))
-
-
-def test_the_spec_token_fence_is_the_full_token_set(spec_tokens: list[str]) -> None:
-    assert len(spec_tokens) == 36
-    assert spec_tokens[0] == "--bg: #07070a"
-    assert spec_tokens[-1] == "--measure-wide: 760px"
-    assert "--type-scale: 1" in spec_tokens
+def tokens(env: Environment) -> list[str]:
+    """The token set and its order: whatever `_tokens.css.j2` declares."""
+    return root_declarations(env.get_template("_tokens.css.j2").render())
 
 
 @pytest.mark.parametrize("page", sorted(PAGE_TEMPLATES))
-def test_every_page_declares_the_spec_tokens_in_spec_order(
-    pages: dict[str, str], spec_tokens: list[str], page: str
+def test_every_page_declares_the_partials_tokens_in_the_partials_order(
+    pages: dict[str, str], tokens: list[str], page: str
 ) -> None:
-    assert root_declarations(pages[page]) == spec_tokens
+    assert root_declarations(pages[page]) == tokens
 
 
-def test_the_static_stylesheet_declares_the_spec_tokens_in_spec_order(
-    spec_tokens: list[str],
+def test_the_static_stylesheet_declares_the_partials_tokens_in_the_partials_order(
+    tokens: list[str],
 ) -> None:
-    assert root_declarations(STYLE_CSS.read_text()) == spec_tokens
+    assert root_declarations(STYLE_CSS.read_text()) == tokens
 
 
-def test_a_changed_spec_value_no_longer_matches_the_page(pages: dict[str, str]) -> None:
-    fence = spec_token_fence(UI_SPEC.read_text())
-    assert "--s-1: 4px" in fence
-    changed = fence.replace("--s-1: 4px", "--s-1: 5px")
-    assert root_declarations(changed) != root_declarations(pages["digest"])
+def test_a_token_the_partial_lacks_is_named_in_the_page(
+    pages: dict[str, str], tokens: list[str]
+) -> None:
+    extra = pages["digest"].replace(":root {", ":root {\n            --surprise: #123456;", 1)
+    assert "--surprise: #123456" in root_declarations(extra)
+    assert root_declarations(extra) != tokens
 
 
-def test_a_reordered_spec_no_longer_matches_the_page(pages: dict[str, str]) -> None:
-    lines = spec_token_fence(UI_SPEC.read_text()).splitlines()
-    bg = next(i for i, line in enumerate(lines) if line.strip().startswith("--bg:"))
-    elev = next(i for i, line in enumerate(lines) if line.strip().startswith("--bg-elev:"))
-    lines[bg], lines[elev] = lines[elev], lines[bg]
-    assert root_declarations("\n".join(lines)) != root_declarations(pages["digest"])
+def test_a_changed_token_value_no_longer_matches_the_partial(
+    pages: dict[str, str], tokens: list[str]
+) -> None:
+    assert "--s-1: 4px" in tokens
+    changed = pages["digest"].replace("--s-1: 4px", "--s-1: 5px", 1)
+    assert root_declarations(changed) != tokens
+
+
+def test_a_reordered_token_no_longer_matches_the_partial(
+    pages: dict[str, str], tokens: list[str]
+) -> None:
+    swapped = list(tokens)
+    bg = swapped.index(next(t for t in tokens if t.startswith("--bg:")))
+    elev = swapped.index(next(t for t in tokens if t.startswith("--bg-elev:")))
+    swapped[bg], swapped[elev] = swapped[elev], swapped[bg]
+    assert swapped != root_declarations(pages["digest"])
 
 
 @pytest.mark.parametrize(

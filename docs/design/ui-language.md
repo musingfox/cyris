@@ -62,72 +62,33 @@ page added later.
 
 ## 2. Token
 
-Below is the complete token set. `_tokens.css.j2` and `static/style.css` must match it verbatim, and
-`tests/test_digest_css_partials.py` compares them.
-
-```css
-:root {
-  /* backgrounds, deepest to lightest */
-  --bg: #07070a;
-  --bg-elev: #0d0d12;
-  --surface: #11111a;
-  --surface-2: #161622;
-  /* lines */
-  --border: #1f1f2e;
-  --border-strong: #2a2a40;
-  /* text */
-  --text: #ebebf2;
-  --text-dim: #8a8aa0;
-  --text-faint: #62627a;
-  /* semantic */
-  --accent: #c6ff3d;
-  --accent-dim: #8aa829;
-  --warn: #ff5b8a;
-  --accent-tint: rgba(198, 255, 61, 0.07);
-  --warn-tint: rgba(255, 91, 138, 0.12);
-  --grid: rgba(198, 255, 61, 0.035);
-  /* spacing */
-  --s-1: 4px;  --s-2: 8px;  --s-3: 12px;  --s-4: 16px;  --s-5: 20px;
-  --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px; --s-20: 80px;
-  /* fonts and the type scale multiplier */
-  --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, monospace;
-  --type-scale: 1;
-  /* shape, motion, layout */
-  --r-control: 6px;
-  --r-tag: 999px;
-  --t-fast: 150ms ease-out;
-  --t-opening-overload: 3.6s;
-  --t-opening-calm: 2.9s;
-  --bar-h: 60px;
-  --measure: 640px;
-  --measure-wide: 760px;
-}
-```
+The complete token set is what `templates/_tokens.css.j2` declares, in that order; `static/style.css`
+must match it, and `tests/test_digest_css_partials.py` compares them. A token is added, changed or
+removed there, not here.
 
 - **Units are always px.** Sizes are never in rem; em is used only for letter spacing.
 - **There is one breakpoint: 720px.** Container widths are 960px for archive and raw and 1240px for digest
   and settings. Layout problems at widths above 720px (for example digest's dead zone in column count at
   880–1160px) are solved with fluid rules such as `auto-fit`, `minmax` and `clamp`, never with a second
   breakpoint.
-- **Allowed literal exceptions:** the brand square's glow `rgba(198,255,61,.45)`, the site bar's
-  translucent background `rgba(7,7,10,.88)`, the primary button's hover background `#d4ff66`, the dots'
-  `border-radius: 50%`, and the digest hover focus's drop shadow `rgba(0,0,0,.55)` with its timings,
-  250ms `ease-out` for blur and opacity, 250ms `cubic-bezier(.2, .8, .2, 1.2)` for the lift and 200ms
-  `ease-out` for the glow (§4 *Interaction*; owner, 2026-11-02), and the 120ms release delay
-  before the receding items un-blur (`--hover-focus-release`, §4 *Hover focus*; owner,
-  2026-11-12). The shadow is black because it has
+- **Allowed literal exceptions:** the colour literals are `COLOUR_EXCEPTIONS` in `tests/css_rules.py`: the
+  brand square's glow, the site bar's translucent background, the primary button's dark hover
+  background and the digest hover focus's drop shadow. The other exceptions are the dots'
+  `border-radius: 50%` and the digest hover focus's timings, 250ms `ease-out` for blur and opacity,
+  250ms `cubic-bezier(.2, .8, .2, 1.2)` for the lift and 200ms `ease-out` for the glow (§4
+  *Interaction*; owner, 2026-11-02), and the 120ms release delay before the receding items un-blur
+  (`--hover-focus-release`, §4 *Hover focus*; owner, 2026-11-12). The shadow is black because it has
   to be darker than `--bg`, the deepest token, to show under an item lifted off it; the timings are
   the values the owner settled on for this one effect, and nothing else on the site takes them, so
   they are not tokens. The topic dialog (§4) has the same kind of exception for its zoom: 650ms
   with `cubic-bezier(.2, .8, .2, 1)` both ways, the dialog fading in over the first 40% of it, a
   backdrop of `--bg` at 72% (`color-mix(in srgb, var(--bg) 72%, transparent)`), and the 160px of
   touch pull that closes it, the layer pull's length (owner, 2026-11-12). The zoom's numbers live in
-  the dialog's script, which runs it, and the backdrop's in its rule. A new exception must be
-  written into this bullet.
+  the dialog's script, which runs it, and the backdrop's in its rule. A new colour exception is
+  added to `COLOUR_EXCEPTIONS`; any other is written into this bullet.
 - **`--iris: #c6ff3d` is the logo mark's colour, on the landing page only.** The landing page declares it
   in its `:root` with `--iris-plate: #07070a` (§2 *Light palette*), and light replaces neither, so the
-  mark is the same colour in both themes. They stay out of the set above because the app's pages keep
+  mark is the same colour in both themes. They stay out of the token set because the app's pages keep
   the brand square and do not declare them. `--accent` is not the mark's colour, because the light
   `--accent` is a dark lime (owner, 2026-11-06).
 - **Text reaches 4.5:1 on every background.** Every text colour passes 4.5:1 against `--bg`,
@@ -154,7 +115,8 @@ colour tokens above by name; every other token is shared.
   `--accent` is a dark lime. As text it also passes 4.5:1 on `--accent-tint` laid over `--bg` and
   `--surface`, where the score pill sits, and the primary button's `--bg` label passes 4.5:1 on it.
 - **`--accent-hover` is light only.** It is the primary button's hover background, darker than
-  `--accent` so the `--bg` label still passes 4.5:1. The dark hover stays the `#d4ff66` exception above.
+  `--accent` so the `--bg` label still passes 4.5:1. The dark hover stays the `#d4ff66` exception in
+  `COLOUR_EXCEPTIONS`.
 - **The logo sits on a plate in light.** `--iris` is 1.08:1 on the light `--bg`, so in light theme the
   landing page's iris, in the site bar and in the hero, sits on the same dark rounded plate as
   `website/assets/favicon.svg`: `--iris-plate`, `rx` 24 of the mark's 128. Dark theme has no plate
@@ -601,14 +563,17 @@ these differences, which keep it blind:
 `/settings` is a single page that switches categories by hash. It is not split into several paths, because
 the Worker's `PROTECTED` only matches a path exactly equal to `/settings` (`workers/app/src/router.js:10`).
 
-| hash | Category | Contents |
-|---|---|---|
-| `#model` | Model | LLM provider (a choice list, showing on the right whether the key is ready, with a last option `None — plain excerpts` meaning no LLM is called and only original excerpts are shown), model, a real call to verify before saving; embedding provider and model, the vote similarity switch, the number of votes compared against |
-| `#digest` | Digest | The two publishing periods, the time zone (a select, below), the output language (a select, below), the style prompt (multi-line input), the font size (a select: Smaller 0.875 / Default 1 / Larger 1.125; while unset it shows its starting value, Default), the vote order (a select: Off / On), and who judges it (a select: Your topic votes / Clef), whose Clef option depends on vote similarity being on and on a Workers AI token, which `GET /api/settings` reports as `clef_ready` (§4 *field*), whether follow articles are summarized (a select: Off / On), then the vote half-life and the topic lifetime (number inputs, in days) |
-| `#pipeline` | Pipeline | The hours to look back, the article limit per pass, the score threshold for grouping the Top story, how many characters each of the three steps reads, the reasoning effort (a select: Default / Low / Medium / High) |
-| `#notifications` | Notifications | Discord webhook, with a stored value shown masked; a danger `Turn off` uses the destructive confirm, and after it the field is cleared and `Notifications are off.` is shown; then Email to and Email from, shown in full, where an empty Email to means no mail and Save sends a test message before storing the pair |
-| `#sources` | Sources | A type filter (All / RSS / Newsletter) and `Add source`; table columns are name, type, lane, feed or sender, and tags; an RSS source that `cyris doctor` would warn about (the feed health thresholds in `docs/architecture.md` §5) shows one line under its name, in the small role coloured `--warn` because a failing feed is an error (§1), saying why, such as `3 failures in a row · HTTP 503` or `no article in 30 days`, and a healthy one shows nothing; a source cyris made carries a `New source` pill after its name, and a stopped one a `Stopped` label; clicking a row, or pressing Enter or Space on it, expands it for editing in place, with focus on the Name field, and `Cancel` puts focus back on the row, or on `Add source` for a new one; a save, retire, stop or restore that fails puts focus back on its button, a retire that lands puts it on `Add source`, and a stop or a restore that lands puts it on the source's row; the form shows only the fields that type needs; `Retire` uses the destructive confirm, and retires the last source like any other: a table with none is a deployment waiting for onboarding; on a newsletter source it reads `Stop` (`Confirm stop` when armed) and keeps the row, marked `Stopped`, and a stopped row's editor shows a primary `Restore` in its place |
-| `#tracking` | Tracking | `Add topic` and a table of tracked topics: name, description, threshold and embedding model; a row, its editor, `Cancel`, focus and the locked editor behave as a source's do; the editor holds the name (read-only once saved), the description (multi-line input), the threshold (a number from 0 to 1, with no default) and the embedding model, which a new topic fills with the model the next run embeds with; a topic set for another model shows one line under its name, in the small role coloured `--warn` because the run skips it, saying so; `Remove` uses the destructive confirm. No topic is a valid answer: the table says `No topics yet.` and the category never takes the `--warn` dot |
+The categories' hashes and their order are `SETTINGS_HASHES` in `tests/test_ui_spec.py`; the table lists
+them in that order and says what each holds.
+
+| Category | Contents |
+|---|---|
+| Model | LLM provider (a choice list, showing on the right whether the key is ready, with a last option `None — plain excerpts` meaning no LLM is called and only original excerpts are shown), model, a real call to verify before saving; embedding provider and model, the vote similarity switch, the number of votes compared against |
+| Digest | The two publishing periods, the time zone (a select, below), the output language (a select, below), the style prompt (multi-line input), the font size (a select: Smaller 0.875 / Default 1 / Larger 1.125; while unset it shows its starting value, Default), the vote order (a select: Off / On), and who judges it (a select: Your topic votes / Clef), whose Clef option depends on vote similarity being on and on a Workers AI token, which `GET /api/settings` reports as `clef_ready` (§4 *field*), whether follow articles are summarized (a select: Off / On), then the vote half-life and the topic lifetime (number inputs, in days) |
+| Pipeline | The hours to look back, the article limit per pass, the score threshold for grouping the Top story, how many characters each of the three steps reads, the reasoning effort (a select: Default / Low / Medium / High) |
+| Notifications | Discord webhook, with a stored value shown masked; a danger `Turn off` uses the destructive confirm, and after it the field is cleared and `Notifications are off.` is shown; then Email to and Email from, shown in full, where an empty Email to means no mail and Save sends a test message before storing the pair |
+| Sources | A type filter (All / RSS / Newsletter) and `Add source`; table columns are name, type, lane, feed or sender, and tags; an RSS source that `cyris doctor` would warn about (the feed health thresholds in `docs/architecture.md` §5) shows one line under its name, in the small role coloured `--warn` because a failing feed is an error (§1), saying why, such as `3 failures in a row · HTTP 503` or `no article in 30 days`, and a healthy one shows nothing; a source cyris made carries a `New source` pill after its name, and a stopped one a `Stopped` label; clicking a row, or pressing Enter or Space on it, expands it for editing in place, with focus on the Name field, and `Cancel` puts focus back on the row, or on `Add source` for a new one; a save, retire, stop or restore that fails puts focus back on its button, a retire that lands puts it on `Add source`, and a stop or a restore that lands puts it on the source's row; the form shows only the fields that type needs; `Retire` uses the destructive confirm, and retires the last source like any other: a table with none is a deployment waiting for onboarding; on a newsletter source it reads `Stop` (`Confirm stop` when armed) and keeps the row, marked `Stopped`, and a stopped row's editor shows a primary `Restore` in its place |
+| Tracking | `Add topic` and a table of tracked topics: name, description, threshold and embedding model; a row, its editor, `Cancel`, focus and the locked editor behave as a source's do; the editor holds the name (read-only once saved), the description (multi-line input), the threshold (a number from 0 to 1, with no default) and the embedding model, which a new topic fills with the model the next run embeds with; a topic set for another model shows one line under its name, in the small role coloured `--warn` because the run skips it, saying so; `Remove` uses the destructive confirm. No topic is a valid answer: the table says `No topics yet.` and the category never takes the `--warn` dot |
 
 - The page width is 1240px. Above 720px, the left side is a 220px category list (label role, with a 2px
   `--accent` left line when selected); below it, the list becomes a horizontally scrollable tab bar at the
