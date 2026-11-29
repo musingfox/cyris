@@ -3,6 +3,7 @@
 import hashlib
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -131,6 +132,22 @@ def test_the_newest_issue_is_the_one_saved_last_whatever_its_date() -> None:
     assert check.page_problems(rerun, [BRAVO], _page("alpha", "2026-11-17-evening")) == []
 
 
+def test_a_page_left_on_the_morning_issue_after_the_evening_one_was_saved_fails() -> None:
+    """Newest is the one saved last: here a later period, whatever the slugs' own order."""
+    report = _report(
+        "alpha",
+        ALPHA["sources"],
+        digests=[
+            {"date": "2026-11-18", "period": "morning", "saved_at": "2026-11-18T08:05:00+00:00"},
+            {"date": "2026-11-18", "period": "evening", "saved_at": "2026-11-18T20:05:00+00:00"},
+        ],
+    )
+
+    assert check.page_problems(report, [BRAVO], _page("alpha")) == [
+        "its latest page is issue 2026-11-18-morning, not its newest 2026-11-18-evening",
+    ]
+
+
 def test_a_tenant_whose_page_did_not_come_back_fails_in_main(tmp_path: Path, capsys) -> None:
     assert check.main(_files(tmp_path, ALPHA, BRAVO, pages={"bravo": None})) == 1
 
@@ -156,6 +173,10 @@ def test_an_article_from_the_other_tenants_source_fails_the_tenant_that_stored_i
     [
         ({"digest_runs": []}, "no finished ok run (runs: none)"),
         ({"digest_runs": [{"status": "error", "dry_run": 0}]}, "no finished ok run (runs: error)"),
+        (
+            {"digest_runs": [{"status": "publish_failed", "dry_run": 0}]},
+            "no finished ok run (runs: publish_failed)",
+        ),
         ({"digest_runs": [{"status": "ok", "dry_run": 1}]}, "no finished ok run (runs: ok)"),
         ({"digests": []}, "no issue in digests"),
         ({"stored_articles": [], "sources": []}, "it has no sources: seed it first"),
@@ -177,3 +198,15 @@ def test_two_tenants_seeded_with_one_source_cannot_be_told_apart(tmp_path: Path,
 def test_no_report_is_a_usage_error(capsys) -> None:
     assert check.main([]) == 2
     assert "Usage: python3 scripts/hosted_check.py" in capsys.readouterr().err
+
+
+def test_run_as_a_command_without_a_report_it_exits_with_the_usage_status() -> None:
+    """`python3 scripts/hosted_check.py` reaches main, which refuses; its wording is human-read."""
+    done = subprocess.run(
+        [sys.executable, str(Path(_SCRIPTS) / "hosted_check.py")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+    assert done.returncode == 2, done.stderr
