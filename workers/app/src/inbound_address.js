@@ -20,6 +20,8 @@ export const ADDRESS_BYTES = 16;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 
 // An address's shape: 128 bits are 26 base32 characters, the last carrying 3 bits.
+// grade A: 16 random bytes in lowercase base32 are 26 characters; base32 in one case has no + for a
+// form to refuse and no case to mistype (ADR-0034).
 export const ADDRESS = /^[a-z2-7]{26}$/;
 
 // A fresh address. `random` fills a byte array, as crypto.getRandomValues does; a test passes

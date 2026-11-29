@@ -907,6 +907,8 @@ const TOPICS_KEY = "cyris-onboarding-topics";
 // deals cards: its poll fetches four feeds at a time, each given 20 seconds
 // (`POLL_CONCURRENCY` and `POLL_FEED_TIMEOUT_SECONDS` in
 // adapters/fetch/rss_worker_source.py), so 12 is three batches.
+// grade A: the feeds screen warns, without stopping the reader, once more feeds are picked than one
+// minute of polling fetches.
 const SLOW_PICKS = 12;
 
 const chosenTopics = () => TOPICS.filter((row) => row.chosen).map((row) => row.topic.id);

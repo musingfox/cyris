@@ -33,6 +33,7 @@ CARDS_TOTAL = 12
 
 # How far back the cards may reach: the rss Worker's `RETENTION_DAYS`, the
 # buffer's whole depth, so a direct poll offers the same span as the buffer.
+# grade A: 8 days is the rss Worker's RETENTION_DAYS, the buffer's depth.
 BUFFER_DAYS = 8
 
 
