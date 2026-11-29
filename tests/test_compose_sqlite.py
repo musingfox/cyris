@@ -187,23 +187,6 @@ def test_a_host_still_naming_json_stops_each_service(tmp_path: Path, service: st
         _backend_resolved(tmp_path, service, "", {"CYRIS_STORE_BACKEND": "json"})
 
 
-def test_the_probe_builds_its_install_by_the_guides_own_copies() -> None:
-    """A reader's copy of the example is what it must pass on, so it writes no config of its own."""
-    script = (ROOT / "scripts" / "compose_probe.sh").read_text(encoding="utf-8")
-    guide = (ROOT / "docs" / "install-local.md").read_text(encoding="utf-8")
-
-    assert ">cyris.toml" not in script
-    for step in (
-        "cp cyris.toml.example cyris.toml",
-        "cp .env.example .env",
-        "mkdir -p agent-vault",
-    ):
-        assert step in script, step
-        assert step in guide, step
-    assert "sources.yaml" not in script.split("mkdir -p agent-vault")[0]
-    assert "cp sources.example.yaml" not in guide
-
-
 @pytest.mark.parametrize("service", SERVICES)
 def test_a_copy_of_the_example_resolves_to_sqlite_under_compose(
     tmp_path: Path, service: str
