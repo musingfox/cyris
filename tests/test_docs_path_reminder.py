@@ -124,6 +124,13 @@ class TestChangedLines:
 
 
 class TestMain:
+    @pytest.fixture(autouse=True)
+    def doc_text(self, monkeypatch):
+        """main() reads the doc through Path.read_text; hand it DOC, never the real file."""
+        monkeypatch.setattr(
+            reminder.Path, "read_text", lambda self, encoding=None: DOC, raising=True
+        )
+
     def test_a_failure_to_diff_prints_a_note_and_still_exits_zero(self, monkeypatch, capsys):
         def broken(root, *args):
             raise RuntimeError("no git here")
@@ -149,8 +156,5 @@ class TestMain:
             raise AssertionError(args)
 
         monkeypatch.setattr(reminder, "_git", fake_git)
-        monkeypatch.setattr(
-            reminder.Path, "read_text", lambda self, encoding=None: DOC, raising=True
-        )
         assert reminder.main() == 0
         assert '"1. Store"' in capsys.readouterr().out
