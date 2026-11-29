@@ -1822,6 +1822,18 @@ def test_build_deps_wires_no_process_usage_read_without_the_resource_module(
     assert bootstrap.build_deps(cfg).process_usage is None
 
 
+def test_build_deps_wires_the_worker_domains_lookup_given_its_three_inputs(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from cyris import bootstrap
+
+    for name in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CYRIS_APP_WORKER_NAME"):
+        monkeypatch.setenv(name, "x")
+    cfg = make_config(agent_vault=AgentVaultConfig(path=tmp_path / "vault"))
+
+    assert bootstrap.build_deps(cfg).worker_domains is not None
+
+
 async def test_a_failing_process_usage_read_leaves_the_run_and_its_row(
     tmp_path: Path, caplog
 ) -> None:

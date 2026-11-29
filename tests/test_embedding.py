@@ -212,6 +212,21 @@ def test_each_provider_builds_its_own_embedder(monkeypatch):
     assert type(build_embedder(cfg)).__name__ == "GeminiEmbedder"
 
 
+def test_an_embedder_named_gemini_at_run_time_is_gemini(monkeypatch):
+    from cyris.bootstrap import make_embedder
+
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    # Built at run time, as a settings row or a form decodes it: equal, not the same object.
+    provider = "".join(["gem", "ini"])
+
+    try:
+        embedder = make_embedder(provider, "")
+    except IndexError as e:  # gemini reads one variable; it is never keyed as Workers AI
+        embedder = e
+
+    assert isinstance(embedder, GeminiEmbedder), embedder
+
+
 def test_the_feature_off_means_no_embedder_at_all():
     from fakes import make_config
 

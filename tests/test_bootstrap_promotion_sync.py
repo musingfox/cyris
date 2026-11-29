@@ -21,6 +21,16 @@ def test_no_vote_worker_builds_nothing(tmp_path: Path) -> None:
     assert not vault.exists()  # no store was built for a pull that cannot happen
 
 
+def test_a_vote_worker_without_its_token_builds_nothing(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.delenv("CYRIS_PROMOTE_TOKEN", raising=False)
+    cfg = make_config(
+        promote=PromoteConfig(worker_url="https://votes.example", token=""),
+        agent_vault=AgentVaultConfig(path=tmp_path / "vault"),
+    )
+
+    assert bootstrap.build_promotion_sync(cfg) is None
+
+
 def test_a_vote_worker_binds_the_pull_to_the_store(monkeypatch) -> None:
     calls = []
     monkeypatch.setattr(
