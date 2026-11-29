@@ -11,14 +11,17 @@ Every change that touches a reader-facing page follows this spec: `src/cyris/ada
 `src/cyris/entrypoints/static/` (the settings, labels and onboarding scripts and `style.css`), and any
 page added later.
 
-- **This document is the spec.** The rendered pages are its reference implementation: the templates in
-  `src/cyris/adapters/output/templates/` and `src/cyris/entrypoints/templates/`, and the
-  tokens and components in `_tokens.css.j2` and `_components.css.j2`. When a page disagrees with this
-  document, this document wins, and the page is fixed in the same change.
+- **This document explains the design direction; the code is the truth.** The rendered pages are the
+  reference implementation: the templates in `src/cyris/adapters/output/templates/` and
+  `src/cyris/entrypoints/templates/`, the tokens and components in `_tokens.css.j2` and
+  `_components.css.j2`, and the light palette in `adapters/output/email_palette.json`. This document
+  is a cache of what they do and why, and points at them instead of copying their values. When it
+  disagrees with the code, the code is right, and this document is fixed in the same change.
 - **Every §8 step has landed.** Where a component still differs from the spec, restyle it to the spec
   when you touch it, and do not write another copy of the old style.
-- **To depart from the spec, change the spec first.** When you need a component or value the spec does
-  not have, write it and its reason into this document before writing the code.
+- **To depart from the design, write the reason down.** When you need a component or value this
+  document does not describe, put the value where the code keeps it (a partial, the palette file, a
+  test's constant) and write its reason into this document in the same change.
 
 ## 1. Principles
 
@@ -106,8 +109,9 @@ removed there, not here.
 
 The app's pages are dark only. Two surfaces also have a light mode, and both take this one palette:
 the landing page (`website/index.html`, under `:root[data-theme="light"]`) when its reader switches
-theme, and the mail (§6 *email*, `adapters/output/email_palette.json`) by default. It replaces the
-colour tokens above by name; every other token is shared.
+theme, and the mail (§6 *email*) by default. The palette's values are the `light` object in
+`src/cyris/adapters/output/email_palette.json` (read as `LIGHT_PALETTE`). It replaces the colour tokens
+`_tokens.css.j2` declares, by name; every other token is shared.
 
 - **The same contrast rule holds.** `--text`, `--text-dim`, `--accent` and `--warn` pass 4.5:1 against
   the four backgrounds, and `--text-faint` passes 3:1 as a mark.
@@ -115,35 +119,15 @@ colour tokens above by name; every other token is shared.
   `--accent` is a dark lime. As text it also passes 4.5:1 on `--accent-tint` laid over `--bg` and
   `--surface`, where the score pill sits, and the primary button's `--bg` label passes 4.5:1 on it.
 - **`--accent-hover` is light only.** It is the primary button's hover background, darker than
-  `--accent` so the `--bg` label still passes 4.5:1. The dark hover stays the `#d4ff66` exception in
-  `COLOUR_EXCEPTIONS`.
+  `--accent` so the `--bg` label still passes 4.5:1. The dark hover is not a token; it is the colour
+  exception for the primary button's hover background in `COLOUR_EXCEPTIONS`.
 - **The logo sits on a plate in light.** `--iris` is 1.08:1 on the light `--bg`, so in light theme the
   landing page's iris, in the site bar and in the hero, sits on the same dark rounded plate as
   `website/assets/favicon.svg`: `--iris-plate`, `rx` 24 of the mark's 128. Dark theme has no plate
   (owner, 2026-11-06).
 - The landing page's palette became the only one on 2026-10-02. The mail's former palette put its
   accent under 4.5:1 on `--surface-2` and on the pill's tint. `tests/test_email_digest.py` computes the
-  ratios and holds the palette file to this table; `tests/test_ui_spec.py` holds the landing page's copy
-  to the palette file.
-
-| Token | Light |
-|---|---|
-| `--bg` | `#f5f5ed` |
-| `--bg-elev` | `#fffff7` |
-| `--surface` | `#eaece3` |
-| `--surface-2` | `#e1e5d8` |
-| `--border` | `#d4d7c9` |
-| `--border-strong` | `#b9c1ab` |
-| `--text` | `#22271c` |
-| `--text-dim` | `#606753` |
-| `--text-faint` | `#737b68` |
-| `--accent` | `#436600` |
-| `--accent-dim` | `#5f7c20` |
-| `--accent-hover` | `#365400` |
-| `--warn` | `#b52d59` |
-| `--accent-tint` | `rgba(67, 102, 0, 0.08)` |
-| `--warn-tint` | `rgba(181, 45, 89, 0.1)` |
-| `--grid` | `rgba(67, 102, 0, 0.06)` |
+  ratios; `tests/test_ui_spec.py` holds the landing page's copy to the palette file.
 
 ## 3. Type
 
