@@ -2,6 +2,32 @@
 
 Now one email == one article; content is the email body (text preferred, else stripped html).
 No network, no per-link expansion, fetch is sync.
+
+An issue's 原文 link is chosen structurally, by `select_primary_content_url`:
+
+- Normalize the candidates (`harvest_url_candidates`), dropping the per-recipient
+  `tracking_params`.
+- Keep content URLs on the sender's own host: the source's `homepage` host exactly, or a
+  `host_aliases` alias of it, else the From address's domain and its subdomains. Never the most
+  frequent host.
+- On a large platform's host keep only that platform's post shape (`platform_post_paths` in
+  `keywords.json`: one rule per platform, never per newsletter).
+- Collapse links naming one page: a page and its query-string variant, or one path on two hosts
+  `host_aliases` in `keywords.json` names as one site. Other hosts under one parent domain stay
+  distinct.
+- Accept the result only when exactly one page remains. Depth and frequency are not canonical
+  confidence: an ambiguous issue gets no link from this step.
+
+The fallbacks behind it are the "網頁版/view in browser" text scan, then the ESP-archive hostname
+allowlist (`view_url_hosts`); every step drops the per-recipient `tracking_params`.
+
+The constraint is that a returned URL should not repeat across issues. The store dedups by URL,
+so a later issue of the same source whose link repeats under a different subject falls back to
+its synthetic `newsletter:{id}` URL and loses its link (a different source, or the same subject,
+is still skipped; see `adapters/store/newsletter_dedup.py`). `tests/test_newsletter.py` enforces
+it: distinct post URLs, distinct synthetic URLs, and where `homepage` may land. Its samples are
+invented, never a real issue: no third-party newsletter text, recipient address or token enters
+this repo.
 """
 
 import hashlib
