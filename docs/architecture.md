@@ -153,9 +153,10 @@ has read past its stamp. **There is no ack**, so a crashed digest reads the wind
 feed's outcome in `feed_health`, after the articles and never at their expense. `RssSource` (direct
 polling) remains the no-Worker fallback and is correct only for slow feeds.
 
-The onboarding wizard's vote cards (§6) read this edge too, through the edge
-`bootstrap.build_rss_source` picks for a run, so a card's URL is the URL the first run reads: a
-vote lands on its row by URL, and a second parser would spell some URLs differently.
+The onboarding wizard's vote cards (`bootstrap.build_onboarding_articles`) read this edge too,
+through the edge `bootstrap.build_rss_source` picks for a run, so a card's URL is the URL the
+first run reads: a vote lands on its row by URL, and a second parser would spell some URLs
+differently.
 
 **A hosted tenant buffers in its own Durable Object**, polled by the hosted Worker by
 `workers/rss`'s own rules, because one shared buffer would hand each tenant's run every tenant's
