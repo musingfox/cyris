@@ -270,3 +270,26 @@ def test_sources_list_on_an_empty_table_says_runs_stop(tmp_path: Path, monkeypat
         "D1 has no sources; runs stop until you add one on /settings or run `cyris sources push`."
     )
     assert "fall back" not in result.stdout
+
+
+def test_sources_list_shows_each_feeds_address(tmp_path: Path, monkeypatch) -> None:
+    from typer.testing import CliRunner
+
+    from cyris.entrypoints.cli import app
+
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "tok")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+    db = SqliteD1()
+    monkeypatch.setattr("cyris.adapters.store.d1.D1Client", lambda **_kw: db)
+    store = D1SourceStore(db)
+    store.upsert(SourceConfig(name="Feed", url="https://a.test/feed"))
+    store.upsert(SourceConfig(name="Letter", type="newsletter", email_match="from:a@b.test"))
+    config_path, sources_path = _write_config(tmp_path, "d1")
+
+    result = CliRunner().invoke(
+        app, ["sources", "list", "--config", str(config_path), "--sources", str(sources_path)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Feed — https://a.test/feed" in result.stdout
+    assert "Letter — —" in result.stdout
