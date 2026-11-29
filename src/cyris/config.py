@@ -292,12 +292,6 @@ class AgentVaultConfig(BaseModel):
     # written there.
     path: Path = Path("./agent-vault")
 
-    @model_validator(mode="after")
-    def override_path(self) -> "AgentVaultConfig":
-        if p := os.environ.get("CYRIS_AGENT_VAULT_PATH"):
-            self.path = Path(p)
-        return self
-
 
 class StoreConfig(BaseModel):
     """Where persistent state lives.

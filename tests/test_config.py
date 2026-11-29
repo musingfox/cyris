@@ -465,13 +465,6 @@ class TestStoreBackendFromEnv:
 
         assert cfg.app.agent_vault.path == Path("v")
 
-    def test_the_vault_path_comes_from_its_environment_variable(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("CYRIS_AGENT_VAULT_PATH", str(tmp_path / "vault"))
-
-        cfg = load_files(tmp_path / "nope.toml", tmp_path / "nope.yaml")
-
-        assert cfg.app.agent_vault.path == tmp_path / "vault"
-
     def test_the_vault_refusal_asks_about_the_anchored_file(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
         config_file = tmp_path / "inst" / "cyris.toml"
