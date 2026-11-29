@@ -49,7 +49,8 @@ PLAIN_KEYS: tuple[str, ...] = tuple(
 )
 # Why an edition keeps a reader from changing a key: its operator sets it, or the reader's plan
 # does not include it (ADR-0043). Each is shown through `lock_reason.<code>`.
-# grade A: the product owner's two lock reasons; each is a branch, so the set is code (ADR-0043).
+# grade A: the product owner's two: the operator sets the key, or the reader's plan does not
+# include it (ADR-0043).
 LockReason = Literal["operator-set", "plan-limit"]
 
 

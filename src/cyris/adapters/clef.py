@@ -13,7 +13,7 @@ from cyris.service_layer.ports import NoulAnswer
 
 _RETRYABLE_STATUS = (429, 500, 502, 503)
 
-# grade A: the model is the one measured in the development round; 20s bounds one request.
+# grade A: the model is the one measured, with a 20-second request timeout.
 CLEF_MODEL = "@cf/cloudflare/clef-flash"
 CLEF_REQUEST_TIMEOUT_SECONDS = 20
 

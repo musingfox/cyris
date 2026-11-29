@@ -383,7 +383,8 @@ async def probe_embedder(provider: Literal["workers_ai", "gemini"], model: str) 
     return Check("embedding probe", "fail", scrub_secrets(detail, key), fix)
 
 
-# grade A: a Save is a person waiting, and Discord answers a webhook in well under a second.
+# grade A: a Save is a person waiting, so the bound sits far below the minutes a run allows the
+# same client.
 DISCORD_PROBE_TIMEOUT_SECONDS = 10
 
 

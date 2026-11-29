@@ -55,7 +55,7 @@ OFF = "off"
 
 # gemini-embedding-001's list price per million input tokens: the API reports no token count,
 # so the tokens are estimated below.
-# grade A: Google's paid tier as published when this was written (not re-read on the account).
+# grade A: the price the hosted spend meter applies; a price change is a release (ADR-0038).
 GEMINI_EMBEDDING_USD_PER_MTOK = 0.15
 # One token per three UTF-8 bytes of an embedded text, rounded up per text. A CJK character is
 # three bytes and about one token, and English runs about four characters a token, so this

@@ -70,7 +70,8 @@ function sitePolicy(connect) {
 // Behind a sign-in: never indexed, and a link out names no page of the site. Every answer of the
 // hosted Worker carries them (`privateHeaders`), so a path a misconfiguration ever leaves open is
 // still kept out of a search index.
-// grade A: every answer behind a sign-in stays out of a search index (ADR-0033).
+// grade A: the origin model: each tenant page is given no origin of its own, so a script on it
+// reaches no cookie and no other page of the host (ADR-0033).
 export const PRIVATE_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow",
   "Referrer-Policy": "no-referrer",

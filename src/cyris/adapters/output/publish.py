@@ -22,8 +22,8 @@ from cyris.adapters.output.pages_deploy import DeploymentRecord, PagesClient, Pa
 
 logger = logging.getLogger(__name__)
 
-# grade A: Pages publish timing keeps a run's publishing inside the run container's budget; a
-# deployment has nothing to tune.
+# grade A: part of the Pages publish timing, whose budget tests/test_publish.py pins against
+# RUN_SLEEP_AFTER in workers/app/src/index.js.
 DEPLOY_ATTEMPTS = 3
 # Pages the site no longer carries, left out of every deploy and of the saved manifest.
 # The interest map is served by the container behind sign-in now; a copy an earlier

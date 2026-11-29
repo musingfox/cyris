@@ -63,7 +63,7 @@ export const MAX_DAILY_RUN_CAP = 24;
 export const MAX_START_ATTEMPTS = 4;
 
 // While a run waits, the registry's alarm looks for a free slot again this often.
-// grade A: a waiting run is looked at again every minute (ADR-0032).
+// grade A: the alarm looks again every minute while a run waits (ADR-0032).
 export const DISPATCH_EVERY_MS = 60_000;
 
 // A run with no stop report this long after its start is taken as lost, and its slot is freed:
