@@ -7,9 +7,10 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from fakes import SqliteD1
+from fakes import BoundParamsLimitedD1, SqliteD1
 
 from cyris.adapters.fetch.newsletter_worker_source import CloudflareNewsletterSource
+from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, D1Error
 from cyris.adapters.store.source_store import D1SourceStore
 from cyris.domain.models import SOURCE_DECISIONS, Lane, SourceConfig
 
@@ -174,13 +175,21 @@ def test_a_review_is_set_and_dropped_and_an_ordinary_row_carries_none(store: D1S
     assert all("review" not in json.loads(row["config"]) for row in rows)
 
 
-def test_push_batches_past_the_bound_parameter_limit(store: D1SourceStore) -> None:
+def test_push_batches_past_the_bound_parameter_limit() -> None:
+    store = D1SourceStore(BoundParamsLimitedD1())
+    # More rows than one statement may bind values for, whatever each row binds.
+    count = MAX_BOUND_PARAMS + 1
     sources = _sources(
-        *[SourceConfig(name=f"Feed {i}", url=f"https://a.test/{i}") for i in range(60)]
+        *[SourceConfig(name=f"Feed {i}", url=f"https://a.test/{i}") for i in range(count)]
     )
 
-    assert store.replace_all(sources) == 60
-    assert len(store.list_sources()) == 60
+    try:
+        written = store.replace_all(sources)
+    except D1Error as e:  # every statement stays under the ceiling; D1 refuses none
+        written = e
+
+    assert written == count
+    assert len(store.list_sources()) == count
 
 
 def _write_config(tmp_path: Path, backend: str) -> tuple[Path, Path]:
