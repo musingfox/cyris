@@ -59,6 +59,3 @@ as `localhost` or a name under it, is refused.
 
 Extracted on 2026-11-29 from `docs/architecture.md` at commit `c1279186`: lines 537–548 (§3.2,
 the paragraph on a teaser's page), the decision and its reason at lines 542–548.
-
-The reason the source gives is about the Cloudflare run container; it does not say how the risk
-stands for a local install.
