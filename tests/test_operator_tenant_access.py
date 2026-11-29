@@ -591,3 +591,43 @@ def test_cyris_tenant_doctor_names_a_tenant_with_no_run_yet(
 
     assert result.exit_code == 0, result.output
     assert "– last run — no run recorded in tenant alpha's database yet" in result.output
+
+
+@pytest.mark.parametrize("status", ["publish_failed", "error", "no_articles"])
+def test_cyris_tenant_doctor_warns_on_a_last_run_that_did_not_finish_ok(
+    tmp_path: Path, operator_env: None, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    worker = FakeHostedWorker("alpha")
+    _seeded(worker)
+    D1RunLog(worker.tenants["alpha"], "").record(
+        {"status": status, "period": "morning", "dry_run": False}
+    )
+    _through(worker, monkeypatch)
+    config_path, sources_path = _files(tmp_path)
+
+    result = CliRunner().invoke(
+        app,
+        ["--tenant", "alpha", "doctor"]
+        + ["--config", str(config_path), "--sources", str(sources_path)],
+    )
+
+    assert any(line.startswith("! last run — ") for line in result.output.splitlines())
+
+
+def test_cyris_tenant_doctor_skips_the_llm_check_on_an_invalid_stored_setting(
+    tmp_path: Path, operator_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stored value the model refuses leaves the tenant's LLM unset: settings says why."""
+    worker = FakeHostedWorker("alpha")
+    _seeded(worker)
+    seed_d1_settings(worker.tenants["alpha"], **{"llm_provider.reasoning_effort": "a lot"})
+    _through(worker, monkeypatch)
+    config_path, sources_path = _files(tmp_path)
+
+    result = CliRunner().invoke(
+        app,
+        ["--tenant", "alpha", "doctor"]
+        + ["--config", str(config_path), "--sources", str(sources_path)],
+    )
+
+    assert any(line.startswith("– llm provider — ") for line in result.output.splitlines())
