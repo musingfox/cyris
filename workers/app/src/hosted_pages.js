@@ -14,6 +14,7 @@ import { sized } from "./router.js";
 
 // The tenant's site on the hosted Worker. `SITE_PATH` in src/cyris/adapters/output/hosted_pages.py
 // builds the run's links in the same shape; tests/test_hosted_config.py holds the two together.
+// grade A: where the hosted Worker serves a tenant's pages and the run's links point (ADR-0029).
 export const SITE_ROUTE = /^\/t\/([^/]+)(\/.*)?$/;
 
 // One file of the flat site, as the run stored it: no directories, no dot segments.
@@ -35,6 +36,8 @@ export const SERVED_TYPES = {
 // operator's, and every request they make is cross-site. The rest keeps what a script could
 // still do small: no fetch, no form, no base, no frame, and fonts and styles only from where the
 // templates load them. Images are any https: a digest shows the feeds' own.
+// grade A: the origin model: each tenant page gets no origin of its own, so its script reaches no
+// cookie and no other page (ADR-0033).
 export const SITE_POLICY = sitePolicy("'none'");
 
 // The tenant's interest map: a page its run writes beside its issues, as the run ends, and served
@@ -67,6 +70,7 @@ function sitePolicy(connect) {
 // Behind a sign-in: never indexed, and a link out names no page of the site. Every answer of the
 // hosted Worker carries them (`privateHeaders`), so a path a misconfiguration ever leaves open is
 // still kept out of a search index.
+// grade A: every answer behind a sign-in stays out of a search index (ADR-0033).
 export const PRIVATE_HEADERS = {
   "X-Robots-Tag": "noindex, nofollow",
   "Referrer-Policy": "no-referrer",

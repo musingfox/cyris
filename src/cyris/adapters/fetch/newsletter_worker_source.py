@@ -44,6 +44,8 @@ TIMEOUT_SECONDS = 15
 # articles the LLM reads every run, and a hosted tenant's container writes its `sources` rows
 # through its gateway, past the Worker's own source-cap check (workers/app/src/tenant_buffer.js),
 # so a flood of new senders must not add sources faster than this.
+# grade A: a flood of new senders must not add sources the LLM reads every run faster than this
+# (ADR-0050).
 MAX_NEW_SOURCES_PER_RUN = 10
 
 # How long a run leaves mail it could not file in the queue, from when it arrived, before it acks
@@ -53,6 +55,8 @@ MAX_NEW_SOURCES_PER_RUN = 10
 # and to read Gmail's forwarding confirmation (docs/hosted-tenants.md). The RSS buffer's 8 days,
 # so mail and feeds wait as long. A hosted queue's cap (`MAX_QUEUED` in
 # workers/app/src/tenant_inbound.js) bounds what waits there; the KV queue has none but this.
+# grade A: the RSS buffer's 8 days, so unfiled mail reaches the first run after a reader adds its
+# source (ADR-0034).
 UNMATCHED_HOLD_DAYS = 8
 
 _BRACKETED_ADDRESS = re.compile(r"<([^<>@\s]+@[^<>\s]+)>")

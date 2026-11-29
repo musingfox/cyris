@@ -9,9 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-# A week is the cycle a reader's own digests repeat over, so a candidate held back
-# on one run is held through the next week's runs. A product choice, graded A in
-# docs/architecture.md §5.
+# grade A: a week is the cycle a reader's own digests repeat over, so a candidate held
+# back on one run is held through the next week's runs.
 SUPPRESSION_CLOCK_DAYS = 7
 
 REASON = "topic_near_downvote"

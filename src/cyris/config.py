@@ -111,7 +111,7 @@ LOCAL_B_GRADE_ENV_VARS: dict[str, str] = {
 # each container it starts: the tenant id from the container's own name, so no deployer sets
 # it (ADR-0028), the hosted domain from the Worker's own variable of that name, which the
 # operator sets once (ADR-0029), and the member addresses from the tenant's invite list in the
-# registry (ADR-0050). docs/architecture.md §5.
+# registry (ADR-0050).
 HOSTED_B_GRADE_ENV_VARS: dict[str, str] = {
     "store.tenant_id": "CYRIS_STORE_TENANT_ID",
     "store.hosted_domain": "CYRIS_STORE_HOSTED_DOMAIN",
@@ -141,7 +141,7 @@ HOSTED_DOMAIN = re.compile(rf"{_LABEL}(?:\.{_LABEL})+")
 HOSTED_SEED_HINT = "Seed the tenant through the hosted Worker (docs/hosted-tenants.md)."
 
 
-# Every grade-D setting (docs/architecture.md §5), as `table.field`, with the
+# Every grade-D setting, as `table.field`, with the
 # /settings field that edits it: its category, controls and save route. Its label is
 # the UI catalogs' `settings_field.<key>` (ADR-0027).
 # One registry is the settings set, the D1 whitelist and the page's fields, so a
@@ -286,6 +286,8 @@ class DigestConfig(BaseModel):
 
 
 class AgentVaultConfig(BaseModel):
+    # grade A: a local install's default home for its generated pages; with Cloudflare D1 nothing is
+    # written there.
     path: Path = Path("./agent-vault")
 
     @model_validator(mode="after")
@@ -458,6 +460,8 @@ BASE_URL = re.compile(r"https?://(?:[A-Za-z0-9][A-Za-z0-9.-]*|\[[0-9A-Fa-f:.]+\]
 
 class HtmlOutputConfig(BaseModel):
     enabled: bool = False
+    # grade A: where a local install's HTML pages go by default; with Cloudflare D1 nothing is
+    # written there.
     output_dir: str = "agent-vault/html"
     # Where a reader opens these pages, for the notification's Read online link when nothing
     # publishes them. Empty sends no link: localhost is wrong on every other device, so

@@ -29,11 +29,15 @@ from dataclasses import dataclass
 # z-score). Relative, so a growing vote set cannot raise the count the way a fixed
 # cosine did (measured 2026-08: 2 downvotes suppressed 8 articles, 24 suppressed 45).
 # See docs/decisions/0017-suppression-is-a-relative-outlier-with-a-reason-and-a-clock.md.
+# grade A: the conventional cut for a modified z-score, relative to the window so votes cannot raise
+# the count (ADR-0017).
 OUTLIER_MARGIN = 3.5
 
 # Below about ten candidates the median and MAD rest on two or three articles, so one
 # article moves the cut. Production windows are hundreds of candidates. A floor on
 # sample size, not a cosine, so it does not go stale as votes grow.
+# grade A: below about ten candidates one article moves the cut; a floor on sample size that does
+# not go stale (ADR-0017).
 MIN_OUTLIER_WINDOW = 10
 
 # Scales the median absolute deviation to a standard deviation for a normal sample.

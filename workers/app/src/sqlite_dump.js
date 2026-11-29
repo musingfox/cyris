@@ -20,12 +20,14 @@ export const DUMP_VERSION = 1;
 // Rows read per statement while dumping: each page is read in one synchronous exec, then
 // compressed while the next waits, so only one page is held as text. The largest rows a tenant
 // holds are its site's pages, about 150 KB each (ADR-0029), so a page of them is about 7.5 MB.
+// grade A: one page is held as text at a time, about 7.5 MB of a tenant's largest rows (ADR-0041).
 export const PAGE_ROWS = 50;
 
 // A Durable Object method's argument and answer are each at most 32 MiB serialized; the dump
 // crosses that boundary whole, out of the object and back into one, so it is refused above it
 // with this margin left for the structured-clone envelope.
 // https://developers.cloudflare.com/workers/runtime-apis/rpc/
+// grade A: the dump crosses one Durable Object RPC, whose limit is 32 MiB serialized (ADR-0041).
 export const MAX_DUMP_BYTES = 32 * 1024 * 1024 - 64 * 1024;
 
 // The size a dump is refused above: `maxBytes` when it is a smaller limit, as a test passes, and

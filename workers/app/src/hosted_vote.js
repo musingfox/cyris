@@ -36,6 +36,8 @@ const VOTES = ["up", "down"];
 // A vote's JSON is a URL, a direction and a date: far under this, and a URL under 2 KiB is what
 // a browser sends. A body is read only this far, before the token is checked, so a request of any
 // length and any token buffers at most this much (`boundedText`).
+// grade A: a vote is a URL, a direction and a date, far under the body bound, and a browser's URL
+// is under 2 KiB (ADR-0039).
 export const MAX_BODY_BYTES = 4096;
 const MAX_URL_LENGTH = 2048;
 

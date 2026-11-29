@@ -50,6 +50,7 @@ NOT_SENT = {"status": "skipped", "reason": "a hosted tenant's run sends no notif
 # The host the hosted Worker intercepts for the operator's alerts. Plain http: the request is
 # answered inside the Workers runtime and never crosses a network. `OPS_HOST` in
 # workers/app/src/hosted_alerts.js is the same name; tests/test_hosted_config.py holds the two.
+# grade A: a name the tenant's run object intercepts, so it is not a setting (ADR-0035).
 OPERATOR_ORIGIN = "http://ops.cyris"
 
 # One post, no retry: an alert that cannot be sent is logged and never fails or delays the run.

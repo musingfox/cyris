@@ -11,6 +11,7 @@ import { tenantRegistry } from "./tenant_registry.js";
 
 // The host a run container asks. `SPEND_ORIGIN` in src/cyris/adapters/hosted_spend.py names the
 // same host; tests/test_hosted_config.py holds the two together.
+// grade A: a name the run object intercepts, so it is not a setting (ADR-0038).
 export const SPEND_HOST = "spend.cyris";
 
 const answer = (status, body) => Response.json(body, { status });

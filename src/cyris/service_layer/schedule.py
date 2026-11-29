@@ -27,6 +27,8 @@ PERIOD_ORDER: tuple[str, ...] = get_args(Period)
 # periods every day. A hosted tenant publishes one, its morning, or two when the hosted
 # Worker's registry allows them; the registry holds that maximum, so a run takes either
 # (ADR-0042). Never more times than periods.
+# grade A: the product owner's closed-beta rule: one digest a day for a hosted tenant unless allowed
+# two (ADR-0042).
 SELF_HOSTED_TIMES: frozenset[int] = frozenset({2})
 HOSTED_TIMES: frozenset[int] = frozenset({1, 2})
 
@@ -110,6 +112,8 @@ def is_latest_issue(key: tuple[str, str], issues: Iterable[tuple[str, str]]) -> 
 # no ok run of it, as `CATCH_UP_HOURS` in workers/app/src/schedule.js. A run the platform killed
 # mid-way, or a machine that was off at the hour, leaves no ok row; the ticks after it retry, and a
 # persistent failure is retried twice before it is left to a manual `cyris run --period`.
+# grade A: two retries outlast a Durable Object replacement, while a persistent failure costs two
+# passes, not one an hour.
 CATCH_UP_HOURS = 3
 
 

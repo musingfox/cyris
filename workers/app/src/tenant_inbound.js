@@ -13,6 +13,7 @@ import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.s
 // added) is evicted for the new one, so held mail, a flood to a leaked address included, never
 // crowds out new mail past one run. With nothing held, the new message is dropped: what fills the
 // queue then arrived since the last run, which the next run sorts.
+// grade A: bounds a flood to a leaked address without touching a real reader's volume (ADR-0034).
 export const MAX_QUEUED = 200;
 
 // The first arrival of an id is kept: a re-delivered copy, or a message whose forged From, Subject

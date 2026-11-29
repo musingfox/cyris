@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 # The path the hosted Worker serves a tenant's site under: `/t/<tenant>/<page>`. `SITE_ROUTE` in
 # workers/app/src/hosted_pages.js reads the same shape; tests/test_hosted_config.py holds them.
+# grade A: where the hosted Worker serves a tenant's pages and the run's links point (ADR-0029).
 SITE_PATH = "/t/{tenant}"
 
 # What a page is served as, by its suffix: the site holds HTML pages and its favicon.

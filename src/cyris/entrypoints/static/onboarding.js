@@ -905,7 +905,8 @@ const TOPICS_KEY = "cyris-onboarding-topics";
 
 // Past this many picked feeds the Votes step waits more than a minute before it
 // deals cards: its poll fetches four feeds at a time, each given 20 seconds
-// (docs/architecture.md §5, Onboarding poll wait), so 12 is three batches.
+// (`POLL_CONCURRENCY` and `POLL_FEED_TIMEOUT_SECONDS` in
+// adapters/fetch/rss_worker_source.py), so 12 is three batches.
 const SLOW_PICKS = 12;
 
 const chosenTopics = () => TOPICS.filter((row) => row.chosen).map((row) => row.topic.id);

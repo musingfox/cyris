@@ -32,6 +32,7 @@ TIMEOUT_SECONDS = 30
 # holds the whole result in memory; it is not the run cap, which `run_digest`
 # applies after the store so no row is lost unstored. Sent by value because the
 # Worker's default without one is lower.
+# grade A: a memory bound mirroring the rss Worker's clamp on GET /articles, not the run cap.
 WORKER_ROW_CEILING = 2000
 
 # The Worker's own poll shape (`CONCURRENCY` and `FETCH_TIMEOUT_MS` in
@@ -39,6 +40,8 @@ WORKER_ROW_CEILING = 2000
 # waiting at most 20 seconds, so a poll of N feeds takes at most
 # ceil(N / 4) * 20 seconds of fetching. The margin is the buffer writes and the
 # prune after them, which run once per poll rather than per feed.
+# grade A: a mirror of the rss Worker's CONCURRENCY and FETCH_TIMEOUT_MS, plus a margin for its
+# buffer writes.
 POLL_CONCURRENCY = 4
 POLL_FEED_TIMEOUT_SECONDS = 20
 POLL_WRITE_MARGIN_SECONDS = 30

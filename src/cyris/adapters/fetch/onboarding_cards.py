@@ -23,8 +23,8 @@ from cyris.service_layer.ports import FetchSource
 
 logger = logging.getLogger(__name__)
 
-# Cards drawn from each source, and from all of them. Grade A (docs/architecture.md
-# §5): each card is a decision the reader is asked for. Three per source says what
+# Cards drawn from each source, and from all of them.
+# grade A: each card is a decision the reader is asked for. Three per source says what
 # a source is about when the pick is small; the total holds a full pick of 12 feeds
 # to one card each, since 36 cards read as a triage session (owner, 2026-10-20).
 # The reader may leave any card alone.

@@ -10,6 +10,7 @@ import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.s
 // The most votes a tenant's queue holds. A run drains it at every digest, twice a day by default,
 // and a reader who votes on every article of two issues is under 150: this is a bound on a
 // leaked token's flood, not a limit a reader meets. A full queue refuses the vote with 429.
+// grade A: a bound on what a leaked vote token can write, not on a reader (ADR-0039).
 export const MAX_QUEUED_VOTES = 2000;
 
 // Queues one vote on `url` for the tenant whose object `storage` is, and answers `{queued: true}`,

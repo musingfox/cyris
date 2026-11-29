@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 # A dateline is a wire, a place, a date and at most a reporter's name, so a bracket
 # that runs past this before its closing word is an aside, which stays. The day of the
 # month is what tells it from a short bracket that merely ends in 電, such as （台電）.
+# grade A: a bracket longer than this before its closing word is an aside, not a dateline.
 DATELINE_MAX_CHARS = 40
 
 

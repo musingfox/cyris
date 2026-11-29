@@ -93,6 +93,8 @@ export default {
       const after = url.searchParams.get("after");
       const before = url.searchParams.get("before");
       if (!after || !before) return json({ error: "after and before required" }, 400);
+      // grade A: a memory bound on one read, since every row carries full feed content;
+      // WORKER_ROW_CEILING mirrors it.
       const limit = Math.min(Number(url.searchParams.get("limit")) || 500, 2000);
 
       const { results } = await env.DB.prepare(

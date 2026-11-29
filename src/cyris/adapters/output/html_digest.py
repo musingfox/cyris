@@ -29,16 +29,16 @@ from cyris.service_layer.schedule import PERIOD_ORDER
 
 logger = logging.getLogger(__name__)
 
-# The upstream project, not this deployment: a fork's pages still credit it, so no
-# setting changes it (docs/architecture.md §5, grade A).
+# grade A: the upstream project, not this deployment: a fork's pages still credit it, so
+# no setting changes it.
 PROJECT_URL = "https://cyris.musingfox.com/"
-# The interest map's drawing box. The SVG scales to the page width, so these only set the
-# layout's proportions; a display choice, graded A in docs/architecture.md §5.
+# The interest map's drawing box.
+# grade A: the SVG scales to the page width, so these only set the layout's proportions.
 INTEREST_MAP_WIDTH = 480
 INTEREST_MAP_HEIGHT = 360
-# How much of a topic's line its unopened card shows; the dialog shows all of it. The owner
-# set the rule in characters, so no CSS line clamp stands in for it (2026-11-17). A display
-# choice, graded A in docs/architecture.md §5.
+# How much of a topic's line its unopened card shows; the dialog shows all of it.
+# grade A: the owner set the rule in characters, so no CSS line clamp stands in for it
+# (2026-11-17).
 CARD_LINE_CHARS = 80
 # Where the Settings link of a page on a deployment's own host leads: the local server's and the
 # app Worker's `/settings`. A hosted tenant's pages name the tenant's own instead.
@@ -47,6 +47,7 @@ SETTINGS_PATH = "/settings"
 # `/interest`. A hosted tenant's archive names the page its run writes instead (ADR-0048).
 INTEREST_PATH = "/interest"
 # A copy of website/assets/favicon.svg, because the image ships `src/` only.
+# grade A: the upstream project's icon, which a fork's pages still carry.
 FAVICON = Path(__file__).parent / "favicon.svg"
 TEMPLATES = Path(__file__).parent / "templates"
 

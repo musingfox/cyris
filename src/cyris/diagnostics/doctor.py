@@ -226,6 +226,8 @@ def _check_vote_similarity(cfg: Config) -> Check:
 # The clients allow 120-180 s per attempt and retry twice, which a run can afford
 # and a Save cannot. A probe answers within seconds; this bound still leaves room
 # for one retry after a 429.
+# grade A: a Save is a person waiting, so the bound sits far below the minutes a run allows the
+# client.
 LLM_PROBE_TIMEOUT_SECONDS = 30
 
 
@@ -322,6 +324,8 @@ async def probe_llm(llm_cfg) -> Check:
 EMBEDDING_PROBE_TEXT = "cyris embedding probe"
 # The embedders back off on 429 for about 90 s in total, which a run can afford
 # and a Save cannot. This bound still leaves room for one short retry.
+# grade A: a Save is a person waiting, so the bound sits far below the minutes a run allows the
+# client.
 EMBEDDING_PROBE_TIMEOUT_SECONDS = 15
 
 
@@ -379,6 +383,7 @@ async def probe_embedder(provider: Literal["workers_ai", "gemini"], model: str) 
     return Check("embedding probe", "fail", scrub_secrets(detail, key), fix)
 
 
+# grade A: a Save is a person waiting, and Discord answers a webhook in well under a second.
 DISCORD_PROBE_TIMEOUT_SECONDS = 10
 
 

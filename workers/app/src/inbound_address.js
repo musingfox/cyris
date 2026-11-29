@@ -10,6 +10,8 @@
 
 // 16 random bytes are 128 bits, as many as a v4 UUID's 122 and more: past any guessing over SMTP,
 // where every guess is one delivery attempt.
+// grade A: 128 bits is past any guessing over SMTP, and lowercase base32 has no + and no case to
+// mistype (ADR-0034).
 export const ADDRESS_BYTES = 16;
 
 // RFC 4648 base32 in lower case: no "+" for a subscription form to refuse or strip, no

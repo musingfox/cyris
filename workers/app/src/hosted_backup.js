@@ -18,20 +18,27 @@ import { refuseTenantId, tenantRegistry } from "./tenant_registry.js";
 // date. Away from every default digest hour the seed gives (hosted_seed.js `spreadHour`), so a
 // run writing to a tenant is rarely what its dump holds back, and an alert lands in East Asia's afternoon and the Americas'
 // evening, read the same day.
+// grade A: one export a day from the hourly cron, at an hour no default digest hour falls in
+// (ADR-0041).
 export const BACKUP_HOUR_UTC = 4;
 
 // How many hours after BACKUP_HOUR_UTC a tick checks that the day's backup reached its end: past
 // the cron's 15-minute limit on the backup's own invocation, with a skipped hourly tick to spare,
 // and still the same UTC date, so one tick a day checks and one alert at most is sent.
 // https://developers.cloudflare.com/workers/runtime-apis/handlers/scheduled/
+// grade A: the check runs two hours later on the same UTC date, so one alert at most is sent
+// (ADR-0041).
 export const BACKUP_CHECK_HOURS = 2;
 
 // The R2 binding of wrangler.hosted.toml the exports go to.
 export const BACKUP_BINDING = "BACKUP";
 
-// The registry's export name, beside the tenants' ids: outside TENANT, so no tenant can take it.
+// The registry's export name, beside the tenants' ids.
+// grade A: outside TENANT, so no tenant id can take it (ADR-0041).
 export const REGISTRY_EXPORT = "_registry";
 
+// grade A: one folder per UTC day (`backupKey`), so a lifecycle rule with no prefix keeps a number
+// of days (ADR-0041).
 export const EXPORT_EXTENSION = "jsonl.gz";
 const CONTENT_TYPE = "application/gzip";
 

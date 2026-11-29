@@ -17,21 +17,29 @@ from cyris.domain.tags import normalize_tag
 
 # The design's 2-5 tags a topic. A topic takes the tags of each article placed under it,
 # so the upper bound is held here; the lower one is only the model's to keep.
+# grade A: the design's 2-5 tags a topic (ADR-0023); the cap is held where a topic takes its
+# articles' tags.
 MAX_TOPIC_TAGS = 5
 
 # A busy week holds hundreds of topics. Measured with build_filter_prompt on 2026-11-10,
 # 300 names of 34 characters are about as long as a full batch's articles at a 500-character
 # snippet, so names of that length at most double a batch's prompt; names in Chinese take
 # half that, and 300 names at MAX_TOPIC_NAME_LENGTH make it about 4.3 times.
+# grade A: the list goes into every filter batch, and 300 names at most double a batch's prompt
+# (measured 2026-11-10).
 MAX_RECENT_TOPICS = 300
 
 # An upvote lengthens a topic's stay on the recent list, but never past this many lifetimes
 # after its last article, so the list holds at most that many days of topics however much
 # the reader votes. A starting point (ADR-0026), not a measurement.
+# grade A: bounds the recent list however much the reader votes; a starting point, not a measurement
+# (ADR-0026).
 MAX_TOPIC_LIFETIMES = 3
 
 # A topic name is a few words, but an unplaced article's raw title becomes one, and a
 # feed's title can be a whole paragraph that every later prompt would repeat.
+# grade A: a raw feed title can be a paragraph every later filter prompt would repeat; 120
+# characters holds a full headline.
 MAX_TOPIC_NAME_LENGTH = 120
 
 

@@ -18,6 +18,7 @@ export const RUN_INACTIVITY_TIMEOUT_MS = 900_000;
 // instance is held is refused for about 10 s after a destroy() (ADR-0028). The backoff is the
 // probe's; 90 s outlasts that release several times over and keeps one tenant's failed start
 // from holding a manual run's request for minutes.
+// grade A: 90 s outlasts the instance release the probe measured several times over (ADR-0028).
 export const START_RETRY = { maxWaitMs: 90_000, backoffMs: [1_000, 2_000, 4_000, 8_000, 10_000] };
 
 // What a hosted run may use: the model providers' keys and the account they run on. Not the
@@ -25,6 +26,8 @@ export const START_RETRY = { maxWaitMs: 90_000, backoffMs: [1_000, 2_000, 4_000,
 // (`SECRETS` and `DEPLOYMENT` in index.js): a hosted tenant has no D1, no Pages project, and
 // none of the rss, promote or newsletter Worker queues, which belong to another deployment
 // and which it would drain. tests/test_hosted_config.py holds this list inside `SECRETS`.
+// grade A: an allow-list, so no other Worker's URL or bearer, no D1 and Pages token and no operator
+// webhook reaches a tenant's container.
 const HOSTED_SECRETS = [
   "CLOUDFLARE_ACCOUNT_ID",
   "CLOUDFLARE_EMBEDDING_API_TOKEN",

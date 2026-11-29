@@ -6,9 +6,13 @@
 // workerd-only imports: `node --test` and vitest both load it.
 import { parseFeed } from "./parse.js";
 
+// grade A: the article store's dedup scan window, shared by the self-hosted and hosted polls
+// (ADR-0031).
 export const RETENTION_DAYS = 8; // counted from buffer entry; matches the D1ArticleStore's dedup scan window
+// grade A: a feed's fetch bound, shared by the self-hosted and hosted polls (ADR-0031).
 const FETCH_TIMEOUT_MS = 20000;
 // Substack rate-limits Cloudflare's egress; 10 at once drew HTTP 429s.
+// grade A: Substack's 429 threshold, shared by the self-hosted and hosted polls.
 const CONCURRENCY = 4;
 
 const request = (options = {}) => ({

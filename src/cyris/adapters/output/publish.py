@@ -22,6 +22,8 @@ from cyris.adapters.output.pages_deploy import DeploymentRecord, PagesClient, Pa
 
 logger = logging.getLogger(__name__)
 
+# grade A: Pages publish timing keeps a run's publishing inside the run container's budget; a
+# deployment has nothing to tune.
 DEPLOY_ATTEMPTS = 3
 # Pages the site no longer carries, left out of every deploy and of the saved manifest.
 # The interest map is served by the container behind sign-in now; a copy an earlier
@@ -46,13 +48,16 @@ ARCHIVE_SHORTFALL_TOLERANCE = 1
 # but its worst case is not measured, so the window is 24 sleeps of 5s — two
 # minutes, spent only on a slow day, and cut short by the deadline of the check
 # that polls it (`_page_is_live`, or `page_serves` under VERIFY_BUDGET_SECONDS).
+# grade A: a new page's worst case is unmeasured, so two minutes of polls, spent only on a slow day.
 VERIFY_POLLS = 25
 VERIFY_INTERVAL_SECONDS = 5
 # Reading the archive that is already live waits on no propagation.
+# grade A: the archive already live waits on no propagation, so a few short polls suffice.
 LIVE_INDEX_POLLS = 3
 VERIFY_TIMEOUT_SECONDS = 15
 # A direct upload reached `success` within 2s on 2026-09-24, so 30s of polling is
 # generous; a deployment still without a verdict after it goes to the alias check.
+# grade A: a direct upload reached success within 2s (2026-09-24), so 30s of polling is generous.
 STAGE_POLLS = 6
 STAGE_INTERVAL_SECONDS = 5
 # The run instance is stopped 15 minutes after it starts (`RUN_SLEEP_AFTER` in
@@ -63,6 +68,8 @@ STAGE_INTERVAL_SECONDS = 5
 # recovering an evicted asset (15s each), upload buckets beyond the first, and
 # the D1 calls around the deploy. httpx's timeout is per phase of inactivity, not
 # per request, so even a defined worst case is an estimate, not a hard deadline.
+# grade A: publishing keeps to 180s of the run instance's 15 minutes, with the run reserve and a
+# rerun's verify budget beside it.
 PUBLISH_BUDGET_SECONDS = 180
 # `page_serves` runs after `publish_site` has spent its own budget, so the byte check
 # gets a budget of its own: a publishing rerun's Pages requests stay within 300s of entry.

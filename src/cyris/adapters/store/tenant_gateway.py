@@ -29,6 +29,8 @@ from cyris.adapters.store.d1 import (
 # The host the hosted Worker intercepts. Plain http: the request is answered inside the
 # Workers runtime and never crosses a network. `DB_HOST` in workers/app/src/tenant_db.js is
 # the same name; tests/test_hosted_config.py holds the two together.
+# grade A: a name the hosted Worker intercepts, so no deployment could name another and still be
+# answered (ADR-0028).
 GATEWAY_ORIGIN = "http://db.cyris"
 
 # The tables only a hosted tenant has (its pages); the hosted Worker's seed applies the same file.
@@ -75,6 +77,7 @@ class GatewayD1Client:
 
 # The hosted Worker's route into one tenant's database for the operator, behind its Access check
 # (`query` in workers/app/src/hosted_router.js). It answers as the gateway does.
+# grade A: the client and the hosted Worker must name one path (ADR-0036).
 OPERATOR_ROUTE = "/hosted/tenants/{tenant}/query"
 
 # A refusal of the sign-in itself, never retried: a redirect is Access sending the request to

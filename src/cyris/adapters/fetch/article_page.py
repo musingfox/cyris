@@ -28,17 +28,23 @@ logger = logging.getLogger(__name__)
 # An issue holds about a hundred articles and a third of them are teasers
 # (measured 2026-11-03), so eight at once reads them in about five waves. Many
 # teasers share a publisher, and eight keeps any one site to a reader's handful.
+# grade A: eight at once reads an issue's teasers in about five waves, keeping a run's added time
+# under a minute.
 PAGE_CONCURRENCY = 8
 # One page, its redirects and its body included. With the concurrency above, a
 # run's added time is at most ceil(teasers / PAGE_CONCURRENCY) * this: about 50s
 # for 33 teasers, against a run container capped at 900s whose slowest run took
 # 196s (`RUN_INACTIVITY_TIMEOUT_MS` in workers/app/src/index.js).
+# grade A: a run's added time stays far under the run container's 900s cap; a deployment has nothing
+# to tune.
 PAGE_TIMEOUT_SECONDS = 10
 # The most one page may hold, counted as it arrives: an article page is a few
 # hundred kilobytes, and a link to a large file is not an article.
+# grade A: an article page is a few hundred kilobytes, and a link to a large file is not an article.
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 # Names the fetcher and where to read about it, as the RSS Worker's does; a site
 # that blocks it is answered by the feed text, which the run keeps.
+# grade A: the honest name of the fetcher; a site that refuses it leaves the feed text.
 USER_AGENT = "cyris (+https://github.com/musingfox/cyris)"
 
 _HTML_TYPES = ("text/html", "application/xhtml+xml")

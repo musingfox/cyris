@@ -5,6 +5,7 @@ compatibility_date = "2026-06-01"
 # Hourly poll. Feed snapshots only hold ~2-4h of high-volume sources, so the
 # 24h digest window needs an accumulated buffer, not a fetch at digest time.
 [triggers]
+# grade A: the buffer polls hourly, shared with each hosted tenant's poll (ADR-0031).
 crons = ["0 * * * *"]
 
 # The id below is a Deploy to Cloudflare default, not a leak. Cloudflare provisions

@@ -32,11 +32,15 @@ import { ACTIVE } from "./tenant_status.js";
 // wrangler.hosted.toml, which tests/test_hosted_config.py holds equal to this: a start beyond
 // them would only wait for one. Raise both together as the beta grows. Four, for a beta of about
 // ten tenants each due at its own hour (ADR-0042): a crowd of four in one hour starts at once.
+// grade A: max_instances in wrangler.hosted.toml; raising both is the operator's call on money
+// (ADR-0032).
 export const RUN_SLOTS = 4;
 
 // How many digest times a tenant may have a day when the operator names no maximum: one, the
 // closed beta's, whose single issue is the morning's (ADR-0042). A later tier may be allowed two,
 // and no tenant more: HOSTED_TIMES is the most there can be.
+// grade A: the product owner's closed-beta rule of one digest a day; a tenant's maximum is state in
+// the registry (ADR-0042).
 export const DEFAULT_MAX_DIGEST_TIMES = 1;
 export const MAX_DIGEST_TIMES = Math.max(...HOSTED_TIMES);
 
@@ -45,21 +49,28 @@ export const MAX_DIGEST_TIMES = Math.max(...HOSTED_TIMES);
 // fits and only runs something else starts (the operator's, or a tenant rewriting its own
 // digest_runs) can reach it. A tenant allowed two times needs twice this, which the operator
 // names with its maximum (docs/hosted-tenants.md).
+// grade A: the default digest hour tried by its tick and its catch-ups, so a day of failures still
+// fits; a tenant's cap is state (ADR-0032).
 export const DEFAULT_DAILY_RUN_CAP = DEFAULT_MAX_DIGEST_TIMES * CATCH_UP_HOURS;
 // One run an hour, the tick's own cadence: a cap above it is a typo, not a plan.
+// grade A: one run an hour is the tick's own cadence, so a cap above it is a typo.
 export const MAX_DAILY_RUN_CAP = 24;
 
 // How many starts a run gets in all when its container is given no instance; each start already
 // retried for START_RETRY's 90 s (hosted_container.js).
+// grade A: each start already retried for START_RETRY's 90 s, so four in all bounds a run with no
+// instance (ADR-0032).
 export const MAX_START_ATTEMPTS = 4;
 
 // While a run waits, the registry's alarm looks for a free slot again this often.
+// grade A: a waiting run is looked at again every minute (ADR-0032).
 export const DISPATCH_EVERY_MS = 60_000;
 
 // A run with no stop report this long after its start is taken as lost, and its slot is freed:
 // its container's inactivity timeout (15 minutes, hosted_container.js) has stopped it by then.
 // The measured runs took 196 to 378 seconds. The registry's alarm is set for each held run's
 // lease end (`nextPassAt`), and queueing a run expires any lease already over.
+// grade A: the measured runs took 196 to 378 seconds, so 20 minutes is far past a run (ADR-0032).
 export const RUN_LEASE_MS = 20 * 60_000;
 
 const DAY_MS = 24 * 60 * 60_000;

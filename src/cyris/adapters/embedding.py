@@ -143,8 +143,8 @@ class GeminiEmbedder:
     returns non-unit vectors, which `normalize` fixes.
     """
 
-    # 429s appear well before 100 per batch — on the paid tier, so this is the client
-    # being polite rather than a tier to upgrade out of.
+    # grade A: 429s appear well before 100 per batch — on the paid tier, so this is the
+    # client being polite rather than a tier to upgrade out of.
     BATCH_SIZE = 50
     PAUSE_SECONDS = 1.5
 
@@ -218,8 +218,8 @@ class WorkersAIEmbedder:
     token carries account:read only.
     """
 
-    # No pause: the text-embedding limit is 3000 req/min and a full-corpus pass at 100
-    # per batch never came near it.
+    # grade A: no pause: the text-embedding limit is 3000 req/min and a full-corpus pass at
+    # 100 per batch never came near it.
     BATCH_SIZE = 100
 
     def __init__(

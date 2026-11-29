@@ -28,10 +28,14 @@ logger = logging.getLogger("cyris")
 
 # The longest the hourly tick waits before reading the clock again. asyncio's clock stops
 # while a machine sleeps, so one wait for the next hour would fire as late as the lid was shut.
+# grade A: asyncio's clock stops while a machine sleeps, so the tick rereads the wall clock this
+# often.
 TICK_WAKE_SECONDS = 30
 
 # How long an hourly tick waits for a digest already running, and how often it tries the lock
 # meanwhile. The cap stays under the hourly spacing, so a waiting tick ends before the next fires.
+# grade A: a manual run still going at a digest hour must not cost that hour its issue; the cap
+# bounds only the wait.
 DIGEST_LOCK_WAIT_SECONDS = 30 * 60
 DIGEST_LOCK_POLL_SECONDS = 5
 

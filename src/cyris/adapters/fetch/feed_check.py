@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 # The most one answer may hold, counted as it streams in. A busy site's feed is
 # a few hundred kilobytes; past this the answer is refused before it is parsed.
+# grade A: the check fetches a reader-typed address, so the caps bound what one press can make it
+# read and how long the reader waits.
 MAX_BYTES = 5 * 1024 * 1024
 # Redirects followed by hand, so each hop's host is checked before it is asked.
 MAX_REDIRECTS = 5

@@ -14,9 +14,8 @@ from typing import Literal
 
 from cyris.domain.models import ArticleState
 
-# The map is for the few tags a reader is asking about; past this many nodes the labels
-# overlap and the table beside the map is the readable form. A display limit, graded A
-# in docs/architecture.md §5.
+# grade A: the map is for the few tags a reader is asking about; past this many nodes the
+# labels overlap and the table beside the map is the readable form.
 MAX_INTEREST_NODES = 60
 
 

@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 # The host the hosted Worker intercepts for the tenant's allowance and spend. Plain http: the
 # request is answered inside the Workers runtime. `SPEND_HOST` in workers/app/src/hosted_spend.js
 # is the same name; tests/test_hosted_config.py holds the two.
+# grade A: a name the run object intercepts, so it is not a setting (ADR-0038).
 SPEND_ORIGIN = "http://spend.cyris"
 
 # One ask as the run starts. Short, since the answer only decides whether this run may spend.
@@ -52,20 +53,22 @@ LEDGER_ALERT_KIND = "ai_ledger_unreachable"
 SPENT = "spent"
 OFF = "off"
 
-# Grade A, docs/architecture.md §5. gemini-embedding-001's list price per million input tokens,
-# Google's paid tier as published when this was written (not re-read on the account): the API
-# reports no token count, so the tokens are estimated below.
+# gemini-embedding-001's list price per million input tokens: the API reports no token count,
+# so the tokens are estimated below.
+# grade A: Google's paid tier as published when this was written (not re-read on the account).
 GEMINI_EMBEDDING_USD_PER_MTOK = 0.15
 # One token per three UTF-8 bytes of an embedded text, rounded up per text. A CJK character is
 # three bytes and about one token, and English runs about four characters a token, so this
 # reads a Chinese text about right and an English one about a third high: a loss ceiling
 # should err high, never low.
+# grade A: a loss ceiling's estimate, which errs high as a ceiling should.
 EMBEDDING_BYTES_PER_TOKEN = 3
 # What a model with no rate card in `domain/models.py` is charged per million tokens: the dearest
 # input and the dearest output rate that table knows. Not zero, which would give a tenant on an
 # unlisted model AI without limit; and not a refusal to run its AI, which would cost the reader
 # their issue for a gap in this table, when the operator can close it with one rate card. A
 # ceiling should err high, and this errs as high as any model the deployment has priced.
+# grade A: a gap in the rate cards is charged as high as any priced model, never free.
 UNPRICED_USD_PER_MTOK = (
     max(rates[0] for rates in _PRICES_PER_MTOK.values()),
     max(rates[1] for rates in _PRICES_PER_MTOK.values()),
@@ -75,15 +78,18 @@ UNPRICED_USD_PER_MTOK = (
 # gemini-embedding-001's, as `UNPRICED_USD_PER_MTOK` is for an LLM; its tokens are also counted
 # in `unpriced_tokens`, so the operator sees which spend is a guess. Not 0, which would let an
 # answer with no neurons embed without limit.
+# grade A: an unpriced embedding is charged the dearest embedding rate, never free.
 UNPRICED_EMBEDDING_USD_PER_MTOK = GEMINI_EMBEDDING_USD_PER_MTOK
 # Clef's price per million input tokens: `@cf/cloudflare/clef-flash`, the one model `ClefClient`
 # asks, on Cloudflare's Workers AI pricing page (3,455 neurons per million, read 2026-11-21). A
 # Clef answer that reports no input tokens, or a call that raised, is estimated from the bytes
 # it sent, as an embedding is.
+# grade A: Cloudflare's published Workers AI price, read 2026-11-21.
 CLEF_FLASH_USD_PER_MTOK = 0.038
 # Workers AI's price per thousand neurons past the account's free daily allowance, on Cloudflare's
 # pricing page (read 2026-11-21). Every neuron is charged here, since the free allowance is the
 # account's, not a tenant's.
+# grade A: Cloudflare's published paid rate, read 2026-11-21.
 WORKERS_AI_USD_PER_KNEURON = 0.011
 
 

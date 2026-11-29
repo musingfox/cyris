@@ -49,6 +49,7 @@ PLAIN_KEYS: tuple[str, ...] = tuple(
 )
 # Why an edition keeps a reader from changing a key: its operator sets it, or the reader's plan
 # does not include it (ADR-0043). Each is shown through `lock_reason.<code>`.
+# grade A: the product owner's two lock reasons; each is a branch, so the set is code (ADR-0043).
 LockReason = Literal["operator-set", "plan-limit"]
 
 
@@ -499,13 +500,14 @@ async def _revalidate_static(request: web.Request, response: web.StreamResponse)
 
 
 # Set by the app Worker's own code on the `ui` instance it starts, and by nothing else
-# (`docs/architecture.md` §5). Exactly this value turns the check below off; absent, or
-# anything else, leaves it on.
+# (`UI_ENV` in workers/app/src/index.js, grade A). Exactly this value turns the check below
+# off; absent, or anything else, leaves it on.
 BEHIND_APP_WORKER_ENV = "CYRIS_BEHIND_APP_WORKER"
 BEHIND_APP_WORKER_VALUE = "true"
 
 # The Host names this server answers on whatever it was bound to, in the form a
 # browser sends them. A rebinding page's Host is its own domain, so it is not here.
+# grade A: the names a browser sends for this machine, which a rebinding page's domain cannot equal.
 LOOPBACK_HOST_NAMES = frozenset({"127.0.0.1", "localhost", "[::1]"})
 READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # `same-site` too: another port of this machine is the same site and another origin.
