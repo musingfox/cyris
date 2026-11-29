@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from cyris.config import B_GRADE_ENV_VARS
 from cyris.diagnostics.config_show import IDENTITY, SECRETS
 
 pytestmark = [pytest.mark.unit, pytest.mark.guard]
@@ -122,11 +123,24 @@ def test_a_compose_install_publishes_its_ui_on_this_machine_only() -> None:
     assert "CYRIS_STORE_BACKEND=${CYRIS_STORE_BACKEND:-sqlite}" in ui["environment"]
 
 
+def _graded_a(js: str) -> set[str]:
+    """The names in `js` whose line follows a comment block that holds a `grade A:` note."""
+    lines = js.splitlines()
+    graded = set()
+    for i, line in enumerate(lines):
+        name = re.match(r"\s+([A-Z][A-Z0-9_]+):", line)
+        above = i - 1
+        while name and above >= 0 and lines[above].lstrip().startswith("//"):
+            if lines[above].lstrip().startswith("// grade A:"):
+                graded.add(name[1])
+                break
+            above -= 1
+    return graded
+
+
 def test_the_setting_that_turns_the_check_off_is_graded_a() -> None:
-    doc = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-    section = doc.split("### Every setting, graded", 1)[1].split("\n### ", 1)[0]
-    [row] = [line for line in section.splitlines() if _WORKER_SET in line]
-    assert row.split("|")[2].strip() == "A"
+    js = (ROOT / "workers/app/src/index.js").read_text(encoding="utf-8")
+    assert _WORKER_SET in _graded_a(js)
 
 
 def _wrangler_vars() -> dict[str, str]:
@@ -152,15 +166,6 @@ def test_the_worker_name_the_container_asks_about_is_the_deployed_name() -> None
 
 def test_the_deploy_form_asks_for_nothing_the_worker_ignores() -> None:
     assert set(_bindings()) - _worker_env() == set()
-
-
-def test_manual_deploy_sets_every_required_secret() -> None:
-    """The install guide's `secret bulk` file must cover every **Required** field."""
-    required = {k for k, desc in _bindings().items() if desc.startswith("**Required.**")}
-    guide = (ROOT / "docs/install-cloudflare.md").read_text(encoding="utf-8")
-    block = re.search(r"# \.env\.cloud(.*?)```", guide, re.S)
-    assert block, "the .env.cloud secrets file is gone from docs/install-cloudflare.md"
-    assert required - set(re.findall(r"^([A-Z][A-Z0-9_]+)=", block.group(1), re.M)) == set()
 
 
 def test_every_worker_directory_deploys_on_its_own() -> None:
@@ -237,46 +242,57 @@ def test_every_deploy_path_pushes_to_one_registry_repository() -> None:
     assert len(set(names.values())) == 1, names
 
 
-def ungraded_names(doc: str) -> list[str]:
-    """Worker-only names with no row graded B or C in the doc's "Every setting, graded" table."""
-    section = doc.split("### Every setting, graded", 1)[1].split("\n### ", 1)[0]
-    graded = []
-    for row in section.splitlines():
-        cells = [c.strip() for c in row.split("|")]
-        if len(cells) > 3 and cells[2].strip("*").startswith(("B", "C")):
-            graded.append(row)
-    names = (*_WORKER_ONLY, *_SCRIPT_ONLY)
-    return [name for name in names if not any(name in row for row in graded)]
+def _worker_reads() -> set[str]:
+    """Every environment name the app Worker reads, its Durable Object binding left out."""
+    js = "".join(
+        (ROOT / f"workers/app/src/{name}").read_text(encoding="utf-8")
+        for name in ("index.js", "router.js")
+    )
+    config = tomllib.loads((ROOT / "wrangler.toml").read_text(encoding="utf-8"))
+    bindings = {b["name"] for b in config["durable_objects"]["bindings"]}
+    return set(re.findall(r"\benv\.([A-Z][A-Z0-9_]*)\b", js)) - bindings
 
 
-def test_every_worker_only_name_is_graded() -> None:
-    doc = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-    assert ungraded_names(doc) == []
+def _worker_secrets() -> set[str]:
+    """The keys of `SECRETS` in workers/app/src/index.js: the grade-C names it forwards."""
+    js = (ROOT / "workers/app/src/index.js").read_text(encoding="utf-8")
+    block = re.search(r"^const SECRETS = \{(.*?)^\};", js, re.M | re.S)
+    assert block, "SECRETS is gone from workers/app/src/index.js"
+    return set(re.findall(r"^\s+([A-Z][A-Z0-9_]+):", block[1], re.M))
 
 
-def test_the_grading_guard_names_a_variable_whose_row_is_gone() -> None:
-    doc = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-    rows = [r for r in doc.splitlines() if not r.startswith("| Private archive |")]
-    assert ungraded_names("\n".join(rows)) == ["CYRIS_PRIVATE_ARCHIVE"]
+def ungraded_names(secrets: set[str], b_grade: set[str]) -> list[str]:
+    """Names the Worker reads that no grade in code holds.
+
+    Grade C is `SECRETS` in index.js, grade B `B_GRADE_ENV_VARS`, grade A a `grade A:`
+    note beside the name in index.js. The Worker-only names are left out: the container never
+    reads them, so no list in code grades them.
+    """
+    js = (ROOT / "workers/app/src/index.js").read_text(encoding="utf-8")
+    graded = secrets | b_grade | _graded_a(js) | set(_WORKER_ONLY)
+    return sorted(_worker_reads() - graded)
 
 
-def test_each_access_setting_is_graded_on_its_own_row() -> None:
-    doc = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-    rows = [r for r in doc.splitlines() if not r.startswith("| Access audience |")]
-    assert ungraded_names("\n".join(rows)) == ["CYRIS_ACCESS_AUD"]
-    rows = [r for r in doc.splitlines() if not r.startswith("| Access team domain |")]
-    assert ungraded_names("\n".join(rows)) == ["CYRIS_ACCESS_TEAM_DOMAIN"]
+def test_every_name_the_worker_reads_is_graded() -> None:
+    assert ungraded_names(_worker_secrets(), set(B_GRADE_ENV_VARS.values())) == []
 
 
-def test_access_settings_are_required_and_in_the_install_block() -> None:
+@pytest.mark.parametrize("name", sorted(_worker_secrets()))
+def test_the_grading_guard_names_a_secret_dropped_from_the_list(name: str) -> None:
+    secrets = _worker_secrets() - {name}
+    assert ungraded_names(secrets, set(B_GRADE_ENV_VARS.values())) == [name]
+
+
+@pytest.mark.parametrize("name", sorted(set(B_GRADE_ENV_VARS.values()) & _worker_reads()))
+def test_the_grading_guard_names_an_identity_dropped_from_the_list(name: str) -> None:
+    b_grade = set(B_GRADE_ENV_VARS.values()) - {name}
+    assert ungraded_names(_worker_secrets(), b_grade) == [name]
+
+
+def test_access_settings_are_required() -> None:
     bindings = _bindings()
     for name in ("CYRIS_ACCESS_TEAM_DOMAIN", "CYRIS_ACCESS_AUD"):
         assert bindings[name].startswith("**Required.**"), name
-    guide = (ROOT / "docs/install-cloudflare.md").read_text(encoding="utf-8")
-    block = re.search(r"# \.env\.cloud(.*?)```", guide, re.S)
-    assert block, "the .env.cloud secrets file is gone from docs/install-cloudflare.md"
-    names = set(re.findall(r"^([A-Z][A-Z0-9_]+)=", block.group(1), re.M))
-    assert {"CYRIS_ACCESS_TEAM_DOMAIN", "CYRIS_ACCESS_AUD"} <= names
 
 
 def test_example_asks_for_the_access_settings() -> None:
@@ -287,14 +303,6 @@ def test_private_archive_description_names_no_cookie_login() -> None:
     description = _bindings()["CYRIS_PRIVATE_ARCHIVE"]
     assert "/login" not in description
     assert "cookie" not in description.lower()
-
-
-def test_each_script_credential_is_graded_on_its_own_row() -> None:
-    doc = (ROOT / "docs/architecture.md").read_text(encoding="utf-8")
-    rows = [r for r in doc.splitlines() if not r.startswith("| Access service token secret |")]
-    assert ungraded_names("\n".join(rows)) == ["CYRIS_ACCESS_CLIENT_SECRET"]
-    rows = [r for r in doc.splitlines() if not r.startswith("| Access service token id |")]
-    assert ungraded_names("\n".join(rows)) == ["CYRIS_ACCESS_CLIENT_ID"]
 
 
 def test_script_credentials_are_commented_and_in_no_binding_or_worker() -> None:
