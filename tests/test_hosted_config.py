@@ -9,7 +9,10 @@ database must also be settings and sources a run can load, which only cyris can 
 """
 
 import json
+import os
 import re
+import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -490,11 +493,44 @@ def test_the_seeded_sources_are_catalog_feeds_no_two_tenants_share() -> None:
 LEGAL = json.loads((SRC / "hosted_legal.json").read_text("utf-8"))
 
 
-def test_the_privacy_policys_backup_retention_is_the_runbooks_lifecycle_rule() -> None:
-    runbook = (ROOT / "docs/hosted-tenants.md").read_text("utf-8")
-    rule = r"r2 bucket lifecycle add cyris-hosted-backup \S+ --expire-days (\d+)"
+def _lifecycle_dry_run(tmp_path: Path, legal: dict) -> str:
+    """What scripts/r2_backup_lifecycle.sh would send, run in a copy of the tree holding `legal`."""
+    script = tmp_path / "scripts/r2_backup_lifecycle.sh"
+    script.parent.mkdir()
+    shutil.copy(ROOT / "scripts/r2_backup_lifecycle.sh", script)
+    (tmp_path / "workers/app/src").mkdir(parents=True)
+    (tmp_path / "workers/app/src/hosted_legal.json").write_text(json.dumps(legal), "utf-8")
+    done = subprocess.run(
+        ["bash", str(script), "--dry-run"],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": os.environ["PATH"]},
+    )
+    return done.stdout
 
-    assert re.findall(rule, runbook) == [str(LEGAL["backup_days"])]
+
+def test_the_lifecycle_script_is_valid_bash() -> None:
+    subprocess.run(["bash", "-n", str(ROOT / "scripts/r2_backup_lifecycle.sh")], check=True)
+
+
+def test_the_privacy_policys_backup_retention_is_the_lifecycle_scripts_rule(tmp_path: Path) -> None:
+    sent = _lifecycle_dry_run(tmp_path, LEGAL)
+
+    assert re.findall(r"--expire-days (\d+)", sent) == [str(LEGAL["backup_days"])]
+
+
+def test_the_lifecycle_script_follows_backup_days(tmp_path: Path) -> None:
+    other = LEGAL["backup_days"] + 17
+    sent = _lifecycle_dry_run(tmp_path, {**LEGAL, "backup_days": other})
+
+    assert re.findall(r"--expire-days (\d+)", sent) == [str(other)]
+
+
+def test_the_lifecycle_script_has_no_period_of_its_own() -> None:
+    script = (ROOT / "scripts/r2_backup_lifecycle.sh").read_text("utf-8")
+
+    assert not re.search(r"--expire-days\s+\d", script)
 
 
 def test_the_privacy_policys_newsletter_hold_is_the_runs() -> None:
