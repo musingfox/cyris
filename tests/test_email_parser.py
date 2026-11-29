@@ -369,6 +369,14 @@ class TestLinkRulesComeFromData:
         # starts with the same letters stays a content URL.
         assert is_content_url("https://www.linkedin.com/share-tips-for-writers") is True
 
+    def test_a_path_that_sorts_before_a_rules_prefix_is_not_that_rule(self):
+        from cyris.adapters.fetch.keywords import is_media_link
+
+        assert is_content_url("https://www.linkedin.com/share/offsite") is False
+        assert is_content_url("https://www.linkedin.com/pulse/an-article") is True
+        assert is_media_link("youtube.com", "/shorts/a-clip") is True
+        assert is_media_link("youtube.com", "/@channel") is False
+
     def test_every_share_host_in_the_data_is_actually_matched(self):
         for url in (
             "https://facebook.com/sharer/sharer.php?u=x",

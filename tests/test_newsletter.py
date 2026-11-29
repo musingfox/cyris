@@ -453,6 +453,19 @@ class TestSelectPrimaryContentUrl:
             is None
         )
 
+    def test_a_platform_page_shorter_than_its_post_shape_is_not_the_issue(self):
+        def chosen(url: str) -> object:
+            host = url.split("/")[2]
+            try:
+                return select_primary_content_url([url], sender_host=host)
+            except ValueError as e:  # a page that is no post is not chosen; it does not raise
+                return e
+
+        # A creator's list of posts: deep enough to be a page, one part short of a post.
+        assert chosen("https://www.patreon.com/a-creator/posts") is None
+        post = "https://www.patreon.com/a-creator/posts/an-issue"
+        assert chosen(post) == post
+
     def test_without_a_known_sender_nothing_is_canonical(self):
         assert select_primary_content_url(["https://s.com/posts/issue-1"]) is None
 
