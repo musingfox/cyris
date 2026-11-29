@@ -444,21 +444,22 @@ class Deps:
     send_operator_alert: Callable[[RunAlert], Awaitable[None]] | None = None
     # None without a Workers AI (or embedding) token and an account id.
     ask_clef: AskClef | None = None
-    # Takes the run's articles and `summarize_snippet_length`, and returns them with
-    # each RSS teaser on its page's longer body, for this run only. None unless
-    # `build_deps` was asked for it: `run` (a `--dry-run` too) and a `regenerate`
+    # optional callable: takes the run's articles and `summarize_snippet_length`, and
+    # returns them with each RSS teaser on its page's longer body, for this run only. None
+    # unless `build_deps` was asked for it: `run` (a `--dry-run` too) and a `regenerate`
     # rerun fetch pages; a rerender and the comparison commands fetch none.
     lengthen_articles: Callable[..., Awaitable[list[Article]]] | None = None
-    # Takes nothing and returns `cpu_seconds` and `peak_rss_bytes`, which the run
-    # adds to its summary as it ends. None leaves the summary without them.
+    # optional callable: takes nothing and returns `cpu_seconds` and `peak_rss_bytes`,
+    # which the run adds to its summary as it ends. None leaves the summary without them.
     process_usage: Callable[[], dict[str, float | int]] | None = None
-    # A hosted run's AI spend (ADR-0038): charges what the run's metered LLM, embedder and
-    # Clef spent to the tenant's month as the run ends, failed or not, and returns it for the
-    # summary. None outside a hosted tenant's run, which changes nothing.
+    # optional callable: a hosted run's AI spend (ADR-0038): charges what the run's metered
+    # LLM, embedder and Clef spent to the tenant's month as the run ends, failed or not, and
+    # returns it for the summary. None outside a hosted tenant's run, which changes nothing.
     record_spend: Callable[[], dict] | None = None
-    # A hosted run's interest map (ADR-0048): draws the map from the tenant's own votes and
-    # holds as the run ends and stores it in the tenant's site. None outside a hosted run,
-    # whose map the `ui` container draws on each request; None changes nothing.
+    # optional callable: a hosted run's interest map (ADR-0048): draws the map from the
+    # tenant's own votes and holds as the run ends and stores it in the tenant's site. None
+    # outside a hosted run, whose map the `ui` container draws on each request; None changes
+    # nothing.
     publish_interest: Callable[[], None] | None = None
 
 

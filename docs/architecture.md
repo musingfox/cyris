@@ -718,4 +718,5 @@ Across local, container, and cloud, `service_layer/` and `domain/` are untouched
 lives in `adapters/` and in `bootstrap.build_deps()`. That is the payoff of the Protocol +
 composition-root design, and the reason the D1 store landed without a single line changing in the
 pipeline. The exception is an optional `Deps` callable that `run_digest` calls, its IO in
-`adapters/` and None leaving the run unchanged: those are the `Deps` fields whose default is None.
+`adapters/` and None leaving the run unchanged: each such field of `bootstrap.Deps` carries an
+`# optional callable:` comment, and a new one takes the same comment.
