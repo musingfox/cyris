@@ -817,3 +817,83 @@ async def test_a_new_source_still_takes_its_mail():
     articles, _ = await _run([_mail("nl:1", "w@x.example")], new, None)
 
     assert [a.source_name for a in articles] == ["w"]
+
+
+_MARKER = "---------- Forwarded message ---------"
+
+
+def test_an_outlook_forward_is_read_wherever_its_from_line_falls():
+    # An Outlook block has no marker line; only the header lines below its From say it is one.
+    for notes in range(12):
+        note = "".join(f"note line {i}\n" for i in range(notes))
+        body = f"{note}From: W <w@x.example>\nSent: Wednesday\nSubject: I\n\nThe original letter."
+
+        assert read_forward(body, READER) == ("w@x.example", "The original letter."), notes
+
+
+def test_a_reforward_reads_past_the_readers_own_block():
+    body = (
+        f"Look again.\n\n{_MARKER}\nFrom: Me <me@gmail.example>\nDate: Tue\n\n"
+        f"Have a look.\n\n{_MARKER}\nFrom: W <w@x.example>\nDate: Mon\n\nThe original letter."
+    )
+
+    assert read_forward(body, READER) == ("w@x.example", "The original letter.")
+
+
+def test_the_text_right_after_a_header_block_keeps_its_first_line():
+    body = f"{_MARKER}\nFrom: W <w@x.example>\nSubject: I\nThe title line\nThe original letter."
+
+    assert read_forward(body, READER) == ("w@x.example", "The title line\nThe original letter.")
+
+
+def test_only_a_quoted_blocks_text_is_unquoted():
+    quoted = (
+        "> Begin forwarded message:\n>\n> From: W <w@x.example>\n> Subject: I\n>\n"
+        "> The original letter.\n> > A quote in it."
+    )
+    plain = f"{_MARKER}\nFrom: W <w@x.example>\nDate: Mon\n\nThe original letter.\n> A quote in it."
+
+    assert read_forward(quoted, READER) == ("w@x.example", "The original letter.\n> A quote in it.")
+    assert read_forward(plain, READER) == ("w@x.example", "The original letter.\n> A quote in it.")
+
+
+async def test_a_forward_whose_block_ends_a_long_body_is_filed():
+    # Longer than CPython's cached small ints, so the line count is a fresh int; the text is
+    # in the HTML part only, so the plain part ends with the block's header lines.
+    note = "".join(f"line {i} of an earlier thread\n" for i in range(300))
+    text = f"{note}{_MARKER}\nFrom: W <w@x.example>\nDate: Mon\nSubject: Issue 9"
+    item = _mail(
+        "nl:1", "me@gmail.example", subject="Fwd: Issue 9", text=text, html="<p>The letter.</p>"
+    )
+
+    articles, acked = await _run([item], _source(), _Creator())
+
+    assert [a.source_name for a in articles] == ["w@x.example"]
+    assert acked == ["nl:1"]
+
+
+async def test_an_issue_takes_its_view_in_browser_link():
+    view = "https://esp.example/view/eyJzdWJzY3JpYmVyIjoicmVhZGVyIn0"
+    item = _mail("nl:1", "list@benedictevans.com", text=f"View in browser ({view})\n\nThe letter.")
+
+    articles, _ = await _run([item], _source(), _Creator())
+
+    assert [a.url for a in articles] == [view]
+
+
+async def test_mail_kept_past_its_hold_does_not_stop_the_rest_of_the_queue():
+    arrived = datetime(2026, 7, 1, tzinfo=UTC)
+    unread = _mail(
+        "nl:1",
+        "me@gmail.example",
+        subject="look",
+        text="just a link",
+        received_at=arrived.isoformat(),
+    )
+    issue = _mail("nl:2", "list@benedictevans.com")
+    past_hold = arrived + timedelta(days=UNMATCHED_HOLD_DAYS + 1)
+
+    articles, acked = await _run([unread, issue], _source(), _Creator(), now=past_hold)
+
+    assert [a.source_name for a in articles] == ["Benedict Evans"]
+    assert acked == ["nl:1", "nl:2"]

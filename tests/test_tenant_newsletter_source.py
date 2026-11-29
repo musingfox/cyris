@@ -432,3 +432,36 @@ async def test_mail_from_a_declined_source_is_deleted_not_held() -> None:
     assert articles == []
     assert _ids(gateway) == []
     assert set(store.list_sources()) == {"The Letter", "writer@else.example"}
+
+
+@pytest.mark.parametrize(("over_cap", "gets_one"), [(-1, True), (1, False)])
+async def test_a_tenant_gets_a_new_source_only_while_under_the_policys_cap(
+    over_cap: int, gets_one: bool
+) -> None:
+    gateway = FakeGateway("alpha")
+    held = hosted_policy()["max_sources"] + over_cap
+    feeds = {
+        f"feed{i}": SourceConfig(name=f"feed{i}", url=f"https://f{i}.example/rss")
+        for i in range(held)
+    }
+    _queue(gateway, [_issue("nl:1", sender="writer@else.example")])
+    made: list[SourceConfig] = []
+
+    await _source(
+        _client("alpha", gateway), create_source=lambda s: made.append(s) or True
+    ).fetch_articles(AFTER, BEFORE, feeds)
+
+    assert [s.name for s in made] == (["writer@else.example"] if gets_one else [])
+
+
+async def test_a_run_stamps_every_message_it_holds_however_many_chunks_they_take() -> None:
+    gateway = FakeGateway("alpha")
+    rows = [
+        _issue(f"nl:{i:03}", sender="forwarding-noreply@google.com")
+        for i in range(TENANT_ACK_CHUNK * 2 + 1)
+    ]
+    _queue(gateway, rows)
+
+    await _source(_client("alpha", gateway)).fetch_articles(AFTER, BEFORE, SOURCES)
+
+    assert _held(gateway) == {r["id"]: NOW.isoformat() for r in rows}
