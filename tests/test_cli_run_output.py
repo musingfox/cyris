@@ -79,14 +79,14 @@ def wire(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             rendered.append(html)
             return html
 
-    def install(cfg, articles=None, llm=None) -> list[str]:
+    def install(cfg, articles=None, llm=None, html=True) -> list[str]:
         monkeypatch.setattr(bootstrap, "load_effective_config", lambda *_: cfg)
         root = tmp_path / f"deps-{len(rendered)}-{id(cfg)}"
         articles = articles if articles is not None else [_article()]
         deps, _ = make_deps(root, llm or _llm(), FakeSource(articles))
         # A dry run fetches but saves nothing, so the stored rows are seeded here.
         deps.store.save(articles)
-        deps = replace(deps, html_writer=RecordingWriter(root / "html"))
+        deps = replace(deps, html_writer=RecordingWriter(root / "html") if html else None)
         monkeypatch.setattr(bootstrap, "build_deps", lambda *a, **k: deps)
         return rendered
 
@@ -137,6 +137,16 @@ def test_an_empty_preview_fails_and_leaves_the_file_as_it_was(
     assert result.exit_code == 1
     assert "Nothing to preview: no_articles" in result.stderr
     assert out.read_text(encoding="utf-8") == "old"
+
+
+def test_a_preview_with_no_page_to_render_writes_no_file(tmp_path: Path, wire) -> None:
+    wire(_config(tmp_path), html=False)
+    out = tmp_path / "out.html"
+
+    result = _run(tmp_path, "--dry-run", "--output", str(out))
+
+    assert result.exit_code == 1, result.output
+    assert not out.exists()
 
 
 def test_the_first_stdout_line_names_the_resolved_backend(tmp_path: Path, wire) -> None:
