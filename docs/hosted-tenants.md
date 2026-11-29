@@ -778,7 +778,7 @@ the buttons appear; look in the browser's console for a blocked request if they 
 English a translation. What they say is what this deployment does: what it keeps of a reader, that it
 is kept on Cloudflare, that Anthropic receives the articles' text for the summaries, that a failed run's
 alert reaches your Discord webhook, that you may look at a tenant only for support, an incident or
-abuse, and that an export lives 30 days in R2. So a change to any of those changes the pages: the
+abuse, and that an export lives `backup_days` days in R2. So a change to any of those changes the pages: the
 wording is in the UI catalogs (`privacy.*`, `terms.*`, `legal.*`, each with its zh-Hant entry), and the
 contacts, the date, the retention periods and your deadlines are in `workers/app/src/hosted_legal.json`.
 Change its `updated` with the text.
@@ -825,8 +825,9 @@ yet (11.3), so do it through `POST /hosted/tenants/<tenant>/query` (step 8, *Rea
 one tenant from the CLI*). Revoke its newsletter address (`POST /hosted/tenants/<tenant>/revoke-address`,
 as `scripts/hosted.sh address revoke` sends it), and pause the tenant so no tick polls it again. The
 registry keeps the tenant's row, its `runs` and its AI spend under its id, which the policy lists as
-what remains. The deleted rows leave the backups as each day's export expires: 30 days after upload
-by 11.1's rule, and R2 removes an expired object typically within 24 hours, so about 31 days.
+what remains. The deleted rows leave the backups as each day's export expires: `backup_days` days after
+upload by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours`
+hours, so about a day more.
 
 ### The reader's settings page
 
@@ -978,19 +979,20 @@ its own, already alerted at 04:00.
 
 ### 11.1 Create the bucket and its retention (once)
 
-Retention is not in code. The bucket deletes old exports by a rule of its own. 30 days is
-assumed below, and the privacy policy tells readers that period (`backup_days` in
-`workers/app/src/hosted_legal.json`, which `tests/test_hosted_config.py` holds to the R2 command
-below): a different period changes both, and the policy's date.
+Retention is not in code. The bucket deletes old exports by a rule of its own, and the period
+is `backup_days` in `workers/app/src/hosted_legal.json`, the one the privacy policy tells readers.
+`scripts/r2_backup_lifecycle.sh` reads it from there, and `tests/test_hosted_config.py` holds the
+script to it: a different period is a change to that file, and to the policy's date.
 
-Create the bucket (step 1) and give it a rule that deletes every object 30 days after upload
-([object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)):
+Create the bucket (step 1) and give it a rule that deletes every object `backup_days` days after
+upload ([object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)):
 
 ```bash
-CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket lifecycle add cyris-hosted-backup expire-exports --expire-days 30 --config wrangler.hosted.toml --env-file /dev/null
+CLOUDFLARE_ACCOUNT_ID=<trial account id> scripts/r2_backup_lifecycle.sh
 ```
 
-The rule's prefix is left empty, so it covers every date's folder. The flags are the
+`scripts/r2_backup_lifecycle.sh --dry-run` prints the wrangler command and runs nothing. The rule's
+prefix is left empty, so it covers every date's folder. The flags are the
 [Wrangler R2 reference](https://developers.cloudflare.com/workers/wrangler/commands/r2/)'s; the
 command was not run when this was written, so check the rule with
 `bun x wrangler r2 bucket lifecycle list cyris-hosted-backup` afterwards. In the dashboard, the same rule
