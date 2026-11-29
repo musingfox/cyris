@@ -33,11 +33,10 @@ _COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 _WHITESPACE = re.compile(r"\s+")
 
 UI_SPEC = Path(__file__).resolve().parents[1] / "docs" / "design" / "ui-language.md"
-PROTOTYPE = UI_SPEC.with_name("prototype.html")
 
 # The section 4 components `_components.css.j2` defines, keyed as parse_style_block
 # keys them. Listed rather than derived so a component that goes missing, or a
-# prototype-only selector that slips in, is a difference instead of a new truth.
+# stray selector that slips in, is a difference instead of a new truth.
 COMPONENT_SELECTORS = frozenset(
     {
         ".btn",

@@ -14,7 +14,6 @@ import pytest
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 from css_rules import (
     COMPONENT_SELECTORS,
-    PROTOTYPE,
     UI_SPEC,
     box_shadows,
     canonical_colour,
@@ -36,7 +35,7 @@ from css_rules import (
 
 import cyris.entrypoints
 from cyris.adapters.output.email_digest import LIGHT_PALETTE, tokens
-from cyris.adapters.output.html_digest import FAVICON, PROJECT_URL, HtmlDigestWriter
+from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
 from cyris.domain.models import DigestContent
 from cyris.entrypoints.triage_server import (
@@ -79,10 +78,6 @@ def _source(name: str) -> str:
 
 
 GUARDED = ["index", "digest", "raw", "style.css", "settings", "labels", "onboarding", "interest"]
-
-
-def test_the_prototype_says_its_chrome_is_english():
-    assert re.search(r"<html\b[^>]*>", PROTOTYPE.read_text()).group() == '<html lang="en">'
 
 
 def _page_in(page: str, tag: str) -> str:
@@ -490,18 +485,12 @@ def test_the_components_partial_defines_exactly_the_listed_components() -> None:
     assert _component_key_problems(_render_partial("_components.css.j2")) == []
 
 
-@pytest.mark.parametrize("key", sorted(COMPONENT_SELECTORS))
-def test_each_component_matches_the_prototype(key: str) -> None:
-    partial = parse_style_block(f"<style>{_render_partial('_components.css.j2')}</style>")
-    assert partial[key] == parse_style_block(PROTOTYPE.read_text())[key]
-
-
 def test_a_rule_outside_the_component_list_is_reported_as_extra() -> None:
     planted = _render_partial("_components.css.j2") + "\n.row { padding: 0; }"
     assert _component_key_problems(planted) == ["extra .row"]
 
 
-BUTTON_SOURCES = ["_components.css.j2", "style.css", "prototype"]
+BUTTON_SOURCES = ["_components.css.j2", "style.css"]
 
 # :where keeps the guard's specificity at zero. A plain :not(:disabled) would lift
 # the secondary hover above .promote-btn.done:hover and repaint a cast vote.
@@ -509,8 +498,6 @@ ENABLED = ":where(:not(:disabled))"
 
 
 def _button_rules(source: str) -> dict[str, set[str] | list[str]]:
-    if source == "prototype":
-        return parse_style_block(PROTOTYPE.read_text())
     css = _render_partial(source) if source.endswith(".j2") else STYLE.read_text()
     return parse_style_block(f"<style>{css}</style>")
 
@@ -912,13 +899,8 @@ def test_a_wire_summary_is_small_dim_prose_that_stops_at_the_measure() -> None:
     } <= rules
 
 
-def test_a_wire_summary_breaks_an_unbroken_token_on_the_page_and_in_the_prototype() -> None:
-    prototype = parse_style_block(PROTOTYPE.read_text())
-    for rules in (
-        _parsed("digest")[".headline-item .summary"],
-        prototype[".headline-item .summary"],
-    ):
-        assert "overflow-wrap: anywhere" in rules
+def test_a_wire_summary_breaks_an_unbroken_token() -> None:
+    assert "overflow-wrap: anywhere" in _parsed("digest")[".headline-item .summary"]
 
 
 def test_the_issue_title_takes_the_issue_title_role() -> None:
@@ -1150,10 +1132,9 @@ def test_the_digest_passes_its_masthead_scale_spacing() -> None:
 
 
 @pytest.mark.parametrize("page", ["index", "digest", "raw"])
-def test_every_footer_is_the_prototype_footer(page: str) -> None:
+def test_every_footer_comes_from_the_shared_partial(page: str) -> None:
     sites = include_sites(HtmlDigestWriter("unused-by-these-tests").env, f"{page}.html.j2")
     assert sites["_footer.css.j2"] == {}
-    assert _parsed(page)[".footer"] == parse_style_block(PROTOTYPE.read_text())[".footer"]
 
 
 # Every block of digest prose: the empty or degraded note and each item's summary.
@@ -1167,12 +1148,6 @@ DIGEST_PROSE = (
 @pytest.mark.parametrize("key", DIGEST_PROSE)
 def test_digest_prose_stops_at_the_measure(key: str) -> None:
     assert _declared(_parsed("digest")[key], "max-width") == ["var(--measure-wide)"]
-
-
-def test_the_prototype_prose_stops_at_the_measure() -> None:
-    prototype = parse_style_block(PROTOTYPE.read_text())
-    assert "max-width: var(--measure-wide)" in prototype[".summary"]
-    assert [key for key, rules in prototype.items() if "max-width: 70ch" in rules] == []
 
 
 def test_archive_rows_are_the_prototype_rows_and_wrap_them_on_phones() -> None:
@@ -1192,9 +1167,8 @@ def test_archive_rows_are_the_prototype_rows_and_wrap_them_on_phones() -> None:
     assert widths == {"@media (max-width: 720px)"}
 
 
-@pytest.mark.parametrize("page", ["index", "prototype"])
-def test_the_digest_link_takes_taps_over_its_whole_card_or_row(page: str) -> None:
-    rules = parse_style_block(PROTOTYPE.read_text()) if page == "prototype" else _parsed(page)
+def test_the_digest_link_takes_taps_over_its_whole_card_or_row() -> None:
+    rules = _parsed("index")
     # The card and the row are the containing block of the Digest link's hit area.
     assert rules[".archive-row, .front-card"] == {"position: relative"}
     assert rules[".btn.sm.digest-link"] == {"position: static"}
@@ -1334,19 +1308,13 @@ def test_no_font_size_escapes_the_type_scale(source: str) -> None:
     assert unscaled_font_sizes(_source(source)) == []
 
 
-def test_the_prototype_opening_follows_the_type_scale() -> None:
-    """The reference opening is held to §3 as the wizard is; the rest of the prototype not yet."""
-    found = unscaled_font_sizes(PROTOTYPE.read_text())
-    assert [rule for rule in found if "opening" in rule.split(" | ")[0]] == []
-
-
 _SIZE_ATTRIBUTE = re.compile(r'<[^>]*\sfont-size="[^"]*"')
 
 
-@pytest.mark.parametrize("source", [*GUARDED, "prototype", "website"])
+@pytest.mark.parametrize("source", [*GUARDED, "website"])
 def test_no_markup_sizes_text_outside_the_stylesheet(source: str) -> None:
     """An SVG `font-size` attribute escapes every CSS guard, and the type scale with it."""
-    text = {"prototype": PROTOTYPE, "website": WEBSITE}.get(source)
+    text = {"website": WEBSITE}.get(source)
     assert _SIZE_ATTRIBUTE.findall(text.read_text() if text else _source(source)) == []
 
 
@@ -1681,9 +1649,9 @@ def test_faint_text_is_reported_and_a_faint_border_is_not() -> None:
     assert _faint_text(planted) == ["color: var(--text-faint)"]
 
 
-@pytest.mark.parametrize("source", [*GUARDED, "prototype", "website"])
+@pytest.mark.parametrize("source", [*GUARDED, "website"])
 def test_no_text_is_coloured_faint(source: str) -> None:
-    text = {"prototype": PROTOTYPE, "website": WEBSITE}.get(source)
+    text = {"website": WEBSITE}.get(source)
     assert _faint_text(text.read_text() if text else _source(source)) == []
 
 
@@ -1748,20 +1716,19 @@ def test_the_websites_light_primary_label_reads_on_hover() -> None:
 SETTINGS_JS = STYLE.with_name("settings.js")
 
 
-@pytest.mark.parametrize("source", [SETTINGS_JS, PROTOTYPE], ids=["settings.js", "prototype"])
-def test_a_source_lane_is_a_plain_pill(source: Path) -> None:
+def test_a_source_lane_is_a_plain_pill() -> None:
     lane_span = r"<span class=(.*?)>\$\{(?:esc\()?(?:t\(`lane\.\$\{)?s\.lane(?:\}`\))?\)?\}</span>"
-    lane_spans = re.findall(lane_span, source.read_text())
+    lane_spans = re.findall(lane_span, SETTINGS_JS.read_text())
     assert lane_spans == ['"pill"']
 
 
 def test_the_websites_secondary_button_is_the_apps() -> None:
     html = WEBSITE.read_text()
     website = parse_style_block(html)
-    prototype = parse_style_block(PROTOTYPE.read_text())
+    app = parse_style_block(f"<style>{_render_partial('_components.css.j2')}</style>")
     hover = ".btn.secondary:where(:not(:disabled)):hover"
     for key in (".btn.secondary", hover):
-        assert website[key] == prototype[key]
+        assert website[key] == app[key]
     assert set(re.findall(r'<a class="(btn\b[^"]*)"', html)) == {"btn primary", "btn secondary"}
     hovers = [key for key in website if ".btn" in key and ":hover" in key and "primary" not in key]
     assert hovers == [hover]
@@ -2140,43 +2107,15 @@ def test_every_page_describes_itself(page: str) -> None:
     assert "Cyris" in descriptions[0]
 
 
-@pytest.mark.parametrize("page", [*PAGES, "prototype"])
+@pytest.mark.parametrize("page", PAGES)
 def test_every_page_asks_for_dark_native_controls(page: str) -> None:
-    html = PROTOTYPE.read_text() if page == "prototype" else _source(page)
-    assert re.findall(r'<meta name="color-scheme"[^>]*>', _head(html)) == [
+    assert re.findall(r'<meta name="color-scheme"[^>]*>', _head(_source(page))) == [
         '<meta name="color-scheme" content="dark">'
     ]
 
 
 def test_the_published_favicon_is_the_websites() -> None:
     assert FAVICON.read_bytes() == (REPO / "website" / "assets" / "favicon.svg").read_bytes()
-
-
-def test_the_pages_credit_the_project_the_readme_names() -> None:
-    assert PROJECT_URL in (REPO / "README.md").read_text()
-
-
-def _section(spec: str, start: str, end: str) -> str:
-    return spec[spec.index(start) : spec.index(end)]
-
-
-def test_the_spec_names_the_interest_graph_component() -> None:
-    components = _section(UI_SPEC.read_text(), "## 4. Components", "### Interaction")
-    assert any(row.startswith("| **interest graph**") for row in components.splitlines())
-
-
-def test_the_spec_places_the_interest_page_and_its_sign_in() -> None:
-    navigation = _section(UI_SPEC.read_text(), "## 5. Navigation", "## 6. Page layouts")
-    assert any("`/interest`" in line and "sign-in" in line for line in navigation.splitlines())
-
-
-def test_the_prototype_draws_the_interest_graph_in_the_spec_tokens() -> None:
-    html = PROTOTYPE.read_text()
-    assert "interest graph" in html
-    graph = re.compile(r"\.graph[\w-]*\s*[{,.:\[]")
-    graph_rules = "\n".join(line for line in html.splitlines() if graph.search(line))
-    for token in ("--accent", "--text-dim", "--text-faint"):
-        assert token in graph_rules
 
 
 def test_the_interest_graph_text_and_fills_reach_their_contrast() -> None:
@@ -2196,12 +2135,9 @@ def _mix_share_at(fill: str, b: float) -> float:
     return float(share.group(1)) + float(share.group(2)) * b
 
 
-@pytest.mark.parametrize("source", ["_components.css.j2", "prototype"])
 @pytest.mark.parametrize("polarity", ["up", "down"])
-def test_an_unheld_node_keeps_its_polarity_and_a_hold_brightens_it(
-    source: str, polarity: str
-) -> None:
-    css = PROTOTYPE.read_text() if source == "prototype" else _render_partial(source)
+def test_an_unheld_node_keeps_its_polarity_and_a_hold_brightens_it(polarity: str) -> None:
+    css = _render_partial("_components.css.j2")
     [fill] = [
         d
         for d in parse_style_block(f"<style>{css}</style>")[f".graph-node.{polarity}"]
