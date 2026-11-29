@@ -600,6 +600,12 @@ def test_a_tick_behind_a_digest_past_the_cap_says_so_and_makes_no_issue(
     assert digests == []
 
 
+def test_a_tick_waits_for_a_running_digest_and_gives_up_before_the_next_tick() -> None:
+    """The cron tick is hourly: a waiting tick ends before the next one fires, and a wait of
+    nothing would drop the hour's issue to any digest still running."""
+    assert 0 < cli.DIGEST_LOCK_WAIT_SECONDS < timedelta(hours=1).total_seconds()
+
+
 def test_a_manual_run_behind_a_digest_is_refused_at_once(
     install, digests, lock_attempts, tmp_path: Path
 ) -> None:
