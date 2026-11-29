@@ -104,6 +104,22 @@ def test_a_dotenv_naming_json_is_the_environment_naming_it(tmp_path, monkeypatch
         read_config_files(tmp_path / "cyris.toml", tmp_path / "sources.yaml")
 
 
+def test_a_store_table_without_a_backend_leaves_the_json_to_the_environment(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("CYRIS_STORE_BACKEND", "json")
+    (tmp_path / "cyris.toml").write_text('[store]\nsqlite_path = "state/x.sqlite3"\n')
+
+    try:
+        read_config_files(tmp_path / "cyris.toml", tmp_path / "sources.yaml")
+        refusal = None
+    except Exception as e:  # which refusal comes back, not only that one does
+        refusal = e
+
+    assert isinstance(refusal, JsonStoreRemovedError), refusal
+    assert "CYRIS_STORE_BACKEND=json" in str(refusal)
+
+
 @pytest.mark.parametrize("command", COMMANDS, ids=IDS)
 def test_every_command_that_loads_exits_non_zero_with_no_traceback(tmp_path, command) -> None:
     (tmp_path / "cyris.toml").write_text('[store]\nbackend = "json"\n')

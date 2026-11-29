@@ -1,14 +1,16 @@
 """Tests for configuration loader."""
 
 import logging
+import os
 import re
 import tomllib
 from pathlib import Path
+from typing import get_args
 
 import pytest
 from fakes import TEST_SETTINGS, load_files, make_config, settings_toml, stored_settings
 
-from cyris.config import REQUIRED_KEYS
+from cyris.config import REQUIRED_KEYS, LLMProviderConfig
 from cyris.domain.models import Lane
 
 pytestmark = pytest.mark.integration
@@ -326,11 +328,35 @@ class TestStoreBackendFromEnv:
         cfg = make_config(store={"backend": "sqlite", "sqlite_path": ""})
         assert cfg.app.store.sqlite_path == Path("state/cyris.sqlite3")
 
+    def test_a_store_takes_its_sqlite_path_as_a_path(self, tmp_path):
+        from cyris.config import StoreConfig
+
+        path = tmp_path / "state" / "cyris.sqlite3"
+
+        try:
+            store = StoreConfig(sqlite_path=path)
+        except TypeError as e:  # the field's own type is a value, not a crash
+            store = e
+
+        assert isinstance(store, StoreConfig) and store.sqlite_path == path, store
+
     @pytest.mark.parametrize("inside", ["agent-vault/cyris.sqlite3", "agent-vault/state/c.db"])
     def test_sqlite_path_inside_the_vault_is_refused(self, inside):
         """compose bind-mounts the vault; a host process and a container corrupt one file."""
         with pytest.raises(ValueError, match="inside the agent vault"):
             make_config(store={"backend": "sqlite", "sqlite_path": inside})
+
+    def test_a_d1_deployment_ignores_its_unused_sqlite_path(self):
+        d1 = {"backend": "d1", "database_id": "db", "account_id": "a", "api_token": "t"}
+        inside = "agent-vault/cyris.sqlite3"
+
+        try:
+            cfg = make_config(store={**d1, "sqlite_path": inside})
+        except ValueError as e:  # D1 never opens it, so nothing is refused over it
+            cfg = e
+
+        assert not isinstance(cfg, ValueError), cfg
+        assert cfg.app.store.backend == "d1"
 
     @staticmethod
     def _vault_config(vault: Path, sqlite_path: Path):
@@ -438,6 +464,13 @@ class TestStoreBackendFromEnv:
         cfg = load_files(config_file, tmp_path / "nope.yaml")
 
         assert cfg.app.agent_vault.path == Path("v")
+
+    def test_the_vault_path_comes_from_its_environment_variable(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CYRIS_AGENT_VAULT_PATH", str(tmp_path / "vault"))
+
+        cfg = load_files(tmp_path / "nope.toml", tmp_path / "nope.yaml")
+
+        assert cfg.app.agent_vault.path == tmp_path / "vault"
 
     def test_the_vault_refusal_asks_about_the_anchored_file(self, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
@@ -568,6 +601,11 @@ class TestWorkerUrlsFromEnv:
         config_file.write_text('[rss]\nworker_url = ""\n')
         cfg = _load_tmp(tmp_path, config_file)
         assert cfg.app.rss.worker_url == "https://env.example"
+
+    def test_newsletter_url_from_env(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CYRIS_NEWSLETTER_WORKER_URL", "https://nl.example.dev")
+        cfg = _load_tmp(tmp_path, tmp_path / "nope.toml")
+        assert cfg.app.newsletter.worker_url == "https://nl.example.dev"
 
 
 def _table(model, table: str, **overrides):
@@ -818,6 +856,30 @@ class TestProviderNone:
         with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
             cfg.validate_required_keys()
 
+    def test_it_chooses_no_llm(self):
+        assert LLMProviderConfig(provider="none", model="").chooses_no_llm
+
+    @pytest.mark.parametrize(
+        "provider",
+        [p for p in get_args(LLMProviderConfig.model_fields["provider"].annotation) if p != "none"],
+    )
+    def test_every_other_provider_chooses_an_llm(self, provider):
+        assert not LLMProviderConfig(provider=provider, model="").chooses_no_llm
+
+    @pytest.mark.parametrize("provider", ["anthropic", "gemini", "openai"])
+    def test_each_real_provider_without_its_key_names_its_variable(self, monkeypatch, provider):
+        for name in self.LLM_KEYS:
+            monkeypatch.delenv(name, raising=False)
+        cfg = make_config(llm_provider={"provider": provider, "model": "", "api_key": ""})
+        env = cfg.app.llm_provider.api_key_env_var
+
+        try:
+            refusal = cfg.validate_required_keys()
+        except ValueError as e:
+            refusal = e
+
+        assert isinstance(refusal, ValueError) and env in str(refusal), refusal
+
 
 class TestSettingsFromTheStoreOnly:
     """Every runtime setting comes from the store and nowhere else."""
@@ -916,8 +978,52 @@ class TestSettingsFromTheStoreOnly:
         with pytest.raises(ImportError):
             from cyris.config import DISCORD_WEBHOOK_ENV_VAR  # noqa: F401
 
+    def test_a_missing_key_blanks_only_its_own_table(self, tmp_path):
+        absent = next(k for k in sorted(REQUIRED_KEYS) if k.startswith("vote_similarity."))
+
+        cfg = self._load(tmp_path, stored_settings(omit=[absent]))
+
+        assert cfg.app.vote_similarity is None
+        built = ("general", "notify", "llm_provider", "digest", "routing")
+        assert [t for t in built if getattr(cfg.app, t) is None] == []
+
 
 def test_the_example_sources_file_has_no_tier_key() -> None:
     example = (Path(__file__).parent.parent / "sources.example.yaml").read_text()
 
     assert not re.search(r"^\s*tier:", example, re.MULTILINE)  # legacy-tier
+
+
+def test_the_sources_files_default_language_fills_only_auto(tmp_path: Path) -> None:
+    from cyris.config import read_config_files
+
+    sources = tmp_path / "sources.yaml"
+    sources.write_text(
+        "defaults:\n  language: zh-Hant\nsources:\n"
+        "  - {name: A, url: 'https://a.example/rss'}\n"
+        "  - {name: B, url: 'https://b.example/rss', language: auto}\n"
+        "  - {name: C, url: 'https://c.example/rss', language: ar}\n",
+        encoding="utf-8",
+    )
+
+    raw = read_config_files(tmp_path / "cyris.toml", sources)
+
+    assert {n: s.language for n, s in raw.sources.items()} == {
+        "A": "zh-Hant",
+        "B": "zh-Hant",
+        "C": "ar",
+    }
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into any directory")
+def test_a_directory_one_may_write_but_not_enter_cannot_take_a_file(tmp_path: Path) -> None:
+    from cyris.config import can_create
+
+    locked = tmp_path / "write-only"
+    locked.mkdir()
+    locked.chmod(0o200)
+    try:
+        assert can_create(locked / "x.sqlite3") is False
+    finally:
+        locked.chmod(0o700)
+    assert can_create(locked / "x.sqlite3") is True
