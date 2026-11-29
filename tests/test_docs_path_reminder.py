@@ -141,11 +141,11 @@ class TestMain:
         assert captured.out == ""
         assert "no git here" in captured.err
 
-    def test_a_reminder_does_not_change_the_exit_code(self, monkeypatch, capsys):
+    def fake_git(self, monkeypatch, tracked="", untracked=""):
         answers = {
             "merge-base": "abc\n",
-            "diff --no-color --name-only": "src/store/x.py\n",
-            "ls-files": "",
+            "diff --no-color --name-only": tracked,
+            "ls-files": untracked,
             "diff --no-color -U0": "",
         }
 
@@ -156,5 +156,15 @@ class TestMain:
             raise AssertionError(args)
 
         monkeypatch.setattr(reminder, "_git", fake_git)
+
+    def test_a_reminder_does_not_change_the_exit_code(self, monkeypatch, capsys):
+        self.fake_git(monkeypatch, tracked="src/store/x.py\n")
         assert reminder.main() == 0
         assert '"1. Store"' in capsys.readouterr().out
+
+    def test_an_untracked_covered_file_triggers_a_reminder(self, monkeypatch, capsys):
+        self.fake_git(monkeypatch, untracked="src/store/new.py\n")
+        assert reminder.main() == 0
+        out = capsys.readouterr().out
+        assert '"1. Store"' in out
+        assert "src/store/new.py" in out
