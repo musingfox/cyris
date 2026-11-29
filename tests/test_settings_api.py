@@ -7,6 +7,7 @@ import pytest
 import respx
 from aiohttp.test_utils import TestClient, TestServer
 from fakes import TEST_SETTINGS
+from pairclient import ask
 
 from cyris.config import GRADE_D_KEYS, STARTING_VALUES
 from cyris.entrypoints.triage_server import PLAIN_KEYS, TriageServer
@@ -146,6 +147,28 @@ class TestSettingsApi:
             "llm_provider.provider": "gemini",
             "llm_provider.model": "gemini-3.7-flash",
         }
+
+    async def test_a_chosen_model_is_saved_with_its_provider(self, settings, monkeypatch):
+        from cyris.diagnostics.doctor import Check
+
+        monkeypatch.setenv("OPENAI_API_KEY", "k")
+
+        async def answers(candidate):
+            return Check("llm probe", "ok", f"{candidate.provider} answered")
+
+        monkeypatch.setattr("cyris.diagnostics.doctor.probe_llm", answers)
+
+        res = await ask(
+            TriageServer(settings=settings)._app,
+            "POST",
+            "/api/settings",
+            json={"provider": "openai", "model": "gpt-test"},
+        )
+
+        assert res.status == 200, res.text()
+        assert settings.calls == [
+            {"llm_provider.provider": "openai", "llm_provider.model": "gpt-test"}
+        ]
 
     async def test_without_a_settings_store_the_page_refuses_to_save(self, monkeypatch):
         monkeypatch.setenv("GEMINI_API_KEY", "g")
@@ -683,21 +706,22 @@ class TestPlainValues:
 
         assert res.status == 409
 
-    async def test_a_store_failure_is_returned_as_500(self):
+    async def test_a_store_failure_is_returned_as_500_and_not_ok(self):
         class Boom:
             def set(self, values):
                 raise RuntimeError("D1 down")
 
-        client = await _client(Boom())
-
-        res = await client.post(
-            "/api/settings/values", json={"values": {"digest.max_articles_per_digest": 3}}
+        res = await ask(
+            TriageServer(settings=Boom())._app,
+            "POST",
+            "/api/settings/values",
+            json={"values": {"digest.max_articles_per_digest": 3}},
         )
-        body = await res.json()
-        await client.close()
 
         assert res.status == 500
-        assert "D1 down" in body["error"]
+        # The page reads a write's answer by its `ok`.
+        assert res.json()["ok"] is False
+        assert "D1 down" in res.json()["error"]
 
 
 class TestVoteSimilarity:
@@ -1276,18 +1300,18 @@ class TestEmailSettingsWrite:
                 json={"success": False, "errors": [{"code": 10102, "message": "forbidden"}]},
             )
         )
-        client = await _client(settings)
 
-        res = await client.post(
+        res = await ask(
+            TriageServer(settings=settings)._app,
+            "POST",
             "/api/settings/email",
             json={"email_to": "me@example.org", "email_from": "digest@example.org"},
         )
-        body = await res.json()
-        await client.close()
 
         assert res.status == 400
         assert route.call_count == 1
-        assert "forbidden" in body["error"]
+        assert res.json()["ok"] is False
+        assert "forbidden" in res.json()["error"]
         assert settings.calls == []
 
     @respx.mock
@@ -1319,23 +1343,33 @@ class TestEmailSettingsWrite:
         assert settings.calls == []
         assert respx.calls.call_count == 0
 
+    @pytest.mark.parametrize(
+        "env",
+        [{}, {"CLOUDFLARE_ACCOUNT_ID": "acct-1"}, {"CLOUDFLARE_API_TOKEN": "tok"}],
+        ids=["neither", "account-only", "token-only"],
+    )
     @respx.mock
-    async def test_without_cloudflare_credentials_the_pair_is_refused(self, settings, monkeypatch):
+    async def test_without_both_cloudflare_credentials_the_pair_is_refused(
+        self, settings, monkeypatch, env
+    ):
         monkeypatch.delenv("CLOUDFLARE_ACCOUNT_ID", raising=False)
         monkeypatch.delenv("CLOUDFLARE_API_TOKEN", raising=False)
-        client = await _client(settings)
+        for name, value in env.items():
+            monkeypatch.setenv(name, value)
+        route = respx.post(EMAIL_SEND).mock(return_value=httpx.Response(200, json={}))
 
-        res = await client.post(
+        res = await ask(
+            TriageServer(settings=settings)._app,
+            "POST",
             "/api/settings/email",
             json={"email_to": "me@example.org", "email_from": "digest@example.org"},
         )
-        body = await res.json()
-        await client.close()
 
         assert res.status == 400
-        assert "CLOUDFLARE_ACCOUNT_ID" in body["error"]
+        assert res.json()["ok"] is False
+        assert "CLOUDFLARE_ACCOUNT_ID" in res.json()["error"]
         assert settings.calls == []
-        assert respx.calls.call_count == 0
+        assert route.call_count == 0
 
     async def test_the_addresses_are_not_plain_values(self, settings):
         client = await _client(settings)
