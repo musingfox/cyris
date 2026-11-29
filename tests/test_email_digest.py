@@ -2,7 +2,6 @@
 
 import json
 import re
-from pathlib import Path
 
 import pytest
 from css_rules import text_langs
@@ -31,7 +30,6 @@ from cyris.i18n import translator
 
 pytestmark = pytest.mark.unit
 
-REPO = Path(__file__).resolve().parents[1]
 DIGEST_URL = "https://digest.example.org/2026-09-27-morning"
 GROUNDS = ["bg", "bg-elev", "surface", "surface-2"]
 SPACING_SCALE = {"4px", "8px", "12px", "16px", "20px", "24px", "32px", "48px", "64px", "80px"}
