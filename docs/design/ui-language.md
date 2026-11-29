@@ -11,10 +11,10 @@ Every change that touches a reader-facing page follows this spec: `src/cyris/ada
 `src/cyris/entrypoints/static/` (the settings, labels and onboarding scripts and `style.css`), and any
 page added later.
 
-- **This document is the spec.** `docs/design/prototype.html` is its reference implementation; open it
-  directly in a browser. `#system` is the overview of tokens and components, and `#archive`, `#digest`,
-  `#raw` (with the triage view), `#settings/model`, `#onboarding` and `#document` are the pages. When the two disagree, this document
-  wins, and the prototype is fixed in the same change.
+- **This document is the spec.** The rendered pages are its reference implementation: the templates in
+  `src/cyris/adapters/output/templates/` and `src/cyris/entrypoints/templates/`, and the
+  tokens and components in `_tokens.css.j2` and `_components.css.j2`. When a page disagrees with this
+  document, this document wins, and the page is fixed in the same change.
 - **Every §8 step has landed.** Where a component still differs from the spec, restyle it to the spec
   when you touch it, and do not write another copy of the old style.
 - **To depart from the spec, change the spec first.** When you need a component or value the spec does
@@ -639,7 +639,7 @@ the Worker's `PROTECTED` only matches a path exactly equal to `/settings` (`work
   while its save is out, and its fields show the disabled opacity.
 - Every notice that reports a save, a retire or a load is a polite live region (`role="status"`), so a
   screen reader reads its result out.
-- The prototype governs the fields' names, help text and dependency lines.
+- The settings template (`src/cyris/entrypoints/templates/settings.html.j2`) and `settings.js` govern the fields' names, help text and dependency lines.
 - **Output language and Timezone are selects,** never free text. Output language offers each
   language `service_layer/languages.json` lists, in its order, valued by its BCP 47 tag and shown by
   the file's name for it, such as `繁體中文 (Traditional Chinese)`. Timezone offers every zone the
@@ -881,8 +881,7 @@ back to the system's), no image.
   starts after `--s-16`, a 1px `--border` and `--s-12`. Inline links are `--text`, underlined, and turn
   `--accent` on hover; each contact address is a `mailto:` link.
 - Both languages are on the one page because the reader is not signed in, so there is no tenant language to
-  follow, and the authoritative text must be in view wherever its translation is (owner, 2026-11-24). The
-  prototype's `#document` shows it with sample text.
+  follow, and the authoritative text must be in view wherever its translation is (owner, 2026-11-24).
 
 ### email
 
@@ -984,4 +983,3 @@ privately outside this repository:
 - [ ] Every new tap target takes taps over 44 × 44 at 375px without covering a neighbour (§4 *tap area*)
 - [ ] Help is in view, one or two sentences; a dependency disables its control with a line saying why; a fold holds settings and names them (§4 *field*, *settings fold*)
 - [ ] Navigation is in the site bar, and back links point to paths that exist
-- [ ] `docs/design/prototype.html` has been updated to match
