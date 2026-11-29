@@ -4,7 +4,7 @@ date: 2026-11-29
 decision-makers: ""
 ---
 
-# The Worker decides the tick first; a failed read still wakes the container, but never starts a catch-up
+# The Worker decides the tick first; a failed schedule read still wakes the container, but never starts a catch-up
 
 ## Context and Problem Statement
 
