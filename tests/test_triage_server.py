@@ -3,6 +3,7 @@
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from fakes import SqliteD1
+from pairclient import ask
 
 from cyris.adapters.output.html_digest import FAVICON
 from cyris.adapters.store.d1_store import D1ArticleStore
@@ -283,6 +284,25 @@ class TestSourcesWriteSurface:
 
         assert resp.status == 200
         assert self.sources.list_sources()["Letter"].email_match == "from:hi@letter.test"
+
+    async def test_a_source_the_store_refuses_is_answered_not_ok(self) -> None:
+        class RefusingStore:
+            def list_sources(self) -> dict:
+                return {}
+
+            def upsert(self, source) -> None:
+                raise RuntimeError("D1 refused the row")
+
+        res = await ask(
+            TriageServer(source_store=RefusingStore())._app,
+            "POST",
+            "/api/sources",
+            json={"name": "Feed", "url": "https://a.test/rss"},
+        )
+
+        assert res.status == 500
+        # The page reads a write's answer by its `ok`.
+        assert res.json()["ok"] is False
 
 
 class TestLastSource:

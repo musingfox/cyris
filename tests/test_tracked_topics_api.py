@@ -3,6 +3,7 @@
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 from fakes import SqliteD1
+from pairclient import ask
 
 from cyris.adapters.store.tracked_topics import D1TrackedTopicStore
 from cyris.domain.models import TrackedTopic
@@ -75,6 +76,29 @@ async def test_the_model_a_new_topic_starts_from_is_the_resolved_one(client: Tes
     data = await (await client.get("/api/topics")).json()
 
     assert data == {"writable": True, "topics": [], "embedding_model": "gemini-embedding-001"}
+
+
+async def test_a_new_topic_starts_from_the_chosen_embedding_model(store) -> None:
+    from cyris.bootstrap import embedding_model
+
+    values = {"vote_similarity.provider": "gemini", "vote_similarity.model": "my-embedder"}
+    assert embedding_model("gemini", "my-embedder") != embedding_model("gemini", "")
+
+    answer = await ask(TriageServer(values=values, topic_store=store)._app, "GET", "/api/topics")
+
+    assert answer.json()["embedding_model"] == embedding_model("gemini", "my-embedder")
+
+
+async def test_a_topic_saved_then_removed_is_answered_ok_both_times(store) -> None:
+    app = TriageServer(topic_store=store)._app
+
+    saved = await ask(app, "POST", "/api/topics", json=TOPIC)
+    removed = await ask(app, "DELETE", f"/api/topics/{TOPIC['name']}")
+
+    # The page reads a write's answer by its `ok`.
+    assert (saved.status, saved.json()["ok"]) == (200, True)
+    assert (removed.status, removed.json()["ok"]) == (200, True)
+    assert store.list_topics() == []
 
 
 async def test_a_saved_topic_is_listed_and_stored(client, store) -> None:
