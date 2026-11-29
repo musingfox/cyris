@@ -9,6 +9,10 @@ The file is opened by the local server and by each scheduled run at once, so it
 is in WAL mode, where readers do not block the one writer. It must never be
 opened by a host process and a container through one bind mount: that corrupts
 it (ADR-0025), which is why `[store] sqlite_path` may not sit in `agent-vault/`.
+
+The digest-run lock (`take_digest_run_lock`) is taken in `cyris run`, not in
+the server, because under compose the tick and `POST /run` start in two
+containers.
 """
 
 from __future__ import annotations
