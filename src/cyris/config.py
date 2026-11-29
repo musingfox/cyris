@@ -124,8 +124,10 @@ HOSTED_B_GRADE_ENV_VARS: dict[str, str] = {
 # (ADR-0036). No run container has it: `hostedContainerEnv` is an allow-list without it.
 OPERATOR_TENANT_ENV_VAR = "CYRIS_OPERATOR_TENANT"
 
-# The operator's credential on that route: the Access service token (grade C, script-only)
-# that `cyris doctor --deployment` also sends, as `CF-Access-Client-Id` and `-Secret`.
+# The operator's credential on that route: the Access service token that `cyris doctor
+# --deployment` also sends, as `CF-Access-Client-Id` and `-Secret`.
+# grade C: script-only; the id and secret scripts send, `cyris --tenant` to the hosted Worker
+# included (ADR-0036); never forwarded to the container.
 OPERATOR_TOKEN_ENV_VARS: tuple[str, str] = ("CYRIS_ACCESS_CLIENT_ID", "CYRIS_ACCESS_CLIENT_SECRET")
 
 # A hosted tenant's id: what the hosted Worker names a tenant's Durable Objects by and puts

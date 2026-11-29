@@ -123,24 +123,37 @@ def test_a_compose_install_publishes_its_ui_on_this_machine_only() -> None:
     assert "CYRIS_STORE_BACKEND=${CYRIS_STORE_BACKEND:-sqlite}" in ui["environment"]
 
 
-def _graded_a(js: str) -> set[str]:
-    """The names in `js` whose line follows a comment block that holds a `grade A:` note."""
+# A name on a line of Worker JavaScript: read from `env`, quoted, or an object key.
+_JS_NAME = re.compile(r'\benv\.([A-Z][A-Z0-9_]*)\b|"([A-Z][A-Z0-9_]+)"|^\s+([A-Z][A-Z0-9_]+):')
+
+
+def _note_above(lines: list[str], i: int, grades: str) -> range | None:
+    """The comment block directly above line `i`, if it holds a `// grade <X>:` note."""
+    top = i
+    while top > 0 and lines[top - 1].lstrip().startswith("//"):
+        top -= 1
+    notes = tuple(f"// grade {grade}:" for grade in grades)
+    if any(lines[j].lstrip().startswith(notes) for j in range(top, i)):
+        return range(top, i)
+    return None
+
+
+def _noted(js: str, grades: str = "ABC") -> set[str]:
+    """The names in `js` whose line follows a comment block that holds a grade note."""
     lines = js.splitlines()
-    graded = set()
-    for i, line in enumerate(lines):
-        name = re.match(r"\s+([A-Z][A-Z0-9_]+):", line)
-        above = i - 1
-        while name and above >= 0 and lines[above].lstrip().startswith("//"):
-            if lines[above].lstrip().startswith("// grade A:"):
-                graded.add(name[1])
-                break
-            above -= 1
-    return graded
+    return {
+        name
+        for i, line in enumerate(lines)
+        if _note_above(lines, i, grades)
+        for match in _JS_NAME.finditer(line)
+        for name in match.groups()
+        if name
+    }
 
 
 def test_the_setting_that_turns_the_check_off_is_graded_a() -> None:
     js = (ROOT / "workers/app/src/index.js").read_text(encoding="utf-8")
-    assert _WORKER_SET in _graded_a(js)
+    assert _WORKER_SET in _noted(js, "A")
 
 
 def _wrangler_vars() -> dict[str, str]:
@@ -242,15 +255,29 @@ def test_every_deploy_path_pushes_to_one_registry_repository() -> None:
     assert len(set(names.values())) == 1, names
 
 
-def _worker_reads() -> set[str]:
-    """Every environment name the app Worker reads, its Durable Object binding left out."""
-    js = "".join(
+def _worker_js() -> str:
+    """The app Worker's index.js and router.js, the two files that read its environment."""
+    return "\n".join(
         (ROOT / f"workers/app/src/{name}").read_text(encoding="utf-8")
         for name in ("index.js", "router.js")
     )
+
+
+def _worker_reads(js: str) -> set[str]:
+    """Every environment name `js` reads, the Worker's Durable Object binding left out."""
     config = tomllib.loads((ROOT / "wrangler.toml").read_text(encoding="utf-8"))
     bindings = {b["name"] for b in config["durable_objects"]["bindings"]}
     return set(re.findall(r"\benv\.([A-Z][A-Z0-9_]*)\b", js)) - bindings
+
+
+def _without_note(js: str, name: str) -> str:
+    """`js` with the grade note above `name`'s noted line taken out."""
+    lines = js.splitlines()
+    for i, line in enumerate(lines):
+        block = _note_above(lines, i, "ABC")
+        if block and name in {n for m in _JS_NAME.finditer(line) for n in m.groups() if n}:
+            return "\n".join(lines[: block.start] + lines[block.stop :])
+    raise AssertionError(f"{name} carries no grade note")
 
 
 def _worker_secrets() -> set[str]:
@@ -261,32 +288,38 @@ def _worker_secrets() -> set[str]:
     return set(re.findall(r"^\s+([A-Z][A-Z0-9_]+):", block[1], re.M))
 
 
-def ungraded_names(secrets: set[str], b_grade: set[str]) -> list[str]:
-    """Names the Worker reads that no grade in code holds.
+def ungraded_names(js: str, secrets: set[str], b_grade: set[str]) -> list[str]:
+    """Names the Worker source `js` reads that no grade in code holds.
 
-    Grade C is `SECRETS` in index.js, grade B `B_GRADE_ENV_VARS`, grade A a `grade A:`
-    note beside the name in index.js. The Worker-only names are left out: the container never
-    reads them, so no list in code grades them.
+    Grade C is `SECRETS` in index.js, grade B `B_GRADE_ENV_VARS`, and any grade a
+    `// grade <X>:` note beside the name in index.js or router.js, which is where a
+    Worker-only name says its grade.
     """
-    js = (ROOT / "workers/app/src/index.js").read_text(encoding="utf-8")
-    graded = secrets | b_grade | _graded_a(js) | set(_WORKER_ONLY)
-    return sorted(_worker_reads() - graded)
+    return sorted(_worker_reads(js) - secrets - b_grade - _noted(js))
 
 
 def test_every_name_the_worker_reads_is_graded() -> None:
-    assert ungraded_names(_worker_secrets(), set(B_GRADE_ENV_VARS.values())) == []
+    assert ungraded_names(_worker_js(), _worker_secrets(), set(B_GRADE_ENV_VARS.values())) == []
 
 
 @pytest.mark.parametrize("name", sorted(_worker_secrets()))
 def test_the_grading_guard_names_a_secret_dropped_from_the_list(name: str) -> None:
     secrets = _worker_secrets() - {name}
-    assert ungraded_names(secrets, set(B_GRADE_ENV_VARS.values())) == [name]
+    assert ungraded_names(_worker_js(), secrets, set(B_GRADE_ENV_VARS.values())) == [name]
 
 
-@pytest.mark.parametrize("name", sorted(set(B_GRADE_ENV_VARS.values()) & _worker_reads()))
+@pytest.mark.parametrize(
+    "name", sorted(set(B_GRADE_ENV_VARS.values()) & _worker_reads(_worker_js()))
+)
 def test_the_grading_guard_names_an_identity_dropped_from_the_list(name: str) -> None:
     b_grade = set(B_GRADE_ENV_VARS.values()) - {name}
-    assert ungraded_names(_worker_secrets(), b_grade) == [name]
+    assert ungraded_names(_worker_js(), _worker_secrets(), b_grade) == [name]
+
+
+@pytest.mark.parametrize("name", _WORKER_ONLY)
+def test_the_grading_guard_names_a_worker_only_name_whose_note_is_gone(name: str) -> None:
+    js = _without_note(_worker_js(), name)
+    assert ungraded_names(js, _worker_secrets(), set(B_GRADE_ENV_VARS.values())) == [name]
 
 
 def test_access_settings_are_required() -> None:

@@ -40,6 +40,8 @@ export const PROTECTED = (path) =>
   path.startsWith("/api/") ||
   path.startsWith("/static/");
 
+// grade B: Worker-only; "true" puts the archive behind the Access sign-in, unset is a public
+// archive.
 const privateArchive = (env) => String(env.CYRIS_PRIVATE_ARCHIVE) === "true";
 
 const VOTE_ONLY = (path) => path === "/api/vote";
@@ -83,7 +85,14 @@ export async function refuseRunDate(date, deps) {
   return [400, `date must be today or yesterday in ${timeZone} (${dayBefore(today)} or ${today})`];
 }
 
-const ACCESS_SETTINGS = ["CYRIS_ACCESS_TEAM_DOMAIN", "CYRIS_ACCESS_AUD"];
+const ACCESS_SETTINGS = [
+  // grade B: Worker-only; the team domain as a host without a scheme, which the Worker fetches its
+  // signing keys from and checks each JWT's issuer against.
+  "CYRIS_ACCESS_TEAM_DOMAIN",
+  // grade B: Worker-only; the Application Audience tag of the self-hosted Access application that
+  // guards the Worker.
+  "CYRIS_ACCESS_AUD",
+];
 // jose's codes for a token that is malformed, forged, expired or meant for another app.
 const TOKEN_FAILURES = new Set([
   "ERR_JWT_CLAIM_VALIDATION_FAILED",
@@ -161,6 +170,8 @@ const json = (body, status = 200) =>
 // names its origin. DIGEST_ORIGIN stays the override — a custom domain, or a
 // project reachable at something other than its own subdomain.
 const archiveOrigin = (env) =>
+  // grade B: Worker-only; the Pages origin the Worker proxies, optional: unset, it is
+  // <CYRIS_PROMOTE_PAGES_PROJECT>.pages.dev, so only a custom domain needs to say it twice.
   env.DIGEST_ORIGIN ||
   (env.CYRIS_PROMOTE_PAGES_PROJECT
     ? `https://${env.CYRIS_PROMOTE_PAGES_PROJECT}.pages.dev`
