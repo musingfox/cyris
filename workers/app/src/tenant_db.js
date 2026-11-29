@@ -19,6 +19,8 @@ import { reviewsOf } from "./source_review.js";
 
 // The host the container queries; `GATEWAY_ORIGIN` in src/cyris/adapters/store/tenant_gateway.py
 // names the same one, and tests/test_hosted_config.py holds the two together.
+// grade A: a name the hosted Worker intercepts, so no deployment could name another and still be
+// answered (ADR-0028).
 export const DB_HOST = "db.cyris";
 
 // A tenant id: one path segment, and the name of the tenant's Durable Objects. `config.TENANT_ID`
@@ -30,6 +32,8 @@ export const TENANT = /^[a-z0-9-]{1,40}$/;
 // (`[containers.constraints] regions` in wrangler.hosted.toml), where the probe measured
 // 42 ms a read and 66 ms a write.
 // https://developers.cloudflare.com/durable-objects/reference/data-location/#provide-a-location-hint
+// grade A: a run makes about 123 queries, measured fast with the container and the objects in one
+// region (ADR-0028).
 export const LOCATION_HINT = "wnam";
 
 // The sources that count toward the policy's `max_sources`: every row but a stopped one.

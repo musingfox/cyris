@@ -48,6 +48,7 @@ COPY workers/app/src/hosted_settings_policy.json /app/workers/app/src/hosted_set
 # identity is that file: its runtime settings live in the SQLite file in its volume.
 COPY sources.example.yaml /app/sources.yaml
 
+# grade A: the release workflow supplies it; a local docker build legitimately leaves it empty.
 ARG GIT_SHA
 ENV CYRIS_GIT_SHA=${GIT_SHA}
 

@@ -45,6 +45,7 @@ const DEPLOYMENT = {
   CYRIS_NEWSLETTER_WORKER_URL: env.CYRIS_NEWSLETTER_WORKER_URL,
   CYRIS_RSS_WORKER_URL: env.CYRIS_RSS_WORKER_URL,
   // From [vars] in wrangler.toml, not from the deployer.
+  // grade A: the `service` the container's domain lookup names, the Worker's own name.
   CYRIS_APP_WORKER_NAME: env.CYRIS_APP_WORKER_NAME,
 };
 
@@ -58,8 +59,9 @@ const containerEnv = (role) => ({ ...present(SECRETS), ...present(DEPLOYMENT), C
 // What only a ui instance this Worker starts is told: the server behind it stops
 // checking Host and Origin, because router.js has checked the Access JWT and forward()
 // keeps the public URL. A literal rather than a binding, so a Preview, which inherits
-// no [vars], gets it, and nothing has to be provisioned. docs/architecture.md §5.
+// no [vars], gets it, and nothing has to be provisioned.
 const UI_ENV = {
+  // grade A: a fact about this Worker's code, so it changes with a release and nobody sets it.
   CYRIS_BEHIND_APP_WORKER: "true",
 };
 

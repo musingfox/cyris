@@ -31,6 +31,8 @@ preview_urls = false
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]
+# grade A: one hourly tick polls each tenant's feeds and runs its digest hour and the daily backup
+# (ADR-0031, ADR-0041).
 crons = ["0 * * * *"]
 
 [[containers]]
@@ -43,12 +45,16 @@ image = "./Dockerfile"
 # tests/test_hosted_config.py holds equal) and the rest wait their turn, so
 # raising it for a larger beta is this line and that constant together (ADR-0032).
 # Four for a beta of about ten tenants at spread hours (ADR-0042).
+# grade A: RUN_SLOTS's twin; raising both for a larger beta is the operator's call on money
+# (ADR-0032).
 max_instances = 4
 instance_type = "basic"
 
 # One region, the one every tenant database is hinted to (`LOCATION_HINT` in
 # workers/app/src/tenant_db.js), so the 123 queries of a run stay in it.
 [containers.constraints]
+# grade A: a run makes about 123 queries, measured fast with the container and every tenant object
+# in one region (ADR-0028).
 regions = ["WNAM"]
 
 # The container's output is the only log of a tenant's run, as in wrangler.toml.

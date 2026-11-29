@@ -12,6 +12,8 @@ from cyris.service_layer.prompts import build_scoring_prompt, build_scoring_syst
 
 logger = logging.getLogger(__name__)
 
+# grade A: bounding each prompt keeps the pipeline independent of any model's long-prompt pricing
+# and context tier.
 BATCH_SIZE = 20
 
 _LOGGED_IDS = 5

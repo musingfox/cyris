@@ -25,14 +25,13 @@ from cyris.service_layer.prompts import (
 
 logger = logging.getLogger(__name__)
 
-# Bounding each prompt keeps the pipeline independent of any model's long-prompt pricing
-# and context tier; every article is still judged, batch by batch.
+# grade A: bounding each prompt keeps the pipeline independent of any model's long-prompt
+# pricing and context tier; every article is still judged, batch by batch.
 BATCH_SIZE = 20
 
-# A topic member's stored summary. An uncapped run gave members of 300-5500 characters
-# with bylines and editorial footers (owner, 2026-11-17), so the stand-in is the article's
-# opening and no more. A display choice, graded A in docs/architecture.md §5; an issue stored
-# before it keeps its 80-character members.
+# A topic member's stored summary; an issue stored before it keeps its 80-character members.
+# grade A: an uncapped run gave members of 300-5500 characters with bylines and editorial
+# footers (owner, 2026-11-17), so the stand-in is the article's opening and no more.
 MEMBER_SUMMARY_CHARS = 200
 
 

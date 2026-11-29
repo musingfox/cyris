@@ -7,9 +7,11 @@ import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { isEmail, normalEmail, tokenHash } from "./hosted_session.js";
 import { boundedText } from "./hosted_vote.js";
 
+// grade A: bounds abuse and storage in TenantRegistry; rate limits run before Turnstile Siteverify.
 export const WAITLIST_PATH = "/waitlist";
 export const WAITLIST_TURNSTILE_ACTION = "waitlist";
 
+// grade A: bounds abuse and storage in TenantRegistry; rate limits run before Turnstile Siteverify.
 export const MAX_WAITLIST_BODY_BYTES = 4096;
 export const MAX_WAITLIST_NOTE_CHARS = 500;
 export const WAITLIST_MAX_ENTRIES = 5000;
@@ -18,6 +20,7 @@ export const WAITLIST_DAILY_CAP = 500;
 export const WAITLIST_RATE_HOUR_MS = 60 * 60 * 1000;
 export const WAITLIST_RATE_DAY_MS = 24 * 60 * 60 * 1000;
 
+// grade A: bounds abuse and storage in TenantRegistry; rate limits run before Turnstile Siteverify.
 export const TURNSTILE_TIMEOUT_MS = 10_000;
 export const TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 export const TURNSTILE_MAX_TOKEN_CHARS = 2048;

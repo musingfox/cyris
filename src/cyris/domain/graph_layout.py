@@ -10,12 +10,11 @@ import math
 
 from cyris.domain.interest_graph import InterestGraph
 
-# Fixed, not run to convergence, so the layout's cost and output do not depend on the
-# graph beyond its size. A tuned constant, graded A in docs/architecture.md §5.
+# grade A: fixed, not run to convergence, so the layout's cost and output do not depend on
+# the graph beyond its size.
 ITERATIONS = 300
-# Keeps every node this fraction of the box's shorter side from its edges, so a label
-# at the border is not clipped by the frame. A display choice, graded A in
-# docs/architecture.md §5.
+# grade A: keeps every node this fraction of the box's shorter side from its edges, so a
+# label at the border is not clipped by the frame.
 MARGIN = 0.1
 EPSILON = 1e-9
 

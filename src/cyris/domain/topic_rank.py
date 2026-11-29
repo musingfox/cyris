@@ -17,6 +17,7 @@ from cyris.domain.models import TopicKind, TopicTag, TopicVote
 # A voted topic outside an issue's population is looked up for its tags only while its net
 # vote is worth more than this: 0.1 is between three and four half-lives (0.5 ** 3 ≈ 0.13 is
 # above it, 0.5 ** 4 ≈ 0.06 below). The recent list does not read it (ADR-0026).
+# grade A: between three and four half-lives, past which a vote no longer pulls a topic in.
 RECENT_VOTE_CUTOFF = 0.1
 
 _SECONDS_PER_DAY = 86_400

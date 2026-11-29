@@ -1,4 +1,4 @@
-"""Runtime-mutable settings in D1 — grade D in docs/architecture.md §5.
+"""Runtime-mutable settings in D1 — grade D, the keys `settings_fields.json` lists.
 
 `cyris.toml` is baked into the image and mounted `:ro`, so the settings page
 cannot write it. These keys live in D1 instead.

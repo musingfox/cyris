@@ -10,6 +10,8 @@
 
 // 16 random bytes are 128 bits, as many as a v4 UUID's 122 and more: past any guessing over SMTP,
 // where every guess is one delivery attempt.
+// grade A: 128 bits is past any guessing over SMTP, and lowercase base32 has no + and no case to
+// mistype (ADR-0034).
 export const ADDRESS_BYTES = 16;
 
 // RFC 4648 base32 in lower case: no "+" for a subscription form to refuse or strip, no
@@ -18,6 +20,8 @@ export const ADDRESS_BYTES = 16;
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 
 // An address's shape: 128 bits are 26 base32 characters, the last carrying 3 bits.
+// grade A: 16 random bytes in lowercase base32 are 26 characters; base32 in one case has no + for a
+// form to refuse and no case to mistype (ADR-0034).
 export const ADDRESS = /^[a-z2-7]{26}$/;
 
 // A fresh address. `random` fills a byte array, as crypto.getRandomValues does; a test passes

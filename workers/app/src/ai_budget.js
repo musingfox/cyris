@@ -10,10 +10,13 @@
 // What a tenant's month allows unless the operator sets another: Haiku 5.5 making two issues a
 // day of 150 articles, every one of them kept, for a month, measured at about 0.0168 USD a run
 // on 2026-11-13 (68,393 input and 20,052 output tokens) with room for the embedding beside it.
+// grade A: the operator's loss ceiling per reader in a beta that charges nothing, from a measured
+// run (ADR-0038).
 export const DEFAULT_MONTHLY_AI_BUDGET_USD = 2.25;
 
 // The most the budget route takes. A bound on a typo, not a policy: the operator's real ceiling
 // is what they choose under it.
+// grade A: a bound on a typo; the allowance an operator sets is state in the registry.
 export const MAX_MONTHLY_AI_BUDGET_USD = 100;
 
 // A tenant's allowance as the operator set it, NULL until they do: a tenant that has none is held
@@ -62,6 +65,8 @@ CREATE TABLE IF NOT EXISTS spend_reports (
   reported_at TEXT NOT NULL,
   PRIMARY KEY (tenant_id, report_id)
 );`;
+// grade A: a retry comes within a minute, so a day is far past any retry and keeps spend_reports
+// small (ADR-0038).
 export const SPEND_REPORT_IDS_KEPT_MS = 24 * 60 * 60 * 1000;
 // `uuid.uuid4().hex`, the id `SpendLedger` draws once per run.
 export const REPORT_ID = /^[0-9a-f]{32}$/;

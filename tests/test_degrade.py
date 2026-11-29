@@ -1,15 +1,12 @@
 """Tests for degraded-mode fallbacks when the LLM is unavailable."""
 
-import re
 from datetime import datetime
-from pathlib import Path
 
 import pytest
 
 from cyris.domain.models import Article, Lane
 from cyris.domain.topics import TopicBook
 from cyris.service_layer.degrade import (
-    DATELINE_MAX_CHARS,
     excerpt,
     excerpt_sections_from_articles,
     headlines_from_articles,
@@ -88,26 +85,6 @@ LONG_ASIDE = "（" + "這段說明很長" * 8 + "，談的是停電）其後正�
 )
 def test_strip_dateline_drops_only_a_leading_wire_dateline(text, kept):
     assert strip_dateline(text) == kept
-
-
-ARCHITECTURE = Path(__file__).parent.parent / "docs/architecture.md"
-
-
-def test_the_dateline_bound_has_a_grade_a_row_with_its_value():
-    rows = [
-        [cell.strip() for cell in line.strip().strip("|").split("|")]
-        for line in ARCHITECTURE.read_text(encoding="utf-8").splitlines()
-        if line.startswith("|") and "`DATELINE_MAX_CHARS` = " in line
-    ]
-    stated = [
-        int(match.group(1))
-        for cells in rows
-        if cells[1] == "A"
-        for match in [re.search(r"`DATELINE_MAX_CHARS` = (\d+)", " ".join(cells[2:]))]
-        if match
-    ]
-
-    assert stated == [DATELINE_MAX_CHARS], "DATELINE_MAX_CHARS has no grade-A row in §5"
 
 
 def test_headlines_keep_every_article_with_excerpt():

@@ -35,9 +35,12 @@ logger = logging.getLogger(__name__)
 # How long a statement waits on another process's write lock before failing. A
 # run's writes are single statements of at most 100 bound parameters, so a lock
 # is held for milliseconds; five seconds is far past any wait a healthy file sees.
+# grade A: a run's lock lasts milliseconds, so five seconds is far past a healthy wait.
 BUSY_TIMEOUT_SECONDS = 5
 
 # The first-open journal-mode switch, retried apart from the busy timeout above.
+# grade A: the WAL switch takes a lock the busy handler does not wait on, so it is retried on its
+# own for up to five seconds.
 FIRST_OPEN_ATTEMPTS = 50
 FIRST_OPEN_RETRY_SECONDS = 0.1
 

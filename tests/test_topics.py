@@ -1,12 +1,9 @@
 """The topics of an issue: which one each article joined, whether listed, opened or its own."""
 
-import re
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 
-from cyris.domain import topics
 from cyris.domain.models import TopicKind, TopicSummary, TopicTag
 from cyris.domain.topics import (
     MAX_RECENT_TOPICS,
@@ -321,26 +318,3 @@ def test_every_way_in_stores_and_offers_the_clean_name() -> None:
     assert book.names() == [CLEAN, CLEAN + " opened"]
     assert own.name == CLEAN + " unplaced"
     assert [t.name for t in book.records({"u1", "u2"})] == [CLEAN + " opened", CLEAN + " unplaced"]
-
-
-ARCHITECTURE = Path(__file__).parent.parent / "docs/architecture.md"
-
-
-@pytest.mark.parametrize(
-    "name", ["MAX_RECENT_TOPICS", "MAX_TOPIC_LIFETIMES", "MAX_TOPIC_NAME_LENGTH", "MAX_TOPIC_TAGS"]
-)
-def test_each_topic_bound_has_a_grade_a_row_with_its_value(name: str) -> None:
-    rows = [
-        [cell.strip() for cell in line.strip().strip("|").split("|")]
-        for line in ARCHITECTURE.read_text(encoding="utf-8").splitlines()
-        if line.startswith("|") and f"`{name}` = " in line
-    ]
-    stated = [
-        int(match.group(1))
-        for cells in rows
-        if cells[1] == "A"
-        for match in [re.search(rf"`{name}` = (\d+)", cells[2])]
-        if match
-    ]
-
-    assert stated == [getattr(topics, name)], f"{name} has no grade-A row in §5"

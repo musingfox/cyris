@@ -17,10 +17,14 @@ import { recipientAddress } from "./inbound_address.js";
 
 // The largest message parsed, under Cloudflare's 25 MiB: a newsletter links its images, and a
 // message far over this is not one, so it is dropped before any parse spends the CPU.
+// grade A: under Cloudflare's 25 MiB message; a newsletter links its images, so a far larger
+// message is not one (ADR-0034).
 export const MAX_RAW_BYTES = 5 * 1024 * 1024;
 
 // The largest record stored, under a Durable Object's 2 MB row: a newsletter's text and HTML
 // together are rarely past 300 KB.
+// grade A: under a Durable Object's 2 MB row; a newsletter's text and HTML are rarely past 300 KB
+// (ADR-0034).
 export const MAX_RECORD_BYTES = 1024 * 1024;
 
 // Cloudflare's own verdicts, from the topmost Authentication-Results, which Cloudflare prepends

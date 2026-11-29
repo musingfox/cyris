@@ -48,10 +48,12 @@ API_ROOT = "https://api.cloudflare.com/client/v4"
 # deploy sends three rendered pages and a few hundred hashes, and deployments
 # reached `success` within 2s on 2026-09-24; 20s is what lets five calls, a
 # verdict read and the live-index read fit publish's 180s budget.
+# grade A: 20s per request is what lets a deploy's calls fit publish's 180s budget.
 TIMEOUT_SECONDS = 20
 # upload-token, check-missing, upload, upsert-hashes, deployments: one bucket
 # holds a run's three pages, so a deploy is five requests. Recovering an evicted
 # asset, or a second upload bucket, is not in this worst case.
+# grade A: a deploy is five requests, so its worst case is a known share of publish's budget.
 DEPLOY_REQUESTS = 5
 DEPLOY_WORST_CASE_SECONDS = DEPLOY_REQUESTS * TIMEOUT_SECONDS
 # wrangler's own ceilings (MAX_BUCKET_SIZE / MAX_BUCKET_FILE_COUNT).

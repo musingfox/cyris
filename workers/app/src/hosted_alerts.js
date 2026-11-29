@@ -14,6 +14,7 @@ import { LOCATION_HINT } from "./tenant_db.js";
 
 // The host a run container posts its alerts to. `OPERATOR_ORIGIN` in src/cyris/adapters/hosted.py
 // names the same host; tests/test_hosted_config.py holds the two together.
+// grade A: a name the tenant's run object intercepts, so it is not a setting (ADR-0035).
 export const OPS_HOST = "ops.cyris";
 
 // The operator's Discord webhook, set with `scripts/hosted.sh secrets`.
@@ -30,6 +31,8 @@ export const ENDING_KINDS = new Set(["run_failed", "could_not_start", "fetched_n
 // this post ends, so this is under that; and a stopped container's report to the run queue waits
 // on its object's alert (hosted_container.js), so this is what keeps that report far inside the
 // queue's 20-minute lease (`RUN_LEASE_MS` in run_queue.js). tests/test_hosted_config.py holds both.
+// grade A: Discord answers in well under a second, and this stays under the run's 10 s for its own
+// alert post (ADR-0035).
 export const ALERT_TIMEOUT_MS = 5_000;
 
 // Discord refuses a message's content over 2,000 characters.

@@ -118,6 +118,8 @@ export async function writeSchedule({ db, schedule, now = new Date() }) {
 // The lanes a source may take (`Lane` in src/cyris/domain/models.py), and a newsletter's when the
 // operator names none: read, so its issues are scored and summarized like a feed's articles.
 export const LANES = ["skim", "read", "follow"];
+// grade A: a stub: the row a self-hosted /settings writes for a newsletter, read in the lane a
+// subscribed issue is summarized in (ADR-0034).
 const NEWSLETTER_LANE = "read";
 const SENDER = /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[^\s@<>"(),;:]+$/;
 const NAME = /^[^\u0000-\u001f\u007f]{1,80}$/;

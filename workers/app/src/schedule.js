@@ -21,6 +21,8 @@ export const PERIODS = ["morning", "evening"];
 // `HOSTED_TIMES` in schedule.py. A self-hosted deployment publishes both periods every day; a
 // hosted tenant publishes one, or two when its registry row allows them (`max_digest_times`,
 // run_queue.js), and its single issue is the morning's. Never more times than PERIODS.
+// grade A: the product owner's closed-beta rule: one digest a day for a hosted tenant unless
+// allowed two, never more than the two periods (ADR-0042).
 export const SELF_HOSTED_TIMES = Object.freeze([2]);
 export const HOSTED_TIMES = Object.freeze([1, 2]);
 
@@ -130,6 +132,8 @@ export async function readTimeZone({
 // Object mid-run, which kills the run and loses the issue; the ticks after it
 // retry, and a persistent failure is retried twice before it is left to a
 // manual POST /run.
+// grade A: two retries outlast a Durable Object replacement, while a persistent failure costs two
+// container passes and two alerts, not one an hour.
 export const CATCH_UP_HOURS = 3;
 
 const HOUR_MS = 60 * 60 * 1000;

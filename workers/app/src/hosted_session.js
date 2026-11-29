@@ -13,6 +13,8 @@ export const SESSION_COOKIE = "__Host-reader_session";
 
 // How long a sign-in link opens a session, and the least time between two links a reader's asks
 // get for one address, so a stranger cannot fill a listed inbox by asking again and again.
+// grade A: a link only has to outlive the walk from the inbox to the press, and the gap keeps a
+// stranger from filling an inbox (ADR-0033).
 export const SIGN_IN_TTL_MS = 15 * 60 * 1000;
 export const SIGN_IN_GAP_MS = 60 * 1000;
 // The most sign-in links readers may ask for at /login: one address in any hour, one tenant's
@@ -27,18 +29,24 @@ export const SIGN_IN_GAP_MS = 60 * 1000;
 // ceiling in about 17 hours and holds every tenant (ADR-0033). The ceiling, 500 a day, is a cost
 // backstop only, a hundred times the beta's few links a day: held for a month it is 15,000
 // mails, about five dollars past Workers Paid's included 3,000.
+// grade A: no one asking at /login can spend the operator's Email Service quota or hold a reader
+// out for long (ADR-0033).
 export const SIGN_IN_ADDRESS_CAP = 3;
 export const SIGN_IN_TENANT_CAP = 10;
 export const SIGN_IN_DAILY_CEILING = 500;
 export const SIGN_IN_HOUR_MS = 60 * 60 * 1000;
 export const SIGN_IN_DAY_MS = 24 * 60 * 60 * 1000;
-// How long a session lasts from the sign-in that made it; it is not extended by use.
+// How long a session lasts from the sign-in that made it.
+// grade A: not extended by use, so a lost device's session ends within two weeks without a revoke
+// (ADR-0033).
 export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // How long a page's vote token lasts from the page view that made it, within its session's own
 // lifetime (ADR-0039). The token sits in the page, where a script injected into it could read it
 // and send it away; this bounds how long a stolen token votes from somewhere else. Twelve hours
 // covers an issue read the day it arrives, since the default schedule runs twice a day, and a
 // reload makes a fresh one.
+// grade A: bounds how long a token sent out of its page votes from elsewhere, and covers an issue
+// read the day it arrives (ADR-0039).
 export const VOTE_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 
 // 32 random bytes, base64url without padding: 43 characters.

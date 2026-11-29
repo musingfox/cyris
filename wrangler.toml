@@ -21,6 +21,7 @@ preview_urls = false
 # The Worker's own name, handed to the container: a run asks Cloudflare which
 # custom domains this Worker has, so the Discord digest link can name one.
 # Must equal `name` above; tests/test_deploy_inputs.py holds them together.
+# grade A: the service the container's domain lookup names, so it is this Worker's own name.
 [vars]
 CYRIS_APP_WORKER_NAME = "cyris-app"
 
@@ -47,6 +48,7 @@ crons = ["0 * * * *"]
 # local `wrangler deploy` and a CI deploy pushed to different repositories
 # and each silently reverted the other. `tests/test_deploy_inputs.py` now
 # holds all three to one string.
+# grade A: stated rather than derived, so a local and a CI deploy push to one repository.
 name = "cyris-app-cyriscontainer"
 class_name = "CyrisContainer"
 # Relative to this file; its directory is the build context, so the whole repo
@@ -64,6 +66,8 @@ instance_type = "basic"
 # Kong, where Gemini and OpenAI both refuse the API ("User location is not
 # supported"). North America is on both providers' lists and prices egress
 # lowest; the cost is D1 round trips across the Pacific, seconds per run.
+# grade A: Gemini and OpenAI refuse by egress location, and unconstrained placement landed in
+# one of theirs.
 [containers.constraints]
 regions = ["WNAM", "ENAM"]
 
@@ -109,6 +113,8 @@ instance_type = "basic"
 
 # Stated again for the same reason as production's: unconstrained, a Preview
 # container can start in Hong Kong, where Gemini and OpenAI refuse the API.
+# grade A: Gemini and OpenAI refuse by egress location, and unconstrained placement landed in
+# one of theirs.
 [previews.containers.constraints]
 regions = ["WNAM", "ENAM"]
 

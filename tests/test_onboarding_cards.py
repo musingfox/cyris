@@ -30,7 +30,6 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).parent.parent
 WORKER_JS = (ROOT / "workers" / "rss" / "src" / "buffer.js").read_text(encoding="utf-8")
-ARCHITECTURE = (ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
 NOW = datetime(2026, 10, 20, 12, tzinfo=UTC)
 WORKER = "https://rss.test"
 
@@ -252,7 +251,3 @@ class TestTheConstantsMirrorTheWorker:
         assert retention
 
         assert int(retention[1]) == BUFFER_DAYS
-
-    def test_the_card_count_is_the_one_architecture_grades(self) -> None:
-        assert f"`CARDS_PER_SOURCE` = {CARDS_PER_SOURCE}" in ARCHITECTURE
-        assert f"`CARDS_TOTAL` = {CARDS_TOTAL}" in ARCHITECTURE

@@ -68,6 +68,8 @@ import {
 
 // The registry's name in its namespace. There is one registry, so the name is fixed; it is
 // outside TENANT, so no tenant id can ever name it.
+// grade A: there is one registry per deployment, so its name is fixed, and outside TENANT
+// (ADR-0030).
 export const REGISTRY_NAME = "cyris:registry";
 
 // The registry's own tables: not schema.sql, which is a tenant's. `tenants` is the tenant list,

@@ -177,6 +177,8 @@ class DigestSection(BaseModel):
 # which is the one behaviour that cannot repeat the bug this table replaced.
 # Workers AI is deliberately absent — it bills in neurons rather than tokens,
 # and `LLMResponse.neurons` is the receipt for that, summed onto `UsageStats`.
+# grade A: list prices of the models this repo runs, which a hosted tenant's spend is metered at
+# (ADR-0038).
 _PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "claude-haiku-5-5": (0.10, 0.50),  # prompts up to 100k tokens; 0.50/2.50 above that
     "claude-sonnet-4-6": (3.00, 15.00),

@@ -11,6 +11,8 @@
     const voteToken = () => document.querySelector('meta[name="cyris-vote-token"]')?.content;
     // A vote is one hop through the app Worker to the promote Worker, which answers in well
     // under a second; past this the reader is told it did not land instead of waiting on.
+    // grade A: a vote that outlasts it is shown to the reader as not landed rather than left
+    // waiting.
     const VOTE_TIMEOUT_MS = 10000;
     // Worded where the page was rendered: a static page formats nothing, so the one runtime
     // value, the status, takes the place the message's placeholder held.
