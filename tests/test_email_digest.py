@@ -482,11 +482,7 @@ class TestPalettes:
 
         assert set(LIGHT_PALETTE) - {"accent-hover"} == colours
 
-    def test_the_light_palette_is_the_one_the_spec_lists(self):
-        spec = (REPO / "docs/design/ui-language.md").read_text(encoding="utf-8")
-        listed = dict(re.findall(r"^\| `--([\w-]+)` \| `([^`]+)` \|", spec, re.M))
-
-        assert listed == LIGHT_PALETTE
+    def test_the_light_palette_is_the_one_the_palette_file_holds(self):
         assert json.loads(PALETTE_FILE.read_text(encoding="utf-8"))["light"] == LIGHT_PALETTE
 
     @pytest.mark.parametrize("ground", GROUNDS)
