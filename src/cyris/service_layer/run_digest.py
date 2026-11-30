@@ -211,11 +211,7 @@ def _republish_missing(deps: "Deps", summary: dict, *, chooses_no_llm: bool) -> 
     pages: dict[str, str] = {}
     for key in missing:
         stored = deps.digest_store.load(*key)
-        degraded = is_degraded_run(
-            stored.content.usage,
-            chooses_no_llm=chooses_no_llm,
-            ai_paused=stored.content.ai_paused is not None,
-        )
+        degraded = is_degraded_run(stored.content.usage, chooses_no_llm=chooses_no_llm)
         raw_page, extra = _raw_page_for(deps, key, stored)
         pages["/" + writer.digest_filename(*key)] = writer.render(
             stored.content, raw_page=raw_page, degraded=degraded
@@ -263,9 +259,7 @@ def rerender_digest(deps: "Deps", date: str, period: str) -> RunReport:
     if stored is None:
         return RunReport(status="not_found")
     degraded = is_degraded_run(
-        stored.content.usage,
-        chooses_no_llm=deps.cfg.app.llm_provider.chooses_no_llm,
-        ai_paused=stored.content.ai_paused is not None,
+        stored.content.usage, chooses_no_llm=deps.cfg.app.llm_provider.chooses_no_llm
     )
     html = deps.html_writer.render(stored.content, raw_page=stored.raw_page, degraded=degraded)
     return RunReport(status="ok", rendered=html)

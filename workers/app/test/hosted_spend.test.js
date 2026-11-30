@@ -260,7 +260,10 @@ describe("SpendGateway", () => {
 
       expect(posted).toHaveLength(1);
       expect(posted[0]).toContain(`[alpha] ${WORDING.unpriced_model}`);
-      expect(posted[0]).toContain("1200");
+      // Names both causes: an unpriced model, and a Workers AI answer with no neurons.
+      expect(WORDING.unpriced_model).toMatch(/no price/);
+      expect(WORDING.unpriced_model).toMatch(/no neurons/);
+      expect(posted[0]).toContain("1200 unpriced tokens");
     });
 
     it("says nothing of a run whose models were all priced", async () => {

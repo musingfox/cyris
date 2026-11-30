@@ -57,7 +57,7 @@ export class SpendGateway extends WorkerEntrypoint {
     // Once per run: a retried post is `repeated` above and never gets here. Tokens of a model the
     // container has no rate card for were charged at its dearest, so the table needs a row.
     if (report.unpriced_tokens > 0) {
-      const detail = `${report.unpriced_tokens} tokens in ${month}, charged at the dearest rate card`;
+      const detail = `${report.unpriced_tokens} unpriced tokens in ${month}, charged at the dearest rate card`;
       await alertOperator(this.env, tenant, workerAlert("unpriced_model", detail));
     }
     return answer(202, added.spend);
