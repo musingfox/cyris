@@ -17,6 +17,7 @@ from markupsafe import escape
 
 from cyris.adapters.mail import build_digest_mail
 from cyris.adapters.notify import build_discord_payload
+from cyris.adapters.output import html_digest
 from cyris.adapters.output.email_digest import render_digest_email
 from cyris.adapters.output.html_digest import HtmlDigestWriter
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
@@ -377,7 +378,11 @@ def _index(current: str, tmp_path, content: DigestContent | None = None) -> str:
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
-def test_the_archive_is_worded_in_the_current_setting(language, tmp_path) -> None:
+def test_the_archive_is_worded_in_the_current_setting(
+    language, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The Interest link's wording, as it reads once the map is back on.
+    monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
     t = translator(language)
 
     html = _index(language, tmp_path, _content(language))

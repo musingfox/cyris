@@ -44,7 +44,7 @@ from cyris.adapters.hosted import (
     skip_digest_notification,
 )
 from cyris.adapters.hosted_votes import sync_hosted_votes
-from cyris.adapters.output import publish
+from cyris.adapters.output import html_digest, publish
 from cyris.adapters.output.hosted_pages import HostedPages
 from cyris.adapters.run_alert import reader_alert_message
 from cyris.adapters.store import tenant_gateway
@@ -821,6 +821,7 @@ async def test_a_hosted_run_stores_its_tenants_interest_map_in_its_own_site_alon
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """No container draws a tenant's map, so its run writes it, from its own votes (ADR-0048)."""
+    monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
     alpha_cfg, alpha = _tenant(tmp_path, monkeypatch, "alpha")
     _voted(alpha, "https://a.test/liked", "accepted", ["alphatag-up"])
     _voted(alpha, "https://a.test/disliked", "rejected", ["alphatag-down"])
@@ -865,7 +866,44 @@ async def test_a_hosted_run_stores_its_tenants_interest_map_in_its_own_site_alon
     assert bravo.refused == []
 
 
-async def test_a_hosted_preview_stores_no_interest_map(hosted_cfg) -> None:
+async def test_a_hosted_run_with_the_map_off_writes_none_and_takes_down_the_one_it_wrote(
+    hosted_cfg,
+) -> None:
+    """While `INTEREST_MAP_ENABLED` is off, the page an earlier run wrote is not left readable."""
+    cfg, gateway = hosted_cfg
+    gateway.db.query(
+        "INSERT INTO hosted_pages (path, body, content_type, updated_at) "
+        "VALUES ('/interest.html', '<html>old map</html>', 'text/html; charset=utf-8', ?)",
+        [datetime.now(UTC).isoformat(timespec="seconds")],
+    )
+    _voted(gateway, "https://a.test/liked", "accepted", ["alphatag"])
+    article = Article(
+        id=1,
+        title="A launch",
+        url="https://a.test/launch",
+        content="Something launched today.",
+        published_at=datetime.now(UTC) - timedelta(hours=1),
+        source_name="A",
+        source_lane=Lane.FOLLOW,
+    )
+
+    report = await run_digest(
+        replace(bootstrap.build_deps(cfg), fetch_sources=[FakeSource([article])]),
+        RunOptions(period="morning"),
+    )
+
+    assert report.status == "ok"
+    assert _interest_page(gateway) is None
+    [index] = gateway.db.query("SELECT body FROM hosted_pages WHERE path = '/index.html'").rows
+    assert "/interest" not in index["body"]
+    [run] = gateway.db.query("SELECT summary FROM digest_runs").rows
+    assert "interest_page_error" not in json.loads(run["summary"])
+
+
+async def test_a_hosted_preview_stores_no_interest_map(
+    hosted_cfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
     cfg, gateway = hosted_cfg
 
     await run_digest(

@@ -935,25 +935,24 @@ style the page's policy refused.
 
 ### The reader's interest map
 
-A signed-in reader's archive shows the Interest map link, to `HOSTED_URL/t/<tenant>/interest`, as a
-local or cloud archive does. No container draws it on request: every run of the tenant but a
-preview draws the map as it ends, from the tenant's own votes and holds, and stores it in the
-tenant's `hosted_pages` at `/interest.html`
-([ADR-0048](decisions/0048-a-hosted-tenants-interest-map-is-a-page-its-run-writes.md)). A vote
-reaches it at the tenant's next run, as it reaches the digest; the hold clocks, and the page's `as
-of` line, are the run's end. The map's site bar links Archive, Settings and Sign out; it has no vote
-or topic control. A map that could not be stored leaves the last one, and the run's summary in
-`digest_runs` names `interest_page_error`; the run itself is not failed for it.
+The interest map is off for now, unfinished. Two switches hold it off and are turned on together:
+`INTEREST_MAP_ENABLED` in `src/cyris/adapters/output/html_digest.py`, for the run, and in
+`workers/app/src/hosted_pages.js`, for the hosted Worker. While they are off, a tenant's archive
+has no Interest link, every run of the tenant but a preview deletes the `/interest.html` an earlier
+run stored in its `hosted_pages` and writes none, and the hosted Worker answers
+`HOSTED_URL/t/<tenant>/interest` with `{"error":"not found"}` without reading the tenant's site, so
+a paused tenant's old map is unreadable too.
 
-To check it on a trial tenant, after a run of the tenant (step 7):
+To check it is off on a trial tenant, after a run of the tenant (step 7):
 
-1. Signed in as alpha's reader, open alpha's archive: under its heading, a line links the Interest
-   map. Open it: `HOSTED_URL/t/alpha/interest` shows the map, or the line saying no vote is tagged
-   yet, with an `as of` time at the last run's end.
-2. As the operator, `POST /hosted/tenants/alpha/query` with `{"sql": "SELECT updated_at FROM
-   hosted_pages WHERE path = '/interest.html'"}` answers that run's end.
-3. In the same browser, `HOSTED_URL/t/bravo/interest` answers `{"error":"not found"}`, as every
-   path of another tenant does, and so does a tenant's own map before its first run.
+1. Signed in as alpha's reader, open alpha's archive: no line under its heading links an Interest
+   map, and `HOSTED_URL/t/alpha/interest` answers `{"error":"not found"}`.
+2. As the operator, `POST /hosted/tenants/alpha/query` with `{"sql": "SELECT count(*) AS n FROM
+   hosted_pages WHERE path = '/interest.html'"}` answers `0`.
+
+Turned back on, no container draws the map on request: every run of the tenant but a preview draws
+it as it ends, from the tenant's own votes and holds, and stores it at `/interest.html`
+([ADR-0048](decisions/0048-a-hosted-tenants-interest-map-is-a-page-its-run-writes.md)).
 
 ### Waitlist
 

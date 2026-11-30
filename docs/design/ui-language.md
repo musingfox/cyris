@@ -322,7 +322,7 @@ Labels (/labels): reached by its URL alone, behind the same sign-in as Settings;
 - There is no separate triage page. Articles are judged in raw's triage view; the deck was retired on
   2026-09-19 (§8 step 4). `/labels` is not one: it answers a sample drawn to measure the filter, and
   is reached by the URL `docs/operations.md` gives while a sample is being labeled.
-- The interest map (`/interest`) is a container page behind sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, as `/settings` is, with no copy on `pages.dev`. The archive links it in a line under its page head that shows only to a signed-in reader (`.gated`, which the probe reveals unless the answer says `"votes":false`, as a `cyris triage-ui` on D1 does; on its SQLite file it takes votes and reveals the line, ADR-0044).
+- The interest map (`/interest`) is a container page behind sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, as `/settings` is, with no copy on `pages.dev`, and off for now (§6 *interest*). While it is on, the archive links it in a line under its page head that shows only to a signed-in reader (`.gated`, which the probe reveals unless the answer says `"votes":false`, as a `cyris triage-ui` on D1 does; on its SQLite file it takes votes and reveals the line, ADR-0044).
 - There is no previous or next issue. The use case is reading each day's issue on that day.
 - A back link must point to a path that exists. `/triage` is a 404 in production.
 
@@ -818,6 +818,9 @@ reload on a later step must keep the reader in the wizard. The same container se
   A reload while the run is out goes on waiting for it rather than offering a second run.
 
 ### interest
+
+The interest map is off for now, unfinished: no edition serves or links it while `INTEREST_MAP_ENABLED`
+(`adapters/output/html_digest.py`, and its twin in `workers/app/src/hosted_pages.js`) is off. What follows is the page as it is when turned back on.
 
 The page head has the label `Interest`, the display title and one small sentence saying what the map shows.
 Below it is the map and its table, in that order, on the archive's width. The map is a star chart (§4 *interest

@@ -33,7 +33,8 @@
 //   GET  /hosted/tenants/<tenant>/members                   the tenant's invite list
 //   POST /hosted/tenants/<new>/restore?date=D&from=T        T's export of day D into the new id <new>
 //   GET  /t/<tenant>/...                                    the tenant's pages (hosted_pages.js), to its session
-//   GET  /t/<tenant>/interest                               the interest map its run wrote, to its session (ADR-0048)
+//   GET  /t/<tenant>/interest                               the interest map its run wrote, to its session (ADR-0048);
+//                                                           off for now: the fixed 404 (hosted_pages.js INTEREST_MAP_ENABLED)
 //   GET  /t/<tenant>/settings                               the settings page every edition shares, to its session
 //   /api/settings, /api/settings/values, /api/{sources,topics}, /static/...
 //                                                           that page's JSON and files, to a session, for its own tenant
@@ -47,7 +48,7 @@
 import { LEGAL_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
 import { admitOperator, unsetOperators } from "./hosted_operators.js";
-import { INTEREST_PAGE, PRIVATE_HEADERS, SITE_ROUTE, VOTE_PATH, privateHeaders, siteHeaders } from "./hosted_pages.js";
+import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, SITE_ROUTE, VOTE_PATH, privateHeaders, siteHeaders } from "./hosted_pages.js";
 import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
 import { handleVote } from "./hosted_vote.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
@@ -145,8 +146,10 @@ async function siteRequest(request, tenant, rest, deps) {
   const voteToken = () => deps.voteToken(sessionHash);
   if (rest === SHARED_PAGE) return siteHeaders(await deps.sharedSettings(request, tenant, rest, voteToken));
   // The interest map is a page the tenant's run wrote (ADR-0048), served as its issues are. Until
-  // a run has written it, the reader gets the one fixed 404, as for a page of another tenant.
+  // a run has written it, the reader gets the one fixed 404, as for a page of another tenant. It
+  // is off for now, so every reader gets that 404, whatever the site still holds.
   if (rest === INTEREST_PAGE) {
+    if (!INTEREST_MAP_ENABLED) return siteHeaders(json(NOT_FOUND, 404));
     const map = await deps.page(request, tenant, rest, voteToken);
     return siteHeaders(map.status === 404 ? json(NOT_FOUND, 404) : map);
   }

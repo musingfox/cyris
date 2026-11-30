@@ -34,10 +34,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   began, as the cloud deployment's Worker already did; a failed run is retried by the next two
   ticks. Feed entries that dropped while the machine slept are still gone, so a made-up issue
   can be thinner. A store whose `digest_runs` cannot be read catches up nothing.
-- A hosted reader who is signed in can open the Interest map from their archive, at
-  `/t/<tenant>/interest`, and use the All articles page's List and Triage views, as on
-  every other edition. Each run draws the map as it ends, so it shows the votes that
-  run applied, and its "As of" time is when that run ended.
+- A hosted reader who is signed in can use the All articles page's List and Triage
+  views, as on every other edition.
 - On a hosted deployment, a tenant's settings page now edits the vote half-life, the
   topic survival days, the vote seeds and the three snippet lengths, which take effect
   at the tenant's next run, held to the same ranges as a local install. The reasoning
@@ -57,7 +55,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   issue list, an issue and its All articles page, and to move to Settings and back, with
   `[digest] type_scale` applied. It needs `[html_output] enabled`.
 - You can vote on a local install's pages. On a SQLite store, `cyris triage-ui` shows
-  the vote buttons, the All articles page's views and the Interest map, and a 👍 or
+  the vote buttons and the All articles page's views, and a 👍 or
   👎 counts at once, as a cloud vote does after its next sync, topic votes included.
   A vote that could not be saved shows as failed, so you can click again. On a D1
   store the server leaves voting to the cloud deployment's pages, as before.
@@ -206,6 +204,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- The Interest map is off on every edition until it is finished: `/interest` and a hosted
+  tenant's `/t/<tenant>/interest` answer 404, and no archive links it. A hosted tenant's next run
+  deletes the map an earlier run stored. An archive already published keeps its Interest link
+  until the next issue is published. Turning it back on is `INTEREST_MAP_ENABLED` in
+  `src/cyris/adapters/output/html_digest.py` and in `workers/app/src/hosted_pages.js`, together.
 - Areas are gone: the Areas tab of `/settings`, the Area field and Suggest in the source
   editor, the model's area proposals and the birth threshold. No page, mail or Discord message
   drew areas any more, so they look the same; scoring no longer offers your area names to the model. The next boot of any store, a SQLite file, D1 or a hosted

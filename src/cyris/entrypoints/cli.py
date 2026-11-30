@@ -1331,12 +1331,13 @@ def triage_ui(
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging")] = False,
 ) -> None:
     """Start the settings web UI: LLM provider, digest hours, notifications, sources, topics;
-    /labels, the blind-label page; /interest, the interest map; and, when [html_output] is
-    enabled, the archive pages in its output_dir. On a local store it also runs the hourly
-    tick, unless --no-schedule says something else does."""
+    /labels, the blind-label page; /interest, the interest map, while it is on; and, when
+    [html_output] is enabled, the archive pages in its output_dir. On a local store it also
+    runs the hourly tick, unless --no-schedule says something else does."""
     _refuse_as_operator("triage-ui")
     _setup_logging(verbose)
 
+    from cyris.adapters.output.html_digest import INTEREST_MAP_ENABLED
     from cyris.adapters.store.blind_labels import D1BlindLabels
     from cyris.adapters.store.d1 import D1Error
     from cyris.adapters.store.d1_store import D1ArticleStore
@@ -1399,7 +1400,8 @@ def triage_ui(
         typer.echo(f"Archive:   http://{host}:{port}/")
         typer.echo(f"Settings:  http://{host}:{port}/settings")
         typer.echo(f"Labels:    http://{host}:{port}/labels")
-        typer.echo(f"Interest:  http://{host}:{port}/interest")
+        if INTEREST_MAP_ENABLED:
+            typer.echo(f"Interest:  http://{host}:{port}/interest")
         ticker = None
         if not no_schedule and not cfg.app.store.is_cloudflare:
             ticker = asyncio.create_task(

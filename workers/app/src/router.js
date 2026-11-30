@@ -19,7 +19,9 @@ const INTEREST_PATHS = ["/interest", "/interest.html", "/interest/"];
 // is signed-in only on every deployment, flag or not. Matched on the decoded
 // path, so an encoded spelling cannot reach the archive proxy instead; a path
 // that does not decode is held back the same way. Only /interest is a page:
-// the container answers the other spellings 404.
+// the container answers the other spellings 404. The map is off for now
+// (INTEREST_MAP_ENABLED in src/cyris/adapters/output/html_digest.py), so the
+// container answers /interest 404 too; the gate stays for when it is back on.
 const interestPage = (path) => {
   let decoded;
   try {

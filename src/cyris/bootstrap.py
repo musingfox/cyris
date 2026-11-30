@@ -457,7 +457,8 @@ class Deps:
     # returns it for the summary. None outside a hosted tenant's run, which changes nothing.
     record_spend: Callable[[], dict] | None = None
     # optional callable: a hosted run's interest map (ADR-0048): draws the map from the
-    # tenant's own votes and holds as the run ends and stores it in the tenant's site. None
+    # tenant's own votes and holds as the run ends and stores it in the tenant's site, or,
+    # while `INTEREST_MAP_ENABLED` is off, takes down the one an earlier run stored. None
     # outside a hosted run, whose map the `ui` container draws on each request; None changes
     # nothing.
     publish_interest: Callable[[], None] | None = None
@@ -714,13 +715,19 @@ def build_deps(
         page_serves = site.serves
         site_filenames = site.filenames
         # No container answers a tenant's reader, so its run draws the interest map, with the
-        # renderer the `ui` container's `/interest` uses, into the same site (ADR-0048).
+        # renderer the `ui` container's `/interest` uses, into the same site (ADR-0048). While
+        # the map is off, the run takes down the page an earlier run wrote there instead.
+        from cyris.adapters.output.html_digest import INTEREST_MAP_ENABLED
         from cyris.adapters.store.interest import D1InterestReader
         from cyris.service_layer.interest_page import render_interest_page
 
-        publish_interest = partial(
-            site.publish_interest,
-            partial(render_interest_page, D1InterestReader(d1).read, html_writer),
+        publish_interest = (
+            partial(
+                site.publish_interest,
+                partial(render_interest_page, D1InterestReader(d1).read, html_writer),
+            )
+            if INTEREST_MAP_ENABLED
+            else site.retire_interest
         )
         tenant_root = tenant_site(cfg.app.store.hosted_domain, cfg.app.store.tenant_id)
         worker_domains = lambda: [tenant_root]  # noqa: E731

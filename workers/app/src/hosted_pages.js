@@ -8,7 +8,8 @@
 //   /t/<tenant>/<date>-<period>    one issue, and its raw page at <date>-<period>-raw,
 //                                  as a Pages project serves them; `.html` is taken too
 //   /t/<tenant>/index.html         the archive, and any asset the site holds (favicon.svg)
-//   /t/<tenant>/interest           the interest map the tenant's last run drew (ADR-0048)
+//   /t/<tenant>/interest           the interest map the tenant's last run drew (ADR-0048);
+//                                  off for now, a 404 (INTEREST_MAP_ENABLED below)
 
 import { sized } from "./router.js";
 
@@ -44,6 +45,14 @@ export const SITE_POLICY = sitePolicy("'none'");
 // as they are (ADR-0048). `INTEREST_PAGE` in src/cyris/adapters/output/hosted_pages.py, which
 // stores it at `${INTEREST_PAGE}.html`; tests/test_hosted_config.py holds them.
 export const INTEREST_PAGE = "/interest";
+
+// Whether the map is served at all. Off, its path answers the fixed 404 without reading the
+// tenant's site, so a map an earlier run wrote is unreadable even for a paused tenant whose next
+// run, which takes the page down, never comes. `INTEREST_MAP_ENABLED` in
+// src/cyris/adapters/output/html_digest.py is the same switch; turn both on together.
+// tests/test_hosted_config.py holds them equal.
+// grade A: the owner took the map down unfinished, to finish later (owner, 2026-11-30).
+export const INTEREST_MAP_ENABLED = false;
 
 // The one route a tenant's page may send to (hosted_vote.js). The vote buttons post here.
 export const VOTE_PATH = "/api/vote";

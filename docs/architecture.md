@@ -583,7 +583,7 @@ Cloudflare
 ├── Worker: newsletter → KV
 ├── Worker: promote    → KV
 ├── Worker: app        → Container ─┬─ hourly cron  →  CYRIS_ROLE=run  (one pass, then exits)
-│     <your custom domain>         └─ any request  →  CYRIS_ROLE=ui   (/settings, /onboarding, /labels, /interest; sleeps when idle)
+│     <your custom domain>         └─ any request  →  CYRIS_ROLE=ui   (/settings, /onboarding, /labels, /interest when on; sleeps when idle)
 │     Preview: staging → its own container application and Durable Object namespace; no cron
 ├── D1: every table in src/cyris/adapters/store/schema.sql (§4)
 ├── Pages: cyris-digest, and cyris-site (website/, outside the pipeline)
@@ -709,7 +709,11 @@ POST /run?period=[&date=]                  same lock; the Worker starts the `run
                                            itself (a date: today or yesterday)
 ```
 
-The interest map at `/interest` needs sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, because it
+The interest map is off for now (`INTEREST_MAP_ENABLED` in `adapters/output/html_digest.py`, and
+its twin in `workers/app/src/hosted_pages.js` for the hosted Worker): the container answers
+`/interest` with 404, no archive links it, the hosted Worker answers a tenant's map with its fixed
+404, and a hosted run deletes the page an earlier run wrote. Turned back on, the interest map at
+`/interest` needs sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, because it
 shows the reader's own votes and the holds they set, and it is a container page, never a Pages
 asset, so `<project>.pages.dev` has no copy of it.
 

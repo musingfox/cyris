@@ -19,6 +19,7 @@ from aiohttp.test_utils import make_mocked_request
 from fakes import SqliteD1
 from multidict import CIMultiDict
 
+from cyris.adapters.output import html_digest
 from cyris.adapters.output.html_digest import HtmlDigestWriter
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.domain.models import (
@@ -268,12 +269,20 @@ class TestEveryExistingRouteKeepsWinning:
         assert response.status in (200, 302)
         assert f"SHADOW-{name}" not in (response.text or "")
 
-    async def test_the_interest_map_is_not_shadowed(self, shadowing):
-        response = await _get(shadowing, "/interest")
+    async def test_the_interest_map_is_not_shadowed(self, html_dir, shadowing, monkeypatch):
+        # The route is registered only while the map is on.
+        monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
+        response = await _get(_server(html_dir), "/interest")
 
         # A partial server has no reader: the route's own 409, not the shadowing page.
         assert response.status == 409
         assert "SHADOW-interest" not in response.text
+
+    async def test_with_the_map_off_there_is_no_interest_page(self, html_dir):
+        """`INTEREST_MAP_ENABLED` is off: /interest is a page no run wrote, so 404."""
+        response = await _get(_server(html_dir), "/interest")
+
+        assert response.status == 404
 
     async def test_the_favicon_static_files_and_the_api_are_not_shadowed(self, shadowing):
         favicon = await _get(shadowing, "/favicon.svg")
