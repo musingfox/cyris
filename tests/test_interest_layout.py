@@ -1,30 +1,38 @@
 """The interest map's layout, run as the page runs it: vendored d3-force, then the layout script.
 
 Both files are the ones the page inlines (`INTEREST_SCRIPTS`), loaded into node one after the
-other, so the code under test is the shipped code and no copy of it. The graphs are synthetic,
-with tags `t00` to `t59`: groups of tags that co-occur mostly within their group, one tag that
-co-occurs with most, two trees, disjoint pairs, and trees with a third of the tags left alone.
-Each is drawn from a seed, so every run lays out the same graphs. The criteria are the ones the
-owner chose the star chart by (2026-11-30): circles of radius 14 never overlap and stay inside
-the frame, one graph always lands on the same positions, and co-occurring groups sit apart.
+other, so the code under test is the shipped code and no copy of it. The graphs are synthetic
+(`interest_graphs`), with tags `t00` to `t59`: groups of tags that co-occur mostly within their
+group, one tag that co-occurs with most, two trees, disjoint pairs, and trees with a third of the
+tags left alone. Two more carry tags as long as real ones, generic technical words. Each is drawn
+from a seed, so every run lays out the same graphs. The criteria are the ones the owner chose the
+star chart by (2026-11-30): circles of radius 14 never overlap and stay inside the frame, one
+graph always lands on the same positions, and co-occurring groups sit apart; and, since tags as
+long as real ones once drew over each other, no label box meets another or a star and every one
+is inside the frame, at every type scale.
 """
 
 import json
 import math
 import os
-import random
+import re
 import shutil
 import subprocess
 from functools import cache
 from itertools import combinations
+from typing import get_args
 
 import pytest
+from interest_graphs import GRAPHS, WORDED
 
 from cyris.adapters.output.html_digest import (
     INTEREST_MAP_HEIGHT,
     INTEREST_MAP_WIDTH,
     INTEREST_SCRIPTS,
+    HtmlDigestWriter,
 )
+from cyris.config import DigestConfig
+from cyris.domain.interest_graph import InterestGraph, InterestNode
 
 pytestmark = [pytest.mark.unit, pytest.mark.js]
 
@@ -35,99 +43,68 @@ RADIUS = 14
 NEAREST = 3
 PURITY = 0.9
 GROUPED = ["two-30", "two-60", "three-30", "three-60", "trees-30", "trees-60"]
-
+# A Geist Mono glyph's advance and the label's letter spacing, in em: the least width a label's
+# box may have to hold its tag.
+GLYPH_EM = 0.6 + 0.06
+TYPE_SCALES = get_args(DigestConfig.model_fields["type_scale"].annotation)
 # Loads the vendored d3-force and the layout script, as the page's two first scripts, then lays
-# out every graph on stdin twice and prints both answers.
+# out each job's graph `runs` times at its label size and prints every answer.
 RUN_LAYOUT = """
 const fs = require("node:fs");
 const vm = require("node:vm");
-const {scripts, graphs, width, height} = JSON.parse(fs.readFileSync(0, "utf8"));
+const {scripts, jobs, width, height} = JSON.parse(fs.readFileSync(0, "utf8"));
 for (const script of scripts) {
     vm.runInThisContext(fs.readFileSync(script, "utf8"), {filename: script});
 }
 const out = {};
-for (const [name, g] of Object.entries(graphs)) {
-    out[name] = [0, 1].map(() => interestLayout(g.tags, g.edges, width, height));
+for (const {key, tags, edges, size, runs} of jobs) {
+    out[key] = Array.from({length: runs}, () => interestLayout(tags, edges, width, height, size));
 }
 console.log(JSON.stringify(out));
 """
 
 
-def _cooccurring(n: int, groups: int, seed: int, *, hub: bool = False, mixed: float = 0.1):
-    """Articles of 2 to 4 tags, each from one group but a `mixed` share from any, until every tag
-    has been seen and there are at least 2n articles; with `hub`, half of them also carry t00."""
-    rng = random.Random(seed)
-    tags = [f"t{i:02d}" for i in range(n)]
-    # Tag order interleaves the groups, so no group starts out together.
-    group = {tag: i % groups for i, tag in enumerate(tags)}
-    members = {g: [tag for tag in tags if group[tag] == g] for g in range(groups)}
-    pairs: set[tuple[str, str]] = set()
-    covered: set[str] = set()
-    articles = 0
-    while len(covered) < n or articles < 2 * n:
-        articles += 1
-        k = rng.randint(2, 4)
-        if rng.random() < mixed:
-            chosen = set(rng.sample(tags, k))
-        else:
-            g = rng.randrange(groups)
-            chosen = set(rng.sample(members[g], min(k, len(members[g]))))
-        if hub and rng.random() < 0.5:
-            chosen.add("t00")
-        covered |= chosen
-        pairs |= set(combinations(sorted(chosen), 2))
-    return {"tags": tags, "group": group, "edges": sorted(pairs)}
+def _label_size() -> float:
+    """The label's font size at type scale 1, as the interest page's stylesheet sets it."""
+    page = HtmlDigestWriter("unused").render_interest(
+        InterestGraph(nodes=[InterestNode("a", 1, 0, "up", 0.0)], edges=[]),
+        holds_active=False,
+        generated_at="",
+        clock_days=7,
+    )
+    rule = re.search(r"\.graph-name \{[^}]*font-size: calc\(([\d.]+)px \* var\(--type-scale", page)
+    assert rule is not None
+    return float(rule.group(1))
 
 
-def _sparse(n: int) -> dict[str, dict]:
-    """Two random trees, one per group; disjoint pairs; the trees with their last third alone."""
-    rng = random.Random(500 + n)
-    tags = [f"t{i:02d}" for i in range(n)]
-    group = {tag: i % 2 for i, tag in enumerate(tags)}
-    edges: set[tuple[str, str]] = set()
-    for g in (0, 1):
-        m = [tag for tag in tags if group[tag] == g]
-        for i in range(1, len(m)):
-            edges.add(tuple(sorted((m[i], m[rng.randrange(i)]))))
-    half = n // 2
-    alone = f"t{2 * n // 3:02d}"
-    return {
-        f"trees-{n}": {"tags": tags, "group": group, "edges": sorted(edges)},
-        f"pairs-{n}": {
-            "tags": tags,
-            "group": {tag: i % half for i, tag in enumerate(tags)},
-            "edges": [(tags[i], tags[i + half]) for i in range(half)],
-        },
-        f"isolated-{n}": {
-            "tags": tags,
-            "group": group,
-            "edges": sorted(e for e in edges if e[0] < alone and e[1] < alone),
-        },
-    }
-
-
-def _graphs() -> dict[str, dict]:
-    graphs = {}
-    for n in (10, 15, 30, 45, 60):
-        graphs[f"two-{n}"] = _cooccurring(n, 2, n)
-        graphs[f"three-{n}"] = _cooccurring(n, 3, 100 + n)
-        graphs[f"hub-{n}"] = _cooccurring(n, 1, 200 + n, hub=True, mixed=1.0)
-    for n in (15, 30, 45, 60):
-        graphs.update(_sparse(n))
-    return graphs
-
-
-GRAPHS = _graphs()
+LABEL_SIZE = _label_size()
+# Every graph at type scale 1, twice, and the long-labelled ones once more at each other scale.
+SCALED = [
+    (name, scale)
+    for name in sorted(GRAPHS)
+    for scale in TYPE_SCALES
+    if scale == 1 or name in WORDED
+]
 
 
 @cache
-def _layouts() -> dict[str, list[dict[str, list[float]]]]:
+def _layouts() -> dict[str, list[dict]]:
     if shutil.which("node") is None:
         assert not os.environ.get("CI"), "CI must provide node"
         pytest.skip("node missing")
+    jobs = [
+        {
+            "key": f"{name}@{scale}",
+            "tags": GRAPHS[name]["tags"],
+            "edges": GRAPHS[name]["edges"],
+            "size": LABEL_SIZE * scale,
+            "runs": 2 if scale == 1 else 1,
+        }
+        for name, scale in SCALED
+    ]
     request = {
         "scripts": [str(path) for path in INTEREST_SCRIPTS[:2]],
-        "graphs": {name: {"tags": g["tags"], "edges": g["edges"]} for name, g in GRAPHS.items()},
+        "jobs": jobs,
         "width": INTEREST_MAP_WIDTH,
         "height": INTEREST_MAP_HEIGHT,
     }
@@ -141,9 +118,18 @@ def _layouts() -> dict[str, list[dict[str, list[float]]]]:
     return json.loads(result.stdout)
 
 
-def _centres(name: str) -> list[tuple[float, float]]:
-    first = _layouts()[name][0]
+def _layout(name: str, scale: float = 1) -> dict:
+    return _layouts()[f"{name}@{scale}"][0]
+
+
+def _centres(name: str, scale: float = 1) -> list[tuple[float, float]]:
+    first = _layout(name, scale)["centres"]
     return [tuple(first[tag]) for tag in GRAPHS[name]["tags"]]
+
+
+def _boxes(name: str, scale: float) -> list[tuple[float, float, float, float]]:
+    labels = _layout(name, scale)["labels"]
+    return [tuple(labels[tag]["box"]) for tag in GRAPHS[name]["tags"]]
 
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
@@ -164,9 +150,9 @@ def test_every_circle_is_inside_the_frame(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(GRAPHS))
 def test_one_graph_lays_out_the_same_twice(name: str) -> None:
-    first, second = _layouts()[name]
+    first, second = _layouts()[f"{name}@1"]
 
-    assert len(first) == len(GRAPHS[name]["tags"])
+    assert len(first["centres"]) == len(GRAPHS[name]["tags"])
     assert first == second
 
 
@@ -183,3 +169,47 @@ def test_co_occurring_groups_sit_apart(name: str) -> None:
         shares.append(sum(group[tags[j]] == group[tags[i]] for j in others[:NEAREST]) / NEAREST)
 
     assert sum(shares) / len(shares) >= PURITY
+
+
+def _scaled_id(case: tuple[str, float]) -> str:
+    return f"{case[0]}@{case[1]}"
+
+
+@pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
+def test_no_two_labels_overlap(case: tuple[str, float]) -> None:
+    boxes = _boxes(*case)
+
+    for (ax, ay, aw, ah), (bx, by, bw, bh) in combinations(boxes, 2):
+        apart_x = min(ax + aw, bx + bw) <= max(ax, bx)
+        apart_y = min(ay + ah, by + bh) <= max(ay, by)
+        assert apart_x or apart_y
+
+
+@pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
+def test_every_label_is_inside_the_frame(case: tuple[str, float]) -> None:
+    for x, y, w, h in _boxes(*case):
+        assert x >= 0 and x + w <= INTEREST_MAP_WIDTH
+        assert y >= 0 and y + h <= INTEREST_MAP_HEIGHT
+
+
+@pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
+def test_no_label_covers_another_tags_star(case: tuple[str, float]) -> None:
+    centres = _centres(*case)
+
+    for i, (x, y, w, h) in enumerate(_boxes(*case)):
+        for j, (cx, cy) in enumerate(centres):
+            assert i == j or not (x <= cx <= x + w and y <= cy <= y + h)
+
+
+@pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
+def test_each_label_box_holds_its_tag_centred_on_its_point(case: tuple[str, float]) -> None:
+    name, scale = case
+    labels = _layout(name, scale)["labels"]
+    size = LABEL_SIZE * scale
+
+    for tag in GRAPHS[name]["tags"]:
+        (x, y, w, h), (ax, ay) = labels[tag]["box"], labels[tag]["at"]
+        assert w >= len(tag) * GLYPH_EM * size
+        assert h >= size
+        assert math.isclose(ax, x + w / 2)
+        assert y < ay < y + h

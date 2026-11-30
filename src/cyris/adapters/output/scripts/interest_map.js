@@ -2,16 +2,16 @@
 // tag in its polarity's fill, a hairline per pair of tags that co-occur, and an --accent halo
 // that breathes on each tag suppressed now, as wide as the share of its clock left. Pointing at
 // a star lights it, its neighbours and their edges, recedes the rest, and opens a panel whose
-// lines the page worded from the catalog (`tips`). Positions come from `interestLayout` and never
-// move: the entrance and the hover change opacity and stroke only. Under reduced motion nothing
-// enters, breathes or recedes. Without script the SVG stays hidden and the table is the map.
+// lines the page worded from the catalog (`tips`). Stars and labels sit where `interestLayout`
+// puts them and never move: the entrance and the hover change opacity and stroke only. Under
+// reduced motion nothing enters, breathes or recedes. Without script the SVG keeps its `hidden`
+// attribute and the table is the map.
 (() => {
     const svg = document.querySelector('.graph-map');
     const source = document.getElementById('interest-map-data');
     if (!svg || !source) return;
     const {nodes, edges, tips} = JSON.parse(source.textContent);
     const {width: W, height: H} = svg.viewBox.baseVal;
-    const pos = interestLayout(nodes.map((node) => node.tag), edges, W, H);
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // grade A: the prototype's drawing, in viewBox units (owner, 2026-11-30). A star's radius,
@@ -20,9 +20,6 @@
     const STAR = 3, RING_STAR = 2.5, HALO = 7;
     // The hovered star's ring, and each tag's hit circle, the layout's clear circle.
     const RING = 8, HIT = 14;
-    // A label's baseline below its star; on the bottom row, where it would leave the frame, it
-    // sits beside the star instead, this far from its centre and this far down.
-    const LABEL_BELOW = 15, BOTTOM_ROW = 24, LABEL_BESIDE = 7, LABEL_RAISE = 3, EDGE_GAP = 2;
     // The panel: its padding, its three baselines, its height, its distance from the star and
     // the frame, and how far above or below the star its top sits.
     const PAD = 8, LINES = [15, 28, 40], TIP_H = 46, TIP_GAP = 16, FRAME_GAP = 4;
@@ -45,23 +42,17 @@
         return h % BREATH;
     };
 
-    // A label sits centred under its star, moved along to stay in the frame; on the bottom row it
-    // sits beside the star, on whichever side it fits.
-    const place = (label, x, y) => {
-        const w = label.getComputedTextLength();
-        const [lx, ly] = y <= H - BOTTOM_ROW
-            ? [Math.min(Math.max(x - w / 2, EDGE_GAP), W - EDGE_GAP - w), y + LABEL_BELOW]
-            : [x + LABEL_BESIDE + w <= W - EDGE_GAP ? x + LABEL_BESIDE : x - LABEL_BESIDE - w, y + LABEL_RAISE];
-        label.setAttribute('x', lx);
-        label.setAttribute('y', ly);
-    };
-
-    // Shown first: a label is measured to keep it in the frame, and a hidden SVG measures nothing.
-    // An SVG element has no `hidden` property, so the attribute itself goes.
+    // An SVG element has no `hidden` property, so the attribute itself goes; the panel's width
+    // is measured from its text, and a hidden SVG measures nothing.
     svg.removeAttribute('hidden');
     const gEdges = add(svg, 'g'), gHalos = add(svg, 'g'), gStars = add(svg, 'g');
     const ring = add(svg, 'circle', {class: 'graph-ring', r: RING, visibility: 'hidden'});
     const gLabels = add(svg, 'g'), gHits = add(svg, 'g');
+    // The labels' size as the page sets it, type scale included, in the SVG's own units; the
+    // layout keeps each label's box clear of the others at that size.
+    const size = parseFloat(getComputedStyle(add(gLabels, 'text', {class: 'graph-name'})).fontSize);
+    gLabels.replaceChildren();
+    const {centres: pos, labels} = interestLayout(nodes.map((node) => node.tag), edges, W, H, size);
 
     const near = new Map(nodes.map((node) => [node.tag, new Set()]));
     for (const [a, b] of edges) { near.get(a).add(b); near.get(b).add(a); }
@@ -83,17 +74,15 @@
             class: `graph-node ${node.polarity}`, cx: x, cy: y, r: node.polarity === 'mixed' ? RING_STAR : STAR,
         });
         part.star.style.setProperty('--b', node.brightness);
-        part.label = add(gLabels, 'text', {class: 'graph-name', lang: ''});
+        const [lx, ly] = labels[node.tag].at;
+        part.label = add(gLabels, 'text', {class: 'graph-name', lang: '', x: lx, y: ly, 'text-anchor': 'middle'});
         part.label.textContent = node.tag;
-        place(part.label, x, y);
         const hit = add(gHits, 'circle', {class: 'graph-hit', cx: x, cy: y, r: HIT});
         hit.addEventListener('pointerenter', () => focus(node.tag));
         // A touch leaves as soon as it lifts; its star stays lit until a tap elsewhere.
         hit.addEventListener('pointerleave', (event) => { if (event.pointerType !== 'touch') focus(null); });
         parts.set(node.tag, part);
     });
-    // Measured again once the web font is in, since the fallback face is another width.
-    document.fonts.ready.then(() => { for (const [name, part] of parts) place(part.label, ...pos[name]); });
     svg.addEventListener('pointerdown', (event) => { if (!event.target.classList.contains('graph-hit')) focus(null); });
 
     // The panel is square, as every container is: the tag, then the votes and the clock.
