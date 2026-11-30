@@ -27,7 +27,9 @@ import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace, tenantDb }
 // to a session under its own policy, and answering the contract TriageServer answers, from the
 // cases tests/test_shared_settings_cases.py runs against TriageServer.
 
-const DOMAIN = "cyris-hosted.example.workers.dev";
+// The hosted Worker's reader host, and its operator host, which serves only the operator's routes.
+const DOMAIN = "app.cyris.example";
+const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
 const STATIC_DIR = new URL("../../../src/cyris/entrypoints/static/", import.meta.url);
 
@@ -49,7 +51,8 @@ beforeEach(async () => {
     CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
     CYRIS_ACCESS_AUD: "AUD-SHARED",
     CYRIS_HOSTED_OPERATORS: "operator-token.access",
-    CYRIS_STORE_HOSTED_DOMAIN: DOMAIN,
+    CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
+    CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR_DOMAIN,
     CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
   });
   ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
@@ -1108,15 +1111,19 @@ describe("the Sources tab: what a hosted tenant is held to", () => {
     expect((await past.json()).error).toBe(EN["hosted_settings.refused_url_length"].replace("{$max}", String(POLICY.source_url.max_length)));
   });
 
-  it("refuses this Worker's own host, whatever its name", async () => {
+  it("refuses this Worker's own hosts, the reader's and the operator's, whatever their names", async () => {
     const session = await signIn();
-    env.CYRIS_STORE_HOSTED_DOMAIN = "digest.example.com";
+    env.CYRIS_STORE_HOSTED_READER_HOST = "digest.example.com";
+    env.CYRIS_STORE_HOSTED_OPERATOR_HOST = "Ops.Digest.example.com";
 
-    const own = await sourceCall(session, "POST", "/api/sources", { name: "Own", url: "https://digest.example.com/hosted/spend" });
+    const own = await sourceCall(session, "POST", "/api/sources", { name: "Own", url: "https://digest.example.com/feed" });
+    const ops = await sourceCall(session, "POST", "/api/sources", { name: "Ops", url: "https://ops.digest.example.com/hosted/spend" });
     const other = await sourceCall(session, "POST", "/api/sources", { name: "Other", url: "https://digest.example.org/feed" });
 
     expect(own.status).toBe(400);
     expect((await own.json()).field).toBe("url");
+    expect(ops.status).toBe(400);
+    expect((await ops.json()).field).toBe("url");
     expect(other.status).toBe(200);
   });
 

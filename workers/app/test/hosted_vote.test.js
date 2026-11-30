@@ -20,7 +20,9 @@ const SEEDED_SCHEDULE = { times: ["08:00"], timeZone: "UTC" };
 // The hosted Worker's entry itself, over the real registry and tenant databases, as
 // hosted_login.test.js builds it; only the Email Service binding, the Access certs and workerd's
 // HTMLRewriter are stand-ins.
-const DOMAIN = "cyris-hosted.example.workers.dev";
+// The hosted Worker's reader host, and its operator host, which serves only the operator's routes.
+const DOMAIN = "app.cyris.example";
+const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
 const HTML = "text/html; charset=utf-8";
 const AT = new Date("2026-11-21T06:00:00Z");
@@ -89,7 +91,8 @@ beforeEach(async () => {
     CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
     CYRIS_ACCESS_AUD: "AUD-VOTE",
     CYRIS_HOSTED_OPERATORS: OPERATOR,
-    CYRIS_STORE_HOSTED_DOMAIN: DOMAIN,
+    CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
+    CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR_DOMAIN,
     CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
     // The shared promote Worker, configured as on any deployment: a hosted vote never reaches it.
     CYRIS_PROMOTE_WORKER_URL: PROMOTE,

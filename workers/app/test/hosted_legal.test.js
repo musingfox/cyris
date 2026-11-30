@@ -12,7 +12,9 @@ import { namespace, registryNamespace } from "./sql_storage.js";
 
 // The hosted Worker's entry, hosted.js, over a real registry: the pages must answer before any
 // sign-in, so no session, Access JWT or mail binding is given.
-const DOMAIN = "cyris-hosted.example.workers.dev";
+// The hosted Worker's reader host, and its operator host, which serves only the operator's routes.
+const DOMAIN = "app.cyris.example";
+const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
 const PAGES = { "/privacy": "privacy.", "/terms": "terms." };
 
@@ -20,7 +22,7 @@ let bound;
 
 beforeEach(() => {
   bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace() };
-  Object.assign(env, bound, { CYRIS_STORE_HOSTED_DOMAIN: DOMAIN });
+  Object.assign(env, bound, { CYRIS_STORE_HOSTED_READER_HOST: DOMAIN, CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR_DOMAIN });
 });
 
 afterEach(() => {

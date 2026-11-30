@@ -578,9 +578,8 @@ case "${1:-}" in
     put_unless_kept CYRIS_HOSTED_OPERATOR_WEBHOOK OPERATOR_WEBHOOK
     # Not a secret either; set the same way, so wrangler.hosted.toml names no deployment's domain.
     put_unless_kept CYRIS_HOSTED_MAIL_FROM MAIL_FROM
-    # The host deploy kept, which every tenant's links point at (ADR-0029). Not a secret, but
-    # `secret put` is how wrangler sets one value without editing wrangler.hosted.toml.
-    put_secret CYRIS_STORE_HOSTED_DOMAIN "${HOSTED_URL#https://}"
+    # The reader and operator hosts are no secret: wrangler.hosted.toml's vars set them, beside the
+    # routes that attach them (ADR-0033).
     ;;
   waitlist-secrets)
     ask_account

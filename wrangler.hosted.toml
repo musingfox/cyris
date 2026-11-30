@@ -29,6 +29,14 @@ compatibility_flags = ["durable_object_io_tasks_prevent_eviction"]
 workers_dev = true
 preview_urls = false
 
+# The Worker's two hosts (ADR-0033), grade B. Readers sign in and read on the reader host, which a
+# tenant's links and its sign-in mail point at and which every run container is handed (ADR-0029);
+# the operator host serves only the operator's routes. Not secrets: the hosts are this
+# deployment's identity, which `scripts/hosted.sh` reads from here.
+[vars]
+CYRIS_STORE_HOSTED_READER_HOST = "app.readcyris.com"
+CYRIS_STORE_HOSTED_OPERATOR_HOST = "ops.readcyris.com"
+
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]
 # grade A: one hourly tick polls each tenant's feeds and runs its digest hour and the daily backup

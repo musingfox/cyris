@@ -614,8 +614,6 @@ def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> 
         ("CYRIS_HOSTED_OPERATOR_WEBHOOK", OPERATOR_HOOK),
         # The sign-in mail's sender (ADR-0033).
         ("CYRIS_HOSTED_MAIL_FROM", "cyris@mail.example"),
-        # The host deploy kept: every tenant's links point at it.
-        ("CYRIS_STORE_HOSTED_DOMAIN", "cyris-hosted.trial.workers.dev"),
     ]
     assert all(
         c["args"][5:] == ["--config", "wrangler.hosted.toml", "--env-file", "/dev/null"]
@@ -636,8 +634,20 @@ def test_secrets_asks_for_nothing_after_the_mail_sender_and_sets_no_backup_secre
 
     assert done.returncode == 0, done.stderr
     names = [c["args"][4] for c in calls if c["args"][2:4] == ["secret", "put"]]
-    assert "CYRIS_STORE_HOSTED_DOMAIN" in names
+    assert "CYRIS_HOSTED_MAIL_FROM" in names
     assert [n for n in names if "B2" in n or "BACKUP" in n] == []
+
+
+def test_secrets_puts_neither_host_which_wrangler_hosted_toml_sets(repo: Path) -> None:
+    """The reader and operator hosts are the config's vars beside its routes, never a secret."""
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+
+    done, calls = _run(repo, ["secrets"], SECRETS_TYPED)
+
+    assert done.returncode == 0, done.stderr
+    names = [c["args"][4] for c in calls if c["args"][2:4] == ["secret", "put"]]
+    assert names
+    assert [n for n in names if n.endswith("_HOST") or "HOSTED_DOMAIN" in n] == []
 
 
 def test_restore_loads_one_export_into_a_new_id_and_register_names_it_paused(
@@ -1327,8 +1337,8 @@ ASKED = [
     "CYRIS_HOSTED_MAIL_FROM",
 ]
 VALUES = dict(zip(ASKED, SECRETS_TYPED[2:], strict=True))
-# Always put, never asked: the account and the host deploy kept.
-NOT_ASKED = ["CLOUDFLARE_ACCOUNT_ID", "CYRIS_STORE_HOSTED_DOMAIN"]
+# Always put, never asked: the account.
+NOT_ASKED = ["CLOUDFLARE_ACCOUNT_ID"]
 
 
 def _secrets(
@@ -1354,7 +1364,7 @@ def test_secrets_lists_the_workers_secret_names_first_and_says_which_are_set(rep
         assert f"{name}: already set on the Worker" in done.stdout
 
 
-def test_enter_on_every_name_already_set_puts_only_the_two_that_are_never_asked(
+def test_enter_on_every_name_already_set_puts_only_the_one_that_is_never_asked(
     repo: Path,
 ) -> None:
     done, puts, calls = _secrets(repo, [""] * 7, SET_SECRETS=json.dumps(ASKED))
@@ -1362,7 +1372,6 @@ def test_enter_on_every_name_already_set_puts_only_the_two_that_are_never_asked(
     assert done.returncode == 0, done.stderr
     assert list(puts) == NOT_ASKED
     assert puts["CLOUDFLARE_ACCOUNT_ID"] == ACCOUNT
-    assert puts["CYRIS_STORE_HOSTED_DOMAIN"] == "cyris-hosted.trial.workers.dev"
     # Nothing was missing, so nothing was looked up.
     assert [c for c in calls if c["cmd"] == "cf"] == []
     assert "CYRIS_ACCESS_AUD: kept as set" in done.stdout
@@ -1377,7 +1386,6 @@ def test_a_name_set_on_the_worker_is_replaced_only_by_a_value_typed(repo: Path) 
     assert puts == {
         "ANTHROPIC_API_KEY": "sk-ant-NEW",
         "CLOUDFLARE_ACCOUNT_ID": ACCOUNT,
-        "CYRIS_STORE_HOSTED_DOMAIN": "cyris-hosted.trial.workers.dev",
     }
     assert "sk-ant-NEW" not in done.stdout + done.stderr
 
@@ -1402,7 +1410,6 @@ def test_the_state_files_values_are_the_defaults_and_enter_accepts_them(repo: Pa
     assert puts == {
         **VALUES,
         "CLOUDFLARE_ACCOUNT_ID": ACCOUNT,
-        "CYRIS_STORE_HOSTED_DOMAIN": "cyris-hosted.trial.workers.dev",
     }
     # Offered from the file, so nothing was typed and nothing asked to be saved again.
     assert "Typed this time" not in done.stdout

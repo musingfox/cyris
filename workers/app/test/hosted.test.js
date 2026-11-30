@@ -5,7 +5,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import { ALERT_TIMEOUT_MS, OPERATOR_WEBHOOK, OPS_HOST } from "../src/hosted_alerts.js";
 import { SPEND_HOST } from "../src/hosted_spend.js";
-import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv } from "../src/hosted_container.js";
+import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv, ownHosts } from "../src/hosted_container.js";
 import { handleHostedRequest } from "../src/hosted_router.js";
 import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
@@ -39,8 +39,10 @@ const EVERY_BINDING = {
   CYRIS_NEWSLETTER_WORKER_URL: "https://cyris-newsletter.example.workers.dev",
   CYRIS_RSS_WORKER_URL: "https://cyris-rss.example.workers.dev",
   CYRIS_APP_WORKER_NAME: "cyris-app",
-  // The hosted Worker's own hostname, which every tenant's links point at.
-  CYRIS_STORE_HOSTED_DOMAIN: "cyris-hosted.example.workers.dev",
+  // The hosted Worker's reader host, which every tenant's links point at, and its operator host,
+  // which no container is handed.
+  CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example",
+  CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example",
 };
 
 const WORKER_URLS = ["CYRIS_PROMOTE_WORKER_URL", "CYRIS_NEWSLETTER_WORKER_URL", "CYRIS_RSS_WORKER_URL"];
@@ -122,6 +124,8 @@ describe("a hosted tenant's run container", () => {
       "CYRIS_PROMOTE_PAGES_PROJECT",
       "CYRIS_PROMOTE_CUSTOM_DOMAIN",
       "CYRIS_APP_WORKER_NAME",
+      // The operator's host, behind Access: no run's link may point at it.
+      "CYRIS_STORE_HOSTED_OPERATOR_HOST",
     ]) {
       expect(started).not.toHaveProperty(name);
     }
@@ -135,7 +139,7 @@ describe("a hosted tenant's run container", () => {
       CYRIS_STORE_BACKEND: "d1",
       CYRIS_STORE_TENANT_ID: "alpha",
       CYRIS_STORE_MEMBER_ADDRESSES: "",
-      CYRIS_STORE_HOSTED_DOMAIN: "cyris-hosted.example.workers.dev",
+      CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example",
       CYRIS_PROMOTE_PUBLISH_ENABLED: "false",
     });
   });
@@ -151,6 +155,14 @@ describe("a hosted tenant's run container", () => {
     expect(container.starts[0].env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("partner@mail.example,reader@mail.example");
   });
 
+  it("names the Worker's two hosts, lower-cased, as its own, which no feed may name", () => {
+    expect(ownHosts({ CYRIS_STORE_HOSTED_READER_HOST: "App.Cyris.example", CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example" })).toEqual([
+      "app.cyris.example",
+      "ops.cyris.example",
+    ]);
+    expect(ownHosts({ CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example" })).toEqual(["app.cyris.example"]);
+  });
+
   it("never hands a container the operator's webhook, which only the alert gateway reads", () => {
     const env = hostedContainerEnv({ ...EVERY_BINDING, [OPERATOR_WEBHOOK]: "https://discord.com/api/webhooks/1/op" }, "alpha");
 
@@ -158,10 +170,10 @@ describe("a hosted tenant's run container", () => {
     expect(JSON.stringify(env)).not.toContain("webhooks");
   });
 
-  it("is not started without the hosted domain its links would point at", async () => {
-    const { object, container } = await runObject("alpha", { ...EVERY_BINDING, CYRIS_STORE_HOSTED_DOMAIN: "" });
+  it("is not started without the reader host its links would point at, whatever the operator host", async () => {
+    const { object, container } = await runObject("alpha", { ...EVERY_BINDING, CYRIS_STORE_HOSTED_READER_HOST: "" });
 
-    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_READER_HOST is not set");
     expect(container.starts).toEqual([]);
   });
 
@@ -307,20 +319,20 @@ describe("a hosted tenant's run object tells the operator what its container can
     }
   });
 
-  it("alerts when the start throws at once, the hosted domain unset among the causes", async () => {
+  it("alerts when the start throws at once, the reader host unset among the causes", async () => {
     const posted = webhook();
     const { object, container } = await runObject("alpha", {
       ...EVERY_BINDING,
-      CYRIS_STORE_HOSTED_DOMAIN: "",
+      CYRIS_STORE_HOSTED_READER_HOST: "",
       [OPERATOR_WEBHOOK]: HOOK,
     });
 
-    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_READER_HOST is not set");
 
     expect(container.starts).toEqual([]);
     expect(posted).toHaveLength(1);
     expect(posted[0]).toContain("[alpha] Digest run could not start");
-    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_READER_HOST is not set");
   });
 
   it("alerts when the registry cannot be read", async () => {
@@ -468,7 +480,7 @@ describe("a queued run's end reaches the operator once, from the run queue or th
   it("tells a queued start that throws at once once, from the queue, and a paused tenant's refusal not at all", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { env, registry, posted } = await queuedRun();
-    env.CYRIS_STORE_HOSTED_DOMAIN = "";
+    env.CYRIS_STORE_HOSTED_READER_HOST = "";
 
     await registry.queueRun("alpha", morning);
     await drainAlarms(registry);
@@ -476,7 +488,7 @@ describe("a queued run's end reaches the operator once, from the run queue or th
     expect(registry.runs("alpha")[0]).toMatchObject({ state: "failed", attempts: 1 });
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatch(/^\[alpha\] Digest run could not start\n```\nperiod=morning date=2026-11-20 run=failed starts=1\n/);
-    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_READER_HOST is not set");
 
     const paused = await queuedRun("bravo");
     await paused.registry.queueRun("bravo", morning);

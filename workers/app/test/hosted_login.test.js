@@ -41,7 +41,9 @@ const SEEDED_SCHEDULE = { times: ["08:00"], timeZone: "UTC" };
 
 // The hosted Worker's entry itself, hosted.js, over the real registry and tenant databases; only
 // the Email Service binding, the Access certs and the runtime's waitUntil are stand-ins.
-const DOMAIN = "cyris-hosted.example.workers.dev";
+// The hosted Worker's reader host, and its operator host, which serves only the operator's routes.
+const DOMAIN = "app.cyris.example";
+const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
 const SENDER = "cyris@mail.example";
 const AUD = "AUD-LOGIN";
@@ -101,7 +103,8 @@ beforeEach(async () => {
     CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
     CYRIS_ACCESS_AUD: AUD,
     CYRIS_HOSTED_OPERATORS: OPERATOR,
-    CYRIS_STORE_HOSTED_DOMAIN: DOMAIN,
+    CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
+    CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR_DOMAIN,
     CYRIS_HOSTED_MAIL_FROM: SENDER,
   });
   ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
@@ -860,7 +863,7 @@ describe("the sign-in mail", () => {
     for (const [deps, missing] of [
       [{ mail: undefined, from: SENDER, domain: DOMAIN }, "MAIL binding"],
       [{ mail, from: "", domain: DOMAIN }, "CYRIS_HOSTED_MAIL_FROM"],
-      [{ mail, from: SENDER, domain: undefined }, "CYRIS_STORE_HOSTED_DOMAIN"],
+      [{ mail, from: SENDER, domain: undefined }, "CYRIS_STORE_HOSTED_READER_HOST"],
     ]) {
       expect((await createSignIn({ issue, ...deps })("ana@example.com")).error).toContain(missing);
     }

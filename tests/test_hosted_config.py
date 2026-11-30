@@ -31,7 +31,13 @@ from cyris.adapters.output.hosted_pages import (
 from cyris.adapters.output.html_digest import INTEREST_MAP_ENABLED
 from cyris.adapters.store.source_store import source_from_row
 from cyris.adapters.store.tenant_gateway import GATEWAY_ORIGIN
-from cyris.config import HOSTED_B_GRADE_ENV_VARS, REQUIRED_KEYS, TENANT_ID, validate_setting
+from cyris.config import (
+    HOSTED_B_GRADE_ENV_VARS,
+    HOSTED_HOST,
+    REQUIRED_KEYS,
+    TENANT_ID,
+    validate_setting,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
@@ -362,12 +368,41 @@ def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() ->
     assert f"body.code === '{ended}'" in script
 
 
-def test_the_hosted_domain_is_one_name_from_the_worker_to_the_container() -> None:
-    [name] = re.findall(r'^export const HOSTED_DOMAIN = "(\w+)";', _js("hosted_container.js"), re.M)
+def _host_name(const: str) -> str:
+    [name] = re.findall(rf'^export const {const} = "(\w+)";', _js("hosted_container.js"), re.M)
+    return name
 
-    assert name == HOSTED_B_GRADE_ENV_VARS["store.hosted_domain"]
-    # The runbook sets it on the Worker under that same name.
-    assert f"put_secret {name} " in (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+
+@pytest.mark.parametrize(
+    ("const", "key"),
+    [("READER_HOST", "store.hosted_reader_host"), ("OPERATOR_HOST", "store.hosted_operator_host")],
+)
+def test_each_host_is_one_name_from_the_hosted_file_to_the_worker_and_cyris(
+    const: str, key: str
+) -> None:
+    name = _host_name(const)
+
+    assert name == HOSTED_B_GRADE_ENV_VARS[key]
+    # The hosted file sets it on the Worker under that same name, and no secret does.
+    assert name in _toml("wrangler.hosted.toml")["vars"]
+    assert f"put_secret {name}" not in (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+
+
+def test_the_two_hosts_are_two_hostnames_and_the_container_is_handed_only_the_readers() -> None:
+    reader, operator = (
+        _toml("wrangler.hosted.toml")["vars"][_host_name(c)]
+        for c in ("READER_HOST", "OPERATOR_HOST")
+    )
+
+    # Hosts as cyris takes them: no scheme and no path.
+    assert HOSTED_HOST.fullmatch(reader)
+    assert HOSTED_HOST.fullmatch(operator)
+    assert reader.lower() != operator.lower()
+    handed = re.search(
+        r"^export function hostedContainerEnv\(.*?^}", _js("hosted_container.js"), re.M | re.S
+    )
+    assert "[READER_HOST]: env[READER_HOST]" in handed[0]
+    assert "OPERATOR_HOST" not in handed[0]
 
 
 def test_the_member_addresses_are_one_name_from_the_worker_to_the_container() -> None:

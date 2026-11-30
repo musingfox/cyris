@@ -90,7 +90,7 @@ def main(
         typer.Option(
             "--tenant",
             help="As the hosted operator, run the command on this tenant's database, through "
-            "the hosted Worker on CYRIS_STORE_HOSTED_DOMAIN with the Access service token "
+            "the hosted Worker on CYRIS_STORE_HOSTED_OPERATOR_HOST with the Access service token "
             "CYRIS_ACCESS_CLIENT_ID and CYRIS_ACCESS_CLIENT_SECRET. Refused for "
             + ", ".join(OPERATOR_REFUSED_COMMANDS),
             callback=_check_tenant,
@@ -127,7 +127,7 @@ def _echo_d1_failure(error: Exception) -> None:
         typer.echo(f"✗ tenant database — {error}")
         typer.echo(
             "  The operator reaches a tenant through the hosted Worker on "
-            "CYRIS_STORE_HOSTED_DOMAIN, signed in with the Access service token "
+            "CYRIS_STORE_HOSTED_OPERATOR_HOST, signed in with the Access service token "
             "CYRIS_ACCESS_CLIENT_ID and CYRIS_ACCESS_CLIENT_SECRET, and only a tenant "
             "the registry holds (docs/hosted-tenants.md)."
         )
@@ -1244,8 +1244,8 @@ def doctor(
             # The operator's file is not what reaches a tenant; the environment is.
             typer.echo(
                 f"  As the operator, set {' and '.join(OPERATOR_TOKEN_ENV_VARS)} to the Access "
-                "service token the hosted Worker admits, and CYRIS_STORE_HOSTED_DOMAIN to its "
-                "host (docs/hosted-tenants.md)."
+                "service token the hosted Worker admits, and CYRIS_STORE_HOSTED_OPERATOR_HOST "
+                "to its operator host (docs/hosted-tenants.md)."
             )
         else:
             typer.echo(

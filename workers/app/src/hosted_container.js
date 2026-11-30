@@ -42,9 +42,16 @@ const HOSTED_SECRETS = [
 // settings page names a provider's key ready only when its are among them.
 export const handedSecrets = (env) => HOSTED_SECRETS.filter((name) => env[name] != null && env[name] !== "");
 
-// The hosted Worker's hostname, which a tenant's links point at (ADR-0029). The operator sets it
-// once (`scripts/hosted.sh secrets`), and every container gets it under the same name.
-export const HOSTED_DOMAIN = "CYRIS_STORE_HOSTED_DOMAIN";
+// The hosted Worker's two hosts (ADR-0033), each a custom domain wrangler.hosted.toml routes and
+// names in its vars. The reader host is where readers sign in and read, which a tenant's links and
+// its sign-in mail point at (ADR-0029); every container gets it under the same name. The
+// operator host serves only the operator's routes, wholly behind Access; no container gets it.
+// Not hosted_alerts.js's OPS_HOST, which is the alert gateway's host inside a container.
+export const READER_HOST = "CYRIS_STORE_HOSTED_READER_HOST";
+export const OPERATOR_HOST = "CYRIS_STORE_HOSTED_OPERATOR_HOST";
+
+// This Worker's own host names, lower-cased, which no tenant's feed may name.
+export const ownHosts = (env) => [env[READER_HOST], env[OPERATOR_HOST]].filter(Boolean).map((host) => host.toLowerCase());
 
 // The run object's storage key for the alert kind a run reported its end with (ADR-0035): set by
 // OperatorAlertGateway, cleared before every start, read when the container stops abnormally.
@@ -68,10 +75,10 @@ const sameRun = (a, b) => Boolean(a && b && a.id === b.id && a.attempt === b.att
 // own name, and `members` are the addresses on its invite list, the reader's own: mail the
 // tenant's address gets from one is a forward, read for the sender it quotes (ADR-0050). Pages
 // publishing is off whatever the image defaults to: a hosted run stores its pages in the tenant's
-// own object (bootstrap wires that whatever this says). Without the hosted domain a run would have
+// own object (bootstrap wires that whatever this says). Without the reader host a run would have
 // no link to give, so it is not started.
 export function hostedContainerEnv(env, tenant, members = []) {
-  if (!env[HOSTED_DOMAIN]) throw new Error(`${HOSTED_DOMAIN} is not set; run: scripts/hosted.sh secrets`);
+  if (!env[READER_HOST]) throw new Error(`${READER_HOST} is not set; set it in wrangler.hosted.toml's vars`);
   const secrets = Object.fromEntries(handedSecrets(env).map((name) => [name, env[name]]));
   return {
     ...secrets,
@@ -79,7 +86,7 @@ export function hostedContainerEnv(env, tenant, members = []) {
     CYRIS_STORE_BACKEND: "d1",
     CYRIS_STORE_TENANT_ID: tenant,
     CYRIS_STORE_MEMBER_ADDRESSES: members.join(","),
-    [HOSTED_DOMAIN]: env[HOSTED_DOMAIN],
+    [READER_HOST]: env[READER_HOST],
     CYRIS_PROMOTE_PUBLISH_ENABLED: "false",
   };
 }

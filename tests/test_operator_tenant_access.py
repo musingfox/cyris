@@ -1,7 +1,7 @@
 """The operator reaches one hosted tenant's database from outside its run, and only signed in.
 
 `cyris --tenant <id>` makes the store that tenant's Durable Object, reached through the hosted
-Worker's `POST /hosted/tenants/<id>/query` on the hosted domain with the operator's Access
+Worker's `POST /hosted/tenants/<id>/query` on its operator host with the operator's Access
 service token (ADR-0036). Every command, `doctor` included, then reads and writes that tenant's
 rows as its own run would. Without the token nothing is sent; a token the Worker refuses is
 named at once and never retried. A run container, which names its tenant with
@@ -43,7 +43,10 @@ from cyris.entrypoints.cli import OPERATOR_REFUSED_COMMANDS, app
 
 pytestmark = pytest.mark.integration
 
-DOMAIN = "cyris-hosted.trial.workers.dev"
+# The hosted Worker's operator host, where its Access-checked routes are; its reader host serves
+# none of them.
+DOMAIN = "ops.cyris.example"
+READER_HOST = "app.cyris.example"
 CLIENT_ID = "operator.access"
 CLIENT_SECRET = "operator-secret"
 
@@ -90,11 +93,11 @@ def _client(worker, tenant: str = "alpha", **token: str) -> OperatorD1Client:
 
 @pytest.fixture
 def operator_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The operator's machine: the hosted domain and the service token, and no run's tenant."""
+    """The operator's machine: the operator host and the service token, and no run's tenant."""
     monkeypatch.delenv("CYRIS_STORE_TENANT_ID", raising=False)
     # Set blank, so the value `--tenant` writes is undone when the test ends.
     monkeypatch.setenv(OPERATOR_TENANT_ENV_VAR, "")
-    monkeypatch.setenv("CYRIS_STORE_HOSTED_DOMAIN", DOMAIN)
+    monkeypatch.setenv("CYRIS_STORE_HOSTED_OPERATOR_HOST", DOMAIN)
     monkeypatch.setenv(OPERATOR_TOKEN_ENV_VARS[0], CLIENT_ID)
     monkeypatch.setenv(OPERATOR_TOKEN_ENV_VARS[1], CLIENT_SECRET)
 
@@ -205,7 +208,7 @@ def test_an_answer_that_is_not_json_is_no_hosted_workers() -> None:
     def elsewhere(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, text="<html>some other site</html>")
 
-    with pytest.raises(OperatorQueryError, match="without JSON.*CYRIS_STORE_HOSTED_DOMAIN"):
+    with pytest.raises(OperatorQueryError, match="without JSON.*CYRIS_STORE_HOSTED_OPERATOR_HOST"):
         _client(elsewhere).query("SELECT 1")
 
 
@@ -283,6 +286,7 @@ def test_a_run_containers_tenant_keeps_its_gateway(
 ) -> None:
     monkeypatch.setenv("CYRIS_STORE_BACKEND", "d1")
     monkeypatch.setenv("CYRIS_STORE_TENANT_ID", "alpha")
+    monkeypatch.setenv("CYRIS_STORE_HOSTED_READER_HOST", READER_HOST)
 
     store = _store(tmp_path)
 
@@ -321,19 +325,22 @@ def test_the_operator_is_named_only_by_a_valid_tenant_id(
         _store(tmp_path, store)
 
 
-def test_the_operator_needs_the_hosted_domain(
+def test_the_operator_needs_the_operator_host_and_never_takes_the_reader_host_for_it(
     tmp_path: Path, operator_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv("CYRIS_STORE_HOSTED_DOMAIN")
+    monkeypatch.delenv("CYRIS_STORE_HOSTED_OPERATOR_HOST")
+    monkeypatch.setenv("CYRIS_STORE_HOSTED_READER_HOST", READER_HOST)
     monkeypatch.setenv(OPERATOR_TENANT_ENV_VAR, "alpha")
 
-    with pytest.raises(ValueError, match="needs CYRIS_STORE_HOSTED_DOMAIN"):
+    with pytest.raises(ValueError, match="needs CYRIS_STORE_HOSTED_OPERATOR_HOST"):
         _store(tmp_path)
 
 
 def test_build_d1_client_gives_the_operator_its_route_and_a_run_its_gateway(
     tmp_path: Path, operator_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # The reader host beside it, as a machine may hold both: the operator's route is never on it.
+    monkeypatch.setenv("CYRIS_STORE_HOSTED_READER_HOST", READER_HOST)
     monkeypatch.setenv(OPERATOR_TENANT_ENV_VAR, "alpha")
     operator_cfg = resolve_config(read_config_files(*_files(tmp_path)), d1_settings={})
     monkeypatch.setenv(OPERATOR_TENANT_ENV_VAR, "")
