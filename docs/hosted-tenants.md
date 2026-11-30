@@ -611,9 +611,10 @@ scripts/hosted.sh audit alpha
 It calls `GET /hosted/tenants/alpha/audit` and prints `{tenant, kept_days, accesses}`. Each access
 names the Access identity (your email, or the service token's Client ID), the time `at`, the
 `method` and `path` with its query string, and for a `query` its `sql`: the statement's tables
-and columns with every literal replaced by `?`, and never its params. A quoted token is kept only
-when it is shaped as a name, and any other quoted text is masked, but a quoted single word cannot
-be told from a column, so `"ana"` stays, as the privacy policy says: write a value in single
+and columns with every literal replaced by `?`, and never its params. A quoted token or a bare word
+is kept only when it is shaped as a name, a keyword or a bound parameter, and any other, such as
+`ana@example.com`, is masked; but a value written as a single word, quoted or bare, cannot be told
+from a column, so `"ana"` and `ana` stay, as the privacy policy says: write a value in single
 quotes or as a param. The list also holds the rows of `/hosted/spend` and
 `/hosted/backup`, which reach every tenant, and this read itself. A tenant the registry no longer
 holds is listed too. A restore is one row in both lists: the new id it fills (`tenant_id`) and the

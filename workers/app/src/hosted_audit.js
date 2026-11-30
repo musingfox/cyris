@@ -46,20 +46,26 @@ const LIST =
   "WHERE tenant_id = ?1 OR from_tenant_id = ?1 OR tenant_id IS NULL ORDER BY id";
 
 // In one left-to-right pass: a quoted token, "...", `...` or [...], closed or not; a string or
-// blob literal, closed or not; a comment; a number. A name's own digits (t1) are not a number,
-// since one follows a letter.
+// blob literal, closed or not, in which a backslash also escapes the next character, as SQLite's
+// does not, so 'O\'Brien' is masked whole rather than leaving Brien outside it; a comment; and a
+// bare word, any run of characters that are not space, a quote or an operator, joined by dots.
 const TOKENS =
-  /"(?:[^"]|"")*(?:"|$)|`(?:[^`]|``)*(?:`|$)|\[[^\]]*(?:\]|$)|'(?:[^']|'')*(?:'|$)|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?<![\w$.])(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)/g;
+  /"(?:[^"]|"")*(?:"|$)|`(?:[^`]|``)*(?:`|$)|\[[^\]]*(?:\]|$)|'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[^\s(),;=<>!|+\-*/%&~'"`[\].]+(?:\.[^\s(),;=<>!|+\-*/%&~'"`[\].]+)*/g;
 // A quoted token kept as a name: closed, and its content shaped as one. SQLite reads a
 // double-quoted text that names no column as a string, so any other is masked as a value.
 const QUOTED_NAME = /^(?:"[A-Za-z_][\w$]*"|`[A-Za-z_][\w$]*`|\[[A-Za-z_][\w$]*\])$/;
+// A bare word kept: a keyword or a name, qualified or not, or a bound parameter (?, ?1, :a, @a,
+// $a). Any other, a number or a value such as ana@example.com that holds a character no name
+// can, is masked.
+const BARE_NAME = /^(?:[A-Za-z_][\w$]*(?:\.[A-Za-z_][\w$]*)*|\?\d*|[:@$][A-Za-z_][\w$]*)$/;
 
 // A statement as the log records it: its verbs, tables and columns, with every literal value
 // replaced, so the log says what a query read or changed without copying a reader's data into a
-// table that outlives a deletion. Bound params are never recorded.
+// table that outlives a deletion. A value written as a single word cannot be told from a name, so
+// it stays. Bound params are never recorded.
 export function statementShape(sql) {
   return sql.replace(TOKENS, (token) => {
-    if (QUOTED_NAME.test(token)) return token;
+    if (QUOTED_NAME.test(token) || BARE_NAME.test(token)) return token;
     if (token.startsWith("--") || token.startsWith("/*")) return " ";
     if (/^['"`[]/.test(token)) return "'?'";
     return "?";

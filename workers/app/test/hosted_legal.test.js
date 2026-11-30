@@ -337,9 +337,9 @@ describe("changes and disputes", () => {
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
     expect(english).not.toContain("copies none of your data");
-    expect(english).toContain("A database query is recorded by its shape, with its values masked, though a single word the operator puts in quotes can stay in it.");
+    expect(english).toContain("A database query is recorded by its shape, with its values masked, though a value the operator writes as a single word can stay in it.");
     expect(chinese).not.toContain("不會複製您的任何資料");
-    expect(chinese).toContain("資料庫查詢只記錄其結構，其中的值會被遮蔽，但營運者放在引號裡的單一字詞可能留在紀錄中。");
+    expect(chinese).toContain("資料庫查詢只記錄其結構，其中的值會被遮蔽，但營運者寫成單一字詞的值可能留在紀錄中。");
   });
 
   it("lets the operator use a de-identified record of what readers follow, for two purposes, in the use section", async () => {

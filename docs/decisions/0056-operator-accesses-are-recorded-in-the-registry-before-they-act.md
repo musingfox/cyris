@@ -57,9 +57,12 @@ state, it is in the daily backup, and nothing a tenant or `/query` can reach hol
   is shaped as a name (`[A-Za-z_][\w$]*`); any other is masked as a string, and so is an unclosed
   one. SQLite reads a double-quoted text that names no column as a string, and the record is
   written before SQLite parses the statement, so a value in double quotes would otherwise stay
-  400 days even when the statement is refused. Without the tenant's schema a quoted single word
-  cannot be told from a column name, so `"ana"` is kept; a value belongs in single quotes or in
-  `params`.
+  400 days even when the statement is refused. A bare word is kept only when it is shaped as a
+  keyword, a name (qualified or not) or a bound parameter; any other, a number or a value such as
+  `ana@example.com`, is masked. A backslash escapes the next character inside a single-quoted
+  string, as SQLite's does not, so `'O\'Brien'` is masked whole. Without the tenant's schema a
+  value written as a single word, quoted or bare, cannot be told from a column name, so `"ana"`
+  and `ana` are kept; a value belongs in single quotes or in `params`.
   The text would say what was read but copy a reader's address or an article into a table kept
   400 days, past a deletion; a hash says nothing on its own, and the hash of a short value such
   as an email is confirmable by anyone who guesses it. The shape answers "what did the operator
@@ -90,8 +93,8 @@ state, it is in the daily backup, and nothing a tenant or `/query` can reach hol
 
 * Good, because every access past Access leaves one record before it acts, or does not happen.
 * Good, because the log is in the backup the registry already has, with no new binding or step.
-* Good, because a deleted reader's values reach the log through a `/query` only as a quoted single
-  word, which `privacy.operator` says can stay.
+* Good, because a deleted reader's values reach the log through a `/query` only as a value written
+  as a single word, which `privacy.operator` says can stay.
 * Bad, because a registry that cannot be written stops every operator route that reaches tenant
   data, the restore drill and the backup route included, until it can.
 * Bad, because the statement's shape alone cannot prove which rows a `WHERE` with values matched.
@@ -134,7 +137,7 @@ the log from the registry's export.
 ## More Information
 
 * The product owner accepted the 400-day period (`AUDIT_KEPT_DAYS`) on 2026-12-01, and had
-  `privacy.operator` say that a single word the operator puts in quotes can stay in a record. No
+  `privacy.operator` say that a value the operator writes as a single word can stay in a record. No
   reader notice was needed: the service had no readers yet.
 * ADR-0030 (the registry), ADR-0036 (`/query`), ADR-0037 (the operator list), ADR-0041 and
   ADR-0045 (the backup).

@@ -35,6 +35,24 @@ describe("a /query's statement as the audit log records it", () => {
     expect(statementShape("SELECT * FROM members WHERE email = 'ana@example.com")).toBe("SELECT * FROM members WHERE email = '?'");
   });
 
+  it("masks a bare word a name cannot be, and a backslash-escaped quote's whole string", () => {
+    for (const [sql, shape] of [
+      // Not valid SQL, but recorded before SQLite parses it.
+      ["SELECT * FROM members WHERE email = ana@example.com", "SELECT * FROM members WHERE email = ?"],
+      // SQLite ends the string at \', so the rest of the name would stay outside it.
+      ["SELECT * FROM members WHERE name = 'O\\'Brien'", "SELECT * FROM members WHERE name = '?'"],
+      ["SELECT * FROM x WHERE p = C:\\Users\\ana", "SELECT * FROM x WHERE p = ?"],
+      ["SELECT * FROM x WHERE name = 王小明", "SELECT * FROM x WHERE name = ?"],
+      ["SELECT * FROM x WHERE n = 2fa1", "SELECT * FROM x WHERE n = ?"],
+    ]) {
+      expect(statementShape(sql), sql).toBe(shape);
+    }
+    // Names, qualified names, bound parameters and operators stay.
+    expect(statementShape("SELECT t.url, count(*) FROM articles t WHERE t.score >= ?1 AND t.lane <> :lane OR @a = $b LIMIT ?")).toBe(
+      "SELECT t.url, count(*) FROM articles t WHERE t.score >= ?1 AND t.lane <> :lane OR @a = $b LIMIT ?",
+    );
+  });
+
   it("keeps a quoted name only when it is shaped as a name, and masks any other quoted text as a value", () => {
     // Each quoting SQLite takes for a name: kept when its content is a name.
     expect(statementShape('SELECT "url", `title`, [score] FROM "articles"')).toBe('SELECT "url", `title`, [score] FROM "articles"');
