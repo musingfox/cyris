@@ -1,8 +1,10 @@
 // The interest map's layout (UI spec section 6, interest): d3-force, from the vendored bundle's
 // `d3`, run for a fixed number of ticks with no timer, so one graph in one order always lands on
-// the same positions. It places each tag's label too, centred under its star, and keeps every
-// label clear of every other label and star and inside the frame. It sets `interestLayout`, which
-// the map script calls and tests/test_interest_layout.py runs as it is, outside a page.
+// the same positions. It places each tag's label too, centred under its star, cut short past a
+// fixed width, and keeps every label clear of every other label and star and inside the frame.
+// The circles come first: whatever the labels need, the answer always comes out of a pass that
+// moves circles alone. It sets `interestLayout`, which the map script calls and
+// tests/test_interest_layout.py runs as it is, outside a page.
 (() => {
     // grade A: the parameters of the owner's star chart prototype (2026-11-30), tuned in Chromium
     // against the layout criteria tests/test_interest_layout.py holds: centres 28 apart, inside
@@ -43,18 +45,37 @@
     // real-length tags at every type scale (2026-11-30). At 1.5 a 60-tag map at the largest type
     // scale kept an overlap; at 3 the push outweighs the links and co-occurring groups mix.
     const LABEL_PUSH = 2;
-    // How many straightening passes the end may take; a laid-out graph needs far fewer.
+    // grade A: the widest a label may be, in Geist Mono glyphs; a longer tag is cut and ends in
+    // an ellipsis, and its hover panel and the page's table still give it whole (2026-11-30). A
+    // reader's tags have no length limit, and the map holds up to MAX_INTEREST_NODES of them:
+    // this is the widest at which 60 tags of 15 to 26 characters, with 2% to 30% of their pairs
+    // co-occurring, laid out at every type scale with no label over another or a star, on 20
+    // seeds each (tests/test_interest_layout.py holds one); at 10 one such map kept an overlap,
+    // and at 13 most did at the largest type scale.
+    const MAX_LABEL_GLYPHS = 9;
+    const ELLIPSIS = '\u2026';
+    // How many straightening passes each round of the end may take, how many passes moving
+    // circles alone may take after it, and how many rounds: a laid-out graph needs far fewer.
     const FINAL_PASSES = 500;
+    const CIRCLE_PASSES = 2000;
+    const ROUNDS = 4;
     // The least distance two centres end apart, a hair past the two radii the criteria hold.
     const CLEAR = 2 * RADIUS + 0.01;
 
     const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 
-    const labelWidth = (tag, size) => {
-        let em = 0;
-        for (const glyph of tag) em += glyph.codePointAt(0) >= WIDE_FROM ? WIDE_ADVANCE : ADVANCE;
-        return em * size;
+    const glyphEm = (glyph) => (glyph.codePointAt(0) >= WIDE_FROM ? WIDE_ADVANCE : ADVANCE);
+    // The label a tag is drawn with: the tag, or as much of it as fits before an ellipsis within
+    // MAX_LABEL_GLYPHS glyphs' width, a wide glyph counting for its own width.
+    const labelText = (tag) => {
+        const glyphs = [...tag];
+        const room = MAX_LABEL_GLYPHS * ADVANCE;
+        if (glyphs.reduce((em, glyph) => em + glyphEm(glyph), 0) <= room) return tag;
+        let em = glyphEm(ELLIPSIS), kept = 0;
+        while (em + glyphEm(glyphs[kept]) <= room) em += glyphEm(glyphs[kept++]);
+        return glyphs.slice(0, kept).join('') + ELLIPSIS;
     };
+    const labelWidth = (text, size) => [...text].reduce((em, glyph) => em + glyphEm(glyph), 0) * size;
 
     // How far boxes a and b, each [x, y, w, h], overlap along each axis, GAP included.
     const overlap = (a, b) => [
@@ -64,13 +85,14 @@
 
     // `tags` in the order the page lists them, `edges` as [a, b] pairs of those tags, in a
     // `width` × `height` box, with labels set at font size `size`. The answer maps each tag to
-    // its centre [x, y], and to its label: the point its text is centred on and its box.
+    // its centre [x, y], and to its label: the text drawn, the point it is centred on, its box.
     globalThis.interestLayout = (tags, edges, width, height, size) => {
         const nodes = tags.map((id) => {
-            const w = labelWidth(id, size);
+            const text = labelText(id);
+            const w = labelWidth(text, size);
             const side = Math.max(RADIUS, w / 2 + GAP);
             return {
-                id, w,
+                id, text, w,
                 // The label's box, from the centre: [left, top, width, height].
                 label: [-w / 2, LABEL_BELOW - ASCENT * size, w, (ASCENT + DESCENT) * size],
                 x0: side, x1: width - side,
@@ -132,11 +154,18 @@
         sim.force('link', null).force('charge', null).alpha(1);
         for (let i = 0; i < SETTLE_TICKS; i++) { sim.tick(); keepInside(); }
 
-        // The end: whatever overlap the forces left is moved out directly, circles and boxes
-        // alike, until a pass finds none.
-        const move = (a, b, dx, dy) => { a.x += dx; a.y += dy; b.x -= dx; b.y -= dy; };
-        for (let pass = 0; pass < FINAL_PASSES; pass++) {
-            let any = separate(move, 0.5);
+        // The end moves whatever overlap the forces left out directly, pair by pair. `move`
+        // shifts a by (dx, dy) and b the other way, each kept inside; what the frame stops of
+        // a's share goes to b, so a pair against the frame still parts.
+        const move = (a, b, dx, dy) => {
+            const ax = a.x + dx, ay = a.y + dy;
+            a.x = clamp(ax, a.x0, a.x1);
+            a.y = clamp(ay, a.y0, a.y1);
+            b.x = clamp(b.x - dx - (ax - a.x), b.x0, b.x1);
+            b.y = clamp(b.y - dy - (ay - a.y), b.y0, b.y1);
+        };
+        const partCircles = () => {
+            let any = false;
             for (let i = 0; i < nodes.length; i++) {
                 for (let j = i + 1; j < nodes.length; j++) {
                     const a = nodes[i], b = nodes[j];
@@ -147,14 +176,28 @@
                     move(a, b, ux * (CLEAR - d) / 2, uy * (CLEAR - d) / 2);
                 }
             }
-            keepInside();
-            if (!any) break;
+            return any;
+        };
+        const touching = () => separate(() => {}, 0);
+        // Each round moves boxes and circles together until a pass finds neither overlapping,
+        // then circles alone until none does, so every round ends with the circles apart and the
+        // answer is always one; a round that leaves no box touching another is the last.
+        for (let round = 0; round < ROUNDS; round++) {
+            for (let pass = 0; pass < FINAL_PASSES; pass++) {
+                const boxes = separate(move, 0.5);
+                const circles = partCircles();
+                if (!boxes && !circles) break;
+            }
+            for (let pass = 0; pass < CIRCLE_PASSES; pass++) {
+                if (!partCircles()) break;
+            }
+            if (!touching()) break;
         }
 
         const centres = {}, labels = {};
         for (const node of nodes) {
             centres[node.id] = [node.x, node.y];
-            labels[node.id] = {at: [node.x, node.y + LABEL_BELOW], box: labelBox(node)};
+            labels[node.id] = {text: node.text, at: [node.x, node.y + LABEL_BELOW], box: labelBox(node)};
         }
         return {centres, labels};
     };

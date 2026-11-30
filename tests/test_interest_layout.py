@@ -4,12 +4,14 @@ Both files are the ones the page inlines (`INTEREST_SCRIPTS`), loaded into node 
 other, so the code under test is the shipped code and no copy of it. The graphs are synthetic
 (`interest_graphs`), with tags `t00` to `t59`: groups of tags that co-occur mostly within their
 group, one tag that co-occurs with most, two trees, disjoint pairs, and trees with a third of the
-tags left alone. Two more carry tags as long as real ones, generic technical words. Each is drawn
-from a seed, so every run lays out the same graphs. The criteria are the ones the owner chose the
+tags left alone. Others carry long tags: generic technical words, 60 tags of 15 to 26 characters
+with 8% of their pairs co-occurring, and one tag longer than the frame. Each is drawn from a
+seed, so every run lays out the same graphs. The criteria are the ones the owner chose the
 star chart by (2026-11-30): circles of radius 14 never overlap and stay inside the frame, one
 graph always lands on the same positions, and co-occurring groups sit apart; and, since tags as
-long as real ones once drew over each other, no label box meets another or a star and every one
-is inside the frame, at every type scale.
+long as real ones once drew over each other, no label box meets another or a star, every one is
+inside the frame, and a label too long is cut with an ellipsis. The long-tagged graphs are laid
+out at every type scale.
 """
 
 import json
@@ -46,6 +48,7 @@ GROUPED = ["two-30", "two-60", "three-30", "three-60", "trees-30", "trees-60"]
 # A Geist Mono glyph's advance and the label's letter spacing, in em: the least width a label's
 # box may have to hold its tag.
 GLYPH_EM = 0.6 + 0.06
+ELLIPSIS = "\u2026"
 TYPE_SCALES = get_args(DigestConfig.model_fields["type_scale"].annotation)
 # Loads the vendored d3-force and the layout script, as the page's two first scripts, then lays
 # out each job's graph `runs` times at its label size and prints every answer.
@@ -132,18 +135,22 @@ def _boxes(name: str, scale: float) -> list[tuple[float, float, float, float]]:
     return [tuple(labels[tag]["box"]) for tag in GRAPHS[name]["tags"]]
 
 
-@pytest.mark.parametrize("name", sorted(GRAPHS))
-def test_no_two_circles_overlap(name: str) -> None:
-    centres = _centres(name)
+def _scaled_id(case: tuple[str, float]) -> str:
+    return f"{case[0]}@{case[1]}"
+
+
+@pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
+def test_no_two_circles_overlap(case: tuple[str, float]) -> None:
+    centres = _centres(*case)
 
     closest = min(math.dist(a, b) for a, b in combinations(centres, 2))
 
     assert closest >= 2 * RADIUS
 
 
-@pytest.mark.parametrize("name", sorted(GRAPHS))
-def test_every_circle_is_inside_the_frame(name: str) -> None:
-    for x, y in _centres(name):
+@pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
+def test_every_circle_is_inside_the_frame(case: tuple[str, float]) -> None:
+    for x, y in _centres(*case):
         assert RADIUS <= x <= INTEREST_MAP_WIDTH - RADIUS
         assert RADIUS <= y <= INTEREST_MAP_HEIGHT - RADIUS
 
@@ -169,10 +176,6 @@ def test_co_occurring_groups_sit_apart(name: str) -> None:
         shares.append(sum(group[tags[j]] == group[tags[i]] for j in others[:NEAREST]) / NEAREST)
 
     assert sum(shares) / len(shares) >= PURITY
-
-
-def _scaled_id(case: tuple[str, float]) -> str:
-    return f"{case[0]}@{case[1]}"
 
 
 @pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
@@ -202,14 +205,33 @@ def test_no_label_covers_another_tags_star(case: tuple[str, float]) -> None:
 
 
 @pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
-def test_each_label_box_holds_its_tag_centred_on_its_point(case: tuple[str, float]) -> None:
+def test_each_label_box_holds_its_text_centred_on_its_point(case: tuple[str, float]) -> None:
     name, scale = case
     labels = _layout(name, scale)["labels"]
     size = LABEL_SIZE * scale
 
     for tag in GRAPHS[name]["tags"]:
-        (x, y, w, h), (ax, ay) = labels[tag]["box"], labels[tag]["at"]
-        assert w >= len(tag) * GLYPH_EM * size
+        (x, y, w, h), (ax, ay), text = labels[tag]["box"], labels[tag]["at"], labels[tag]["text"]
+        assert w >= len(text) * GLYPH_EM * size
         assert h >= size
         assert math.isclose(ax, x + w / 2)
         assert y < ay < y + h
+
+
+@pytest.mark.parametrize("case", SCALED, ids=_scaled_id)
+def test_a_label_is_its_tag_or_the_tags_start_cut_with_an_ellipsis(case: tuple[str, float]) -> None:
+    labels = _layout(*case)["labels"]
+
+    for tag in GRAPHS[case[0]]["tags"]:
+        text = labels[tag]["text"]
+        assert text == tag or (text.endswith(ELLIPSIS) and tag.startswith(text[:-1]))
+
+
+def test_a_tag_longer_than_the_frame_is_cut_to_fit_it() -> None:
+    overlong = GRAPHS["one-overlong"]["tags"][0]
+
+    for scale in TYPE_SCALES:
+        label = _layout("one-overlong", scale)["labels"][overlong]
+        x, _, w, _ = label["box"]
+        assert label["text"] != overlong
+        assert x >= 0 and x + w <= INTEREST_MAP_WIDTH

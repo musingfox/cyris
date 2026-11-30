@@ -136,6 +136,19 @@ def worded(graph: dict) -> dict:
     }
 
 
+def long_tagged(n: int, seed: int, *, shortest: int = 15, longest: int = 26, share: float = 0.08):
+    """`n` tags of `shortest` to `longest` characters, two words joined and cut to length, with
+    each pair of tags co-occurring at random with probability `share`, in one group."""
+    rng = random.Random(seed)
+    tags = []
+    for i in range(n):
+        joined = "-".join(WORDS[(k * i + j) % len(WORDS)] for k, j in ((1, 0), (7, 3), (11, 5)))
+        tags.append(joined[: rng.randint(shortest, longest)].rstrip("-"))
+    tags = [tag if len(tag) >= shortest else tag + "x" * (shortest - len(tag)) for tag in tags]
+    edges = [(a, b) for a, b in combinations(tags, 2) if rng.random() < share]
+    return {"tags": tags, "group": dict.fromkeys(tags, 0), "edges": edges}
+
+
 def _graphs() -> dict[str, dict]:
     graphs = {}
     for n in (10, 15, 30, 45, 60):
@@ -146,8 +159,15 @@ def _graphs() -> dict[str, dict]:
         graphs.update(sparse(n))
     graphs["words-36"] = worded(cooccurring(36, 3, 900))
     graphs["words-60"] = worded(cooccurring(60, 3, 960))
+    graphs["long-60"] = long_tagged(60, 1060)
+    graphs["one-overlong"] = {
+        "tags": ["t" * 85, "t01", "t02"],
+        "group": {"t" * 85: 0, "t01": 0, "t02": 0},
+        "edges": [("t" * 85, "t01")],
+    }
     return graphs
 
 
 GRAPHS = _graphs()
-WORDED = ["words-36", "words-60"]
+# The graphs whose labels are as long as real tags, or longer.
+WORDED = ["words-36", "words-60", "long-60", "one-overlong"]

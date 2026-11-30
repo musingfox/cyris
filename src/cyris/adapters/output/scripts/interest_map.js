@@ -76,7 +76,7 @@
         part.star.style.setProperty('--b', node.brightness);
         const [lx, ly] = labels[node.tag].at;
         part.label = add(gLabels, 'text', {class: 'graph-name', lang: '', x: lx, y: ly, 'text-anchor': 'middle'});
-        part.label.textContent = node.tag;
+        part.label.textContent = labels[node.tag].text;
         const hit = add(gHits, 'circle', {class: 'graph-hit', cx: x, cy: y, r: HIT});
         hit.addEventListener('pointerenter', () => focus(node.tag));
         // A touch leaves as soon as it lifts; its star stays lit until a tap elsewhere.
