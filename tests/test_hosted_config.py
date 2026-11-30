@@ -358,17 +358,33 @@ def _handed() -> str:
     return body
 
 
+def _assert_handed_only_its_own() -> None:
+    """`hostedContainerEnv` copies nothing of the Worker's env in bulk and reads one value of it,
+    the reader host, so no secret reaches a container under any name, its own or a helper's.
+
+    A name check alone cannot see a secret spread in from a helper's result, which is how the
+    environment was built before ADR-0055 (`...secrets`, from `handedSecrets(env)`).
+    """
+    body = _handed()
+    assert "..." not in body
+    assert "Object." not in body
+    reads = re.findall(r"\benv\[([^\]]+)\]", body) + re.findall(r"\benv\.(\w+)", body)
+    assert reads and set(reads) == {"READER_HOST"}
+
+
 def test_the_operators_webhook_is_no_name_a_container_is_handed() -> None:
     [name] = re.findall(
         r'^export const OPERATOR_WEBHOOK = "([^"]+)";', _js("hosted_alerts.js"), re.M
     )
 
+    _assert_handed_only_its_own()
     assert name not in _handed()
 
 
 def test_the_waitlist_secrets_are_not_handed_to_a_container_and_are_set_by_hosted_sh() -> None:
     hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
 
+    _assert_handed_only_its_own()
     for name in ("CYRIS_WAITLIST_TURNSTILE_SECRET", "CYRIS_WAITLIST_ORIGINS"):
         assert name not in _handed()
         assert f"put_secret {name} " in hosted_sh
@@ -491,6 +507,7 @@ def test_a_hosted_container_is_handed_no_secret_of_any_worker() -> None:
     known = set(re.findall(r"^\s+([A-Z][A-Z0-9_]+): env\.", secrets, re.M))
 
     assert _model_secrets() and _model_secrets() <= known
+    _assert_handed_only_its_own()
     assert {name for name in known if re.search(rf"\b{name}\b", _handed())} == set()
 
 
