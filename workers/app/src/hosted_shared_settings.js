@@ -490,7 +490,8 @@ function serveStatic(request, path) {
 // `deps`: `db`, the session's tenant's object (TenantDb: settings, saveSettings, sourceList,
 // saveSource, deleteSource, setSourceReview); `registryRow()`, that tenant's registry row, whose schedule the page
 // shows; `setSchedule({times, timeZone})`, which writes the registry's schedule and its copy and
-// answers `{refused}` or not; `secrets`, the names of the operator's keys a run is handed;
+// answers `{refused}` or not; `secrets`, the names of the operator's keys the Worker holds, which
+// its model gateway adds to a run's calls and no container is handed (hosted_model.js `heldSecrets`);
 // `ownHosts`, this Worker's host names, which no feed may name; `locks`, the policy's
 // (`tenantLocks`) unless a test names others; and `voteToken()`, the session's vote token for the
 // page, or none.

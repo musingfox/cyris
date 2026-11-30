@@ -167,7 +167,8 @@ const hosted = {
       revokeAddress: (tenant) => tenantRegistry(env).revokeInboundAddress(tenant),
       addNewsletterSource: (tenant, params) => addNewsletterSource({ db: tenantDb(env, tenant), params }),
       page: sitePage,
-      // A provider's key is ready on the shared page when the operator set what its run is handed.
+      // A provider's key is ready on the shared page when the operator set it on this Worker, whose
+      // model gateway adds it to a run's calls; no container is handed it (ADR-0055).
       sharedSettings: (request, tenant, path, voteToken) =>
         handleSharedSettings(request, {
           path,
