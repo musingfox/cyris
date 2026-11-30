@@ -176,8 +176,9 @@ How it is built:
   `hosted_shared_settings.js` does. So ADR-0040's pin holds at the Worker, even for a container
   that skips `pin_tenant_settings`.
 * **A spent month gets the gateway registered spent.** The run object reads
-  `registry.budget(tenant)` in `intercept`. When the month is spent, it registers the same
-  `ModelGateway` with `props: { tenant, spent: true }`, which answers every call `402`. A container
+  `registry.budget(tenant)` in `intercept`. When the month was already spent as the run started,
+  it registers the same `ModelGateway` with `props: { tenant, spent: true }`, which answers every
+  call `402`. A container
   that ignores its own `SpendLedger.spent()` answer still cannot spend. This is ADR-0038's check,
   once per run as it starts, enforced where the container cannot skip it. A registry that cannot be
   read leaves the gateway open and logs `ai allowance unread; model gateway open`, as the ledger
@@ -218,7 +219,9 @@ How it is built:
   parser gets a gateway that is bound to its own tenant, pinned to one model, and pointed at two
   fixed upstreams. It does not get a key.
 * Good, because a container can no longer go around the ledger by calling the provider directly
-  with the key. With the spent-month handler, the Worker enforces a spent month too.
+  with the key. With the spent-month handler, the Worker also holds a run to a month that was
+  already spent as it started. A run that passes its allowance part-way keeps its calls, as
+  ADR-0038 lets it finish.
 * Good, because the Worker enforces the model pin (ADR-0040). The wiring keeps Clef out of hosted,
   not only the vote-order pin (ADR-0049).
 * Good, because rotating a key is a change to a Worker secret. The next start uses it, and the

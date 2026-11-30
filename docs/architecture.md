@@ -692,8 +692,8 @@ Cloudflare token among them: it reaches its own tenant's object, the operator's 
 spend ledger and its model and embedder only through gateways its run object binds to that tenant
 (ADR-0028, ADR-0035, ADR-0038, ADR-0055). The model gateway (`workers/app/src/hosted_model.js`)
 sends each call to Anthropic's or Cloudflare's own API with the Worker's key, for the policy's model
-alone, follows no redirect, and answers every call 402 while the tenant's month is spent; a run is
-not started without the model's key. The operator reaches one tenant with
+alone, follows no redirect, and answers every call 402 when the tenant's month was already spent as
+the run started; a run is not started without the model's key. The operator reaches one tenant with
 `cyris --tenant <id>` (ADR-0036). What the Worker refuses, and the procedure, are
 `docs/hosted-tenants.md`.
 

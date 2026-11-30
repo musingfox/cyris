@@ -12,8 +12,8 @@ a monthly AI allowance, held in the operator's registry where no run container c
   and reports the meter, as the run ends, failed or not. Both go to `SPEND_ORIGIN`, which the
   hosted Worker intercepts and answers with a gateway bound to this tenant (`SpendGateway`).
 * The calls the meter counts go to `MODEL_ORIGIN`, the tenant's model gateway, which adds the
-  Worker's key, since the run holds none, and refuses every call while the month is spent
-  (`ModelGateway` in workers/app/src/hosted_model.js, ADR-0055).
+  Worker's key, since the run holds none, and refuses every call when the month was already spent
+  as the run started (`ModelGateway` in workers/app/src/hosted_model.js, ADR-0055).
 
 Why the allowance lives in the registry, why a run is checked only as it is wired, and why an
 unreachable ledger lets the run spend: docs/decisions/0038-a-hosted-tenants-ai-spend-is-metered-

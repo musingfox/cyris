@@ -122,8 +122,9 @@ These hold whatever a step below does; the code named with each is where it is e
 - **The model gateway adds your key and sends a call nowhere else.** It answers a tenant's
   Messages call and its Workers AI embedding batch alone, sends each to Anthropic's or Cloudflare's
   own API with the Worker's key in headers it builds itself, for the policy's model alone, and
-  follows no redirect. While the registry says the tenant's month is spent, it answers every call
-  402 (ADR-0055).
+  follows no redirect. When the tenant's month was already spent as the run started, it answers
+  every call of that run 402 (ADR-0055). A run that passes its allowance part-way keeps its
+  calls and finishes with its AI, as ADR-0038 lets it.
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
   server**, since a tenant's runs are this Worker's to start (ADR-0036).
 
@@ -314,10 +315,12 @@ it must start with `https://`. The sender is not secret; it is set the same way 
 `wrangler.hosted.toml` names no one's address. The two hosts are not set here: they are
 `wrangler.hosted.toml`'s vars, deployed with it. Every link a tenant's run gives, and every
 sign-in mail, points at the reader host. No other secret is needed. A hosted container is handed
-only the model keys, the account id and the reader host. It gets no D1 token, no Pages project,
-no Worker URL, not the operator host and not the webhook (`hostedContainerEnv`). A run posts its
-alerts to the Worker, which forwards them to the webhook. The Worker starts no run without the
-reader host.
+the reader host and its tenant's own values, its tenant id and its members' addresses, and
+nothing of the Worker's secrets (`hostedContainerEnv` in `workers/app/src/hosted_container.js`).
+It gets no model key, no Cloudflare token or account id, no D1 token, no Pages project, no Worker
+URL, not the operator host and not the webhook: the Worker's model gateway adds the keys to its
+calls ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). A run posts its alerts to the Worker, which forwards them to the webhook.
+The Worker starts no run without the reader host or `ANTHROPIC_API_KEY`.
 
 ## 4. Wait for the container application
 
@@ -506,7 +509,11 @@ Each run's model calls go through its model gateway, since no container holds a 
 ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). Once both runs are
 done, `scripts/hosted.sh spend` shows each tenant's `llm_usd` above 0, which only a call the
 gateway keyed can cost. A call the gateway refused leaves a `model call refused` line in the
-Worker's logs with the tenant, the status and the reason; a run of this release makes none.
+Worker's logs with the tenant, the status and the reason. A run of this release makes one only
+when it embeds, with vote similarity on or a topic tracked, and the Worker lacks
+`CLOUDFLARE_EMBEDDING_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID`: each embedding batch is then
+answered 503 naming the secret, and the run's vote similarity fails while its digest goes on. Set
+the secret (step 3). Any other refused call is a container doing what its run does not.
 
 ## 8. Check that each tenant holds only its own rows
 
@@ -614,10 +621,11 @@ refusals:
 The operator pays for every model call, so each tenant has a monthly AI allowance, 2.25 USD
 unless you set another. Every run reports what it spent to the registry when it ends, failed or
 not. A run that starts with its tenant's month already spent calls no model. It makes the plain
-list, and its page says the allowance is used up. Its model gateway answers any call it made
-anyway with 402, so the Worker holds it to the month too
-([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). Months are UTC, and every allowance comes back
-at 00:00 UTC on the first. An allowance of 0 turns the tenant's AI off: its page says so, and
+list, and its page says the allowance is used up. Its model gateway, registered when the month
+was already spent as the run started, answers any call it made anyway with 402, so the Worker
+holds it to the month too ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). A run that passes its allowance
+part-way still finishes with its AI. Months are UTC, and every allowance comes back at 00:00 UTC
+on the first. An allowance of 0 turns the tenant's AI off: its page says so, and
 does not promise the next month. Why it works this way is
 [ADR-0038](decisions/0038-a-hosted-tenants-ai-spend-is-metered-in-the-registry.md).
 

@@ -156,10 +156,11 @@ export class TenantContainer extends DurableObject {
     return sameRun(await this.ctx.storage.get(TOLD), run);
   }
 
-  // The model gateway's props for this start: this tenant, and `spent` while its month is spent,
-  // so a container that ignores its own ledger's answer still gets no call keyed (ADR-0055). Read
-  // once per start, as the run reads its ledger (ADR-0038); a registry that cannot say leaves the
-  // gateway open, as the ledger fails open, and the run's own ledger then tells the operator.
+  // The model gateway's props for this start: this tenant, and `spent` when its month is already
+  // spent as the start is made, so a container that ignores its own ledger's answer still gets no
+  // call keyed (ADR-0055). Read once per start, as the run reads its ledger (ADR-0038): a run that
+  // passes its allowance part-way keeps its calls and finishes. A registry that cannot say leaves
+  // the gateway open, as the ledger fails open, and the run's own ledger then tells the operator.
   async #modelProps() {
     try {
       const month = await tenantRegistry(this.env).budget(this.tenant);
