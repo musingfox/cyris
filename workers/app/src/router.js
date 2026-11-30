@@ -307,7 +307,12 @@ export async function handleRequest(request, env, deps) {
     }
     if (scale !== 1) for (const name of VALIDATORS) headers.delete(name);
     const proxied = new Request(origin + url.pathname + url.search, new Request(request, { headers }));
-    return sized(await deps.fetchImpl(proxied), scale, deps);
+    const upstream = await deps.fetchImpl(proxied);
+    // The archive origin's Access answers the Worker's service token with a CF_Authorization cookie
+    // of its own application; passed on, it would replace the reader's sign-in on this host.
+    const kept = new Response(upstream.body, upstream);
+    kept.headers.delete("Set-Cookie");
+    return sized(kept, scale, deps);
   }
 
   // Access has already signed the reader in, so /login only sends them back where they came from.

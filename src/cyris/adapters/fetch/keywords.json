@@ -50,8 +50,8 @@
     }
   },
 
-  "_comment_system_senders": "Exact addresses whose mail never becomes a newsletter source, and stays the unknown sender's it was before sources were made: held on a hosted tenant, acked self-hosted. Gmail's forwarding confirmation is one: it is no newsletter, so it must not make a source the reader would then have to stop, and on a hosted tenant its code stays readable in the operator's report.",
-  "system_senders": ["forwarding-noreply@google.com"],
+  "_comment_system_senders": "Exact addresses whose mail never becomes a newsletter source, and stays the unknown sender's it was before sources were made: held on a hosted tenant, acked self-hosted. Gmail's forwarding confirmation is one: it is no newsletter, so it must not make a source the reader would then have to stop, and on a hosted tenant its code stays readable in the operator's report. Substack's no-reply address is another: it sends notices such as new notes from writers the reader follows, while each publication mails from its own address.",
+  "system_senders": ["forwarding-noreply@google.com", "no-reply@substack.com"],
 
   "_comment_links": "What makes a link in a newsletter something other than the article. reject_host_patterns are regexes because these hosts are numbered (campaign-archive1, 2, ...); everything else is a plain list. A share entry needs both a host and how its share path looks, and the two path keys are not interchangeable: path_contains is a substring, path_segment_prefix matches the path exactly or followed by a slash, so /share matches /share and /share/x but not /share-tips.",
   "reject_hosts": ["mailchi.mp", "list-manage.com"],

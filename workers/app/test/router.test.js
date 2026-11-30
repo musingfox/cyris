@@ -997,6 +997,20 @@ describe("ArchiveOriginServiceToken", () => {
     expect(sent.get("cf-access-client-extra")).toBeNull();
   });
 
+  it.each([1, 1.125])("passes no Set-Cookie from the archive origin on at type scale %s", async (scale) => {
+    const resp = await handleRequest(
+      request("GET", "/"),
+      env(TOKEN),
+      makeDeps({
+        scale,
+        fetchHeaders: { "Content-Type": "text/html", "Set-Cookie": "CF_Authorization=pages; Path=/" },
+      }),
+    );
+
+    expect(resp.status).toBe(200);
+    expect(resp.headers.get("Set-Cookie")).toBeNull();
+  });
+
   it("never sends the token to the container", async () => {
     const deps = makeDeps();
     await handleRequest(request("GET", "/settings", { jwt: await accessJwt() }), env(TOKEN), deps);
