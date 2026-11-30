@@ -129,11 +129,9 @@ details.more p { margin-top: var(--s-2); }
 .issue-bar-inner { max-width: 1240px; margin: 0 auto; padding: var(--s-3) var(--s-4); display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; }
 .issue-id { display: flex; gap: var(--s-3); align-items: baseline; }
 .graph-map { display: block; width: 100%; height: auto; margin-top: var(--s-6); }
-.graph-edge { stroke: var(--border-strong); stroke-width: 1; }
 .graph-node.up { fill: color-mix(in srgb, var(--accent) calc(50% + 50% * var(--b)), var(--text-faint)); }
 .graph-node.down { fill: color-mix(in srgb, var(--text-dim) calc(50% + 50% * var(--b)), var(--text-faint)); }
 .graph-node.mixed { fill: none; stroke: var(--text-dim); stroke-width: 1.5; }
-.graph-label { fill: var(--text); font-family: var(--font-mono); font-size: calc(12px * var(--type-scale)); }
 .read-progress { position: fixed; top: calc(var(--bar-h) - 3px); left: 0; right: 0; z-index: 11; max-width: 1240px; height: 3px; margin: 0 auto; padding: 0 var(--s-4); display: flex; pointer-events: none; }
 .read-progress span { flex: 1 1 0; min-width: 0; background: var(--border-strong); }
 .read-progress span + span { border-left: 1px solid var(--bg); }
