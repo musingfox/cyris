@@ -100,6 +100,33 @@ def test_the_default_file_names_nothing_hosted_and_defines_no_environment() -> N
     assert _classes(config) == {"CyrisContainer"}
 
 
+def test_the_hosted_worker_is_reached_only_on_its_two_custom_domains() -> None:
+    """No workers.dev and no Preview URL: each would be a public hostname outside both hosts.
+
+    So every request the Worker routes came to the reader host or the operator host, which the
+    Access application covers whole (ADR-0033).
+    """
+    hosted = _toml("wrangler.hosted.toml")
+    reader, operator = (hosted["vars"][_host_name(c)] for c in ("READER_HOST", "OPERATOR_HOST"))
+
+    assert hosted["workers_dev"] is False
+    assert hosted["preview_urls"] is False
+    assert hosted["routes"] == [
+        {"pattern": reader, "custom_domain": True},
+        {"pattern": operator, "custom_domain": True},
+    ]
+
+
+def test_the_default_file_keeps_its_own_hosts_and_names_neither_hosted_one() -> None:
+    hosted = _toml("wrangler.hosted.toml")
+    text = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
+    default = tomllib.loads(text)
+
+    assert default["workers_dev"] is True
+    assert "routes" not in default
+    assert [h for h in (r["pattern"] for r in hosted["routes"]) if h in text] == []
+
+
 def test_the_default_worker_bundles_no_hosted_module() -> None:
     reached = _imports("index.js")
 
@@ -186,7 +213,6 @@ def test_the_hosted_file_runs_the_same_image_on_the_same_runtime() -> None:
         ROOT / default["containers"][0]["image"]
     ).resolve()
     assert hosted["compatibility_date"] == default["compatibility_date"]
-    assert (hosted["workers_dev"], hosted["preview_urls"]) == (True, False)
 
 
 def test_a_pending_container_monitor_keeps_the_tenant_object_in_memory() -> None:
