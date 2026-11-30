@@ -5,6 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { Lifecycle, NO_INSTANCE } from "./container.js";
 import { OPS_HOST, alertOperator, workerAlert } from "./hosted_alerts.js";
+import { READER_HOST } from "./hosted_hosts.js";
 import { SPEND_HOST } from "./hosted_spend.js";
 import { DB_HOST, TENANT } from "./tenant_db.js";
 import { tenantRegistry } from "./tenant_registry.js";
@@ -41,17 +42,6 @@ const HOSTED_SECRETS = [
 // The names of HOSTED_SECRETS the operator set, which every run container is handed; the shared
 // settings page names a provider's key ready only when its are among them.
 export const handedSecrets = (env) => HOSTED_SECRETS.filter((name) => env[name] != null && env[name] !== "");
-
-// The hosted Worker's two hosts (ADR-0033), each a custom domain wrangler.hosted.toml routes and
-// names in its vars. The reader host is where readers sign in and read, which a tenant's links and
-// its sign-in mail point at (ADR-0029); every container gets it under the same name. The
-// operator host serves only the operator's routes, wholly behind Access; no container gets it.
-// Not hosted_alerts.js's OPS_HOST, which is the alert gateway's host inside a container.
-export const READER_HOST = "CYRIS_STORE_HOSTED_READER_HOST";
-export const OPERATOR_HOST = "CYRIS_STORE_HOSTED_OPERATOR_HOST";
-
-// This Worker's own host names, lower-cased, which no tenant's feed may name.
-export const ownHosts = (env) => [env[READER_HOST], env[OPERATOR_HOST]].filter(Boolean).map((host) => host.toLowerCase());
 
 // The run object's storage key for the alert kind a run reported its end with (ADR-0035): set by
 // OperatorAlertGateway, cleared before every start, read when the container stops abnormally.

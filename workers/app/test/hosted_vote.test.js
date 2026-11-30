@@ -24,6 +24,9 @@ const SEEDED_SCHEDULE = { times: ["08:00"], timeZone: "UTC" };
 const DOMAIN = "app.cyris.example";
 const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
+// Where a request for `path` goes: an operator's /hosted/ route to the operator host, any other to
+// the reader host.
+const originOf = (path) => `https://${path.startsWith("/hosted/") ? OPERATOR_DOMAIN : DOMAIN}`;
 const HTML = "text/html; charset=utf-8";
 const AT = new Date("2026-11-21T06:00:00Z");
 const ALPHA_URL = "https://alpha.example/story";
@@ -136,7 +139,7 @@ async function call(path, { method = "GET", session, operator = false, headers =
     sent.set("Content-Type", "application/json");
     payload = JSON.stringify(body);
   }
-  const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: sent, body: payload }), env, ctx);
+  const response = await worker.fetch(new Request(`${originOf(path)}${path}`, { method, headers: sent, body: payload }), env, ctx);
   await Promise.all(ctx.pending.splice(0));
   return response;
 }

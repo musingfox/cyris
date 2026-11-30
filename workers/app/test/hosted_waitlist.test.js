@@ -19,11 +19,14 @@ import {
   parseAllowedOrigins,
 } from "../src/hosted_waitlist.js";
 import { namespace, registryNamespace, registryObject } from "./sql_storage.js";
+import { HOSTS, originFor } from "./hosts.js";
 
 const AT = new Date("2026-11-25T12:00:00Z");
 const later = (ms) => new Date(AT.getTime() + ms);
 const ORIGIN = "https://cyris.musingfox.com";
-const WORKER_ORIGIN = "https://readcyris.com";
+// The Worker's reader host, which takes the waitlist's signups, and its operator host.
+const WORKER_ORIGIN = originFor("/waitlist");
+const OPERATOR_ORIGIN = originFor("/hosted/");
 const SECRET = "turnstile-test-secret";
 const BASE_ENV = {
   CYRIS_WAITLIST_ORIGINS: ORIGIN,
@@ -36,7 +39,7 @@ const { privateKey, publicKey } = await generateKeyPair("RS256");
 const JWK = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "sig" };
 const ACCESS_KEYS = { keySet: createLocalJWKSet({ keys: [JWK] }), issuer: `https://${TEAM}` };
 const OPERATOR = "operator-token.access";
-const OP_ENV = { CYRIS_ACCESS_TEAM_DOMAIN: TEAM, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR };
+const OP_ENV = { CYRIS_ACCESS_TEAM_DOMAIN: TEAM, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS };
 
 const accessJwt = (claims = { common_name: OPERATOR }) =>
   new SignJWT(claims)
@@ -351,12 +354,12 @@ describe("hosted router + Worker end-to-end waitlist routes", () => {
 
     // Unauthenticated requests are refused 403
     expect(
-      (await handleHostedRequest(new Request(`${WORKER_ORIGIN}/hosted/waitlist`), OP_ENV, deps)).status,
+      (await handleHostedRequest(new Request(`${OPERATOR_ORIGIN}/hosted/waitlist`), OP_ENV, deps)).status,
     ).toBe(403);
     expect(
       (
         await handleHostedRequest(
-          new Request(`${WORKER_ORIGIN}/hosted/waitlist/remove`, {
+          new Request(`${OPERATOR_ORIGIN}/hosted/waitlist/remove`, {
             method: "POST",
             body: JSON.stringify({ email: "alice@example.com" }),
           }),
@@ -368,7 +371,7 @@ describe("hosted router + Worker end-to-end waitlist routes", () => {
 
     const jwt = await accessJwt();
     const list = await handleHostedRequest(
-      new Request(`${WORKER_ORIGIN}/hosted/waitlist`, { headers: { "Cf-Access-Jwt-Assertion": jwt } }),
+      new Request(`${OPERATOR_ORIGIN}/hosted/waitlist`, { headers: { "Cf-Access-Jwt-Assertion": jwt } }),
       OP_ENV,
       deps,
     );
@@ -380,7 +383,7 @@ describe("hosted router + Worker end-to-end waitlist routes", () => {
 
     // Cross-site POST is refused 403 even with Access JWT
     const cross = await handleHostedRequest(
-      new Request(`${WORKER_ORIGIN}/hosted/waitlist/remove`, {
+      new Request(`${OPERATOR_ORIGIN}/hosted/waitlist/remove`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: "https://evil.example" },
         body: JSON.stringify({ email: "alice@example.com" }),
@@ -391,7 +394,7 @@ describe("hosted router + Worker end-to-end waitlist routes", () => {
     expect(cross.status).toBe(403);
 
     const removed = await handleHostedRequest(
-      new Request(`${WORKER_ORIGIN}/hosted/waitlist/remove`, {
+      new Request(`${OPERATOR_ORIGIN}/hosted/waitlist/remove`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/json" },
         body: JSON.stringify({ email: "alice@example.com" }),
@@ -403,7 +406,7 @@ describe("hosted router + Worker end-to-end waitlist routes", () => {
     expect(await removed.json()).toEqual({ removed: { email: "alice@example.com" } });
 
     const missing = await handleHostedRequest(
-      new Request(`${WORKER_ORIGIN}/hosted/waitlist/remove`, {
+      new Request(`${OPERATOR_ORIGIN}/hosted/waitlist/remove`, {
         method: "POST",
         headers: { "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/json" },
         body: JSON.stringify({ email: "alice@example.com" }),

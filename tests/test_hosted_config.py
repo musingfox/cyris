@@ -395,7 +395,7 @@ def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() ->
 
 
 def _host_name(const: str) -> str:
-    [name] = re.findall(rf'^export const {const} = "(\w+)";', _js("hosted_container.js"), re.M)
+    [name] = re.findall(rf'^export const {const} = "(\w+)";', _js("hosted_hosts.js"), re.M)
     return name
 
 

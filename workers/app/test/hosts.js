@@ -1,0 +1,11 @@
+// The hosted Worker's two hosts as the suites bind them (hosted_hosts.js, ADR-0033): readers sign
+// in and read on the first, and only the operator's /hosted/ routes are served on the second.
+export const READER = "app.cyris.example";
+export const OPERATOR = "ops.cyris.example";
+
+// The vars wrangler.hosted.toml sets, under the names the Worker reads.
+export const HOSTS = { CYRIS_STORE_HOSTED_READER_HOST: READER, CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR };
+
+// The origin a request for `path` goes to: the operator host for a /hosted/ route, the reader host
+// for any other.
+export const originFor = (path) => `https://${path.startsWith("/hosted/") ? OPERATOR : READER}`;

@@ -5,7 +5,8 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import { ALERT_TIMEOUT_MS, OPERATOR_WEBHOOK, OPS_HOST } from "../src/hosted_alerts.js";
 import { SPEND_HOST } from "../src/hosted_spend.js";
-import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv, ownHosts } from "../src/hosted_container.js";
+import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv } from "../src/hosted_container.js";
+import { ownHosts } from "../src/hosted_hosts.js";
 import { handleHostedRequest } from "../src/hosted_router.js";
 import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
@@ -883,7 +884,17 @@ const JWK = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "si
 const ACCESS_KEYS = { keySet: createLocalJWKSet({ keys: [JWK] }), issuer: `https://${TEAM}` };
 // The service token the operator signs in with: its Client ID, which Access signs in as `common_name`.
 const OPERATOR = "operator-token.access";
-const ENV = { CYRIS_ACCESS_TEAM_DOMAIN: TEAM, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR };
+// The Worker's two hosts (ADR-0033): readers sign in and read on the first, and only the operator's
+// /hosted/ routes are served on the second.
+const APP = "app.cyris.example";
+const OPS = "ops.cyris.example";
+const ENV = {
+  CYRIS_ACCESS_TEAM_DOMAIN: TEAM,
+  CYRIS_ACCESS_AUD: AUD,
+  CYRIS_HOSTED_OPERATORS: OPERATOR,
+  CYRIS_STORE_HOSTED_READER_HOST: APP,
+  CYRIS_STORE_HOSTED_OPERATOR_HOST: OPS,
+};
 
 const accessJwt = (claims = { common_name: OPERATOR }) =>
   new SignJWT(claims)
@@ -894,9 +905,29 @@ const accessJwt = (claims = { common_name: OPERATOR }) =>
     .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
     .sign(privateKey);
 
-async function operator(method, path, { signedIn = true, claims } = {}) {
-  const headers = signedIn ? { "Cf-Access-Jwt-Assertion": await accessJwt(claims) } : {};
-  return new Request(`https://cyris-hosted.example.workers.dev${path}`, { method, headers });
+// A request on `host`, the operator host unless named, with the operator's Access JWT unless
+// `signedIn` is false, and any `headers` beside it.
+async function operator(method, path, { signedIn = true, claims, host = OPS, headers = {} } = {}) {
+  const sent = signedIn ? { "Cf-Access-Jwt-Assertion": await accessJwt(claims), ...headers } : headers;
+  return new Request(`https://${host}${path}`, { method, headers: sent });
+}
+
+// Deps that record every call made through them, and answer each with nothing found.
+function recordingDeps() {
+  const calls = [];
+  const deps = new Proxy(
+    { accessKeys: ACCESS_KEYS },
+    {
+      get: (target, name) =>
+        name in target
+          ? target[name]
+          : async (...args) => {
+              calls.push(name);
+              return null;
+            },
+    },
+  );
+  return { deps, calls };
 }
 
 // What the registry answers for each tenant the routes are asked about.
@@ -927,6 +958,124 @@ function hostedDeps({ timeZone = "UTC", queued = { queued: { id: 1 } } } = {}) {
   };
 }
 
+describe("the hosted Worker's two hosts", () => {
+  // Every reader path the Worker serves on the reader host, each with a stale session cookie.
+  const READER_PATHS = [
+    ["GET", "/login"],
+    ["POST", "/login"],
+    ["GET", "/login/confirm"],
+    ["POST", "/login/confirm"],
+    ["GET", "/logout"],
+    ["POST", "/logout"],
+    ["GET", "/t/alpha/"],
+    ["GET", "/t/alpha/settings"],
+    ["GET", "/api/settings"],
+    ["GET", "/static/settings.js"],
+    ["GET", "/privacy"],
+    ["GET", "/terms"],
+    ["POST", "/waitlist"],
+    ["POST", "/api/vote"],
+  ];
+  const STALE = { Cookie: "__Host-reader_session=stale" };
+
+  it("serve the operator's routes on the operator host, behind the Access check there", async () => {
+    const deps = hostedDeps();
+
+    const admitted = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report"), ENV, deps);
+    const refused = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { signedIn: false }), ENV, deps);
+
+    expect(admitted.status).toBe(200);
+    expect(refused.status).toBe(403);
+    expect(deps.calls).toEqual([["report", "alpha"]]);
+  });
+
+  it("answer 404 for every /hosted/ path on the reader host, even with the operator's Access sign-in", async () => {
+    for (const [method, path] of [
+      ["GET", "/hosted/tenants/alpha/report"],
+      ["POST", "/hosted/tenants/alpha/seed"],
+      ["POST", "/hosted/tenants/alpha/query"],
+      ["GET", "/hosted/spend"],
+      ["GET", "/hosted/waitlist"],
+      ["GET", "/hosted/nothing"],
+    ]) {
+      for (const signedIn of [true, false]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator(method, path, { host: APP, signedIn }), ENV, deps);
+        expect(response.status, `${method} ${path}`).toBe(404);
+        expect(await response.json()).toEqual({ error: "not found" });
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  it("serve nothing but /hosted/ on the operator host: no sign-in, no page, and never a reader cookie", async () => {
+    for (const [method, path] of [...READER_PATHS, ["GET", "/"], ["GET", "/hosted"], ["GET", "/settings"]]) {
+      for (const signedIn of [true, false]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator(method, path, { signedIn, headers: STALE }), ENV, deps);
+        expect(response.status, `${method} ${path}`).toBe(404);
+        expect(response.headers.get("Set-Cookie"), `${method} ${path}`).toBeNull();
+        expect(calls, `${method} ${path}`).toEqual([]);
+      }
+    }
+  });
+
+  it("still serve the reader's paths on the reader host", async () => {
+    const { deps } = recordingDeps();
+
+    const page = await handleHostedRequest(await operator("GET", "/t/alpha/", { host: APP, signedIn: false }), ENV, deps);
+    const legal = await handleHostedRequest(await operator("GET", "/privacy", { host: APP, signedIn: false }), ENV, deps);
+
+    // No session: the reader is sent to sign in on this host.
+    expect(page.status).toBe(302);
+    expect(page.headers.get("Location")).toBe("/login");
+    expect(legal.status).toBe(200);
+  });
+
+  it("answer 404 on the reader host for a path no reader route matches, and never fall through to the operator's", async () => {
+    for (const path of ["/", "/settings", "/hosted", "/hostedx/tenants/alpha/report", "/anything"]) {
+      for (const signedIn of [true, false]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator("GET", path, { host: APP, signedIn }), ENV, deps);
+        expect(response.status, path).toBe(404);
+        expect(await response.json()).toEqual({ error: "not found" });
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  it("answer 404 for every path on a host that is neither, the old workers.dev one included", async () => {
+    for (const host of ["cyris-hosted.example.workers.dev", "other.example", `${OPS}.evil.example`]) {
+      for (const [method, path] of [...READER_PATHS, ["GET", "/hosted/tenants/alpha/report"], ["GET", "/"]]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator(method, path, { host, headers: STALE }), ENV, deps);
+        expect(response.status, `${host} ${method} ${path}`).toBe(404);
+        expect(response.headers.get("Set-Cookie")).toBeNull();
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  it("answer 404 for every path when the Worker names neither host", async () => {
+    const env = { ...ENV, CYRIS_STORE_HOSTED_READER_HOST: undefined, CYRIS_STORE_HOSTED_OPERATOR_HOST: undefined };
+    for (const host of [APP, OPS]) {
+      const { deps, calls } = recordingDeps();
+      const response = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { host }), env, deps);
+      expect(response.status).toBe(404);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("match a host in any case the request or the setting spells it", async () => {
+    const env = { ...ENV, CYRIS_STORE_HOSTED_OPERATOR_HOST: "Ops.Cyris.Example" };
+    const deps = hostedDeps();
+
+    const response = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { host: "OPS.cyris.example" }), env, deps);
+
+    expect(response.status).toBe(200);
+  });
+});
+
 describe("the hosted Worker's operator routes", () => {
   it("refuse every request without an Access sign-in, before naming any tenant", async () => {
     for (const [method, path] of [
@@ -935,8 +1084,7 @@ describe("the hosted Worker's operator routes", () => {
       ["POST", "/hosted/tenants/alpha/run?period=morning"],
       ["GET", "/hosted/tenants/alpha/report"],
       ["GET", "/hosted/tenants/nobody/report"],
-      ["GET", "/"],
-      ["GET", "/settings"],
+      ["GET", "/hosted/nothing"],
     ]) {
       const deps = hostedDeps();
       const response = await handleHostedRequest(await operator(method, path, { signedIn: false }), ENV, deps);
@@ -947,7 +1095,8 @@ describe("the hosted Worker's operator routes", () => {
 
   it("refuse them all on a Worker with no Access settings", async () => {
     const deps = hostedDeps();
-    const response = await handleHostedRequest(await operator("POST", "/hosted/tenants/alpha/seed"), {}, deps);
+    const hostsOnly = { CYRIS_STORE_HOSTED_READER_HOST: APP, CYRIS_STORE_HOSTED_OPERATOR_HOST: OPS };
+    const response = await handleHostedRequest(await operator("POST", "/hosted/tenants/alpha/seed"), hostsOnly, deps);
 
     expect(response.status).toBe(403);
     expect(deps.calls).toEqual([]);
@@ -1009,11 +1158,13 @@ describe("the hosted Worker's operator routes", () => {
       await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/seed"), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/hosted/tenants/charlie/report"), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { signedIn: false }), ENV, hostedDeps()),
-      await handleHostedRequest(await operator("GET", "/"), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/hosted/nothing"), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/t/alpha/", { signedIn: false, host: APP }), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/t/alpha/", { signedIn: false }), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { host: APP }), ENV, hostedDeps()),
     ];
 
-    expect(answers.map((response) => response.status)).toEqual([200, 200, 405, 404, 403, 404, 302]);
+    expect(answers.map((response) => response.status)).toEqual([200, 200, 405, 404, 403, 404, 302, 404, 404]);
     for (const response of answers) {
       expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
       expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");

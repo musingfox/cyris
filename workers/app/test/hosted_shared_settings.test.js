@@ -31,6 +31,9 @@ import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace, tenantDb }
 const DOMAIN = "app.cyris.example";
 const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
+// Where a request for `path` goes: an operator's /hosted/ route to the operator host, any other to
+// the reader host.
+const originOf = (path) => `https://${path.startsWith("/hosted/") ? OPERATOR_DOMAIN : DOMAIN}`;
 const STATIC_DIR = new URL("../../../src/cyris/entrypoints/static/", import.meta.url);
 
 let bound;
@@ -88,7 +91,7 @@ async function call(path, { method = "GET", session, headers = {}, body, raw } =
     sent.set("Content-Type", "application/json");
     payload = JSON.stringify(body);
   }
-  const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: sent, body: payload }), env, ctx);
+  const response = await worker.fetch(new Request(`${originOf(path)}${path}`, { method, headers: sent, body: payload }), env, ctx);
   await Promise.all(ctx.pending.splice(0));
   return response;
 }
@@ -232,10 +235,10 @@ describe("GET /t/<tenant>/settings", () => {
     expect((await call("/t/alpha/settings", { session })).headers.get("Location")).toBe("/login");
   });
 
-  it("leaves the operator's /settings refused, as every path outside /t/ is to a reader", async () => {
+  it("leaves /settings a 404 to a reader, as every path no reader's route matches is", async () => {
     const session = await signIn();
 
-    expect((await call("/settings", { session })).status).toBe(403);
+    expect((await call("/settings", { session })).status).toBe(404);
   });
 
   // The two links of the site bar the run writes into a tenant's digest pages
@@ -1113,10 +1116,9 @@ describe("the Sources tab: what a hosted tenant is held to", () => {
 
   it("refuses this Worker's own hosts, the reader's and the operator's, whatever their names", async () => {
     const session = await signIn();
-    env.CYRIS_STORE_HOSTED_READER_HOST = "digest.example.com";
     env.CYRIS_STORE_HOSTED_OPERATOR_HOST = "Ops.Digest.example.com";
 
-    const own = await sourceCall(session, "POST", "/api/sources", { name: "Own", url: "https://digest.example.com/feed" });
+    const own = await sourceCall(session, "POST", "/api/sources", { name: "Own", url: `https://${DOMAIN}/feed` });
     const ops = await sourceCall(session, "POST", "/api/sources", { name: "Ops", url: "https://ops.digest.example.com/hosted/spend" });
     const other = await sourceCall(session, "POST", "/api/sources", { name: "Other", url: "https://digest.example.org/feed" });
 
