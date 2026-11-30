@@ -423,8 +423,9 @@ No table here lists the settings; each grade's own home is the list.
   [ADR-0008](decisions/0008-worker-bearers-split-by-published-versus-secret.md). The hosted
   Worker's secrets stay in that Worker, and a tenant's run container is handed none of them: the
   model keys its model gateway adds to a run's calls are `MODEL_SECRETS` in
-  `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets, and
-  `tests/test_hosted_config.py` holds that `hostedContainerEnv` names none of `SECRETS`
+  `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets.
+  `tests/test_hosted_config.py` holds that `hostedContainerEnv` names none of `SECRETS`, spreads
+  nothing and reads no value of the Worker's env but the reader host
   ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)).
 - **D**: `src/cyris/settings_fields.json`, from which every grade-D key list and the settings page
   derive.

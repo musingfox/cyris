@@ -276,7 +276,10 @@ How it is built:
     finds neither their names nor their values in the environment.
   * `tests/test_hosted_config.py`, `test_a_hosted_container_is_handed_no_secret_of_any_worker` and
     `test_every_secret_the_model_gateway_sends_with_is_one_hosted_sh_sets`, replace the guards that
-    read the `HOSTED_SECRETS` block.
+    read the `HOSTED_SECRETS` block. With the webhook and waitlist guards, the first asserts that
+    `hostedContainerEnv` spreads nothing, calls no `Object.*` copy and reads no value of the
+    Worker's env but the reader host. All three fail on the code before this ADR, which spread a
+    helper's result and named no secret.
 * Criterion 2, the run's calls go through the gateway with the Worker's key:
   * `workers/app/test/hosted_model.test.js` checks that a Messages call reaches
     `https://api.anthropic.com/v1/messages` with the Worker's key in headers of the gateway's own,
