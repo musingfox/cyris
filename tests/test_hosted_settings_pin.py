@@ -20,7 +20,9 @@ from cyris import bootstrap
 from cyris.adapters.hosted import hosted_policy, pin_tenant_settings
 from cyris.adapters.store.d1 import apply_schema
 from cyris.adapters.store.local_d1 import LocalD1Client
+from cyris.adapters.store.source_store import D1SourceStore
 from cyris.config import validate_setting
+from cyris.domain.models import Lane, SourceConfig
 
 pytestmark = pytest.mark.integration
 
@@ -145,6 +147,67 @@ def test_a_saved_tuning_key_reaches_the_tenants_run_config(
 
     assert getattr(getattr(cfg.app, table), field) == value
     assert cfg.missing_settings == []
+
+
+def _tenant_load(
+    tenant: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sources: list[SourceConfig],
+    **rows,
+):
+    """`tenant`'s run config over its own gateway, holding the settings and sources it saved."""
+    _hosted_env(monkeypatch, tenant)
+    gateway = FakeGateway(tenant)
+    apply_schema(gateway.db)
+    seed_d1_settings(gateway.db, **rows)
+    for source in sources:
+        D1SourceStore(gateway.db).upsert(source)
+    _through(gateway, monkeypatch)
+    home = tmp_path / tenant
+    home.mkdir()
+    return bootstrap.load_effective_config(*_files(home))
+
+
+def test_two_tenants_each_run_on_the_settings_and_sources_they_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each tenant's run loads its own database, so what one saves never reaches the other's."""
+    alpha_cap, bravo_cap = 120, 40
+    assert 0 < bravo_cap < alpha_cap <= POLICY["max_articles_per_digest"]
+    alpha_sources = [
+        SourceConfig(name="Alpha Daily", url="https://alpha.test/feed", lane=Lane.READ),
+        SourceConfig(name="Shared Name", url="https://alpha.test/shared", lane=Lane.FOLLOW),
+    ]
+    bravo_sources = [
+        SourceConfig(name="Bravo Weekly", url="https://bravo.test/feed", lane=Lane.SKIM),
+        SourceConfig(name="Shared Name", url="https://bravo.test/shared", lane=Lane.SKIM),
+    ]
+
+    alpha = _tenant_load(
+        "alpha",
+        tmp_path,
+        monkeypatch,
+        alpha_sources,
+        **{"digest.max_articles_per_digest": alpha_cap, "digest.output_language": "zh-Hant"},
+    )
+    bravo = _tenant_load(
+        "bravo",
+        tmp_path,
+        monkeypatch,
+        bravo_sources,
+        **{"digest.max_articles_per_digest": bravo_cap, "digest.output_language": "ja"},
+    )
+
+    assert alpha.app.store.tenant_id == "alpha"
+    assert bravo.app.store.tenant_id == "bravo"
+    assert alpha.app.digest.max_articles_per_digest == alpha_cap
+    assert alpha.app.digest.output_language == "zh-Hant"
+    assert bravo.app.digest.max_articles_per_digest == bravo_cap
+    assert bravo.app.digest.output_language == "ja"
+    assert alpha.sources == {s.name: s for s in alpha_sources}
+    assert bravo.sources == {s.name: s for s in bravo_sources}
+    assert alpha.missing_settings == bravo.missing_settings == []
 
 
 # The largest whole number the Worker takes (a JS safe integer), and the least it refuses that JSON
