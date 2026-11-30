@@ -123,6 +123,7 @@ async def test_a_client_given_a_base_url_sends_its_calls_there_and_nowhere_else(
 
     assert response.text == "{}"
     assert anywhere.call_count == 0
+    assert gateway.call_count == 1
     assert gateway.calls.last.request.headers["x-api-key"] == "held-by-the-hosted-worker"
 
 
