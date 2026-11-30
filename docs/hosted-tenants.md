@@ -611,9 +611,12 @@ It calls `GET /hosted/tenants/alpha/audit` and prints `{tenant, kept_days, acces
 names the Access identity (your email, or the service token's Client ID), the time `at`, the
 `method` and `path` with its query string, and for a `query` its `sql`: the statement's tables
 and columns with every literal replaced by `?`, and never its params, so the log holds no
-reader's data. The list also holds the rows of `/hosted/spend` and `/hosted/backup`, which reach
-every tenant, and this read itself. A tenant the registry no longer holds is listed too. A restore
-is recorded under the new id it fills; its source is the path's `from=`.
+reader's data. A quoted token is kept only when it is shaped as a name, and any other quoted text
+is masked, but a quoted single word cannot be told from a column, so `"ana"` stays: write a value
+in single quotes or as a param. The list also holds the rows of `/hosted/spend` and
+`/hosted/backup`, which reach every tenant, and this read itself. A tenant the registry no longer
+holds is listed too. A restore is one row in both lists: the new id it fills (`tenant_id`) and the
+tenant whose export it reads (`from_tenant_id`).
 
 **Retention: 400 days** (`AUDIT_KEPT_DAYS`, grade A in `workers/app/src/hosted_audit.js`), a year
 of accesses and the longest answer to a reader's request about them. Each new row clears those

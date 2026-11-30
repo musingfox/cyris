@@ -245,7 +245,7 @@ export class TenantRegistry extends DurableObject {
   }
 
   // The operator's audit log (hosted_audit.js, ADR-0056). Records `access`, `{identity, tenant,
-  // method, path, sql}`, stamped `now`, after clearing records past AUDIT_KEPT_DAYS; answers
+  // from, method, path, sql}`, stamped `now`, after clearing records past AUDIT_KEPT_DAYS; answers
   // `{recorded}`, its id, or `{refused}`, writing nothing. No method changes or deletes a record.
   recordAccess(access, { now = new Date() } = {}) {
     const keptFrom = stamp(new Date(now.getTime() - AUDIT_KEPT_DAYS * AUDIT_DAY_MS));

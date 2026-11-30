@@ -4,7 +4,7 @@
 // Worker's entry, hosted.js, over the real registry and tenant databases. The router's choke point,
 // per route family, is in hosted.test.js.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { env } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import worker from "../src/hosted.js";
@@ -34,6 +34,25 @@ describe("a /query's statement as the audit log records it", () => {
     expect(statementShape("INSERT INTO x VALUES (X'616e61', 0x1F) -- ana@example.com\n/* ana */")).toBe("INSERT INTO x VALUES (X'?', ?)  \n ");
     expect(statementShape("SELECT * FROM members WHERE email = 'ana@example.com")).toBe("SELECT * FROM members WHERE email = '?'");
   });
+
+  it("keeps a quoted name only when it is shaped as a name, and masks any other quoted text as a value", () => {
+    // Each quoting SQLite takes for a name: kept when its content is a name.
+    expect(statementShape('SELECT "url", `title`, [score] FROM "articles"')).toBe('SELECT "url", `title`, [score] FROM "articles"');
+    // SQLite reads a double-quoted text that names no column as a string, so it may hold a value.
+    for (const [sql, shape] of [
+      ['SELECT * FROM members WHERE email = "ana@example.com"', "SELECT * FROM members WHERE email = '?'"],
+      ['SELECT * FROM members WHERE email = "ana@example.com', "SELECT * FROM members WHERE email = '?'"],
+      ["SELECT * FROM members WHERE email = `ana@example.com`", "SELECT * FROM members WHERE email = '?'"],
+      ["SELECT * FROM members WHERE email = `ana@example.com", "SELECT * FROM members WHERE email = '?'"],
+      ["SELECT [ana secret", "SELECT '?'"],
+      ["SELECT [ana secret] FROM x", "SELECT '?' FROM x"],
+      ['SELECT "Ana Lee" AS n', "SELECT '?' AS n"],
+      ['SELECT "say ""hi"" ana"', "SELECT '?'"],
+      ['SELECT ""', "SELECT '?'"],
+    ]) {
+      expect(statementShape(sql), sql).toBe(shape);
+    }
+  });
 });
 
 describe("the registry's audit log", () => {
@@ -50,14 +69,28 @@ describe("the registry's audit log", () => {
       tenant: "alpha",
       kept_days: AUDIT_KEPT_DAYS,
       accesses: [
-        { id: 1, at: STAMP, identity: "owner@example.com", tenant_id: "alpha", method: "GET", path: "/hosted/tenants/alpha/report", sql: null },
-        { id: 3, at: "2026-11-30T06:00:02+00:00", identity: "owner@example.com", tenant_id: null, method: "GET", path: "/hosted/spend?month=2026-11", sql: null },
-        { id: 4, at: "2026-11-30T06:00:03+00:00", identity: "owner@example.com", tenant_id: "alpha", method: "POST", path: "/hosted/tenants/alpha/query", sql: "SELECT ? FROM articles" },
+        { id: 1, at: STAMP, identity: "owner@example.com", tenant_id: "alpha", from_tenant_id: null, method: "GET", path: "/hosted/tenants/alpha/report", sql: null },
+        { id: 3, at: "2026-11-30T06:00:02+00:00", identity: "owner@example.com", tenant_id: null, from_tenant_id: null, method: "GET", path: "/hosted/spend?month=2026-11", sql: null },
+        { id: 4, at: "2026-11-30T06:00:03+00:00", identity: "owner@example.com", tenant_id: "alpha", from_tenant_id: null, method: "POST", path: "/hosted/tenants/alpha/query", sql: "SELECT ? FROM articles" },
       ],
     });
     expect(registry.audit("bravo").accesses.map((row) => row.id)).toEqual([2, 3]);
     // A tenant the registry no longer holds keeps its history.
     expect(registry.audit("gone").accesses.map((row) => row.id)).toEqual([3]);
+  });
+
+  it("lists a restore in the list of the tenant whose export it read, as well as the new id's", () => {
+    const registry = registryObject();
+    const restore = { ...ACCESS, tenant: "alpha-copy", from: "alpha", method: "POST", path: "/hosted/tenants/alpha-copy/restore?date=2026-11-29&from=alpha" };
+
+    registry.recordAccess(restore, { now: AT });
+
+    expect(registry.audit("alpha").accesses).toEqual([
+      { id: 1, at: STAMP, identity: "owner@example.com", tenant_id: "alpha-copy", from_tenant_id: "alpha", method: "POST", path: restore.path, sql: null },
+    ]);
+    expect(registry.audit("alpha-copy").accesses.map((row) => row.id)).toEqual([1]);
+    expect(registry.audit("bravo").accesses).toEqual([]);
+    expect(registry.recordAccess({ ...restore, from: 7 }, { now: AT }).refused).toBeTruthy();
   });
 
   it(`keeps a record ${AUDIT_KEPT_DAYS} days, and a later write clears only what is older`, () => {
@@ -94,21 +127,40 @@ describe("the registry's audit log", () => {
   });
 
   // Append-only by construction: the registry's one write to the log adds a row, and its one
-  // delete is the retention's, by age alone; no other statement names the table.
-  it("has no statement that changes a record, and deletes only by age", () => {
-    const lines = ["../src/tenant_registry.js", "../src/hosted_audit.js"].flatMap((file) =>
-      readFileSync(new URL(file, import.meta.url), "utf8")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line.includes("audit_log") && !line.startsWith("//")),
-    );
-    const writes = lines.map((line) => line.match(/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER)\b[^"`]*/i)?.[0]).filter(Boolean);
+  // delete is the retention's, by age alone; no other Worker statement names the table, and the
+  // only statements whose table is not written out are a restore into a tenant's empty object
+  // and the registry's own column migration, which adds a column and changes no row.
+  const SOURCES = new URL("../src/", import.meta.url);
+  const sources = readdirSync(SOURCES)
+    .filter((name) => name.endsWith(".js"))
+    .map((name) => [name, readFileSync(new URL(name, SOURCES), "utf8")]);
+  const code = (text) =>
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("//"));
 
-    expect(lines.length).toBeGreaterThan(writes.length);
+  it("has no statement that changes a record, and deletes only by age", () => {
+    const lines = sources.flatMap(([name, text]) => code(text).filter((line) => line.includes("audit_log")).map((line) => [name, line]));
+    const writes = lines.map(([, line]) => line.match(/\b(INSERT|UPDATE|DELETE|REPLACE|DROP|ALTER)\b[^"`]*/i)?.[0]).filter(Boolean);
+
+    expect([...new Set(lines.map(([name]) => name))]).toEqual(["hosted_audit.js"]);
     expect(writes).toEqual([
-      "INSERT INTO audit_log (at, identity, tenant_id, method, path, sql) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO audit_log (at, identity, tenant_id, from_tenant_id, method, path, sql) VALUES (?, ?, ?, ?, ?, ?, ?)",
       "DELETE FROM audit_log WHERE at < ?",
     ]);
+  });
+
+  it("has no write to a table it names at run time, but a restore into a tenant and the registry's column migration", () => {
+    const generic = /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO|DROP\s+TABLE|ALTER\s+TABLE)\s*("\s*\+|'\s*\+|`?\s*\$\{)/i;
+    const writes = sources.flatMap(([name, text]) => code(text).filter((line) => generic.test(line)).map((line) => [name, line.match(generic)[0]]));
+
+    expect(writes).toEqual([
+      ["sqlite_dump.js", "INSERT INTO ${"],
+      ["tenant_registry.js", "ALTER TABLE ${"],
+    ]);
+    // The restore's writer is not the registry's: it imports only the dump's export.
+    expect(sources.find(([name]) => name === "tenant_registry.js")[1]).toMatch(/^import \{ dumpObject \} from "\.\/sqlite_dump\.js";$/m);
   });
 });
 
@@ -198,6 +250,19 @@ describe("the hosted Worker's audit log, over the registry", () => {
     expect((await read.json()).rows).toEqual([]);
     expect((await log("alpha")).slice(0, before.length)).toEqual(before);
     expect(await log("alpha")).toHaveLength(before.length + 3);
+  });
+
+  it("lists a restore to the tenant whose export it reads", async () => {
+    await operator("POST", "/hosted/tenants/alpha/register");
+
+    await operator("POST", "/hosted/tenants/alpha-copy/restore?date=2026-11-29&from=alpha");
+
+    const listed = await (await operator("GET", "/hosted/tenants/alpha/audit")).json();
+    expect(listed.accesses.map((row) => [row.tenant_id, row.from_tenant_id, row.path])).toContainEqual([
+      "alpha-copy",
+      "alpha",
+      "/hosted/tenants/alpha-copy/restore?date=2026-11-29&from=alpha",
+    ]);
   });
 
   it("is listed for a tenant the registry does not hold, and the list route changes nothing", async () => {

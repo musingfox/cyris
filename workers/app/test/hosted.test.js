@@ -1425,7 +1425,15 @@ describe("the hosted Worker's audit log at the operator's door", () => {
 
       expect(response.status, `${method} ${path}`).toBeLessThan(300);
       expect(deps.accesses, path).toEqual([
-        { identity: OPERATOR, tenant, method, path, sql: path.endsWith("/query") ? "SELECT url FROM articles WHERE url = '?' LIMIT ?" : null },
+        {
+          identity: OPERATOR,
+          tenant,
+          // A restore reads its source tenant's export, so it is that tenant's access too.
+          from: path.includes("/restore?") ? "alpha" : null,
+          method,
+          path,
+          sql: path.endsWith("/query") ? "SELECT url FROM articles WHERE url = '?' LIMIT ?" : null,
+        },
       ]);
       expect(log[0], path).toBe("record");
       expect(log.length, path).toBeGreaterThan(1);

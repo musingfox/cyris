@@ -47,11 +47,19 @@ state, it is in the daily backup, and nothing a tenant or `/query` can reach hol
 * **Where.** `audit_log` in the registry (`workers/app/src/hosted_audit.js`, created by
   `REGISTRY_SCHEMA`): an `AUTOINCREMENT` id, the time, the Access identity (the operator's email,
   lower-cased, or the service token's Client ID), the tenant the path names or null for a route
-  that reaches every tenant (`/hosted/spend`, `/hosted/backup`), the method, the path with its
-  query string, and for `/query` the statement's shape. The registry's export in the daily backup
+  that reaches every tenant (`/hosted/spend`, `/hosted/backup`), the other tenant whose data the
+  route reads (`from_tenant_id`, a restore's source), the method, the path with its query string,
+  and for `/query` the statement's shape. The registry's export in the daily backup
   (`hosted_backup.js`) carries it.
 * **What a `/query` leaves.** `statementShape` keeps the verbs, tables and columns and replaces
   every string, blob and number literal and every comment; the bound `params` are never recorded.
+  A quoted token, `"..."`, `` `...` `` or `[...]`, is kept only when it is closed and its content
+  is shaped as a name (`[A-Za-z_][\w$]*`); any other is masked as a string, and so is an unclosed
+  one. SQLite reads a double-quoted text that names no column as a string, and the record is
+  written before SQLite parses the statement, so a value in double quotes would otherwise stay
+  400 days even when the statement is refused. Without the tenant's schema a quoted single word
+  cannot be told from a column name, so `"ana"` is kept; a value belongs in single quotes or in
+  `params`.
   The text would say what was read but copy a reader's address or an article into a table kept
   400 days, past a deletion; a hash says nothing on its own, and the hash of a short value such
   as an email is confirmable by anyone who guesses it. The shape answers "what did the operator
@@ -69,6 +77,10 @@ state, it is in the daily backup, and nothing a tenant or `/query` can reach hol
   read is itself recorded.
 * **Retention.** `AUDIT_KEPT_DAYS`, 400 days, grade A beside the constant: a year of accesses
   and the longest answer to a reader's request about them. Each write clears older rows.
+* **A restore is listed under both tenants.** It fills the new id the path names and reads the whole
+  export of its `from=` tenant, so its one row names both, `tenant_id` and `from_tenant_id`, and
+  each tenant's list shows it. One row and not two, so one access keeps one id and one time; a
+  column and not a match on `path`, which would depend on the query string's encoding and order.
 * **Not recorded.** The waitlist routes, which reach no tenant's data, and a path no route serves.
 
 ### Consequences
@@ -80,8 +92,6 @@ state, it is in the daily backup, and nothing a tenant or `/query` can reach hol
   data, the restore drill and the backup route included, until it can.
 * Bad, because the statement's shape alone cannot prove which rows a `WHERE` with values matched.
 * Bad, because every recorded access is one more call on the one registry object.
-* Neutral, because a restore is recorded under the new tenant id it fills; its source tenant is in
-  the record's path (`from=`), not in that tenant's own list.
 
 ### Confirmation
 

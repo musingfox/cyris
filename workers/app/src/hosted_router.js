@@ -200,6 +200,12 @@ function auditedTenant(url) {
   return EVERY_TENANT.has(url.pathname) ? null : undefined;
 }
 
+// The other tenant whose data a request to `url` reads, or null: a restore's source, whose whole
+// export it reads, so the access is in that tenant's list as well as the new id's.
+function readsFrom(url) {
+  return ROUTE.exec(url.pathname)?.[2] === "restore" ? url.searchParams.get("from") : null;
+}
+
 // Writes the audit log's record of an admitted operator's request (hosted_audit.js, ADR-0056) and
 // answers whether it was written. A /query's record holds its statement's shape, read from a copy
 // of the body, so the route still reads the body itself.
@@ -213,7 +219,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
     if (typeof body?.sql === "string") sql = statementShape(body.sql);
   }
   try {
-    const answer = await deps.recordAccess({ identity, tenant, method: request.method, path: url.pathname + url.search, sql });
+    const path = url.pathname + url.search;
+    const answer = await deps.recordAccess({ identity, tenant, from: readsFrom(url), method: request.method, path, sql });
     return Number.isInteger(answer?.recorded);
   } catch (error) {
     // Named by its message alone: the record, and any statement in it, stays out of the log.

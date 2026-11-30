@@ -17,7 +17,9 @@ export const AUDIT_KEPT_DAYS = 400;
 export const AUDIT_DAY_MS = 24 * 60 * 60 * 1000;
 
 // `tenant_id` is the tenant the route's path names, or null for a route that reads every tenant
-// (the spend list, the backup). `sql` is a /query's statement shape (statementShape), else null.
+// (the spend list, the backup). `from_tenant_id` is the other tenant whose data the route reads,
+// a restore's source, else null: one access, listed under both. `sql` is a /query's statement
+// shape (statementShape), else null.
 // AUTOINCREMENT, so an id the retention cleared is never given again and a gap is visible.
 export const AUDIT_SCHEMA = `
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -25,32 +27,41 @@ CREATE TABLE IF NOT EXISTS audit_log (
   at TEXT NOT NULL,
   identity TEXT NOT NULL,
   tenant_id TEXT,
+  from_tenant_id TEXT,
   method TEXT NOT NULL,
   path TEXT NOT NULL,
   sql TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_log_tenant ON audit_log(tenant_id, id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_from ON audit_log(from_tenant_id, id);
 CREATE INDEX IF NOT EXISTS idx_audit_log_at ON audit_log(at);`;
 
-const ADD = "INSERT INTO audit_log (at, identity, tenant_id, method, path, sql) VALUES (?, ?, ?, ?, ?, ?)";
+const ADD =
+  "INSERT INTO audit_log (at, identity, tenant_id, from_tenant_id, method, path, sql) VALUES (?, ?, ?, ?, ?, ?, ?)";
 const CLEAR = "DELETE FROM audit_log WHERE at < ?";
-// A tenant's own records and every one that reached all tenants at once, oldest first.
+// A tenant's own records, those that read it from another tenant's path (a restore of its
+// export), and every one that reached all tenants at once, oldest first.
 const LIST =
-  "SELECT id, at, identity, tenant_id, method, path, sql FROM audit_log WHERE tenant_id = ? OR tenant_id IS NULL ORDER BY id";
+  "SELECT id, at, identity, tenant_id, from_tenant_id, method, path, sql FROM audit_log " +
+  "WHERE tenant_id = ?1 OR from_tenant_id = ?1 OR tenant_id IS NULL ORDER BY id";
 
-// In one left-to-right pass: a quoted name, kept; a string or blob literal, which becomes '?',
-// closed or not; a comment, which becomes a space; a number, which becomes ?. A name's own digits
-// (t1) are not a number, since one follows a letter.
-const TOKENS = /("(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\])|'(?:[^']|'')*(?:'|$)|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?<![\w$.])(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)/g;
+// In one left-to-right pass: a quoted token, "...", `...` or [...], closed or not; a string or
+// blob literal, closed or not; a comment; a number. A name's own digits (t1) are not a number,
+// since one follows a letter.
+const TOKENS =
+  /"(?:[^"]|"")*(?:"|$)|`(?:[^`]|``)*(?:`|$)|\[[^\]]*(?:\]|$)|'(?:[^']|'')*(?:'|$)|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?<![\w$.])(?:0[xX][0-9a-fA-F]+|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+)/g;
+// A quoted token kept as a name: closed, and its content shaped as one. SQLite reads a
+// double-quoted text that names no column as a string, so any other is masked as a value.
+const QUOTED_NAME = /^(?:"[A-Za-z_][\w$]*"|`[A-Za-z_][\w$]*`|\[[A-Za-z_][\w$]*\])$/;
 
 // A statement as the log records it: its verbs, tables and columns, with every literal value
 // replaced, so the log says what a query read or changed without copying a reader's data into a
 // table that outlives a deletion. Bound params are never recorded.
 export function statementShape(sql) {
-  return sql.replace(TOKENS, (token, name) => {
-    if (name !== undefined) return name;
-    if (token.startsWith("'")) return "'?'";
+  return sql.replace(TOKENS, (token) => {
+    if (QUOTED_NAME.test(token)) return token;
     if (token.startsWith("--") || token.startsWith("/*")) return " ";
+    if (/^['"`[]/.test(token)) return "'?'";
     return "?";
   });
 }
@@ -58,10 +69,10 @@ export function statementShape(sql) {
 const text = (value) => typeof value === "string" && value !== "";
 
 // Why `access` cannot be recorded, or null: an identity, a method and a path, each a non-empty
-// string; a tenant and a statement, each a string or null.
+// string; a tenant, a source tenant and a statement, each a string or null.
 function refuseAccess(access) {
   for (const key of ["identity", "method", "path"]) if (!text(access?.[key])) return `an access names its ${key}`;
-  for (const key of ["tenant", "sql"]) {
+  for (const key of ["tenant", "from", "sql"]) {
     if (access[key] !== null && access[key] !== undefined && typeof access[key] !== "string") {
       return `an access's ${key} is a string or null`;
     }
@@ -75,7 +86,8 @@ export function recordAccess(sql, access, at, keptFrom) {
   const refused = refuseAccess(access);
   if (refused) return { refused };
   sql.exec(CLEAR, keptFrom);
-  sql.exec(ADD, at, access.identity, access.tenant ?? null, access.method, access.path, access.sql ?? null);
+  const { identity, tenant = null, from = null, method, path, sql: statement = null } = access;
+  sql.exec(ADD, at, identity, tenant, from, method, path, statement);
   return { recorded: sql.exec("SELECT last_insert_rowid() AS id").one().id };
 }
 
