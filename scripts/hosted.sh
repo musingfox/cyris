@@ -82,16 +82,29 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 done <"$STATE"
 
 # The operator host, as wrangler.hosted.toml's [vars] names it: the one host every operator route
-# is on. Empty when the file names none, which need_operator_host refuses.
-OPERATOR_HOST=$(python3 -c '
-import sys, tomllib
+# is on. Empty when the file names none, which need_operator_host refuses. tomllib is python3
+# 3.11's; an older python3, or a file it cannot read, leaves the reason in OPERATOR_HOST_ERROR,
+# which need_operator_host prints, so it is never mistaken for a missing var.
+OPERATOR_HOST_ERROR=
+if ! OPERATOR_HOST=$(python3 -c '
+import sys
+try:
+    import tomllib
+except ImportError:
+    sys.exit("reading it needs python3 3.11 or later, for tomllib; this python3 is " + sys.version.split()[0])
 with open(sys.argv[1], "rb") as config:
     print(tomllib.load(config).get("vars", {}).get("CYRIS_STORE_HOSTED_OPERATOR_HOST", ""))
-' "$CONFIG" 2>/dev/null) || OPERATOR_HOST=
+' "$CONFIG" 2>&1); then
+  OPERATOR_HOST_ERROR=$OPERATOR_HOST OPERATOR_HOST=
+fi
 OPERATOR_URL=https://$OPERATOR_HOST
 
 # need_operator_host: exits 1 unless wrangler.hosted.toml names the operator host.
 need_operator_host() {
+  [[ -z "$OPERATOR_HOST_ERROR" ]] || {
+    echo "could not read CYRIS_STORE_HOSTED_OPERATOR_HOST from $CONFIG: $OPERATOR_HOST_ERROR" >&2
+    exit 1
+  }
   [[ -n "$OPERATOR_HOST" ]] || {
     echo "no CYRIS_STORE_HOSTED_OPERATOR_HOST in $CONFIG's [vars]; the operator routes are on that host" >&2
     exit 1
@@ -591,7 +604,7 @@ case "${1:-}" in
     # Not a secret; the account the embedding token runs on, the one confirmed above.
     put_secret CLOUDFLARE_ACCOUNT_ID "$ACCOUNT_ID"
     put_unless_kept CYRIS_HOSTED_OPERATOR_WEBHOOK OPERATOR_WEBHOOK
-    # Not a secret either; set the same way, so wrangler.hosted.toml names no deployment's domain.
+    # Not a secret either; set the same way, so wrangler.hosted.toml names no one's address.
     put_unless_kept CYRIS_HOSTED_MAIL_FROM MAIL_FROM
     # The reader and operator hosts are no secret: wrangler.hosted.toml's vars set them, beside the
     # routes that attach them (ADR-0033).

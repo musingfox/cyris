@@ -12,6 +12,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -746,6 +747,32 @@ def test_without_the_operator_host_in_the_hosted_file_nothing_is_asked_or_called
         "no CYRIS_STORE_HOSTED_OPERATOR_HOST in wrangler.hosted.toml's [vars]; "
         "the operator routes are on that host" in done.stderr
     )
+    assert calls == []
+
+
+# Stands in for a python3 older than 3.11: the real one, run with no tomllib to import.
+OLD_PYTHON = """#!{python}
+import os, sys
+args = sys.argv[1:]
+if args[:1] == ["-c"]:
+    args[1] = "import sys; sys.modules['tomllib'] = None\\n" + args[1]
+os.execv({python!r}, [{python!r}, *args])
+"""
+
+
+@pytest.mark.parametrize("args", [["secrets"], ["spend"]])
+def test_a_python3_without_tomllib_is_named_never_taken_for_a_missing_host(
+    repo: Path, args: list[str]
+) -> None:
+    old = repo / "bin" / "python3"
+    old.write_text(OLD_PYTHON.format(python=sys.executable), encoding="utf-8")
+    old.chmod(old.stat().st_mode | stat.S_IEXEC)
+
+    done, calls = _run(repo, args, [ACCOUNT, "yes"])
+
+    assert done.returncode == 1
+    assert "needs python3 3.11 or later, for tomllib" in done.stderr
+    assert "no CYRIS_STORE_HOSTED_OPERATOR_HOST" not in done.stderr
     assert calls == []
 
 
