@@ -19,6 +19,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urljoin
 
 import httpx
@@ -51,7 +52,7 @@ from cyris.adapters.store import tenant_gateway
 from cyris.adapters.store.d1 import D1Client, apply_schema
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.adapters.store.tenant_gateway import GatewayD1Client, apply_hosted_schema
-from cyris.domain.models import Article, Lane
+from cyris.domain.models import Article, ArticleState, Lane
 from cyris.entrypoints.cli import app
 from cyris.service_layer import run_digest as run_digest_module
 from cyris.service_layer.alerts import RunAlert
@@ -772,6 +773,83 @@ async def test_a_hosted_run_applies_the_votes_its_readers_queued_before_it_score
     ).rows
     assert (row["state"], row["triaged_at"] is not None) == ("rejected", True)
     assert gateway.db.query("SELECT count(*) AS n FROM hosted_votes").rows[0]["n"] == 0
+
+
+class _RecordingEmbedder:
+    """An `Embedder` that records each batch it is asked for and puts every text at one point."""
+
+    def __init__(self) -> None:
+        self.batches: list[list[str]] = []
+        self.usage = SimpleNamespace(as_dict=dict)
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.batches.append(list(texts))
+        return [[1.0, 0.0] for _ in texts]
+
+
+async def test_a_vote_queued_in_a_tenants_database_seeds_its_next_runs_vote_similarity(
+    hosted_cfg, tmp_path: Path
+) -> None:
+    """The reader's queued upvote is applied by the run, and the run's similarity seeds from it."""
+    _, gateway = hosted_cfg
+    cfg = load_files(
+        *_files(tmp_path), {**TEST_SETTINGS, **NOTIFY, "vote_similarity.enabled": True}
+    )
+    published = datetime.now(UTC) - timedelta(days=3)
+    voted = Article(
+        id=2,
+        title="Seed title the reader upvoted",
+        url="https://a.test/voted",
+        content="A story the reader voted on.",
+        published_at=published,
+        source_name="A",
+        source_lane=Lane.READ,
+    )
+    # The pipeline's own verdict on another row: accepted, but no human decided it.
+    unvoted = voted.model_copy(
+        update={"id": 3, "title": "Pipeline verdict nobody voted on", "url": "https://a.test/other"}
+    )
+    store = D1ArticleStore(gateway.db)
+    store.save([voted, unvoted])
+    store.update_states({unvoted.url: (ArticleState.ACCEPTED, None)}, "2026-11-20")
+    gateway.db.query(
+        "INSERT INTO hosted_votes (url, vote, ts) VALUES (?, ?, ?)",
+        [voted.url, "up", "2026-11-21T06:00:00+00:00"],
+    )
+    # What the run starts from: the queued vote is not applied yet, so nothing is a seed.
+    assert (
+        gateway.db.query("SELECT url FROM stored_articles WHERE triaged_at IS NOT NULL").rows == []
+    )
+    fresh = Article(
+        id=1,
+        title="A model release",
+        url="https://a.test/model",
+        content="A lab released a model.",
+        published_at=datetime.now(UTC) - timedelta(hours=1),
+        source_name="A",
+        source_lane=Lane.READ,
+    )
+    scores = {"scores": [{"id": 0, "score": 80, "language": "en", "tags": ["ai"]}]}
+    embedder = _RecordingEmbedder()
+    deps = replace(
+        bootstrap.build_deps(cfg),
+        llm=FakeLLM([json.dumps(scores)]),
+        fetch_sources=[FakeSource([fresh])],
+        embedder=embedder,
+    )
+
+    report = await run_digest(deps, RunOptions(period="evening"))
+
+    assert report.status == "ok"
+    assert gateway.refused == []
+    [run] = gateway.db.query("SELECT summary FROM digest_runs").rows
+    summary = json.loads(run["summary"])
+    assert "vote_similarity_skipped" not in summary
+    assert summary["vote_similarity_judged"] >= 1
+    # The first batch is the seeds, the second the candidates (`judge_by_votes`).
+    seeds, candidates = embedder.batches
+    assert seeds == [voted.title]
+    assert fresh.title in candidates
 
 
 def _tenant(
