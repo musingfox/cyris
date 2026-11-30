@@ -23,6 +23,19 @@ import { tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
+// The interest map's switch (INTEREST_MAP_ENABLED in hosted_pages.js), which each interest map test
+// sets for itself; every other test sees it as the module sets it.
+const interestSwitch = vi.hoisted(() => ({ enabled: undefined }));
+vi.mock("../src/hosted_pages.js", async (importOriginal) => {
+  const real = await importOriginal();
+  return {
+    ...real,
+    get INTEREST_MAP_ENABLED() {
+      return interestSwitch.enabled ?? real.INTEREST_MAP_ENABLED;
+    },
+  };
+});
+
 // The schedule the seed writes a tenant the registry has none for: one hour, in UTC.
 const SEEDED_SCHEDULE = { times: ["08:00"], timeZone: "UTC" };
 
@@ -122,6 +135,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  interestSwitch.enabled = undefined;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -706,11 +720,32 @@ describe("the operator's routes and a tenant session", () => {
 
 // The interest map a tenant's run writes into its site at /interest.html (ADR-0048), as the run's
 // HostedPages.publish_interest stores it.
-const interestMap = (tenant) => `<!doctype html><html><head><title>${tenant}'s interest map</title></head><body>${tenant}'s tags</body></html>`;
+const interestPage = (tenant) => `<!doctype html><html><head><title>${tenant}'s interest map</title></head><body>${tenant}'s tags</body></html>`;
 
-describe("a tenant's interest map", () => {
+describe("a tenant's interest map, while it is off", () => {
+  beforeEach(() => {
+    interestSwitch.enabled = false;
+  });
+
+  it("answers the tenant's own session the fixed 404, though its site still holds the map", async () => {
+    await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
+    const { session } = await signIn("ana@example.com");
+
+    const map = await call("/t/alpha/interest", { session });
+
+    expect([map.status, await map.text()]).toEqual([404, '{"error":"not found"}']);
+    expect(map.headers.get("Content-Security-Policy")).toBe(SITE_POLICY);
+    expect(map.headers.get("Cache-Control")).toBe("no-store");
+  });
+});
+
+describe("a tenant's interest map, once it is back on", () => {
+  beforeEach(() => {
+    interestSwitch.enabled = true;
+  });
+
   it("is served to the tenant's session as its issues are, with their policy, caching and token", async () => {
-    await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestMap("alpha"), HTML, AT.toISOString()]);
+    await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
     const { session } = await signIn("ana@example.com");
 
     const map = await call("/t/alpha/interest", { session });
@@ -718,7 +753,7 @@ describe("a tenant's interest map", () => {
 
     expect(map.status).toBe(200);
     const text = await map.text();
-    expect(withoutVoteToken(text)).toBe(interestMap("alpha"));
+    expect(withoutVoteToken(text)).toBe(interestPage("alpha"));
     // It carries the session's vote token, so its probe shows the site bar a signed-in reader gets.
     expect(text).toMatch(/<meta name="cyris-vote-token" content="[^"]+">/);
     for (const name of ["Content-Type", "Content-Security-Policy", "Cache-Control", "X-Robots-Tag", "X-Content-Type-Options", "Referrer-Policy"]) {
@@ -729,7 +764,7 @@ describe("a tenant's interest map", () => {
   });
 
   it("answers another tenant's session, and the tenant's own before its run wrote it, with the one fixed 404", async () => {
-    await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestMap("alpha"), HTML, AT.toISOString()]);
+    await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
     const { session: bea } = await signIn("bea@example.com");
 
     const elsewhere = await call("/t/alpha/interest", { session: bea });
@@ -748,7 +783,7 @@ describe("a tenant's interest map", () => {
   });
 
   it("sends a request with no session to sign in", async () => {
-    await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestMap("alpha"), HTML, AT.toISOString()]);
+    await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
 
     for (const session of [undefined, "x".repeat(43)]) {
       const response = await call("/t/alpha/interest", { session });

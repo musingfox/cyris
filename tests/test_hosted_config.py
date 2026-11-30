@@ -28,6 +28,7 @@ from cyris.adapters.output.hosted_pages import (
     tenant_interest_path,
     tenant_settings_path,
 )
+from cyris.adapters.output.html_digest import INTEREST_MAP_ENABLED
 from cyris.adapters.store.source_store import source_from_row
 from cyris.adapters.store.tenant_gateway import GATEWAY_ORIGIN
 from cyris.config import HOSTED_B_GRADE_ENV_VARS, REQUIRED_KEYS, TENANT_ID, validate_setting
@@ -325,6 +326,15 @@ def test_a_tenants_interest_link_is_the_path_the_worker_serves_its_map_at() -> N
 
     assert page == INTEREST_PAGE
     assert re.fullmatch(route, tenant_interest_path("alpha")).groups() == ("alpha", page)
+
+
+def test_the_interest_map_is_on_or_off_on_both_sides_at_once() -> None:
+    """The run writes the map and links it, and the Worker serves it, under one decision."""
+    [enabled] = re.findall(
+        r"^export const INTEREST_MAP_ENABLED = (true|false);", _js("hosted_pages.js"), re.M
+    )
+
+    assert (enabled == "true") is INTEREST_MAP_ENABLED
 
 
 def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() -> None:
