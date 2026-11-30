@@ -227,9 +227,14 @@ class WorkersAIEmbedder:
         api_token: str,
         account_id: str,
         model: str = WORKERS_AI_MODEL,
+        *,
+        root: str | None = None,
     ) -> None:
+        """`root`, when given, is what each batch's `/ai/run/<model>` path goes under in place of
+        the account's REST root: a hosted run's model gateway, which puts the operator's account
+        and token on the call, so `account_id` is unused (ADR-0055)."""
         self._token = api_token
-        self._account = account_id
+        self._root = root or f"{WORKERS_AI_ROOT}/{account_id}"
         self._model = model
         self.usage = _Usage()
         self.usage.input_tokens = 0
@@ -251,7 +256,7 @@ class WorkersAIEmbedder:
         return [vectors[t] for t in texts]
 
     async def _post_batch(self, http: httpx.AsyncClient, batch: list[str]) -> list[list[float]]:
-        url = f"{WORKERS_AI_ROOT}/{self._account}/ai/run/{self._model}"
+        url = f"{self._root}/ai/run/{self._model}"
         for attempt in range(MAX_RETRIES):
             started = time.monotonic()
             response = await http.post(

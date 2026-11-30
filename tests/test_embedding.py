@@ -102,6 +102,29 @@ async def test_workers_ai_returns_unit_vectors_and_records_what_it_charged(patch
     assert embedder.usage.requests == 1
 
 
+async def test_workers_ai_given_a_root_posts_under_it_and_names_no_account(patched_client):
+    """A hosted run embeds through its tenant's model gateway, which puts the operator's account
+    and token on the call (ADR-0055)."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=workers_response([[3.0, 4.0]]))
+
+    patched_client(handler)
+    embedder = WorkersAIEmbedder(
+        "held-by-the-hosted-worker", "", root="http://model.cyris/t/alpha/workers-ai"
+    )
+
+    [vector] = await embedder.embed(["A launch today"])
+
+    [request] = seen
+    assert str(request.url) == "http://model.cyris/t/alpha/workers-ai/ai/run/@cf/baai/bge-m3"
+    assert request.headers["Authorization"] == "Bearer held-by-the-hosted-worker"
+    assert vector == pytest.approx([0.6, 0.8])
+    assert embedder.usage.neurons == pytest.approx(0.0258)
+
+
 async def test_workers_ai_names_the_texts_whose_answer_reported_no_neurons(patched_client):
     """An answer with no `meta.neurons` is not read as 0 neurons: its texts are named, so a
     meter can tell them from a free call (ADR-0049)."""
