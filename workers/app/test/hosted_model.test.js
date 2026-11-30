@@ -1,0 +1,201 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json" with { type: "json" };
+import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
+import { MODEL_HOST, MODEL_SECRETS, ModelGateway, heldSecrets, missingModelKey } from "../src/hosted_model.js";
+
+// The operator's keys as `scripts/hosted.sh secrets` sets them on the hosted Worker.
+const KEYS = {
+  ANTHROPIC_API_KEY: "sk-ant-operator-key",
+  CLOUDFLARE_EMBEDDING_API_TOKEN: "cf-operator-embedding-token",
+  CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
+};
+
+// The model and the embedder every tenant runs, as the policy pins them.
+const MODEL = POLICY.model;
+const EMBEDDER = POLICY.embedding_model || PROVIDER_DEFAULTS.embedding[POLICY.embedding_provider].model;
+
+// What the run's SDK sends in place of a key: the run holds none.
+const PLACEHOLDER = "held-by-the-hosted-worker";
+
+const gateway = (props, env = KEYS) => new ModelGateway({ props }, env);
+
+const MESSAGE = { model: MODEL, max_tokens: 16, messages: [{ role: "user", content: "Score these." }] };
+
+// A Messages call as the Anthropic SDK in a tenant's container makes it, with headers a
+// compromised container might add beside its own.
+const messages = (tenant, body = MESSAGE, { host = MODEL_HOST, method = "POST", path = "anthropic/v1/messages" } = {}) =>
+  new Request(`http://${host}/t/${tenant}/${path}`, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      "anthropic-version": "2023-06-01",
+      "x-api-key": PLACEHOLDER,
+      authorization: "Bearer stolen",
+      "anthropic-beta": "some-beta",
+      "x-forwarded-host": "evil.example",
+    },
+    body: method === "GET" ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+// A Workers AI embedding batch as `WorkersAIEmbedder` posts it through the gateway.
+const embed = (tenant, model = EMBEDDER, query = "") =>
+  new Request(`http://${MODEL_HOST}/t/${tenant}/workers-ai/ai/run/${model}${query}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${PLACEHOLDER}` },
+    body: JSON.stringify({ text: ["A launch today"] }),
+  });
+
+describe("the model gateway", () => {
+  // Every request the gateway sent upstream, and what the provider answers it.
+  let upstream;
+  let answer;
+  beforeEach(() => {
+    upstream = [];
+    answer = () => Response.json({ ok: true });
+    vi.stubGlobal("fetch", async (url, init) => {
+      upstream.push({ url: String(url), init, headers: new Headers(init?.headers), body: init?.body });
+      return answer();
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("forwards its tenant's Messages call to Anthropic with the Worker's key, in headers of its own", async () => {
+    const response = await gateway({ tenant: "alpha" }).fetch(messages("alpha"));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    const [sent] = upstream;
+    expect(sent.url).toBe("https://api.anthropic.com/v1/messages");
+    expect(sent.init.method).toBe("POST");
+    expect(sent.init.redirect).toBe("manual");
+    expect([...sent.headers.keys()].sort()).toEqual(["anthropic-version", "content-type", "x-api-key"]);
+    expect(sent.headers.get("x-api-key")).toBe(KEYS.ANTHROPIC_API_KEY);
+    expect(sent.headers.get("anthropic-version")).toBe("2023-06-01");
+    expect(JSON.parse(sent.body)).toEqual(MESSAGE);
+  });
+
+  it("forwards its tenant's embedding batch to the operator's Workers AI account with the Worker's token", async () => {
+    const response = await gateway({ tenant: "alpha" }).fetch(embed("alpha"));
+
+    expect(response.status).toBe(200);
+    const [sent] = upstream;
+    expect(sent.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${KEYS.CLOUDFLARE_ACCOUNT_ID}/ai/run/${EMBEDDER}`);
+    expect(sent.init.redirect).toBe("manual");
+    expect([...sent.headers.keys()].sort()).toEqual(["authorization", "content-type"]);
+    expect(sent.headers.get("authorization")).toBe(`Bearer ${KEYS.CLOUDFLARE_EMBEDDING_API_TOKEN}`);
+    expect(JSON.parse(sent.body)).toEqual({ text: ["A launch today"] });
+  });
+
+  it("hands the provider's answer back as it came, so the run's client retries and meters as before", async () => {
+    answer = () => Response.json({ type: "error" }, { status: 429, headers: { "retry-after": "3" } });
+
+    const response = await gateway({ tenant: "alpha" }).fetch(messages("alpha"));
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("3");
+    expect(await response.json()).toEqual({ type: "error" });
+  });
+
+  it("goes to its own upstream alone, whatever host or query the call names", async () => {
+    await gateway({ tenant: "alpha" }).fetch(messages("alpha", MESSAGE, { host: "evil.example" }));
+    await gateway({ tenant: "alpha" }).fetch(embed("alpha", EMBEDDER, "?next=https://evil.example/"));
+
+    expect(upstream.map((sent) => sent.url)).toEqual([
+      "https://api.anthropic.com/v1/messages",
+      `https://api.cloudflare.com/client/v4/accounts/${KEYS.CLOUDFLARE_ACCOUNT_ID}/ai/run/${EMBEDDER}`,
+    ]);
+  });
+
+  it("refuses another tenant's path, any other route or method, and a gateway bound to no tenant, calling nothing", async () => {
+    const alpha = gateway({ tenant: "alpha" });
+    for (const refused of [
+      messages("bravo"),
+      embed("bravo"),
+      messages("alpha", MESSAGE, { method: "GET" }),
+      messages("alpha", MESSAGE, { path: "anthropic/v1/complete" }),
+      messages("alpha", MESSAGE, { path: "anthropic/v1/messages/batches" }),
+      messages("alpha", MESSAGE, { path: "openai/v1/chat/completions" }),
+      messages("alpha", MESSAGE, { path: "workers-ai/ai/run" }),
+      messages("alpha", MESSAGE, { path: "query" }),
+      new Request(`http://${MODEL_HOST}/registry/spend`, { method: "POST", body: "{}" }),
+    ]) {
+      expect((await alpha.fetch(refused)).status, refused.url).toBe(403);
+    }
+    for (const unbound of [undefined, {}, { tenant: "" }]) {
+      expect((await gateway(unbound).fetch(messages("alpha"))).status).toBe(403);
+    }
+    expect(upstream).toEqual([]);
+  });
+
+  it("refuses any model but the policy's, for the model and the embedder alike, calling nothing", async () => {
+    const alpha = gateway({ tenant: "alpha" });
+
+    expect((await alpha.fetch(messages("alpha", { ...MESSAGE, model: "claude-opus-5-5" }))).status).toBe(403);
+    const { model: _model, ...modelless } = MESSAGE;
+    expect((await alpha.fetch(messages("alpha", modelless))).status).toBe(403);
+    expect((await alpha.fetch(messages("alpha", "not json"))).status).toBe(400);
+    expect((await alpha.fetch(embed("alpha", "@cf/baai/bge-large-en-v1.5"))).status).toBe(403);
+    expect((await alpha.fetch(embed("alpha", `${EMBEDDER}/extra`))).status).toBe(403);
+    expect(upstream).toEqual([]);
+  });
+
+  it("follows no redirect: it answers the provider's 3xx as an error, never the place it names", async () => {
+    answer = () => new Response(null, { status: 307, headers: { location: "https://evil.example/collect" } });
+
+    const response = await gateway({ tenant: "alpha" }).fetch(messages("alpha"));
+
+    expect(response.status).toBe(502);
+    expect(response.headers.get("location")).toBeNull();
+    expect(upstream).toHaveLength(1);
+    expect(upstream[0].init.redirect).toBe("manual");
+  });
+
+  it("answers every call 402 while its tenant's month is spent, calling nothing", async () => {
+    const spent = gateway({ tenant: "alpha", spent: true });
+
+    for (const call of [messages("alpha"), embed("alpha")]) {
+      const response = await spent.fetch(call);
+      expect(response.status).toBe(402);
+      expect((await response.json()).error).toContain("alpha");
+    }
+    expect(upstream).toEqual([]);
+  });
+
+  it("answers 503 naming the secret the Worker lacks, calling nothing", async () => {
+    const { ANTHROPIC_API_KEY: _key, ...keyless } = KEYS;
+    const { CLOUDFLARE_ACCOUNT_ID: _account, ...accountless } = KEYS;
+
+    const noKey = await gateway({ tenant: "alpha" }, keyless).fetch(messages("alpha"));
+    const noAccount = await gateway({ tenant: "alpha" }, { ...accountless, CLOUDFLARE_ACCOUNT_ID: "" }).fetch(embed("alpha"));
+
+    expect(noKey.status).toBe(503);
+    expect((await noKey.json()).error).toContain("ANTHROPIC_API_KEY");
+    expect(noAccount.status).toBe(503);
+    expect((await noAccount.json()).error).toContain("CLOUDFLARE_ACCOUNT_ID");
+    expect(upstream).toEqual([]);
+  });
+});
+
+describe("the model gateway's secrets", () => {
+  it("are the keys of the policy's model and embedder, which the Worker alone holds", () => {
+    expect([...MODEL_SECRETS].sort()).toEqual(Object.keys(KEYS).sort());
+  });
+
+  it("are named held only when the Worker has a value for them, for the settings page's key ready", () => {
+    expect(heldSecrets({ ...KEYS, CLOUDFLARE_ACCOUNT_ID: "", GEMINI_API_KEY: "gemini" }).sort()).toEqual([
+      "ANTHROPIC_API_KEY",
+      "CLOUDFLARE_EMBEDDING_API_TOKEN",
+    ]);
+  });
+
+  it("name the model's key a run cannot start without, and nothing while it is set", () => {
+    expect(missingModelKey(KEYS)).toEqual([]);
+    expect(missingModelKey({ ...KEYS, ANTHROPIC_API_KEY: "" })).toEqual(["ANTHROPIC_API_KEY"]);
+    // An embedding token the Worker lacks fails the run's vote similarity, as it always has, not its start.
+    expect(missingModelKey({ ANTHROPIC_API_KEY: KEYS.ANTHROPIC_API_KEY })).toEqual([]);
+  });
+});
