@@ -12,6 +12,9 @@ graph always lands on the same positions, and co-occurring groups sit apart; and
 long as real ones once drew over each other, no label box meets another or a star, every one is
 inside the frame, and a label too long is cut with an ellipsis. The long-tagged graphs are laid
 out at every type scale.
+
+It runs one repo module, the layout script, behind the vendored bundle it reads: the page is
+rendered only to read the label's size from its stylesheet, a fixture input.
 """
 
 import json
@@ -36,7 +39,7 @@ from cyris.adapters.output.html_digest import (
 from cyris.config import DigestConfig
 from cyris.domain.interest_graph import InterestGraph, InterestNode
 
-pytestmark = [pytest.mark.unit, pytest.mark.js]
+pytestmark = pytest.mark.unit
 
 # The criteria's circle: each centre at least two radii from every other, one from the frame.
 RADIUS = 14

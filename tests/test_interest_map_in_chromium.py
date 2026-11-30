@@ -4,7 +4,8 @@ The page is the one `render_interest` writes, for 36 tags as long as real ones, 
 under the hosted page's policy, so its inline scripts run as a tenant's do. It is loaded twice, with
 reduced motion off and on. A DOM stand-in cannot tell that an SVG element has no `hidden`
 property, which once left the whole map at display:none; only a browser can, so this runs one,
-as the page probes do.
+as the page probes do. It is `integration`: the data `render_interest` writes into the page is
+what the map and layout scripts, modules of their own, draw from (R2(d) in tests/CLAUDE.md).
 """
 
 import json
@@ -23,7 +24,7 @@ from cyris.adapters.output.html_digest import (
 )
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
