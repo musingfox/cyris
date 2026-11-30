@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-11-30
 decision-makers: "the owner"
 ---
@@ -8,18 +8,20 @@ decision-makers: "the owner"
 
 ## Context and Problem Statement
 
-Every hosted tenant's run container is started with the operator's model keys in its environment.
-`hostedContainerEnv` spreads `handedSecrets(env)`, the names of `HOSTED_SECRETS` the Worker holds,
-into the container's `env` (`workers/app/src/hosted_container.js:31-39`, `:75`), and
-`workers/app/test/hosted.test.js:113-141` asserts that it does. The container is started with
-`enableInternet: true` (`workers/app/src/container.js:113`). It reads third-party content: the
-newsletter mail and feed items the Worker buffers for it, and the article pages it fetches itself
-(`lengthen_articles`, `src/cyris/bootstrap.py:755-759`). A code-execution bug in any of those parsers
-would read the environment. That environment holds keys every tenant shares, and the container can
-send them to any host.
+When this was written, every hosted tenant's run container was started with the operator's model
+keys in its environment. `hostedContainerEnv` spread `handedSecrets(env)`, the names of
+`HOSTED_SECRETS` the Worker held, into the container's `env`
+(`workers/app/src/hosted_container.js:31-39`, `:75` at that commit), and
+`workers/app/test/hosted.test.js:113-141` asserted that it did. The line numbers in this section are
+that commit's. The container is started with `enableInternet: true`
+(`workers/app/src/container.js:113`). It reads third-party content: the newsletter mail and feed
+items the Worker buffers for it, and the article pages it fetches itself (`lengthen_articles`,
+`src/cyris/bootstrap.py:755-759`). A code-execution bug in any of those parsers would read the
+environment. That environment held keys every tenant shares, and the container could send them to
+any host.
 
-`docs/architecture.md:672-674` and `docs/hosted-tenants.md:104` say that a run container holds no
-credential. The code contradicts both. The hosted security review (a planning note outside this
+`docs/architecture.md:672-674` and `docs/hosted-tenants.md:104` said that a run container holds no
+credential. The code contradicted both. The hosted security review (a planning note outside this
 repo) lists this as a gate for the closed beta.
 
 Some of the pieces already exist:
@@ -47,7 +49,7 @@ The card sets four acceptance criteria for the implementation:
 
 ### What a hosted run uses of `HOSTED_SECRETS`
 
-| Name | What reads it | Does a hosted run use it today? | Proposed |
+| Name | What reads it | Did a hosted run use it? | Now |
 |---|---|---|---|
 | `ANTHROPIC_API_KEY` | `LLMProviderConfig.inject_api_key` (`src/cyris/config.py:235-250`), then `AnthropicClient` | Yes. It is the pinned provider's key. | Kept on the Worker. The gateway adds it. |
 | `CLOUDFLARE_EMBEDDING_API_TOKEN` | `make_embedder` (`bootstrap.py:117-139`); Clef's fallback (`bootstrap.py:239-250`) | Yes, when vote similarity is on or a topic is tracked (`build_embedder`, `bootstrap.py:142-155`; ADR-0049). | Kept on the Worker. The gateway adds it. |
@@ -142,66 +144,73 @@ All of this was read on 2026-11-30.
 
 ## Decision Outcome
 
-Proposed option: **"B, an internal intercepted host"**. It meets all three code criteria with
-the pattern the run object already uses three times. The container reaches the host over plain
+Chosen option: **"B, an internal intercepted host"**. It meets all three code criteria with
+the pattern the run object already used three times. The container reaches the host over plain
 HTTP inside the Workers runtime, so the image needs no CA trust. The upstream is a constant in the
-Worker, never a host the container names.
+Worker, never a host the container names. The owner accepted it as proposed, the spent-month
+handler included.
 
-How it would be built:
+How it is built:
 
-* **The gateway.** A new `ModelGateway` `WorkerEntrypoint` (`workers/app/src/hosted_model.js`) is
-  exported from `hosted.js` next to the other gateways (`workers/app/src/hosted.js:36-39`).
-  `TenantContainer`'s `intercept` registers it for `MODEL_HOST = "model.cyris"` with
-  `props: { tenant }`, next to the other three (`hosted_container.js:103-106`).
-* **Two routes, nothing else.** Every other method, path or tenant is answered `403`. The tenant
-  check is `SpendGateway`'s (`hosted_spend.js:28-30`), including its refusal when a gateway was
-  registered without a tenant.
+* **The gateway.** `ModelGateway`, a `WorkerEntrypoint` in `workers/app/src/hosted_model.js`, is
+  exported from `hosted.js` next to the other gateways. `TenantContainer`'s `intercept` registers
+  it for `MODEL_HOST = "model.cyris"` with `props: { tenant }`, after the other three.
+* **Two routes, nothing else.** Every other method, path or tenant is answered `403`, and so is
+  every call to a gateway registered without a tenant, as `SpendGateway` answers.
   * `POST /t/<tenant>/anthropic/v1/messages` goes to `https://api.anthropic.com/v1/messages` with
     `x-api-key` from the Worker's `ANTHROPIC_API_KEY`.
   * `POST /t/<tenant>/workers-ai/ai/run/<model>` goes to
     `https://api.cloudflare.com/client/v4/accounts/<CLOUDFLARE_ACCOUNT_ID>/ai/run/<model>` with
     `Authorization: Bearer` from the Worker's `CLOUDFLARE_EMBEDDING_API_TOKEN`.
 * **The upstream is the Worker's choice.** Each route's origin is a constant. Nothing comes from
-  `request.url`'s host or the `Host` header. The gateway builds new headers: `content-type`,
-  `anthropic-version`, and the credential. Everything else the container sent is dropped,
-  including its placeholder key. The gateway forwards with `redirect: "manual"` and answers an
-  upstream 3xx as an error rather than following it. The provider's status and body are passed back
-  unchanged. So the SDK's own retries and the adapters' token and neuron reading
-  (`src/cyris/adapters/hosted_spend.py`) still work.
+  `request.url`'s host, its query or the `Host` header. The gateway builds new headers:
+  `content-type`, `anthropic-version`, and the credential. Everything else the container sent is
+  dropped, including its placeholder key. The gateway forwards with `redirect: "manual"` and
+  answers an upstream 3xx with 502 rather than following it. The provider's status, headers and body
+  are passed back unchanged, so the SDK's own retries and the adapters' token and neuron reading
+  (`src/cyris/adapters/hosted_spend.py`) still work. A refused call is logged as `model call
+  refused`, with the tenant, the status and the reason.
 * **The model is the policy's.** The gateway reads the JSON body and refuses any `model` other
-  than the policy's `model`. For Workers AI, it refuses any `<model>` other than the policy's
-  embedder as `provider_defaults.json` resolves it. `hosted_shared_settings.js:171-174` already
-  resolves it that way. So ADR-0040's pin holds at the Worker, even for a container that skips
-  `pin_tenant_settings`.
-* **A spent month gets a deny handler.** This part is separable, and the owner may leave it for
-  later. The run object reads `registry.budget(tenant)` in `intercept`. When the month is spent, it
-  registers a handler for `model.cyris` that answers every call with `402`. A container that ignores
-  its own `SpendLedger.spent()` answer still cannot spend. This is ADR-0038's check, once per run as
-  it starts, enforced where the container cannot skip it. A registry that cannot be read leaves
-  the allowing handler in place, as the ledger fails open (ADR-0038).
+  than the policy's `model`; a body that is not JSON is answered 400. For Workers AI, it refuses any
+  `<model>` other than the policy's embedder as `provider_defaults.json` resolves it, as
+  `hosted_shared_settings.js` does. So ADR-0040's pin holds at the Worker, even for a container
+  that skips `pin_tenant_settings`.
+* **A spent month gets the gateway registered spent.** The run object reads
+  `registry.budget(tenant)` in `intercept`. When the month is spent, it registers the same
+  `ModelGateway` with `props: { tenant, spent: true }`, which answers every call `402`. A container
+  that ignores its own `SpendLedger.spent()` answer still cannot spend. This is ADR-0038's check,
+  once per run as it starts, enforced where the container cannot skip it. A registry that cannot be
+  read leaves the gateway open and logs `ai allowance unread; model gateway open`, as the ledger
+  fails open; the run's own ledger then tells the operator (ADR-0038).
 * **The container gets no secret.**
-  * `HOSTED_SECRETS` and `handedSecrets` go, and `hostedContainerEnv` hands no key
-    (`hosted_container.js:24-43`, `:73-85`).
-  * The settings page's `key ready` reads the names the Worker holds for its gateway, a list in
-    `hosted_model.js` (`hosted.js:175`, `hosted_shared_settings.js:119-126`).
-  * `scripts/hosted.sh` sets the same three names on the Worker as today.
+  * `HOSTED_SECRETS` and `handedSecrets` are gone, and `hostedContainerEnv` hands no key or token.
+  * `hostedContainerEnv` throws when the Worker lacks `ANTHROPIC_API_KEY` (`missingModelKey`), as it
+    throws without the reader host, so the run is not started and the queue tells the operator it
+    could not start. Without the embedding token or the account, the run starts: the gateway answers
+    its embedding calls 503 naming the secret, and its vote similarity fails, as it did before
+    (ADR-0049).
+  * The settings page's `key ready` reads `heldSecrets(env)`, the names of `MODEL_SECRETS` in
+    `hosted_model.js` the Worker holds.
+  * `scripts/hosted.sh` sets the same three names on the Worker as before.
 * **The run's side** lives in `adapters/` and `bootstrap.py` only.
-  * A grade-A `MODEL_ORIGIN = "http://model.cyris"` sits next to `SPEND_ORIGIN`
-    (`src/cyris/adapters/hosted_spend.py:41`). `tests/test_hosted_config.py` holds it and
-    `MODEL_HOST` together.
-  * `AnthropicClient` takes an optional `base_url` and passes it to `AsyncAnthropic`
-    (`src/cyris/adapters/anthropic_client.py:16-29`).
-  * `WorkersAIEmbedder` takes the URL prefix that is `WORKERS_AI_ROOT/<account>` today
-    (`embedding.py:225-260`).
-  * The hosted wiring builds both against `MODEL_ORIGIN/t/<tenant>/…` with a placeholder key. A
-    placeholder is needed because the SDK refuses a request with no auth header
-    (`_client.py:425-438`), and because `build_llm` returns `None` for an empty key
-    (`bootstrap.py:95-96`). `validate_required_keys` also fails a run that has no key
-    (`config.py:845-857`, called at `src/cyris/entrypoints/cli.py:412`). The hosted config load
-    fills the placeholder after `pin_tenant_settings` (`bootstrap.py:362-367`).
+  * `src/cyris/adapters/hosted_spend.py` holds, next to `SPEND_ORIGIN`, the grade-A
+    `MODEL_ORIGIN = "http://model.cyris"`, the two route names (`ANTHROPIC_ROUTE`,
+    `WORKERS_AI_ROUTE`), the placeholder `MODEL_GATEWAY_KEY`, and `model_gateway(tenant, route)`.
+    `tests/test_hosted_config.py` holds `MODEL_ORIGIN` and `MODEL_HOST` together, and the run's two
+    paths to the gateway's routes.
+  * `AnthropicClient` takes an optional `base_url` and passes it to `AsyncAnthropic`.
+    `WorkersAIEmbedder` takes an optional `root`, which replaces `WORKERS_AI_ROOT/<account>`.
+  * `bootstrap.is_tenant_run(cfg)` says whether the process is a hosted tenant's own run, not the
+    operator's `cyris --tenant`. Only then does `load_effective_config` set the placeholder key,
+    after `pin_tenant_settings`, and `build_deps` and `build_embedder` hand `build_llm` the base and
+    `make_embedder` the root on the tenant's gateway. A placeholder is needed because the SDK refuses
+    a request with no auth header, `build_llm` returns `None` for an empty key, and
+    `validate_required_keys` fails a run that has none. The operator's machine keeps its own key.
   * The base URL is not set through `ANTHROPIC_BASE_URL` in the environment, which the SDK would
-    also read (`_client.py:341`). A name in code is something `tests/test_hosted_config.py` can hold
-    next to the Worker's.
+    also read. A name in code is something `tests/test_hosted_config.py` can hold next to the
+    Worker's.
+  * Clef is built from the Workers AI tokens in the environment, so a tenant's run now has no Clef
+    to ask, whatever its vote order says (ADR-0049).
 
 ### Consequences
 
@@ -240,48 +249,62 @@ How it would be built:
 * Neutral, because `GEMINI_API_KEY`, `OPENAI_API_KEY`, `CLOUDFLARE_AI_TOKEN` and
   `CLOUDFLARE_AIG_TOKEN` no longer reach any container. If an operator sets them on the hosted
   Worker, they do nothing until a later ADR routes another provider through the gateway.
-* **The docs change in the same change.**
-  * `docs/architecture.md:672-674` (in §6) says a run container holds no credential. After this
-    change it does not. The sentence gains the model gateway in its list of gateways. Until then
-    the sentence is false. If this ADR is deferred, the sentence should still be corrected to say
-    that the container is handed `HOSTED_SECRETS`.
-  * In `docs/architecture.md` §5, *Where each grade is listed*, the grade C entry (`:411-414`) names
-    only `SECRETS` in `workers/app/src/index.js` and `.env.example`. It gains the hosted Worker's
-    secrets: held by the Worker alone, listed in `hosted_model.js`, and handed to no container.
-  * `docs/hosted-tenants.md:51-52` says the tenants' runs call with the key. After the change the
-    Worker adds it.
-  * `docs/hosted-tenants.md:104-109` has the same claim that a container holds no credential, and
-    gains `ModelGateway`.
+* Neutral, because the operator's `cyris --tenant` keeps its own key and calls providers directly,
+  as before: only a tenant's run holds none (`is_tenant_run`).
+* Neutral, because a Worker without `ANTHROPIC_API_KEY` now stops a run before its container
+  starts, where the container's config check used to stop it. The operator hears of it as a run
+  that could not start, as before.
+* **The docs say so.** `docs/architecture.md` §6 says a run container holds no credential, no model
+  key or Cloudflare token among them, and names the model gateway among its gateways; before this
+  change that sentence was false. §5's grade C entry says the hosted Worker's secrets stay in that
+  Worker, with the gateway's in `MODEL_SECRETS`. `docs/hosted-tenants.md` says the same under *What
+  the Worker refuses*, and in step 3 that the gateway adds `ANTHROPIC_API_KEY` and the embedding
+  token and account. Step 7 counts four gateways, names a missing `ANTHROPIC_API_KEY` among the
+  start errors, and has the trial check below. The spend section says the gateway holds a spent
+  month too.
 
 ### Confirmation
 
-* Criterion 1:
-  * `hosted.test.js:113-141` sets every name of `EVERY_BINDING` and expects none of the seven names
-    in `hostedContainerEnv`. A second check, like `:154-159`, finds no Worker secret's value in
-    `JSON.stringify(env)`.
-  * `tests/test_hosted_config.py:283-298` and `:379-394` read the `HOSTED_SECRETS` block by regex.
-    They are rewritten to hold the same names out of the container's environment.
-* Criterion 2:
-  * A new `workers/app/test/hosted_model.test.js` checks that a messages POST through the gateway
-    reaches `https://api.anthropic.com/v1/messages` with the Worker's key, without the container's
-    placeholder. It checks a Workers AI batch the same way, with the bearer token and the Worker's
-    account in the URL.
-  * On the Python side, a hosted run's `AnthropicClient` and embedder post to
-    `http://model.cyris/t/alpha/…` (an `httpx.MockTransport`).
-  * `tests/test_hosted_run_wiring.py:103-109` stops setting `ANTHROPIC_API_KEY`, and the run still
-    builds its LLM.
-* Criterion 3, in `hosted_model.test.js`:
-  * Another tenant's path is answered `403`.
-  * Any other method or path is answered `403`.
-  * A `model` other than the policy's is answered `403`.
-  * A request whose `Host` names another host still goes only to the fixed origin.
-  * An upstream 3xx is not followed.
-  * A gateway registered without `props.tenant` refuses everything.
-  * A spent month's handler answers `402`.
-  * `hosted.test.js:168-189` gains `{ intercept: MODEL_HOST, props: { tenant: "bravo" } }` before
-    `"start"`.
-* By hand: the owner runs one tenant on the trial account through the gateway, and the run's
-  `ai_spend` shows its `llm_usd` above 0. That step goes in `docs/hosted-tenants.md`.
+* Criterion 1, no key or token in the container's environment:
+  * `workers/app/test/hosted.test.js`, "gets none of the three Worker URLs, nor anything else that
+    reaches past its tenant", expects the exact environment, with no key in it. That test pinned
+    the keys before and was reversed on purpose. "gets no model key and no Cloudflare token, under
+    any name, while the Worker holds them all" sets all seven to values no other binding holds, and
+    finds neither their names nor their values in the environment.
+  * `tests/test_hosted_config.py`, `test_a_hosted_container_is_handed_no_secret_of_any_worker` and
+    `test_every_secret_the_model_gateway_sends_with_is_one_hosted_sh_sets`, replace the guards that
+    read the `HOSTED_SECRETS` block.
+* Criterion 2, the run's calls go through the gateway with the Worker's key:
+  * `workers/app/test/hosted_model.test.js` checks that a Messages call reaches
+    `https://api.anthropic.com/v1/messages` with the Worker's key in headers of the gateway's own,
+    and an embedding batch reaches the operator's Workers AI account with the Worker's token. The
+    provider's answer comes back as it came, a 429 and its `retry-after` included.
+  * `tests/test_hosted_model_gateway.py` loads a tenant's run with not one key in its environment.
+    It passes `validate_required_keys`, builds a metered LLM and no Clef, and runs a digest whose
+    every model call goes to `http://model.cyris/t/alpha/anthropic/v1/messages` with the
+    placeholder, and to no other host. Its spend is still charged.
+  * `tests/test_hosted_spend.py`,
+    `test_a_tenant_that_turns_vote_similarity_on_embeds_on_the_operators_workers_ai`, now expects the
+    embedding calls on the gateway with the placeholder, and still charges their neurons.
+  * `tests/test_hosted_config.py` holds `MODEL_ORIGIN` to `MODEL_HOST`, and the run's two paths to
+    the gateway's routes. `tests/test_anthropic_client.py` and `tests/test_embedding.py` check the
+    adapters' base and root. `tests/test_operator_tenant_access.py` checks that the operator's load
+    keeps its own key.
+* Criterion 3, no other tenant, host, model or spent month, in `hosted_model.test.js`:
+  * Another tenant's path, any other route or method, and a gateway bound to no tenant are each
+    answered `403`, and nothing is called.
+  * A `model` other than the policy's, a body without one, and another embedder are refused; a body
+    that is not JSON is answered `400`.
+  * A call naming another host, or a query naming one, still goes only to the fixed upstream.
+  * An upstream 3xx is answered `502`, never followed.
+  * A gateway registered spent answers every call `402`. A secret the Worker lacks is answered
+    `503`, naming it.
+  * In `hosted.test.js`, the gateway order gains `{ intercept: MODEL_HOST, props: { tenant:
+    "bravo" } }` before `"start"`. A tenant whose allowance is 0 gets the gateway with
+    `spent: true`, a registry that throws leaves it open, and a Worker without `ANTHROPIC_API_KEY`
+    starts no container.
+* Left to the owner after deploy: run one tenant on the trial account and read its `llm_usd` above
+  0 with `scripts/hosted.sh spend` (`docs/hosted-tenants.md`, step 7).
 
 ## Pros and Cons of the Options
 
@@ -315,7 +338,7 @@ container's placeholder key with the Worker's.
 * Bad, because a test or a `docker compose` run cannot reproduce it without the platform's CA. The
   docs say `wrangler dev` does, through a sidecar.
 
-### B. An internal intercepted host (proposed)
+### B. An internal intercepted host (chosen)
 
 * Key protection: the key is in the Worker's environment only.
 * Criterion 3: `props.tenant` is checked against the path's `/t/<tenant>/`. The two upstream origins

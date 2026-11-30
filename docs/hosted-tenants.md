@@ -48,8 +48,9 @@ Every command runs, as pasted, from the root of a checkout of this repository. `
 - `CYRIS_HOSTED_OPERATORS`: who the operator routes admit, comma separated. Give the step-2
   service token's Client ID, and your own Access email only if you also sign in with a browser.
   The Worker refuses a valid Access sign-in of anyone else.
-- `ANTHROPIC_API_KEY`: the key the tenants' runs call `claude-haiku-5-5` with. The seed fixes
-  that model for both tenants.
+- `ANTHROPIC_API_KEY`: the key the Worker's model gateway adds to each tenant run's
+  `claude-haiku-5-5` call. No run container is handed it, and a run is not started while it is
+  unset. The seed fixes that model for both tenants, and the gateway refuses any other.
 - `CYRIS_HOSTED_OPERATOR_WEBHOOK`: a Discord webhook URL of your own (Server Settings >
   Integrations > Webhooks, *label unverified*). A tenant's failed run is posted there with the
   tenant's id. The run posts its own failures with the raw error: it raised, it fetched nothing
@@ -111,12 +112,18 @@ These hold whatever a step below does; the code named with each is where it is e
   by its path's extension, never the type its row stores, which the tenant's container can rewrite.
 - **The settings page's writes need this Worker's own `Origin`** (`sameOrigin`), and no route reads
   a `Referer` (ADR-0043).
-- **A run container holds no credential and no binding.** It reaches its own tenant's object, your
-  alert webhook and its spend ledger only through the gateways its run object registers before
-  every start, each bound to that tenant and answering only that tenant's path (`TenantDbGateway`,
-  `OperatorAlertGateway` in `workers/app/src/hosted_alerts.js`, `SpendGateway` in
-  `workers/app/src/hosted_spend.js`; ADR-0028, ADR-0035, ADR-0038). A run that cannot read its
-  month may spend, and is still charged.
+- **A run container holds no credential and no binding**, no model key or Cloudflare token among
+  them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
+  through the gateways its run object registers before every start, each bound to that tenant and
+  answering only that tenant's path (`TenantDbGateway`, `OperatorAlertGateway` in
+  `workers/app/src/hosted_alerts.js`, `SpendGateway` in `workers/app/src/hosted_spend.js`,
+  `ModelGateway` in `workers/app/src/hosted_model.js`; ADR-0028, ADR-0035, ADR-0038, ADR-0055). A
+  run that cannot read its month may spend, and is still charged.
+- **The model gateway adds your key and sends a call nowhere else.** It answers a tenant's
+  Messages call and its Workers AI embedding batch alone, sends each to Anthropic's or Cloudflare's
+  own API with the Worker's key in headers it builds itself, for the policy's model alone, and
+  follows no redirect. While the registry says the tenant's month is spent, it answers every call
+  402 (ADR-0055).
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
   server**, since a tenant's runs are this Worker's to start (ADR-0036).
 
@@ -295,7 +302,9 @@ secret is set.
 `CLOUDFLARE_ACCOUNT_ID` to the account id you confirmed too, since the tenants' runs
 embed on that account: a tenant that turns vote similarity on spends your Workers AI, charged to
 its month as `embedding_usd`
-([ADR-0049](decisions/0049-a-hosted-tenants-embedding-runs-on-the-operators-workers-ai.md)).
+([ADR-0049](decisions/0049-a-hosted-tenants-embedding-runs-on-the-operators-workers-ai.md)). The
+Worker's model gateway puts both on each embedding call, and no container is handed either
+([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)).
 `CYRIS_HOSTED_OPERATORS` is the list the Worker checks every operator request's Access identity against
 ([ADR-0037](decisions/0037-the-hosted-operator-routes-admit-only-named-identities.md)): an entry
 with an `@` is an Access email, and any other is a service token's Client ID, which Access signs
@@ -444,8 +453,9 @@ scripts/hosted.sh run morning
 This runs `POST /hosted/tenants/<tenant>/run?period=morning` for each tenant. Each answer is
 HTTP 202 with `{"queued": ...}`, the run's row in the registry's queue, dated today in the
 tenant's zone. The registry starts the queued runs, at most `max_instances` (4) at once and one
-per tenant. Each tenant's container starts with two gateways registered before `start()`, one to
-that tenant's database and one that carries its alerts to your webhook. A start that gets no
+per tenant. Each tenant's container starts with four gateways registered before `start()`: one to
+that tenant's database, one that carries its alerts to your webhook, one to its AI allowance, and
+one that adds your keys to its model and embedding calls. A start that gets no
 container instance waits in the queue and is started again, up to four times; after that, the run
 is recorded as `failed` and posted to you once. A run of an issue that is
 already queued or running answers 409, and a tenant past its daily cap answers 429; neither
@@ -464,8 +474,9 @@ each on one line `[<tenant>] <headline>` and then its detail in a code block:
   `Digest run could not start`. This holds for a scheduled, catch-up or manual run.
 - From the Worker, a start that failed reads `Digest run could not start`, with the period, the
   date, the run's state and starts, and the error. The queue sends it once it stops trying: at
-  once for a start error such as no reader host, and after the fourth start that found no free
-  instance, since each of the first three goes back in the queue and sends nothing.
+  once for a start error such as no reader host or no `ANTHROPIC_API_KEY`, and after the fourth
+  start that found no free instance, since each of the first three goes back in the queue and
+  sends nothing.
 - From the Worker, a container that exited non-zero or was killed reads `Digest run stopped
   before it reported`, with its exit code. That covers an OOM kill, or the 15-minute
   inactivity cap. It is not sent when the run already posted why it ended.
@@ -490,6 +501,12 @@ period and the date. Every line a tenant's container writes starts with
 `tenant=<tenant> `, and the egress probe's JSON line has a `tenant` field. Search for
 `tenant=alpha` to read one tenant's run. Each alert the Worker forwards leaves an `operator alert
 sent` line, or `operator alert not sent` with its reason, naming the tenant.
+
+Each run's model calls go through its model gateway, since no container holds a key
+([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). Once both runs are
+done, `scripts/hosted.sh spend` shows each tenant's `llm_usd` above 0, which only a call the
+gateway keyed can cost. A call the gateway refused leaves a `model call refused` line in the
+Worker's logs with the tenant, the status and the reason; a run of this release makes none.
 
 ## 8. Check that each tenant holds only its own rows
 
@@ -597,7 +614,9 @@ refusals:
 The operator pays for every model call, so each tenant has a monthly AI allowance, 2.25 USD
 unless you set another. Every run reports what it spent to the registry when it ends, failed or
 not. A run that starts with its tenant's month already spent calls no model. It makes the plain
-list, and its page says the allowance is used up. Months are UTC, and every allowance comes back
+list, and its page says the allowance is used up. Its model gateway answers any call it made
+anyway with 402, so the Worker holds it to the month too
+([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). Months are UTC, and every allowance comes back
 at 00:00 UTC on the first. An allowance of 0 turns the tenant's AI off: its page says so, and
 does not promise the next month. Why it works this way is
 [ADR-0038](decisions/0038-a-hosted-tenants-ai-spend-is-metered-in-the-registry.md).
