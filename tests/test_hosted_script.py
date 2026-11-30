@@ -174,7 +174,7 @@ if "/hosted/spend" in url or "/budget?" in url:
         body.write('{"answered": true}')
     sys.stdout.write("200")
     sys.exit(0)
-answered = ("/invite", "/revoke", "/members", "/hosted/backup")
+answered = ("/invite", "/revoke", "/members", "/audit", "/hosted/backup")
 if url.endswith(answered) or "/restore?" in url or "/register" in url:
     with open(out, "w") as body:
         body.write('{"answered": true}')
@@ -1148,6 +1148,25 @@ def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo:
     assert "usage: " in missing[0].stderr and "invite TENANT EMAIL" in missing[0].stderr
 
 
+def test_audit_lists_one_tenants_records_with_a_get_and_refuses_any_other_id(
+    repo: Path,
+) -> None:
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+
+    refused = [_run(repo, ["audit", *tenant], []) for tenant in ([], ["bravo/../alpha"], ["a?x"])]
+    done, calls = _run(repo, ["audit", "bravo"], ["client-id.access", "client-SECRET"])
+
+    assert done.returncode == 0, done.stderr
+    [curl] = [c for c in calls if c["cmd"] == "curl"]
+    assert curl["args"][-1] == f"{URL}/hosted/tenants/bravo/audit"
+    assert curl["args"][curl["args"].index("-X") + 1] == "GET"
+    assert '"answered": true' in done.stdout
+    for missing, sent in refused:
+        assert missing.returncode == 2
+        assert "usage: " in missing.stderr and "audit TENANT" in missing.stderr
+        assert sent == []
+
+
 def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_report(
     repo: Path,
 ) -> None:
@@ -1187,6 +1206,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         "invite TENANT EMAIL",
         "revoke TENANT EMAIL",
         "members TENANT",
+        "audit TENANT",
         "spend [YYYY-MM]",
         "budget TENANT USD",
         "backup",
