@@ -11,6 +11,9 @@ a monthly AI allowance, held in the operator's registry where no run container c
 * `SpendLedger` asks the hosted Worker, as the run is wired, whether the tenant's month is spent,
   and reports the meter, as the run ends, failed or not. Both go to `SPEND_ORIGIN`, which the
   hosted Worker intercepts and answers with a gateway bound to this tenant (`SpendGateway`).
+* The calls the meter counts go to `MODEL_ORIGIN`, the tenant's model gateway, which adds the
+  Worker's key, since the run holds none, and refuses every call when the month was already spent
+  as the run started (`ModelGateway` in workers/app/src/hosted_model.js, ADR-0055).
 
 Why the allowance lives in the registry, why a run is checked only as it is wired, and why an
 unreachable ledger lets the run spend: docs/decisions/0038-a-hosted-tenants-ai-spend-is-metered-
@@ -39,6 +42,31 @@ logger = logging.getLogger(__name__)
 # is the same name; tests/test_hosted_config.py holds the two.
 # grade A: a name the run object intercepts, so it is not a setting (ADR-0038).
 SPEND_ORIGIN = "http://spend.cyris"
+
+# The host the hosted Worker intercepts for the run's model and embedding calls, which it sends on
+# to the provider with the Worker's own key (`ModelGateway`). Plain http, as `SPEND_ORIGIN`.
+# `MODEL_HOST` in workers/app/src/hosted_model.js is the same name; tests/test_hosted_config.py
+# holds the two.
+# grade A: a name the run object intercepts, so it is not a setting (ADR-0055).
+MODEL_ORIGIN = "http://model.cyris"
+
+# The gateway's name for each provider it reaches, the path segment after the tenant: Anthropic's
+# Messages API and Workers AI's run. tests/test_hosted_config.py holds them to the Worker's routes.
+# grade A: the Worker's own route names (ADR-0055).
+ANTHROPIC_ROUTE = "anthropic"
+WORKERS_AI_ROUTE = "workers-ai"
+
+# What a hosted run sends where a key would go. It holds none: the gateway drops this and sends the
+# Worker's own. Not empty, since the Anthropic SDK refuses a request without a key and
+# `bootstrap.build_llm` builds no client for an empty one.
+# grade A: a stand-in the gateway discards (ADR-0055).
+MODEL_GATEWAY_KEY = "held-by-the-hosted-worker"
+
+
+def model_gateway(tenant_id: str, route: str) -> str:
+    """Where a tenant's run sends `route`'s calls: its own path on the model gateway."""
+    return f"{MODEL_ORIGIN}/t/{tenant_id}/{route}"
+
 
 # One ask as the run starts. Short, since the answer only decides whether this run may spend.
 BUDGET_TIMEOUT_SECONDS = 10.0

@@ -4,6 +4,7 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type:
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import { ALERT_TIMEOUT_MS, OPERATOR_WEBHOOK, OPS_HOST } from "../src/hosted_alerts.js";
+import { MODEL_HOST } from "../src/hosted_model.js";
 import { SPEND_HOST } from "../src/hosted_spend.js";
 import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv } from "../src/hosted_container.js";
 import { ownHosts } from "../src/hosted_hosts.js";
@@ -48,6 +49,18 @@ const EVERY_BINDING = {
 
 const WORKER_URLS = ["CYRIS_PROMOTE_WORKER_URL", "CYRIS_NEWSLETTER_WORKER_URL", "CYRIS_RSS_WORKER_URL"];
 
+// Every model key and Cloudflare token a container was once handed, each set to a value no other
+// binding holds: the model gateway adds the Worker's, and no container gets one (ADR-0055).
+const MODEL_KEYS = {
+  ANTHROPIC_API_KEY: "sk-ant-worker-only",
+  GEMINI_API_KEY: "gemini-worker-only",
+  OPENAI_API_KEY: "openai-worker-only",
+  CLOUDFLARE_AI_TOKEN: "cf-ai-worker-only",
+  CLOUDFLARE_AIG_TOKEN: "cf-aig-worker-only",
+  CLOUDFLARE_EMBEDDING_API_TOKEN: "cf-embedding-worker-only",
+  CLOUDFLARE_ACCOUNT_ID: "cf-account-worker-only",
+};
+
 // A registry that holds `alpha` and `bravo` as active, and `paused` as paused; it starts runs
 // through `env`'s TENANT_RUN.
 async function registry(env = {}) {
@@ -89,6 +102,7 @@ async function runObject(name, bindings = EVERY_BINDING) {
       TenantDbGateway: ({ props }) => ({ props }),
       OperatorAlertGateway: ({ props }) => ({ props }),
       SpendGateway: ({ props }) => ({ props }),
+      ModelGateway: ({ props }) => ({ props }),
     },
     waited: [],
     waitUntil(promise) {
@@ -131,11 +145,6 @@ describe("a hosted tenant's run container", () => {
       expect(started).not.toHaveProperty(name);
     }
     expect(started).toEqual({
-      CLOUDFLARE_ACCOUNT_ID: "acct",
-      CLOUDFLARE_EMBEDDING_API_TOKEN: "embed",
-      ANTHROPIC_API_KEY: "anthropic",
-      GEMINI_API_KEY: "gemini",
-      CLOUDFLARE_AI_TOKEN: "ai",
       CYRIS_ROLE: "run",
       CYRIS_STORE_BACKEND: "d1",
       CYRIS_STORE_TENANT_ID: "alpha",
@@ -143,6 +152,25 @@ describe("a hosted tenant's run container", () => {
       CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example",
       CYRIS_PROMOTE_PUBLISH_ENABLED: "false",
     });
+  });
+
+  it("gets no model key and no Cloudflare token, under any name, while the Worker holds them all", () => {
+    const started = hostedContainerEnv({ ...EVERY_BINDING, ...MODEL_KEYS }, "alpha");
+
+    for (const name of Object.keys(MODEL_KEYS)) expect(started).not.toHaveProperty(name);
+    const handed = JSON.stringify(started);
+    for (const value of Object.values(MODEL_KEYS)) expect(handed).not.toContain(value);
+  });
+
+  it("is not started without the model key its gateway adds, and is without the embedder's", async () => {
+    const keyless = await runObject("alpha", { ...EVERY_BINDING, ANTHROPIC_API_KEY: "" });
+    await expect(keyless.object.startRun({ period: "morning" })).rejects.toThrow("ANTHROPIC_API_KEY is not set");
+    expect(keyless.container.starts).toEqual([]);
+
+    // Its vote similarity then fails, as it always has without the embedding token (ADR-0049).
+    const embedderless = await runObject("alpha", { ...EVERY_BINDING, CLOUDFLARE_EMBEDDING_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" });
+    await embedderless.object.startRun({ period: "morning" });
+    expect(embedderless.container.starts).toHaveLength(1);
   });
 
   it("is started with its own members' addresses and no other tenant's", async () => {
@@ -189,6 +217,7 @@ describe("a hosted tenant's run container", () => {
       { intercept: DB_HOST, props: { tenant: "bravo" } },
       { intercept: OPS_HOST, props: { tenant: "bravo" } },
       { intercept: SPEND_HOST, props: { tenant: "bravo" } },
+      { intercept: MODEL_HOST, props: { tenant: "bravo" } },
       "start",
     ]);
     const [{ env, enableInternet }] = container.starts;
@@ -199,6 +228,30 @@ describe("a hosted tenant's run container", () => {
       CYRIS_RUN_DATE: "2026-11-18",
     });
     for (const name of WORKER_URLS) expect(env).not.toHaveProperty(name);
+  });
+
+  it("registers its model gateway spent while its tenant's month is spent, so no call of its run is keyed", async () => {
+    const { object, order, env } = await runObject("bravo");
+    tenantRegistry(env).setBudget("bravo", 0);
+
+    await object.startRun({ period: "morning" });
+
+    expect(order).toContainEqual({ intercept: MODEL_HOST, props: { tenant: "bravo", spent: true } });
+    expect(order).not.toContainEqual({ intercept: MODEL_HOST, props: { tenant: "bravo" } });
+  });
+
+  it("registers its model gateway open when the registry cannot say whether the month is spent", async () => {
+    const { object, order, env } = await runObject("bravo");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(tenantRegistry(env), "budget").mockImplementation(() => {
+      throw new Error("registry unreachable");
+    });
+
+    expect((await object.startRun({ period: "morning" })).started).toBe(true);
+
+    expect(order).toContainEqual({ intercept: MODEL_HOST, props: { tenant: "bravo" } });
+    expect(log).toHaveBeenCalledWith("ai allowance unread; model gateway open", expect.objectContaining({ tenant: "bravo" }));
+    log.mockRestore();
   });
 
   it("takes its tenant from its own name, so no caller can hand it another", async () => {

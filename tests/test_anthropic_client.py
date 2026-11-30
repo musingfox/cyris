@@ -106,6 +106,26 @@ async def test_sends_output_config_effort_when_built_with_one():
     assert body["thinking"] == {"type": "adaptive"}
 
 
+async def test_a_client_given_a_base_url_sends_its_calls_there_and_nowhere_else():
+    """A hosted run's client calls its tenant's model gateway, which adds the Worker's key."""
+    client = AnthropicClient(
+        api_key="held-by-the-hosted-worker",
+        model="claude-haiku-5-5",
+        max_retries=0,
+        base_url="http://model.cyris/t/alpha/anthropic",
+    )
+    async with respx.mock:
+        gateway = respx.post("http://model.cyris/t/alpha/anthropic/v1/messages").mock(
+            return_value=_ok([_text("{}")])
+        )
+        anywhere = respx.route().mock(return_value=httpx.Response(500))
+        response = await client.complete("Hi.")
+
+    assert response.text == "{}"
+    assert anywhere.call_count == 0
+    assert gateway.calls.last.request.headers["x-api-key"] == "held-by-the-hosted-worker"
+
+
 async def test_sends_no_output_config_without_effort():
     client = AnthropicClient(
         api_key="k", model="claude-sonnet-4-6", max_retries=0, reasoning_effort=None

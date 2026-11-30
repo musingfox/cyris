@@ -21,11 +21,14 @@ class AnthropicClient:
         timeout: float = 120.0,
         *,
         reasoning_effort: str | None = None,
+        base_url: str | None = None,
     ) -> None:
+        """`base_url`, when given, is where the Messages calls go instead of Anthropic's own API:
+        a hosted run's model gateway, which adds the Worker's key (ADR-0055)."""
         self.model = model
         self._reasoning_effort = reasoning_effort
         self._client = anthropic.AsyncAnthropic(
-            api_key=api_key, max_retries=max_retries, timeout=timeout
+            api_key=api_key, max_retries=max_retries, timeout=timeout, base_url=base_url
         )
 
     async def complete(

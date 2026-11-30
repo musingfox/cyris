@@ -93,7 +93,10 @@ single-implementation components are injected directly.*
 
 Why spend has a different shape in each provider port is in `ports.py`'s module docstring; a hosted
 tenant's run meters both, and Clef, in `adapters/hosted_spend.py`
-([ADR-0038](decisions/0038-a-hosted-tenants-ai-spend-is-metered-in-the-registry.md)).
+([ADR-0038](decisions/0038-a-hosted-tenants-ai-spend-is-metered-in-the-registry.md)). It holds no
+key for either: `build_deps` builds its Anthropic client and Workers AI embedder against its model
+gateway, which adds the hosted Worker's key (`bootstrap.is_tenant_run`,
+[ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)).
 
 ### `diagnostics/` — the tools that inspect the deployment
 <!-- covers: src/cyris/diagnostics/** -->
@@ -425,7 +428,13 @@ No table here lists the settings; each grade's own home is the list.
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
   `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, and why the line is
   published versus secret:
-  [ADR-0008](decisions/0008-worker-bearers-split-by-published-versus-secret.md).
+  [ADR-0008](decisions/0008-worker-bearers-split-by-published-versus-secret.md). The hosted
+  Worker's secrets stay in that Worker, and a tenant's run container is handed none of them: the
+  model keys its model gateway adds to a run's calls are `MODEL_SECRETS` in
+  `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets.
+  `tests/test_hosted_config.py` holds that `hostedContainerEnv` names none of `SECRETS`, spreads
+  nothing and reads no value of the Worker's env but the reader host
+  ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)).
 - **D**: `src/cyris/settings_fields.json`, from which every grade-D key list and the settings page
   derive.
 
@@ -687,9 +696,13 @@ and every path on any other host, is a 404. The Worker has separate doors, each 
 credential, and none opens another: the operator's routes take the Access JWT of an identity
 `CYRIS_HOSTED_OPERATORS` names (ADR-0037); a tenant's site at `/t/<tenant>/` takes a mailed-link
 session (ADR-0033); `POST /api/vote` takes the page's vote token (ADR-0039); and the privacy policy,
-the terms and the waitlist signup take none. A run container holds no credential: it reaches its own
-tenant's object, the operator's alert webhook and its spend ledger only through gateways its run
-object binds to that tenant (ADR-0028, ADR-0035, ADR-0038). The operator reaches one tenant with
+the terms and the waitlist signup take none. A run container holds no credential, no model key or
+Cloudflare token among them: it reaches its own tenant's object, the operator's alert webhook, its
+spend ledger and its model and embedder only through gateways its run object binds to that tenant
+(ADR-0028, ADR-0035, ADR-0038, ADR-0055). The model gateway (`workers/app/src/hosted_model.js`)
+sends each call to Anthropic's or Cloudflare's own API with the Worker's key, for the policy's model
+alone, follows no redirect, and answers every call 402 when the tenant's month was already spent as
+the run started; a run is not started without the model's key. The operator reaches one tenant with
 `cyris --tenant <id>` (ADR-0036). What the Worker refuses, and the procedure, are
 `docs/hosted-tenants.md`.
 

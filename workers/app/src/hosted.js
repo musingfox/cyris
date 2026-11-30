@@ -9,21 +9,22 @@
 // into its own buffer (tenant_buffer.js), then its run, queued in the registry, when one is due
 // by the registry's schedule (run_queue.js). Its email() handler takes each tenant's newsletters
 // at the tenant's random address into the tenant's own object (hosted_inbound.js). A run's alerts
-// reach the operator through OperatorAlertGateway (hosted_alerts.js), and its AI spend reaches the
-// registry through SpendGateway (hosted_spend.js). The tenant list is the operator's registry
-// (tenant_registry.js).
+// reach the operator through OperatorAlertGateway (hosted_alerts.js), its AI spend reaches the
+// registry through SpendGateway (hosted_spend.js), and its model and embedding calls reach the
+// provider through ModelGateway (hosted_model.js), which adds the Worker's key, so its container
+// holds none (ADR-0055). The tenant list is the operator's registry (tenant_registry.js).
 import { env } from "cloudflare:workers";
 import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.sql";
 import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
-import { handedSecrets } from "./hosted_container.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, restoreExport } from "./hosted_backup.js";
 import { createSignIn } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
+import { heldSecrets } from "./hosted_model.js";
 import { handleHostedRequest } from "./hosted_router.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
 import { createSitePage } from "./hosted_site.js";
@@ -36,6 +37,7 @@ import { ACTIVE } from "./tenant_status.js";
 
 export { OperatorAlertGateway } from "./hosted_alerts.js";
 export { TenantContainer } from "./hosted_container.js";
+export { ModelGateway } from "./hosted_model.js";
 export { SpendGateway } from "./hosted_spend.js";
 export { TenantDb, TenantDbGateway } from "./tenant_db.js";
 export { TenantRegistry } from "./tenant_registry.js";
@@ -167,7 +169,8 @@ const hosted = {
       revokeAddress: (tenant) => tenantRegistry(env).revokeInboundAddress(tenant),
       addNewsletterSource: (tenant, params) => addNewsletterSource({ db: tenantDb(env, tenant), params }),
       page: sitePage,
-      // A provider's key is ready on the shared page when the operator set what its run is handed.
+      // A provider's key is ready on the shared page when the operator set it on this Worker, whose
+      // model gateway adds it to a run's calls; no container is handed it (ADR-0055).
       sharedSettings: (request, tenant, path, voteToken) =>
         handleSharedSettings(request, {
           path,
@@ -175,7 +178,7 @@ const hosted = {
           db: tenantDb(env, tenant),
           registryRow: () => registry().tenant(tenant),
           setSchedule: readerSchedule(tenant),
-          secrets: new Set(handedSecrets(env)),
+          secrets: new Set(heldSecrets(env)),
           ownHosts: ownHosts(env),
         }),
       invite: (tenant, email) => registry().invite(tenant, email),

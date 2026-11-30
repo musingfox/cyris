@@ -6,6 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Lifecycle, NO_INSTANCE } from "./container.js";
 import { OPS_HOST, alertOperator, workerAlert } from "./hosted_alerts.js";
 import { READER_HOST } from "./hosted_hosts.js";
+import { MODEL_HOST, missingModelKey } from "./hosted_model.js";
 import { SPEND_HOST } from "./hosted_spend.js";
 import { DB_HOST, TENANT } from "./tenant_db.js";
 import { tenantRegistry } from "./tenant_registry.js";
@@ -21,27 +22,6 @@ export const RUN_INACTIVITY_TIMEOUT_MS = 900_000;
 // from holding a manual run's request for minutes.
 // grade A: 90 s outlasts the instance release the probe measured several times over (ADR-0028).
 export const START_RETRY = { maxWaitMs: 90_000, backoffMs: [1_000, 2_000, 4_000, 8_000, 10_000] };
-
-// What a hosted run may use: the model providers' keys and the account they run on. Not the
-// D1 and Pages token, the Worker bearers or any deployment identity of the default Worker's
-// (`SECRETS` and `DEPLOYMENT` in index.js): a hosted tenant has no D1, no Pages project, and
-// none of the rss, promote or newsletter Worker queues, which belong to another deployment
-// and which it would drain. tests/test_hosted_config.py holds this list inside `SECRETS`.
-// grade A: an allow-list, so no other Worker's URL or bearer, no D1 and Pages token and no operator
-// webhook reaches a tenant's container.
-const HOSTED_SECRETS = [
-  "CLOUDFLARE_ACCOUNT_ID",
-  "CLOUDFLARE_EMBEDDING_API_TOKEN",
-  "ANTHROPIC_API_KEY",
-  "GEMINI_API_KEY",
-  "OPENAI_API_KEY",
-  "CLOUDFLARE_AI_TOKEN",
-  "CLOUDFLARE_AIG_TOKEN",
-];
-
-// The names of HOSTED_SECRETS the operator set, which every run container is handed; the shared
-// settings page names a provider's key ready only when its are among them.
-export const handedSecrets = (env) => HOSTED_SECRETS.filter((name) => env[name] != null && env[name] !== "");
 
 // The run object's storage key for the alert kind a run reported its end with (ADR-0035): set by
 // OperatorAlertGateway, cleared before every start, read when the container stops abnormally.
@@ -67,11 +47,13 @@ const sameRun = (a, b) => Boolean(a && b && a.id === b.id && a.attempt === b.att
 // publishing is off whatever the image defaults to: a hosted run stores its pages in the tenant's
 // own object (bootstrap wires that whatever this says). Without the reader host a run would have
 // no link to give, so it is not started.
+// It holds no secret of the Worker's: no model key and no Cloudflare token. Its model and embedding
+// calls go through the model gateway, which adds the Worker's own (hosted_model.js, ADR-0055), and
+// without the model's key every one of them would be refused, so it is not started either.
 export function hostedContainerEnv(env, tenant, members = []) {
   if (!env[READER_HOST]) throw new Error(`${READER_HOST} is not set; set it in wrangler.hosted.toml's vars`);
-  const secrets = Object.fromEntries(handedSecrets(env).map((name) => [name, env[name]]));
+  for (const name of missingModelKey(env)) throw new Error(`${name} is not set; run: scripts/hosted.sh secrets`);
   return {
-    ...secrets,
     CYRIS_ROLE: "run",
     CYRIS_STORE_BACKEND: "d1",
     CYRIS_STORE_TENANT_ID: tenant,
@@ -90,8 +72,9 @@ export class TenantContainer extends DurableObject {
     this.lifecycle = new Lifecycle(ctx, RUN_INACTIVITY_TIMEOUT_MS, {
       // Every gateway answers only this tenant; registered before every start(). The second
       // carries the run's alerts to the operator (hosted_alerts.js), the third its AI allowance
-      // and spend to the registry (hosted_spend.js). A new start has reported nothing yet, so the
-      // last one's record goes first.
+      // and spend to the registry (hosted_spend.js), the fourth its model and embedding calls,
+      // keyed by the Worker (hosted_model.js). A new start has reported nothing yet, so the last
+      // one's record goes first.
       intercept: async (run) => {
         await ctx.storage.delete(REPORTED);
         await ctx.storage.delete(TOLD);
@@ -101,6 +84,7 @@ export class TenantContainer extends DurableObject {
         await ctx.container.interceptOutboundHttp(DB_HOST, ctx.exports.TenantDbGateway({ props }));
         await ctx.container.interceptOutboundHttp(OPS_HOST, ctx.exports.OperatorAlertGateway({ props }));
         await ctx.container.interceptOutboundHttp(SPEND_HOST, ctx.exports.SpendGateway({ props }));
+        await ctx.container.interceptOutboundHttp(MODEL_HOST, ctx.exports.ModelGateway({ props: await this.#modelProps() }));
       },
       startRetry: START_RETRY,
       // The run queue's slot is held until the registry hears the container stop (run_queue.js):
@@ -170,6 +154,21 @@ export class TenantContainer extends DurableObject {
     const last = sameRun(await this.ctx.storage.get(RUN), run);
     if (last && (await this.ctx.storage.get(REPORTED))) return true;
     return sameRun(await this.ctx.storage.get(TOLD), run);
+  }
+
+  // The model gateway's props for this start: this tenant, and `spent` when its month is already
+  // spent as the start is made, so a container that ignores its own ledger's answer still gets no
+  // call keyed (ADR-0055). Read once per start, as the run reads its ledger (ADR-0038): a run that
+  // passes its allowance part-way keeps its calls and finishes. A registry that cannot say leaves
+  // the gateway open, as the ledger fails open, and the run's own ledger then tells the operator.
+  async #modelProps() {
+    try {
+      const month = await tenantRegistry(this.env).budget(this.tenant);
+      return month?.spent ? { tenant: this.tenant, spent: true } : { tenant: this.tenant };
+    } catch (error) {
+      console.log("ai allowance unread; model gateway open", { tenant: this.tenant, reason: String(error?.message ?? error) });
+      return { tenant: this.tenant };
+    }
   }
 
   async #couldNotStart(error, period, date) {

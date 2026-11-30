@@ -84,8 +84,9 @@ def test_a_tenants_run_embeds_on_the_operators_workers_ai_whatever_embedder_its_
 def test_a_tenants_run_orders_by_the_policys_vote_order_never_clef_whatever_its_rows_say(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The embedding token a hosted container is handed is one Clef falls back to (ADR-0049), so
-    a row the container wrote naming Clef must not reach the run."""
+    """The vote order is the policy's whatever a row the container wrote says (ADR-0049). The
+    Worker holds the Workers AI tokens Clef would ask with, and no container is handed them
+    (ADR-0055), so a tenant's run has no Clef either way."""
     cfg = _hosted_load(
         tmp_path,
         monkeypatch,

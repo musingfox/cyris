@@ -117,8 +117,8 @@ const limitsOf = (row) => ({
 });
 
 // A provider's entry in TriageServer's shape: its key is ready only when every variable its run
-// reads it from (BUILT.key_env, TriageServer's `key_env`) is among those the operator set, which
-// are what each run container is handed (hosted_container.js `handedSecrets`).
+// reads it from (BUILT.key_env, TriageServer's `key_env`) is among those the operator set on the
+// Worker, whose model gateway adds them to the run's calls (hosted_model.js `heldSecrets`).
 // A provider the build names no variables for is never ready.
 function providerEntry(name, defaultModel, variables = [], secrets) {
   const configured = variables.length > 0 && variables.every((variable) => secrets.has(variable));
@@ -155,8 +155,9 @@ export function hostedValues(stored, schedule) {
 }
 
 // `GET /api/settings` in TriageServer's shape (`_handle_get_settings`). A hosted run's keys are
-// the operator's (hosted_container.js `HOSTED_SECRETS`), so the page names only the provider and
-// embedder the run uses, ready when the operator set their keys; every choice of them is locked.
+// the operator's, held by the Worker alone (hosted_model.js `MODEL_SECRETS`), so the page names
+// only the provider and embedder the run uses, ready when the operator set their keys; every
+// choice of them is locked.
 // Clef is offered by no tenant.
 function settingsAnswer(t, stored, row, secrets, locks) {
   const values = hostedValues(stored, registrySchedule(row));
@@ -489,7 +490,8 @@ function serveStatic(request, path) {
 // `deps`: `db`, the session's tenant's object (TenantDb: settings, saveSettings, sourceList,
 // saveSource, deleteSource, setSourceReview); `registryRow()`, that tenant's registry row, whose schedule the page
 // shows; `setSchedule({times, timeZone})`, which writes the registry's schedule and its copy and
-// answers `{refused}` or not; `secrets`, the names of the operator's keys a run is handed;
+// answers `{refused}` or not; `secrets`, the names of the operator's keys the Worker holds, which
+// its model gateway adds to a run's calls and no container is handed (hosted_model.js `heldSecrets`);
 // `ownHosts`, this Worker's host names, which no feed may name; `locks`, the policy's
 // (`tenantLocks`) unless a test names others; and `voteToken()`, the session's vote token for the
 // page, or none.

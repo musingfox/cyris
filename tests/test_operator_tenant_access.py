@@ -336,6 +336,23 @@ def test_the_operator_needs_the_operator_host_and_never_takes_the_reader_host_fo
         _store(tmp_path)
 
 
+def test_the_operators_load_keeps_its_own_model_key_and_no_model_gateway(
+    tmp_path: Path, operator_env: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a tenant's own run holds no key and calls through its model gateway (ADR-0055)."""
+    worker = FakeHostedWorker("alpha")
+    _seeded(worker)
+    _through(worker, monkeypatch)
+    monkeypatch.setenv(OPERATOR_TENANT_ENV_VAR, "alpha")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "the-operators-own-key")
+
+    cfg = bootstrap.load_effective_config(*_files(tmp_path))
+
+    assert cfg.app.store.operator
+    assert not bootstrap.is_tenant_run(cfg)
+    assert cfg.app.llm_provider.api_key == "the-operators-own-key"
+
+
 def test_build_d1_client_gives_the_operator_its_route_and_a_run_its_gateway(
     tmp_path: Path, operator_env: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
