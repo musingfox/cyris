@@ -240,6 +240,15 @@ async def test_settings_stops_motion_on_request(triage: TestClient) -> None:
     assert (await _served_rules(triage, "/static/style.css"))[REDUCED_MOTION] == STILL
 
 
+def test_under_reduced_motion_the_interest_map_neither_breathes_nor_recedes() -> None:
+    # The halos' breath and every fade stop under the global rule; receding has no rule outside
+    # a no-preference block, so under reduce the stars a hover leaves out keep their opacity.
+    rules = parse_style_block(_source("interest"))
+    assert rules[REDUCED_MOTION] == STILL
+    receding = [key for key in rules if key.endswith(".dim")]
+    assert receding == ["@media (prefers-reduced-motion: no-preference) | .graph-map.focus .dim"]
+
+
 # Section 4 allows two transforms: the triage card's drag and fly-out, on raw and on /labels,
 # and the digest's hover focus, whose timings section 2 lists as literal exceptions.
 RAW_CARD_MOTION = frozenset(

@@ -32,8 +32,11 @@ page added later.
    `--bg`, `--bg-elev`, `--surface` and `--surface-2`, and object edges are a 1px `--border`. The only
    glows are the brand square and the digest's hover focus (§4 *Interaction*), whose accent glow and
    drop shadow mark the one item under the pointer and are gone when it leaves (owner, 2026-11-02).
-   A resting surface still never casts a shadow, so the layers stay readable from their backgrounds
-   alone.
+   The interest map's star chart (§6 *interest*) is the one exception: a tag suppressed now keeps an
+   `--accent` halo for as long as its hold lasts, and the star under the pointer glows while it is
+   there, because the chart draws "lit" as light rather than as a deeper fill (owner, 2026-11-30).
+   The halos are inside the map's SVG, never on a surface. A resting surface still never casts a
+   shadow, so the layers stay readable from their backgrounds alone.
 3. **Controls are rounded, containers are square.** Buttons, inputs, selects, segmented controls and
    choice lists use `--r-control`; tags and pills use `--r-tag`. Panels, cards (triage cards included),
    tables and notices are always square.
@@ -41,7 +44,10 @@ page added later.
    (§3).
 5. **Colour has only two meanings.** `--accent` means the primary action, the selected item or a positive
    result; `--warn` means a destructive action or an error. A neutral result (for example rejected) uses
-   `--text-dim`. Semantic colours are not used for decoration.
+   `--text-dim`. Semantic colours are not used for decoration. One exception: on the interest map an
+   `--accent` halo marks a tag suppressed now, which is none of the three, and it is mostly on
+   down-voted tags (owner, 2026-11-30). `--warn` was not taken instead, since a hold is neither a
+   destructive action nor an error.
 6. **No hardcoded values.** Colours, spacing, font sizes, radii and durations all come from tokens; a
    literal outside the tokens is allowed only as one of the exceptions §2 lists.
 7. **The chrome is English; content names its own language.** A screen reader picks its voice from
@@ -82,9 +88,13 @@ removed there, not here.
   *Interaction*; owner, 2026-11-02), and the 120ms release delay before the receding items un-blur
   (`--hover-focus-release`, §4 *Hover focus*; owner, 2026-11-12). The shadow is black because it has
   to be darker than `--bg`, the deepest token, to show under an item lifted off it; the timings are
-  the values the owner settled on for this one effect, and nothing else on the site takes them, so
-  they are not tokens. The topic dialog (§4) has the same kind of exception for its zoom: 650ms
-  with `cubic-bezier(.2, .8, .2, 1)` both ways, the dialog fading in over the first 40% of it, a
+  the values the owner settled on for this one effect, and nothing else on the site takes them but
+  the interest map's hover, which recedes the rest of the map on the same opacity timing and waits
+  the same release delay to let go (owner, 2026-11-30), so they are not tokens. The interest map's
+  other numbers are its own: the halo breathes on the brand square's `pulse`, and its entrance's
+  sweep and fades, and every size it draws, are in its script
+  (`adapters/output/scripts/interest_map.js`), which runs them. The topic dialog (§4) has the same
+  kind of exception for its zoom: 650ms with `cubic-bezier(.2, .8, .2, 1)` both ways, the dialog fading in over the first 40% of it, a
   backdrop of `--bg` at 72% (`color-mix(in srgb, var(--bg) 72%, transparent)`), and the 160px of
   touch pull that closes it, the layer pull's length (owner, 2026-11-12). The zoom's numbers live in
   the dialog's script, which runs it, and the backdrop's in its rule. A new colour exception is
@@ -167,7 +177,7 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 | Component | Spec |
 |---|---|
 | **site bar** | Full width, sticky, height `--bar-h`, 1px `--border` at the bottom. On the left, the brand square (12px `--accent`, pulse animation) plus `CYRIS`; on the right, links in the label role, `Archive` · `Settings`, spaced `--s-5`. The current page is `--text` with a 1px `--accent` underline. `Settings` reuses the `/api/vote` probe and is hidden when not authorized. An answer with `"votes":false` opens Settings and `Archive` and leaves the vote buttons and `.gated` controls closed; the Worker's answer has no `votes` field and opens them all. `Sign in` shows in its place only on an Access redirect, linking to `/login?next=` plus this page, so signing in returns here; every other probe outcome hides it, the app Worker's own 403 and a failed probe included. `Sign out`, linking to `/logout`, shows last only on the hosted Worker's answer (`"settings_link":true`), so a hosted reader signs out from any page; a cloud or local page never shows it (owner, 2026-11-24). On /settings the brand link and `Archive` show only once the probe answers authorized, which keeps them off a page that has no archive beside it; a local `cyris triage-ui` answers `{"authorized":true}` on its SQLite file and `{"authorized":true,"votes":false}` on D1, so they show there either way, and its archive address says what to do when no page exists yet. The Archive link has its own class, `.archive-link`, so that answer opens it while `.gated` stays closed. At phone width the word `CYRIS` is hidden |
-| **interest graph** | Only on the interest page (§6 *interest*). Each tag is a circle that always shows its vote polarity: its fill is `--accent` for net up and `--text-dim` for net down, at half strength mixed with `--text-faint` when no hold is on it. Brightness, the tag's largest share of suppression time left, adds the other half on top, so a lit node is suppressed now and a dimmer one has less time left. A tied tag is a hollow ring in `--text-dim`. Its label is in `--text`. Edges between tags that co-occur are `--border-strong` hairlines. The page's table gives the same counts, polarity and days left in words, and is the text equivalent of the map |
+| **interest graph** | Only on the interest page (§6 *interest*), drawn as a star chart (owner, 2026-11-30). Each tag is a small star, `.graph-node`, that always shows its vote polarity: its fill is `--accent` for net up and `--text-dim` for net down, at half strength mixed with `--text-faint` when no hold is on it. Brightness, the tag's largest share of suppression time left, adds the other half on top, so a lit star is suppressed now and a dimmer one has less time left. A tied tag is a hollow ring in `--text-dim`. A tag suppressed now also has an `--accent` halo under its star, wider and stronger the more time is left, that breathes on the brand square's pulse (§1 principles 2 and 5). Its label is in `--font-mono` and `--text-dim`, smaller than the label role so the stars stay the brightest marks, centred under the star and cut with an ellipsis past a fixed width, the whole tag staying in its panel and the table; it carries `lang=""`. The layout keeps every label clear of every other label and star and inside the frame (§6 *interest*). Edges between tags that co-occur are `--border-strong` hairlines, finer than a border so the stars lead. The drawing sits on the `--grid` squares with a `--border-strong` tick at each corner. Pointing at a star lights it, its neighbours' labels in `--text` and its edges in `--accent`, rings it in `--accent`, recedes everything else, and opens a square `--surface` panel with a `--border` edge on the side away from its neighbours, so it covers as few of them as it can: the tag whole in `--text`, then its polarity and votes and its time left in `--text-dim`, in the label role's case, letter spacing and `tabular-nums` but smaller than the role, to fit beside a star (§4 *Interaction*). The sizes are the star chart's own, in `interest.html.j2` and `interest_map.js`; the stars' fills are the component partial's. The page's table gives the same counts, polarity and days left in words, and is the text equivalent of the map |
 | **reading progress** | Only on the digest. A 3px strip fixed along the bottom edge of the site bar, inside its box, so it covers none of its links and nothing the bar does not already cover; it takes no pointer events and is hidden from assistive technology. It spans the site bar's inner column, at most 1240px with `--s-4` inside each end as `.site-bar-inner` has, so it starts under the brand and ends under the last link rather than at the window's edges; the digest probe's `progress-in-column-*` checks hold it at 1440 and 2000px. One segment per layer of the issue (§6 *digest*), as wide as that layer's share of the issue's items (a Tracking hit is not an item, so it adds no width), divided by a 1px `--bg` hairline, so the strip reads as one line with small dividers rather than a broken one, as `--s-1` gaps made it until 2026-10-29; each is `--border-strong`. An issue with no layer, only the masthead and Tracking, still draws the strip, as one segment that is that page's whole (owner, 2026-10-31). A layer before the one shown is filled `--accent`, a layer after it is empty, and the one shown fills as far as the bottom of the window has passed through it. Widths come from item counts, not heights, because only one layer is laid out at a time. It moves only with the scroll and the layer switch, with no transition. Without script it is not drawn |
 | **layer dock** | Only on the digest, and only with script: a bar fixed along the bottom of the window, full width, `--bg-elev` with a 1px `--border` on top, its content in the site bar's inner column, height `--s-12`. The page takes the same height as bottom padding, so the dock never covers the last item or a vote. On the left, a back control `↑ Stories` naming the previous layer (a small secondary button, hidden on the first layer), then the layer shown and its count in the label role, `Topics · 20`, which is how a reader mid-layer knows where they are. On the right, `Skip to 14 at a glance ↓`, a small secondary button naming the next layer and its count, hidden on the last. Skip and back switch layers as a pull does (§4 *Interaction*, *Layers*). On a phone the `Skip to` words are hidden and the button keeps the layer and count |
 | **layer edge** | The fade at the edge of a layer that has a neighbour, only with script: a gradient from `--bg` to transparent over the window's bottom `--s-16` while a next layer exists, and over its top `--s-12`, under the site and issue bars, while a previous one exists. It takes no pointer events, so a vote under it still takes its tap. While a reader pulls at the edge (§4 *Interaction*, *Layers*) it deepens by up to `--s-12` and holds a 1px `--accent` line that fills with the pull, beside one line in the label role: `Keep scrolling for 20 Topics`, or `Press ↓ again for 20 Topics` once a key has armed the switch |
@@ -214,7 +224,15 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
   topic dialog is a third exception (owner, 2026-11-12): its zoom out of a sand card and back moves the
   dialog's `transform` (a translate and a non-uniform scale) and `opacity`, and its `::backdrop`'s
   `opacity`, by script through the Web Animations API, on its own timings (§2), and under reduced motion
-  it does not run at all (§4 *topic dialog*). Transform is
+  it does not run at all (§4 *topic dialog*). The interest map's star chart is a fourth (owner,
+  2026-11-30): its stars and labels fade in and its edges draw themselves (`stroke-dashoffset`) in a
+  sweep outward from the centre, by script through the Web Animations API; each halo then breathes
+  for as long as the page is open, as the brand square does; and its hover recedes the rest of the
+  map much further than the digest's hover focus recedes a layer, since a reader follows the lit
+  edges to the neighbours and the digest's light step barely shows on a map (the opacity is in
+  `interest.html.j2`), on the digest hover focus's opacity timing and release delay (§2). Labels lit
+  by a hover change `fill`, and edges `stroke`, over `--t-fast`. Nothing on the map moves: positions are the layout's and stay put. Under reduced motion none of it runs: no
+  entrance, no breath, and nothing recedes, as the digest's hover focus recedes nothing. Transform is
   used only for the triage card's drag and fly-out, on raw and on labels, for the
   digest's hover focus and topic dialog, and for the landing page's opening, scroll arrow and editions illustrations.
 - **Hover** neither moves nor scales, except in the digest's hover focus (owner, 2026-11-02). The
@@ -243,7 +261,9 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
   it keeps the ring and the story image's colour (§4 *story image*).
 - **Reduced motion:** `@media (prefers-reduced-motion: reduce)` cancels transitions, animations and smooth
   scroll globally. The hover focus drops every transform under it, recedes nothing (see *Hover
-  focus*) and keeps the hovered item's glow, which then changes at once.
+  focus*) and keeps the hovered item's glow, which then changes at once. The interest map skips its
+  entrance, its halos hold still, and a hover only lights the star's neighbours, rings it and opens
+  its panel, at once (owner, 2026-11-30).
 - **Layers:** the digest shows one layer at a time (§6 *digest*), and a reader crosses into the next
   one only on purpose. These are the rules, settled on throwaway pages on 2026-10-30 and 2026-10-31
   (a planning note outside this repo, versions `b4-keys` and
@@ -800,7 +820,25 @@ reload on a later step must keep the reader in the wizard. The same container se
 ### interest
 
 The page head has the label `Interest`, the display title and one small sentence saying what the map shows.
-Below it is the map and its table, in that order, on the archive's width. The small role under the map says what
+Below it is the map and its table, in that order, on the archive's width. The map is a star chart (§4 *interest
+graph*; owner, 2026-11-30, settled on a throwaway prototype outside this repo over a radar and a particle field).
+It is laid out in the browser: `HtmlDigestWriter.render_interest` hands the page each tag's polarity, brightness, votes and days
+left, the edges, and each tag's panel lines worded from the catalog, as inline JSON, and the page inlines the
+vendored d3-force (`adapters/output/vendor/`), the layout (`adapters/output/scripts/interest_layout.js`) and
+the drawing (`interest_map.js`), since the hosted page's policy runs inline script only. The layout runs a
+fixed number of ticks with no timer, so one graph always lands on the same positions in one browser engine;
+it keeps every circle clear of every other and inside the frame by the margins the layout criteria set, and
+keeps tags that co-occur close. It lays the labels out with the stars: each label's box, estimated from Geist
+Mono's advance and the label's letter spacing at the page's type scale rather than measured, so the answer
+needs no page and does not change when the web font arrives, pushes against every other label and star while
+the forces run, and a last pass moves apart whatever still overlaps; no label leaves the frame. A tag wider
+than a fixed number of glyphs (`MAX_LABEL_GLYPHS` in `interest_layout.js`) is drawn cut with an ellipsis,
+since a reader's tags have no length limit and the map holds up to `MAX_INTEREST_NODES` of them (`domain/interest_graph.py`); the panel and the table give it
+whole (owner, 2026-11-30). The circles come first: the last pass always ends moving circles alone, so a graph
+more crowded than the labels' pass can part keeps a label overlap, never two circles too close.
+`tests/test_interest_layout.py` holds the criteria and their numbers on synthetic graphs, long-tagged ones
+among them, at every type scale. The tags are in the page's order and the frame scales to the page width, as
+before. Without script the map stays hidden and the table is the map. The small role under the map says what
 the colour and brightness mean: 'Lit = suppressed now; dimmer = less time left; half colour = not suppressed.'
 The data role gives `As of <generated_at>`, the instant the container drew the page. The small
 role never says no suppression is active while one is: when holds are active but none lights a tag on the map
