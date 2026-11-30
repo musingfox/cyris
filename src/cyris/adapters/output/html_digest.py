@@ -32,6 +32,11 @@ logger = logging.getLogger(__name__)
 # grade A: the upstream project, not this deployment: a fork's pages still credit it, so
 # no setting changes it.
 PROJECT_URL = "https://cyris.musingfox.com/"
+# Whether a reader can reach the interest map at all: the `ui` container's `/interest`, the
+# archive's Interest link, and the page a hosted tenant's run writes. Off, a run takes down the
+# page an earlier hosted run wrote; the renderer and its scripts stay, to be turned back on.
+# grade A: the owner took the map down unfinished, to finish later (owner, 2026-11-30).
+INTEREST_MAP_ENABLED = False
 # The interest map's drawing box, which the page's script lays the map out in.
 # grade A: the SVG scales to the page width, so these only set the layout's proportions.
 INTEREST_MAP_WIDTH = 480
@@ -507,7 +512,7 @@ class HtmlDigestWriter:
 
         return template.render(
             settings_path=self.settings_path,
-            interest_path=self.interest_path,
+            interest_path=self.interest_path if INTEREST_MAP_ENABLED else None,
             digests=digests,
             latest=latest,
             card=card,

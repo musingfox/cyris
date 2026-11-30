@@ -11,6 +11,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from fakes import FakeLLM, SqliteD1
 from test_run_digest import FakeSource, make_deps
 
+from cyris.adapters.output import html_digest
 from cyris.adapters.output.html_digest import HtmlDigestWriter
 from cyris.adapters.store.d1 import D1Error
 from cyris.adapters.store.interest import D1InterestReader
@@ -52,7 +53,9 @@ def _seeded_db() -> SqliteD1:
 
 
 @pytest.fixture
-async def serve():
+async def serve(monkeypatch: pytest.MonkeyPatch):
+    # The map is off (`INTEREST_MAP_ENABLED`); these hold what it does once it is back on.
+    monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
     clients: list[TestClient] = []
 
     async def start(reader) -> TestClient:

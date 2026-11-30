@@ -2557,7 +2557,10 @@ class _Dom(HTMLParser):
         self._open[-1].text += data
 
 
-def test_the_archive_links_the_interest_map_for_a_signed_in_reader_only(tmp_path) -> None:
+def test_the_archive_links_the_interest_map_for_a_signed_in_reader_only(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
     html = HtmlDigestWriter(tmp_path).render_index(["2026-10-17-morning.html"])
 
     link = re.search(
@@ -2567,9 +2570,12 @@ def test_the_archive_links_the_interest_map_for_a_signed_in_reader_only(tmp_path
     assert "interest.html" not in html
 
 
-def test_a_tenants_archive_links_the_interest_map_its_run_wrote(tmp_path) -> None:
+def test_a_tenants_archive_links_the_interest_map_its_run_wrote(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """On the hosted Worker the link names the tenant's own map, which the probe opens for its
     signed-in reader as it does on every edition (ADR-0048, tests/test_local_pages.py)."""
+    monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
     writer = HtmlDigestWriter(tmp_path, interest_path=tenant_interest_path("alpha"))
 
     html = writer.render_index(["2026-10-17-morning.html"])
@@ -2579,6 +2585,17 @@ def test_a_tenants_archive_links_the_interest_map_its_run_wrote(tmp_path) -> Non
     )
     assert link is not None
     assert 'href="/interest"' not in html
+
+
+@pytest.mark.parametrize("interest_path", ["/interest", tenant_interest_path("alpha")])
+def test_with_the_map_off_the_archive_links_no_interest_map(tmp_path, interest_path) -> None:
+    """`INTEREST_MAP_ENABLED` is off: no edition's archive leads a reader to the map."""
+    writer = HtmlDigestWriter(tmp_path, interest_path=interest_path)
+
+    html = writer.render_index(["2026-10-17-morning.html"])
+
+    assert f'href="{interest_path}"' not in html
+    assert "Interest map" not in html
 
 
 def test_the_interest_page_is_never_an_issue_row_or_counted(tmp_path) -> None:

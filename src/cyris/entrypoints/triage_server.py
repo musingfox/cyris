@@ -619,8 +619,8 @@ def _refuse_foreign_requests(bound: str) -> Callable[..., Awaitable[web.StreamRe
 
 
 class TriageServer:
-    """Serves /settings, /onboarding, /labels, /interest and the settings, sources, labels
-    and build APIs."""
+    """Serves /settings, /onboarding, /labels, /interest while `INTEREST_MAP_ENABLED` is on,
+    and the settings, sources, labels and build APIs."""
 
     def __init__(
         self,
@@ -759,7 +759,8 @@ class TriageServer:
         self._app.router.add_get("/settings", self._handle_settings_page)
         self._app.router.add_get("/onboarding", self._handle_onboarding_page)
         self._app.router.add_get("/labels", self._handle_labels_page)
-        self._app.router.add_get("/interest", self._handle_interest_page)
+        if html_digest.INTEREST_MAP_ENABLED:
+            self._app.router.add_get("/interest", self._handle_interest_page)
         # Production never reaches this: the app Worker sends /favicon.svg to Pages.
         # A local `cyris triage-ui` has no Pages behind it.
         self._app.router.add_get("/favicon.svg", self._handle_favicon)
