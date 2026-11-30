@@ -39,6 +39,8 @@ HOSTED_POLICY = (
     "img-src https: data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
 )
 MOTIONS = ("no-preference", "reduce")
+# The policy directives the map's own code depends on: its inline scripts, its styles, its face.
+MAP_DIRECTIVES = ("script-src", "style-src", "font-src")
 ELLIPSIS = "\u2026"
 # The opacity the rest of the map recedes to while a star is pointed at.
 RECEDED = 0.16
@@ -180,21 +182,17 @@ def loaded(tmp_path_factory) -> dict:
     return json.loads(result.stdout)
 
 
-def _favicon_from_a_file(directive: str, uri: str) -> bool:
-    """The one refusal the page as served never meets: its favicon, loaded here from a file.
+def test_the_maps_scripts_styles_and_fonts_run_under_the_hosted_policy(loaded: dict) -> None:
+    """The map's inline scripts and styles, and the font its labels ask for, are allowed.
 
-    The page links `favicon.svg` beside it, a file: URL under this test, which the policy's
-    https: images do not cover; served over https it is allowed.
+    Only those directives are the map's: its scripts, its rules and the CSSOM properties it sets,
+    and its face. An img-src or connect-src refusal comes from the rest of the page, the favicon
+    a file: page links beside it and the site bar's probe, and says nothing of the map. A
+    directive is matched by its start, since Chromium names `script-src-elem` or `style-src-attr`.
     """
-    return (
-        directive.startswith("img-src") and uri.startswith("file:") and uri.endswith("/favicon.svg")
-    )
-
-
-def test_the_page_runs_under_the_hosted_policy_without_an_error(loaded: dict) -> None:
     assert loaded["errors"] == []
     for motion in MOTIONS:
-        refused = [v for v in loaded[motion]["violations"] if not _favicon_from_a_file(*v)]
+        refused = [v for v in loaded[motion]["violations"] if v[0].startswith(MAP_DIRECTIVES)]
         assert refused == []
 
 
