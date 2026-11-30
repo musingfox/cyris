@@ -6,6 +6,7 @@ import ZH_HANT from "../../../src/cyris/locales/zh-Hant.json" with { type: "json
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
+import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
@@ -310,6 +311,20 @@ describe("changes and disputes", () => {
 
     expect(block(html, "en")).toContain("to deal with abuse, or when the law requires it.");
     expect(block(html, "zh-Hant")).toContain("處理濫用行為，或依法律要求，才");
+  });
+
+  it("says each access by the operator's tools is recorded, and for how long, in both languages", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).not.toContain("do not yet keep a record");
+    expect(english).toContain("the service records it before they act: who used them, when, and what they asked for");
+    expect(english).toContain(`kept under your digest&#39;s id for ${AUDIT_KEPT_DAYS} days, also after a deletion`);
+    expect(english).toContain("and the record of each access by the operator&#39;s tools, until its own period ends");
+    expect(chinese).not.toContain("還不會記錄");
+    expect(chinese).toContain("服務都會在動作之前留下紀錄");
+    expect(chinese).toContain(`保存 ${AUDIT_KEPT_DAYS} 天`);
+    expect(chinese).toContain("以及營運者工具每次存取的紀錄");
   });
 
   it("discloses waitlist signups and Turnstile in both languages", async () => {
