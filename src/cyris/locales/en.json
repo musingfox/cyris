@@ -610,6 +610,7 @@
   "privacy.security": "To report a security problem, write to {$security}.",
   "privacy.title": "Privacy policy",
   "privacy.use": "We use your data to sign you in, to fetch your sources and make your digest, to keep the service running and within its costs, to manage the waitlist and contact you when beta spots open, and to answer you. We do not sell it and we show you no advertising. We give it to no one other than the companies named below, unless the law requires us to.",
+  "privacy.use_followed": "We may also keep a de-identified record of what readers follow: the sources and topics their digests hold, never linked to a reader's email address, to a digest's newsletter address or to a digest's id. We may use it for two purposes only: to analyse how the service is used, and to fetch a public source once for everyone who follows it, so that public sites receive fewer requests.",
   "privacy.use_heading": "What we use it for",
   "privacy.where": "The data above is kept on Cloudflare. Your digest's data is in a database of its own, kept apart from other digests by design; the sign-in records, the invite list, the waitlist and the AI spend are in one registry the service keeps for every digest. We tell Cloudflare that we prefer western North America for both, and Cloudflare decides where they actually are. The companies named below also process what they receive outside Taiwan. So your data is transferred, stored and processed outside Taiwan, mainly in the United States.",
   "privacy.where_heading": "Where it is kept",

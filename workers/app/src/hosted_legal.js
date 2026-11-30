@@ -87,7 +87,10 @@ function privacyBody(t) {
       ]),
     ) +
     section(t("privacy.where_heading"), paragraph(t("privacy.where"))) +
-    section(t("privacy.use_heading"), paragraph(t("privacy.use")) + paragraph(t("privacy.required"))) +
+    section(
+      t("privacy.use_heading"),
+      paragraph(t("privacy.use")) + paragraph(t("privacy.use_followed")) + paragraph(t("privacy.required")),
+    ) +
     section(
       t("privacy.recipients_heading"),
       list([

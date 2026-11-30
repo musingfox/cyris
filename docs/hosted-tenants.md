@@ -901,6 +901,11 @@ The pages also make promises that only you keep; nothing in the code does it for
   the beta ends, and send a copy to each reader who asks until it ends. Only an urgent case, such
   as a security incident or a legal requirement, may stop it at once, and then you mail the
   readers afterwards.
+- **A record of what readers follow stays de-identified.** The policy lets you keep a record of the
+  sources and topics digests hold, for two purposes only: analysing how the service is used, and
+  fetching a public source once for everyone who follows it (`privacy.use_followed`). Nothing in the
+  code keeps one yet. Whatever does must never link it to a reader's email address, a digest's
+  newsletter address or a tenant id; a use beyond those two is a change to the policy.
 - **No other provider without notice.** Before you add a second backup destination or a second model provider's,
   change the policy and mail the readers as above: the policy names only Cloudflare, Anthropic and
   Discord.

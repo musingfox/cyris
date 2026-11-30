@@ -337,6 +337,23 @@ describe("changes and disputes", () => {
     expect(chinese).toContain("資料庫查詢只記錄其結構，其中的值會被遮蔽，但營運者放在引號裡的單一字詞可能留在紀錄中。");
   });
 
+  it("lets the operator use a de-identified record of what readers follow, for two purposes, in the use section", async () => {
+    const html = await (await call("/privacy")).text();
+    // The section "What we use it for" opens with its heading, in each language's block.
+    const section = (tag, heading) => new RegExp(`<section><h2 class="heading">${heading}</h2>(.*?)</section>`, "s").exec(block(html, tag))?.[1];
+    const [chinese, english] = [section("zh-Hant", "資料的用途"), section("en", "What we use it for")];
+
+    expect(english).toContain(
+      "We may also keep a de-identified record of what readers follow: the sources and topics their digests hold, never linked to a reader&#39;s email address, to a digest&#39;s newsletter address or to a digest&#39;s id.",
+    );
+    expect(english).toContain(
+      "We may use it for two purposes only: to analyse how the service is used, and to fetch a public source once for everyone who follows it, so that public sites receive fewer requests.",
+    );
+    expect(chinese).toContain("我們也可能保存讀者所追蹤內容的去識別化紀錄");
+    expect(chinese).toContain("分析服務的使用情形");
+    expect(chinese).toContain("公開來源只抓取一次");
+  });
+
   it("discloses waitlist signups and Turnstile in both languages", async () => {
     const html = await (await call("/privacy")).text();
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
