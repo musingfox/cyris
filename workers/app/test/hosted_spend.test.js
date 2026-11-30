@@ -162,6 +162,11 @@ describe("the registry's AI spend ledger", () => {
     for (const usd of [null, "", "-1", "abc", String(MAX_MONTHLY_AI_BUDGET_USD + 1)]) {
       expect(registry.setBudget("alpha", usd, { now: NOV }).refused, String(usd)).toBeTruthy();
     }
+    // Number() reads each of these as a number; the route takes plain decimals only.
+    for (const usd of [" ", " 2 ", "0x10", "1e1", "Infinity", "+2", ".5", "2.", "1_0"]) {
+      expect(registry.setBudget("alpha", usd, { now: NOV }).refused, JSON.stringify(usd)).toBeTruthy();
+    }
+    expect(registry.setBudget("alpha", "2.25", { now: NOV }).tenant).toMatchObject({ monthly_ai_budget_usd: 2.25 });
     expect(registry.setBudget("bravo", "1", { now: NOV }).refused).toMatch(/not a registered tenant/);
     expect(registry.setBudget("alpha", "3.5", { now: NOV }).tenant).toMatchObject({ monthly_ai_budget_usd: 3.5 });
   });
