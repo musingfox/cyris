@@ -119,12 +119,13 @@ These hold whatever a step below does; the code named with each is where it is e
   month may spend, and is still charged.
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
   server**, since a tenant's runs are this Worker's to start (ADR-0036).
-- **No operator access to tenant data goes unrecorded.** Every tenant route, `/hosted/spend` and
-  `/hosted/backup` writes one row of the registry's audit log before it acts, naming your Access
+- **No access to tenant data through the operator routes goes unrecorded.** Every tenant route,
+  `/hosted/spend` and `/hosted/backup` writes one row of the registry's audit log before it acts, naming your Access
   identity, the time, the tenant, the method and path, and for `query` the statement with its
   values replaced. A request whose row cannot be written is refused with 503 and does nothing; a
   request Access refuses is no access and leaves no row. No route changes or deletes a row
-  (`workers/app/src/hosted_audit.js`, ADR-0056). See *The audit log* in step 8.
+  (`workers/app/src/hosted_audit.js`, ADR-0056). See *The audit log* in step 8. A backup copy read
+  straight from R2 (step 11.2) passes no route and is not recorded.
 
 ## 0. Before you start
 
@@ -1112,6 +1113,9 @@ python3 scripts/backup_to_sqlite.py alpha.jsonl.gz alpha.sqlite3
 ```
 
 The script prints each table's row count. These are a tenant's data: delete the local files when you are done.
+Reading a copy this way goes to R2 with your Cloudflare credentials, not through the Worker's
+operator routes, so the audit log does not record it (ADR-0056), and the privacy policy says so.
+Read a copy only for the reasons the policy names, such as a reader's request for theirs.
 
 ### 11.3 Drill a restore into a new tenant id
 

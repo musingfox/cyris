@@ -318,11 +318,16 @@ describe("changes and disputes", () => {
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
     expect(english).not.toContain("do not yet keep a record");
-    expect(english).toContain("the service records it before they act: who used them, when, and what they asked for");
+    expect(english).toContain(
+      "Each time the operator reads or changes your digest through the service&#39;s operator tools, the routine report below included, the service records it before they act: who used them, when, and what they asked for.",
+    );
+    // The daily backup's copies are read with Cloudflare's own tools, which no record covers.
+    expect(english).toContain("A daily backup copy read directly from storage, outside those tools, is not recorded.");
     expect(english).toContain(`kept under your digest&#39;s id for ${AUDIT_KEPT_DAYS} days, also after a deletion`);
     expect(english).toContain("and the record of each access by the operator&#39;s tools, until its own period ends");
     expect(chinese).not.toContain("還不會記錄");
-    expect(chinese).toContain("服務都會在動作之前留下紀錄");
+    expect(chinese).toContain("營運者每次透過服務的營運工具讀取或修改您的精選摘要（包括下述的例行報告），服務都會在動作之前留下紀錄");
+    expect(chinese).toContain("直接從儲存空間讀取的每日備份複本不經過這些工具，不會留下紀錄。");
     expect(chinese).toContain(`保存 ${AUDIT_KEPT_DAYS} 天`);
     expect(chinese).toContain("以及營運者工具每次存取的紀錄");
   });

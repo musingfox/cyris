@@ -82,6 +82,9 @@ state, it is in the daily backup, and nothing a tenant or `/query` can reach hol
   each tenant's list shows it. One row and not two, so one access keeps one id and one time; a
   column and not a match on `path`, which would depend on the query string's encoding and order.
 * **Not recorded.** The waitlist routes, which reach no tenant's data, and a path no route serves.
+  Nor is a backup copy read straight from R2 with the account's own credentials
+  (`docs/hosted-tenants.md` step 11.2): it never reaches the Worker. `privacy.operator` names only
+  accesses through the service's operator tools, and says such a read is not recorded.
 
 ### Consequences
 
