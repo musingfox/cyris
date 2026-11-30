@@ -169,6 +169,20 @@ describe("the registry's audit log", () => {
     ]);
   });
 
+  // The registry's SQL handle reaches these modules: its own and the ones it passes the handle to.
+  it("runs no SQL a caller hands it, and never wipes its storage", () => {
+    const registryCode = ["tenant_registry.js", "hosted_audit.js", "run_queue.js", "ai_budget.js"].map(
+      (file) => sources.find(([name]) => name === file)[1],
+    );
+    // Each exec's statement: a string or template literal, or a module constant in capitals,
+    // never a variable or parameter that could hold whatever SQL a caller passed.
+    const firsts = registryCode.flatMap((text) => [...text.matchAll(/\.exec\(\s*([^,)\s]+)/g)].map((m) => m[1]));
+
+    expect(firsts.length).toBeGreaterThan(40);
+    expect(firsts.filter((first) => !/^(["'`]|[A-Z][A-Z0-9_]*$)/.test(first))).toEqual([]);
+    expect(registryCode.filter((text) => /deleteAll/.test(text))).toEqual([]);
+  });
+
   it("has no write to a table it names at run time, but a restore into a tenant and the registry's column migration", () => {
     const generic = /\b(INSERT(\s+OR\s+\w+)?\s+INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO|DROP\s+TABLE|ALTER\s+TABLE)\s*("\s*\+|'\s*\+|`?\s*\$\{)/i;
     const writes = sources.flatMap(([name, text]) => code(text).filter((line) => generic.test(line)).map((line) => [name, line.match(generic)[0]]));
