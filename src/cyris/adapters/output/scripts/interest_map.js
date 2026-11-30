@@ -57,7 +57,8 @@
     };
 
     // Shown first: a label is measured to keep it in the frame, and a hidden SVG measures nothing.
-    svg.hidden = false;
+    // An SVG element has no `hidden` property, so the attribute itself goes.
+    svg.removeAttribute('hidden');
     const gEdges = add(svg, 'g'), gHalos = add(svg, 'g'), gStars = add(svg, 'g');
     const ring = add(svg, 'circle', {class: 'graph-ring', r: RING, visibility: 'hidden'});
     const gLabels = add(svg, 'g'), gHits = add(svg, 'g');
