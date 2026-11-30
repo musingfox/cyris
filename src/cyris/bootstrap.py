@@ -83,12 +83,15 @@ def embedding_defaults(provider: str) -> dict:
     return _provider_defaults()["embedding"][provider]
 
 
-def build_llm(cfg: LLMProviderConfig) -> LLMClient | None:
+def build_llm(cfg: LLMProviderConfig, base_url: str | None = None) -> LLMClient | None:
     """Build the LLM client, or None when no provider/key is configured.
 
     None puts the pipeline in excerpt-only mode: LLM steps are skipped and the
     digest falls back to plain excerpts. Provider "none" chooses that mode, so it
     builds nothing even when a key is present.
+
+    `base_url`, when given, is where an Anthropic client sends its calls in place of
+    Anthropic's own API: a hosted tenant's model gateway (ADR-0055).
     """
     if cfg.provider == "none":
         return None
@@ -107,7 +110,9 @@ def build_llm(cfg: LLMProviderConfig) -> LLMClient | None:
         if not cfg.account_id:
             return None  # doctor names the missing CLOUDFLARE_ACCOUNT_ID
         return AIGatewayClient(cfg.api_key, cfg.account_id, model, **_gemini_effort(cfg, model))
-    return AnthropicClient(cfg.api_key, model, reasoning_effort=_reasoning_effort(cfg))
+    return AnthropicClient(
+        cfg.api_key, model, reasoning_effort=_reasoning_effort(cfg), base_url=base_url
+    )
 
 
 # The key each embedding provider reads, then anything else its REST path needs.
@@ -125,8 +130,12 @@ def embedding_model(provider: str, model: str) -> str:
     return model or embedding_defaults(provider)["model"]
 
 
-def make_embedder(provider: str, model: str) -> Any:
-    """The embedder for `provider`, keyed from the environment; "" is its default model."""
+def make_embedder(provider: str, model: str, gateway: str | None = None) -> Any:
+    """The embedder for `provider`, keyed from the environment; "" is its default model.
+
+    `gateway`, when given, is a hosted tenant's model gateway for Workers AI: the embedder then
+    holds no token and names no account, which the gateway adds (ADR-0055).
+    """
     model = embedding_model(provider, model)
     env = [os.environ.get(name, "") for name in EMBEDDING_ENV[provider]]
     if provider == "gemini":
@@ -136,6 +145,10 @@ def make_embedder(provider: str, model: str) -> Any:
 
     from cyris.adapters.embedding import WorkersAIEmbedder
 
+    if gateway is not None:
+        from cyris.adapters.hosted_spend import MODEL_GATEWAY_KEY
+
+        return WorkersAIEmbedder(MODEL_GATEWAY_KEY, "", model, root=gateway)
     return WorkersAIEmbedder(api_token=env[0], account_id=env[1], model=model)
 
 
@@ -152,7 +165,22 @@ def build_embedder(cfg: Config) -> Any | None:
     vote = cfg.app.vote_similarity
     if not (vote.enabled or cfg.tracked_topics):
         return None
+    if is_tenant_run(cfg) and vote.provider == "workers_ai":
+        # A tenant's run holds no token: it embeds through its model gateway (ADR-0055).
+        from cyris.adapters.hosted_spend import WORKERS_AI_ROUTE, model_gateway
+
+        gateway = model_gateway(cfg.app.store.tenant_id, WORKERS_AI_ROUTE)
+        return make_embedder(vote.provider, vote.model, gateway=gateway)
     return make_embedder(vote.provider, vote.model)
+
+
+def is_tenant_run(cfg: Config) -> bool:
+    """This process is a hosted tenant's own run container, not the operator's `cyris --tenant`.
+
+    Only such a run holds no model key: its model and embedding calls go through its model
+    gateway, which adds the hosted Worker's (ADR-0055). The operator's machine keeps its own.
+    """
+    return cfg.app.store.is_hosted and not cfg.app.store.operator
 
 
 def build_worker_domains() -> Callable[[], list[str]] | None:
@@ -365,6 +393,12 @@ def load_effective_config(
 
         stored = pin_tenant_settings(stored)
     cfg = resolve_config(raw, d1_settings=stored)
+    if is_tenant_run(cfg) and cfg.app.llm_provider is not None:
+        # The run holds no provider key, whatever its environment says: its model gateway adds
+        # the Worker's (ADR-0055). The stand-in builds its client and meets the required-key check.
+        from cyris.adapters.hosted_spend import MODEL_GATEWAY_KEY
+
+        cfg.app.llm_provider.api_key = MODEL_GATEWAY_KEY
     # The table alone, empty included: sources.yaml is not a run's list.
     cfg.sources = D1SourceStore(d1).list_sources()
     cfg.tracked_topics = D1TrackedTopicStore(d1).list_topics()
@@ -768,7 +802,14 @@ def build_deps(
         notify_discord = partial(send_discord, language=language)
         send_email = build_send_email(language)
 
-    llm = build_llm(cfg.app.llm_provider)
+    if is_tenant_run(cfg):
+        # Its calls go to its model gateway, which adds the Worker's key (ADR-0055).
+        from cyris.adapters.hosted_spend import ANTHROPIC_ROUTE, model_gateway
+
+        gateway = model_gateway(cfg.app.store.tenant_id, ANTHROPIC_ROUTE)
+        llm = build_llm(cfg.app.llm_provider, base_url=gateway)
+    else:
+        llm = build_llm(cfg.app.llm_provider)
     embedder = build_embedder(cfg)
     ask_clef = build_ask_clef()
     record_spend = None

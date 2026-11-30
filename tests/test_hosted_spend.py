@@ -36,6 +36,8 @@ from cyris.adapters.hosted_spend import (
     CLEF_FLASH_USD_PER_MTOK,
     EMBEDDING_BYTES_PER_TOKEN,
     GEMINI_EMBEDDING_USD_PER_MTOK,
+    MODEL_GATEWAY_KEY,
+    MODEL_ORIGIN,
     SPEND_ORIGIN,
     UNPRICED_EMBEDDING_USD_PER_MTOK,
     UNPRICED_USD_PER_MTOK,
@@ -506,8 +508,8 @@ def tenant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ledger_through(ledger, monkeypatch)
     llm = FakeLLM(SCORES, model=HAIKU, input_tokens=1_000, output_tokens=200)
     embedder = UsageEmbedder()
-    monkeypatch.setattr(bootstrap, "build_llm", lambda _cfg: llm)
-    monkeypatch.setattr(bootstrap, "make_embedder", lambda _provider, _model: embedder)
+    monkeypatch.setattr(bootstrap, "build_llm", lambda _cfg, **_gateway: llm)
+    monkeypatch.setattr(bootstrap, "make_embedder", lambda _provider, _model, **_gateway: embedder)
 
     async def clef(_state: dict, _instructions: str) -> NoulAnswer:
         return NoulAnswer(noul=0.5, model=CLEF_MODEL, input_tokens=300)
@@ -760,10 +762,6 @@ async def test_a_ledger_down_all_run_tells_the_operator_once_and_a_lost_report_t
     assert "was not added to its tenant's month" in alert["body"]
 
 
-# The operator's Workers AI account and embedding token, which `scripts/hosted.sh secrets` sets on
-# the hosted Worker and every tenant's container is handed (ADR-0049).
-OPERATOR_ACCOUNT = "0123456789abcdef0123456789abcdef"
-OPERATOR_EMBEDDING_TOKEN = "cf-operator-embedding"
 # What Workers AI reports it charged for one embedded text, in its answer's `meta`.
 NEURONS_PER_TEXT = 0.035
 
@@ -780,14 +778,15 @@ async def test_a_tenant_that_turns_vote_similarity_on_embeds_on_the_operators_wo
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The switch is the tenant's row; the embedder is the operator's, whatever embedder the rows
-    name; and its neurons reach the tenant's month as `embedding_usd`."""
+    name, reached through the tenant's model gateway, which puts the operator's account and token
+    on each call (ADR-0055); and its neurons reach the tenant's month as `embedding_usd`."""
     from fakes import seed_d1_settings
     from test_hosted_run_wiring import _files, _hosted_env, _through
 
     _hosted_env(monkeypatch)
-    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", OPERATOR_ACCOUNT)
-    monkeypatch.setenv("CLOUDFLARE_EMBEDDING_API_TOKEN", OPERATOR_EMBEDDING_TOKEN)
-    monkeypatch.delenv("CLOUDFLARE_AI_TOKEN", raising=False)
+    # The container is handed neither: the Worker holds both.
+    for name in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_EMBEDDING_API_TOKEN", "CLOUDFLARE_AI_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
     gateway = FakeGateway("alpha")
     apply_hosted_schema(gateway.db)
     seed_d1_settings(
@@ -811,15 +810,15 @@ async def test_a_tenant_that_turns_vote_similarity_on_embeds_on_the_operators_wo
     ledger = FakeSpendGateway("alpha")
     ledger_through(ledger, monkeypatch)
     llm = FakeLLM(SCORES, model=HAIKU, input_tokens=1_000, output_tokens=200)
-    monkeypatch.setattr(bootstrap, "build_llm", lambda _cfg: llm)
+    monkeypatch.setattr(bootstrap, "build_llm", lambda _cfg, **_gateway: llm)
 
     cfg = bootstrap.load_effective_config(*_files(tmp_path))
     deps = replace(bootstrap.build_deps(cfg), fetch_sources=[FakeSource([_article()])])
     with respx.mock:
         model = bootstrap.embedding_defaults("workers_ai")["model"]
-        workers_ai = respx.post(
-            f"https://api.cloudflare.com/client/v4/accounts/{OPERATOR_ACCOUNT}/ai/run/{model}"
-        ).mock(side_effect=_workers_ai_answer)
+        workers_ai = respx.post(f"{MODEL_ORIGIN}/t/alpha/workers-ai/ai/run/{model}").mock(
+            side_effect=_workers_ai_answer
+        )
         anywhere = respx.route().mock(return_value=httpx.Response(500))
         report = await run_digest(deps, RunOptions(period="morning"))
 
@@ -833,7 +832,8 @@ async def test_a_tenant_that_turns_vote_similarity_on_embeds_on_the_operators_wo
     # One call for the downvote it is seeded with, one for the window's one candidate.
     assert workers_ai.call_count == 2
     for call in workers_ai.calls:
-        assert call.request.headers["Authorization"] == f"Bearer {OPERATOR_EMBEDDING_TOKEN}"
+        # The stand-in alone, which the gateway drops for the Worker's token.
+        assert call.request.headers["Authorization"] == f"Bearer {MODEL_GATEWAY_KEY}"
     [charged] = ledger.reports
     assert charged["embedded_texts"] == 2
     assert charged["embedding_usd"] > 0

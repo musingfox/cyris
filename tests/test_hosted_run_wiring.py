@@ -106,9 +106,9 @@ def _hosted_env(monkeypatch: pytest.MonkeyPatch, tenant: str = "alpha") -> None:
     monkeypatch.setenv("CYRIS_STORE_BACKEND", "d1")
     monkeypatch.setenv("CYRIS_STORE_TENANT_ID", tenant)
     monkeypatch.setenv("CYRIS_STORE_HOSTED_READER_HOST", DOMAIN)
-    # The key of the provider a tenant's settings are pinned to, which the Worker hands every
-    # tenant's container (`HOSTED_SECRETS`, hosted_container.js).
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    # No model key: the Worker hands a container none, and its model gateway adds its own
+    # (hosted_model.js, ADR-0055). One the machine running the tests has is not the container's.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
 
 def _files(tmp_path: Path) -> tuple[Path, Path]:

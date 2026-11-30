@@ -21,6 +21,13 @@ import pytest
 
 from cyris.adapters.fetch.newsletter_worker_source import UNMATCHED_HOLD_DAYS
 from cyris.adapters.hosted import OPERATOR_ORIGIN, OPERATOR_TIMEOUT_SECONDS
+from cyris.adapters.hosted_spend import (
+    ANTHROPIC_ROUTE,
+    MODEL_ORIGIN,
+    SPEND_ORIGIN,
+    WORKERS_AI_ROUTE,
+    model_gateway,
+)
 from cyris.adapters.output.hosted_pages import (
     INTEREST_PAGE,
     SETTINGS_PAGE,
@@ -243,6 +250,7 @@ def test_the_hosted_worker_exports_exactly_the_classes_it_binds() -> None:
         "TenantDbGateway",
         "OperatorAlertGateway",
         "SpendGateway",
+        "ModelGateway",
     }
 
 
@@ -298,6 +306,36 @@ def test_the_operator_alert_host_is_one_on_both_sides_and_not_the_databases() ->
     assert host != urlsplit(GATEWAY_ORIGIN).hostname
 
 
+def test_the_model_host_is_one_on_both_sides_and_no_other_gateways() -> None:
+    [host] = re.findall(r'^export const MODEL_HOST = "([^"]+)";', _js("hosted_model.js"), re.M)
+    others = {urlsplit(o).hostname for o in (GATEWAY_ORIGIN, OPERATOR_ORIGIN, SPEND_ORIGIN)}
+
+    assert urlsplit(MODEL_ORIGIN).hostname == host
+    assert host not in others
+
+
+def test_the_run_calls_the_model_gateway_on_the_routes_the_worker_answers() -> None:
+    """The run's Anthropic base and Workers AI root, with the paths the SDK and the embedder add,
+    are the two the gateway answers (hosted_model.js `ModelGateway.fetch`)."""
+    js = _js("hosted_model.js")
+    anthropic = urlsplit(model_gateway("alpha", ANTHROPIC_ROUTE) + "/v1/messages").path
+    workers_ai = urlsplit(model_gateway("alpha", WORKERS_AI_ROUTE) + "/ai/run/@cf/baai/bge-m3").path
+    [split] = re.findall(r"pathname\.match\(/(.+?)/\)", js)
+
+    assert re.fullmatch(split.replace("\\/", "/"), anthropic).groups() == (
+        "alpha",
+        ANTHROPIC_ROUTE,
+        "v1/messages",
+    )
+    assert re.fullmatch(split.replace("\\/", "/"), workers_ai).groups() == (
+        "alpha",
+        WORKERS_AI_ROUTE,
+        "ai/run/@cf/baai/bge-m3",
+    )
+    assert f'provider === "{ANTHROPIC_ROUTE}" && rest === "v1/messages"' in js
+    assert f'provider === "{WORKERS_AI_ROUTE}" ? /^ai\\/run\\/(.+)$/' in js
+
+
 def test_the_operator_alert_gives_up_before_the_run_and_well_inside_the_lease() -> None:
     """The gateway answers a run only once its webhook post ends, and a stop report waits on the
     run object's alert, so the post's bound is under the run's own and far under the lease."""
@@ -312,21 +350,27 @@ def test_the_operator_alert_gives_up_before_the_run_and_well_inside_the_lease() 
     assert int(alert_ms) * 100 <= int(lease_minutes) * 60_000
 
 
+def _handed() -> str:
+    """`hostedContainerEnv`, the one place a run container's environment is built."""
+    [body] = re.findall(
+        r"^export function hostedContainerEnv\(.*?^}", _js("hosted_container.js"), re.M | re.S
+    )
+    return body
+
+
 def test_the_operators_webhook_is_no_name_a_container_is_handed() -> None:
     [name] = re.findall(
         r'^export const OPERATOR_WEBHOOK = "([^"]+)";', _js("hosted_alerts.js"), re.M
     )
-    [block] = re.findall(r"const HOSTED_SECRETS = \[(.*?)\];", _js("hosted_container.js"), re.S)
 
-    assert name not in block
+    assert name not in _handed()
 
 
 def test_the_waitlist_secrets_are_not_handed_to_a_container_and_are_set_by_hosted_sh() -> None:
-    [block] = re.findall(r"const HOSTED_SECRETS = \[(.*?)\];", _js("hosted_container.js"), re.S)
     hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
 
     for name in ("CYRIS_WAITLIST_TURNSTILE_SECRET", "CYRIS_WAITLIST_ORIGINS"):
-        assert name not in block
+        assert name not in _handed()
         assert f"put_secret {name} " in hosted_sh
 
 
@@ -424,11 +468,8 @@ def test_the_two_hosts_are_two_hostnames_and_the_container_is_handed_only_the_re
     assert HOSTED_HOST.fullmatch(reader)
     assert HOSTED_HOST.fullmatch(operator)
     assert reader.lower() != operator.lower()
-    handed = re.search(
-        r"^export function hostedContainerEnv\(.*?^}", _js("hosted_container.js"), re.M | re.S
-    )
-    assert "[READER_HOST]: env[READER_HOST]" in handed[0]
-    assert "OPERATOR_HOST" not in handed[0]
+    assert "[READER_HOST]: env[READER_HOST]" in _handed()
+    assert "OPERATOR_HOST" not in _handed()
 
 
 def test_the_member_addresses_are_one_name_from_the_worker_to_the_container() -> None:
@@ -437,23 +478,27 @@ def test_the_member_addresses_are_one_name_from_the_worker_to_the_container() ->
     assert f"    {name}: members.join(" in _js("hosted_container.js")
 
 
-def test_a_hosted_container_is_handed_only_names_the_default_worker_knows() -> None:
-    """The allow-list holds no Worker URL or bearer, and no name the default Worker lacks."""
-    [block] = re.findall(r"const HOSTED_SECRETS = \[(.*?)\];", _js("hosted_container.js"), re.S)
-    hosted = set(re.findall(r'"([A-Z][A-Z0-9_]+)"', block))
+def _model_secrets() -> set[str]:
+    """Every secret the model gateway sends a call with (hosted_model.js)."""
+    blocks = re.findall(r"^const \w+_SECRETS = \[(.*?)\];", _js("hosted_model.js"), re.M | re.S)
+    return {name for block in blocks for name in re.findall(r'"([A-Z][A-Z0-9_]+)"', block)}
+
+
+def test_a_hosted_container_is_handed_no_secret_of_any_worker() -> None:
+    """No name the default Worker forwards as a secret is in a run container's environment: the
+    model gateway adds the model's keys on the Worker's side (ADR-0055)."""
     [secrets] = re.findall(r"const SECRETS = \{(.*?)\};", _js("index.js"), re.S)
     known = set(re.findall(r"^\s+([A-Z][A-Z0-9_]+): env\.", secrets, re.M))
 
-    assert hosted and hosted <= known
-    closed = {
-        "CYRIS_PROMOTE_WORKER_URL",
-        "CYRIS_NEWSLETTER_WORKER_URL",
-        "CYRIS_RSS_WORKER_URL",
-        "CYRIS_WORKER_TOKEN",
-        "CYRIS_PROMOTE_TOKEN",
-        "CLOUDFLARE_API_TOKEN",
-    }
-    assert hosted & closed == set()
+    assert _model_secrets() and _model_secrets() <= known
+    assert {name for name in known if re.search(rf"\b{name}\b", _handed())} == set()
+
+
+def test_every_secret_the_model_gateway_sends_with_is_one_hosted_sh_sets() -> None:
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+
+    for name in _model_secrets():
+        assert re.search(rf"^\s+put_(?:unless_kept|secret) {name} ", hosted_sh, re.M), name
 
 
 def _seed() -> dict:
