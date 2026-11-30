@@ -1012,7 +1012,11 @@ def _tenant_checks(cfg: Config) -> list[Check]:
     """
     store = cfg.app.store
     return [
-        Check("tenant", "ok", f"{store.tenant_id}, read as the operator on {store.hosted_domain}"),
+        Check(
+            "tenant",
+            "ok",
+            f"{store.tenant_id}, read as the operator on {store.hosted_operator_host}",
+        ),
         _check_sources(cfg),
         _check_settings(cfg),
         _check_tenant_llm(cfg),

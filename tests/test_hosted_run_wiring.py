@@ -5,7 +5,7 @@ domain. From those `bootstrap` gives the run the tenant's Durable Object through
 nothing that reaches outside it: no shared queue (the newsletter and vote Workers belong to
 another deployment), no Pages project, and no digest notification, whatever the environment or
 the tenant's settings name. The issue stays in the tenant's `digests` table (ADR-0028), and its
-pages go into the tenant's own `hosted_pages`, linked on the hosted domain (ADR-0029). A failed
+pages go into the tenant's own `hosted_pages`, linked on the reader host (ADR-0029). A failed
 run tells the operator, by tenant, with its error, and the reader without it (ADR-0035); every
 line the run writes names its tenant.
 """
@@ -96,14 +96,16 @@ NOTIFY = {
 }
 
 
-# The hosted Worker's hostname, which the Worker hands every tenant's container.
-DOMAIN = "cyris-hosted.trial.workers.dev"
+# The hosted Worker's reader host, which the Worker hands every tenant's container, and its
+# operator host, which no run's link may point at.
+DOMAIN = "app.cyris.example"
+OPERATOR_HOST = "ops.cyris.example"
 
 
 def _hosted_env(monkeypatch: pytest.MonkeyPatch, tenant: str = "alpha") -> None:
     monkeypatch.setenv("CYRIS_STORE_BACKEND", "d1")
     monkeypatch.setenv("CYRIS_STORE_TENANT_ID", tenant)
-    monkeypatch.setenv("CYRIS_STORE_HOSTED_DOMAIN", DOMAIN)
+    monkeypatch.setenv("CYRIS_STORE_HOSTED_READER_HOST", DOMAIN)
     # The key of the provider a tenant's settings are pinned to, which the Worker hands every
     # tenant's container (`HOSTED_SECRETS`, hosted_container.js).
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
@@ -168,31 +170,45 @@ def test_a_tenant_id_off_cloudflare_or_outside_one_path_segment_stops_the_load(
 ) -> None:
     monkeypatch.setenv("CYRIS_STORE_BACKEND", backend)
     monkeypatch.setenv("CYRIS_STORE_TENANT_ID", tenant)
-    monkeypatch.setenv("CYRIS_STORE_HOSTED_DOMAIN", DOMAIN)
+    monkeypatch.setenv("CYRIS_STORE_HOSTED_READER_HOST", DOMAIN)
 
     with pytest.raises(ValueError, match=refusal):
         load_files(*_files(tmp_path))
 
 
 @pytest.mark.parametrize(
-    ("tenant", "domain", "refusal"),
+    ("tenant", "reader", "operator", "refusal"),
     [
-        ("alpha", None, "needs CYRIS_STORE_HOSTED_DOMAIN"),
-        (None, DOMAIN, "CYRIS_STORE_HOSTED_DOMAIN is set without a hosted tenant id"),
-        ("alpha", f"https://{DOMAIN}", "must be a hostname"),
-        ("alpha", f"{DOMAIN}/t/alpha", "must be a hostname"),
+        ("alpha", None, None, "needs CYRIS_STORE_HOSTED_READER_HOST"),
+        # The operator host is the operator's, behind Access: no reader's link may point at it.
+        ("alpha", None, OPERATOR_HOST, "needs CYRIS_STORE_HOSTED_READER_HOST"),
+        (None, DOMAIN, None, "CYRIS_STORE_HOSTED_READER_HOST is set without a hosted tenant id"),
+        (
+            None,
+            None,
+            OPERATOR_HOST,
+            "CYRIS_STORE_HOSTED_OPERATOR_HOST is set without a hosted tenant id",
+        ),
+        ("alpha", f"https://{DOMAIN}", None, "must be a hostname"),
+        ("alpha", f"{DOMAIN}/t/alpha", None, "must be a hostname"),
+        ("alpha", DOMAIN, f"https://{OPERATOR_HOST}", "must be a hostname"),
     ],
 )
-def test_a_tenant_needs_the_hosted_domain_and_the_domain_a_tenant(
+def test_a_tenant_needs_the_reader_host_and_each_host_a_tenant(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     tenant: str | None,
-    domain: str | None,
+    reader: str | None,
+    operator: str | None,
     refusal: str,
 ) -> None:
-    """A hosted run's links have no host but the hosted Worker's to fall back to."""
+    """A hosted run's links have no host but the hosted Worker's reader host to fall back to."""
     monkeypatch.setenv("CYRIS_STORE_BACKEND", "d1")
-    for name, value in (("CYRIS_STORE_TENANT_ID", tenant), ("CYRIS_STORE_HOSTED_DOMAIN", domain)):
+    for name, value in (
+        ("CYRIS_STORE_TENANT_ID", tenant),
+        ("CYRIS_STORE_HOSTED_READER_HOST", reader),
+        ("CYRIS_STORE_HOSTED_OPERATOR_HOST", operator),
+    ):
         if value is None:
             monkeypatch.delenv(name, raising=False)
         else:
@@ -573,7 +589,7 @@ def test_a_self_hosted_run_still_publishes_to_its_pages_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("CYRIS_STORE_TENANT_ID", raising=False)
-    monkeypatch.delenv("CYRIS_STORE_HOSTED_DOMAIN", raising=False)
+    monkeypatch.delenv("CYRIS_STORE_HOSTED_READER_HOST", raising=False)
     for name, value in EVERY_CHANNEL.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("CYRIS_STORE_BACKEND", "d1")
@@ -587,7 +603,7 @@ def test_a_self_hosted_run_still_publishes_to_its_pages_project(
     assert deps.page_serves.args == ("someones-pages",)
 
 
-async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_hosted_domain(
+async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_reader_host(
     hosted_cfg, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg, gateway = hosted_cfg
@@ -643,7 +659,7 @@ async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_hoste
     assert [call["digest_url"] for call in sent] == [digest_url, digest_url]
     assert [call["publish_failed"] for call in sent] == [False, False]
 
-    # Every link a page makes to its own site lands on the hosted domain; the issue's own
+    # Every link a page makes to its own site lands on the reader host; the issue's own
     # links (the digest, the raw page, the archive, the icon) stay inside the tenant's site.
     for body in pages.values():
         assert "pages.dev" not in body
@@ -1202,7 +1218,7 @@ def test_every_line_a_hosted_run_writes_names_its_tenant(tmp_path: Path) -> None
     env = {
         **os.environ,
         "CYRIS_STORE_TENANT_ID": "alpha",
-        "CYRIS_STORE_HOSTED_DOMAIN": DOMAIN,
+        "CYRIS_STORE_HOSTED_READER_HOST": DOMAIN,
         # Refused at the load, so the run logs and echoes and stops; a dry run tells no
         # operator, so it sends no request either.
         "CYRIS_STORE_BACKEND": "sqlite",

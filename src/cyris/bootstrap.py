@@ -265,7 +265,7 @@ def build_d1_client(cfg: Config) -> Any:
     """The D1 connection: a hosted tenant's Durable Object, Cloudflare's D1, or the local file."""
     if cfg.app.store.operator:
         # The operator, outside any run, named this tenant (`cyris --tenant`): the hosted
-        # Worker's Access-checked route on the hosted domain answers for its database (ADR-0036).
+        # Worker's Access-checked route on its operator host answers for its database (ADR-0036).
         from cyris.adapters.store.tenant_gateway import OperatorD1Client
         from cyris.config import OPERATOR_TOKEN_ENV_VARS
 
@@ -276,7 +276,7 @@ def build_d1_client(cfg: Config) -> Any:
             )
         client_id, client_secret = (os.environ[name] for name in OPERATOR_TOKEN_ENV_VARS)
         return OperatorD1Client(
-            cfg.app.store.tenant_id, cfg.app.store.hosted_domain, client_id, client_secret
+            cfg.app.store.tenant_id, cfg.app.store.hosted_operator_host, client_id, client_secret
         )
 
     if cfg.app.store.is_hosted:
@@ -707,7 +707,7 @@ def build_deps(
     if hosted:
         # The tenant's site is its own Durable Object, which the hosted Worker serves behind
         # sign-in. The digest link's "Worker domain" is that site's root on the hosted Worker,
-        # so `run_digest` links https://<hosted domain>/t/<tenant>/<slug> (ADR-0029).
+        # so `run_digest` links https://<reader host>/t/<tenant>/<slug> (ADR-0029).
         from cyris.adapters.output.hosted_pages import HostedPages, tenant_site
 
         site = HostedPages(d1)
@@ -729,7 +729,7 @@ def build_deps(
             if INTEREST_MAP_ENABLED
             else site.retire_interest
         )
-        tenant_root = tenant_site(cfg.app.store.hosted_domain, cfg.app.store.tenant_id)
+        tenant_root = tenant_site(cfg.app.store.hosted_reader_host, cfg.app.store.tenant_id)
         worker_domains = lambda: [tenant_root]  # noqa: E731
     elif html_writer is not None and cfg.app.promote.publish_enabled:
         # The site's file list lives in D1, so the archive does not have

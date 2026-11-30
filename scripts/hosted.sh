@@ -17,8 +17,12 @@
 # secrets on another one, so deploy, secrets and delete still print the account's name and do
 # nothing until you type "yes".
 #
-# .env.hosted (gitignored, mode 600) is the one state file: HOSTED_URL, which deploy prints, and
-# the values secrets and the route commands offer back, each read by name, never sourced. A line
+# Every operator route is called on the operator host, CYRIS_STORE_HOSTED_OPERATOR_HOST in
+# wrangler.hosted.toml's [vars], the custom domain Access covers whole (ADR-0033); the readers' host
+# serves none of them, and the Worker has no workers.dev URL.
+#
+# .env.hosted (gitignored, mode 600) is the one state file: the values secrets and the route
+# commands offer back, each read by name, never sourced. A line
 # is KEY=VALUE split at its first "="; a trailing CR and the whitespace round key and value are
 # dropped, and so is one pair of matching quotes round the value, nothing else. secrets
 # lists the Worker's set secret names, then asks for each in turn: it says whether the name is
@@ -43,12 +47,12 @@ run_wrangler() {
   "${WRANGLER[@]}" "$@" --config "$CONFIG" "${NO_DOTENV[@]}"
 }
 
-unset ACCOUNT_ID CLOUDFLARE_ACCOUNT_ID HOSTED_URL ACCESS_ID ACCESS_SECRET
+unset ACCOUNT_ID CLOUDFLARE_ACCOUNT_ID OPERATOR_HOST OPERATOR_URL ACCESS_ID ACCESS_SECRET
 touch "$STATE"
 chmod 600 "$STATE"
 # Only these keys are read back, each by name, never sourced; anything else in the file is ignored.
 STATE_KEYS=(
-  HOSTED_URL CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD CYRIS_HOSTED_OPERATORS ANTHROPIC_API_KEY
+  CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD CYRIS_HOSTED_OPERATORS ANTHROPIC_API_KEY
   CLOUDFLARE_EMBEDDING_API_TOKEN CYRIS_HOSTED_OPERATOR_WEBHOOK CYRIS_HOSTED_MAIL_FROM
   CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
 )
@@ -76,7 +80,36 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     [[ "$key" == "$k" ]] && printf -v "STATE_$k" '%s' "$value"
   done
 done <"$STATE"
-HOSTED_URL=$STATE_HOSTED_URL
+
+# The operator host, as wrangler.hosted.toml's [vars] names it: the one host every operator route
+# is on. Empty when the file names none, which need_operator_host refuses. tomllib is python3
+# 3.11's; an older python3, or a file it cannot read, leaves the reason in OPERATOR_HOST_ERROR,
+# which need_operator_host prints, so it is never mistaken for a missing var.
+OPERATOR_HOST_ERROR=
+if ! OPERATOR_HOST=$(python3 -c '
+import sys
+try:
+    import tomllib
+except ImportError:
+    sys.exit("reading it needs python3 3.11 or later, for tomllib; this python3 is " + sys.version.split()[0])
+with open(sys.argv[1], "rb") as config:
+    print(tomllib.load(config).get("vars", {}).get("CYRIS_STORE_HOSTED_OPERATOR_HOST", ""))
+' "$CONFIG" 2>&1); then
+  OPERATOR_HOST_ERROR=$OPERATOR_HOST OPERATOR_HOST=
+fi
+OPERATOR_URL=https://$OPERATOR_HOST
+
+# need_operator_host: exits 1 unless wrangler.hosted.toml names the operator host.
+need_operator_host() {
+  [[ -z "$OPERATOR_HOST_ERROR" ]] || {
+    echo "could not read CYRIS_STORE_HOSTED_OPERATOR_HOST from $CONFIG: $OPERATOR_HOST_ERROR" >&2
+    exit 1
+  }
+  [[ -n "$OPERATOR_HOST" ]] || {
+    echo "no CYRIS_STORE_HOSTED_OPERATOR_HOST in $CONFIG's [vars]; the operator routes are on that host" >&2
+    exit 1
+  }
+}
 
 # state_get KEY: the value .env.hosted holds for KEY, empty when it holds none.
 state_get() {
@@ -213,7 +246,8 @@ cf_json() {
 }
 
 # cf_pick MODE FILE...: what the cf answers say, as the python below reads them. team: the
-# organization's auth_domain. app: the Access application covering HOST's /hosted/* (its AUD) and
+# organization's auth_domain. app: the Access application covering HOST's /hosted/* (its AUD), HOST
+# the operator host, which the application covers whole, and
 # the one service token its policies allow (its Client ID), as "AUD<tab>CLIENT_ID", each empty when
 # it cannot be told; the reason goes to stderr.
 cf_pick() {
@@ -316,7 +350,7 @@ lookup_app() {
   CF_DEFAULT=
   [[ -z "${CF_APP_LOOKED:-}" ]] || return 0
   CF_APP_LOOKED=1 CF_AUD= CF_CLIENT_ID=
-  local apps=$CF_DIR/apps.json tokens=$CF_DIR/tokens.json host=${HOSTED_URL#https://} picked
+  local apps=$CF_DIR/apps.json tokens=$CF_DIR/tokens.json host=$OPERATOR_HOST picked
   if ! cf_json "$apps" zero-trust access applications list --domain "$host"; then
     echo "cf could not read the Access applications: $CF_REASON" >&2
     return 0
@@ -400,7 +434,7 @@ offer_save() {
 }
 
 ask_access() {
-  [[ -n "${HOSTED_URL:-}" ]] || { echo "no HOSTED_URL in $STATE; run: scripts/hosted.sh deploy" >&2; exit 1; }
+  need_operator_host
   # A token already in the environment, as `aac run` puts it there, is used without asking, so
   # one approval covers every call; these are the names `cyris --tenant` reads too.
   if [[ -n "${CYRIS_ACCESS_CLIENT_ID:-}" && -n "${CYRIS_ACCESS_CLIENT_SECRET:-}" ]]; then
@@ -416,7 +450,8 @@ ask_access() {
   ask ACCESS_SECRET "CF-Access-Client-Secret of that service token" secret
 }
 
-# call TENANT METHOD PATH OUTFILE [BODY]: one operator route, signed in with the service token.
+# call TENANT METHOD PATH OUTFILE [BODY]: one operator route on the operator host, signed in with
+# the service token.
 # The headers, and BODY when given (JSON), go in as curl config on stdin; printf is a builtin, so
 # the secret is in no process's argv, and an address in a body is in no URL. Never ends the
 # script: a route that answered neither 200 nor 202 (a run the registry queued), or never
@@ -433,7 +468,7 @@ call() {
         body=${body//\\/\\\\}
         printf 'header = "Content-Type: application/json"\ndata = "%s"\n' "${body//\"/\\\"}"
       fi
-    } | curl -sS --config - --max-time 300 -X "$method" -o "$out" -w '%{http_code}' "$HOSTED_URL$path"
+    } | curl -sS --config - --max-time 300 -X "$method" -o "$out" -w '%{http_code}' "$OPERATOR_URL$path"
   ) || status=000
   echo "$method $path -> HTTP $status" >&2
   if [[ -s "$out" ]]; then
@@ -456,7 +491,7 @@ fetch_page() {
   status=$(
     printf 'header = "CF-Access-Client-Id: %s"\nheader = "CF-Access-Client-Secret: %s"\n' \
       "$ACCESS_ID" "$ACCESS_SECRET" |
-      curl -sS --config - --max-time 60 -o "$out" -w '%{http_code}' "$HOSTED_URL/hosted/tenants/$tenant/page"
+      curl -sS --config - --max-time 60 -o "$out" -w '%{http_code}' "$OPERATOR_URL/hosted/tenants/$tenant/page"
   ) || status=000
   echo "GET /hosted/tenants/$tenant/page -> HTTP $status" >&2
   if [[ "$status" != 200 ]]; then
@@ -532,20 +567,13 @@ case "${1:-}" in
       echo "refusing to deploy: HEAD moved from $head_sha during scripts/check.sh" >&2
       exit 1
     fi
-    log=$(mktemp "${TMPDIR:-/tmp}/cyris-hosted-deploy.XXXXXX")
     # --message and --tag are wrangler's own: the message is what `wrangler deployments list` shows
     # under the deployment, the tag under its version. Both carry the commit that was deployed.
-    run_wrangler deploy --tag "${head_sha:0:12}" --message "cyris-hosted $head_sha" | tee "$log"
-    url=$(grep -oE 'https://cyris-hosted\.[A-Za-z0-9.-]+\.workers\.dev' "$log" | head -1 || true)
-    if [[ -n "$url" ]]; then
-      set_state HOSTED_URL "$url"
-      echo "HOSTED_URL=$url (kept in $STATE)"
-    else
-      echo "no workers.dev URL in the deploy output; add HOSTED_URL=https://... to $STATE" >&2
-    fi
+    run_wrangler deploy --tag "${head_sha:0:12}" --message "cyris-hosted $head_sha"
     ;;
   secrets)
-    [[ -n "${HOSTED_URL:-}" ]] || { echo "no HOSTED_URL in $STATE; run: scripts/hosted.sh deploy" >&2; exit 1; }
+    # The Access application looked up below is the one covering the operator host.
+    need_operator_host
     ask_account
     confirm_account "set the secrets of"
     list_set_secrets
@@ -576,11 +604,10 @@ case "${1:-}" in
     # Not a secret; the account the embedding token runs on, the one confirmed above.
     put_secret CLOUDFLARE_ACCOUNT_ID "$ACCOUNT_ID"
     put_unless_kept CYRIS_HOSTED_OPERATOR_WEBHOOK OPERATOR_WEBHOOK
-    # Not a secret either; set the same way, so wrangler.hosted.toml names no deployment's domain.
+    # Not a secret either; set the same way, so wrangler.hosted.toml names no one's address.
     put_unless_kept CYRIS_HOSTED_MAIL_FROM MAIL_FROM
-    # The host deploy kept, which every tenant's links point at (ADR-0029). Not a secret, but
-    # `secret put` is how wrangler sets one value without editing wrangler.hosted.toml.
-    put_secret CYRIS_STORE_HOSTED_DOMAIN "${HOSTED_URL#https://}"
+    # The reader and operator hosts are no secret: wrangler.hosted.toml's vars set them, beside the
+    # routes that attach them (ADR-0033).
     ;;
   waitlist-secrets)
     ask_account

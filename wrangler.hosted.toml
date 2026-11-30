@@ -21,13 +21,33 @@ compatibility_date = "2026-06-01"
 # Worker only logs the stop, and its date moves with production.
 compatibility_flags = ["durable_object_io_tasks_prevent_eviction"]
 
-# workers.dev only, as a clone of wrangler.toml. The operator's routes check the Access
-# JWT themselves (ADR-0015), so the Access application over /hosted/* is what lets the
-# operator through, and of those only the identities CYRIS_HOSTED_OPERATORS names, a secret
-# hosted.sh sets (ADR-0037); a tenant's pages and the sign-in take a tenant session instead
-# (ADR-0033). No Preview URLs: each would be another public hostname.
-workers_dev = true
+# Two custom domains and nothing else (ADR-0033): the reader host, where readers sign in and read,
+# and the operator host, which serves only the operator's /hosted/ routes and sits wholly behind
+# an Access application. The Worker matches the host before the path (hosted_router.js). The
+# operator's routes still check the Access JWT themselves (ADR-0015), and admit only the
+# identities CYRIS_HOSTED_OPERATORS names, a secret hosted.sh sets (ADR-0037); a tenant's pages and
+# the sign-in take a tenant session instead. No workers.dev and no Preview URLs: each would be
+# another public hostname, outside both hosts and outside Access.
+workers_dev = false
 preview_urls = false
+
+# Each pattern is a host of the vars below; tests/test_hosted_config.py holds the two equal.
+[[routes]]
+pattern = "app.readcyris.com"
+custom_domain = true
+
+[[routes]]
+pattern = "ops.readcyris.com"
+custom_domain = true
+
+# The Worker's two hosts, grade B. Readers sign in and read on the reader host, which a tenant's
+# links and its sign-in mail point at and which every run container is handed (ADR-0029); the
+# operator host serves only the operator's routes, and is the one `cyris --tenant` and
+# `scripts/hosted.sh` talk to (ADR-0036). Not secrets: the hosts are this deployment's identity,
+# which `scripts/hosted.sh` reads from here.
+[vars]
+CYRIS_STORE_HOSTED_READER_HOST = "app.readcyris.com"
+CYRIS_STORE_HOSTED_OPERATOR_HOST = "ops.readcyris.com"
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]

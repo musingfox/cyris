@@ -18,7 +18,8 @@ import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
-import { HOSTED_DOMAIN, handedSecrets } from "./hosted_container.js";
+import { handedSecrets } from "./hosted_container.js";
+import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, restoreExport } from "./hosted_backup.js";
 import { createSignIn } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
@@ -52,7 +53,7 @@ async function copySchedule(tenant) {
 // logged and answers its error.
 async function pollTenant(tenant, call = (what) => what) {
   try {
-    const polled = await call(tenantDb(env, tenant).pollRss({ ownHosts: [env[HOSTED_DOMAIN]].filter(Boolean) }));
+    const polled = await call(tenantDb(env, tenant).pollRss({ ownHosts: ownHosts(env) }));
     console.log("rss poll", { tenant, ...pollMeasure(polled) });
     return { tenant, ...polled };
   } catch (error) {
@@ -109,12 +110,12 @@ const hosted = {
       return answer;
     };
     // The sign-in mail goes through the Email Service binding, from the operator's sender, with
-    // links on the hosted domain: never the request's own Host.
+    // links on the reader host: never the request's own Host.
     const signIn = createSignIn({
       issue: (email, codeHash, options) => registry().issueSignIn(email, codeHash, options),
       mail: env.MAIL,
       from: env.CYRIS_HOSTED_MAIL_FROM,
-      domain: env[HOSTED_DOMAIN],
+      domain: env[READER_HOST],
     });
     return handleHostedRequest(request, env, {
       accessKeys: accessKeys(env.CYRIS_ACCESS_TEAM_DOMAIN),
@@ -173,7 +174,7 @@ const hosted = {
           registryRow: () => registry().tenant(tenant),
           setSchedule: readerSchedule(tenant),
           secrets: new Set(handedSecrets(env)),
-          ownHosts: [env[HOSTED_DOMAIN]].filter(Boolean),
+          ownHosts: ownHosts(env),
         }),
       invite: (tenant, email) => registry().invite(tenant, email),
       revoke: (tenant, email) => registry().revoke(tenant, email),

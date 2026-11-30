@@ -107,20 +107,24 @@ LOCAL_B_GRADE_ENV_VARS: dict[str, str] = {
     "store.sqlite_path": "CYRIS_STORE_SQLITE_PATH",
 }
 
-# Grade-B identity only a hosted tenant's run container has. The hosted Worker sets each on
-# each container it starts: the tenant id from the container's own name, so no deployer sets
-# it (ADR-0028), the hosted domain from the Worker's own variable of that name, which the
-# operator sets once (ADR-0029), and the member addresses from the tenant's invite list in the
-# registry (ADR-0050).
+# Grade-B identity only a hosted tenant has. The hosted Worker sets the first three on each run
+# container it starts: the tenant id from the container's own name, so no deployer sets it
+# (ADR-0028), the reader host from the Worker's own variable of that name, which
+# wrangler.hosted.toml sets (ADR-0029), and the member addresses from the tenant's invite list in
+# the registry (ADR-0050). The operator host is the operator's alone, for `cyris --tenant`
+# (ADR-0036); the Worker hands it to no container. The two hosts are the hosted Worker's two
+# custom domains (ADR-0033): readers sign in and read on the first, and the second, wholly behind
+# Access, serves only the operator's routes.
 HOSTED_B_GRADE_ENV_VARS: dict[str, str] = {
     "store.tenant_id": "CYRIS_STORE_TENANT_ID",
-    "store.hosted_domain": "CYRIS_STORE_HOSTED_DOMAIN",
+    "store.hosted_reader_host": "CYRIS_STORE_HOSTED_READER_HOST",
     "store.member_addresses": "CYRIS_STORE_MEMBER_ADDRESSES",
+    "store.hosted_operator_host": "CYRIS_STORE_HOSTED_OPERATOR_HOST",
 }
 
 # The operator's way into one hosted tenant from outside its run container: `cyris --tenant`
 # sets it. The store is then that tenant's Durable Object, reached through the hosted Worker's
-# Access-checked query route on `CYRIS_STORE_HOSTED_DOMAIN` instead of the run's gateway
+# Access-checked query route on `CYRIS_STORE_HOSTED_OPERATOR_HOST` instead of the run's gateway
 # (ADR-0036). No run container has it: `hostedContainerEnv` is an allow-list without it.
 OPERATOR_TENANT_ENV_VAR = "CYRIS_OPERATOR_TENANT"
 
@@ -134,10 +138,10 @@ OPERATOR_TOKEN_ENV_VARS: tuple[str, str] = ("CYRIS_ACCESS_CLIENT_ID", "CYRIS_ACC
 # in the gateway's path. The same pattern as `TENANT` in workers/app/src/tenant_db.js.
 TENANT_ID = re.compile(r"[a-z0-9-]{1,40}")
 
-# The hosted Worker's hostname, without a scheme or a path: a tenant's links are
-# `https://<it>/t/<tenant>/...`.
+# A hosted Worker's hostname, either of its two, without a scheme or a path: a tenant's links
+# are `https://<reader host>/t/<tenant>/...`.
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
-HOSTED_DOMAIN = re.compile(rf"{_LABEL}(?:\.{_LABEL})+")
+HOSTED_HOST = re.compile(rf"{_LABEL}(?:\.{_LABEL})+")
 
 # Where a hosted tenant's settings and sources come from until per-tenant serving lands.
 HOSTED_SEED_HINT = "Seed the tenant through the hosted Worker (docs/hosted-tenants.md)."
@@ -316,10 +320,14 @@ class StoreConfig(BaseModel):
     # from CYRIS_STORE_TENANT_ID alone, which the hosted Worker sets from the container's own
     # name; unlike every other grade-B key, a file may not set it (`inject_b_grade`).
     tenant_id: str = ""
-    # Set only beside `tenant_id`: the hosted Worker's hostname, which a hosted run's links point
-    # at (`https://<it>/t/<tenant>/<issue>`). From CYRIS_STORE_HOSTED_DOMAIN, which the hosted
-    # Worker forwards from its own variable of that name (ADR-0029).
-    hosted_domain: str = ""
+    # Set only beside `tenant_id`: the hosted Worker's reader host, which a hosted run's links
+    # point at (`https://<it>/t/<tenant>/<issue>`). From CYRIS_STORE_HOSTED_READER_HOST, which the
+    # hosted Worker forwards from its own variable of that name (ADR-0029).
+    hosted_reader_host: str = ""
+    # Set only beside `tenant_id`: the hosted Worker's operator host, where `cyris --tenant`
+    # reaches the tenant's tables (ADR-0036). From CYRIS_STORE_HOSTED_OPERATOR_HOST, on the
+    # operator's machine; no run container is handed it.
+    hosted_operator_host: str = ""
     # Set only beside `tenant_id`: the tenant's members, comma-separated, the addresses its reader
     # signs in with, which a run reads as the reader's own. From CYRIS_STORE_MEMBER_ADDRESSES, which
     # the hosted Worker sets from the registry's invite list (ADR-0050).
@@ -362,7 +370,8 @@ class StoreConfig(BaseModel):
                 "database_id": B_GRADE_ENV_VARS["store.database_id"],
                 "sqlite_path": LOCAL_B_GRADE_ENV_VARS["store.sqlite_path"],
                 "tenant_id": HOSTED_B_GRADE_ENV_VARS["store.tenant_id"],
-                "hosted_domain": HOSTED_B_GRADE_ENV_VARS["store.hosted_domain"],
+                "hosted_reader_host": HOSTED_B_GRADE_ENV_VARS["store.hosted_reader_host"],
+                "hosted_operator_host": HOSTED_B_GRADE_ENV_VARS["store.hosted_operator_host"],
                 "member_addresses": HOSTED_B_GRADE_ENV_VARS["store.member_addresses"],
             },
         )
@@ -386,11 +395,12 @@ class StoreConfig(BaseModel):
             raise ValueError(f"must match {TENANT_ID.pattern}, not {value!r}")
         return value
 
-    @field_validator("hosted_domain")
+    @field_validator("hosted_reader_host", "hosted_operator_host")
     @classmethod
-    def hosted_domain_is_a_host(cls, value: str) -> str:
-        # A host alone: the links put the scheme before it and the tenant's path after it.
-        if value and not HOSTED_DOMAIN.fullmatch(value):
+    def hosted_host_is_a_host(cls, value: str) -> str:
+        # A host alone: the links and the operator's route put the scheme before it and a path
+        # after it.
+        if value and not HOSTED_HOST.fullmatch(value):
             raise ValueError(f"must be a hostname without a scheme or a path, not {value!r}")
         return value
 
@@ -409,16 +419,28 @@ class StoreConfig(BaseModel):
             raise ValueError(
                 f"a hosted tenant id ({self.tenant_id}) needs the d1 backend, not {self.backend}"
             )
-        # A hosted run's pages are served on the hosted Worker alone, so its links have no other
-        # host to fall back to, and a hosted domain names no site without a tenant (ADR-0029).
-        domain_env = HOSTED_B_GRADE_ENV_VARS["store.hosted_domain"]
-        if self.tenant_id and not self.hosted_domain:
+        # A hosted run's pages are served on the hosted Worker's reader host alone, so its links
+        # have no other host to fall back to, the operator host least of all: it is behind
+        # Access. The operator reaches a tenant on the operator host alone. Neither host names
+        # anything without a tenant (ADR-0029, ADR-0036).
+        reader_env = HOSTED_B_GRADE_ENV_VARS["store.hosted_reader_host"]
+        operator_env = HOSTED_B_GRADE_ENV_VARS["store.hosted_operator_host"]
+        if self.tenant_id and not self.operator and not self.hosted_reader_host:
             raise ValueError(
-                f"a hosted tenant id ({self.tenant_id}) needs {domain_env}, the hosted "
-                "Worker's hostname its links point at"
+                f"a hosted tenant id ({self.tenant_id}) needs {reader_env}, the hosted "
+                "Worker's reader host its links point at"
             )
-        if self.hosted_domain and not self.tenant_id:
-            raise ValueError(f"{domain_env} is set without a hosted tenant id")
+        if self.operator and not self.hosted_operator_host:
+            raise ValueError(
+                f"the operator's tenant ({self.tenant_id}) needs {operator_env}, the hosted "
+                "Worker's operator host its tables are reached on"
+            )
+        for env, host in (
+            (reader_env, self.hosted_reader_host),
+            (operator_env, self.hosted_operator_host),
+        ):
+            if host and not self.tenant_id:
+                raise ValueError(f"{env} is set without a hosted tenant id")
         return self
 
     @property
@@ -624,7 +646,7 @@ class AppConfig(BaseModel):
             raise ValueError(
                 f"[promote] custom_domain ({self.promote.custom_domain}) is set beside a hosted "
                 f"tenant id ({self.store.tenant_id}): a hosted run links its tenant's site on "
-                f"{HOSTED_B_GRADE_ENV_VARS['store.hosted_domain']}, so unset "
+                f"{HOSTED_B_GRADE_ENV_VARS['store.hosted_reader_host']}, so unset "
                 f"{B_GRADE_ENV_VARS['promote.custom_domain']} and custom_domain"
             )
         return self

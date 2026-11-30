@@ -6,6 +6,7 @@ import { DEFAULT_MONTHLY_AI_BUDGET_USD, MAX_MONTHLY_AI_BUDGET_USD, spendMonth } 
 import { SPEND_HOST, SpendGateway } from "../src/hosted_spend.js";
 import { REGISTRY_NAME, TenantRegistry } from "../src/tenant_registry.js";
 import { alarmStorage, namespace, registryNamespace, registryObject, sqlStorage } from "./sql_storage.js";
+import { HOSTS, originFor } from "./hosts.js";
 
 const NOV = new Date("2026-11-18T06:00:00Z");
 // The last second of November and the first of December, in UTC.
@@ -251,7 +252,7 @@ describe("the operator's spend routes", () => {
     vi.stubGlobal("fetch", async () => Response.json({ keys: [jwk] }));
     bound = { TENANT_DB: namespace(), TENANT_RUN: { getByName: () => ({}) } };
     bound.REGISTRY = registryNamespace(bound);
-    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.spend-team.example`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR });
+    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.spend-team.example`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -268,7 +269,7 @@ describe("the operator's spend routes", () => {
       .sign(privateKey);
   const operator = async (method, path, headers = {}) =>
     worker.fetch(
-      new Request(`https://cyris-hosted.example.workers.dev${path}`, {
+      new Request(`${originFor(path)}${path}`, {
         method,
         headers: { "Cf-Access-Jwt-Assertion": await signIn(), ...headers },
       }),
@@ -300,7 +301,7 @@ describe("the operator's spend routes", () => {
   });
 
   it("refuse the list without the Access JWT", async () => {
-    const response = await worker.fetch(new Request("https://cyris-hosted.example.workers.dev/hosted/spend"));
+    const response = await worker.fetch(new Request(`${originFor("/hosted/spend")}/hosted/spend`));
 
     expect(response.status).toBe(403);
   });

@@ -496,7 +496,7 @@ def tenant(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     and a Gemini embedder that record their calls, and one downvote for similarity to judge by."""
     monkeypatch.setenv("CYRIS_STORE_BACKEND", "d1")
     monkeypatch.setenv("CYRIS_STORE_TENANT_ID", "alpha")
-    monkeypatch.setenv("CYRIS_STORE_HOSTED_DOMAIN", DOMAIN)
+    monkeypatch.setenv("CYRIS_STORE_HOSTED_READER_HOST", DOMAIN)
     gateway = FakeGateway("alpha")
     apply_hosted_schema(gateway.db)
     from test_hosted_run_wiring import _through
@@ -853,7 +853,7 @@ def test_only_a_tenants_own_run_is_metered_never_a_self_hosted_one_or_the_operat
     assert hosted.record_spend is not None
 
     monkeypatch.delenv("CYRIS_STORE_TENANT_ID")
-    monkeypatch.delenv("CYRIS_STORE_HOSTED_DOMAIN")
+    monkeypatch.delenv("CYRIS_STORE_HOSTED_READER_HOST")
     monkeypatch.setenv("CYRIS_STORE_BACKEND", "sqlite")
     own = tmp_path / "own"
     own.mkdir()

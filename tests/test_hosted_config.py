@@ -31,7 +31,13 @@ from cyris.adapters.output.hosted_pages import (
 from cyris.adapters.output.html_digest import INTEREST_MAP_ENABLED
 from cyris.adapters.store.source_store import source_from_row
 from cyris.adapters.store.tenant_gateway import GATEWAY_ORIGIN
-from cyris.config import HOSTED_B_GRADE_ENV_VARS, REQUIRED_KEYS, TENANT_ID, validate_setting
+from cyris.config import (
+    HOSTED_B_GRADE_ENV_VARS,
+    HOSTED_HOST,
+    REQUIRED_KEYS,
+    TENANT_ID,
+    validate_setting,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
@@ -92,6 +98,33 @@ def test_the_default_file_names_nothing_hosted_and_defines_no_environment() -> N
     assert config["name"] == "cyris-app"
     assert config["main"] == "workers/app/src/index.js"
     assert _classes(config) == {"CyrisContainer"}
+
+
+def test_the_hosted_worker_is_reached_only_on_its_two_custom_domains() -> None:
+    """No workers.dev and no Preview URL: each would be a public hostname outside both hosts.
+
+    So every request the Worker routes came to the reader host or the operator host, which the
+    Access application covers whole (ADR-0033).
+    """
+    hosted = _toml("wrangler.hosted.toml")
+    reader, operator = (hosted["vars"][_host_name(c)] for c in ("READER_HOST", "OPERATOR_HOST"))
+
+    assert hosted["workers_dev"] is False
+    assert hosted["preview_urls"] is False
+    assert hosted["routes"] == [
+        {"pattern": reader, "custom_domain": True},
+        {"pattern": operator, "custom_domain": True},
+    ]
+
+
+def test_the_default_file_keeps_its_own_hosts_and_names_neither_hosted_one() -> None:
+    hosted = _toml("wrangler.hosted.toml")
+    text = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
+    default = tomllib.loads(text)
+
+    assert default["workers_dev"] is True
+    assert "routes" not in default
+    assert [h for h in (r["pattern"] for r in hosted["routes"]) if h in text] == []
 
 
 def test_the_default_worker_bundles_no_hosted_module() -> None:
@@ -180,7 +213,6 @@ def test_the_hosted_file_runs_the_same_image_on_the_same_runtime() -> None:
         ROOT / default["containers"][0]["image"]
     ).resolve()
     assert hosted["compatibility_date"] == default["compatibility_date"]
-    assert (hosted["workers_dev"], hosted["preview_urls"]) == (True, False)
 
 
 def test_a_pending_container_monitor_keeps_the_tenant_object_in_memory() -> None:
@@ -362,12 +394,41 @@ def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() ->
     assert f"body.code === '{ended}'" in script
 
 
-def test_the_hosted_domain_is_one_name_from_the_worker_to_the_container() -> None:
-    [name] = re.findall(r'^export const HOSTED_DOMAIN = "(\w+)";', _js("hosted_container.js"), re.M)
+def _host_name(const: str) -> str:
+    [name] = re.findall(rf'^export const {const} = "(\w+)";', _js("hosted_hosts.js"), re.M)
+    return name
 
-    assert name == HOSTED_B_GRADE_ENV_VARS["store.hosted_domain"]
-    # The runbook sets it on the Worker under that same name.
-    assert f"put_secret {name} " in (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+
+@pytest.mark.parametrize(
+    ("const", "key"),
+    [("READER_HOST", "store.hosted_reader_host"), ("OPERATOR_HOST", "store.hosted_operator_host")],
+)
+def test_each_host_is_one_name_from_the_hosted_file_to_the_worker_and_cyris(
+    const: str, key: str
+) -> None:
+    name = _host_name(const)
+
+    assert name == HOSTED_B_GRADE_ENV_VARS[key]
+    # The hosted file sets it on the Worker under that same name, and no secret does.
+    assert name in _toml("wrangler.hosted.toml")["vars"]
+    assert f"put_secret {name}" not in (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+
+
+def test_the_two_hosts_are_two_hostnames_and_the_container_is_handed_only_the_readers() -> None:
+    reader, operator = (
+        _toml("wrangler.hosted.toml")["vars"][_host_name(c)]
+        for c in ("READER_HOST", "OPERATOR_HOST")
+    )
+
+    # Hosts as cyris takes them: no scheme and no path.
+    assert HOSTED_HOST.fullmatch(reader)
+    assert HOSTED_HOST.fullmatch(operator)
+    assert reader.lower() != operator.lower()
+    handed = re.search(
+        r"^export function hostedContainerEnv\(.*?^}", _js("hosted_container.js"), re.M | re.S
+    )
+    assert "[READER_HOST]: env[READER_HOST]" in handed[0]
+    assert "OPERATOR_HOST" not in handed[0]
 
 
 def test_the_member_addresses_are_one_name_from_the_worker_to_the_container() -> None:

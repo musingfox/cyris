@@ -21,6 +21,7 @@ const holdUnmatched = (TENANT_DB, tenant, sender, at) =>
 import { tenantRegistry } from "../src/tenant_registry.js";
 import CASES from "./newsletter_source_cases.json";
 import { namespace, registryNamespace } from "./sql_storage.js";
+import { HOSTS, originFor } from "./hosts.js";
 
 const DOMAIN = "in.cyris.example";
 const TEAM = "inbound-team.example";
@@ -140,7 +141,7 @@ describe("the hosted Worker's email() handler", () => {
     logs = [];
     vi.spyOn(console, "log").mockImplementation((...args) => logs.push(JSON.stringify(args)));
     bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), TENANT_RUN: namespace() };
-    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR });
+    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -156,7 +157,7 @@ describe("the hosted Worker's email() handler", () => {
       .setIssuedAt()
       .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
       .sign(privateKey);
-    const request = new Request(`https://cyris-hosted.example.workers.dev${path}`, {
+    const request = new Request(`${originFor(path)}${path}`, {
       method,
       headers: { "Cf-Access-Jwt-Assertion": jwt },
     });
@@ -380,7 +381,7 @@ describe("the operator's address routes", () => {
     const jwk = { ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256", use: "sig" };
     vi.stubGlobal("fetch", async () => Response.json({ keys: [jwk] }));
     bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), TENANT_RUN: namespace() };
-    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR });
+    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -398,7 +399,7 @@ describe("the operator's address routes", () => {
         .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
         .sign(privateKey);
     }
-    return worker.fetch(new Request(`https://cyris-hosted.example.workers.dev${path}`, { method, headers }));
+    return worker.fetch(new Request(`${originFor(path)}${path}`, { method, headers }));
   };
 
   it("refuse every request without an Access sign-in, and every tenant the registry does not hold", async () => {
@@ -453,7 +454,7 @@ describe("the operator's newsletter-source route", () => {
     vi.stubGlobal("fetch", async () => Response.json({ keys: [jwk] }));
     vi.spyOn(console, "log").mockImplementation(() => {});
     bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), TENANT_RUN: namespace() };
-    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR });
+    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -469,7 +470,7 @@ describe("the operator's newsletter-source route", () => {
       .setIssuedAt()
       .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
       .sign(privateKey);
-    const request = new Request(`https://cyris-hosted.example.workers.dev${path}`, {
+    const request = new Request(`${originFor(path)}${path}`, {
       method,
       headers: { "Cf-Access-Jwt-Assertion": jwt },
     });

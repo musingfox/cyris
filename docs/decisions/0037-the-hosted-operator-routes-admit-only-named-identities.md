@@ -9,6 +9,9 @@ decision-makers: ""
 ## Context and Problem Statement
 
 The hosted Worker's operator routes, `/hosted/...`, are behind a Cloudflare Access application.
+Since 2026-11-30 they are served on the operator host alone, which the application covers whole,
+and the readers' host answers them with a 404
+([ADR-0033](0033-hosted-readers-sign-in-with-a-mailed-link.md)).
 The Worker checks the Access JWT's signature, issuer and audience
 ([ADR-0015](0015-cloudflare-access-is-the-only-sign-in-and-the-worker-checks-its-jwt.md)), and
 nothing else. So any identity the application admits holds every operator route. Those routes
@@ -63,8 +66,9 @@ How it is built:
 * `accessRefusal` takes `admit` as an optional fourth argument, defaulting to "admit anyone". So
   the self-hosted Worker's check is unchanged.
 * `scripts/hosted.sh secrets` asks for the list and sets it with `wrangler secret put`, as it does
-  the hosted domain and the mail sender. It is not secret. It is a secret only so that the
-  committed config names no one.
+  the mail sender. It is not secret. It is a secret only so that the committed config names no
+  one. The two hosts are not set this way: they are the deployment's public identity, so
+  `wrangler.hosted.toml` names them in its vars beside the routes that attach them (ADR-0033).
 * `docs/hosted-tenants.md` keeps its rule that the Access application admits no identity but the
   operator's. The list is a second line of defence, not a reason to widen the first.
 

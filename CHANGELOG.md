@@ -102,6 +102,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The hosted Worker answers on two custom domains and no `workers.dev` URL: readers sign in and
+  read on the reader host, `app.readcyris.com`, and the operator's `/hosted/` routes are served on
+  the operator host, `ops.readcyris.com`, alone, wholly behind Access. Each host answers any other
+  path with 404, so the operator host never shows a sign-in page or sets a reader's cookie, and no
+  path on the reader host reaches an operator route. `CYRIS_STORE_HOSTED_DOMAIN` is split into
+  `CYRIS_STORE_HOSTED_READER_HOST` (the sign-in mail's and a run's links) and
+  `CYRIS_STORE_HOSTED_OPERATOR_HOST` (`cyris --tenant` and `scripts/hosted.sh`), both set in
+  `wrangler.hosted.toml`'s vars; `scripts/hosted.sh` no longer keeps a `HOSTED_URL`.
 - On a hosted deployment, a reader's Settings link opens the same settings page every
   edition serves, at `/t/<tenant>/settings`; the smaller page the hosted Worker drew
   there, and its `/t/<tenant>/api/settings` and `/api/sources` routes, are gone, as is the
@@ -282,6 +290,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Upgrading
 
+- A hosted trial: have the `readcyris.com` zone on the trial account before the next
+  `scripts/hosted.sh deploy`, which attaches both hosts and turns the `workers.dev` URL off;
+  point the Access application at the operator host whole; delete the Worker's
+  `CYRIS_STORE_HOSTED_DOMAIN` secret and `.env.hosted`'s `HOSTED_URL` line; and export
+  `CYRIS_STORE_HOSTED_OPERATOR_HOST` instead of `CYRIS_STORE_HOSTED_DOMAIN` for
+  `cyris --tenant` (`docs/hosted-tenants.md`, steps 1 and 2).
 - `digest.summarize_follow` is a new required setting: a run stops naming it
   until it is stored. Store `false`, which keeps today's issues, before the next
   digest hour: on `/settings` (Digest) once the new version is up, or with

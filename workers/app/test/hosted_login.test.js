@@ -41,8 +41,13 @@ const SEEDED_SCHEDULE = { times: ["08:00"], timeZone: "UTC" };
 
 // The hosted Worker's entry itself, hosted.js, over the real registry and tenant databases; only
 // the Email Service binding, the Access certs and the runtime's waitUntil are stand-ins.
-const DOMAIN = "cyris-hosted.example.workers.dev";
+// The hosted Worker's reader host, and its operator host, which serves only the operator's routes.
+const DOMAIN = "app.cyris.example";
+const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
+// Where a request for `path` goes: an operator's /hosted/ route to the operator host, any other to
+// the reader host.
+const originOf = (path) => `https://${path.startsWith("/hosted/") ? OPERATOR_DOMAIN : DOMAIN}`;
 const SENDER = "cyris@mail.example";
 const AUD = "AUD-LOGIN";
 // The service token the operator signs in with: its Client ID, which Access signs in as `common_name`.
@@ -101,7 +106,8 @@ beforeEach(async () => {
     CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
     CYRIS_ACCESS_AUD: AUD,
     CYRIS_HOSTED_OPERATORS: OPERATOR,
-    CYRIS_STORE_HOSTED_DOMAIN: DOMAIN,
+    CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
+    CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR_DOMAIN,
     CYRIS_HOSTED_MAIL_FROM: SENDER,
   });
   ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
@@ -172,7 +178,7 @@ async function call(path, { method = "GET", session, operator = false, form, bod
     sent.set("Content-Type", "text/plain");
     payload = text;
   }
-  const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: sent, body: payload }), env, ctx);
+  const response = await worker.fetch(new Request(`${originOf(path)}${path}`, { method, headers: sent, body: payload }), env, ctx);
   await Promise.all(ctx.pending.splice(0));
   return response;
 }
@@ -641,9 +647,15 @@ describe("the operator's routes and a tenant session", () => {
 
     expect(JSON.stringify([rows("members"), rows("invites"), rows("sessions")])).toBe(before);
     expect(bound.MAIL.sent).toEqual([]);
-    // From the Worker's own origin, as a browser on this site sends it, and as curl sends it, with
+    // The reader host is the operator host's sibling, so a page on it posts as the same site,
+    // which is refused too.
+    const fromReaders = { Origin: ORIGIN, "Sec-Fetch-Site": "same-site" };
+    const sibling = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" }, headers: fromReaders });
+    expect(sibling.status).toBe(403);
+    expect(bound.MAIL.sent).toEqual([]);
+    // From the operator host's own origin, as a browser on it sends it, and as curl sends it, with
     // no Origin and no Sec-Fetch-Site, the operator's invite still goes through.
-    const sameSite = { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" };
+    const sameSite = { Origin: originOf("/hosted/"), "Sec-Fetch-Site": "same-origin" };
     const here = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" }, headers: sameSite });
     expect(here.status).toBe(200);
     const curl = await call("/hosted/tenants/charlie/revoke", { method: "POST", operator: true, body: { email: "cy@example.com" } });
@@ -698,10 +710,11 @@ describe("the operator's routes and a tenant session", () => {
     expect((await alpha.query("SELECT count(*) AS n FROM digests", [])).rows[0].n).toBe(2);
     expect((await alpha.query("SELECT count(*) AS n FROM sources WHERE type = 'newsletter'", [])).rows[0].n).toBe(0);
 
-    // As curl sends them, with no Origin and no Sec-Fetch-Site, and from this site, they are answered.
+    // As curl sends them, with no Origin and no Sec-Fetch-Site, and from the operator host's own
+    // origin, they are answered.
     const read = { sql: "SELECT count(*) AS n FROM digests", params: [] };
     expect((await call("/hosted/tenants/alpha/query", { method: "POST", operator: true, body: read })).status).toBe(200);
-    const here = { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" };
+    const here = { Origin: originOf("/hosted/"), "Sec-Fetch-Site": "same-origin" };
     const schedule = "/hosted/tenants/alpha/schedule?max_digest_times=2&times=07:00,19:00&timezone=UTC";
     expect((await call(schedule, { method: "POST", operator: true, headers: here })).status).toBe(200);
     expect((await call("/hosted/tenants/alpha/rotate-address", { method: "POST", operator: true })).status).toBe(200);
@@ -860,7 +873,7 @@ describe("the sign-in mail", () => {
     for (const [deps, missing] of [
       [{ mail: undefined, from: SENDER, domain: DOMAIN }, "MAIL binding"],
       [{ mail, from: "", domain: DOMAIN }, "CYRIS_HOSTED_MAIL_FROM"],
-      [{ mail, from: SENDER, domain: undefined }, "CYRIS_STORE_HOSTED_DOMAIN"],
+      [{ mail, from: SENDER, domain: undefined }, "CYRIS_STORE_HOSTED_READER_HOST"],
     ]) {
       expect((await createSignIn({ issue, ...deps })("ana@example.com")).error).toContain(missing);
     }

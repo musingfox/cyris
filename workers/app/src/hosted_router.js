@@ -1,14 +1,17 @@
-// The hosted Worker's doors. A tenant's site and the sign-in take a tenant session and never an
+// The hosted Worker's doors, matched by host before path (hosted_hosts.js, ADR-0033). The reader
+// host serves the readers: a tenant's site and the sign-in take a tenant session and never an
 // Access JWT; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
-// ADR-0039); /privacy and /terms take no credential (hosted_legal.js); every other path, the
-// operator's routes above all, takes the Access JWT alone, by
-// router.js's own check (ADR-0015), of an identity `CYRIS_HOSTED_OPERATORS` names (ADR-0037), and
-// never reads a session. So no tenant session opens an
-// operator route, whatever Access covers, and a request with neither credential learns nothing,
-// not even which tenants exist. Why the two:
-// docs/decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md. No workerd-only imports:
-// vitest runs this under Node.
+// ADR-0039); /privacy and /terms take no credential (hosted_legal.js); every other path there, a
+// /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
+// routes alone, each of which still takes the Access JWT, by router.js's own check (ADR-0015), of
+// an identity `CYRIS_HOSTED_OPERATORS` names (ADR-0037), and never reads a session; every other
+// path there is a 404, so it never sets a reader's cookie. Any other host is a 404 throughout. So
+// no tenant session opens an operator route, whatever Access covers, no path falls through from
+// one host's routes to the other's, and a request with neither credential learns nothing, not
+// even which tenants exist. Why the two: docs/decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md.
+// No workerd-only imports: vitest runs this under Node.
 //
+// On the operator host:
 //   GET  /hosted/spend[?month=YYYY-MM]                      every tenant's AI spend in a UTC month
 //   POST /hosted/backup                                     today's backup, now (hosted_backup.js)
 //   GET  /hosted/waitlist                                   hosted waitlist entries in signup order
@@ -32,6 +35,8 @@
 //   POST /hosted/tenants/<tenant>/revoke   {"email": E}     take E off the list, ending its sessions
 //   GET  /hosted/tenants/<tenant>/members                   the tenant's invite list
 //   POST /hosted/tenants/<new>/restore?date=D&from=T        T's export of day D into the new id <new>
+//
+// On the reader host:
 //   GET  /t/<tenant>/...                                    the tenant's pages (hosted_pages.js), to its session
 //   GET  /t/<tenant>/interest                               the interest map its run wrote, to its session (ADR-0048);
 //                                                           off for now: the fixed 404 (hosted_pages.js INTEREST_MAP_ENABLED)
@@ -45,6 +50,7 @@
 //   POST /api/vote   {url, vote}                            a reader's vote, by a vote token (hosted_vote.js)
 //   POST /api/vote   {source, decision}                     a reader's source decision, the same way
 
+import { hostRole } from "./hosted_hosts.js";
 import { LEGAL_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
 import { admitOperator, unsetOperators } from "./hosted_operators.js";
@@ -204,8 +210,21 @@ export async function handleHostedRequest(request, env, deps) {
   return privateHeaders(await route(request, env, deps));
 }
 
+// The host first, then the path: each host's routes are its own, and nothing matched on either is
+// the one fixed 404.
 async function route(request, env, deps) {
   const url = new URL(request.url);
+  const role = hostRole(url, env);
+  if (role === "reader") return (await readerRoute(request, url, env, deps)) ?? json(NOT_FOUND, 404);
+  if (role === "operator" && url.pathname.startsWith(OPERATOR_PREFIX)) return operatorRoute(request, url, env, deps);
+  return json(NOT_FOUND, 404);
+}
+
+// Every path the operator host serves is under it; no reader's path is.
+const OPERATOR_PREFIX = "/hosted/";
+
+// A reader's route on the reader host, or undefined when the path is none.
+async function readerRoute(request, url, env, deps) {
   const site = SITE_ROUTE.exec(url.pathname);
   if (site) return siteRequest(request, site[1], site[2] ?? "", deps);
   if (isSharedPath(url.pathname)) return sharedRequest(request, url.pathname, deps);
@@ -217,10 +236,14 @@ async function route(request, env, deps) {
   // The vote route takes a vote token, which a page served to a session carries; no Access JWT, no
   // cookie, and no operator route is reached through it.
   if (url.pathname === VOTE_PATH) return handleVote(request, deps);
+  return undefined;
+}
 
-  // Every other path is the operator's: the Access JWT, and only it, of an identity the operator
-  // list names (hosted_operators.js). Access lets in whoever its application admits; a reader put
-  // there by mistake would otherwise hold the operator's every route.
+// An operator's route on the operator host: the Access JWT, and only it, of an identity the
+// operator list names (hosted_operators.js), though Access covers the whole host. Access lets in
+// whoever its application admits; a reader put there by mistake would otherwise hold the
+// operator's every route.
+async function operatorRoute(request, url, env, deps) {
   const refusal = unsetOperators(env) ?? (await accessRefusal(request, env, deps, admitOperator(env)));
   if (refusal) return json({ error: "forbidden", detail: refusal }, 403);
 

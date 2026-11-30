@@ -6,6 +6,7 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import { ALERT_TIMEOUT_MS, OPERATOR_WEBHOOK, OPS_HOST } from "../src/hosted_alerts.js";
 import { SPEND_HOST } from "../src/hosted_spend.js";
 import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv } from "../src/hosted_container.js";
+import { ownHosts } from "../src/hosted_hosts.js";
 import { handleHostedRequest } from "../src/hosted_router.js";
 import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
@@ -39,8 +40,10 @@ const EVERY_BINDING = {
   CYRIS_NEWSLETTER_WORKER_URL: "https://cyris-newsletter.example.workers.dev",
   CYRIS_RSS_WORKER_URL: "https://cyris-rss.example.workers.dev",
   CYRIS_APP_WORKER_NAME: "cyris-app",
-  // The hosted Worker's own hostname, which every tenant's links point at.
-  CYRIS_STORE_HOSTED_DOMAIN: "cyris-hosted.example.workers.dev",
+  // The hosted Worker's reader host, which every tenant's links point at, and its operator host,
+  // which no container is handed.
+  CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example",
+  CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example",
 };
 
 const WORKER_URLS = ["CYRIS_PROMOTE_WORKER_URL", "CYRIS_NEWSLETTER_WORKER_URL", "CYRIS_RSS_WORKER_URL"];
@@ -122,6 +125,8 @@ describe("a hosted tenant's run container", () => {
       "CYRIS_PROMOTE_PAGES_PROJECT",
       "CYRIS_PROMOTE_CUSTOM_DOMAIN",
       "CYRIS_APP_WORKER_NAME",
+      // The operator's host, behind Access: no run's link may point at it.
+      "CYRIS_STORE_HOSTED_OPERATOR_HOST",
     ]) {
       expect(started).not.toHaveProperty(name);
     }
@@ -135,7 +140,7 @@ describe("a hosted tenant's run container", () => {
       CYRIS_STORE_BACKEND: "d1",
       CYRIS_STORE_TENANT_ID: "alpha",
       CYRIS_STORE_MEMBER_ADDRESSES: "",
-      CYRIS_STORE_HOSTED_DOMAIN: "cyris-hosted.example.workers.dev",
+      CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example",
       CYRIS_PROMOTE_PUBLISH_ENABLED: "false",
     });
   });
@@ -151,6 +156,14 @@ describe("a hosted tenant's run container", () => {
     expect(container.starts[0].env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("partner@mail.example,reader@mail.example");
   });
 
+  it("names the Worker's two hosts, lower-cased, as its own, which no feed may name", () => {
+    expect(ownHosts({ CYRIS_STORE_HOSTED_READER_HOST: "App.Cyris.example", CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example" })).toEqual([
+      "app.cyris.example",
+      "ops.cyris.example",
+    ]);
+    expect(ownHosts({ CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example" })).toEqual(["app.cyris.example"]);
+  });
+
   it("never hands a container the operator's webhook, which only the alert gateway reads", () => {
     const env = hostedContainerEnv({ ...EVERY_BINDING, [OPERATOR_WEBHOOK]: "https://discord.com/api/webhooks/1/op" }, "alpha");
 
@@ -158,10 +171,10 @@ describe("a hosted tenant's run container", () => {
     expect(JSON.stringify(env)).not.toContain("webhooks");
   });
 
-  it("is not started without the hosted domain its links would point at", async () => {
-    const { object, container } = await runObject("alpha", { ...EVERY_BINDING, CYRIS_STORE_HOSTED_DOMAIN: "" });
+  it("is not started without the reader host its links would point at, whatever the operator host", async () => {
+    const { object, container } = await runObject("alpha", { ...EVERY_BINDING, CYRIS_STORE_HOSTED_READER_HOST: "" });
 
-    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_READER_HOST is not set");
     expect(container.starts).toEqual([]);
   });
 
@@ -307,20 +320,20 @@ describe("a hosted tenant's run object tells the operator what its container can
     }
   });
 
-  it("alerts when the start throws at once, the hosted domain unset among the causes", async () => {
+  it("alerts when the start throws at once, the reader host unset among the causes", async () => {
     const posted = webhook();
     const { object, container } = await runObject("alpha", {
       ...EVERY_BINDING,
-      CYRIS_STORE_HOSTED_DOMAIN: "",
+      CYRIS_STORE_HOSTED_READER_HOST: "",
       [OPERATOR_WEBHOOK]: HOOK,
     });
 
-    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    await expect(object.startRun({ period: "morning" })).rejects.toThrow("CYRIS_STORE_HOSTED_READER_HOST is not set");
 
     expect(container.starts).toEqual([]);
     expect(posted).toHaveLength(1);
     expect(posted[0]).toContain("[alpha] Digest run could not start");
-    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_READER_HOST is not set");
   });
 
   it("alerts when the registry cannot be read", async () => {
@@ -468,7 +481,7 @@ describe("a queued run's end reaches the operator once, from the run queue or th
   it("tells a queued start that throws at once once, from the queue, and a paused tenant's refusal not at all", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { env, registry, posted } = await queuedRun();
-    env.CYRIS_STORE_HOSTED_DOMAIN = "";
+    env.CYRIS_STORE_HOSTED_READER_HOST = "";
 
     await registry.queueRun("alpha", morning);
     await drainAlarms(registry);
@@ -476,7 +489,7 @@ describe("a queued run's end reaches the operator once, from the run queue or th
     expect(registry.runs("alpha")[0]).toMatchObject({ state: "failed", attempts: 1 });
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatch(/^\[alpha\] Digest run could not start\n```\nperiod=morning date=2026-11-20 run=failed starts=1\n/);
-    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_DOMAIN is not set");
+    expect(posted[0]).toContain("CYRIS_STORE_HOSTED_READER_HOST is not set");
 
     const paused = await queuedRun("bravo");
     await paused.registry.queueRun("bravo", morning);
@@ -871,7 +884,17 @@ const JWK = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "si
 const ACCESS_KEYS = { keySet: createLocalJWKSet({ keys: [JWK] }), issuer: `https://${TEAM}` };
 // The service token the operator signs in with: its Client ID, which Access signs in as `common_name`.
 const OPERATOR = "operator-token.access";
-const ENV = { CYRIS_ACCESS_TEAM_DOMAIN: TEAM, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR };
+// The Worker's two hosts (ADR-0033): readers sign in and read on the first, and only the operator's
+// /hosted/ routes are served on the second.
+const APP = "app.cyris.example";
+const OPS = "ops.cyris.example";
+const ENV = {
+  CYRIS_ACCESS_TEAM_DOMAIN: TEAM,
+  CYRIS_ACCESS_AUD: AUD,
+  CYRIS_HOSTED_OPERATORS: OPERATOR,
+  CYRIS_STORE_HOSTED_READER_HOST: APP,
+  CYRIS_STORE_HOSTED_OPERATOR_HOST: OPS,
+};
 
 const accessJwt = (claims = { common_name: OPERATOR }) =>
   new SignJWT(claims)
@@ -882,9 +905,29 @@ const accessJwt = (claims = { common_name: OPERATOR }) =>
     .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
     .sign(privateKey);
 
-async function operator(method, path, { signedIn = true, claims } = {}) {
-  const headers = signedIn ? { "Cf-Access-Jwt-Assertion": await accessJwt(claims) } : {};
-  return new Request(`https://cyris-hosted.example.workers.dev${path}`, { method, headers });
+// A request on `host`, the operator host unless named, with the operator's Access JWT unless
+// `signedIn` is false, and any `headers` beside it.
+async function operator(method, path, { signedIn = true, claims, host = OPS, headers = {} } = {}) {
+  const sent = signedIn ? { "Cf-Access-Jwt-Assertion": await accessJwt(claims), ...headers } : headers;
+  return new Request(`https://${host}${path}`, { method, headers: sent });
+}
+
+// Deps that record every call made through them, and answer each with nothing found.
+function recordingDeps() {
+  const calls = [];
+  const deps = new Proxy(
+    { accessKeys: ACCESS_KEYS },
+    {
+      get: (target, name) =>
+        name in target
+          ? target[name]
+          : async (...args) => {
+              calls.push(name);
+              return null;
+            },
+    },
+  );
+  return { deps, calls };
 }
 
 // What the registry answers for each tenant the routes are asked about.
@@ -915,6 +958,124 @@ function hostedDeps({ timeZone = "UTC", queued = { queued: { id: 1 } } } = {}) {
   };
 }
 
+describe("the hosted Worker's two hosts", () => {
+  // Every reader path the Worker serves on the reader host, each with a stale session cookie.
+  const READER_PATHS = [
+    ["GET", "/login"],
+    ["POST", "/login"],
+    ["GET", "/login/confirm"],
+    ["POST", "/login/confirm"],
+    ["GET", "/logout"],
+    ["POST", "/logout"],
+    ["GET", "/t/alpha/"],
+    ["GET", "/t/alpha/settings"],
+    ["GET", "/api/settings"],
+    ["GET", "/static/settings.js"],
+    ["GET", "/privacy"],
+    ["GET", "/terms"],
+    ["POST", "/waitlist"],
+    ["POST", "/api/vote"],
+  ];
+  const STALE = { Cookie: "__Host-reader_session=stale" };
+
+  it("serve the operator's routes on the operator host, behind the Access check there", async () => {
+    const deps = hostedDeps();
+
+    const admitted = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report"), ENV, deps);
+    const refused = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { signedIn: false }), ENV, deps);
+
+    expect(admitted.status).toBe(200);
+    expect(refused.status).toBe(403);
+    expect(deps.calls).toEqual([["report", "alpha"]]);
+  });
+
+  it("answer 404 for every /hosted/ path on the reader host, even with the operator's Access sign-in", async () => {
+    for (const [method, path] of [
+      ["GET", "/hosted/tenants/alpha/report"],
+      ["POST", "/hosted/tenants/alpha/seed"],
+      ["POST", "/hosted/tenants/alpha/query"],
+      ["GET", "/hosted/spend"],
+      ["GET", "/hosted/waitlist"],
+      ["GET", "/hosted/nothing"],
+    ]) {
+      for (const signedIn of [true, false]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator(method, path, { host: APP, signedIn }), ENV, deps);
+        expect(response.status, `${method} ${path}`).toBe(404);
+        expect(await response.json()).toEqual({ error: "not found" });
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  it("serve nothing but /hosted/ on the operator host: no sign-in, no page, and never a reader cookie", async () => {
+    for (const [method, path] of [...READER_PATHS, ["GET", "/"], ["GET", "/hosted"], ["GET", "/settings"]]) {
+      for (const signedIn of [true, false]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator(method, path, { signedIn, headers: STALE }), ENV, deps);
+        expect(response.status, `${method} ${path}`).toBe(404);
+        expect(response.headers.get("Set-Cookie"), `${method} ${path}`).toBeNull();
+        expect(calls, `${method} ${path}`).toEqual([]);
+      }
+    }
+  });
+
+  it("still serve the reader's paths on the reader host", async () => {
+    const { deps } = recordingDeps();
+
+    const page = await handleHostedRequest(await operator("GET", "/t/alpha/", { host: APP, signedIn: false }), ENV, deps);
+    const legal = await handleHostedRequest(await operator("GET", "/privacy", { host: APP, signedIn: false }), ENV, deps);
+
+    // No session: the reader is sent to sign in on this host.
+    expect(page.status).toBe(302);
+    expect(page.headers.get("Location")).toBe("/login");
+    expect(legal.status).toBe(200);
+  });
+
+  it("answer 404 on the reader host for a path no reader route matches, and never fall through to the operator's", async () => {
+    for (const path of ["/", "/settings", "/hosted", "/hostedx/tenants/alpha/report", "/anything"]) {
+      for (const signedIn of [true, false]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator("GET", path, { host: APP, signedIn }), ENV, deps);
+        expect(response.status, path).toBe(404);
+        expect(await response.json()).toEqual({ error: "not found" });
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  it("answer 404 for every path on a host that is neither, the old workers.dev one included", async () => {
+    for (const host of ["cyris-hosted.example.workers.dev", "other.example", `${OPS}.evil.example`]) {
+      for (const [method, path] of [...READER_PATHS, ["GET", "/hosted/tenants/alpha/report"], ["GET", "/"]]) {
+        const { deps, calls } = recordingDeps();
+        const response = await handleHostedRequest(await operator(method, path, { host, headers: STALE }), ENV, deps);
+        expect(response.status, `${host} ${method} ${path}`).toBe(404);
+        expect(response.headers.get("Set-Cookie")).toBeNull();
+        expect(calls).toEqual([]);
+      }
+    }
+  });
+
+  it("answer 404 for every path when the Worker names neither host", async () => {
+    const env = { ...ENV, CYRIS_STORE_HOSTED_READER_HOST: undefined, CYRIS_STORE_HOSTED_OPERATOR_HOST: undefined };
+    for (const host of [APP, OPS]) {
+      const { deps, calls } = recordingDeps();
+      const response = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { host }), env, deps);
+      expect(response.status).toBe(404);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("match a host in any case the request or the setting spells it", async () => {
+    const env = { ...ENV, CYRIS_STORE_HOSTED_OPERATOR_HOST: "Ops.Cyris.Example" };
+    const deps = hostedDeps();
+
+    const response = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { host: "OPS.cyris.example" }), env, deps);
+
+    expect(response.status).toBe(200);
+  });
+});
+
 describe("the hosted Worker's operator routes", () => {
   it("refuse every request without an Access sign-in, before naming any tenant", async () => {
     for (const [method, path] of [
@@ -923,8 +1084,7 @@ describe("the hosted Worker's operator routes", () => {
       ["POST", "/hosted/tenants/alpha/run?period=morning"],
       ["GET", "/hosted/tenants/alpha/report"],
       ["GET", "/hosted/tenants/nobody/report"],
-      ["GET", "/"],
-      ["GET", "/settings"],
+      ["GET", "/hosted/nothing"],
     ]) {
       const deps = hostedDeps();
       const response = await handleHostedRequest(await operator(method, path, { signedIn: false }), ENV, deps);
@@ -935,7 +1095,8 @@ describe("the hosted Worker's operator routes", () => {
 
   it("refuse them all on a Worker with no Access settings", async () => {
     const deps = hostedDeps();
-    const response = await handleHostedRequest(await operator("POST", "/hosted/tenants/alpha/seed"), {}, deps);
+    const hostsOnly = { CYRIS_STORE_HOSTED_READER_HOST: APP, CYRIS_STORE_HOSTED_OPERATOR_HOST: OPS };
+    const response = await handleHostedRequest(await operator("POST", "/hosted/tenants/alpha/seed"), hostsOnly, deps);
 
     expect(response.status).toBe(403);
     expect(deps.calls).toEqual([]);
@@ -997,11 +1158,13 @@ describe("the hosted Worker's operator routes", () => {
       await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/seed"), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/hosted/tenants/charlie/report"), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { signedIn: false }), ENV, hostedDeps()),
-      await handleHostedRequest(await operator("GET", "/"), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/hosted/nothing"), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/t/alpha/", { signedIn: false, host: APP }), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/t/alpha/", { signedIn: false }), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { host: APP }), ENV, hostedDeps()),
     ];
 
-    expect(answers.map((response) => response.status)).toEqual([200, 200, 405, 404, 403, 404, 302]);
+    expect(answers.map((response) => response.status)).toEqual([200, 200, 405, 404, 403, 404, 302, 404, 404]);
     for (const response of answers) {
       expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
       expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");

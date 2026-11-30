@@ -11,6 +11,7 @@ import { SESSION_COOKIE, newToken, tokenHash } from "../src/hosted_session.js";
 import { LOCATION_HINT } from "../src/tenant_db.js";
 import { typeScaleStyle } from "../src/type_scale.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace } from "./sql_storage.js";
+import { HOSTS, originFor } from "./hosts.js";
 
 // The schedule the seed writes a tenant the registry has none for: one hour, in UTC.
 const SEEDED_SCHEDULE = { times: ["08:00"], timeZone: "UTC" };
@@ -22,8 +23,9 @@ const JWK = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "si
 const ACCESS_KEYS = { keySet: createLocalJWKSet({ keys: [JWK] }), issuer: `https://${TEAM}` };
 // The service token the operator signs in with: its Client ID, which Access signs in as `common_name`.
 const OPERATOR = "operator-token.access";
-const ENV = { CYRIS_ACCESS_TEAM_DOMAIN: TEAM, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR };
-const ORIGIN = "https://cyris-hosted.example.workers.dev";
+const ENV = { CYRIS_ACCESS_TEAM_DOMAIN: TEAM, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS };
+// A tenant's pages are on the reader host.
+const ORIGIN = originFor("/t/");
 
 const accessJwt = () =>
   new SignJWT({ common_name: OPERATOR })

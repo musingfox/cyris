@@ -53,7 +53,7 @@ const escape = (text) =>
 const MINUTES = String(SIGN_IN_TTL_MS / 60_000);
 
 // The mail's link and its words: the token in the fragment, the form to ask again, and the
-// privacy policy and terms (hosted_legal.js), each an absolute URL on the hosted domain.
+// privacy policy and terms (hosted_legal.js), each an absolute URL on the reader host.
 export function signInMail({ to, domain, token }) {
   const lines = [
     t("sign_in.mail_open"),
@@ -77,7 +77,7 @@ export function signInMail({ to, domain, token }) {
 // error names the binding's code, never the token or the address.
 export function createSignIn({ issue, mail, from, domain }) {
   return async (rawEmail, { invitation = false } = {}) => {
-    const unset = [!mail && "MAIL binding", !from && "CYRIS_HOSTED_MAIL_FROM", !domain && "CYRIS_STORE_HOSTED_DOMAIN"];
+    const unset = [!mail && "MAIL binding", !from && "CYRIS_HOSTED_MAIL_FROM", !domain && "CYRIS_STORE_HOSTED_READER_HOST"];
     if (unset.some(Boolean)) return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so no link can be mailed` };
     const email = normalEmail(rawEmail);
     const token = newToken();

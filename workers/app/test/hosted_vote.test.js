@@ -20,8 +20,13 @@ const SEEDED_SCHEDULE = { times: ["08:00"], timeZone: "UTC" };
 // The hosted Worker's entry itself, over the real registry and tenant databases, as
 // hosted_login.test.js builds it; only the Email Service binding, the Access certs and workerd's
 // HTMLRewriter are stand-ins.
-const DOMAIN = "cyris-hosted.example.workers.dev";
+// The hosted Worker's reader host, and its operator host, which serves only the operator's routes.
+const DOMAIN = "app.cyris.example";
+const OPERATOR_DOMAIN = "ops.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
+// Where a request for `path` goes: an operator's /hosted/ route to the operator host, any other to
+// the reader host.
+const originOf = (path) => `https://${path.startsWith("/hosted/") ? OPERATOR_DOMAIN : DOMAIN}`;
 const HTML = "text/html; charset=utf-8";
 const AT = new Date("2026-11-21T06:00:00Z");
 const ALPHA_URL = "https://alpha.example/story";
@@ -89,7 +94,8 @@ beforeEach(async () => {
     CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
     CYRIS_ACCESS_AUD: "AUD-VOTE",
     CYRIS_HOSTED_OPERATORS: OPERATOR,
-    CYRIS_STORE_HOSTED_DOMAIN: DOMAIN,
+    CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
+    CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR_DOMAIN,
     CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
     // The shared promote Worker, configured as on any deployment: a hosted vote never reaches it.
     CYRIS_PROMOTE_WORKER_URL: PROMOTE,
@@ -133,7 +139,7 @@ async function call(path, { method = "GET", session, operator = false, headers =
     sent.set("Content-Type", "application/json");
     payload = JSON.stringify(body);
   }
-  const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: sent, body: payload }), env, ctx);
+  const response = await worker.fetch(new Request(`${originOf(path)}${path}`, { method, headers: sent, body: payload }), env, ctx);
   await Promise.all(ctx.pending.splice(0));
   return response;
 }

@@ -18,6 +18,7 @@ import { REGISTRY_NAME, REGISTRY_SCHEMA, TenantRegistry, tenantRegistry } from "
 import { TENANT_STATUSES } from "../src/tenant_status.js";
 import { DEFAULT_DAILY_RUN_CAP, DEFAULT_MAX_DIGEST_TIMES } from "../src/run_queue.js";
 import { SCHEMA_SQL, alarmStorage, drainAlarms, namespace, registryNamespace, registryObject, sqlStorage } from "./sql_storage.js";
+import { HOSTS, originFor } from "./hosts.js";
 
 const AT = new Date("2026-11-18T06:00:00Z");
 const STAMP = "2026-11-18T06:00:00+00:00";
@@ -529,7 +530,7 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     // The Access team's certs, which accessKeys fetches once per team domain.
     vi.stubGlobal("fetch", async () => Response.json({ keys: [jwk] }));
     bound = bindings();
-    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR });
+    Object.assign(env, bound, { CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.${TEAM}`, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -546,7 +547,7 @@ describe("the hosted Worker's operator routes, over the registry", () => {
       .sign(privateKey);
 
   const operator = async (method, path, body) => {
-    const request = new Request(`https://cyris-hosted.example.workers.dev${path}`, {
+    const request = new Request(`${originFor(path)}${path}`, {
       method,
       headers: { "Cf-Access-Jwt-Assertion": await signIn() },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -760,7 +761,7 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     await tenantRegistry(env).register("alpha");
     bound.REGISTRY.gets.length = 0;
     const body = JSON.stringify({ sql: "SELECT * FROM settings" });
-    const url = "https://cyris-hosted.example.workers.dev/hosted/tenants/alpha/query";
+    const url = `${originFor("/hosted/")}/hosted/tenants/alpha/query`;
     const forged = await new SignJWT({ common_name: OPERATOR })
       .setProtectedHeader({ alg: "RS256", kid: "k1" })
       .setIssuer("https://someone-else.cloudflareaccess.com")

@@ -96,7 +96,7 @@ class OperatorQueryError(TenantDbError):
 class OperatorD1Client(GatewayD1Client):
     """Execute SQL against one hosted tenant's Durable Object as the operator, from outside.
 
-    Every query goes to the hosted Worker's `OPERATOR_ROUTE` on the hosted domain, signed in with
+    Every query goes to the hosted Worker's `OPERATOR_ROUTE` on its operator host, signed in with
     the operator's Access service token (ADR-0036), and keeps `GatewayD1Client`'s reading of the
     answer and `D1Client`'s retry rules. Without the token nothing is sent: there is no second
     credential to fall back to, and an unsigned request would only meet Access's login page.
@@ -105,7 +105,7 @@ class OperatorD1Client(GatewayD1Client):
     def __init__(
         self,
         tenant_id: str,
-        hosted_domain: str,
+        operator_host: str,
         client_id: str,
         client_secret: str,
         *,
@@ -117,7 +117,7 @@ class OperatorD1Client(GatewayD1Client):
                 "CYRIS_ACCESS_CLIENT_SECRET to an Access service token the hosted Worker admits"
             )
         self.tenant_id = tenant_id
-        self._url = f"https://{hosted_domain}{OPERATOR_ROUTE.format(tenant=tenant_id)}"
+        self._url = f"https://{operator_host}{OPERATOR_ROUTE.format(tenant=tenant_id)}"
         self._http = httpx.Client(
             timeout=TIMEOUT_SECONDS,
             # A pasted trailing space or newline is not part of the token.
@@ -152,7 +152,7 @@ class OperatorD1Client(GatewayD1Client):
             if "json" not in response.headers.get("content-type", ""):
                 raise OperatorQueryError(
                     f"tenant {self.tenant_id} via {self._url}: HTTP {status} without JSON, so no "
-                    "hosted Worker answered; check CYRIS_STORE_HOSTED_DOMAIN"
+                    "hosted Worker answered; check CYRIS_STORE_HOSTED_OPERATOR_HOST"
                 )
             return
         if status >= 500:
