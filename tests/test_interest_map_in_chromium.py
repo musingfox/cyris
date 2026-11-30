@@ -109,7 +109,7 @@ await call('Emulation.setDeviceMetricsOverride',
   {{ width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }});
 await call('Page.addScriptToEvaluateOnNewDocument', {{ source:
   "window.__violations = []; document.addEventListener('securitypolicyviolation', " +
-  "(event) => window.__violations.push(event.violatedDirective));" }});
+  "(event) => window.__violations.push([event.violatedDirective, event.blockedURI]));" }});
 const seen = {{}};
 for (const motion of job.motions) {{
   await call('Emulation.setEmulatedMedia',
@@ -176,12 +176,21 @@ def loaded(tmp_path_factory) -> dict:
     return json.loads(result.stdout)
 
 
+def _favicon_from_a_file(directive: str, uri: str) -> bool:
+    """The one refusal the page as served never meets: its favicon, loaded here from a file.
+
+    The page links `favicon.svg` beside it, a file: URL under this test, which the policy's
+    https: images do not cover; served over https it is allowed.
+    """
+    return (
+        directive.startswith("img-src") and uri.startswith("file:") and uri.endswith("/favicon.svg")
+    )
+
+
 def test_the_page_runs_under_the_hosted_policy_without_an_error(loaded: dict) -> None:
     assert loaded["errors"] == []
     for motion in MOTIONS:
-        # The site bar's probe asks /api/vote, which a page with no vote route may not reach;
-        # every script and style of the map runs inline, which the policy allows.
-        refused = [v for v in loaded[motion]["violations"] if not v.startswith("connect-src")]
+        refused = [v for v in loaded[motion]["violations"] if not _favicon_from_a_file(*v)]
         assert refused == []
 
 
