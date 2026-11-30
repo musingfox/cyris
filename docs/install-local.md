@@ -244,7 +244,7 @@ articles page, from `[html_output] output_dir`. It also serves
 `http://127.0.0.1:8766/settings`, which changes every runtime setting and the source list; the
 Settings and Archive links move between the two. A change takes effect on the next run.
 
-Each issue and its All articles page show the 👍/👎 buttons and the Interest link, as the cloud
+Each issue and its All articles page show the 👍/👎 buttons, as the cloud
 edition's do, an issue written by an earlier version included. The server writes a vote into the
 SQLite file as you click: the article is accepted or rejected as your decision, which no run
 changes, and the next run's vote similarity and order read it

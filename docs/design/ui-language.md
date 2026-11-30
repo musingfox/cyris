@@ -820,7 +820,7 @@ reload on a later step must keep the reader in the wizard. The same container se
 ### interest
 
 The interest map is off for now, unfinished: no edition serves or links it while `INTEREST_MAP_ENABLED`
-(`adapters/output/html_digest.py`) is off. What follows is the page as it is when turned back on.
+(`adapters/output/html_digest.py`, and its twin in `workers/app/src/hosted_pages.js`) is off. What follows is the page as it is when turned back on.
 
 The page head has the label `Interest`, the display title and one small sentence saying what the map shows.
 Below it is the map and its table, in that order, on the archive's width. The map is a star chart (§4 *interest

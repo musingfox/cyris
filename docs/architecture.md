@@ -709,9 +709,10 @@ POST /run?period=[&date=]                  same lock; the Worker starts the `run
                                            itself (a date: today or yesterday)
 ```
 
-The interest map is off for now (`INTEREST_MAP_ENABLED` in `adapters/output/html_digest.py`):
-the container answers `/interest` with 404, no archive links it, and a hosted run takes down the
-page an earlier run wrote, so the Worker 404s that too. Turned back on, the interest map at
+The interest map is off for now (`INTEREST_MAP_ENABLED` in `adapters/output/html_digest.py`, and
+its twin in `workers/app/src/hosted_pages.js` for the hosted Worker): the container answers
+`/interest` with 404, no archive links it, the hosted Worker answers a tenant's map with its fixed
+404, and a hosted run deletes the page an earlier run wrote. Turned back on, the interest map at
 `/interest` needs sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, because it
 shows the reader's own votes and the holds they set, and it is a container page, never a Pages
 asset, so `<project>.pages.dev` has no copy of it.
