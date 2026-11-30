@@ -983,20 +983,23 @@ it as it ends, from the tenant's own votes and holds, and stores it at `/interes
 
 ### Waitlist
 
-The landing page (`website/index.html`, `#waitlist`) accepts hosted waitlist signups and posts cross-origin to `https://readcyris.com/waitlist` (`POST /waitlist` on `cyris-hosted`). Until a Turnstile widget is configured, the form stays disabled and shows an unavailable notice.
+The landing page (`website/index.html`, `#waitlist`) accepts hosted waitlist signups and posts cross-origin to the reader host, `https://app.readcyris.com/waitlist` (`POST /waitlist` on `cyris-hosted`). Only the reader host serves it: any other host, the apex `readcyris.com` and the operator host included, answers 404. Until a Turnstile widget is configured, the form stays disabled and shows an unavailable notice.
 
 To enable the waitlist:
 
-1. Create a Cloudflare Turnstile widget (Managed mode) covering `cyris.musingfox.com` (and `localhost` / `127.0.0.1` only if testing locally on a separate dev config).
-2. Paste the public sitekey into `data-sitekey="..."` on `#waitlist-form` in `website/index.html`, then deploy the site with `bun run deploy:website`.
-3. Set the Worker secret and allowed origins on `cyris-hosted`:
+1. Point the landing page's waitlist form at the reader host, `https://app.readcyris.com/waitlist`.
+   A form that still posts to `https://readcyris.com/waitlist` gets 404 since the Worker serves two
+   hosts (ADR-0033).
+2. Create a Cloudflare Turnstile widget (Managed mode) covering `cyris.musingfox.com` (and `localhost` / `127.0.0.1` only if testing locally on a separate dev config).
+3. Paste the public sitekey into `data-sitekey="..."` on `#waitlist-form` in `website/index.html`, then deploy the site with `bun run deploy:website`.
+4. Set the Worker secret and allowed origins on `cyris-hosted`:
 
    ```bash
    scripts/hosted.sh waitlist-secrets
    ```
 
    Enter `CYRIS_WAITLIST_TURNSTILE_SECRET` (the widget's secret) and `CYRIS_WAITLIST_ORIGINS` (e.g. `https://cyris.musingfox.com`). Do not include `localhost` or `127.0.0.1` in production `CYRIS_WAITLIST_ORIGINS`.
-4. Read signups in FIFO order or remove an address (when invited or on a deletion request):
+5. Read signups in FIFO order or remove an address (when invited or on a deletion request):
 
    ```bash
    scripts/hosted.sh waitlist
