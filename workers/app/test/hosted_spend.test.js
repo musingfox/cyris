@@ -3,6 +3,8 @@ import { env } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import worker from "../src/hosted.js";
 import { DEFAULT_MONTHLY_AI_BUDGET_USD, MAX_MONTHLY_AI_BUDGET_USD, spendMonth } from "../src/ai_budget.js";
+import { OPERATOR_WEBHOOK } from "../src/hosted_alerts.js";
+import WORDING from "../src/hosted_alerts.json" with { type: "json" };
 import { SPEND_HOST, SpendGateway } from "../src/hosted_spend.js";
 import { REGISTRY_NAME, TenantRegistry } from "../src/tenant_registry.js";
 import { alarmStorage, namespace, registryNamespace, registryObject, sqlStorage } from "./sql_storage.js";
@@ -231,6 +233,51 @@ describe("SpendGateway", () => {
     }
     expect((await gateway(undefined).fetch(post("/t/alpha/spend", report(RUN)))).status).toBe(403);
     expect(registryEnv.REGISTRY.getByName(REGISTRY_NAME).budget("alpha").runs).toBe(0);
+  });
+
+  describe("a run that used a model with no price", () => {
+    const WEBHOOK = "https://discord.com/api/webhooks/1/operator-token";
+    const UNPRICED = { ...RUN, unpriced_tokens: 1_200 };
+    let posted;
+    beforeEach(() => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      posted = [];
+      vi.stubGlobal("fetch", async (_url, init) => {
+        posted.push(JSON.parse(init.body).content);
+        return new Response(null, { status: 204 });
+      });
+      registryEnv[OPERATOR_WEBHOOK] = WEBHOOK;
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("tells the operator once, naming the tenant and the tokens", async () => {
+      const alpha = gateway({ tenant: "alpha" });
+      const body = report(UNPRICED);
+
+      expect((await alpha.fetch(post("/t/alpha/spend", body))).status).toBe(202);
+      // The run's retry of a post the registry had already added is not a second alert.
+      expect((await alpha.fetch(post("/t/alpha/spend", body))).status).toBe(202);
+
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toContain(`[alpha] ${WORDING.unpriced_model}`);
+      expect(posted[0]).toContain("1200");
+    });
+
+    it("says nothing of a run whose models were all priced", async () => {
+      await gateway({ tenant: "alpha" }).fetch(post("/t/alpha/spend", report(RUN)));
+
+      expect(posted).toEqual([]);
+    });
+
+    it("still charges the run when the alert cannot be sent", async () => {
+      vi.stubGlobal("fetch", async () => {
+        throw new Error("network down");
+      });
+      const alpha = gateway({ tenant: "alpha" });
+
+      expect((await alpha.fetch(post("/t/alpha/spend", report(UNPRICED)))).status).toBe(202);
+      expect(registryEnv.REGISTRY.getByName(REGISTRY_NAME).budget("alpha").runs).toBe(1);
+    });
   });
 
   it("refuses a body that is not a spend report with 400", async () => {

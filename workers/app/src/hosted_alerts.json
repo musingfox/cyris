@@ -3,6 +3,7 @@
   "stopped": "Digest run stopped before it reported",
   "lost": "Digest run lost: no stop report, queued again",
   "lost_failed": "Digest run lost on its last start",
+  "unpriced_model": "A run used a model with no price in the table: its spend was charged at the dearest rate",
   "backup_every_export": "every export",
   "backup_list_failed": "Daily backup could not list the tenants: no tenant was exported",
   "backup_export_failed": "Daily backup export failed: no copy written",

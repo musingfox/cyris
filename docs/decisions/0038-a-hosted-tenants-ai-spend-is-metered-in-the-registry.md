@@ -87,6 +87,8 @@ How it is built:
     limit, since the allowance compares dollars. Refusing to run its AI was the other choice. It
     was turned down because it costs the reader their issue's AI for a gap in a table that the
     operator closes with one rate card, where the dearest rate only spends the allowance sooner.
+    A report with `unpriced_tokens` also sends the operator one alert, through `alertOperator`
+    (ADR-0035), when the Worker adds it; a retried post is not a second alert.
   * A response that was billed and then raised on is counted too: a Gemini model that spent its
     whole output budget thinking, or a blocked prompt. The error carries the response's usage
     (`BilledError` in `adapters/gemini_client.py`).
