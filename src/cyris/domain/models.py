@@ -256,15 +256,25 @@ class UsageStats(BaseModel):
         self.fell_back_to_excerpts |= other.fell_back_to_excerpts
 
 
-def is_degraded_run(usage: UsageStats, *, chooses_no_llm: bool) -> bool:
+def is_degraded_run(usage: UsageStats, *, chooses_no_llm: bool, ai_paused: bool = False) -> bool:
     """Whether a run that wanted an LLM put plain excerpts in its place.
+
+    A run whose AI the tenant's allowance paused (`ai_paused`) is not one: the plain list is the
+    allowance's doing, not a fault in the provider, and its page and log say so instead.
 
     The provider is the caller's to say: a key that is missing builds no client, so
     that run's usage looks exactly like provider none's, and only the configuration
     tells the two apart. Zero input tokens is not the test: a configured LLM with
     nothing to do this run spends none and is healthy.
     """
-    return not chooses_no_llm and usage.fell_back_to_excerpts
+    return not chooses_no_llm and not ai_paused and usage.fell_back_to_excerpts
+
+
+# Why a hosted run may call no model (`DigestContent.ai_paused`): its month's allowance is spent,
+# or the operator set it to 0. Each has its own notice on the page, since only the first comes
+# back when the month turns.
+AI_SPENT = "spent"
+AI_OFF = "off"
 
 
 class DigestContent(BaseModel):
@@ -288,6 +298,9 @@ class DigestContent(BaseModel):
     # One section per tracked topic with a hit this run, headed by the topic's name.
     # Outside the issue's cap and its article count: a hit changes no article's state.
     tracked_topics: list[DigestSection] = Field(default_factory=list)
+    # Why a hosted run called no model: `spent` or `off` (ADR-0038). Stored with the issue, so a
+    # re-render or a republish says the allowance did it, not the provider. None otherwise.
+    ai_paused: str | None = None
     triage_pending_count: int | None = None
     dead_link_count: int | None = None
     synthetic_url_count: int | None = None

@@ -331,6 +331,8 @@ wrong state as a human decision; every human-verdict writer goes through it.
 
 A run whose scoring, filter or summarize step went on without the LLM's answer is *degraded*
 (`is_degraded_run` in `domain/models.py`), and its notification, page and mail say so.
+A hosted run whose tenant's AI allowance is spent or 0 is not: the issue stores why
+(`DigestContent.ai_paused`) and says the allowance did it, on every re-render too.
 
 ## 4. Data residency
 <!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, workers/app/src/tenant_registry.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->

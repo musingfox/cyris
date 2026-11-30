@@ -100,9 +100,11 @@ How it is built:
     gemini-embedding-001's list price.
 * **The run is checked once, as it is wired.** `bootstrap.build_deps` asks the ledger before it
   wires anything. If the month is spent, it wires no LLM, embedder or Clef, so the run takes the
-  path a missing client takes and makes the plain list. The `HtmlDigestWriter` it wires carries
-  an `AiPause`, so the page of every issue that run starts says the allowance is used up and
-  when it returns, in place of the degraded notice. An allowance of 0 is always spent, and no
+  path a missing client takes and makes the plain list. `Deps.ai_paused` carries why, and
+  `run_digest` stores it on each issue it starts (`DigestContent.ai_paused`, in the issue's own
+  `digests.content`), so the page of that issue, on every re-render and republish, says the
+  allowance is used up and when it returns, in place of the degraded notice. Such a run is not
+  recorded as degraded and its log never asks for an API key. An allowance of 0 is always spent, and no
   new month brings it back, so its page says the tenant's AI is off and promises nothing.
   `run_summary`'s `ai_spend` records `ai_budget` as `spent` or `off`.
 * **The run reports as it ends, failed or not.** `run_digest`'s `finally` calls

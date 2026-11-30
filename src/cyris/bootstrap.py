@@ -4,7 +4,7 @@ import json
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from functools import cache, partial
 from importlib.resources import files
 from pathlib import Path
@@ -456,6 +456,10 @@ class Deps:
     # LLM, embedder and Clef spent to the tenant's month as the run ends, failed or not, and
     # returns it for the summary. None outside a hosted tenant's run, which changes nothing.
     record_spend: Callable[[], dict] | None = None
+    # Why a hosted run was wired with no model (ADR-0038): `spent` or `off`, the allowance's
+    # state when `build_deps` asked. `run_digest` stores it on each issue it starts, so no
+    # page calls the plain list degraded. None otherwise, which changes nothing.
+    ai_paused: str | None = None
     # optional callable: a hosted run's interest map (ADR-0048): draws the map from the
     # tenant's own votes and holds as the run ends and stores it in the tenant's site, or,
     # while `INTEREST_MAP_ENABLED` is off, takes down the one an earlier run stored. None
@@ -656,16 +660,12 @@ def build_deps(
     # the hosted Worker (ADR-0038); not on the operator's machine, which starts no run
     # (ADR-0036). Asked here, before anything is wired: a month already spent wires no model.
     ledger = None
-    ai_pause = None
     paused = None
     if hosted and not cfg.app.store.operator:
         from cyris.adapters.hosted_spend import OFF, SpendLedger
-        from cyris.adapters.output.html_digest import AiPause
 
         ledger = SpendLedger(cfg.app.store.tenant_id)
         if paused := ledger.spent():
-            # To the second, as `run_digest` stamps the issue's start.
-            ai_pause = AiPause(since=datetime.now(UTC).replace(microsecond=0), off=paused == OFF)
             (on_progress or (lambda _msg: None))(
                 f"This tenant's AI allowance is {'0' if paused == OFF else 'spent this month'}: "
                 "this run calls no model and its digest lists plain excerpts."
@@ -689,7 +689,6 @@ def build_deps(
             Path(cfg.app.html_output.output_dir),
             language=language,
             starts=D1ArchiveMeta(d1).issue_starts,
-            ai_pause=ai_pause,
             # A tenant's pages are served under /t/<tenant>/, where `/settings` is an operator
             # route; its Settings link is the tenant's own page (ADR-0040).
             settings_path=(
@@ -772,8 +771,8 @@ def build_deps(
     embedder = build_embedder(cfg)
     ask_clef = build_ask_clef()
     record_spend = None
-    if ai_pause is not None:
-        # The plain list, by the path a missing client takes; the page says why (`AiPause`).
+    if paused:
+        # The plain list, by the path a missing client takes; the issue says why (`ai_paused`).
         llm = embedder = ask_clef = None
     if ledger is not None:
         # Every model call, embedding and Clef question the tenant's run makes is metered as
@@ -828,5 +827,6 @@ def build_deps(
         lengthen_articles=lengthen_articles,
         process_usage=process_usage.read_process_usage if process_usage.available() else None,
         record_spend=record_spend,
+        ai_paused=paused or None,
         publish_interest=publish_interest,
     )
