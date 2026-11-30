@@ -333,7 +333,7 @@ A run whose scoring, filter or summarize step went on without the LLM's answer i
 (`is_degraded_run` in `domain/models.py`), and its notification, page and mail say so.
 
 ## 4. Data residency
-<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, workers/app/src/tenant_registry.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -354,7 +354,13 @@ home nobody added.
 
 The RSS buffer's table is created by `workers/rss` itself, and the hosted operator's registry has
 its own schema, `REGISTRY_SCHEMA` in `workers/app/src/tenant_registry.js`
-([ADR-0030](decisions/0030-the-operator-registry-is-one-sqlite-durable-object.md)). The article
+([ADR-0030](decisions/0030-the-operator-registry-is-one-sqlite-durable-object.md)). The
+operator's audit log is a table of that registry, `audit_log`, created by `AUDIT_SCHEMA` in
+`workers/app/src/hosted_audit.js`: one row for each operator request that reached tenant data,
+written before the route acts, kept `AUDIT_KEPT_DAYS` days and exported with the registry in the
+daily backup; no route changes a row, and `/query` reaches only a tenant's own object
+([ADR-0056](decisions/0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)).
+Workers Logs below is not that record. The article
 store and the RSS buffer share one database on purpose, with different lifecycles
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
 

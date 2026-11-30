@@ -119,6 +119,12 @@ These hold whatever a step below does; the code named with each is where it is e
   month may spend, and is still charged.
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
   server**, since a tenant's runs are this Worker's to start (ADR-0036).
+- **No operator access to tenant data goes unrecorded.** Every tenant route, `/hosted/spend` and
+  `/hosted/backup` writes one row of the registry's audit log before it acts, naming your Access
+  identity, the time, the tenant, the method and path, and for `query` the statement with its
+  values replaced. A request whose row cannot be written is refused with 503 and does nothing; a
+  request Access refuses is no access and leaves no row. No route changes or deletes a row
+  (`workers/app/src/hosted_audit.js`, ADR-0056). See *The audit log* in step 8.
 
 ## 0. Before you start
 
@@ -592,6 +598,29 @@ refusals:
 - a tenant the registry does not hold is answered 404, as on every other tenant route. A paused
   tenant is still answered.
 
+### The audit log
+
+Every route above and below that reads or changes a tenant, `cyris --tenant`'s queries included,
+leaves a row in the registry's audit log first (ADR-0056). List one tenant's rows, oldest first:
+
+```bash
+scripts/hosted.sh audit alpha
+```
+
+It calls `GET /hosted/tenants/alpha/audit` and prints `{tenant, kept_days, accesses}`. Each access
+names the Access identity (your email, or the service token's Client ID), the time `at`, the
+`method` and `path` with its query string, and for a `query` its `sql`: the statement's tables
+and columns with every literal replaced by `?`, and never its params, so the log holds no
+reader's data. The list also holds the rows of `/hosted/spend` and `/hosted/backup`, which reach
+every tenant, and this read itself. A tenant the registry no longer holds is listed too. A restore
+is recorded under the new id it fills; its source is the path's `from=`.
+
+**Retention: 400 days** (`AUDIT_KEPT_DAYS`, grade A in `workers/app/src/hosted_audit.js`), a year
+of accesses and the longest answer to a reader's request about them. Each new row clears those
+older; nothing else removes one. The privacy policy states the period (`privacy.operator`), so a
+change to it is a change to the policy (*The privacy policy and terms*). The registry's daily
+export carries the log, so a copy also lives `backup_days` in R2.
+
 ### Each tenant's AI spend, and its monthly allowance
 
 The operator pays for every model call, so each tenant has a monthly AI allowance, 2.25 USD
@@ -881,8 +910,9 @@ deletes its sign-in links and asks. Then empty the tenant's own database: nothin
 yet (11.3), so do it through `POST /hosted/tenants/<tenant>/query` (step 8, *Reading or changing
 one tenant from the CLI*). Revoke its newsletter address (`POST /hosted/tenants/<tenant>/revoke-address`,
 as `scripts/hosted.sh address revoke` sends it), and pause the tenant so no tick polls it again. The
-registry keeps the tenant's row, its `runs` and its AI spend under its id, which the policy lists as
-what remains. The deleted rows leave the backups as each day's export expires: `backup_days` days after
+registry keeps the tenant's row, its `runs`, its AI spend and its audit log rows under its id, which
+the policy lists as what remains; the deletion's own `query` and `revoke` calls are rows of that
+log. The deleted rows leave the backups as each day's export expires: `backup_days` days after
 upload by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours`
 hours, so about a day more.
 
@@ -1112,7 +1142,7 @@ with them. Its export is the record of what to re-enter. Read it with `backup_to
   each `monthly_ai_budget_usd` that is set;
 - `invite` each member again, which mails each reader a new link.
 
-What cannot be re-entered: sessions, sign-in links, the vote key and spend. Readers sign in
+What cannot be re-entered: sessions, sign-in links, the vote key, spend and the audit log. Readers sign in
 again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
 address cannot be set either, only rotated to a new one, so each newsletter's sender must be
 told the new address (step 9).
