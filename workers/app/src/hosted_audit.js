@@ -12,7 +12,7 @@
 // (hosted_legal.json `inactive_months`), and a request about it may take `answer_days.see`
 // twice over, so a year of accesses and the longest answer to a request about them fit.
 // grade A: a reader asking who read their digest in the past year can still be answered
-// (ADR-0056); the product owner reviews the period.
+// (ADR-0056); the product owner accepted the period on 2026-12-01.
 export const AUDIT_KEPT_DAYS = 400;
 export const AUDIT_DAY_MS = 24 * 60 * 60 * 1000;
 
