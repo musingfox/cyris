@@ -6,6 +6,7 @@ import ZH_HANT from "../../../src/cyris/locales/zh-Hant.json" with { type: "json
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
+import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
@@ -310,6 +311,52 @@ describe("changes and disputes", () => {
 
     expect(block(html, "en")).toContain("to deal with abuse, or when the law requires it.");
     expect(block(html, "zh-Hant")).toContain("處理濫用行為，或依法律要求，才");
+  });
+
+  it("says each access by the operator's tools is recorded, and for how long, in both languages", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).not.toContain("do not yet keep a record");
+    expect(english).toContain(
+      "Each time the operator reads or changes your digest through the service&#39;s operator tools, the routine report below included, the service records it before they act: who used them, when, and what they asked for.",
+    );
+    // The daily backup's copies are read with Cloudflare's own tools, which no record covers.
+    expect(english).toContain("A daily backup copy read directly from storage, outside those tools, is not recorded.");
+    expect(english).toContain(`kept under your digest&#39;s id for ${AUDIT_KEPT_DAYS} days, also after a deletion`);
+    expect(english).toContain("and the record of each access by the operator&#39;s tools, until its own period ends");
+    expect(chinese).not.toContain("還不會記錄");
+    expect(chinese).toContain("營運者每次透過服務的營運工具讀取或修改您的精選摘要（包括下述的例行報告），服務都會在動作之前留下紀錄");
+    expect(chinese).toContain("直接從儲存空間讀取的每日備份複本不經過這些工具，不會留下紀錄。");
+    expect(chinese).toContain(`保存 ${AUDIT_KEPT_DAYS} 天`);
+    expect(chinese).toContain("以及營運者工具每次存取的紀錄");
+  });
+
+  it("says a query's values are masked, but not that the record can hold none of them", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).not.toContain("copies none of your data");
+    expect(english).toContain("A database query is recorded by its shape, with its values masked, though a value the operator writes as a single word can stay in it.");
+    expect(chinese).not.toContain("不會複製您的任何資料");
+    expect(chinese).toContain("資料庫查詢只記錄其結構，其中的值會被遮蔽，但營運者寫成單一字詞的值可能留在紀錄中。");
+  });
+
+  it("lets the operator use a de-identified record of what readers follow, for two purposes, in the use section", async () => {
+    const html = await (await call("/privacy")).text();
+    // The section "What we use it for" opens with its heading, in each language's block.
+    const section = (tag, heading) => new RegExp(`<section><h2 class="heading">${heading}</h2>(.*?)</section>`, "s").exec(block(html, tag))?.[1];
+    const [chinese, english] = [section("zh-Hant", "資料的用途"), section("en", "What we use it for")];
+
+    expect(english).toContain(
+      "We may also keep a de-identified record of what readers follow: the sources and topics their digests hold, never linked to a reader&#39;s email address, to a digest&#39;s newsletter address or to a digest&#39;s id.",
+    );
+    expect(english).toContain(
+      "We may use it for two purposes only: to analyse how the service is used, and to fetch a public source once for everyone who follows it, so that public sites receive fewer requests.",
+    );
+    expect(chinese).toContain("我們也可能保存讀者所追蹤內容的去識別化紀錄");
+    expect(chinese).toContain("分析服務的使用情形");
+    expect(chinese).toContain("公開來源只抓取一次");
   });
 
   it("discloses waitlist signups and Turnstile in both languages", async () => {

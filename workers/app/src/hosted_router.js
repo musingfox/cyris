@@ -35,6 +35,7 @@
 //   POST /hosted/tenants/<tenant>/revoke   {"email": E}     take E off the list, ending its sessions
 //   GET  /hosted/tenants/<tenant>/members                   the tenant's invite list
 //   POST /hosted/tenants/<new>/restore?date=D&from=T        T's export of day D into the new id <new>
+//   GET  /hosted/tenants/<tenant>/audit                     the audit log's records for the tenant (hosted_audit.js)
 //
 // On the reader host:
 //   GET  /t/<tenant>/...                                    the tenant's pages (hosted_pages.js), to its session
@@ -53,7 +54,8 @@
 import { hostRole } from "./hosted_hosts.js";
 import { LEGAL_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
-import { admitOperator, unsetOperators } from "./hosted_operators.js";
+import { statementShape } from "./hosted_audit.js";
+import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
 import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, SITE_ROUTE, VOTE_PATH, privateHeaders, siteHeaders } from "./hosted_pages.js";
 import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
 import { handleVote } from "./hosted_vote.js";
@@ -81,6 +83,7 @@ const ACTIONS = [
   "newsletter-source",
   "budget",
   "restore",
+  "audit",
 ];
 const ROUTE = new RegExp(`^/hosted/tenants/([^/]+)/(${ACTIONS.join("|")})$`);
 const METHOD = {
@@ -101,6 +104,7 @@ const METHOD = {
   "newsletter-source": "POST",
   budget: "POST",
   restore: "POST",
+  audit: "GET",
 };
 // Every POST route changes a tenant or the registry: its status (register), its tables (seed, or
 // any SQL by query, or a restored export), its runs and their spend (run, poll), its schedule,
@@ -108,6 +112,10 @@ const METHOD = {
 // (invite, revoke); and POST /hosted/backup writes every tenant's export. So
 // none takes another site's request (`crossSite`); a GET route changes nothing and is left to
 // Access.
+
+// The operator routes that reach every tenant at once, which the audit log records under no one
+// tenant: every tenant's spend, and the backup, which reads every tenant's database.
+const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/backup"]);
 
 // What a run the registry would not queue is answered with: an issue already queued or running,
 // or a tenant no longer active, is a conflict; a tenant at its daily cap is told to wait.
@@ -183,7 +191,47 @@ async function bodyEmail(request) {
   }
 }
 
-// `deps`: accessKeys, as router.js takes them; and per tenant, `register(tenant, status)`,
+// The tenant the audit log records a request to `url` under: the path's tenant for a tenant
+// route, whatever its method, null for one that reaches every tenant, and undefined for one that
+// reaches no tenant's data (the waitlist, a path no route serves), which is not recorded.
+function auditedTenant(url) {
+  const match = ROUTE.exec(url.pathname);
+  if (match) return match[1];
+  return EVERY_TENANT.has(url.pathname) ? null : undefined;
+}
+
+// The other tenant whose data a request to `url` reads, or null: a restore's source, whose whole
+// export it reads, so the access is in that tenant's list as well as the new id's.
+function readsFrom(url) {
+  return ROUTE.exec(url.pathname)?.[2] === "restore" ? url.searchParams.get("from") : null;
+}
+
+// Writes the audit log's record of an admitted operator's request (hosted_audit.js, ADR-0056) and
+// answers whether it was written. A /query's record holds its statement's shape, read from a copy
+// of the body, so the route still reads the body itself.
+async function recordAccess(request, url, identity, tenant, deps) {
+  let sql = null;
+  if (tenant !== null && request.method === "POST" && ROUTE.exec(url.pathname)[2] === "query") {
+    const body = await request
+      .clone()
+      .json()
+      .catch(() => null);
+    if (typeof body?.sql === "string") sql = statementShape(body.sql);
+  }
+  try {
+    const path = url.pathname + url.search;
+    const answer = await deps.recordAccess({ identity, tenant, from: readsFrom(url), method: request.method, path, sql });
+    return Number.isInteger(answer?.recorded);
+  } catch (error) {
+    // Named by its message alone: the record, and any statement in it, stays out of the log.
+    console.error("audit log: the access was not recorded:", String(error?.message ?? error));
+    return false;
+  }
+}
+
+// `deps`: accessKeys, as router.js takes them; `recordAccess(access)`, which writes the audit
+// log's record and answers `{recorded}` or `{refused}`, and `audit(tenant)`, its records for that
+// tenant (tenant_registry.js); and per tenant, `register(tenant, status)`,
 // which answers `{tenant}` or `{refused}`, `tenant(tenant)`, its registry row or null,
 // `schedule(tenant, { times, timeZone, dailyRunCap, maxDigestTimes })`, which answers `{tenant, settings}` or
 // `{refused}`, `setBudget(tenant, usd)`, which answers `{tenant}` or `{refused}`, `spend(month)`,
@@ -244,8 +292,23 @@ async function readerRoute(request, url, env, deps) {
 // whoever its application admits; a reader put there by mistake would otherwise hold the
 // operator's every route.
 async function operatorRoute(request, url, env, deps) {
-  const refusal = unsetOperators(env) ?? (await accessRefusal(request, env, deps, admitOperator(env)));
+  const admit = admitOperator(env);
+  let identity = null;
+  const admitted = (claims) => {
+    const refused = admit(claims);
+    if (!refused) identity = operatorIdentity(claims);
+    return refused;
+  };
+  const refusal = unsetOperators(env) ?? (await accessRefusal(request, env, deps, admitted));
   if (refusal) return json({ error: "forbidden", detail: refusal }, 403);
+
+  // The audit log's record of this access, written before any route acts: a request to tenant
+  // data whose record cannot be written is refused, so the log never misses an access that was
+  // made, and cannot be filled in afterwards (ADR-0056). A refusal by Access above is no access.
+  const tenantAudited = auditedTenant(url);
+  if (tenantAudited !== undefined && !(await recordAccess(request, url, identity, tenantAudited, deps))) {
+    return json({ error: "the access could not be recorded, so it was not made" }, 503);
+  }
 
   // Every tenant's AI spend in one UTC month, this one unless named (ADR-0038): the one operator
   // route that names no tenant, since the question is the whole deployment's.
@@ -304,6 +367,8 @@ async function operatorRoute(request, url, env, deps) {
     const answer = await deps.restore(tenant, params);
     return answer.refused ? json({ error: answer.refused }, answer.status) : json(answer);
   }
+  // The audit log is read for any tenant id, registered or not: a tenant's records outlive it.
+  if (action === "audit") return json(await deps.audit(tenant));
   const registered = await deps.tenant(tenant);
   if (!registered) return json({ error: `${tenant} is not a registered tenant` }, 404);
 

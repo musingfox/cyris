@@ -15,6 +15,7 @@
 // Every string is a key of src/cyris/locales/en.json with its zh-Hant entry (ADR-0027).
 
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
+import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
 import LEGAL from "./hosted_legal.json";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
@@ -86,7 +87,10 @@ function privacyBody(t) {
       ]),
     ) +
     section(t("privacy.where_heading"), paragraph(t("privacy.where"))) +
-    section(t("privacy.use_heading"), paragraph(t("privacy.use")) + paragraph(t("privacy.required"))) +
+    section(
+      t("privacy.use_heading"),
+      paragraph(t("privacy.use")) + paragraph(t("privacy.use_followed")) + paragraph(t("privacy.required")),
+    ) +
     section(
       t("privacy.recipients_heading"),
       list([
@@ -97,7 +101,7 @@ function privacyBody(t) {
       ]),
     ) +
     section(t("privacy.cookies_heading"), paragraph(t("privacy.cookies", { cookie: SESSION_COOKIE, days: sessionDays }))) +
-    section(t("privacy.operator_heading"), paragraph(t("privacy.operator"))) +
+    section(t("privacy.operator_heading"), paragraph(t("privacy.operator", { days: String(AUDIT_KEPT_DAYS) }))) +
     section(
       t("privacy.retention_heading"),
       paragraph(

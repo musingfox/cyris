@@ -939,6 +939,7 @@ const REGISTERED = {
 
 function hostedDeps({ timeZone = "UTC", queued = { queued: { id: 1 } } } = {}) {
   const calls = [];
+  const accesses = [];
   const record =
     (name, answer) =>
     async (...args) => {
@@ -947,6 +948,12 @@ function hostedDeps({ timeZone = "UTC", queued = { queued: { id: 1 } } } = {}) {
     };
   return {
     calls,
+    // What the audit log was asked to record, apart from `calls`, the routes' own effects.
+    accesses,
+    recordAccess: async (access) => {
+      accesses.push(access);
+      return { recorded: accesses.length };
+    },
     accessKeys: ACCESS_KEYS,
     register: record("register", { tenant: { id: "registered", status: "active" } }),
     tenant: async (tenant) => (REGISTERED[tenant] ? { ...REGISTERED[tenant], timezone: timeZone } : null),
@@ -1315,6 +1322,186 @@ describe("the hosted Worker's operator routes", () => {
       "alpha has no schedule in the registry; POST /hosted/tenants/alpha/schedule first",
     );
     expect(deps.calls).toEqual([]);
+  });
+});
+
+// Every operator route that reads or changes tenant data, by family, and the tenant its record
+// names: null for a route that reaches every tenant at once.
+const AUDITED = [
+  // The registry's rows for one tenant.
+  ["POST", "/hosted/tenants/alpha/register?status=paused", "alpha"],
+  ["POST", "/hosted/tenants/alpha/schedule?times=07:00&timezone=UTC", "alpha"],
+  ["POST", "/hosted/tenants/alpha/budget?usd=4", "alpha"],
+  // The tenant's own database.
+  ["POST", "/hosted/tenants/alpha/seed", "alpha"],
+  ["GET", "/hosted/tenants/alpha/report", "alpha"],
+  ["POST", "/hosted/tenants/alpha/query", "alpha"],
+  ["GET", "/hosted/tenants/alpha/page", "alpha"],
+  ["POST", "/hosted/tenants/alpha/newsletter-source?name=Weekly&from=news%40weekly.example", "alpha"],
+  ["POST", "/hosted/tenants/alpha-copy/restore?date=2026-11-22&from=alpha", "alpha-copy"],
+  // Its runs.
+  ["POST", "/hosted/tenants/alpha/run?period=morning", "alpha"],
+  ["POST", "/hosted/tenants/alpha/poll", "alpha"],
+  // Its newsletter address.
+  ["GET", "/hosted/tenants/alpha/address", "alpha"],
+  ["POST", "/hosted/tenants/alpha/rotate-address", "alpha"],
+  ["POST", "/hosted/tenants/alpha/revoke-address", "alpha"],
+  // Who may sign in to it.
+  ["POST", "/hosted/tenants/alpha/invite", "alpha"],
+  ["POST", "/hosted/tenants/alpha/revoke", "alpha"],
+  ["GET", "/hosted/tenants/alpha/members", "alpha"],
+  // Every tenant at once.
+  ["GET", "/hosted/spend", null],
+  ["POST", "/hosted/backup", null],
+  // The audit log itself.
+  ["GET", "/hosted/tenants/alpha/audit", "alpha"],
+];
+
+// hostedDeps with every route's dependency, each logging its call to `log` as `effects` does.
+function auditDeps(log = []) {
+  const deps = hostedDeps();
+  const effect =
+    (name, answer) =>
+    async (...args) => {
+      log.push(name);
+      deps.calls.push([name, ...args]);
+      return typeof answer === "function" ? answer(...args) : answer;
+    };
+  Object.assign(deps, {
+    register: effect("register", { tenant: { id: "alpha" } }),
+    schedule: effect("schedule", { tenant: { id: "alpha" }, settings: true }),
+    setBudget: effect("setBudget", { tenant: { id: "alpha" } }),
+    seed: effect("seed", { seeded: true }),
+    report: effect("report", { reported: true }),
+    query: effect("query", async (tenant, request) => Response.json({ rows: [], body: await request.json() })),
+    page: effect("page", () => new Response("<p>page</p>", { headers: { "Content-Type": "text/html" } })),
+    addNewsletterSource: effect("addNewsletterSource", { source: { name: "Weekly" } }),
+    restore: effect("restore", { tenant: "alpha-copy" }),
+    queueRun: effect("queueRun", { queued: { id: 1 } }),
+    poll: effect("poll", { feeds: 0 }),
+    inboundAddress: effect("inboundAddress", { address: "a".repeat(26) }),
+    rotateAddress: effect("rotateAddress", { address: "b".repeat(26), revoked: 1 }),
+    revokeAddress: effect("revokeAddress", { revoked: 1 }),
+    invite: effect("invite", { member: { email: "ana@example.com" } }),
+    signIn: effect("signIn", { sent: true }),
+    revoke: effect("revoke", { revoked: { email: "ana@example.com" } }),
+    members: effect("members", []),
+    spend: effect("spend", { month: "2026-11", tenants: [] }),
+    backup: effect("backup", { exports: 0 }),
+    audit: effect("audit", { tenant: "alpha", accesses: [] }),
+    waitlistEntries: effect("waitlistEntries", { count: 0, entries: [] }),
+  });
+  return deps;
+}
+
+const QUERY = { sql: "SELECT url FROM articles WHERE url = 'https://ana.example/x' LIMIT 5", params: ["ana@example.com"] };
+
+async function audited(method, path, { claims, signedIn = true } = {}) {
+  const headers = signedIn ? { "Cf-Access-Jwt-Assertion": await accessJwt(claims) } : {};
+  const body = path.endsWith("/query") ? JSON.stringify(QUERY) : path.endsWith("/invite") || path.endsWith("/revoke") ? '{"email":"ana@example.com"}' : undefined;
+  return new Request(`https://${OPS}${path}`, { method, headers, body });
+}
+
+describe("the hosted Worker's audit log at the operator's door", () => {
+  it("covers every tenant route the router serves", async () => {
+    const response = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha"), ENV, auditDeps());
+    const actions = /\{(.*)\}/.exec((await response.json()).routes)[1].split(",");
+
+    const covered = AUDITED.map(([, path]) => /^\/hosted\/tenants\/[^/]+\/([^?]+)/.exec(path)?.[1]).filter(Boolean);
+    expect(actions.filter((action) => !covered.includes(action))).toEqual([]);
+  });
+
+  it("records each route once, with the identity, tenant, method and path, before the route acts", async () => {
+    for (const [method, path, tenant] of AUDITED) {
+      const log = [];
+      const deps = auditDeps(log);
+      const record = deps.recordAccess;
+      deps.recordAccess = async (access) => {
+        log.push("record");
+        return record(access);
+      };
+
+      const response = await handleHostedRequest(await audited(method, path), ENV, deps);
+
+      expect(response.status, `${method} ${path}`).toBeLessThan(300);
+      expect(deps.accesses, path).toEqual([
+        {
+          identity: OPERATOR,
+          tenant,
+          // A restore reads its source tenant's export, so it is that tenant's access too.
+          from: path.includes("/restore?") ? "alpha" : null,
+          method,
+          path,
+          sql: path.endsWith("/query") ? "SELECT url FROM articles WHERE url = '?' LIMIT ?" : null,
+        },
+      ]);
+      expect(log[0], path).toBe("record");
+      expect(log.length, path).toBeGreaterThan(1);
+    }
+  });
+
+  it("names the operator's email, lower-cased, or the service token's Client ID", async () => {
+    const env = { ...ENV, CYRIS_HOSTED_OPERATORS: `${OPERATOR},Owner@Example.com` };
+    const deps = auditDeps();
+    for (const claims of [{ email: "OWNER@example.com" }, { common_name: OPERATOR }]) {
+      await handleHostedRequest(await audited("GET", "/hosted/tenants/alpha/report", { claims }), env, deps);
+    }
+
+    expect(deps.accesses.map((access) => access.identity)).toEqual(["owner@example.com", OPERATOR]);
+  });
+
+  it("records a /query's statement without its values or params, and still hands the route its body", async () => {
+    const deps = auditDeps();
+
+    const response = await handleHostedRequest(await audited("POST", "/hosted/tenants/alpha/query"), ENV, deps);
+
+    expect((await response.json()).body).toEqual(QUERY);
+    expect(JSON.stringify(deps.accesses)).not.toMatch(/ana/);
+  });
+
+  it("records nothing, and nothing acts, for a request Access or the operator list refuses", async () => {
+    for (const [method, path] of AUDITED) {
+      for (const [request, env] of [
+        [await audited(method, path, { signedIn: false }), ENV],
+        [await audited(method, path, { claims: { email: "reader@example.com" } }), ENV],
+        [await audited(method, path), { ...ENV, CYRIS_HOSTED_OPERATORS: "" }],
+        [await audited(method, path), { CYRIS_STORE_HOSTED_READER_HOST: APP, CYRIS_STORE_HOSTED_OPERATOR_HOST: OPS }],
+      ]) {
+        const deps = auditDeps();
+        expect((await handleHostedRequest(request, env, deps)).status, path).toBe(403);
+        expect(deps.accesses, path).toEqual([]);
+        expect(deps.calls, path).toEqual([]);
+      }
+    }
+  });
+
+  it("refuses the request, and nothing acts, when its record cannot be written", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const recordAccess of [
+      async () => {
+        throw new Error("registry overloaded");
+      },
+      async () => ({ refused: "an access names its identity" }),
+      undefined,
+    ]) {
+      for (const [method, path] of AUDITED) {
+        const deps = auditDeps();
+        deps.recordAccess = recordAccess;
+        const response = await handleHostedRequest(await audited(method, path), ENV, deps);
+        expect(response.status, path).toBe(503);
+        expect(await response.json()).toEqual({ error: "the access could not be recorded, so it was not made" });
+        expect(deps.calls, path).toEqual([]);
+      }
+    }
+    logged.mockRestore();
+  });
+
+  it("records nothing for an operator route that reaches no tenant's data", async () => {
+    const deps = auditDeps();
+
+    expect((await handleHostedRequest(await operator("GET", "/hosted/waitlist"), ENV, deps)).status).toBe(200);
+    expect((await handleHostedRequest(await operator("GET", "/hosted/nothing"), ENV, deps)).status).toBe(404);
+    expect(deps.accesses).toEqual([]);
   });
 });
 

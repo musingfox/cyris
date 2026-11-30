@@ -119,6 +119,8 @@ const hosted = {
     });
     return handleHostedRequest(request, env, {
       accessKeys: accessKeys(env.CYRIS_ACCESS_TEAM_DOMAIN),
+      recordAccess: (access) => registry().recordAccess(access),
+      audit: (tenant) => registry().audit(tenant),
       register: (tenant, status) => tenantRegistry(env).register(tenant, { status }),
       tenant: (tenant) => tenantRegistry(env).tenant(tenant),
       // The seed writes the registry's schedule when it has one. A tenant it has none for is

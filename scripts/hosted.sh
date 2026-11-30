@@ -786,6 +786,15 @@ case "${1:-}" in
     out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-members.XXXXXX")
     call "$tenant" GET "/hosted/tenants/$tenant/members" "$out/$tenant.json" || finish "$tenant"
     ;;
+  audit)
+    # audit TENANT: the audit log's records for TENANT, oldest first, and those of the routes that
+    # reach every tenant (ADR-0056). Read-only; this read is recorded too.
+    tenant=${2:-}
+    [[ "$tenant" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "usage: $0 audit TENANT" >&2; exit 2; }
+    ask_access
+    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-audit.XXXXXX")
+    call "$tenant" GET "/hosted/tenants/$tenant/audit" "$out/$tenant.json" || finish "$tenant"
+    ;;
   spend)
     # spend [YYYY-MM]: every tenant's AI spend in a UTC month against its allowance, this
     # month unless one is named (ADR-0038).
@@ -833,7 +842,7 @@ case "${1:-}" in
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|revoke TENANT EMAIL|members TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|tail|delete" >&2
+    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|tail|delete" >&2
     exit 2
     ;;
 esac
