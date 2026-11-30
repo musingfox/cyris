@@ -39,6 +39,7 @@ HOSTED_POLICY = (
     "img-src https: data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
 )
 MOTIONS = ("no-preference", "reduce")
+ELLIPSIS = "\u2026"
 # The opacity the rest of the map recedes to while a star is pointed at.
 RECEDED = 0.16
 
@@ -76,6 +77,7 @@ DRAWN = """(() => {
     animations: document.getAnimations().length,
     violations: window.__violations,
     pointAt: { x: target.left + target.width / 2, y: target.top + target.height / 2 },
+    pointedTag: data.nodes[index].tag,
   };
 })()"""
 
@@ -83,6 +85,7 @@ HOVERED = """(() => {
   const dim = [...document.querySelectorAll('.graph-map .graph-name.dim')];
   return {
     panel: document.querySelector('.graph-tip').getAttribute('visibility'),
+    panelTag: document.querySelector('.graph-tip-tag').textContent,
     lit: document.querySelectorAll('.graph-map .graph-name.lit').length,
     receded: dim.map((label) => Number(getComputedStyle(label).opacity)),
   };
@@ -202,7 +205,9 @@ def test_the_map_is_shown_with_a_star_and_a_label_for_every_tag(loaded: dict, mo
     assert seen["display"] != "none"
     assert min(seen["size"]) > 0
     assert seen["starsShown"] == len(seen["tags"]) == len(_graph().nodes)
-    assert seen["labels"] == seen["tags"]
+    # A tag too long for its label is drawn as its start and an ellipsis.
+    for label, tag in zip(seen["labels"], seen["tags"], strict=True):
+        assert label == tag or (label.endswith(ELLIPSIS) and tag.startswith(label[:-1]))
 
 
 @pytest.mark.parametrize("motion", MOTIONS)
@@ -223,6 +228,7 @@ def test_pointing_at_a_star_opens_its_panel_and_lights_its_neighbours(
     hovered = loaded[motion]["hovered"]
 
     assert hovered["panel"] == "visible"
+    assert hovered["panelTag"] == loaded[motion]["pointedTag"]
     assert hovered["lit"] >= 2
     assert hovered["receded"]
 
