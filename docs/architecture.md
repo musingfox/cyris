@@ -407,7 +407,13 @@ No table here lists the settings; each grade's own home is the list.
   Worker). A tuned constant without one is not graded.
 - **B**: `B_GRADE_ENV_VARS`, `LOCAL_B_GRADE_ENV_VARS` and `HOSTED_B_GRADE_ENV_VARS` in
   `src/cyris/config.py`; a name only a Worker reads carries `// grade B:` beside it
-  (`workers/app/src/router.js`).
+  (`workers/app/src/router.js`). A name both read is graded once, in the Python list: the hosted
+  Worker's two hosts, `CYRIS_STORE_HOSTED_READER_HOST` (the readers' sign-in and every link a
+  tenant is sent) and `CYRIS_STORE_HOSTED_OPERATOR_HOST` (the operator's routes, `cyris --tenant`
+  and `scripts/hosted.sh`), are in `HOSTED_B_GRADE_ENV_VARS`, and `wrangler.hosted.toml` sets
+  both in its vars beside the custom-domain routes that attach them
+  ([ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md)). Neither stands in
+  for the other.
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
   `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, and why the line is
   published versus secret:
@@ -661,18 +667,22 @@ Access secrets (*Where a Preview's settings live*, §5;
 **Hosted mode is a separate Worker, deployed by hand.** `wrangler.hosted.toml` deploys
 `cyris-hosted` (`workers/app/src/hosted.js`), its own file and not an environment of
 `wrangler.toml`, so no workflow reaches it; `tests/test_hosted_config.py` holds the two apart. Each
-tenant has a SQLite Durable Object for its tables and one for its run container (ADR-0028), and
-the operator's registry is one more (§4, ADR-0030). **The registry, never a tenant's own
-`settings`, is the truth for who is active and when each tenant runs**, because a tenant's run
-container can rewrite its own `settings` (ADR-0032). Every hosted run waits in the registry's run
-queue, which names its period and date when it is queued (ADR-0032). The Worker has separate doors,
-each with its own credential, and none opens another: the operator's routes take the Access JWT of
-an identity `CYRIS_HOSTED_OPERATORS` names (ADR-0037); a tenant's site at `/t/<tenant>/` takes a
-mailed-link session (ADR-0033); `POST /api/vote` takes the page's vote token (ADR-0039); and the
-privacy policy, the terms and the waitlist signup take none. A run container holds no credential:
-it reaches its own tenant's object, the operator's alert webhook and its spend ledger only through
-gateways its run object binds to that tenant (ADR-0028, ADR-0035, ADR-0038). The operator reaches
-one tenant with `cyris --tenant <id>` (ADR-0036). What the Worker refuses, and the procedure, are
+tenant has a SQLite Durable Object for its tables and one for its run container (ADR-0028), and the
+operator's registry is one more (§4, ADR-0030). **The registry, never a tenant's own `settings`, is
+the truth for who is active and when each tenant runs**, because a tenant's run container can
+rewrite its own `settings` (ADR-0032). Every hosted run waits in the registry's run queue, which
+names its period and date when it is queued (ADR-0032). The Worker answers on two custom domains and
+no `workers.dev` hostname, and matches the host before the path (`workers/app/src/hosted_hosts.js`,
+ADR-0033): the operator host, wholly behind Access, serves `/hosted/` alone, and the reader host
+serves everything else; a path no route on its host matches, `/hosted/` on the reader host included,
+and every path on any other host, is a 404. The Worker has separate doors, each with its own
+credential, and none opens another: the operator's routes take the Access JWT of an identity
+`CYRIS_HOSTED_OPERATORS` names (ADR-0037); a tenant's site at `/t/<tenant>/` takes a mailed-link
+session (ADR-0033); `POST /api/vote` takes the page's vote token (ADR-0039); and the privacy policy,
+the terms and the waitlist signup take none. A run container holds no credential: it reaches its own
+tenant's object, the operator's alert webhook and its spend ledger only through gateways its run
+object binds to that tenant (ADR-0028, ADR-0035, ADR-0038). The operator reaches one tenant with
+`cyris --tenant <id>` (ADR-0036). What the Worker refuses, and the procedure, are
 `docs/hosted-tenants.md`.
 
 **The local server checks Host and Origin.** Every request to `cyris triage-ui` passes

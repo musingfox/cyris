@@ -85,14 +85,28 @@ with no per-seat cost and no password to store. Chosen origin model: "one origin
 tenant page sandboxed by its Content Security Policy". It needs no domain and no change to the
 run's links, and it removes the page's origin outright, which a subdomain per tenant would not.
 
+Amended on 2026-11-30, by the design the owner approved on 2026-11-23 for the closed beta: the
+Worker now serves two custom domains and no `workers.dev` hostname, the reader host
+(`app.readcyris.com`) and the operator host (`ops.readcyris.com`), and matches the host before the
+path. Every tenant's pages still share one origin, the reader host's, each sandboxed as below;
+what moved is the operator's routes, onto a host of their own that an Access application covers
+whole. No other option of this ADR changed: a subdomain per tenant is still not taken.
+
 How it works:
 
-* **Two doors, two credentials.** `handleHostedRequest` (`workers/app/src/hosted_router.js`)
-  sends `/t/<tenant>/...` to the session check and `/login`, `/login/confirm` and `/logout` to the
-  sign-in pages. Neither reads an Access JWT. Every other path, `/hosted/...` above all, takes the
-  Access JWT alone, as ADR-0015 checks it, and reads no cookie. So no tenant session passes
-  `/hosted/`, whatever Access covers. The Access check is not made "a JWT or a session" for every
-  route.
+* **Two hosts, two doors, two credentials.** The Worker's routes are two custom domains
+  (`wrangler.hosted.toml`, with `workers_dev = false`): the reader host,
+  `CYRIS_STORE_HOSTED_READER_HOST`, and the operator host, `CYRIS_STORE_HOSTED_OPERATOR_HOST`
+  (`workers/app/src/hosted_hosts.js`). `handleHostedRequest` (`workers/app/src/hosted_router.js`)
+  matches the host first. On the reader host it sends `/t/<tenant>/...` to the session check and
+  `/login`, `/login/confirm` and `/logout` to the sign-in pages. Neither reads an Access JWT, and
+  `/hosted/...` there is a 404. On the operator host only `/hosted/...` is served, and each route
+  takes the Access JWT alone, as ADR-0015 checks it, and reads no cookie. Every other path there
+  is a 404, so the operator host never sets a reader's cookie. A path no route matches is a 404 on
+  either host, and so is every path on any other host: nothing falls through to the operator's
+  routes. So no tenant session passes `/hosted/`, whatever Access covers. The Access check is not
+  made "a JWT or a session" for every route, and it stays on `/hosted/` though Access covers the
+  operator host whole.
 * **The invite list.** Only the operator adds an address, with
   `POST /hosted/tenants/<tenant>/invite`, and takes one off, with `.../revoke`. Both are
   Access-checked and take the address in a JSON body, so it stays out of URLs and logs. Both
@@ -120,7 +134,7 @@ How it works:
   its tenant's hour. A link is 32 random bytes. The registry keeps only its SHA-256
   (`invites.code`), bound to the address and the tenant on the list. The link expires after 15
   minutes and is spent the first time it is used.
-* **The token rides in the fragment.** The link is `https://<hosted domain>/login/confirm#<token>`.
+* **The token rides in the fragment.** The link is `https://<reader host>/login/confirm#<token>`.
   A browser never sends a fragment, so the token is in no request URL, no Workers Logs
   invocation record and no `Referer`. The confirm page's one script moves it into a form and drops
   it from the address bar. The reader presses Sign in, which POSTs it. A mail scanner that opens
@@ -164,7 +178,7 @@ How it works:
   reads it with the service token. The operator holds no tenant session.
 * **Mail.** The hosted Worker sends through a `send_email` binding, `MAIL`, from the address
   `CYRIS_HOSTED_MAIL_FROM` (grade B), on a domain the operator onboards to Email Sending. The
-  link's host is `CYRIS_STORE_HOSTED_DOMAIN`, never the request's `Host`. A Worker that lacks
+  link's host is `CYRIS_STORE_HOSTED_READER_HOST`, never the request's `Host`. A Worker that lacks
   any of the three mails nothing and says so to the operator. A failed send is logged by the
   binding's error code alone, never the token or the address.
 * **Tenant ids.** A new id must also start and end with a letter or a digit, and may take no
@@ -176,7 +190,7 @@ Relation to ADR-0015. This supersedes ADR-0015 in part, for `cyris-hosted` only.
 not sign in with Access, and Access no longer decides who reads a tenant's pages. ADR-0015 still
 holds for the hosted operator: the operator's routes take an Access JWT, checked in the Worker
 against the team domain's keys, issuer and audience, and refused closed when a setting is unset.
-The Access application's destination narrows from the whole hostname to `/hosted/*`. For every
+The Access application covers the operator host whole, and the reader host has none. For every
 self-hosted deployment, production, trials and forks, ADR-0015 is unchanged: `wrangler.toml`,
 `index.js` and `router.js` do not change, and `index.js` bundles none of the hosted modules.
 
@@ -319,11 +333,10 @@ self-hosted deployment, production, trials and forks, ADR-0015 is unchanged: `wr
 * `docs/architecture.md` §4 has the registry's tables, §5 grades the sender, the lifetimes, the
   caps on asking and the reserved ids, and §6 describes the two doors.
 * `docs/hosted-tenants.md` has the operator's steps: onboard the sending domain, set the sender,
-  narrow the Access application to `/hosted/*`, invite a reader, and check delivery to an
-  unverified inbox.
+  attach the two hosts, put the operator host behind the Access application, invite a reader, and
+  check delivery to an unverified inbox.
 * Unverified here: whether a browser runs every script of a sandboxed digest page as it does an
-  unsandboxed one, which needs a browser; the Access dashboard's labels for a path-scoped
-  destination on `workers.dev`; and whether Workers Logs records request headers.
+  unsandboxed one, which needs a browser; and whether Workers Logs records request headers.
 * The same check covers every state-changing operator POST route the hosted cards added beside
   the invite list. These are `query`, which runs any SQL on a tenant's database (ADR-0036),
   `schedule`, `rotate-address`, `revoke-address` and `newsletter-source`

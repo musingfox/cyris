@@ -66,10 +66,14 @@ Every command runs, as pasted, from the root of a checkout of this repository. `
 
 The secrets are read without echo, a saved one is shown only as its first four characters, and
 they reach wrangler and curl on stdin, never on a command line. `.env.hosted`, which is
-gitignored and has mode 600, is the script's one state file. It holds `HOSTED_URL`, which
-`deploy` reads from wrangler's output, and `secrets` sets the Worker's `CYRIS_STORE_HOSTED_DOMAIN`
-from it, so you never type the domain. It may also hold the values the script would otherwise
-ask for again, one `KEY=value` per line: `CYRIS_ACCESS_TEAM_DOMAIN`, `CYRIS_ACCESS_AUD`,
+gitignored and has mode 600, is the script's one state file. It holds no host: the Worker's two
+hosts are `wrangler.hosted.toml`'s vars, `CYRIS_STORE_HOSTED_READER_HOST` (`app.readcyris.com`,
+where readers sign in and read) and `CYRIS_STORE_HOSTED_OPERATOR_HOST` (`ops.readcyris.com`, the
+operator's routes alone), and the script calls every operator route on the operator host it reads
+there, so you never type one. A `HOSTED_URL` line an earlier deploy kept is ignored; delete it.
+Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the same for the operator
+host. The file may hold the values the script would otherwise ask for again, one `KEY=value` per
+line: `CYRIS_ACCESS_TEAM_DOMAIN`, `CYRIS_ACCESS_AUD`,
 `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_EMBEDDING_API_TOKEN`,
 `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM`, and the service token's
 `CYRIS_ACCESS_CLIENT_ID` and `CYRIS_ACCESS_CLIENT_SECRET`. The file is read line by line, never
@@ -84,6 +88,12 @@ clear text, so keep the file out of backups and shares.
 
 These hold whatever a step below does; the code named with each is where it is enforced.
 
+- **Each host serves its own routes, and nothing falls through.** The Worker matches the host
+  before the path (`hostRole` in `workers/app/src/hosted_hosts.js`, ADR-0033). The operator host
+  serves `/hosted/...` alone; the reader host serves the sign-in, `/t/`, the settings page's JSON
+  and files, `/api/vote`, `/privacy`, `/terms` and `/waitlist`, and answers `/hosted/...` with
+  404. A path no route on its host matches is a 404, never an operator route, and so is every path
+  on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
   refuses a tenant the registry does not hold, a run starts only for an active one, and the
   hourly tick reads each tenant's schedule from the registry, never from the tenant's own
@@ -118,6 +128,8 @@ You need:
 - `bun`, `python3` (3.11 or later) and `curl`;
 - Workers Paid on the trial account, because the Worker runs containers. Email Sending to an
   address the account has not verified needs it too;
+- the `readcyris.com` zone on Cloudflare DNS in the trial account, for the Worker's two custom
+  domains (step 1);
 - for step 10, a domain on Cloudflare DNS in the trial account, onboarded to Email Sending
   (Email > Email Sending > Onboard Domain, *label unverified*). Onboarding adds SPF, DKIM, DMARC
   and bounce MX records to the domain. Until a domain is onboarded, the sign-in mail reaches only
@@ -189,7 +201,15 @@ After you confirm the account, the script deploys only a clean checkout whose HE
    sha> --message "cyris-hosted <full sha>"`.
 
 `wrangler deployments list` shows the full sha as the deployment's `Message`, and the short one as
-the `Tag` of its version. The deploy ships the Worker, its three Durable Object classes
+the `Tag` of its version. The deploy attaches the Worker's two custom domains, the
+`[[routes]]` of `wrangler.hosted.toml`, and gives it no `workers.dev` URL and no Preview URL: a
+trial that ran on `workers.dev` before loses that URL at this deploy. Check in the dashboard that
+both hosts are listed under the Worker's Domains & Routes *(label unverified)*. A trial set up
+before the two hosts still has the secret `CYRIS_STORE_HOSTED_DOMAIN`, which nothing reads; delete
+it with `CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler secret delete
+CYRIS_STORE_HOSTED_DOMAIN --config wrangler.hosted.toml --env-file /dev/null`.
+
+The deploy ships the Worker, its three Durable Object classes
 (`TenantContainer`, `TenantDb` and `TenantRegistry`), its `MAIL` Email Sending binding and the
 container application `cyris-hosted-tenantcontainer` and its `BACKUP` R2 binding. It never reads `.env`. A first deploy's registry is empty, so
 until step 5 the Worker has no tenant: the hourly tick queues nothing, and every tenant route
@@ -200,30 +220,31 @@ Until step 3 sets the Access secrets, every operator request to the Worker is an
 ## 2. Put Access in front of the operator's routes (dashboard)
 
 The Worker checks the Access JWT itself on every operator route, `/hosted/...` (ADR-0015), so
-Access must sign those requests in before the Worker sees them. A tenant's pages, `/t/...`, and
-the sign-in, `/login` and `/logout`, take a reader's session instead and no Access JWT
-(ADR-0033), so Access must not stand in front of them: a reader would meet Access's own login.
+Access must sign those requests in before the Worker sees them. Those routes are served on the
+operator host alone, so Access covers that host whole. A tenant's pages, `/t/...`, and the
+sign-in, `/login` and `/logout`, are on the reader host and take a reader's session instead and no
+Access JWT (ADR-0033), so Access must not stand in front of the reader host: a reader would meet
+Access's own login.
 
-The dashboard labels in this step, and the ones in steps 0, 6, 7, 9, 10 and 11, were written
+The dashboard labels in this step, and the ones in steps 0, 1, 6, 7, 9, 10 and 11, were written
 from memory of the dashboard and have not been checked against it. Each is marked *(label
 unverified)*. What each step has to achieve is what counts; find it under whatever name the
 dashboard now uses.
 
 1. In Zero Trust > Access > Applications *(label unverified)*, add a self-hosted application
-   whose destination is the Worker's `workers.dev` hostname with the path `hosted`, so it covers
-   `/hosted/...` and nothing else. Do not use the Worker's own "Protect this Worker behind
-   Access" switch: Cloudflare's
+   whose destination is the operator host, `ops.readcyris.com`, with no path, so it covers that
+   host whole. Do not use the Worker's own "Protect this Worker behind Access" switch:
+   Cloudflare's
    [Workers and Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
-   page says it protects every domain of the Worker, `/t/` and `/login` included. A trial that
-   already has that switch on turns it off, or narrows its application to the same path. Access's
-   [application paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)
-   page says a subpath with no rule of its own inherits its parent's, and that `hosted/*` would
-   not cover `/hosted` itself; nothing the operator calls is `/hosted` alone. Note the
-   application's Application Audience (AUD) Tag *(label unverified)*. A path Access leaves
-   uncovered is still refused by the Worker: any `/hosted/` request without a valid JWT answers
-   403, and so does every path that is not `/hosted/`, `/t/`, the sign-in or `/api/vote`. The
-   vote route takes neither the JWT nor the session cookie, only the vote token a page served to
-   a signed-in reader carries, and reaches no page and no operator route (ADR-0039).
+   page says it protects every domain of the Worker, the reader host's `/t/` and `/login`
+   included. A trial that already has that switch on turns it off. A trial whose application
+   still names the old `workers.dev` hostname and the path `hosted` points it at the operator
+   host instead. Note the application's Application Audience (AUD) Tag *(label unverified)*.
+   Whatever Access covers, the Worker still refuses: any `/hosted/` request without a valid JWT
+   answers 403 on the operator host, and every other path there, and `/hosted/` on the reader
+   host, answers 404. The vote route, on the reader host, takes neither the JWT nor the session
+   cookie, only the vote token a page served to a signed-in reader carries, and reaches no page
+   and no operator route (ADR-0039).
 2. In Zero Trust > Access > Service credentials *(label unverified)*, create a service token, or
    reuse the trial's. Note its Client ID and Client Secret. The secret is shown once.
 3. In the step-1 application, add a policy whose action is Service Auth *(label unverified)* and
@@ -233,17 +254,20 @@ dashboard now uses.
 4. Note the team domain, `<team>.cloudflareaccess.com` (Zero Trust > Settings, *label
    unverified*).
 
-After step 3, check that Access covers exactly the operator's routes, with `HOSTED_URL` from
-`.env.hosted`. Neither request signs in:
+After step 3, check that Access covers the operator host and not the reader host. None of these
+requests signs in:
 
 ```bash
-curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$HOSTED_URL/hosted/tenants/alpha/report"
-curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$HOSTED_URL/t/alpha/"
+OPERATOR_URL=https://ops.readcyris.com READER_URL=https://app.readcyris.com
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$OPERATOR_URL/hosted/tenants/alpha/report"
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$READER_URL/t/alpha/"
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$READER_URL/hosted/tenants/alpha/report"
 ```
 
 The first must be Access's redirect to `<team>.cloudflareaccess.com`, or a 403 from Access. The
-second must be the Worker's own `302` to `HOSTED_URL/login`. If the second goes to the team
-domain too, Access still covers `/t/`, and readers will meet its login instead of the sign-in.
+second must be the Worker's own `302` to `/login`. If the second goes to the team domain too,
+Access covers the reader host, and readers will meet its login instead of the sign-in. The third
+must be the Worker's `404`: the reader host serves no operator route.
 
 ## 3. Set the Worker's secrets
 
@@ -259,7 +283,7 @@ whether the Worker has it set. A name not yet set is offered a default, and Ente
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
 `cf` for. `cf` runs from `workers/`, where no `.env` is, with no `CLOUDFLARE_API_TOKEN`, as
 whoever `cf` is logged in as. The team domain is the account's Zero Trust organization's
-`auth_domain`. The AUD is the Access application whose domain covers the `HOSTED_URL` host and
+`auth_domain`. The AUD is the Access application whose domain covers the operator host's
 `/hosted/*`. The operator default is the Client ID of the service token that application's policy
 allows. If `cf` fails, or finds none or several, it says why, lists the candidates, and asks. A
 name the Worker already has is offered nothing: Enter keeps it and puts nothing, and only a value
@@ -278,13 +302,13 @@ with an `@` is an Access email, and any other is a service token's Client ID, wh
 into the token as `common_name`. Until it is set, every operator route answers 403 naming it, and
 a valid sign-in of an identity it does not name answers 403 too. It is not secret either. The webhook is read without echo, because its URL is its credential, and
 it must start with `https://`. The sender is not secret; it is set the same way so that
-`wrangler.hosted.toml` names no deployment's domain. It also sets `CYRIS_STORE_HOSTED_DOMAIN` to the
-host of the `HOSTED_URL` that step 1 kept, so it refuses to start without one. Every link a
-tenant's run gives points at that host. No other secret is needed. A hosted container is handed
-only the model keys, the account id and the hosted domain. It gets no D1 token, no Pages project,
-no Worker URL and not the webhook (`hostedContainerEnv`). A run posts its alerts to the Worker,
-which forwards them to the webhook. The Worker starts no run before the hosted domain is
-set.
+`wrangler.hosted.toml` names no one's address. The two hosts are not set here: they are
+`wrangler.hosted.toml`'s vars, deployed with it. Every link a tenant's run gives, and every
+sign-in mail, points at the reader host. No other secret is needed. A hosted container is handed
+only the model keys, the account id and the reader host. It gets no D1 token, no Pages project,
+no Worker URL, not the operator host and not the webhook (`hostedContainerEnv`). A run posts its
+alerts to the Worker, which forwards them to the webhook. The Worker starts no run without the
+reader host.
 
 ## 4. Wait for the container application
 
@@ -440,7 +464,7 @@ each on one line `[<tenant>] <headline>` and then its detail in a code block:
   `Digest run could not start`. This holds for a scheduled, catch-up or manual run.
 - From the Worker, a start that failed reads `Digest run could not start`, with the period, the
   date, the run's state and starts, and the error. The queue sends it once it stops trying: at
-  once for a start error such as no hosted domain, and after the fourth start that found no free
+  once for a start error such as no reader host, and after the fourth start that found no free
   instance, since each of the first three goes back in the queue and sends nothing.
 - From the Worker, a container that exited non-zero or was killed reads `Digest run stopped
   before it reported`, with its exit code. That covers an OOM kill, or the 15-minute
@@ -528,12 +552,13 @@ as the operator, use `GET /hosted/tenants/<tenant>/page`, which serves the same 
 A `cyris` command that reads or changes rows can run on one tenant's database. Name the tenant
 with `--tenant`, before the command. Each query the command makes goes to
 `POST /hosted/tenants/<tenant>/query` on the
-hosted Worker. It signs in with the same service token the script uses. Why it works this way is
+hosted Worker's operator host. It signs in with the same service token the script uses. Why it
+works this way is
 [ADR-0036](decisions/0036-the-operator-reaches-a-tenant-through-an-access-checked-query-route.md).
 This needs the Python environment, `uv sync`, once.
 
 ```bash
-export CYRIS_STORE_HOSTED_DOMAIN="$(sed -n 's|^HOSTED_URL=https://||p' .env.hosted)"
+export CYRIS_STORE_HOSTED_OPERATOR_HOST=ops.readcyris.com
 read -r -p "CF-Access-Client-Id: " CYRIS_ACCESS_CLIENT_ID && export CYRIS_ACCESS_CLIENT_ID
 read -rs -p "CF-Access-Client-Secret: " CYRIS_ACCESS_CLIENT_SECRET && echo && export CYRIS_ACCESS_CLIENT_SECRET
 uv run cyris --tenant alpha doctor
@@ -749,37 +774,39 @@ scripts/hosted.sh invite alpha reader@example.net
 This runs `POST /hosted/tenants/alpha/invite` with the address in a JSON body, so it is in no
 URL. The answer is the address's row and `mail`: `{"sent": true, ...}` when the invitation went.
 It answers 502 and names what is missing when the Worker has no `MAIL` binding, no
-`CYRIS_HOSTED_MAIL_FROM` or no `CYRIS_STORE_HOSTED_DOMAIN`, or with the Email Service's error
+`CYRIS_HOSTED_MAIL_FROM` or no `CYRIS_STORE_HOSTED_READER_HOST`, or with the Email Service's error
 code when the send was refused. `E_RECIPIENT_NOT_ALLOWED` there means that no sending domain is
 onboarded yet. Either way the address stays on the list.
 
 Then check each of these, and keep the result:
 
 1. The invitation reaches the external inbox, which is not a verified address of the account.
-   Look in its spam folder too. Its link is `HOSTED_URL/login/confirm#<token>`; the token after
+   Look in its spam folder too. Its link is `READER_URL/login/confirm#<token>`; the token after
    `#` never reaches the Worker.
-2. Opening the link shows a Sign in button. Pressing it lands on `HOSTED_URL/t/alpha/`, a URL with
+2. Opening the link shows a Sign in button. Pressing it lands on `READER_URL/t/alpha/`, a URL with
    no token, and shows alpha's latest issue: the page's `cyris-issue` receipt names the issue
    `scripts/hosted.sh check` passed for alpha.
 3. Opening the mail's link a second time and pressing Sign in says the link has expired or has
    already been used. A link expires after 15 minutes in any case.
-4. In the same browser, `HOSTED_URL/t/bravo/` answers `{"error":"not found"}`, and so does
-   `HOSTED_URL/t/nobody/`.
-5. `HOSTED_URL/login` with an address that is on no list answers as it does for a listed one,
+4. In the same browser, `READER_URL/t/bravo/` answers `{"error":"not found"}`, and so does
+   `READER_URL/t/nobody/`.
+5. `READER_URL/login` with an address that is on no list answers as it does for a listed one,
    and no mail arrives.
 6. In Workers Logs, open the invocation record of one `/t/alpha/` request *(label unverified)*.
    Note whether it shows the request's `Cookie` header. Cloudflare's documentation does not
    say, and ADR-0033 needs the answer: if the header is shown in full, the session token is in
    the logs.
-7. In a private window, with no session, `HOSTED_URL/privacy` and `HOSTED_URL/terms` open: the
+7. In a private window, with no session, `READER_URL/privacy` and `READER_URL/terms` open: the
    privacy policy and terms, the Traditional Chinese text first and the English after it. The
-   sign-in page links both, and the invitation ends with both links on `HOSTED_URL`.
+   sign-in page links both, and the invitation ends with both links on `READER_URL`.
+8. `OPERATOR_URL/login` and `OPERATOR_URL/t/alpha/` answer 404 behind the Access sign-in, and
+   set no cookie: the operator host serves no reader's page.
 
 `scripts/hosted.sh members alpha` lists alpha's addresses, each with its live session count.
 `scripts/hosted.sh revoke alpha reader@example.net` takes an address off the list. Its sessions
 end at their next request, and any unspent link stops working. A reader signs out at
-`HOSTED_URL/logout`. A reader whose session has expired, after 14 days, asks for a new link at
-`HOSTED_URL/login`. A reader's asks are capped: one address gets at most one link a minute and
+`READER_URL/logout`. A reader whose session has expired, after 14 days, asks for a new link at
+`READER_URL/login`. A reader's asks are capped: one address gets at most one link a minute and
 three an hour, one tenant's readers together ten an hour, and everyone 500 a day. When a reader
 says no link came, look in the Worker's logs for `sign-in mail held`: it names which cap was
 reached. Someone else asking in a reader's name can hold that reader until an hour after the
@@ -861,7 +888,7 @@ hours, so about a day more.
 
 ### The reader's settings page
 
-A signed-in reader's pages show a Settings link to `HOSTED_URL/t/<tenant>/settings`, which serves
+A signed-in reader's pages show a Settings link to `READER_URL/t/<tenant>/settings`, which serves
 the settings page a local or cloud deployment serves at `/settings`, the same page and script,
 rendered into the committed `workers/app/src/shared_settings.build.json` that step 1 deploys, with
 the keys the hosted policy keeps from a tenant locked
@@ -888,7 +915,7 @@ digest, raw and archive pages' does; Sign out ends the reader's session at `/log
 To check it on a trial tenant, after a deploy that built the page:
 
 1. Sign in as alpha's reader (above), then open Settings from one of alpha's pages, or
-   `HOSTED_URL/t/alpha/settings`. The page opens on Model, in the language of alpha's output
+   `READER_URL/t/alpha/settings`. The page opens on Model, in the language of alpha's output
    language, and its site bar shows Archive, which opens alpha's archive, Settings, marked as the
    page you are on, and Sign out. Sign out opens `/logout`; press its button and the same address
    sends you to the sign-in.
@@ -913,10 +940,10 @@ To check it on a trial tenant, after a deploy that built the page:
 6. Open Pipeline: Articles per run refuses a value past 400.
 7. Open Sources and add one feed: alpha's report as the operator lists it in its `sources`. A feed
    whose host is an IP literal (in any spelling the URL parser reads as an address), `localhost`, a
-   `.localhost`, `.local`, `.internal` or `.arpa` name, this Worker's host or any `workers.dev` name
-   is refused at the save, and a feed that redirects to one fails its poll with `refused` in the
-   `feed failed` line. Nothing looks a name up in DNS, so a public name that resolves to a private
-   address is not refused: the gap
+   `.localhost`, `.local`, `.internal` or `.arpa` name, either of this Worker's hosts or any
+   `workers.dev` name is refused at the save, and a feed that redirects to one fails its poll with
+   `refused` in the `feed failed` line. Nothing looks a name up in DNS, so a public name that
+   resolves to a private address is not refused: the gap
    [ADR-0040](decisions/0040-a-hosted-tenant-edits-its-settings-on-the-hosted-worker.md) records
    under its consequences.
 8. On Model, set Vote similarity to On and press Save. The notice reads `Saving…` while the save
@@ -940,13 +967,13 @@ The interest map is off for now, unfinished. Two switches hold it off and are tu
 `workers/app/src/hosted_pages.js`, for the hosted Worker. While they are off, a tenant's archive
 has no Interest link, every run of the tenant but a preview deletes the `/interest.html` an earlier
 run stored in its `hosted_pages` and writes none, and the hosted Worker answers
-`HOSTED_URL/t/<tenant>/interest` with `{"error":"not found"}` without reading the tenant's site, so
+`READER_URL/t/<tenant>/interest` with `{"error":"not found"}` without reading the tenant's site, so
 a paused tenant's old map is unreadable too.
 
 To check it is off on a trial tenant, after a run of the tenant (step 7):
 
 1. Signed in as alpha's reader, open alpha's archive: no line under its heading links an Interest
-   map, and `HOSTED_URL/t/alpha/interest` answers `{"error":"not found"}`.
+   map, and `READER_URL/t/alpha/interest` answers `{"error":"not found"}`.
 2. As the operator, `POST /hosted/tenants/alpha/query` with `{"sql": "SELECT count(*) AS n FROM
    hosted_pages WHERE path = '/interest.html'"}` answers `0`.
 

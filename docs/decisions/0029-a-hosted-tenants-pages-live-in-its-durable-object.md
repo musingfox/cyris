@@ -75,14 +75,16 @@ How it is built:
   over unchanged. Each tenant's `digest.type_scale` is read from its own object and injected by
   the same `sized` that the default Worker uses. A stored page has no validators to drop, and it
   is served `Cache-Control: private, no-cache`.
-* The digest link is `https://<hosted domain>/t/<tenant>/<date>-<period>`. The hosted domain is
-  one grade-B setting, `CYRIS_STORE_HOSTED_DOMAIN` (`[store] hosted_domain`). The operator sets it
-  on the hosted Worker once (`scripts/hosted.sh secrets`, from the URL `deploy` kept). The Worker
-  hands it to every tenant container, and it does not start a run without it. In the container,
-  a tenant id needs it and it needs a tenant id. `bootstrap` answers `run_digest`'s Worker-domain
-  lookup with the tenant's site root, `<domain>/t/<tenant>`, so `run_digest` builds the link
-  unchanged. The mail's raw-page and archive links keep the digest link's path, so they stay in
-  the tenant's site too.
+* The digest link is `https://<reader host>/t/<tenant>/<date>-<period>`. The reader host is one
+  grade-B setting, `CYRIS_STORE_HOSTED_READER_HOST` (`[store] hosted_reader_host`); until
+  2026-11-30 it was `CYRIS_STORE_HOSTED_DOMAIN`, one host for readers and operator alike
+  ([ADR-0033](0033-hosted-readers-sign-in-with-a-mailed-link.md) has the split).
+  `wrangler.hosted.toml` sets it in its vars, beside the custom-domain route that attaches it. The
+  Worker hands it to every tenant container, and it does not start a run without it. In the
+  container, a tenant id needs it and it needs a tenant id. `bootstrap` answers `run_digest`'s
+  Worker-domain lookup with the tenant's site root, `<domain>/t/<tenant>`, so `run_digest` builds
+  the link unchanged. The mail's raw-page and archive links keep the digest link's path, so they
+  stay in the tenant's site too.
 
 What hosted mode replaces of the earlier decisions:
 
@@ -169,7 +171,7 @@ What hosted mode replaces of the earlier decisions:
 
 ## More Information
 
-* `docs/architecture.md` §4 has the row for `hosted_pages`. §5 grades the hosted domain and the
+* `docs/architecture.md` §4 has the row for `hosted_pages`. §5 grades the reader host and the
   site path, and §6 describes hosted serving.
 * `docs/hosted-tenants.md` is the trial runbook. Its check step now fetches each tenant's latest
   page.

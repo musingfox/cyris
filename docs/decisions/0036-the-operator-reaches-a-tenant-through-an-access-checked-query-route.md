@@ -60,7 +60,8 @@ How it is built:
   answers through too. So the operator reads `{rows, changes}`, and D1's error shape, exactly as
   the tenant's run does.
 * `OperatorD1Client` (`adapters/store/tenant_gateway.py`) posts each query to that route on
-  `https://<CYRIS_STORE_HOSTED_DOMAIN>`, with `CF-Access-Client-Id` and
+  `https://<CYRIS_STORE_HOSTED_OPERATOR_HOST>`, the hosted Worker's operator host (ADR-0033; the
+  readers' host answers no `/hosted/` route), with `CF-Access-Client-Id` and
   `CF-Access-Client-Secret` from `CYRIS_ACCESS_CLIENT_ID` and `CYRIS_ACCESS_CLIENT_SECRET`. It
   keeps `GatewayD1Client`'s reading of the answer and `D1Client`'s retry rules. Without both
   values it sends nothing. It follows no redirect, since Access's Location is its login page. A
@@ -69,8 +70,9 @@ How it is built:
   for the process. Every command loads its config through the environment, so one option reaches
   them all. `StoreConfig` turns it into the tenant id, with `operator` set and the backend `d1`.
   The backend is forced because the operator's own file names the operator's own store, not the
-  tenant's. `bootstrap.build_d1_client` then returns `OperatorD1Client`. With the hosted domain
-  and the tenant id set, `build_deps` wires the hosted path as it does in a run container.
+  tenant's. `bootstrap.build_d1_client` then returns `OperatorD1Client`. With the operator host
+  and the tenant id set, `build_deps` wires the hosted path as it does in a run container. The
+  operator needs the operator host and never takes the reader host for it.
 * The name is refused where it would be ambiguous or forged. `--tenant` takes only a tenant id
   (`config.TENANT_ID`). An empty value is refused at the option, not ignored, because ignoring
   it would run the command on the operator's own store. A config file may not set
