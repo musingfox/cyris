@@ -1229,3 +1229,49 @@ describe("the Sources tab's feed health", () => {
     expect(sources.map((source) => source.health)).toEqual(sources.map(() => null));
   });
 });
+
+// A reader's session is bound to one tenant, and its writes go to that tenant (ADR-0043); a write
+// addressed to another tenant's site is refused before any route looks at it, with the one answer
+// a tenant that does not exist gets.
+describe("a write to another tenant's settings routes", () => {
+  const WRITES = [
+    ["POST", "/api/settings/values", { values: { "digest.max_articles_per_digest": 7 } }],
+    ["POST", "/api/settings/schedule", { times: ["09:00"], timezone: "UTC" }],
+    ["POST", "/api/settings/vote-similarity", { values: { [SEEDS]: 300 } }],
+    ["POST", "/api/sources", { name: "Sneak", url: "https://sneak.example/feed" }],
+    ["DELETE", "/api/sources/Hacker%20News", undefined],
+    ["POST", "/api/sources/Hacker%20News/review", { decision: "keep" }],
+  ];
+
+  it("is refused for a reader signed in to another tenant, and bravo's settings, schedule and sources stay as they were", async () => {
+    const session = await signIn();
+    const bravo = await stateOf("bravo");
+    const bravoSources = await sourceRows("bravo");
+    const alpha = await stateOf("alpha");
+    const alphaSources = await sourceRows("alpha");
+
+    for (const [method, path, body] of WRITES) {
+      const response = await call(`/t/bravo${path}`, { method, session, headers: SAME_ORIGIN, body });
+      expect([response.status, await response.json()], `${method} ${path}`).toEqual([404, { error: "not found" }]);
+    }
+
+    expect(await stateOf("bravo")).toEqual(bravo);
+    expect(await sourceRows("bravo")).toEqual(bravoSources);
+    expect(await stateOf("alpha")).toEqual(alpha);
+    expect(await sourceRows("alpha")).toEqual(alphaSources);
+  });
+
+  it("is answered as a write to a tenant that does not exist is, so the refusal does not say bravo exists", async () => {
+    const session = await signIn();
+
+    for (const [method, path, body] of WRITES) {
+      const existing = await call(`/t/bravo${path}`, { method, session, headers: SAME_ORIGIN, body });
+      const absent = await call(`/t/ghost${path}`, { method, session, headers: SAME_ORIGIN, body });
+      const [seen, none] = [await existing.text(), await absent.text()];
+      expect(existing.status, `${method} ${path}`).toBe(absent.status);
+      expect(seen, `${method} ${path}`).toBe(none);
+      expect(Object.fromEntries(existing.headers), `${method} ${path}`).toEqual(Object.fromEntries(absent.headers));
+      expect(seen).not.toContain("bravo");
+    }
+  });
+});
