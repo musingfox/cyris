@@ -147,6 +147,12 @@ class TestUsageStats:
     ):
         assert is_degraded_run(usage, chooses_no_llm=chooses_no_llm) is expected
 
+    def test_a_run_paused_by_the_allowance_is_not_degraded(self):
+        usage = UsageStats(fell_back_to_excerpts=True)
+
+        assert is_degraded_run(usage, chooses_no_llm=False, ai_paused=True) is False
+        assert is_degraded_run(usage, chooses_no_llm=False, ai_paused=False) is True
+
     def test_a_fallback_survives_a_merge(self):
         usage = UsageStats(model="m")
         usage.merge(UsageStats(model="m", fell_back_to_excerpts=True))

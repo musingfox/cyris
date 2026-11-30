@@ -51,7 +51,7 @@ from cyris.adapters.hosted_spend import (
 from cyris.adapters.store.tenant_gateway import apply_hosted_schema
 from cyris.domain.models import _PRICES_PER_MTOK, Article, DigestContent, Lane, UsageStats
 from cyris.service_layer.ports import LLMResponse, NoulAnswer
-from cyris.service_layer.run_digest import RunOptions, run_digest
+from cyris.service_layer.run_digest import RunOptions, rerender_digest, run_digest
 
 pytestmark = pytest.mark.integration
 
@@ -573,7 +573,10 @@ async def test_a_run_whose_month_is_spent_calls_no_model_and_its_page_says_why(t
     cfg, gateway, ledger, llm, embedder = tenant
     ledger.spent = True
     article = _article()
-    deps = replace(bootstrap.build_deps(cfg), fetch_sources=[FakeSource([article])])
+    said: list[str] = []
+    deps = replace(
+        bootstrap.build_deps(cfg, on_progress=said.append), fetch_sources=[FakeSource([article])]
+    )
 
     report = await run_digest(deps, RunOptions(period="morning"))
 
@@ -590,6 +593,10 @@ async def test_a_run_whose_month_is_spent_calls_no_model_and_its_page_says_why(t
     assert "Check the provider and its key" not in page
     # The run's record says why it called no model.
     assert _summary(gateway)["ai_spend"]["ai_budget"] == "spent"
+    # A pause is the allowance's doing, not a provider fault: the run is not degraded, and
+    # nothing tells the operator to set an API key the tenant's provider already has.
+    assert _summary(gateway)["degraded"] is False
+    assert not any("Set its API key" in line for line in said)
     # What it spent, nothing, is still reported.
     [charged] = ledger.reports
     assert (charged["llm_usd"], charged["embedding_usd"], charged["llm_calls"]) == (0.0, 0.0, 0)
@@ -612,26 +619,42 @@ async def test_an_allowance_of_0_says_ai_is_off_and_never_that_the_month_brings_
     assert _summary(gateway)["ai_spend"]["ai_budget"] == "off"
 
 
-def test_a_spent_months_notice_is_on_the_issues_its_run_starts_and_no_older_one(tenant) -> None:
-    cfg, _, ledger, *_ = tenant
-    ledger.spent = True
+def test_an_issue_carries_its_pause_so_each_issue_keeps_its_own_notice(tenant) -> None:
+    cfg, *_ = tenant
     writer = bootstrap.build_deps(cfg).html_writer
-    since = writer.ai_pause.since
     older = DigestContent(
         date="2026-11-20",
         period="morning",
-        started_at=since - timedelta(hours=12),
+        started_at=datetime(2026, 11, 20, 8, tzinfo=UTC),
         sources_processed=1,
         articles_received=0,
         articles_included=0,
     )
-    this_runs = older.model_copy(update={"started_at": since + timedelta(seconds=1)})
+    paused = older.model_copy(update={"ai_paused": "spent"})
 
-    # An older issue the run republishes, one whose publish failed, keeps its own notice.
+    # An older issue the run republishes keeps its own notice, whichever month it is now.
     assert "AI allowance" not in writer.render(older, degraded=True)
     assert "Check the provider and its key" in writer.render(older, degraded=True)
-    assert "AI allowance is used up" in writer.render(this_runs, degraded=True)
-    assert "Check the provider and its key" not in writer.render(this_runs, degraded=True)
+    assert "AI allowance is used up" in writer.render(paused, degraded=True)
+    assert "Check the provider and its key" not in writer.render(paused, degraded=True)
+    # The pause is stored with the issue, so a re-render reads it back.
+    assert DigestContent.model_validate_json(paused.model_dump_json()).ai_paused == "spent"
+
+
+async def test_a_paused_issue_re_rendered_after_the_month_turns_still_says_why(tenant) -> None:
+    cfg, gateway, ledger, *_ = tenant
+    ledger.spent = True
+    deps = replace(bootstrap.build_deps(cfg), fetch_sources=[FakeSource([_article()])])
+    await run_digest(deps, RunOptions(period="morning"))
+    [issue] = gateway.db.query("SELECT date FROM digests").rows
+
+    # A later re-render, the allowance no longer spent: the issue is still the plain list.
+    ledger.spent = False
+    later = bootstrap.build_deps(cfg)
+    html = rerender_digest(later, issue["date"], "morning").rendered
+
+    assert "AI allowance is used up" in html
+    assert "Check the provider and its key" not in html
 
 
 async def test_a_run_whose_month_is_not_spent_calls_its_model(tenant) -> None:
@@ -868,7 +891,7 @@ def test_only_a_tenants_own_run_is_metered_never_a_self_hosted_one_or_the_operat
     assert not isinstance(self_hosted.llm, MeteredLLM)
     assert not isinstance(self_hosted.ask_clef, MeteredClef)
     assert self_hosted.record_spend is None
-    assert self_hosted.html_writer is None or self_hosted.html_writer.ai_pause is None
+    assert self_hosted.ai_paused is None
 
 
 def test_the_spend_host_is_one_on_both_sides() -> None:

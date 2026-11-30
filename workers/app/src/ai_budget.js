@@ -101,9 +101,11 @@ export function checkSpend(report) {
   return { spend };
 }
 
-// The allowance the operator's budget route takes, as a number, or `{refused}`.
+// The allowance the operator's budget route takes, as a number, or `{refused}`: plain decimal
+// digits only, since `Number` also reads " ", "0x10" and "1e1" as numbers the operator never meant.
+const PLAIN_DECIMAL = /^\d+(\.\d+)?$/;
 export function checkBudget(raw) {
-  const usd = raw === null || raw === undefined || raw === "" ? NaN : Number(raw);
+  const usd = PLAIN_DECIMAL.test(String(raw ?? "")) ? Number(raw) : NaN;
   if (!Number.isFinite(usd) || usd < 0 || usd > MAX_MONTHLY_AI_BUDGET_USD) {
     return { refused: `usd is a number from 0 to ${MAX_MONTHLY_AI_BUDGET_USD}, not ${raw}` };
   }

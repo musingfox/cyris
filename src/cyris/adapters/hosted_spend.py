@@ -29,7 +29,7 @@ import httpx
 
 from cyris.adapters.hosted import OPERATOR_ORIGIN
 from cyris.adapters.store.d1 import post_with_retries
-from cyris.domain.models import _PRICES_PER_MTOK, UsageStats
+from cyris.domain.models import _PRICES_PER_MTOK, AI_OFF, AI_SPENT, UsageStats
 from cyris.i18n import ENGLISH, translator
 
 logger = logging.getLogger(__name__)
@@ -47,11 +47,10 @@ BUDGET_TIMEOUT_SECONDS = 10.0
 # no run, so it is not among `ENDING_KINDS` in workers/app/src/hosted_alerts.js.
 LEDGER_ALERT_KIND = "ai_ledger_unreachable"
 
-# Why a run may call no model (`SpendLedger.spent`): its month's allowance is spent, or the
-# operator set it to 0. Each has its own notice on the page, since only the first comes back
-# when the month turns.
-SPENT = "spent"
-OFF = "off"
+# Why a run may call no model (`SpendLedger.spent`); the names are the domain's, since the
+# issue stores them (`DigestContent.ai_paused`).
+SPENT = AI_SPENT
+OFF = AI_OFF
 
 # gemini-embedding-001's list price per million input tokens: the API reports no token count,
 # so the tokens are estimated below.

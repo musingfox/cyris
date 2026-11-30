@@ -499,6 +499,9 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     llm_cfg = cfg.app.llm_provider
     if deps.llm is None and llm_cfg.chooses_no_llm:
         progress("LLM provider none: this digest lists plain excerpts, by choice.")
+    elif deps.llm is None and deps.ai_paused:
+        # `build_deps` said so already, and the provider's key is not the matter.
+        pass
     elif deps.llm is None:
         progress(
             f"WARNING: no LLM client for {llm_cfg.provider} — this digest is plain excerpts, "
@@ -819,6 +822,7 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         recent_expires=recent_expires,
     )
     content = result.content
+    content.ai_paused = deps.ai_paused
     content.started_at = _issue_start(
         deps, options, datetime.fromisoformat(summary["started_at"]).astimezone(now.tzinfo)
     )
@@ -862,7 +866,9 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     content.usage.merge(total_usage)
     summary["llm"] = content.usage.model_dump()
     # Only this path has usage to judge; the early returns leave the key absent.
-    degraded = is_degraded_run(content.usage, chooses_no_llm=llm_cfg.chooses_no_llm)
+    degraded = is_degraded_run(
+        content.usage, chooses_no_llm=llm_cfg.chooses_no_llm, ai_paused=deps.ai_paused is not None
+    )
     summary["degraded"] = degraded
     summary["received"] = content.articles_received
     summary["included"] = content.articles_included

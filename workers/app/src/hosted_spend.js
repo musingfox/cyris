@@ -7,6 +7,7 @@
 // docs/decisions/0038-a-hosted-tenants-ai-spend-is-metered-in-the-registry.md.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import { tenantRegistry } from "./tenant_registry.js";
 
 // The host a run container asks. `SPEND_ORIGIN` in src/cyris/adapters/hosted_spend.py names the
@@ -53,6 +54,12 @@ export class SpendGateway extends WorkerEntrypoint {
     }
     const run = { llm_usd: report.llm_usd ?? 0, embedding_usd: report.embedding_usd ?? 0, clef_usd: report.clef_usd ?? 0 };
     console.log("ai spend", { tenant, ...run, month, month_usd: cost_usd, budget_usd, spent });
+    // Once per run: a retried post is `repeated` above and never gets here. Tokens of a model the
+    // container has no rate card for were charged at its dearest, so the table needs a row.
+    if (report.unpriced_tokens > 0) {
+      const detail = `${report.unpriced_tokens} unpriced tokens in ${month}, charged at the dearest rate card`;
+      await alertOperator(this.env, tenant, workerAlert("unpriced_model", detail));
+    }
     return answer(202, added.spend);
   }
 }
