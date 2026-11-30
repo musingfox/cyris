@@ -135,6 +135,16 @@ class HostedPages:
             raise RuntimeError(f"writing {path} changed {written} rows, not 1")
         logger.info("Stored the interest map in the tenant's site")
 
+    def retire_interest(self) -> None:
+        """Take the interest map an earlier run wrote out of the tenant's site.
+
+        The Worker then answers its path with the fixed 404 it gives a page no run wrote.
+        Raises when the delete fails; the run logs that and goes on, as for `publish_interest`.
+        """
+        path = INTEREST_PAGE + ".html"
+        if self._db.query("DELETE FROM hosted_pages WHERE path = ?", [path]).changes:
+            logger.info("Took the interest map out of the tenant's site")
+
     def serves(self, path: str, expected: bytes) -> bool:
         """Whether the site holds exactly `expected` at `path`, the bytes the Worker would serve."""
         rows = self._db.query("SELECT body FROM hosted_pages WHERE path = ?", [_slash(path)]).rows

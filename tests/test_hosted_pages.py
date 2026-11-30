@@ -121,6 +121,21 @@ def test_an_interest_write_that_changed_other_than_one_row_raises(changes: int) 
         _reporting(changes).publish_interest(lambda at: "<html>map</html>")
 
 
+def test_retiring_the_interest_map_takes_its_page_out_and_leaves_the_rest() -> None:
+    site, db = _site()
+    site.publish_interest(lambda at: "<html>map</html>")
+    assert site.publish(_pages(), "2026-11-18-morning")
+
+    site.retire_interest()
+
+    assert not site.serves("/interest.html", b"<html>map</html>")
+    assert "interest.html" not in site.filenames()
+    assert site.serves("/index.html", b"<html>archive</html>")
+    # A site with no map to take out is left as it is.
+    site.retire_interest()
+    assert len(site.filenames()) == len(_pages())
+
+
 def test_a_raw_page_over_a_statements_100_kb_is_bound_not_written_into_the_statement() -> None:
     site, db = _site()
     seen: list[str] = []
