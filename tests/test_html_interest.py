@@ -1,12 +1,16 @@
-"""The interest page: an SVG map and a table saying the same in words, with tags and counts only."""
+"""The interest page: a map its script draws, and a table saying the same in words.
 
+It holds tags and counts only.
+"""
+
+import json
 import re
 from pathlib import Path
 
 import pytest
 
 import cyris.adapters.output.html_digest
-from cyris.adapters.output.html_digest import HtmlDigestWriter
+from cyris.adapters.output.html_digest import INTEREST_SCRIPTS, HtmlDigestWriter
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
 
 pytestmark = pytest.mark.unit
@@ -37,12 +41,48 @@ def _unlit() -> InterestGraph:
     return InterestGraph(nodes=[InterestNode("a", 1, 0, "up", 0.0)], edges=[])
 
 
-def test_one_circle_per_node_and_one_line_per_edge() -> None:
+MAP_DATA = re.compile(r'<script type="application/json" id="interest-map-data">(.*?)</script>')
+
+
+def _map_data(html: str) -> dict:
+    found = MAP_DATA.search(html)
+    assert found is not None
+    return json.loads(found.group(1))
+
+
+def test_the_map_script_gets_each_node_and_edge() -> None:
+    data = _map_data(_render(_fixture()))
+
+    assert data["nodes"] == [
+        {"tag": "a", "polarity": "up", "brightness": 1.0, "up": 2, "down": 0, "days_left": 7.0},
+        {"tag": "b", "polarity": "down", "brightness": 0.5, "up": 0, "down": 1, "days_left": 3.5},
+        {"tag": "c", "polarity": "mixed", "brightness": 0.0, "up": 1, "down": 1, "days_left": 0.0},
+    ]
+    assert data["edges"] == [["a", "b"], ["b", "c"]]
+
+
+def test_each_nodes_panel_is_worded_from_the_catalog() -> None:
+    data = _map_data(_render(_fixture()))
+
+    assert data["tips"] == [
+        ["up ↑2 ↓0", "Held, 7.0 days left"],
+        ["down ↑0 ↓1", "Held, 3.5 days left"],
+        ["mixed ↑1 ↓1", "Not held"],
+    ]
+
+
+def test_the_page_carries_the_scripts_that_lay_out_and_draw_the_map() -> None:
     html = _render(_fixture())
 
-    assert html.count("<circle") == 3
-    assert html.count("<line") == 2
-    assert re.search(r'<circle[^>]*data-polarity="up"', html)
+    for path in INTEREST_SCRIPTS:
+        assert f"<script>{path.read_text(encoding='utf-8')}</script>" in html
+
+
+def test_without_script_the_map_stays_hidden_and_the_table_stands() -> None:
+    html = _render(_fixture())
+
+    assert re.search(r'<svg class="graph-map"[^>]*\shidden>', html)
+    assert "<table>" in html
 
 
 def test_the_table_row_states_a_tag_in_words() -> None:
@@ -59,6 +99,8 @@ def test_an_empty_graph_says_so_and_draws_no_map() -> None:
 
     assert "No voted article carries a tag yet." in html
     assert "<svg" not in html
+    assert "interest-map-data" not in html
+    assert "interestLayout" not in html
 
 
 def test_a_tag_that_is_markup_is_escaped() -> None:
@@ -70,6 +112,7 @@ def test_a_tag_that_is_markup_is_escaped() -> None:
 
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
     assert "<script>alert" not in html
+    assert _map_data(html)["nodes"][0]["tag"] == "<script>alert(1)</script>"
 
 
 def test_colours_come_from_the_shared_tokens_only() -> None:

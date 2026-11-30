@@ -18,6 +18,37 @@
         {% with container_width="960px", container_relative=false, line_height="1.6", font_features=false %}{% include "_page.css.j2" %}{% endwith %}
 
         {% include "_footer.css.j2" %}
+
+        /* The star chart (spec section 6, interest; owner, 2026-11-30). A star's fill is the
+           interest graph component's; its edges are hairlines and its tags small, so the stars
+           stay the brightest marks on the map. */
+        .graph-grid { fill: url(#interest-grid); }
+        .graph-gridline { fill: none; stroke: var(--grid); stroke-width: 1; }
+        .graph-tick { fill: none; stroke: var(--border-strong); stroke-width: 1; }
+        .graph-line { stroke: var(--border-strong); stroke-width: .6; stroke-opacity: .8; }
+        .graph-line.lit { stroke: var(--accent); stroke-opacity: .75; stroke-width: .8; }
+        .graph-name { fill: var(--text-dim); font-family: var(--font-mono); font-size: calc(9px * var(--type-scale)); letter-spacing: .06em; }
+        .graph-name.lit { fill: var(--text); }
+        /* Suppressed now: an --accent halo, brighter the more of its clock is left, that breathes
+           on the brand square's pulse once the entrance is over. */
+        .graph-halo { fill: url(#interest-halo); fill-opacity: calc(.45 + .55 * var(--b)); opacity: 0; }
+        .graph-map.ready .graph-halo { opacity: 1; animation: pulse 2.4s ease-in-out infinite; }
+        .graph-halo-core { stop-color: var(--accent); stop-opacity: .7; }
+        .graph-halo-mid { stop-color: var(--accent); stop-opacity: .28; }
+        .graph-halo-rim { stop-color: var(--accent); stop-opacity: 0; }
+        .graph-ring { fill: none; stroke: var(--accent); stroke-width: .6; pointer-events: none; }
+        .graph-node.hover { filter: url(#interest-glow); }
+        .graph-hit { fill: transparent; }
+        /* Hover focus, after the digest's: the star pointed at and its neighbours stay, the rest
+           recede at once, and letting go waits 120ms so crossing a gap never flashes the map. */
+        .graph-node, .graph-name, .graph-line, .graph-halo-wrap { transition: opacity 250ms ease-out 120ms, fill var(--t-fast), stroke var(--t-fast); }
+        @media (prefers-reduced-motion: no-preference) {
+            .graph-map.focus .dim { opacity: .16; transition-delay: 0s; }
+        }
+        .graph-tip { pointer-events: none; }
+        .graph-tip-box { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
+        .graph-tip-tag { fill: var(--text); font-family: var(--font-mono); font-weight: 500; font-size: calc(10px * var(--type-scale)); letter-spacing: .06em; }
+        .graph-tip-data { fill: var(--text-dim); font-family: var(--font-mono); font-size: calc(8px * var(--type-scale)); letter-spacing: .1em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
     </style>
 </head>
 <body>
@@ -30,10 +61,15 @@
         </div>
 
         {% if graph.nodes %}
-        <svg class="graph-map" viewBox="0 0 {{ width }} {{ height }}" role="img" aria-label="{{ t("interest.map") }}">
-            {% for edge in graph.edges %}{% set a = positions[edge.a] %}{% set b = positions[edge.b] %}<line class="graph-edge" x1="{{ a[0] }}" y1="{{ a[1] }}" x2="{{ b[0] }}" y2="{{ b[1] }}"></line>{% endfor %}
-            {% for node in graph.nodes %}{% set p = positions[node.tag] %}<circle class="graph-node {{ node.polarity }}" data-polarity="{{ node.polarity }}" style="--b: {{ node.brightness }}" cx="{{ p[0] }}" cy="{{ p[1] }}" r="14"></circle>{% endfor %}
-            {% for node in graph.nodes %}{% set p = positions[node.tag] %}<text class="graph-label" lang="" x="{{ p[0] }}" y="{{ p[1] + 30 }}" text-anchor="middle">{{ node.tag }}</text>{% endfor %}
+        {# Drawn by the map script from the data below; without script it stays hidden. #}
+        <svg class="graph-map" viewBox="0 0 {{ width }} {{ height }}" role="img" aria-label="{{ t("interest.map") }}" hidden>
+            <defs>
+                <pattern id="interest-grid" width="24" height="24" patternUnits="userSpaceOnUse"><path class="graph-gridline" d="M24 0H0V24"></path></pattern>
+                <radialGradient id="interest-halo"><stop class="graph-halo-core" offset="0"></stop><stop class="graph-halo-mid" offset=".35"></stop><stop class="graph-halo-rim" offset="1"></stop></radialGradient>
+                <filter id="interest-glow" x="-300%" y="-300%" width="700%" height="700%"><feGaussianBlur in="SourceGraphic" stdDeviation="2.5" result="blur"></feGaussianBlur><feMerge><feMergeNode in="blur"></feMergeNode><feMergeNode in="SourceGraphic"></feMergeNode></feMerge></filter>
+            </defs>
+            <rect class="graph-grid" width="{{ width }}" height="{{ height }}"></rect>
+            <path class="graph-tick" d="M.5 8.5V.5H8.5M{{ width - 8.5 }} .5H{{ width - 0.5 }}V8.5M{{ width - 0.5 }} {{ height - 8.5 }}V{{ height - 0.5 }}H{{ width - 8.5 }}M8.5 {{ height - 0.5 }}H.5V{{ height - 8.5 }}"></path>
         </svg>
         {% if lit %}
         <p class="small">{{ t("interest.legend") }}</p>
@@ -60,6 +96,17 @@
 
         <div class="footer">// <a href="{{ project_url }}">cyris</a></div>
     </div>
+    {% if graph.nodes %}
+    {# Each tag's panel lines, worded here so the script writes no text of its own. #}
+    {% set tips = [] %}
+    {% for node in map_nodes %}{% set _ = tips.append([
+        t("interest.tip_votes", polarity=t("polarity." ~ node.polarity), up=node.up, down=node.down),
+        t("interest.tip_held", days="%.1f" | format(node.days_left)) if node.brightness > 0 else t("interest.tip_not_held"),
+    ]) %}{% endfor %}
+    <script type="application/json" id="interest-map-data">{{ {"nodes": map_nodes, "edges": map_edges, "tips": tips} | tojson }}</script>
+    {% for script in map_scripts %}<script>{{ script }}</script>
+    {% endfor %}
+    {% endif %}
     {% include "_probe_script.html.j2" %}
 </body>
 </html>

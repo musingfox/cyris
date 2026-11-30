@@ -11,8 +11,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+from markupsafe import Markup
 
-from cyris.domain.graph_layout import layout
 from cyris.domain.interest_graph import InterestGraph
 from cyris.domain.layers import Layers, layer_by_lane
 from cyris.domain.models import (
@@ -32,10 +32,18 @@ logger = logging.getLogger(__name__)
 # grade A: the upstream project, not this deployment: a fork's pages still credit it, so
 # no setting changes it.
 PROJECT_URL = "https://cyris.musingfox.com/"
-# The interest map's drawing box.
+# The interest map's drawing box, which the page's script lays the map out in.
 # grade A: the SVG scales to the page width, so these only set the layout's proportions.
 INTEREST_MAP_WIDTH = 480
 INTEREST_MAP_HEIGHT = 360
+# The interest map's scripts, in the order the page runs them: the vendored d3-force, the layout
+# it drives, and the drawing. The page inlines them, since the hosted page's policy runs inline
+# script only.
+INTEREST_SCRIPTS = (
+    Path(__file__).parent / "vendor" / "d3-force.js",
+    Path(__file__).parent / "scripts" / "interest_layout.js",
+    Path(__file__).parent / "scripts" / "interest_map.js",
+)
 # How much of a topic's line its unopened card shows; the dialog shows all of it.
 # grade A: the owner set the rule in characters, so no CSS line clamp stands in for it
 # (2026-11-17).
@@ -69,6 +77,15 @@ def _href(url: str) -> str | None:
 def _html_lang(value: str) -> str:
     """`value` as a `lang` attribute: the tag itself, or "" (HTML's unknown) for anything else."""
     return value if value and _LANGUAGE_TAG.fullmatch(value) else ""
+
+
+@functools.cache
+def _interest_scripts() -> tuple[Markup, ...]:
+    scripts = tuple(path.read_text(encoding="utf-8") for path in INTEREST_SCRIPTS)
+    # An inlined script would end at its first `</script`, in any letter case.
+    if any("</script" in script.lower() for script in scripts):
+        raise ValueError("an interest map script cannot be inlined: it holds </script")
+    return tuple(Markup(script) for script in scripts)
 
 
 def issue_language(content: DigestContent, current: str) -> str:
@@ -596,14 +613,27 @@ class HtmlDigestWriter:
     ) -> str:
         """The interest page: the graph as a map, and the same figures in a table.
 
+        The page's script lays the map out and draws it from `map_nodes` and `map_edges`.
         `holds_active` says whether any suppression is active at all: a hold lights a node only
         through its downvote's tags, so an unlit map is not proof that nothing is held.
         """
-        positions = layout(graph, width=INTEREST_MAP_WIDTH, height=INTEREST_MAP_HEIGHT)
+        map_nodes = [
+            {
+                "tag": node.tag,
+                "polarity": node.polarity,
+                "brightness": node.brightness,
+                "up": node.up,
+                "down": node.down,
+                "days_left": node.brightness * clock_days,
+            }
+            for node in graph.nodes
+        ]
         return self.env.get_template("interest.html.j2").render(
             settings_path=self.settings_path,
             graph=graph,
-            positions=positions,
+            map_nodes=map_nodes,
+            map_edges=[[edge.a, edge.b] for edge in graph.edges],
+            map_scripts=_interest_scripts(),
             width=INTEREST_MAP_WIDTH,
             height=INTEREST_MAP_HEIGHT,
             lit=any(node.brightness > 0 for node in graph.nodes),
