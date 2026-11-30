@@ -44,3 +44,9 @@ export function admitOperator(env) {
     return NOT_AN_OPERATOR;
   };
 }
+
+// Who an admitted token names, as the audit log records it (hosted_audit.js): its email,
+// lower-cased as the list compares it, or else its service token's Client ID.
+export function operatorIdentity(claims) {
+  return typeof claims?.email === "string" && claims.email ? claims.email.toLowerCase() : claims?.common_name;
+}

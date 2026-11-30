@@ -146,6 +146,20 @@ describe("the hosted Worker's daily backup", () => {
     expect(measure).not.toHaveProperty("b2");
   });
 
+  it("carries the operator's audit log in the registry's export", async () => {
+    start();
+    await tenant(bound, "alpha");
+    const access = { identity: "owner@example.com", tenant: "alpha", method: "GET", path: "/hosted/tenants/alpha/report", sql: null };
+    await tenantRegistry(env).recordAccess(access);
+
+    await worker.scheduled({ scheduledTime: BACKUP_TIME.getTime() });
+
+    const registry = await restoredFrom(bound.BACKUP.objects.get(`${DAY}/_registry.jsonl.gz`).bytes);
+    expect(registry.query("SELECT identity, tenant_id, method, path FROM audit_log").rows).toEqual([
+      { identity: "owner@example.com", tenant_id: "alpha", method: "GET", path: "/hosted/tenants/alpha/report" },
+    ]);
+  });
+
   it("runs only in the tick of its own UTC hour", async () => {
     start();
     await tenant(bound, "alpha");

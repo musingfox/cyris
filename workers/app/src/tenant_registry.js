@@ -23,6 +23,7 @@ import {
   spendReport,
 } from "./ai_budget.js";
 import { alertOperator, workerAlert } from "./hosted_alerts.js";
+import { AUDIT_DAY_MS, AUDIT_KEPT_DAYS, AUDIT_SCHEMA, auditLog, recordAccess } from "./hosted_audit.js";
 import RESERVED_IDS from "./hosted_reserved_ids.json";
 import { dumpObject } from "./sqlite_dump.js";
 import {
@@ -88,7 +89,8 @@ export const REGISTRY_NAME = "cyris:registry";
 // token (ADR-0039), made on first use and never read outside this object. `spend_rollup` is each
 // tenant's AI spend per UTC month, which its runs report through SpendGateway (hosted_spend.js),
 // and `tenants.monthly_ai_budget_usd` the allowance a run is checked against as it starts
-// (ai_budget.js, ADR-0038).
+// (ai_budget.js, ADR-0038). `audit_log` is the operator's audit log, one row for each operator
+// request that reached tenant data (hosted_audit.js, ADR-0056).
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -156,7 +158,8 @@ CREATE INDEX IF NOT EXISTS idx_waitlist_attempts_at ON waitlist_attempts(at);
 CREATE INDEX IF NOT EXISTS idx_waitlist_attempts_ip ON waitlist_attempts(ip_hash, at);
 ${SPEND_ROLLUP_SCHEMA}
 ${SPEND_REPORTS_SCHEMA}
-${RUNS_SCHEMA}`;
+${RUNS_SCHEMA}
+${AUDIT_SCHEMA}`;
 
 // The columns a registry created before them lacks, added in place: each is additive and has a
 // default, so a check of the table's own columns is the whole migration (ADR-0032).
@@ -239,6 +242,19 @@ export class TenantRegistry extends DurableObject {
   // (hosted_backup.js). No route loads one back: the registry makes its own tables as it starts.
   exportDump(options) {
     return dumpObject(this.ctx, options);
+  }
+
+  // The operator's audit log (hosted_audit.js, ADR-0056). Records `access`, `{identity, tenant,
+  // method, path, sql}`, stamped `now`, after clearing records past AUDIT_KEPT_DAYS; answers
+  // `{recorded}`, its id, or `{refused}`, writing nothing. No method changes or deletes a record.
+  recordAccess(access, { now = new Date() } = {}) {
+    const keptFrom = stamp(new Date(now.getTime() - AUDIT_KEPT_DAYS * AUDIT_DAY_MS));
+    return recordAccess(this.ctx.storage.sql, access, stamp(now), keptFrom);
+  }
+
+  // `tenant`'s records and those that reached every tenant, oldest first: the operator's list.
+  audit(tenant) {
+    return auditLog(this.ctx.storage.sql, tenant);
   }
 
   // The registered tenants in id order, every one or only those with `status`.
