@@ -314,6 +314,7 @@ Settings (/settings): on the site bar, appears only when authorized
      └─ Onboarding (/onboarding): where /settings sends a deployment with no source
 Sign in (/login): on the site bar in Settings' place, and only when Access redirects the probe; every other probe outcome hides it, the Worker's own 403 and a failed probe included
 Labels (/labels): reached by its URL alone, behind the same sign-in as Settings; not on the site bar
+Account confirm (/account/confirm): reached by a mailed account link alone, with no sign-in; not on the site bar
 ```
 
 - Every page has the site bar at the top; digest and raw also have the issue bar. Navigation does not go
@@ -325,6 +326,9 @@ Labels (/labels): reached by its URL alone, behind the same sign-in as Settings;
   is reached by the URL `docs/operations.md` gives while a sample is being labeled.
 - The interest map (`/interest`) is a container page behind sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, as `/settings` is, with no copy on `pages.dev`, and off for now (§6 *interest*). While it is on, the archive links it in a line under its page head that shows only to a signed-in reader (`.gated`, which the probe reveals unless the answer says `"votes":false`, as a `cyris triage-ui` on D1 does; on its SQLite file it takes votes and reveals the line, ADR-0044).
 - There is no previous or next issue. The use case is reading each day's issue on that day.
+- On the hosted Worker, while a reader's deletion is pending, every page of the site is the pending
+  page (§6 *account*), whose site bar holds `Sign out` alone: there is nowhere else to go until the
+  deletion is cancelled.
 - A back link must point to a path that exists. `/triage` is a 404 in production.
 
 ## 6. Page layouts
@@ -569,7 +573,8 @@ these differences, which keep it blind:
 the Worker's `PROTECTED` only matches a path exactly equal to `/settings` (`workers/app/src/router.js:10`).
 
 The categories' hashes and their order are `SETTINGS_HASHES` in `tests/test_ui_spec.py`; the table lists
-them in that order and says what each holds.
+them in that order and says what each holds. Account is the hosted page's alone, the seventh (owner,
+2026-12-02): a local or cloud deployment has no account, so its page has the first six.
 
 | Category | Contents |
 |---|---|
@@ -579,6 +584,7 @@ them in that order and says what each holds.
 | Notifications | Discord webhook, with a stored value shown masked; a danger `Turn off` uses the destructive confirm, and after it the field is cleared and `Notifications are off.` is shown; then Email to and Email from, shown in full, where an empty Email to means no mail and Save sends a test message before storing the pair |
 | Sources | A type filter (All / RSS / Newsletter) and `Add source`; table columns are name, type, lane, feed or sender, and tags; an RSS source that `cyris doctor` would warn about (the feed health thresholds in `src/cyris/feed_health_rules.json`) shows one line under its name, in the small role coloured `--warn` because a failing feed is an error (§1), saying why, such as `3 failures in a row · HTTP 503` or `no article in 30 days`, and a healthy one shows nothing; a source cyris made carries a `New source` pill after its name, and a stopped one a `Stopped` label; clicking a row, or pressing Enter or Space on it, expands it for editing in place, with focus on the Name field, and `Cancel` puts focus back on the row, or on `Add source` for a new one; a save, retire, stop or restore that fails puts focus back on its button, a retire that lands puts it on `Add source`, and a stop or a restore that lands puts it on the source's row; the form shows only the fields that type needs; `Retire` uses the destructive confirm, and retires the last source like any other: a table with none is a deployment waiting for onboarding; on a newsletter source it reads `Stop` (`Confirm stop` when armed) and keeps the row, marked `Stopped`, and a stopped row's editor shows a primary `Restore` in its place |
 | Tracking | `Add topic` and a table of tracked topics: name, description, threshold and embedding model; a row, its editor, `Cancel`, focus and the locked editor behave as a source's do; the editor holds the name (read-only once saved), the description (multi-line input), the threshold (a number from 0 to 1, with no default) and the embedding model, which a new topic fills with the model the next run embeds with; a topic set for another model shows one line under its name, in the small role coloured `--warn` because the run skips it, saying so; `Remove` uses the destructive confirm. No topic is a valid answer: the table says `No topics yet.` and the category never takes the `--warn` dot |
+| Account | The hosted edition's alone (ADR-0061). Three fields, each a label, one or two sentences of help and a button: `Export data` and `Sign out of all devices` are secondary buttons, `Delete account` a danger one. Export mails a confirmation link, and a notice beside the button says so; signing out ends every session of the tenant at once, this one with it, with no confirm, and goes to `/login`. `Delete account` changes nothing: it opens, in place of its button, a panel saying what happens next, what is deleted and what is kept (**account list**), with a danger `Send confirmation mail`, which changes nothing either and so takes no destructive confirm, and a secondary `Cancel` that closes it. A mailed link opens a panel at the top of the category, `--s-8` above the fields and no wider than `--measure`: a deletion's says what pauses and the days, in the tenant's zone, until which it can be cancelled and from which the data is deleted, with a danger `Delete account` that takes the destructive confirm and a secondary `Don't delete`; an export's says what the file holds, with a primary `Download export` that works once. A link that is spent, past its time or of the other purpose closes its panel, and an error notice at the top of the category says so; a cancelled deletion lands here with an `--accent` notice saying what came back |
 
 - The page width is 1240px. Above 720px, the left side is a 220px category list (label role, with a 2px
   `--accent` left line when selected); below it, the list becomes a horizontally scrollable tab bar at the
@@ -851,6 +857,28 @@ tag on this map.' instead, and only with no active suppression at all does it sa
 
 - **Empty:** with no voted article that carries a tag, one sentence in the small role, 'No voted article carries a
   tag yet.', its command `cyris run` in the data role. No box, no accent and no SVG, as the archive's empty state (archive).
+
+### account
+
+The hosted Worker's two pages outside the settings page (ADR-0061; owner, 2026-12-02), rendered by
+`workers/app/src/hosted_account.js` with the built `style.css` inline, so they load nothing but the
+fonts every page loads. Each has the site bar with one link, the brand unlinked, and a page head with
+`Account` in the label role over the display title; the content is one column no wider than
+`--measure`.
+
+- **Pending:** the only page a reader whose deletion is pending sees, at every page of the site, in
+  the tenant's catalog. The title is `Account paused`, with no `--accent` em, since nothing on it is a
+  positive result (§1 principle 5). Then one line in the body role naming the day the deletion was
+  asked for and the day it is due, as dates (`YYYY-MM-DD`, in the sentence's own role) and never
+  hours, which the tick decides; a field `Paused` with an **account list** of what is paused; a field `Cancel
+  deletion` whose help says what a cancel gives back, then a primary `Cancel deletion` (a form, so it
+  works with no script) and a secondary `Sign out`; and one small line on how long the backups keep
+  the data, linking the privacy policy. The site bar's one link is `Sign out`.
+- **Link:** what a mailed account link opens in a browser with no session, in the catalog the link
+  names. The title is `Your account`; the panel is the one the settings page shows for that link,
+  with the grace period as a count of days, since the tenant and its zone are known only once the
+  press is sent, and the answer then names the day. A page opened without a link says to open it
+  again or ask for a new one. The site bar's one link is `Sign in`.
 
 ### document
 

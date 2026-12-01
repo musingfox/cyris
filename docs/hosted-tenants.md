@@ -93,7 +93,8 @@ These hold whatever a step below does; the code named with each is where it is e
   before the path (`hostRole` in `workers/app/src/hosted_hosts.js`, ADR-0033). The operator host
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
   (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`), the
-  settings page's JSON and files, `/api/vote`, `/privacy`, `/terms` and `/waitlist`, and answers
+  settings page's JSON and files, `/api/vote`, a mailed account link's `/account/...`, `/privacy`,
+  `/terms` and `/waitlist`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
@@ -109,6 +110,16 @@ These hold whatever a step below does; the code named with each is where it is e
   emptied database refuses any write that still reaches it, such as a mail looked up just before
   the deletion or a lost run's container still running (`TenantDb.erase` in
   `workers/app/src/tenant_db.js`).
+- **A reader's own deletion pauses everything of the tenant but its backup until it is done or
+  cancelled.** A tenant whose reader confirmed a deletion is `pending_deletion` for
+  `deletion_grace_days` (14): the tick neither polls nor runs it, its address takes no mail (dropped
+  as an unknown address's), `/api/vote` and every settings route refuse it, and every page of the
+  site shows its reader the page that cancels it. The daily backup still exports it, and your routes
+  still answer it, but `register` sets no status on it: only the reader's cancel, which gives back the
+  status it had, or the tick's deletion ends it. The tick deletes it as `delete-tenant` does once it
+  is due, recorded in the audit log under `system:hourly-tick`, and waits for the next tick if a run
+  still holds it (`workers/app/src/hosted_account.js`,
+  [ADR-0061](decisions/0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md)).
 - **An operator route refuses a browser posting from another site**, before any tenant is looked
   up: every operator POST refuses an `Origin` that is not the Worker's, or a `Sec-Fetch-Site` of
   `cross-site` or `same-site` (`crossSite` in `workers/app/src/hosted_session.js`). The Access
@@ -984,9 +995,10 @@ The pages also make promises that only you keep; nothing in the code does it for
   change the policy and mail the readers as above: the policy names only Cloudflare, Anthropic and
   Discord.
 
-A reader asks for a copy or a deletion at the privacy address, since there is no account page yet.
-Answer only a request mailed from the address the reader signs in with. For a copy, read the
-tenant's latest export as 11.2 does and send the file. For a deletion, within 30 days:
+A reader exports their data and asks for their deletion themselves, under Account on their settings
+page (*The reader's account*, below). A reader may still write to the privacy address. Answer only a
+request mailed from the address the reader signs in with. For a copy, read the tenant's latest export
+as 11.2 does and send the file. For a deletion, within 30 days:
 
 ```bash
 scripts/hosted.sh delete-tenant TENANT
@@ -1021,6 +1033,39 @@ about a day more. It prints the key of the tenant's last export, the date it exp
 has removed it by.
 **Never restore a tenant deleted at a reader's request from a backup.** `restore` still takes a
 deleted tenant as its source (11.3), but only to undo your own mistaken deletion.
+
+### The reader's account
+
+The settings page's Account category, on the hosted page alone
+([ADR-0061](decisions/0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md)):
+
+- **Export data** mails the reader a link, from `CYRIS_HOSTED_MAIL_FROM` with its reply to
+  `contacts.support`, good for 15 minutes and once. Opened in any browser, signed in or not, and
+  pressed, it downloads the tenant's database in the daily backup's format.
+- **Sign out of all devices** ends every session of the tenant at once.
+- **Delete account** mails a link the same way. Once pressed, the tenant is `pending_deletion` for
+  `deletion_grace_days` (14) days (*What the Worker refuses*), the reader is mailed the day it is due
+  and how to cancel, and again `deletion_reminder_days` (3) days before it. The hourly tick then
+  deletes it as `delete-tenant` does, and logs `pending deletion` with what it did, or why it waits.
+  Nothing for you to run. `GET /hosted/tenants/<tenant>/deletion`, the first half of
+  `delete-tenant`, which stops at its prompt, shows the tenant's row, its `status` and
+  `deletion_due_at` among it.
+
+A tenant is mailed at most ten account links a day (the sign-in's `SIGN_IN_TENANT_DAILY_CAP`,
+counted apart from its sign-in links), and its reader one of a kind at most once a minute. The mails
+spend the same Email Service quota as the sign-in.
+
+**Before you deploy this change, mail every reader.** It changes the privacy policy's
+`privacy.rights` and `privacy.deletion` (`updated` 2026-12-02), which touch a reader's rights, so
+mail each reader the change at least `notice_days` (7) days before you deploy it, as *The privacy
+policy and terms* says. The code does not send this mail.
+
+To check it with a reader's address of your own: on `READER_URL/settings#account`, press Export data,
+open the mailed link in a private window and press Download export; the file is a `.jsonl.gz` whose
+first line is `{"format": "cyris-sqlite-dump", "version": 1}`. Press Delete account, then Send
+confirmation mail, open that link in a signed-in browser (it lands on the settings page's panel),
+press Delete account twice, and see every page show the pending page; press Cancel deletion and see
+the settings page's notice.
 
 ### The reader's settings page
 

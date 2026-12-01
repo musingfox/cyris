@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant edits its settings and sources on a page the hosted Worker renders
 
+> Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the settings JSON also takes the account writes, and refuses every route while the tenant's deletion is pending.
+
 > Amended by [ADR-0060](0060-a-hosted-tenant-has-one-reader-and-its-sign-in-shares-nothing-with-another.md)
 > (proposed, 2026-12-02). *CSRF*'s "No form token" no longer holds: the settings page carries a
 > form token bound to its session, and every write must send it back as well as this Worker's

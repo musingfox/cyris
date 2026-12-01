@@ -697,8 +697,9 @@ and every path on any other host, is a 404. The Worker has separate doors, each 
 credential, and none opens another: the operator's routes take the Access JWT of an identity
 `CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session, for the
 one reader a tenant has, and a settings write also the form token its page was served with
-(ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); and the privacy
-policy, the terms and the waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
+(ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); a mailed account
+link's page and press take the link alone, which confirms an export or a deletion for the tenant
+it was mailed for (ADR-0061); and the privacy policy, the terms and the waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
 
@@ -708,15 +709,22 @@ site's, and every other path is one of the Worker's routes or the 404:
 /<YYYYMMDD>-<n>            one issue: n is the period's fixed number, morning 1, evening 2
 /<YYYYMMDD>-<n>-raw        its raw page; rows stay /<YYYY-MM-DD>-<period>[-raw].html
 /favicon.svg               the site's icon
-/settings · /api/settings* · /api/sources* · /api/topics · /static/*
-                           the shared settings page and its JSON and files (ADR-0043)
+/settings · /api/settings* · /api/sources* · /api/topics · /api/account/* · /static/*
+                           the shared settings page and its JSON and files (ADR-0043); the
+                           hosted page's Account category is its alone (ADR-0061)
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
+/account/confirm · POST /account/{delete,export}
+                           a mailed account link, no session needed (ADR-0061)
+POST /account/cancel       the end of a pending deletion, from the page that shows it
 /login* · /logout · /privacy · /terms · POST /waitlist
                            the sign-in, the legal pages and the waitlist
 ```
 
 A page asked for with no session sends the reader to `/login?next=<page>`, and the sign-in returns
-there; any `next` that is not a page of the site returns to `/` (ADR-0060). A page answers
+there; any `next` that is not a page of the site returns to `/` (ADR-0060). While a tenant's reader
+has its deletion pending, every page above is the one page that cancels it, every settings route
+answers 409, and the tenant is neither polled nor run and takes no mail or vote; the hourly tick
+deletes it, as the operator's deletion does, once its grace period is up (ADR-0061). A page answers
 `Cache-Control: no-store`, since one URL serves every tenant's reader. The run
 links these URLs (`ReaderSiteLinks` in `adapters/output/hosted_pages.py`, the URL builder
 `HtmlDigestWriter` and the mail take as `links`), and `tests/test_hosted_config.py` holds the two

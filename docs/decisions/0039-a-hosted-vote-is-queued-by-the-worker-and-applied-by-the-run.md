@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted vote is queued by the Worker from a page token, and applied by the tenant's run
 
+> Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): a vote or a source decision for a tenant whose deletion is pending is refused 409, `deletion_pending`.
+
 > Amended by [ADR-0048](0048-a-hosted-tenants-interest-map-is-a-page-its-run-writes.md)
 > (2026-11-26). The probe's answer no longer carries `settings: false`: the hosted Worker serves
 > the tenant's settings page (ADR-0043) and the interest map its run writes, so a signed-in
