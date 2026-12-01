@@ -6,6 +6,11 @@ decision-makers: ""
 
 # A teaser's page read refuses a non-public address by how the host is written, and resolves no name
 
+> Amended by [ADR-0058](0058-a-run-containers-private-egress-is-left-to-cloudflares-network.md)
+> (2026-12-01): the premise below, that a run container has nothing listening and no private
+> network, was measured for a hosted run container there, and the container's egress is left
+> without an interception.
+
 ## Context and Problem Statement
 
 After the holds and before the pipeline, a run reads each teaser's page
