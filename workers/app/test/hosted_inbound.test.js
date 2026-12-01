@@ -282,6 +282,25 @@ describe("the hosted Worker's email() handler", () => {
     expect(rows(bound.TENANT_DB, "bravo")).toHaveLength(1);
   });
 
+  it("drops a message looked up just before its tenant's deletion and stored after it, leaving no row", async () => {
+    const { alpha } = await addressed("alpha");
+    const registry = tenantRegistry(env);
+    const lookUp = registry.inboundTenant.bind(registry);
+    vi.spyOn(registry, "inboundTenant").mockImplementation(async (address) => {
+      const tenant = lookUp(address);
+      expect((await operator("POST", "/hosted/tenants/alpha/delete")).status).toBe(200);
+      return tenant;
+    });
+    logs.length = 0;
+
+    const late = message(`${alpha}@${DOMAIN}`);
+    await worker.email(late);
+
+    expect(late.answered).toEqual([]);
+    expect(logs).toContain(JSON.stringify(["inbound dropped", { tenant: "alpha", why: "this tenant was deleted" }]));
+    expect(bound.TENANT_DB.getByName("alpha").tables()).toEqual({});
+  });
+
   it("drops a message too large, or past the queue's cap, as silently, and stores neither", async () => {
     const { alpha } = await addressed("alpha");
     const to = `${alpha}@${DOMAIN}`;
