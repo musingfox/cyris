@@ -53,6 +53,10 @@
         .panel { background: var(--bg-elev); border: 1px solid var(--border); }
         .panel + .panel { margin-top: var(--s-5); }
         .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); padding: var(--s-3) var(--s-5); background: var(--surface); border-bottom: 1px solid var(--border); }
+        .panel-body { display: grid; gap: var(--s-5); padding: var(--s-5); }
+        .panel-body .block { display: grid; gap: var(--s-2); }
+        .account-list { display: grid; gap: var(--s-2); padding-left: var(--s-6); }
+        .account-list strong { color: var(--text); font-weight: 500; }
         .list-row { display: grid; align-items: center; gap: var(--s-4); padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--border); transition: background-color var(--t-fast); }
         .list-row:last-child { border-bottom: 0; }
         .list-row:hover { background: var(--surface); }
