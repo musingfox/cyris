@@ -1,7 +1,7 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-02
-decision-makers: ""
+decision-makers: "the owner"
 ---
 
 # A hosted tenant has one reader, and its sign-in and settings share nothing with another tenant's
