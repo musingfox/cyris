@@ -125,7 +125,7 @@ function privacyBody(t) {
     section(
       t("privacy.rights_heading"),
       paragraph(t("privacy.rights", { privacy: LEGAL.contacts.privacy, ...answer, deletion })) +
-        paragraph(t("privacy.deletion", { days: deletion })),
+        paragraph(t("privacy.deletion", { days: deletion, grace: String(LEGAL.deletion_grace_days) })),
     ) +
     paragraph(t("privacy.changes", { days: String(LEGAL.notice_days) })) +
     contacts(t)

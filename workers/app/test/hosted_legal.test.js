@@ -206,6 +206,20 @@ describe("what the privacy policy states", () => {
     expect(english).toContain(`If the beta is to end, we tell you at least ${LEGAL.end_notice_days} days before`);
   });
 
+  it("sends a reader to the settings page for a copy or a deletion, with the deletion's grace period", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+    const grace = LEGAL.deletion_grace_days;
+
+    expect(english).not.toContain("There is no page for this yet");
+    expect(chinese).not.toContain("目前還沒有可自行處理的頁面");
+    expect(english).toContain("You can download a copy of your data, or ask to delete it, yourself under Account on your settings page");
+    expect(english).toContain(`everything in your digest pauses for ${grace} days, and you can sign in and cancel until they are up`);
+    expect(chinese).toContain("您可以在設定頁的「帳號」自行下載資料的複本，或要求刪除");
+    expect(chinese).toContain(`您精選摘要的一切暫停 ${grace} 天，期間您可以登入並取消`);
+    expect(grace).toBeLessThan(LEGAL.deletion_days);
+  });
+
   it("names what a deletion leaves behind", async () => {
     const english = block(await (await call("/privacy")).text(), "en");
 
