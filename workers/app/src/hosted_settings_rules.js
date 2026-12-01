@@ -115,7 +115,8 @@ const endsWithAny = (host, suffixes) => suffixes.some((suffix) => host.endsWith(
 // public domain name and not an IP address, and not this Worker's own host (`ownHosts`, in lower
 // case) or any workers.dev name. The host is the URL parser's, so a numeric host in any spelling
 // it reads as an address (`0x7f.1`, `2130706433`) is caught as the address. No DNS lookup: a
-// public name that resolves to a private address is not caught here (ADR-0040).
+// public name that resolves to a private address is not caught here, and Cloudflare's egress
+// refuses it at the fetch (ADR-0057).
 export function urlRefusal(raw, ownHosts = []) {
   const rules = POLICY.source_url;
   if (typeof raw !== "string" || raw.trim() === "") return { reason: "url_invalid" };

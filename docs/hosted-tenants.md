@@ -1010,9 +1010,9 @@ To check it on a trial tenant, after a deploy that built the page:
    `.localhost`, `.local`, `.internal` or `.arpa` name, either of this Worker's hosts or any
    `workers.dev` name is refused at the save, and a feed that redirects to one fails its poll with
    `refused` in the `feed failed` line. Nothing looks a name up in DNS, so a public name that
-   resolves to a private address is not refused: the gap
-   [ADR-0040](decisions/0040-a-hosted-tenant-edits-its-settings-on-the-hosted-worker.md) records
-   under its consequences.
+   resolves to a private address is saved, and its poll fails on Cloudflare's own 530 with
+   `error code: 1016` instead
+   ([ADR-0057](decisions/0057-a-hosted-feed-url-is-held-by-its-host-and-cloudflares-egress.md)).
 8. On Model, set Vote similarity to On and press Save. The notice reads `Saving…` while the save
    is out, never `Checking the embedder…`, then `Not checked here: the service's operator provides
    the embedder.` and that the next run picks it up; nothing calls Workers AI yet. Once alpha has
