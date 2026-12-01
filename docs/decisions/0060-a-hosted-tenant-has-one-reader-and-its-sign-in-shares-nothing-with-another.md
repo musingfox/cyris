@@ -28,7 +28,7 @@ found what one-reader-per-tenant, decided only by the session, still needed:
   reached it in about 17 hours, and then no reader of any tenant was mailed a link (ADR-0033,
   *Consequences*).
 
-The card also asked that a reader sent to sign in from a page return to it, through no open
+The owner also asked that a reader sent to sign in from a page return to it, through no open
 redirect, and that a reply to the sign-in mail reach the operator's support address.
 
 ## Decision Drivers
@@ -67,7 +67,7 @@ The caps on asking for a link:
 
 Chosen: "refuse it until the operator revokes the first", "a form token derived from the session's
 own token", and "a cap per address in an hour and a cap per tenant in a day". The owner decided one
-reader per tenant; the three mechanisms below are this card's.
+reader per tenant; the three mechanisms below are this record's.
 
 * **One reader per tenant.** `TenantRegistry.invite` refuses an address for a tenant whose list
   already holds another, 409, `<tenant> already has a reader, <address>; revoke it first`. Inviting
@@ -119,7 +119,7 @@ reader per tenant; the three mechanisms below are this card's.
   tenants holds another tenant's reader.
 * Good, because the form token needs no row and no column, and ends with its session.
 * Bad, because a stranger who knows a reader's address can hold that reader for longer: past ten
-  asks in a day, about three and a half hours of asking at the address's pace, the reader gets no
+  asks in a day, about three hours of asking at the address's pace, the reader gets no
   link until the first of those asks is a day old. Before, a hold of one reader lasted until an
   hour after the asking stopped. The operator's re-invite still mails a link at once.
 * Bad, because the cost of a flood now grows with the tenant count: at most ten mails a day per
