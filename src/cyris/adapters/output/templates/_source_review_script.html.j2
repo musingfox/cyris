@@ -27,6 +27,7 @@
         const FAILED = {
             signedOut: {{ t("digest.source_review_signed_out") | tojson }},
             tokenExpired: {{ t("digest.source_review_token_expired") | tojson }},
+            deletionPending: {{ t("vote.deletion_pending") | tojson }},
             refused: (status) => {{ t("digest.source_review_refused", status="%STATUS%") | tojson }}.replace('%STATUS%', status),
             unanswered: {{ t("digest.source_review_unanswered") | tojson }},
         };
@@ -97,6 +98,11 @@
                     return FAILED.signedOut;
                 }
                 if (resp.type === 'opaqueredirect') return FAILED.signedOut;
+                // The hosted Worker's answer while the reader's own deletion is pending (ADR-0061).
+                if (resp.status === 409) {
+                    const body = await resp.json().catch(() => ({}));
+                    if (body.code === 'deletion_pending') return FAILED.deletionPending;
+                }
                 return FAILED.refused(resp.status);
             } catch {
                 return FAILED.unanswered;

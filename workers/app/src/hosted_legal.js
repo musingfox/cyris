@@ -34,8 +34,10 @@ const CHROME = "en";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // The longest a deleted row stays in the backups: an export's lifetime, and the time R2 may take
-// to remove it once expired, in whole days.
-const BACKUP_MOST_DAYS = LEGAL.backup_days + Math.ceil(LEGAL.backup_removal_hours / 24);
+// to remove it once expired, in whole days. The account pages and mails state it too
+// (hosted_account.js), and the settings page's build (`account_terms` in
+// scripts/build_shared_settings.py), which tests/test_build_shared_settings.py holds to this.
+export const BACKUP_MOST_DAYS = LEGAL.backup_days + Math.ceil(LEGAL.backup_removal_hours / 24);
 
 const escape = (text) =>
   String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
