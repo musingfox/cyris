@@ -105,7 +105,7 @@ These hold whatever a step below does; the code named with each is where it is e
   410, the tick neither polls nor runs it, the daily backup does not export it, and mail to its
   former address is dropped as mail to an address never issued is (`deleteTenant` in
   `workers/app/src/tenant_registry.js`,
-  [ADR-0057](decisions/0057-a-deleted-hosted-tenant-keeps-only-its-operating-record.md)). Its
+  [ADR-0059](decisions/0059-a-deleted-hosted-tenant-keeps-only-its-operating-record.md)). Its
   emptied database refuses any write that still reaches it, such as a mail looked up just before
   the deletion or a lost run's container still running (`TenantDb.erase` in
   `workers/app/src/tenant_db.js`).

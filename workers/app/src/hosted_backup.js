@@ -66,7 +66,7 @@ async function sha256Hex(bytes) {
 }
 
 // Every export of the day `now` falls on, in UTC: each registered tenant's, paused or active, but
-// never a deleted one's, whose data is gone (ADR-0057), then the registry's, one at a time so one export is held at once. The registry's is last, so its
+// never a deleted one's, whose data is gone (ADR-0059), then the registry's, one at a time so one export is held at once. The registry's is last, so its
 // key in R2 says the backup reached its end (checkBackup). Any failure is alerted and the next
 // export goes on. Never throws. Answers what it did, and logs it as one line.
 export async function backupAll(env, { now = new Date() } = {}) {
@@ -181,7 +181,7 @@ export async function restoreExport(env, { date, from, into }) {
 // and `backup_days` (hosted_legal.json), R2 usually taking up to `backup_removal_hours` more:
 // `{date, key, purge_by}`. Looked for from the date `now` falls on back `backup_days` days, past
 // which the lifecycle keeps none, so null when there is none, and `{unread}` when R2 cannot be
-// asked. Reads R2 and writes nothing: a deleted tenant's exports are left to expire (ADR-0057).
+// asked. Reads R2 and writes nothing: a deleted tenant's exports are left to expire (ADR-0059).
 export async function lastExport(env, tenant, { now = new Date() } = {}) {
   const bucket = env[BACKUP_BINDING];
   if (!bucket) return { unread: `the Worker has no ${BACKUP_BINDING} binding` };

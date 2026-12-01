@@ -838,7 +838,7 @@ case "${1:-}" in
     call "$new" POST "/hosted/tenants/$new/restore?date=$date&from=$tenant" "$out/$new.json" || finish "$new"
     ;;
   delete-tenant)
-    # delete-tenant TENANT: delete one tenant's data for good (ADR-0057); `delete` is the whole
+    # delete-tenant TENANT: delete one tenant's data for good (ADR-0059); `delete` is the whole
     # Worker's. It prints what will go, the registry's rows of TENANT and its database's tables, and
     # deletes only once TENANT is typed again. TENANT stays registered as deleted, and its id is
     # never taken again; its runs, spend and audit records stay. R2 is not touched: its exports

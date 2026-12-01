@@ -37,7 +37,7 @@
 //   GET  /hosted/tenants/<tenant>/members                   the tenant's invite list
 //   POST /hosted/tenants/<new>/restore?date=D&from=T        T's export of day D into the new id <new>
 //   GET  /hosted/tenants/<tenant>/deletion                  what deleting the tenant would remove
-//   POST /hosted/tenants/<tenant>/delete                    delete the tenant's data, for good (ADR-0057)
+//   POST /hosted/tenants/<tenant>/delete                    delete the tenant's data, for good (ADR-0059)
 //   GET  /hosted/tenants/<tenant>/audit                     the audit log's records for the tenant (hosted_audit.js)
 //
 // On the reader host, each to a session, for the session's own tenant:
@@ -390,7 +390,7 @@ async function operatorRoute(request, url, env, deps) {
   const registered = await deps.tenant(tenant);
   if (!registered) return json({ error: `${tenant} is not a registered tenant` }, 404);
 
-  // What deleting the tenant would remove, then its deletion (ADR-0057): first the registry's rows
+  // What deleting the tenant would remove, then its deletion (ADR-0059): first the registry's rows
   // that let a reader or a mail in, then every table of its own object. Both answer for a tenant
   // already deleted, so a deletion cut short between the two is finished by asking again.
   if (action === "deletion") return json(await deps.deletion(tenant));

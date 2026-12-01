@@ -199,7 +199,7 @@ const hosted = {
         last_export: await lastExport(env, tenant),
       }),
       // The registry first: once it holds the tenant as deleted, no run, poll, mail or reader
-      // reaches its object, which is then emptied. R2 is left alone (ADR-0057).
+      // reaches its object, which is then emptied. R2 is left alone (ADR-0059).
       deleteTenant: async (tenant) => {
         const answer = await registry().deleteTenant(tenant);
         if (answer.refused) return answer;

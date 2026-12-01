@@ -417,7 +417,7 @@ describe("the operator's registry", () => {
   });
 });
 
-// The operator's deletion of one tenant (ADR-0057): what goes from the registry, what stays, and
+// The operator's deletion of one tenant (ADR-0059): what goes from the registry, what stays, and
 // that the tenant stays deleted.
 describe("the registry's deletion of a tenant", () => {
   const TENANT_RUN = { getByName: () => ({ startRun: async () => ({ started: true }) }) };

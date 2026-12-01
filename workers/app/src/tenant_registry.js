@@ -280,7 +280,7 @@ export class TenantRegistry extends DurableObject {
   // not it was registered. Without one, an absent tenant is registered as active and a present
   // one keeps its status, so registering again never resumes a paused tenant. An id
   // `refuseTenantId` refuses, a status outside TENANT_STATUSES, or a deleted tenant's id, whose
-  // status never changes and which no new tenant takes (ADR-0057), writes nothing and answers
+  // status never changes and which no new tenant takes (ADR-0059), writes nothing and answers
   // `{refused}`, the reason: an answer and not a throw, so the caller can tell the operator's
   // mistake from a registry that failed.
   register(id, { status, now = new Date() } = {}) {
@@ -308,7 +308,7 @@ export class TenantRegistry extends DurableObject {
   // Deletes every row of `id` that holds a reader's address or lets a reader or a mail in, and its
   // spend report ids, and marks it deleted, for good: no session of it opens again, no address of
   // it takes mail, and the tick, the backup, the run routes and `register` pass it by. Its row, its
-  // runs, its `spend_rollup` and its audit records are kept (ADR-0057). The statements run in one
+  // runs, its `spend_rollup` and its audit records are kept (ADR-0059). The statements run in one
   // synchronous turn of the object, which commits them together. Answers `{tenant, deleted}`, its
   // row and how many rows went from each table; a deleted tenant is deleted again with nothing
   // left to go. `{refused, status}` for an id the registry does not hold, and for a tenant with a

@@ -78,7 +78,7 @@ const SCHEDULE_COPY = [SCHEDULE_KEY, TIMEZONE_KEY];
 
 // The key erase() leaves in the object's own key-value storage once deleteAll() has emptied it,
 // which no table holds and no dump carries; and what every entry that could create a table
-// answers once it is set (ADR-0057).
+// answers once it is set (ADR-0059).
 const ERASED = "erased";
 const ERASED_REFUSAL = "this tenant was deleted";
 
@@ -281,7 +281,7 @@ export class TenantDb extends DurableObject {
   // Every table and row of the tenant gone, its newsletter and vote queues with them
   // (storage.deleteAll), and the ERASED marker left, so this object refuses every later write,
   // whatever had looked the tenant up before the registry held it as deleted: the operator's
-  // deletion of the tenant (ADR-0057). The flag is set before the first await, so no event
+  // deletion of the tenant (ADR-0059). The flag is set before the first await, so no event
   // between the two storage calls writes either. Erasing again empties nothing more and leaves
   // the marker, so a deletion cut off between the two is finished by running it again. Answers
   // `{tables}`, the tables it held.
