@@ -134,15 +134,17 @@ describe("the registry's sign-in", () => {
 
   it("holds no tenant's reader for a flood of any number of other tenants, sharing no budget between them", () => {
     const registry = signInRegistry();
-    // Twenty tenants, each reader asked for as fast as anyone may, a whole day long: under the
-    // shared daily ceiling this replaced, three were enough to hold every tenant.
+    // Twenty tenants, each reader asked for as fast as a link can be issued, the address cap's pace,
+    // a whole day long: under the shared daily ceiling this replaced, three were enough to hold every
+    // tenant. Asking at the gap's pace instead adds only refused asks, and made the test exceed
+    // vitest's 5 s timeout on a CI runner.
     const flooded = Array.from({ length: 20 }, (_, i) => [`flood${i}`, `reader${i}@example.com`]);
     for (const [tenant, email] of flooded) {
       registry.register(tenant, { now: AT });
       registry.invite(tenant, email, { now: AT });
     }
     let issued = 0;
-    for (let ms = 0; ms < SIGN_IN_DAY_MS; ms += step) {
+    for (let ms = 0; ms < SIGN_IN_DAY_MS; ms += SIGN_IN_HOUR_MS / SIGN_IN_ADDRESS_CAP + 1000) {
       for (const [, email] of flooded) if (ask(registry, email, `h-${email}-${ms}`, ms).tenant) issued++;
     }
     expect(issued).toBe(flooded.length * SIGN_IN_TENANT_DAILY_CAP);
