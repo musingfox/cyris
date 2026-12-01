@@ -121,6 +121,8 @@ def _environment(tag: str, search_path: tuple[Path, ...]) -> Environment:
     env.globals["issue_hour"] = functools.partial(issue_hour, env.globals["t"])
     env.globals["issue_name"] = functools.partial(issue_name, env.globals["t"])
     env.globals["ui_lang"] = tag
+    # A page rendered with `links` of its own links its site by those instead (`SiteLinks`).
+    env.globals["links"] = SITE_LINKS
     return env
 
 
@@ -213,6 +215,41 @@ class HeadlineCard:
     topics_lang: str = ""
 
 
+class SiteLinks:
+    """Where a page links the pages of its own site: an issue, its raw page, the archive, the icon.
+
+    These are the file names themselves, relative, as a Pages site and a local archive serve
+    them, and a mail's absolute links built on them. A hosted tenant's site is served at the root
+    of the reader host under other names (`hosted_pages.ReaderSiteLinks`, ADR-0029); the files
+    are stored under these names in either edition.
+    """
+
+    archive = "index.html"
+    favicon = "favicon.svg"
+
+    def issue(self, date: str, period: str) -> str:
+        return HtmlDigestWriter.digest_filename(date, period)
+
+    def raw(self, date: str, period: str) -> str:
+        return HtmlDigestWriter.raw_filename(date, period)
+
+    def archive_url(self, site: str) -> str:
+        """The archive of `site`, absolute: its root, or its `index.html` when `site` has a path.
+
+        A site at a host's root keeps `/`, the address a self-hosted mail has always linked.
+        """
+        return f"{site}/index.html" if urlsplit(site).path else f"{site}/"
+
+    def raw_url(self, site: str, date: str, period: str) -> str:
+        """An issue's raw page in `site`, absolute, at the clean URL Pages serves it at."""
+        return f"{site}/{self.raw(date, period).removesuffix('.html')}"
+
+
+# The links of every page that names no others: the settings, labels and onboarding pages a
+# deployment's own server renders, and any page rendered with none named.
+SITE_LINKS = SiteLinks()
+
+
 class HtmlDigestWriter:
     """Renders DigestContent as a newspaper-style HTML page."""
 
@@ -233,6 +270,7 @@ class HtmlDigestWriter:
         starts: Callable[[], Mapping[tuple[str, str], datetime]] | None = None,
         settings_path: str = SETTINGS_PATH,
         interest_path: str = INTEREST_PATH,
+        links: SiteLinks = SITE_LINKS,
         list_sources: Callable[[], Mapping[str, SourceConfig]] | None = None,
         forwarded_urls: Callable[[], Collection[str]] | None = None,
     ):
@@ -257,6 +295,9 @@ class HtmlDigestWriter:
             interest_path: Where the archive's Interest link leads: `/interest` on a
                 deployment's own host, the interest page a hosted tenant's run writes on the
                 hosted Worker (`hosted_pages.tenant_interest_path`, ADR-0048)
+            links: Where every page links an issue, its raw page, the archive and the icon: the
+                file names on a deployment's own site, a hosted tenant's reader URLs on the
+                hosted Worker (`hosted_pages.ReaderSiteLinks`, ADR-0029)
             list_sources: Reads the sources as the store holds them at render time, so a card
                 whose source cyris made and the reader has not decided on is marked new, and
                 one whose source the reader stopped is marked stopped, a source made this very
@@ -271,6 +312,7 @@ class HtmlDigestWriter:
         self.starts = starts
         self.settings_path = settings_path
         self.interest_path = interest_path
+        self.links = links
         self.list_sources = list_sources
         self.forwarded_urls = forwarded_urls
 
@@ -345,6 +387,7 @@ class HtmlDigestWriter:
 
         return template.render(
             settings_path=self.settings_path,
+            links=self.links,
             date=content.date,
             period=content.period,
             # The receipt the publish step's live check reads back (`publish._page_is_live`).
@@ -493,6 +536,7 @@ class HtmlDigestWriter:
 
         return template.render(
             settings_path=self.settings_path,
+            links=self.links,
             interest_path=self.interest_path if INTEREST_MAP_ENABLED else None,
             digests=digests,
             latest=latest,
@@ -586,6 +630,7 @@ class HtmlDigestWriter:
             .get_template("raw.html.j2")
             .render(
                 settings_path=self.settings_path,
+                links=self.links,
                 date=date,
                 period=period,
                 started_at=started_at,
@@ -616,6 +661,7 @@ class HtmlDigestWriter:
         ]
         return self.env.get_template("interest.html.j2").render(
             settings_path=self.settings_path,
+            links=self.links,
             graph=graph,
             map_nodes=map_nodes,
             map_edges=[[edge.a, edge.b] for edge in graph.edges],

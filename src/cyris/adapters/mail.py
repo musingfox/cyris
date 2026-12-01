@@ -15,7 +15,7 @@ import httpx
 from cyris.adapters.cloudflare import API_ROOT, TIMEOUT_SECONDS
 from cyris.adapters.notify import redact_webhook_tokens
 from cyris.adapters.output.email_digest import raw_page_url, render_digest_email
-from cyris.adapters.output.html_digest import issue_language
+from cyris.adapters.output.html_digest import SITE_LINKS, SiteLinks, issue_language
 from cyris.adapters.run_alert import alert_message
 from cyris.domain.layers import Sand, layer_by_lane
 from cyris.domain.models import DigestContent, DigestItem, DigestSection
@@ -79,6 +79,7 @@ def build_digest_mail(
     degraded: bool = False,
     *,
     language: str = "",
+    links: SiteLinks = SITE_LINKS,
 ) -> tuple[str, str]:
     """The subject and plain-text body: Tracking, Stories and Topics, as the HTML part has them.
 
@@ -105,7 +106,7 @@ def build_digest_mail(
         ),
     ]
     if not content.articles_included:
-        if raw_url := raw_page_url(content, digest_url, raw_page):
+        if raw_url := raw_page_url(content, digest_url, raw_page, links):
             lines.append(t("mail.empty_raw_at", url=raw_url))
         else:
             lines.append(t("issue.empty"))
@@ -157,10 +158,12 @@ async def send_digest_mail(
     account_id: str,
     token: str,
     language: str = "",
+    links: SiteLinks = SITE_LINKS,
 ) -> dict[str, str]:
     """Mail one issue's announcement; return the outcome for the run summary.
 
     `language` is the current `digest.output_language`, which words an issue stored with none.
+    `links` is where the issue's site keeps its raw page and archive (`html_digest.SiteLinks`).
 
     The outcome is `{"status": "delivered"}` or `"queued"`, `{"status": "skipped"}`
     without a recipient, or `{"status": "failed", "reason": ...}`. Failures are logged
@@ -170,10 +173,10 @@ async def send_digest_mail(
     if not recipient:
         return {"status": "skipped"}
     subject, text = build_digest_mail(
-        content, digest_url, publish_failed, raw_page, degraded, language=language
+        content, digest_url, publish_failed, raw_page, degraded, language=language, links=links
     )
     html = render_digest_email(
-        content, digest_url, raw_page, publish_failed, degraded, language=language
+        content, digest_url, raw_page, publish_failed, degraded, language=language, links=links
     )
     try:
         status = await send_mail(account_id, token, sender, recipient, subject, text, html)

@@ -366,6 +366,21 @@ class TestDigestMailText:
             "https://digest.example.org/2026-09-27-morning-raw"
         ) in text
 
+    def test_an_empty_issue_links_all_articles_where_its_links_put_it(self):
+        class Named:
+            def raw_url(self, site: str, date: str, period: str) -> str:
+                return f"{site}/all/{date}/{period}"
+
+        _, text = build_digest_mail(
+            self._empty(),
+            "https://digest.example.org/2026-09-27-morning",
+            raw_page=True,
+            links=Named(),
+        )
+
+        assert "https://digest.example.org/all/2026-09-27/morning" in text
+        assert "-raw" not in text
+
     @pytest.mark.parametrize(
         ("digest_url", "raw_page"),
         [("https://digest.example.org/2026-09-27-morning", False), ("", True)],

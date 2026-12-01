@@ -6,7 +6,7 @@
     <meta name="color-scheme" content="dark">
     <title>CYRIS // {{ t("site.archive") }}</title>
     <meta name="description" content="{{ t("index.description") }}">
-    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="{{ links.favicon }}" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Geist+Mono:wght@300;400;500;600&display=swap">
@@ -50,7 +50,7 @@
     </style>
 </head>
 <body>
-    {% macro actions(issue) %}<span class="actions"><a class="btn secondary sm digest-link" href="{{ issue.filename }}">{{ t("issue.digest") }}</a>{% if issue.raw_filename %}<a class="btn secondary sm" href="{{ issue.raw_filename }}">{{ t("issue.all_articles") }}</a>{% endif %}</span>{% endmacro %}
+    {% macro actions(issue) %}<span class="actions"><a class="btn secondary sm digest-link" href="{{ links.issue(issue.date, issue.period) }}">{{ t("issue.digest") }}</a>{% if issue.raw_filename %}<a class="btn secondary sm" href="{{ links.raw(issue.date, issue.period) }}">{{ t("issue.all_articles") }}</a>{% endif %}</span>{% endmacro %}
     {% include "_site_bar.html.j2" %}
     <div class="container">
         <div class="page-head">

@@ -1924,6 +1924,62 @@ def test_a_hosted_tenants_pages_link_its_archive_and_settings_within_its_site(tm
         assert urljoin(served_at[name], settings[1]) == "/t/alpha/settings", name
 
 
+class _NamedLinks(html_digest.SiteLinks):
+    """Links no page makes by default, so each one a page draws from them is seen."""
+
+    archive = "/past"
+    favicon = "/icon.svg"
+
+    def issue(self, date: str, period: str) -> str:
+        return f"/issue/{date}/{period}"
+
+    def raw(self, date: str, period: str) -> str:
+        return f"/issue/{date}/{period}/all"
+
+
+def _own_links(html: str) -> set[str]:
+    """Every href a page makes to its own site: no scheme, no fragment."""
+    hrefs = re.findall(r"""(?:href|data-gated-href)=["']([^"']*)["']""", html)
+    return {h for h in hrefs if not re.match(r"[a-z]+:", h) and not h.startswith("#")}
+
+
+def test_a_writer_given_links_links_its_site_by_them_on_every_page(tmp_path):
+    """The URL builder reaches every link a page makes to its site: the issue bar, the archive's
+    rows, the site bar, the icon and the empty issue's raw link."""
+    pages = _issue_pages(tmp_path, links=_NamedLinks())
+    empty = HtmlDigestWriter(tmp_path, links=_NamedLinks()).render(
+        _content("2026-04-15", "evening", articles_included=0), raw_page=True
+    )
+
+    expected = {
+        "/past",
+        "/icon.svg",
+        "/settings",
+        "/login",
+        "/logout",
+        "/issue/2026-04-15/evening",
+        "/issue/2026-04-15/evening/all",
+    }
+    for name, html in pages.items():
+        assert _own_links(html) == expected, name
+    assert 'href="/issue/2026-04-15/evening/all"' in empty.split('class="small issue-note"')[1]
+
+
+def test_the_default_links_are_the_file_names_each_page_has_always_linked(tmp_path):
+    pages = _issue_pages(tmp_path)
+
+    for name, html in pages.items():
+        assert _own_links(html) == {
+            "index.html",
+            "favicon.svg",
+            "/settings",
+            "/login",
+            "/logout",
+            "2026-04-15-evening.html",
+            "2026-04-15-evening-raw.html",
+        }, name
+
+
 def test_the_site_bar_can_mark_settings_as_the_current_page(tmp_path):
     env = HtmlDigestWriter(tmp_path).env
     wrapper = '{% with current="settings" %}{% include "_site_bar.html.j2" %}{% endwith %}'
