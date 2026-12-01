@@ -10,6 +10,7 @@
 // leaves the archive public.
 
 import { jwtVerify } from "jose";
+import { crossSite } from "./hosted_session.js";
 import { answerDecision, isDecisionBody } from "./source_review.js";
 import { typeScaleStyle } from "./type_scale.js";
 
@@ -284,6 +285,14 @@ export async function handleRequest(request, env, deps) {
   if (PROTECTED(url.pathname) || privateArchive(env)) {
     const refusal = await accessRefusal(request, env, deps);
     if (refusal) return json({ error: "forbidden", detail: refusal }, 403);
+  }
+
+  // The Access cookie rides on a request another site's page makes, and the container's own Origin
+  // check is off behind this Worker, so every write is checked here: the same `crossSite` the
+  // hosted Worker applies (ADR-0040 D5). The Worker's own pages send their own Origin, and curl
+  // with a service token sends none, so neither is refused. A GET changes nothing.
+  if (request.method === "POST" && PROTECTED(url.pathname) && crossSite(request)) {
+    return json({ error: "a write is made from this site or with curl, not from another site" }, 403);
   }
 
   // The digest is a static snapshot Cloudflare already holds.
