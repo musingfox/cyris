@@ -1,7 +1,7 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-01
-decision-makers: ""
+decision-makers: "the owner"
 ---
 
 # A deleted hosted tenant keeps only its operating record
@@ -27,8 +27,8 @@ tenant's export still be restored?
 * What stays after a deletion is what `privacy.deletion` lists: the backups until they expire, the
   run records, AI spend and schedule the registry holds under the digest's id, and the record of
   each operator access, none of which holds an email address.
-* A tenant id is a path segment, `/t/<id>`, the name of the tenant's Durable Objects, and the key
-  of its `runs`, `spend_rollup` and `audit_log` rows.
+* A tenant id names the tenant's Durable Objects and its daily exports in R2 (`<date>/<id>.jsonl.gz`),
+  and is the key of its `runs`, `spend_rollup` and `audit_log` rows.
 * The audit log keeps an access 400 days, also after a deletion, and records it before it acts
   (ADR-0056).
 * Mail to an address that no tenant holds is dropped silently, never rejected (ADR-0034).
@@ -78,8 +78,9 @@ the policy already says a backup lives.
   These are the operating record `privacy.deletion` lists, and none of them holds an email address,
   provided the tenant id was not derived from the reader's name or address: the runbook forbids
   that, since the id is what outlives the deletion.
-* **The id is never reused.** A new tenant under the same id would answer old `/t/<id>/` links and
-  inherit the old tenant's runs, spend and audit history, which would then describe someone else.
+* **The id is never reused.** A new tenant under the same id would inherit the old tenant's runs,
+  spend and audit history, which would then describe someone else, and its exports would share
+  the old tenant's R2 keys until those expire.
 * **A held run refuses it.** A deletion while a run is starting or running answers 409: that run's
   container could write rows back into the database the deletion empties.
 * **R2 is not touched.** The exports expire by the bucket's lifecycle rule, `backup_days` (30)
@@ -104,7 +105,7 @@ the policy already says a backup lives.
 
 * Good, because one command erases a tenant's personal data within `deletion_days`, leaving only
   what the policy lists and the backups until they expire.
-* Good, because old links, runs, spend and audit records keep naming the one tenant they were made
+* Good, because runs, spend, audit records and exports keep naming the one tenant they were made
   for.
 * Good, because an operator's mistaken deletion can be undone into a new id for `backup_days`.
 * Bad, because a deleted tenant's data stays in R2 for up to `backup_days` and about a day more,
@@ -140,7 +141,7 @@ record. `tests/test_hosted_script.py` holds the subcommand's confirmation.
 
 * Good, because the registry holds nothing more of the tenant than its runs, spend and audit rows.
 * Bad, because the id becomes free, and a later `register` of it would inherit those rows and
-  answer the old tenant's links.
+  share the old tenant's export keys.
 * Bad, because it removes the schedule the policy says is kept.
 
 ### Reuse `paused`
@@ -171,7 +172,7 @@ record. `tests/test_hosted_script.py` holds the subcommand's confirmation.
 ## More Information
 
 * The product owner decided the status, what is kept and deleted, R2's lifecycle and the restore
-  rule on 2026-12-01; this record is proposed for the owner's review.
+  rule on 2026-12-01, and accepted this record the same day.
 * `privacy.deletion` and `privacy.retention` describe this behaviour unchanged, so the policy's
   text and `updated` stay as they are.
 * ADR-0028 (a tenant's Durable Object), ADR-0030 (the registry), ADR-0034 (the silent drop),
