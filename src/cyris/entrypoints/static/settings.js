@@ -8,13 +8,26 @@ const listJoin = (items) => items.length < 2 ? items.join("")
   : t("settings.list_last", {head: list(items.slice(0, -1)), last: items.at(-1)});
 let state = null;
 
-const TABS = ["model", "digest", "pipeline", "notifications", "sources", "tracking"];
+// Account is the hosted edition's alone (ADR-0061): a page without it has no such category.
+const TABS = ["model", "digest", "pipeline", "notifications", "sources", "tracking", "account"]
+  .filter((tab) => document.querySelector(`.settings-nav a[data-tab="${tab}"]`));
 const SETTINGS_NOTICES = ["model-result", "digest-result", "pipeline-result", "notify-result"];
+
+// A mailed account link, `#<purpose>.<token>`, which the hosted Worker hands this page when the
+// browser holds a session, and `#cancelled`, where a cancelled deletion lands: each opens
+// Account, and leaves the address bar and the history at `#account`, so no token stays there.
+const ACCOUNT_LINK = /^(delete|export)\.([A-Za-z0-9_-]{43})$/;
+let arrived = null;
 
 // The category lives in the hash, not the path: the Worker guards /settings by
 // exact match, and a hash never leaves the browser.
 function route() {
-  const hash = location.hash.slice(1);
+  let hash = location.hash.slice(1);
+  if (TABS.includes("account") && (ACCOUNT_LINK.test(hash) || hash === "cancelled")) {
+    arrived = hash;
+    history.replaceState(null, "", `${location.pathname}#account`);
+    hash = "account";
+  }
   const tab = TABS.includes(hash) ? hash : "model";
   document.querySelectorAll(".tab").forEach((panel) => {
     panel.hidden = panel.dataset.tab !== tab;
@@ -1255,6 +1268,182 @@ const loadTopics = () =>
     });
 
 loadTopics();
+
+// Account (ADR-0061): an export and a deletion, each confirmed by a mailed link, and a sign-out
+// of every device. A link's panel spends its token only on a press: a mail scanner that opened
+// the link spent nothing.
+const accountTab = document.querySelector('.tab[data-tab="account"]');
+if (accountTab) {
+  const graceDays = Number(accountTab.dataset.graceDays);
+  const backupMost = accountTab.dataset.backupMost;
+  let link = null;
+
+  const askLink = async (purpose, button, notice) => {
+    button.disabled = true;
+    show("busy", t("account.sending"), notice);
+    try {
+      show("ok", (await post("/api/account/link", {purpose})).note, notice);
+    } catch (err) {
+      show("err", err.message, notice);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  $("export-ask").addEventListener("click", () => askLink("export", $("export-ask"), "export-result"));
+  $("delete-ask").addEventListener("click", () => askLink("delete", $("delete-ask"), "delete-result"));
+
+  // Delete account only opens the panel that says what a deletion does; nothing changes yet.
+  const openDelete = (open) => {
+    $("delete-panel").hidden = !open;
+    $("delete-open-line").hidden = open;
+    $("delete-open").setAttribute("aria-expanded", String(open));
+    (open ? $("delete-panel") : $("delete-open")).focus();
+  };
+  $("delete-open").addEventListener("click", () => openDelete(true));
+  $("delete-close").addEventListener("click", () => {
+    $("delete-result").hidden = true;
+    openDelete(false);
+  });
+
+  // Every session of this tenant ends, this one with it, so the page goes to the sign-in.
+  $("sign-out-all").addEventListener("click", async () => {
+    const button = $("sign-out-all");
+    button.disabled = true;
+    show("busy", t("account.signing_out"), "sign-out-result");
+    try {
+      await post("/api/account/sign-out");
+      location.assign("/login");
+    } catch (err) {
+      show("err", err.message, "sign-out-result");
+      button.disabled = false;
+    }
+  });
+
+  // The day a deletion confirmed now is due, in the tenant's zone once it is known, else this
+  // browser's: the deletion is that day or later, so the panel's two lines hold either way.
+  const dueDay = () => {
+    const due = new Date(Date.now() + graceDays * 24 * 60 * 60 * 1000);
+    const zone = (state && state.values["general.timezone"]) || browserZone() || "UTC";
+    try {
+      return new Intl.DateTimeFormat("en-CA", {timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit"}).format(due);
+    } catch {
+      return due.toISOString().slice(0, 10);
+    }
+  };
+
+  const closeLink = () => {
+    link = null;
+    $("delete-link-panel").hidden = true;
+    $("export-link-panel").hidden = true;
+  };
+  // A link that is spent, past its time or of the other purpose: its panel goes, and the
+  // category says so at its top.
+  const linkFailed = (text) => {
+    closeLink();
+    show("err", text, "account-notice");
+  };
+
+  function openArrived() {
+    if (!arrived) return;
+    const hash = arrived;
+    arrived = null;
+    closeLink();
+    if (hash === "cancelled") {
+      show("ok", t("account.cancelled"), "account-notice");
+      return;
+    }
+    const [, purpose, token] = ACCOUNT_LINK.exec(hash);
+    link = {purpose, token};
+    $("account-notice").hidden = true;
+    $(`${purpose}-link-panel`).hidden = false;
+    if (purpose === "delete") {
+      const date = dueDay();
+      $("confirm-until").textContent = t("account.confirm_until", {date});
+      $("confirm-from").textContent = t("account.confirm_from", {date, most: backupMost});
+    }
+  }
+  addEventListener("hashchange", openArrived);
+  openArrived();
+
+  // The press that spends a link: its token, and no session or form token, is what the Worker
+  // takes, worded in this page's catalog.
+  const spend = (purpose) => fetch(`/account/${purpose}?lang=${encodeURIComponent(document.documentElement.lang)}`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({token: link.token}),
+    redirect: "manual",
+    referrerPolicy: "same-origin",
+  });
+  const refusedWith = async (res) => (await res.json().catch(() => ({}))).error
+    || t("settings.answered_without_reason", {status: String(res.status)});
+
+  // The spec's destructive confirm: the first press arms Delete account for 3 seconds.
+  let armTimer;
+  const disarm = () => {
+    clearTimeout(armTimer);
+    $("delete-confirm").classList.remove("armed");
+    $("delete-confirm").textContent = t("account.delete");
+  };
+  $("delete-confirm").addEventListener("click", async () => {
+    const button = $("delete-confirm");
+    if (!button.classList.contains("armed")) {
+      button.classList.add("armed");
+      button.textContent = t("account.confirm_delete");
+      armTimer = setTimeout(disarm, 3000);
+      return;
+    }
+    disarm();
+    button.disabled = true;
+    show("busy", t("account.confirming"), "delete-confirm-result");
+    let res;
+    try {
+      res = await spend("delete");
+    } catch (err) {
+      show("err", t("settings.unreachable", {error: err.message}), "delete-confirm-result");
+      button.disabled = false;
+      return;
+    }
+    if (!res.ok) {
+      button.disabled = false;
+      linkFailed(await refusedWith(res));
+      return;
+    }
+    const data = await res.json();
+    // This browser's own tenant now shows only the page that cancels the deletion.
+    if (data.reload) location.assign("/");
+    else show("ok", data.note, "delete-confirm-result");
+  });
+  $("delete-keep").addEventListener("click", () => {
+    disarm();
+    closeLink();
+    $("delete-open").focus();
+  });
+
+  // The export downloads once: the press spends the link, and the file is saved from the answer.
+  $("export-download").addEventListener("click", async () => {
+    const button = $("export-download");
+    button.disabled = true;
+    show("busy", t("account.downloading"), "export-download-result");
+    let res;
+    try {
+      res = await spend("export");
+    } catch (err) {
+      show("err", t("settings.unreachable", {error: err.message}), "export-download-result");
+      button.disabled = false;
+      return;
+    }
+    if (!res.ok) {
+      button.disabled = false;
+      linkFailed(await refusedWith(res));
+      return;
+    }
+    const save = document.createElement("a");
+    save.href = URL.createObjectURL(await res.blob());
+    save.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "")?.[1] || "cyris-export.jsonl.gz";
+    save.click();
+    show("ok", t("account.downloaded"), "export-download-result");
+  });
+}
 
 fetch("/api/settings", {redirect: "manual"})
   .then(parseAnswer)

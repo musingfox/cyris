@@ -51,6 +51,8 @@
     .editor-title { margin-bottom: var(--s-4); }
     .editor-foot { display: flex; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; margin-top: var(--s-5); }
     table.src .target { font-family: var(--font-mono); font-size: calc(14px * var(--type-scale)); color: var(--text-dim); word-break: break-all; }
+    .account-panel { margin-bottom: var(--s-8); max-width: var(--measure); }
+    a.inline { color: var(--text); }
     @media (max-width: 720px) {
       .page { padding-top: var(--s-8); }
       .settings { grid-template-columns: minmax(0, 1fr); gap: var(--s-6); }
@@ -82,6 +84,9 @@
         <a class="label" href="#notifications" data-tab="notifications">{{ t("settings.tab_notifications") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#sources" data-tab="sources">{{ t("settings.tab_sources") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#tracking" data-tab="tracking">{{ t("settings.tab_tracking") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
+        {%- if account %}
+        <a class="label" href="#account" data-tab="account">{{ t("settings.tab_account") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
+        {%- endif %}
       </nav>
 
       <div>
@@ -324,6 +329,108 @@
             </table>
           </div>
         </div>
+        {#- The hosted edition's account (ADR-0061): only the hosted Worker's build passes `account`,
+            the commitments its words state, from workers/app/src/hosted_legal.json; a local or cloud
+            deployment has no account, so its page has no such category. -#}
+        {% if account %}
+        <section class="tab" data-tab="account" data-grace-days="{{ account.grace_days }}" data-backup-most="{{ account.most_days }}" hidden>
+          <div class="tab-head">
+            <h2 class="heading">{{ t("settings.tab_account") }}</h2>
+            <p class="small">{{ t("account.intro") }}</p>
+            <div class="notice" id="account-notice" role="status" hidden></div>
+          </div>
+          <div class="panel account-panel" id="delete-link-panel" hidden>
+            <div class="panel-head"><span class="label">{{ t("account.confirm_delete_title") }}</span></div>
+            <div class="panel-body">
+              <ul class="small account-list">
+                <li>{{ t("account.confirm_paused") }}</li>
+                <li id="confirm-until"></li>
+                <li id="confirm-from"></li>
+              </ul>
+              <div class="actions-line">
+                <button class="btn danger" type="button" id="delete-confirm">{{ t("account.delete") }}</button>
+                <button class="btn secondary" type="button" id="delete-keep">{{ t("account.keep") }}</button>
+                <div class="notice" id="delete-confirm-result" role="status" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div class="panel account-panel" id="export-link-panel" hidden>
+            <div class="panel-head"><span class="label">{{ t("account.download_title") }}</span></div>
+            <div class="panel-body">
+              <p class="small">{{ t("account.download_what") }}</p>
+              <p class="small">{{ t("account.download_once") }}</p>
+              <div class="actions-line">
+                <button class="btn primary" type="button" id="export-download">{{ t("account.download") }}</button>
+                <div class="notice" id="export-download-result" role="status" hidden></div>
+              </div>
+            </div>
+          </div>
+          <div class="form">
+            <div class="field">
+              <span class="label">{{ t("account.export") }}</span>
+              <p class="small">{{ t("account.export_help") }}</p>
+              <div class="actions-line">
+                <button class="btn secondary" type="button" id="export-ask">{{ t("account.export") }}</button>
+                <div class="notice" id="export-result" role="status" hidden></div>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">{{ t("account.sign_out_all") }}</span>
+              <p class="small">{{ t("account.sign_out_all_help") }}</p>
+              <div class="actions-line">
+                <button class="btn secondary" type="button" id="sign-out-all">{{ t("account.sign_out_all") }}</button>
+                <div class="notice" id="sign-out-result" role="status" hidden></div>
+              </div>
+            </div>
+            <div class="field">
+              <span class="label">{{ t("account.delete") }}</span>
+              <p class="small">{{ t("account.delete_help", grace=account.grace_days) }}</p>
+              <div class="actions-line" id="delete-open-line">
+                <button class="btn danger" type="button" id="delete-open" aria-expanded="false" aria-controls="delete-panel">{{ t("account.delete") }}</button>
+              </div>
+              <div class="panel" id="delete-panel" tabindex="-1" hidden>
+                <div class="panel-head"><span class="label">{{ t("account.before_delete") }}</span></div>
+                <div class="panel-body">
+                  <div class="block">
+                    <span class="label">{{ t("account.next_label") }}</span>
+                    <ol class="small account-list">
+                      <li>{{ t("account.next_mail") }}</li>
+                      <li>{{ t("account.next_grace", grace=account.grace_days) }}</li>
+                      <li>{{ t("account.next_cancel") }}</li>
+                      <li>{{ t("account.next_delete", grace=account.grace_days) }}</li>
+                    </ol>
+                  </div>
+                  <div class="block">
+                    <span class="label">{{ t("account.goes_label") }}</span>
+                    <ul class="small account-list">
+                      <li>{{ t("account.goes_digest") }}</li>
+                      <li>{{ t("account.goes_account") }}</li>
+                    </ul>
+                  </div>
+                  <div class="block">
+                    <span class="label">{{ t("account.stays_label") }}</span>
+                    {% set strong = {"strong": ("strong", {})} %}
+                    <ul class="small account-list">
+                      <li>{{ t("account.stays_backups", days=account.backup_days, hours=account.removal_hours, most=account.most_days, elements=strong) }}</li>
+                      <li>{{ t("account.stays_logs", days=account.log_days, elements=strong) }}</li>
+                      <li>{{ t("account.stays_outside", elements=strong) }}</li>
+                      <li>{{ t("account.stays_records", elements=strong) }}</li>
+                      <li>{{ t("account.stays_access", elements=strong) }}</li>
+                    </ul>
+                    <p class="small">{{ t("account.see_policy", elements={"a": ("a", {"class": "inline", "href": "/privacy"})}) }}</p>
+                  </div>
+                  <p class="small">{{ t("account.no_export_during") }}</p>
+                  <div class="actions-line">
+                    <button class="btn danger" type="button" id="delete-ask">{{ t("account.send_delete_mail") }}</button>
+                    <button class="btn secondary" type="button" id="delete-close">{{ t("settings.cancel") }}</button>
+                    <div class="notice" id="delete-result" role="status" hidden></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        {% endif %}
       </div>
     </div>
   </main>

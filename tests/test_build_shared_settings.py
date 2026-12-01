@@ -4,8 +4,9 @@
 `/static/` files the page loads and the two parts of `GET /api/settings` only the Python side
 answers. Each is held here to what a bare TriageServer serves for the same path, so the hosted
 page is the local page, byte for byte, but for its links to the reader site (`ReaderSiteLinks`,
-ADR-0029). The built file is committed, and held here to what the script builds now. What the
-Worker does with the file is `workers/app/test/hosted_shared_settings.test.js`'s.
+ADR-0029) and its Account category (ADR-0061). The built file is committed, and held here to what
+the script builds now. What the Worker does with the file is
+`workers/app/test/hosted_shared_settings.test.js`'s.
 """
 
 import base64
@@ -57,7 +58,48 @@ def _hash(text: str) -> str:
 def test_every_catalog_has_the_page_triageserver_renders_in_it(built) -> None:
     assert set(built["pages"]) == set(catalogs())
     for tag, page in built["pages"].items():
-        assert page["html"] == render_settings_page(tag, READER_SITE_LINKS)
+        account = build_script.account_terms()
+        assert page["html"] == render_settings_page(tag, READER_SITE_LINKS, account)
+
+
+def _categories(html: str) -> list[str]:
+    nav = re.search(r'<nav class="settings-nav".*?</nav>', html, re.DOTALL)[0]
+    return re.findall(r'data-tab="([^"]+)"', nav)
+
+
+def test_only_the_hosted_page_has_the_account_category(built) -> None:
+    """A local or cloud deployment has no account; the hosted page's is the seventh (ADR-0061)."""
+    for tag, page in built["pages"].items():
+        assert _categories(page["html"])[-1] == "account"
+        assert 'data-tab="account"' not in render_settings_page(tag)
+        assert _categories(render_settings_page(tag)) == _categories(page["html"])[:-1]
+
+
+def test_the_account_terms_are_the_operators_commitments(tmp_path) -> None:
+    """The grace period and the backups' stay the category states are hosted_legal.json's."""
+    legal = json.loads(build_script.LEGAL.read_text("utf-8"))
+    changed = tmp_path / "hosted_legal.json"
+    other = {**legal, "deletion_grace_days": 21, "backup_removal_hours": 25}
+    changed.write_text(json.dumps(other), "utf-8")
+
+    assert build_script.account_terms() == {
+        "grace_days": str(legal["deletion_grace_days"]),
+        "backup_days": str(legal["backup_days"]),
+        "removal_hours": str(legal["backup_removal_hours"]),
+        "most_days": str(legal["backup_days"] + 1),
+        "log_days": str(legal["log_days"]),
+    }
+    assert build_script.account_terms(changed)["grace_days"] == "21"
+    assert build_script.account_terms(changed)["most_days"] == str(legal["backup_days"] + 2)
+
+
+def test_the_longest_stay_in_the_backups_is_the_policys() -> None:
+    """The category's `most_days` is the privacy policy's `{$most}`: one formula on both sides."""
+    source = (ROOT / "workers/app/src/hosted_legal.js").read_text("utf-8")
+
+    assert re.findall(r"^export const BACKUP_MOST_DAYS = (.+);$", source, re.M) == [
+        "LEGAL.backup_days + Math.ceil(LEGAL.backup_removal_hours / 24)"
+    ]
 
 
 def _links(html: str) -> tuple[str, str, str, str]:

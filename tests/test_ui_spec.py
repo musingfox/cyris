@@ -732,7 +732,8 @@ def test_the_onboarding_script_keeps_the_scroll_and_dialog_rules() -> None:
     assert not _uses_confirm(_source("onboarding"))
 
 
-# The settings categories and their order; docs/design/ui-language.md §6 points here.
+# The settings categories and their order; docs/design/ui-language.md §6 points here. Account is
+# the hosted edition's alone (ADR-0061): only the page the hosted Worker serves has it.
 SETTINGS_HASHES = [
     "#model",
     "#digest",
@@ -740,7 +741,21 @@ SETTINGS_HASHES = [
     "#notifications",
     "#sources",
     "#tracking",
+    "#account",
 ]
+HOSTED_ONLY_HASHES = ["#account"]
+# The page the hosted Worker serves, built from this template by scripts/build_shared_settings.py.
+HOSTED_PAGES = json.loads(
+    (Path(__file__).resolve().parents[1] / "workers/app/src/shared_settings.build.json").read_text(
+        "utf-8"
+    )
+)["pages"]
+
+
+def _categories(page: str) -> list[str]:
+    nav = re.search(r'<nav class="settings-nav".*?</nav>', page, re.DOTALL)
+    assert nav, "no category list"
+    return re.findall(r'href="([^"]+)"', nav.group(0))
 
 
 def _hash_targets(html: str) -> set[str]:
@@ -754,14 +769,17 @@ def test_an_element_named_like_a_category_is_reported() -> None:
 
 
 async def test_the_category_list_links_every_category_hash(triage: TestClient) -> None:
-    page = await _served(triage, "/settings")
-    nav = re.search(r'<nav class="settings-nav".*?</nav>', page, re.DOTALL)
-    assert nav, "no category list"
-    assert re.findall(r'href="([^"]+)"', nav.group(0)) == SETTINGS_HASHES
+    local = [category for category in SETTINGS_HASHES if category not in HOSTED_ONLY_HASHES]
+
+    assert _categories(await _served(triage, "/settings")) == local
+    for tag, page in HOSTED_PAGES.items():
+        assert _categories(page["html"]) == SETTINGS_HASHES, tag
 
 
 async def test_no_settings_element_is_a_category_hash_target(triage: TestClient) -> None:
     assert _hash_targets(await _served(triage, "/settings")) == set()
+    for tag, page in HOSTED_PAGES.items():
+        assert _hash_targets(page["html"]) == set(), tag
 
 
 async def test_a_hidden_settings_field_stays_hidden_whatever_its_display(

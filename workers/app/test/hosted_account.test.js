@@ -6,6 +6,7 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type:
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
+import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { backupAll, backupKey } from "../src/hosted_backup.js";
 import { TICK_IDENTITY } from "../src/hosted_account.js";
@@ -500,3 +501,19 @@ describe("signing out of every device", () => {
   });
 });
 
+describe("the settings page's Account category", () => {
+  it("is the hosted page's seventh category, with its three actions, and its script spends a link only on a press", () => {
+    for (const page of Object.values(BUILT.pages)) {
+      expect(page.html).toContain('<a class="label" href="#account" data-tab="account">');
+      for (const id of ["export-ask", "sign-out-all", "delete-open", "delete-ask", "delete-confirm", "export-download"]) {
+        expect(page.html).toContain(`id="${id}"`);
+      }
+      expect(page.html).toContain(`data-grace-days="${LEGAL.deletion_grace_days}"`);
+    }
+    const script = BUILT.files["/static/settings.js"].body;
+    expect(script).toContain('post("/api/account/link", {purpose})');
+    expect(script).toContain('post("/api/account/sign-out")');
+    expect(script).toContain("history.replaceState(null, \"\", `${location.pathname}#account`)");
+    expect(script).toContain("armTimer = setTimeout(disarm, 3000)");
+  });
+});
