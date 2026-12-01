@@ -4,7 +4,12 @@ date: 2026-11-18
 decision-makers: ""
 ---
 
-# A hosted tenant's pages live in its Durable Object, and the hosted Worker serves them
+# A hosted tenant's pages live in its Durable Object, and the hosted Worker serves them as a reader site at its root
+
+> Rewritten 2026-12-01: the reader site is at the reader host's root, and no URL names a tenant
+> (the owner's decision of 2026-11-23). Until then the Worker served each tenant's site under
+> `/t/<tenant>/`. Where the pages live is unchanged; where and how they are served is
+> "Where the reader site is" below.
 
 ## Context and Problem Statement
 
@@ -20,9 +25,15 @@ others. The pages are rendered in the container with Jinja (`adapters/output/htm
 which the Worker cannot run. Where a hosted tenant's pages live, and what serves them, was
 undecided.
 
+Once each tenant had its own sign-in
+([ADR-0033](0033-hosted-readers-sign-in-with-a-mailed-link.md)), the tenant id in the reader's URL
+was a second answer to a question the session already answered: which tenant a request is for.
+
 ## Decision Drivers
 
-* A tenant's pages must be readable only through that tenant's route, and only after sign-in.
+* A tenant's pages must be readable only by that tenant's readers, and only after sign-in.
+* No reader URL names a tenant: the session alone decides whose pages a request reads, so a URL a
+  reader shares, or one left in a log or a referrer, says nothing of which tenants exist.
 * A tenant's data should have one home, which keeps deleting, backing up, and later sharing or
   searching it simple.
 * Serving a page must not wake a container (ADR-0010's reason).
@@ -61,30 +72,59 @@ How it is built:
   (`workers/app/src/hosted_seed.js`) and a hosted container's first load
   (`bootstrap.load_effective_config`). So a tenant seeded before this change gets the table on
   its next run.
-* The hosted Worker serves a tenant's site under `/t/<tenant>/` (`workers/app/src/hosted_pages.js`)
-  after the Access check every hosted request passes (ADR-0015). Until tenant sessions land, the
-  one identity Access lets in is the operator's. The paths mirror the Pages layout.
-  `/t/<tenant>/` is the latest issue: the most recently saved issue in `digests` whose digest page
-  the site holds, which is also the issue the archive leads with. `/t/<tenant>/<date>-<period>`
-  is one issue, `/t/<tenant>/<date>-<period>-raw` is its raw page, and `.html` names are taken
-  too. `/t/<tenant>/index.html` is the archive, and the site's assets sit beside it.
-  `/t/<tenant>` redirects to the slashed form, so a page's relative links stay inside the
-  tenant's site. A route reads only the object named by its own tenant, so no path can return
-  another tenant's page.
+* The hosted Worker serves the site at its reader host's root ("Where the reader site is" below,
+  `workers/app/src/hosted_pages.js`), to a reader's session, from the object of the tenant the
+  registry bound that session to. Nothing in the request names a tenant, so no path can return
+  another tenant's page. The rows keep their file names (`/<date>-<period>.html`, its `-raw`
+  page, `/index.html`, `/favicon.svg`), and `digests` keeps its key `(date, period)`: only the
+  URL maps to them. `/` is the latest issue: the most recently saved issue in `digests` whose
+  digest page the site holds, which is also the issue the archive leads with.
 * The reader's type size ([ADR-0013](0013-reader-type-size-is-injected-by-the-worker.md)) carries
   over unchanged. Each tenant's `digest.type_scale` is read from its own object and injected by
   the same `sized` that the default Worker uses. A stored page has no validators to drop, and it
-  is served `Cache-Control: private, no-cache`.
-* The digest link is `https://<reader host>/t/<tenant>/<date>-<period>`. The reader host is one
-  grade-B setting, `CYRIS_STORE_HOSTED_READER_HOST` (`[store] hosted_reader_host`); until
-  2026-11-30 it was `CYRIS_STORE_HOSTED_DOMAIN`, one host for readers and operator alike
+  is served `Cache-Control: no-store`: one URL serves each tenant's reader their own page, and an
+  HTML page carries the session's vote token
+  ([ADR-0039](0039-a-hosted-vote-is-queued-by-the-worker-and-applied-by-the-run.md)), so no cache,
+  the browser's included, keeps one.
+* The digest link is `https://<reader host>/<YYYYMMDD>-<n>`. The reader host is one grade-B
+  setting, `CYRIS_STORE_HOSTED_READER_HOST` (`[store] hosted_reader_host`); until 2026-11-30 it
+  was `CYRIS_STORE_HOSTED_DOMAIN`, one host for readers and operator alike
   ([ADR-0033](0033-hosted-readers-sign-in-with-a-mailed-link.md) has the split).
   `wrangler.hosted.toml` sets it in its vars, beside the custom-domain route that attaches it. The
   Worker hands it to every tenant container, and it does not start a run without it. In the
   container, a tenant id needs it and it needs a tenant id. `bootstrap` answers `run_digest`'s
-  Worker-domain lookup with the tenant's site root, `<domain>/t/<tenant>`, so `run_digest` builds
-  the link unchanged. The mail's raw-page and archive links keep the digest link's path, so they
-  stay in the tenant's site too.
+  Worker-domain lookup with the reader host, and `Deps.issue_path` with the issue's reader URL
+  (`ReaderSiteLinks.issue`); None, as in every other edition, keeps the slug.
+* Every link a page makes to its own site, and the mail's raw-page and archive links, come from one
+  URL builder, `html_digest.SiteLinks`, which `HtmlDigestWriter`, the settings page renderer and
+  the mail take as `links`, as they take `settings_path`. Its default is the file names a
+  self-hosted page has always linked, byte for byte. A hosted run's is `ReaderSiteLinks`
+  (`src/cyris/adapters/output/hosted_pages.py`), and the shared settings page is built with it
+  (`scripts/build_shared_settings.py`). The self-hosted URLs move in a card of their own.
+
+### Where the reader site is
+
+The owner decided on 2026-11-23 that a reader's URL names no tenant, and that the site starts at
+the reader host's root, `app.readcyris.com/`:
+
+| URL | What it serves |
+|---|---|
+| `/` | the latest issue; with no session, a 302 to `/login` |
+| `/issues` | the archive (stored as `/index.html`) |
+| `/<YYYYMMDD>-<n>` | one issue; `n` is its period's fixed number, morning 1 and evening 2, always present |
+| `/<YYYYMMDD>-<n>-raw` | that issue's raw page, which the issue links |
+| `/favicon.svg` | the site's icon |
+| `/settings`, `/api/settings`, `/api/sources`, `DELETE /api/sources/<name>` | the settings page and its JSON ([ADR-0043](0043-one-settings-page-an-edition-locks-a-key.md)) |
+| `POST /api/vote` | a vote, by the page's token and no cookie (ADR-0039) |
+
+The root is split by shape: a path of a page's shape (an issue number, `/issues`, `/favicon.svg`,
+`/`) is the site's, `/settings` is the shared page, and every other path is one of the Worker's own
+routes (the sign-in, the legal pages, the waitlist, the vote, the settings JSON) or the one 404. An
+issue number fixed per period keeps an issue's URL the same whichever periods a tenant's schedule
+runs. `ISSUE_ROUTE`, `ISSUE_PERIODS`, `ARCHIVE_PAGE` and `ASSET_PAGES` in `hosted_pages.js` and
+`ISSUE_NUMBERS` and `ReaderSiteLinks` in `hosted_pages.py` are the two sides, and
+`tests/test_hosted_config.py` holds them to one shape. The hosted pages under `/t/<tenant>/` were
+never announced, so no old URL is redirected: each is a 404.
 
 What hosted mode replaces of the earlier decisions:
 
@@ -113,12 +153,16 @@ What hosted mode replaces of the earlier decisions:
   tenant's issues stored before this change reach its site on its next run.
 * Good, because `service_layer/` and `domain/` did not change. The page store is an adapter
   behind the publisher seam.
-* Bad, because the run's link building reuses the Worker-domain lookup to carry a path
-  (`<domain>/t/<tenant>`). A later change to `_worker_domain` must keep the value opaque.
-* Bad, because the pages' absolute links (`/settings`, `/login`, `/api/vote`, `/interest`) reach
-  the hosted Worker, which has no such routes yet and answers 404. The vote buttons stay hidden,
-  because their probe of `/api/vote` fails. The mail's `/settings` link would also point at the
-  tenant's site. The mail is not sent until operator alerts and tenant mail land.
+* Good, because no URL names a tenant, and the site's links are short and the same for every
+  reader.
+* Bad, because a page's paths and the Worker's routes share the root, so a new Worker route must
+  not take a page's shape, and a page's shape must not take a route's. The split by shape
+  (`isSitePath`) and `workers/app/test/hosted.test.js`'s list of reader paths hold that.
+* Bad, because one URL serves every tenant's page, so no page may be cached, even by the browser.
+* Bad, because `run_digest` learns an edition's link shape through `Deps.issue_path`, an optional
+  callable that does no IO (`docs/architecture.md` §8).
+* Neutral, because the hosted mail is still not sent; when it is, it takes `ReaderSiteLinks` as
+  `links`, and its archive link is `/issues`.
 * Bad, because a page is about 45 to 105 KB of Durable Object storage per issue, about 11 GB for
   100 tenants over a year, against nothing for the bytes a Pages project holds.
 * Neutral, because a value is at most 8 MiB. A page that large would fail its own write, and that
@@ -134,15 +178,22 @@ What hosted mode replaces of the earlier decisions:
   run writes its digest and raw page into the tenant's table and sends no request outside, and
   its links and its notifications' links point at the hosted domain. A page over 100 KB round
   trips through the gateway, and an issue the site lacks is republished into it.
-* `workers/app/test/hosted_pages.test.js` checks the serving side. The latest issue, an older one
-  and a raw page answer 200 to an operator, and every path answers 403 without a sign-in. No
-  tenant's route returns another tenant's page. A page over 100 KB is served whole, and the
-  tenant's type size is injected.
-* `tests/test_hosted_config.py` holds the site path and the domain's name to one shape on both
-  sides. `tests/test_residency_covers_schema.py` holds `hosted_pages` to its §4 row.
-* The human's check on the trial account is `docs/hosted-tenants.md` step 7. It fetches each
-  tenant's `/t/<tenant>/` and checks that the page answers 200, that it names the tenant's newest
-  issue, and that it is the page the tenant's own database holds.
+* `workers/app/test/hosted_pages.test.js` checks the serving side. The latest issue, an older one,
+  a raw page, the archive and the icon answer 200 at their reader URLs to the tenant's session,
+  and with no session every one sends the reader to sign in. Two tenants' readers get their own
+  pages at the same URLs, the old `/t/<tenant>/` paths and the files' own names are a 404, a page
+  over 100 KB is served whole, the tenant's type size is injected, and every page answers
+  `no-store`. `workers/app/test/hosted.test.js` holds the root's split: the pages' shapes and the
+  Worker's routes are served, and any other path is a 404.
+* `tests/test_html_digest.py`, `tests/test_email_digest.py` and
+  `tests/test_build_shared_settings.py` hold every link of a hosted page, mail and settings page
+  to the reader URLs, and the default links to a self-hosted page's own.
+* `tests/test_hosted_config.py` holds the reader URL's shape, the issue numbers, the archive, the
+  icon, the settings page and the interest map to one shape on both sides.
+  `tests/test_residency_covers_schema.py` holds `hosted_pages` to its §4 row.
+* The human's check on the trial account is `docs/hosted-tenants.md`: the runbook's check fetches
+  each tenant's latest page through the operator's copy, and the sign-in check opens every link
+  of a reader's pages.
 
 ## Pros and Cons of the Options
 
@@ -169,11 +220,27 @@ What hosted mode replaces of the earlier decisions:
 * Bad, because the Worker cannot run Jinja. The templates would have to be ported to JavaScript
   and kept in step, or each page view would wake the container, which is what ADR-0010 avoids.
 
+### Where the reader site is: at the root, or under `/t/<tenant>/`
+
+At the root, by the session (chosen, 2026-11-23):
+
+* Good, because no URL names a tenant, and the session, which already decides whose pages a
+  request may read, is the one place that does.
+* Bad, because the site's pages and the Worker's routes share one namespace, split by shape.
+* Bad, because no page may be cached.
+
+Under `/t/<tenant>/` (2026-11-18 to 2026-11-30):
+
+* Good, because the site had a prefix of its own, and its pages could link each other relatively.
+* Bad, because every link, shared or logged, named the tenant, and the Worker had to check the
+  path's tenant against the session's, answering one fixed 404 for any other.
+
 ## More Information
 
-* `docs/architecture.md` §4 has the row for `hosted_pages`. §5 grades the reader host and the
-  site path, and §6 describes hosted serving.
-* `docs/hosted-tenants.md` is the trial runbook. Its check step now fetches each tenant's latest
+* `docs/architecture.md` §4 has the row for `hosted_pages`. §5 grades the reader host, and §6
+  describes hosted serving and the reader site's URLs.
+* `docs/hosted-tenants.md` is the trial runbook. Its check step fetches each tenant's latest
   page.
-* Later cards: tenant sessions put a per-tenant sign-in in front of `/t/<tenant>/`. Operator
-  alerts and tenant mail send the notifications this decision only links.
+* Tenant sessions ([ADR-0033](0033-hosted-readers-sign-in-with-a-mailed-link.md)) put the
+  per-tenant sign-in in front of the site. Tenant mail sends the notifications this decision only
+  links, and the self-hosted edition's own move to these URLs is a card of its own.

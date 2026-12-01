@@ -102,6 +102,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment, the reader site is at the reader host's root and no address names a
+  tenant: a signed-in reader gets their own tenant's latest issue at `/`, the archive at
+  `/issues`, an issue at `/<YYYYMMDD>-<n>` (1 for the morning issue, 2 for the evening one) and its
+  raw page at `/<YYYYMMDD>-<n>-raw`, and the settings page at `/settings`. The `/t/<tenant>/`
+  addresses answer 404; they were never announced, so none is redirected. Every page is served
+  `Cache-Control: no-store`. A self-hosted deployment's pages and addresses are unchanged.
 - The hosted Worker answers on two custom domains and no `workers.dev` URL: readers sign in and
   read on the reader host, `app.readcyris.com`, and the operator's `/hosted/` routes are served on
   the operator host, `ops.readcyris.com`, alone, wholly behind Access. Each host answers any other

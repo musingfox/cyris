@@ -6,6 +6,13 @@ decision-makers: ""
 
 # A hosted reader signs in with a mailed single-use link, and Access guards only the operator
 
+> Update (2026-12-01): the reader site is at the reader host's root, and no URL names a tenant
+> ([ADR-0029](0029-a-hosted-tenants-pages-live-in-its-durable-object.md)). The session alone
+> decides whose pages a request reads, so the tenant check below no longer compares a path's
+> tenant: there is none. A signed-in reader lands on `/`, and every `/t/` path is a 404. The rest
+> of this record, the sign-in, the session, the origin model and the operator's door, is
+> unchanged.
+
 ## Context and Problem Statement
 
 [ADR-0015](0015-cloudflare-access-is-the-only-sign-in-and-the-worker-checks-its-jwt.md) made
@@ -98,8 +105,8 @@ How it works:
   (`wrangler.hosted.toml`, with `workers_dev = false`): the reader host,
   `CYRIS_STORE_HOSTED_READER_HOST`, and the operator host, `CYRIS_STORE_HOSTED_OPERATOR_HOST`
   (`workers/app/src/hosted_hosts.js`). `handleHostedRequest` (`workers/app/src/hosted_router.js`)
-  matches the host first. On the reader host it sends `/t/<tenant>/...` to the session check and
-  `/login`, `/login/confirm` and `/logout` to the sign-in pages. Neither reads an Access JWT, and
+  matches the host first. On the reader host it sends the reader site's pages (ADR-0029's table)
+  to the session check and `/login`, `/login/confirm` and `/logout` to the sign-in pages. Neither reads an Access JWT, and
   `/hosted/...` there is a 404. On the operator host only `/hosted/...` is served, and each route
   takes the Access JWT alone, as ADR-0015 checks it, and reads no cookie. Every other path there
   is a 404, so the operator host never sets a reader's cookie. A path no route matches is a 404 on
@@ -141,22 +148,25 @@ How it works:
   the link therefore spends nothing.
 * **The session.** Spending a link opens a session for the link's own address and tenant. Its
   token is another 32 random bytes; the registry keeps its SHA-256 (`sessions.token_hash`). The
-  reader is sent with a 303 to `/t/<tenant>/`, a URL with no token in it. The cookie is
+  reader is sent with a 303 to `/`, a URL with no token and no tenant in it. The cookie is
   `__Host-reader_session`, with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and a
-  `Max-Age` of 14 days. The session is not extended by use. Each `/t/` request reads the session
-  from the registry, never from a cache. The read also requires the address to still be on its
+  `Max-Age` of 14 days. The session is not extended by use. Each request for a page reads the
+  session from the registry, never from a cache. The read also requires the address to still be on its
   tenant's list. So `POST /logout`, the operator's revoke and expiry each end it at its next
   request.
-* **The tenant check.** For `/t/<tenant>/...`, a request with no live session is sent to
-  `/login`, before any tenant is looked up. A session whose tenant is not the path's gets one fixed
-  404, `{"error":"not found"}`. That is the same answer for a tenant that exists and one that does
-  not, and it is decided before the path's tenant is read.
+* **The tenant check.** For a page of the reader site, a request with no live session is sent to
+  `/login`, before any tenant is looked up. A live session is served the pages of the tenant the
+  registry bound it to, and nothing in the request names another. Until 2026-12-01 the site was
+  under `/t/<tenant>/`, and a session whose tenant was not the path's got one fixed 404; every
+  such path is now the 404 any path no route serves gets.
 * **Lax, not Strict.** A reader opens the digest from a mail, and every tenant page is sandboxed,
   so each click from one page to the next comes from an opaque origin. A `Strict` cookie is sent on
   neither, so the reader would be asked to sign in again on every click. `Lax` still withholds the
   cookie from cross-site POSTs. The sign-in's own POSTs also refuse an `Origin` that is not the
   Worker's, or a `Sec-Fetch-Site` of `cross-site` or `same-site`, as the local server does.
-* **The origin model.** Every response under `/t/`, and the operator's copy of a page, carries
+* **The origin model.** Every page of the reader site but the settings page, which has a policy
+  of its own ([ADR-0043](0043-one-settings-page-an-edition-locks-a-key.md)), and the operator's
+  copy of a page, carries
   `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox`,
   then `default-src 'none'`, scripts inline only, styles inline and from Google Fonts, fonts from
   Google Fonts, images from any `https:` and `data:`, `connect-src 'none'`,
@@ -174,7 +184,7 @@ How it works:
   content="same-origin">`: under the header's `no-referrer` a browser posts a form with `Origin:
   null`, which the cross-site check refuses.
 * **The operator reads a page under `/hosted/`.** `GET /hosted/tenants/<tenant>/page` answers
-  the page `/t/<tenant>/` serves, behind Access and sandboxed the same way. The runbook's check
+  the page its readers' `/` serves, behind Access and sandboxed the same way. The runbook's check
   reads it with the service token. The operator holds no tenant session.
 * **Mail.** The hosted Worker sends through a `send_email` binding, `MAIL`, from the address
   `CYRIS_HOSTED_MAIL_FROM` (grade B), on a domain the operator onboards to Email Sending. The
@@ -276,7 +286,7 @@ self-hosted deployment, production, trials and forks, ADR-0015 is unchanged: `wr
     `schedule`, `rotate-address`, `revoke-address` or `newsletter-source` is refused with 403.
     No SQL runs, since the tenant's database is never reached, and no registry row changes.
     The same routes still answer curl's requests and this site's;
-  * an Access JWT opens no `/t/` page;
+  * an Access JWT opens no page of the reader site;
   * the cookie's attributes are set, the token is in no URL and no log line, and the registry
     keeps no token;
   * the site's policy and headers are set, and only HTML or SVG is served.
@@ -302,7 +312,7 @@ self-hosted deployment, production, trials and forks, ADR-0015 is unchanged: `wr
 * Good, because it has no per-seat cost and no password, and the registry already has the tables.
 * Good, because the Worker owns the whole check, so the tests can show it.
 * Bad, because it depends on mail delivery and an onboarded sending domain.
-* Bad, because a session lives in the registry, one object that serialises every `/t/` request's
+* Bad, because a session lives in the registry, one object that serialises every page request's
   read. ADR-0030 named login traffic as the load to watch.
 
 ### A password per reader

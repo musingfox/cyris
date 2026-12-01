@@ -4,7 +4,7 @@ This deploys the hosted Worker `cyris-hosted` (`wrangler.hosted.toml`) to the **
 It then registers two tenants, `alpha` and `bravo`, in the Worker's registry, seeds and schedules
 each, and queues one digest for each.
 It checks that each tenant's `digest_runs` and `digests` hold only that tenant's own rows, and
-that each tenant's latest page, the one `/t/<tenant>/` serves its readers, answers 200 and is that
+that each tenant's latest page, the one `/` serves its readers, answers 200 and is that
 tenant's own issue. Then it gives each tenant a newsletter address and invites a reader.
 Why each tenant has a SQLite Durable Object of its own is
 [ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md), and why its pages are
@@ -91,9 +91,10 @@ These hold whatever a step below does; the code named with each is where it is e
 
 - **Each host serves its own routes, and nothing falls through.** The Worker matches the host
   before the path (`hostRole` in `workers/app/src/hosted_hosts.js`, ADR-0033). The operator host
-  serves `/hosted/...` alone; the reader host serves the sign-in, `/t/`, the settings page's JSON
-  and files, `/api/vote`, `/privacy`, `/terms` and `/waitlist`, and answers `/hosted/...` with
-  404. A path no route on its host matches is a 404, never an operator route, and so is every path
+  serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
+  (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`), the
+  settings page's JSON and files, `/api/vote`, `/privacy`, `/terms` and `/waitlist`, and answers
+  `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
   refuses a tenant the registry does not hold, a run starts only for an active one, and the
@@ -104,10 +105,12 @@ These hold whatever a step below does; the code named with each is where it is e
   `cross-site` or `same-site` (`crossSite` in `workers/app/src/hosted_session.js`). The Access
   cookie is `SameSite=None`, so a page anywhere could otherwise post with your sign-in and, through
   `query`, run any SQL. curl and `cyris --tenant` send neither header.
-- **A `/t/` path opens only its own session's tenant.** A request with no live session is sent to
-  `/login` before any tenant is looked up, and a session gets one fixed 404 for every path of any
-  other tenant, registered or not (ADR-0033). Every `/t/` page is sandboxed by its Content Security
-  Policy, and every answer of the Worker carries `nosniff`, `noindex` and `no-referrer`
+- **A reader's page is its own session's tenant's, and no URL names a tenant.** A request with no
+  live session is sent to `/login` before any tenant is looked up, and a session is served the
+  pages of the tenant the registry bound it to, whatever the request says (ADR-0029, ADR-0033).
+  An old `/t/<tenant>/` path is a 404 like any path no route serves. Every page is served
+  `Cache-Control: no-store`, and every page but the settings page is sandboxed by its Content
+  Security Policy, and every answer of the Worker carries `nosniff`, `noindex` and `no-referrer`
   (`privateHeaders` in `workers/app/src/hosted_pages.js`). A page's `Content-Type` is the Worker's,
   by its path's extension, never the type its row stores, which the tenant's container can rewrite.
 - **The settings page's writes need this Worker's own `Origin`** (`sameOrigin`), and no route reads
@@ -236,8 +239,8 @@ Until step 3 sets the Access secrets, every operator request to the Worker is an
 
 The Worker checks the Access JWT itself on every operator route, `/hosted/...` (ADR-0015), so
 Access must sign those requests in before the Worker sees them. Those routes are served on the
-operator host alone, so Access covers that host whole. A tenant's pages, `/t/...`, and the
-sign-in, `/login` and `/logout`, are on the reader host and take a reader's session instead and no
+operator host alone, so Access covers that host whole. A tenant's pages, at the reader host's
+root, and the sign-in, `/login` and `/logout`, are on the reader host and take a reader's session instead and no
 Access JWT (ADR-0033), so Access must not stand in front of the reader host: a reader would meet
 Access's own login.
 
@@ -251,7 +254,7 @@ dashboard now uses.
    host whole. Do not use the Worker's own "Protect this Worker behind Access" switch:
    Cloudflare's
    [Workers and Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
-   page says it protects every domain of the Worker, the reader host's `/t/` and `/login`
+   page says it protects every domain of the Worker, the reader host's pages and `/login`
    included. A trial that already has that switch on turns it off. A trial whose application
    still names the old `workers.dev` hostname and the path `hosted` points it at the operator
    host instead. Note the application's Application Audience (AUD) Tag *(label unverified)*.
@@ -275,7 +278,7 @@ requests signs in:
 ```bash
 OPERATOR_URL=https://ops.readcyris.com READER_URL=https://app.readcyris.com
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$OPERATOR_URL/hosted/tenants/alpha/report"
-curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$READER_URL/t/alpha/"
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$READER_URL/"
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$READER_URL/hosted/tenants/alpha/report"
 ```
 
@@ -530,8 +533,8 @@ scripts/hosted.sh check
 
 This reads `GET /hosted/tenants/<tenant>/report` for each tenant, then fetches that tenant's
 latest page with the same service token, through `GET /hosted/tenants/<tenant>/page`. That route
-answers the page `/t/<tenant>/` serves the tenant's readers. `/t/` itself takes a reader's session,
-which the service token is not. Each report has the tenant's
+answers the page `/` serves the tenant's readers. The reader site itself takes a reader's
+session, which the service token is not. Each report has the tenant's
 tables with their row counts, its sources, the sources of its stored articles, its
 `digest_runs`, its `digests`, the path and SHA-256 of the page its site root serves, and its
 `runs`: the registry's last 20 runs of the tenant, each with its period, date, origin, state,
@@ -571,7 +574,7 @@ row a day, of period `morning`.
 
 The step-2 Access application must admit no identity but the operator's: the service token, and
 your own email if you sign in with a browser. Never add a reader, a tester or a group to it, and
-never add one to read a tenant's pages. Access no longer opens `/t/`. The Worker also refuses any
+never add one to read a tenant's pages. Access opens no page of the reader host. The Worker also refuses any
 sign-in `CYRIS_HOSTED_OPERATORS` does not name (step 3), but the list is a second line, not a
 reason to widen the first. An email you add to the list must be one the application admits
 already; adding a reader's email to either would give that reader every tenant's data and every
@@ -844,24 +847,34 @@ Then check each of these, and keep the result:
 1. The invitation reaches the external inbox, which is not a verified address of the account.
    Look in its spam folder too. Its link is `READER_URL/login/confirm#<token>`; the token after
    `#` never reaches the Worker.
-2. Opening the link shows a Sign in button. Pressing it lands on `READER_URL/t/alpha/`, a URL with
-   no token, and shows alpha's latest issue: the page's `cyris-issue` receipt names the issue
-   `scripts/hosted.sh check` passed for alpha.
+2. Opening the link shows a Sign in button. Pressing it lands on `READER_URL/`, a URL with no
+   token and no tenant, and shows alpha's latest issue: the page's `cyris-issue` receipt names the
+   issue `scripts/hosted.sh check` passed for alpha.
 3. Opening the mail's link a second time and pressing Sign in says the link has expired or has
    already been used. A link expires after 15 minutes in any case.
-4. In the same browser, `READER_URL/t/bravo/` answers `{"error":"not found"}`, and so does
-   `READER_URL/t/nobody/`.
+4. In the same browser, `READER_URL/t/alpha/`, `READER_URL/t/bravo/` and `READER_URL/index.html`
+   answer `{"error":"not found"}`: no URL names a tenant, and the files' own names are no URL.
+   Click every link of alpha's pages that stays on the site, and check that each opens alpha's own
+   page with no `/t/` and no tenant in its address:
+   - on the latest issue at `/`: the issue bar's Digest (`/<YYYYMMDD>-<n>`, where `n` is 1 for a
+     morning issue and 2 for an evening one) and All articles (`/<YYYYMMDD>-<n>-raw`), the brand
+     and Archive (`/issues`), Settings (`/settings`), Sign out (`/logout`), and the tab's icon
+     (`/favicon.svg`);
+   - on the raw page: Digest back to its issue, and the same site bar;
+   - on the archive at `/issues`: each row's Digest and All articles, and the headline card's;
+   - on the settings page: the brand and Archive (`/issues`) and the tab's icon.
+   Then sign in as bravo's reader in another browser: the same URLs show bravo's own pages.
 5. `READER_URL/login` with an address that is on no list answers as it does for a listed one,
    and no mail arrives.
-6. In Workers Logs, open the invocation record of one `/t/alpha/` request *(label unverified)*.
+6. In Workers Logs, open the invocation record of one request for alpha's `/` *(label unverified)*.
    Note whether it shows the request's `Cookie` header. Cloudflare's documentation does not
    say, and ADR-0033 needs the answer: if the header is shown in full, the session token is in
    the logs.
 7. In a private window, with no session, `READER_URL/privacy` and `READER_URL/terms` open: the
    privacy policy and terms, the Traditional Chinese text first and the English after it. The
    sign-in page links both, and the invitation ends with both links on `READER_URL`.
-8. `OPERATOR_URL/login` and `OPERATOR_URL/t/alpha/` answer 404 behind the Access sign-in, and
-   set no cookie: the operator host serves no reader's page.
+8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access
+   sign-in, and set no cookie: the operator host serves no reader's page.
 
 `scripts/hosted.sh members alpha` lists alpha's addresses, each with its live session count.
 `scripts/hosted.sh revoke alpha reader@example.net` takes an address off the list. Its sessions
@@ -955,8 +968,8 @@ hours, so about a day more.
 
 ### The reader's settings page
 
-A signed-in reader's pages show a Settings link to `READER_URL/t/<tenant>/settings`, which serves
-the settings page a local or cloud deployment serves at `/settings`, the same page and script,
+A signed-in reader's pages show a Settings link to `READER_URL/settings`, which serves the
+reader's own tenant's settings page, a local or cloud deployment serves at `/settings`, the same page and script,
 rendered into the committed `workers/app/src/shared_settings.build.json` that step 1 deploys, with
 the keys the hosted policy keeps from a tenant locked
 ([ADR-0043](decisions/0043-one-settings-page-an-edition-locks-a-key.md)); no container starts for
@@ -982,7 +995,7 @@ digest, raw and archive pages' does; Sign out ends the reader's session at `/log
 To check it on a trial tenant, after a deploy that built the page:
 
 1. Sign in as alpha's reader (above), then open Settings from one of alpha's pages, or
-   `READER_URL/t/alpha/settings`. The page opens on Model, in the language of alpha's output
+   `READER_URL/settings`. The page opens on Model, in the language of alpha's output
    language, and its site bar shows Archive, which opens alpha's archive, Settings, marked as the
    page you are on, and Sign out. Sign out opens `/logout`; press its button and the same address
    sends you to the sign-in.
@@ -1034,13 +1047,13 @@ The interest map is off for now, unfinished. Two switches hold it off and are tu
 `workers/app/src/hosted_pages.js`, for the hosted Worker. While they are off, a tenant's archive
 has no Interest link, every run of the tenant but a preview deletes the `/interest.html` an earlier
 run stored in its `hosted_pages` and writes none, and the hosted Worker answers
-`READER_URL/t/<tenant>/interest` with `{"error":"not found"}` without reading the tenant's site, so
-a paused tenant's old map is unreadable too.
+`READER_URL/interest` with `{"error":"not found"}`, as any path no route serves, without reading
+the tenant's site, so a paused tenant's old map is unreadable too.
 
 To check it is off on a trial tenant, after a run of the tenant (step 7):
 
 1. Signed in as alpha's reader, open alpha's archive: no line under its heading links an Interest
-   map, and `READER_URL/t/alpha/interest` answers `{"error":"not found"}`.
+   map, and `READER_URL/interest` answers `{"error":"not found"}`.
 2. As the operator, `POST /hosted/tenants/alpha/query` with `{"sql": "SELECT count(*) AS n FROM
    hosted_pages WHERE path = '/interest.html'"}` answers `0`.
 

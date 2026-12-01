@@ -23,6 +23,12 @@ decision-makers: ""
 > gated controls open for a signed-in reader, and the archive's Interest link opens the map the
 > tenant's run writes at `/t/<tenant>/interest`.
 >
+> Update (2026-12-01): the reader site is at the reader host's root
+> ([ADR-0029](0029-a-hosted-tenants-pages-live-in-its-durable-object.md)), so the settings page is
+> `/settings`, beside its JSON, for the tenant the session names; no path below names a tenant any
+> longer, and every `/t/<tenant>/` path is a 404. *The link* is `/settings` on every edition, and
+> the page's archive link is `/issues` on the hosted Worker.
+>
 > Update (2026-11-26, M8): six keys join the eight a tenant writes below, so the policy's
 > `writable_settings` lists fourteen: `digest.vote_half_life_days`, `digest.topic_lifetime_days`,
 > `vote_similarity.max_seeds`, `digest.scoring_snippet_length`, `digest.summarize_snippet_length`
@@ -152,7 +158,8 @@ login page's MessageFormat path, in the catalog the tenant's `digest.output_lang
 language and script (`catalogTag`, held to `i18n.resolve` by the shared cases).
 
 **The link.** A hosted run renders its pages with the Settings link at `/t/<tenant>/settings`
-(`HtmlDigestWriter`'s `settings_path`); every other page keeps `/settings`. The mail already linked
+(`HtmlDigestWriter`'s `settings_path`; `/settings` since 2026-12-01, ADR-0029); every other page
+keeps `/settings`. The mail already linked
 the site's own `/settings`, which for a tenant is the same page. The vote probe answers `settings:
 false, settings_link: true`: the link shows, and the archive link, the gated controls and the
 interest page, which the hosted Worker does not serve, stay closed.

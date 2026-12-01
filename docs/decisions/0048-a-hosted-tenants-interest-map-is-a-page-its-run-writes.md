@@ -6,6 +6,13 @@ decision-makers: ""
 
 # A hosted tenant's interest map is a page its run writes
 
+> Update (2026-12-01): the reader site is at the reader host's root
+> ([ADR-0029](0029-a-hosted-tenants-pages-live-in-its-durable-object.md)). The map, while it is
+> on, is `/interest`, for the tenant the session names, served `no-store` as every page is; its
+> site bar links the archive at `/issues` and Settings at `/settings`. While it is off, `/interest`
+> is no page at all, a 404 like any path no route serves. Every `/t/<tenant>/` path below is now
+> that 404.
+
 ## Context and Problem Statement
 
 On a local or cloud deployment the interest map is drawn on each request: the `ui` container's
