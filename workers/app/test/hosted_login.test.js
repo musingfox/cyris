@@ -781,7 +781,7 @@ describe("a tenant's interest map, once it is back on", () => {
       expect(map.headers.get(name), name).toBe(issue.headers.get(name));
     }
     expect(map.headers.get("Content-Security-Policy")).toBe(votePolicy(ORIGIN));
-    expect(map.headers.get("Cache-Control")).toBe("private, no-cache");
+    expect(map.headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("answers each session its own tenant's map, and the fixed 404 before that tenant's run wrote one", async () => {
@@ -820,10 +820,11 @@ describe("a tenant's site, as served", () => {
       expect(response.headers.get("X-Robots-Tag"), path).toBe("noindex, nofollow");
       expect(response.headers.get("X-Content-Type-Options"), path).toBe("nosniff");
       expect(response.headers.get("Referrer-Policy"), path).toBe("no-referrer");
-      // A page is private and revalidated; any other answer is never stored.
-      expect(["private, no-cache", "no-store"], path).toContain(response.headers.get("Cache-Control"));
+      // A page, and any other answer, is never stored.
+      expect(response.headers.get("Cache-Control"), path).toBe("no-store");
     }
-    expect((await call("/", { session })).headers.get("Cache-Control")).toBe("private, no-cache");
+    expect((await call("/", { session })).headers.get("Cache-Control")).toBe("no-store");
+    expect((await call("/settings", { session })).headers.get("Cache-Control")).toBe("no-store");
     expect((await call("/20200101-1", { session })).headers.get("Cache-Control")).toBe("no-store");
     expect((await call("/")).headers.get("Cache-Control")).toBe("no-store");
     expect(SITE_POLICY).toMatch(/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; /);

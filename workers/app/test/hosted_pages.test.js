@@ -284,6 +284,18 @@ describe("a hosted tenant's pages", () => {
     }
   });
 
+  it("are kept by no cache, the browser's included: every page answers Cache-Control: no-store", async () => {
+    const { get } = await hosted();
+
+    for (const path of ["/", "/issues", "/20261117-2", "/20261118-1-raw", "/favicon.svg"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await get(path, { method });
+        expect(response.status, `${method} ${path}`).toBe(200);
+        expect(response.headers.get("Cache-Control"), `${method} ${path}`).toBe("no-store");
+      }
+    }
+  });
+
   it("answer HEAD without a body and refuse a write", async () => {
     const { get } = await hosted();
 

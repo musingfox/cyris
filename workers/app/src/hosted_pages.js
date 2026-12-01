@@ -204,9 +204,11 @@ export async function serveTenantPage(request, { tenant, rest, db, deps, voteTok
 
   const headers = {
     "Content-Type": contentType,
-    // Behind a sign-in, so no shared cache may keep it; no validators, so the type size
-    // (ADR-0013) never meets a browser revalidating an older size.
-    "Cache-Control": "private, no-cache",
+    // Kept by no cache, the browser's included: every URL serves whichever tenant the session
+    // names (ADR-0029), so a copy kept for one session is never another's page, and a page
+    // carries that session's vote token. No validators either, so the type size (ADR-0013) never
+    // meets a revalidated older size.
+    "Cache-Control": "no-store",
   };
   const token = voteToken && request.method === "GET" && isHtml(contentType) ? await voteToken() : null;
   if (token) headers["Content-Security-Policy"] = votePolicy(new URL(request.url).origin);
