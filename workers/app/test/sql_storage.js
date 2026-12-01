@@ -49,11 +49,21 @@ export function sqlStorage() {
   };
 }
 
-// `ctx.storage` as the runtime gives a SQLite-backed object: its SQL, and transactionSync and
-// transaction, which commit what the callback wrote or, when it throws, none of it.
+// `ctx.storage` as the runtime gives a SQLite-backed object: its SQL, transactionSync and
+// transaction, which commit what the callback wrote or, when it throws, none of it, and
+// deleteAll, which leaves the database as a new object's: no table but the empty `_cf_KV`.
 export function objectStorage(sql = sqlStorage()) {
   return {
     sql,
+    async deleteAll() {
+      const names = sql.db.prepare("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%'").all();
+      sql.db.exec("PRAGMA foreign_keys = OFF");
+      for (const { type, name } of names) {
+        if (name !== "_cf_KV") sql.db.exec(`DROP ${type.toUpperCase()} IF EXISTS "${name.replaceAll('"', '""')}"`);
+      }
+      sql.db.exec("PRAGMA foreign_keys = ON");
+      sql.db.exec("DELETE FROM _cf_KV");
+    },
     async transaction(run) {
       sql.db.exec("BEGIN");
       try {

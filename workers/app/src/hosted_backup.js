@@ -1,5 +1,5 @@
 // The hosted Worker's daily backup: once a day, from the hourly tick, every registered tenant's
-// database and the operator's registry are dumped (sqlite_dump.js), written to the R2 bucket
+// database but a deleted one's, and the operator's registry, are dumped (sqlite_dump.js), written to the R2 bucket
 // BACKUP. A copy that fails is told to the operator through alertOperator, naming the tenant and
 // the copy; a backup that did not run or finish is told by a later tick (checkBackup); and the
 // operator restores one export into a new, empty tenant id (restoreExport). Durable Objects have
@@ -10,9 +10,11 @@
 
 import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
+import LEGAL from "./hosted_legal.json";
 import { DUMP_FORMAT, DUMP_VERSION } from "./sqlite_dump.js";
 import { TENANT, tenantDb } from "./tenant_db.js";
 import { refuseTenantId, tenantRegistry } from "./tenant_registry.js";
+import { DELETED } from "./tenant_status.js";
 
 // The UTC hour of the tick that backs up: one a day, so one export per UTC date, each under that
 // date. Away from every default digest hour the seed gives (hosted_seed.js `spreadHour`), so a
@@ -43,6 +45,7 @@ export const EXPORT_EXTENSION = "jsonl.gz";
 const CONTENT_TYPE = "application/gzip";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 export const backupKey = (date, name) => `${date}/${name}.${EXPORT_EXTENSION}`;
 export const backupDate = (now) => now.toISOString().slice(0, 10);
@@ -62,8 +65,8 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-// Every export of the day `now` falls on, in UTC: each registered tenant's, whatever its status,
-// then the registry's, one at a time so one export is held at once. The registry's is last, so its
+// Every export of the day `now` falls on, in UTC: each registered tenant's, paused or active, but
+// never a deleted one's, whose data is gone (ADR-0057), then the registry's, one at a time so one export is held at once. The registry's is last, so its
 // key in R2 says the backup reached its end (checkBackup). Any failure is alerted and the next
 // export goes on. Never throws. Answers what it did, and logs it as one line.
 export async function backupAll(env, { now = new Date() } = {}) {
@@ -82,7 +85,9 @@ export async function backupAll(env, { now = new Date() } = {}) {
   const registry = tenantRegistry(env);
   const exports = [];
   try {
-    for (const row of await registry.tenants()) exports.push({ name: row.id, dump: () => tenantDb(env, row.id).exportDump() });
+    for (const row of await registry.tenants()) {
+      if (row.status !== DELETED) exports.push({ name: row.id, dump: () => tenantDb(env, row.id).exportDump() });
+    }
   } catch (error) {
     await fail(REGISTRY_EXPORT, "list", "backup_list_failed", message(error));
   }
@@ -170,4 +175,26 @@ export async function restoreExport(env, { date, from, into }) {
   const answer = await tenantDb(env, into).restoreDump(new Uint8Array(await object.arrayBuffer()));
   if (answer.refused) return { refused: `${into} ${answer.refused}; restore into a new tenant id`, status: 409 };
   return { tenant: into, from, date, key, restored: answer.restored };
+}
+
+// `tenant`'s newest export in R2 and the UTC date the bucket's lifecycle removes it by, its date
+// and `backup_days` (hosted_legal.json), R2 usually taking up to `backup_removal_hours` more:
+// `{date, key, purge_by}`. Looked for from the date `now` falls on back `backup_days` days, past
+// which the lifecycle keeps none, so null when there is none, and `{unread}` when R2 cannot be
+// asked. Reads R2 and writes nothing: a deleted tenant's exports are left to expire (ADR-0057).
+export async function lastExport(env, tenant, { now = new Date() } = {}) {
+  const bucket = env[BACKUP_BINDING];
+  if (!bucket) return { unread: `the Worker has no ${BACKUP_BINDING} binding` };
+  try {
+    for (let days = 0; days <= LEGAL.backup_days; days++) {
+      const date = backupDate(new Date(now.getTime() - days * DAY_MS));
+      const key = backupKey(date, tenant);
+      if (await bucket.head(key)) {
+        return { date, key, purge_by: backupDate(new Date(Date.parse(date) + LEGAL.backup_days * DAY_MS)) };
+      }
+    }
+  } catch (error) {
+    return { unread: message(error) };
+  }
+  return null;
 }

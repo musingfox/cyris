@@ -1403,6 +1403,9 @@ const AUDITED = [
   ["POST", "/hosted/tenants/alpha/invite", "alpha"],
   ["POST", "/hosted/tenants/alpha/revoke", "alpha"],
   ["GET", "/hosted/tenants/alpha/members", "alpha"],
+  // Its deletion.
+  ["GET", "/hosted/tenants/alpha/deletion", "alpha"],
+  ["POST", "/hosted/tenants/alpha/delete", "alpha"],
   // Every tenant at once.
   ["GET", "/hosted/spend", null],
   ["POST", "/hosted/backup", null],
@@ -1442,6 +1445,8 @@ function auditDeps(log = []) {
     spend: effect("spend", { month: "2026-11", tenants: [] }),
     backup: effect("backup", { exports: 0 }),
     audit: effect("audit", { tenant: "alpha", accesses: [] }),
+    deletion: effect("deletion", { tenant: { id: "alpha" }, rows: {}, tables: {} }),
+    deleteTenant: effect("deleteTenant", { tenant: { id: "alpha", status: "deleted" }, deleted: {}, tables: {} }),
     waitlistEntries: effect("waitlistEntries", { count: 0, entries: [] }),
   });
   return deps;
@@ -1549,12 +1554,102 @@ describe("the hosted Worker's audit log at the operator's door", () => {
     logged.mockRestore();
   });
 
+  it("records a deletion before the tenant's data is touched, and deletes nothing when the record cannot be written", async () => {
+    const log = [];
+    const deps = auditDeps(log);
+    const record = deps.recordAccess;
+    deps.recordAccess = async (access) => {
+      log.push("record");
+      return record(access);
+    };
+
+    expect((await handleHostedRequest(await audited("POST", "/hosted/tenants/alpha/delete"), ENV, deps)).status).toBe(200);
+    expect(log).toEqual(["record", "deleteTenant"]);
+    expect(deps.accesses).toEqual([
+      { identity: OPERATOR, tenant: "alpha", from: null, method: "POST", path: "/hosted/tenants/alpha/delete", sql: null },
+    ]);
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unrecorded = auditDeps();
+    unrecorded.recordAccess = async () => {
+      throw new Error("registry overloaded");
+    };
+    const refused = await handleHostedRequest(await audited("POST", "/hosted/tenants/alpha/delete"), ENV, unrecorded);
+    expect(refused.status).toBe(503);
+    expect(unrecorded.calls).toEqual([]);
+    logged.mockRestore();
+  });
+
   it("records nothing for an operator route that reaches no tenant's data", async () => {
     const deps = auditDeps();
 
     expect((await handleHostedRequest(await operator("GET", "/hosted/waitlist"), ENV, deps)).status).toBe(200);
     expect((await handleHostedRequest(await operator("GET", "/hosted/nothing"), ENV, deps)).status).toBe(404);
     expect(deps.accesses).toEqual([]);
+  });
+});
+
+describe("the hosted Worker's deletion routes", () => {
+  const deletionDeps = (deleted = { tenant: { id: "alpha", status: "deleted" }, deleted: { members: 1 }, tables: { sources: 3 } }) => {
+    const deps = hostedDeps();
+    deps.deletion = async (...args) => {
+      deps.calls.push(["deletion", ...args]);
+      return { tenant: { id: "alpha" }, rows: { members: 1 }, tables: { sources: 3 } };
+    };
+    deps.deleteTenant = async (...args) => {
+      deps.calls.push(["deleteTenant", ...args]);
+      return deleted;
+    };
+    return deps;
+  };
+
+  it("show what deleting a registered tenant removes, and delete it, answering what went", async () => {
+    const deps = deletionDeps();
+
+    const shown = await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/deletion"), ENV, deps);
+    const deleted = await handleHostedRequest(await operator("POST", "/hosted/tenants/alpha/delete"), ENV, deps);
+
+    expect([shown.status, deleted.status]).toEqual([200, 200]);
+    expect(await shown.json()).toEqual({ tenant: { id: "alpha" }, rows: { members: 1 }, tables: { sources: 3 } });
+    expect(await deleted.json()).toEqual({ tenant: { id: "alpha", status: "deleted" }, deleted: { members: 1 }, tables: { sources: 3 } });
+    expect(deps.calls).toEqual([
+      ["deletion", "alpha"],
+      ["deleteTenant", "alpha"],
+    ]);
+  });
+
+  it("answer a refused deletion with its status, and an unregistered tenant with 404, asking nothing of it", async () => {
+    const refused = deletionDeps({ refused: "alpha has a run running; delete it once that run has ended", status: 409 });
+    const held = await handleHostedRequest(await operator("POST", "/hosted/tenants/alpha/delete"), ENV, refused);
+    expect(held.status).toBe(409);
+    expect((await held.json()).error).toMatch(/has a run running/);
+
+    for (const [method, action] of [
+      ["GET", "deletion"],
+      ["POST", "delete"],
+    ]) {
+      const deps = deletionDeps();
+      const response = await handleHostedRequest(await operator(method, `/hosted/tenants/charlie/${action}`), ENV, deps);
+      expect(response.status, action).toBe(404);
+      expect(deps.calls).toEqual([]);
+    }
+  });
+
+  it("take only an operator's POST from this site, before deleting anything", async () => {
+    const path = "/hosted/tenants/alpha/delete";
+    const refused = [
+      [await operator("POST", path, { signedIn: false }), 403],
+      [await operator("POST", path, { claims: { email: "reader@example.com" } }), 403],
+      [await operator("GET", path), 405],
+      [await operator("POST", "/hosted/tenants/alpha/deletion"), 405],
+      [new Request((await operator("POST", path)).url, { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await accessJwt(), "Sec-Fetch-Site": "cross-site" } }), 403],
+    ];
+    for (const [request, status] of refused) {
+      const deps = deletionDeps();
+      const response = await handleHostedRequest(request, ENV, deps);
+      expect(response.status, `${request.method} ${request.url}`).toBe(status);
+      expect(deps.calls).toEqual([]);
+    }
   });
 });
 

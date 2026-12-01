@@ -13,8 +13,10 @@ import {
   REGISTRY_EXPORT,
   backupAll,
   checkBackup,
+  lastExport,
   restoreExport,
 } from "../src/hosted_backup.js";
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
@@ -144,6 +146,25 @@ describe("the hosted Worker's daily backup", () => {
     const [, measure] = logs.find(([line]) => line === "hosted backup");
     expect(measure).toMatchObject({ date: DAY, exports: 3, r2: 3, failed: [] });
     expect(measure).not.toHaveProperty("b2");
+  });
+
+  it("writes no export of a deleted tenant, whose deletion the registry's export carries", async () => {
+    start();
+    await tenant(bound, "alpha");
+    await tenant(bound, "gone");
+    await tenantRegistry(env).deleteTenant("gone");
+    bound.TENANT_DB.gets.length = 0;
+
+    await worker.scheduled({ scheduledTime: BACKUP_TIME.getTime() });
+
+    expect([...bound.BACKUP.objects.keys()]).toEqual([`${DAY}/alpha.jsonl.gz`, `${DAY}/_registry.jsonl.gz`]);
+    expect(bound.TENANT_DB.gets.map((get) => get.name)).not.toContain("gone");
+    const registry = await restoredFrom(bound.BACKUP.objects.get(`${DAY}/_registry.jsonl.gz`).bytes);
+    expect(registry.query("SELECT id, status FROM tenants ORDER BY id").rows).toEqual([
+      { id: "alpha", status: "active" },
+      { id: "gone", status: "deleted" },
+    ]);
+    expect(net.sent.alerts).toEqual([]);
   });
 
   it("carries the operator's audit log in the registry's export", async () => {
@@ -365,6 +386,23 @@ describe("the operator's restore of one export", () => {
     expect(await tenantRegistry(env).tenant("alpha-restored")).toBeNull();
   });
 
+  it("restores a deleted tenant's export into a new id, never into the deleted id, which stays deleted", async () => {
+    const alpha = await tenant(bound, "alpha");
+    const rows = tableRows(alpha);
+    await backupAll(env, { now: BACKUP_TIME });
+    await tenantRegistry(env).deleteTenant("alpha");
+    await alpha.erase();
+
+    const back = await restoreExport(env, { date: DAY, from: "alpha", into: "alpha" });
+    const answer = await restoreExport(env, { date: DAY, from: "alpha", into: "alpha-recovered" });
+
+    expect(back).toMatchObject({ status: 409, refused: "alpha is already registered; restore into a new tenant id" });
+    expect(alpha.tables()).toEqual({});
+    expect(answer).toMatchObject({ tenant: "alpha-recovered", from: "alpha", date: DAY });
+    expect(tableRows(bound.TENANT_DB.getByName("alpha-recovered"))).toEqual(rows);
+    expect(await tenantRegistry(env).tenant("alpha")).toMatchObject({ status: "deleted" });
+  });
+
   it("refuses an id that is registered, holds tables, or no tenant may take, and an export that is not there", async () => {
     await tenant(bound, "alpha");
     await tenant(bound, "bravo", { status: "paused" });
@@ -396,5 +434,44 @@ describe("the operator's restore of one export", () => {
     expect(bound.TENANT_DB.getByName("used").tables()).toEqual({ notes: 0 });
     expect(bound.TENANT_DB.getByName("bravo").tables().hosted_pages).toBe(1);
     expect(bound.TENANT_DB.objects.has("new")).toBe(false);
+  });
+});
+
+describe("a tenant's last export, which a deletion leaves to the bucket's lifecycle", () => {
+  const NOW = new Date(`${DAY}T12:00:00Z`);
+  const keep = (bucket, ...keys) => {
+    for (const key of keys) bucket.objects.set(key, { bytes: new Uint8Array([1]), options: {} });
+  };
+
+  it("is the newest day R2 holds the tenant's export on, removed backup_days after that day", async () => {
+    const BACKUP = r2();
+    keep(BACKUP, "2026-11-20/alpha.jsonl.gz", "2026-11-21/alpha.jsonl.gz", `${DAY}/bravo.jsonl.gz`);
+
+    const last = await lastExport({ BACKUP }, "alpha", { now: NOW });
+
+    expect(LEGAL.backup_days).toBe(30);
+    expect(last).toEqual({ date: "2026-11-21", key: "2026-11-21/alpha.jsonl.gz", purge_by: "2026-12-21" });
+    // Read, never written or deleted.
+    expect([...BACKUP.objects.keys()]).toEqual(["2026-11-20/alpha.jsonl.gz", "2026-11-21/alpha.jsonl.gz", `${DAY}/bravo.jsonl.gz`]);
+  });
+
+  it("is looked for no further back than the lifecycle keeps one, and says so when R2 cannot be read", async () => {
+    const BACKUP = r2();
+    const asked = [];
+    const head = BACKUP.head;
+    BACKUP.head = async (key) => {
+      asked.push(key);
+      return head(key);
+    };
+    keep(BACKUP, "2026-10-01/alpha.jsonl.gz");
+
+    expect(await lastExport({ BACKUP }, "alpha", { now: NOW })).toBeNull();
+    expect(asked).toHaveLength(LEGAL.backup_days + 1);
+    expect(asked.at(-1)).toBe("2026-10-23/alpha.jsonl.gz");
+    expect(await lastExport({}, "alpha", { now: NOW })).toEqual({ unread: "the Worker has no BACKUP binding" });
+    BACKUP.head = async () => {
+      throw new Error("R2 head failed: 500");
+    };
+    expect(await lastExport({ BACKUP }, "alpha", { now: NOW })).toEqual({ unread: "R2 head failed: 500" });
   });
 });

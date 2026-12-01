@@ -9,7 +9,7 @@ import {
   tenantRows,
 } from "../src/tenant_db.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
-import { SCHEMA_SQL, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
+import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
 const query = (tenant, body) =>
   new Request(`http://${DB_HOST}/t/${tenant}/query`, { method: "POST", body: JSON.stringify(body) });
@@ -76,6 +76,22 @@ describe("TenantDb", () => {
 
   it("leaves out the object's own tables and SQLite's", () => {
     expect(["_cf_KV", "_cf_METADATA", "sqlite_sequence", "digests"].filter(isTenantTable)).toEqual(["digests"]);
+  });
+
+  it("erases every table, its queues and any the container made included, and answers what it held", async () => {
+    const { db } = tenantDb();
+    db.query(SCHEMA_SQL);
+    db.query(HOSTED_SCHEMA_SQL);
+    db.query("INSERT INTO sources (name, url) VALUES (?, ?)", ["A", "https://a.test/feed"]);
+    db.query(`CREATE TABLE ${quotedName('x"; DROP TABLE sources; --')} (v)`);
+    const held = db.tables();
+
+    const erased = await db.erase();
+
+    expect(erased).toEqual({ tables: held });
+    expect(held).toMatchObject({ sources: 1, newsletters: 0, hosted_votes: 0, hosted_pages: 0 });
+    expect(db.tables()).toEqual({});
+    expect(await db.erase()).toEqual({ tables: {} });
   });
 });
 

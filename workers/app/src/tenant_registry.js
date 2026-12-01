@@ -56,7 +56,7 @@ import {
   tenantRun,
 } from "./run_queue.js";
 import { LOCATION_HINT, TENANT, tenantRows } from "./tenant_db.js";
-import { ACTIVE, TENANT_STATUSES } from "./tenant_status.js";
+import { ACTIVE, DELETED, TENANT_STATUSES } from "./tenant_status.js";
 import {
   WAITLIST_DAILY_CAP,
   WAITLIST_IP_HOURLY_CAP,
@@ -186,6 +186,10 @@ const TENANT_SCHEDULE =
 const MADE_SINCE =
   "SELECT 1 AS made FROM digest_runs WHERE period = ? AND status = 'ok' AND dry_run = 0 AND finished_at >= ? LIMIT 1";
 
+// A tenant's sign-in links, ?1 the tenant: those it issued, and any to one of its members'
+// addresses, so they are found before its members are deleted.
+const INVITES_OF = "tenant_id = ?1 OR email IN (SELECT email FROM members WHERE tenant_id = ?1)";
+
 // An address's tenant, only while the registry holds that tenant.
 const INBOUND_TENANT =
   "SELECT a.tenant_id FROM inbound_addresses a JOIN tenants t ON t.id = a.tenant_id WHERE a.address = ?";
@@ -275,7 +279,8 @@ export class TenantRegistry extends DurableObject {
   // Registers `id` and answers `{tenant}`, its row. With `status`, the tenant gets it whether or
   // not it was registered. Without one, an absent tenant is registered as active and a present
   // one keeps its status, so registering again never resumes a paused tenant. An id
-  // `refuseTenantId` refuses, or a status outside TENANT_STATUSES, writes nothing and answers
+  // `refuseTenantId` refuses, a status outside TENANT_STATUSES, or a deleted tenant's id, whose
+  // status never changes and which no new tenant takes (ADR-0057), writes nothing and answers
   // `{refused}`, the reason: an answer and not a throw, so the caller can tell the operator's
   // mistake from a registry that failed.
   register(id, { status, now = new Date() } = {}) {
@@ -284,10 +289,58 @@ export class TenantRegistry extends DurableObject {
     if (status !== undefined && !TENANT_STATUSES.includes(status)) {
       return { refused: `a tenant's status is one of ${TENANT_STATUSES.join(", ")}, not ${status}` };
     }
+    if (this.tenant(id)?.status === DELETED) {
+      return { refused: `${id} was deleted, and a deleted tenant's id is never registered again` };
+    }
     const at = stamp(now);
     if (status === undefined) this.ctx.storage.sql.exec(TENANT_ADD, id, ACTIVE, at, at);
     else this.ctx.storage.sql.exec(TENANT_UPSERT, id, status, at, at);
     return { tenant: this.tenant(id) };
+  }
+
+  // What deleting `id` would remove from the registry, `{tenant, rows}`: its row, and how many rows
+  // of it each table its deletion empties holds. Null for an id the registry does not hold.
+  deletion(id) {
+    const row = this.tenant(id);
+    return row ? { tenant: row, rows: this.#deletable(id) } : null;
+  }
+
+  // Deletes every row of `id` that holds a reader's address or lets a reader or a mail in, and its
+  // spend report ids, and marks it deleted, for good: no session of it opens again, no address of
+  // it takes mail, and the tick, the backup, the run routes and `register` pass it by. Its row, its
+  // runs, its `spend_rollup` and its audit records are kept (ADR-0057). The statements run in one
+  // synchronous turn of the object, which commits them together. Answers `{tenant, deleted}`, its
+  // row and how many rows went from each table; a deleted tenant is deleted again with nothing
+  // left to go. `{refused, status}` for an id the registry does not hold, and for a tenant with a
+  // run starting or running, whose container could still write to the database its deletion empties.
+  deleteTenant(id, { now = new Date() } = {}) {
+    if (!this.tenant(id)) return { refused: `${id} is not a registered tenant`, status: 404 };
+    const sql = this.ctx.storage.sql;
+    const held = heldRun(sql, id);
+    if (held) return { refused: `${id} has a run ${held.state}; delete it once that run has ended`, status: 409 };
+    const deleted = this.#deletable(id);
+    sql.exec(`DELETE FROM invites WHERE ${INVITES_OF}`, id);
+    sql.exec("DELETE FROM sessions WHERE tenant_id = ?", id);
+    sql.exec("DELETE FROM sign_in_asks WHERE tenant_id = ?", id);
+    sql.exec("DELETE FROM inbound_addresses WHERE tenant_id = ?", id);
+    sql.exec("DELETE FROM spend_reports WHERE tenant_id = ?", id);
+    sql.exec("DELETE FROM members WHERE tenant_id = ?", id);
+    sql.exec("UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?", DELETED, stamp(now), id);
+    return { tenant: this.tenant(id), deleted };
+  }
+
+  // How many rows of `id` each table its deletion empties holds.
+  #deletable(id) {
+    const sql = this.ctx.storage.sql;
+    const count = (cursor) => cursor.one().n;
+    return {
+      invites: count(sql.exec(`SELECT count(*) AS n FROM invites WHERE ${INVITES_OF}`, id)),
+      sessions: count(sql.exec("SELECT count(*) AS n FROM sessions WHERE tenant_id = ?", id)),
+      sign_in_asks: count(sql.exec("SELECT count(*) AS n FROM sign_in_asks WHERE tenant_id = ?", id)),
+      inbound_addresses: count(sql.exec("SELECT count(*) AS n FROM inbound_addresses WHERE tenant_id = ?", id)),
+      spend_reports: count(sql.exec("SELECT count(*) AS n FROM spend_reports WHERE tenant_id = ?", id)),
+      members: count(sql.exec("SELECT count(*) AS n FROM members WHERE tenant_id = ?", id)),
+    };
   }
 
   // Sets a registered tenant's schedule, `{ times, timeZone, dailyRunCap, maxDigestTimes }`,
@@ -468,9 +521,12 @@ export class TenantRegistry extends DurableObject {
   // Gives a registered tenant a fresh address and revokes every one it held, so an address that
   // leaked stops taking mail at once: the statements run in one synchronous turn of the object,
   // which commits them together. Answers `{address, created_at, revoked}`, or `{refused}` for a
-  // tenant the registry does not hold. `address` is for a test; the Worker never passes one.
+  // tenant the registry does not hold or a deleted one. `address` is for a test; the Worker never
+  // passes one.
   rotateInboundAddress(id, { now = new Date(), address = randomAddress() } = {}) {
-    if (!this.tenant(id)) return { refused: `${id} is not a registered tenant` };
+    const row = this.tenant(id);
+    if (!row) return { refused: `${id} is not a registered tenant` };
+    if (row.status === DELETED) return { refused: `${id} was deleted` };
     const sql = this.ctx.storage.sql;
     const revoked = this.#revoke(id);
     const at = stamp(now);
@@ -497,9 +553,12 @@ export class TenantRegistry extends DurableObject {
 
   // Puts `email` on `tenant`'s invite list and answers `{member}`, its row. An address belongs to
   // one tenant: inviting it to a second is refused, and inviting it again to its own keeps the row.
+  // A deleted tenant takes no member again.
   invite(tenant, rawEmail, { now = new Date() } = {}) {
     const email = normalEmail(rawEmail);
-    if (!this.tenant(tenant)) return { refused: `${tenant} is not a registered tenant`, status: 404 };
+    const row = this.tenant(tenant);
+    if (!row) return { refused: `${tenant} is not a registered tenant`, status: 404 };
+    if (row.status === DELETED) return { refused: `${tenant} was deleted`, status: 410 };
     if (!isEmail(email)) return { refused: "the invite needs an email address", status: 400 };
     const sql = this.ctx.storage.sql;
     const [held] = sql.exec("SELECT tenant_id FROM members WHERE email = ?", email).toArray();

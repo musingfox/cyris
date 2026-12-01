@@ -248,6 +248,16 @@ export class TenantDb extends DurableObject {
   restoreDump(bytes) {
     return restoreObject(this.ctx, bytes);
   }
+
+  // Every table and row of the tenant gone, its newsletter and vote queues with them
+  // (storage.deleteAll): the operator's deletion of the tenant, once the registry holds it as
+  // deleted, so nothing writes here again (ADR-0057). Answers `{tables}`, the tables it held.
+  // https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#deleteall
+  async erase() {
+    const tables = this.tables();
+    await this.ctx.storage.deleteAll();
+    return { tables };
+  }
 }
 
 // D1's error shape, so the container's client reads the reason the way it reads D1's.

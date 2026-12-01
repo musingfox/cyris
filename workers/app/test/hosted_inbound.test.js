@@ -261,6 +261,27 @@ describe("the hosted Worker's email() handler", () => {
     for (const to of dropped) expect(logs.join("\n")).not.toContain(to.split("@")[0]);
   });
 
+  it("drops mail to a deleted tenant's former address as it drops an unknown one, reaching no tenant", async () => {
+    const { alpha, bravo } = await addressed("alpha", "bravo");
+    await worker.email(message(`${alpha}@${DOMAIN}`));
+    expect((await operator("POST", "/hosted/tenants/alpha/delete")).status).toBe(200);
+    const unknown = message(`${randomAddress()}@${DOMAIN}`);
+    const unknownAnswer = await worker.email(unknown);
+    bound.TENANT_DB.gets.length = 0;
+    logs.length = 0;
+
+    const former = message(`${alpha}@${DOMAIN}`, issue(`${alpha}@${DOMAIN}`, { subject: "Issue 13", from: "new@sender.example" }));
+    const answer = await worker.email(former);
+
+    expect(answer).toEqual(unknownAnswer);
+    expect([former.answered, unknown.answered]).toEqual([[], []]);
+    expect(logs).toEqual([JSON.stringify(["inbound dropped", { why: "no such address" }])]);
+    expect(bound.TENANT_DB.gets).toEqual([]);
+    expect(bound.TENANT_DB.getByName("alpha").tables()).toEqual({});
+    await worker.email(message(`${bravo}@${DOMAIN}`));
+    expect(rows(bound.TENANT_DB, "bravo")).toHaveLength(1);
+  });
+
   it("drops a message too large, or past the queue's cap, as silently, and stores neither", async () => {
     const { alpha } = await addressed("alpha");
     const to = `${alpha}@${DOMAIN}`;
