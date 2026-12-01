@@ -7,6 +7,10 @@
 // else, so its rows open no session. No token is logged either, and no URL carries one: the
 // link's token rides in the fragment, which a browser never sends.
 
+import { crossSite } from "./cross_site.js";
+
+export { crossSite };
+
 // `__Host-`: the browser takes it only with Secure, Path=/ and no Domain, so it is this host's
 // alone and no other host under workers.dev can set or read it.
 export const SESSION_COOKIE = "__Host-reader_session";
@@ -90,16 +94,6 @@ export const normalEmail = (raw) => (typeof raw === "string" ? raw.trim().toLowe
 // that the mailbox exists.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const isEmail = (email) => email.length <= 254 && EMAIL.test(email);
-
-// Whether a browser sent this request from another site: an `Origin` that is not this one, or a
-// `Sec-Fetch-Site` that says so. A request with neither, such as curl, is no browser's, so no
-// page can have forged it. As the local server's check (docs/architecture.md §6, *The local
-// server checks Host and Origin*).
-export function crossSite(request) {
-  const origin = request.headers.get("Origin");
-  if (origin !== null && origin !== new URL(request.url).origin) return true;
-  return ["cross-site", "same-site"].includes(request.headers.get("Sec-Fetch-Site"));
-}
 
 // Whether a browser sent this request from this origin's own page: an `Origin` that is this one,
 // and nothing that says another site sent it. Stricter than `!crossSite`, which lets a request

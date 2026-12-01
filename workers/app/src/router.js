@@ -10,7 +10,7 @@
 // leaves the archive public.
 
 import { jwtVerify } from "jose";
-import { crossSite } from "./hosted_session.js";
+import { crossSite } from "./cross_site.js";
 import { answerDecision, isDecisionBody } from "./source_review.js";
 import { typeScaleStyle } from "./type_scale.js";
 

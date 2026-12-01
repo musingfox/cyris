@@ -1339,7 +1339,7 @@ describe("AccessJwtCheck", () => {
 describe("CrossSiteWriteRefused", () => {
   // Every state-changing route in the table, reached by a signed-in browser. The gate is the
   // reader's Access cookie, which a page on another site rides on, so each POST also checks the
-  // site that sent it (`crossSite`, hosted_session.js; ADR-0040 D5 does the same on the hosted Worker).
+  // site that sent it (`crossSite`, cross_site.js; ADR-0040 D5 does the same on the hosted Worker).
   const posts = routes.filter((row) => row.method === "POST");
   const send = async (path, headers) => {
     const deps = makeDeps();
