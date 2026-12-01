@@ -695,9 +695,10 @@ ADR-0033): the operator host, wholly behind Access, serves `/hosted/` alone, and
 serves everything else; a path no route on its host matches, `/hosted/` on the reader host included,
 and every path on any other host, is a 404. The Worker has separate doors, each with its own
 credential, and none opens another: the operator's routes take the Access JWT of an identity
-`CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session (ADR-0033);
-`POST /api/vote` takes the page's vote token (ADR-0039); and the privacy policy, the terms and the
-waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
+`CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session, for the
+one reader a tenant has, and a settings write also the form token its page was served with
+(ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); and the privacy
+policy, the terms and the waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
 
@@ -714,7 +715,9 @@ POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039
                            the sign-in, the legal pages and the waitlist
 ```
 
-A page answers `Cache-Control: no-store`, since one URL serves every tenant's reader. The run
+A page asked for with no session sends the reader to `/login?next=<page>`, and the sign-in returns
+there; any `next` that is not a page of the site returns to `/` (ADR-0060). A page answers
+`Cache-Control: no-store`, since one URL serves every tenant's reader. The run
 links these URLs (`ReaderSiteLinks` in `adapters/output/hosted_pages.py`, the URL builder
 `HtmlDigestWriter` and the mail take as `links`), and `tests/test_hosted_config.py` holds the two
 sides to one shape. A run container holds no credential, no model key or

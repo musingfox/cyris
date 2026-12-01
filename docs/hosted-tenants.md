@@ -117,13 +117,18 @@ These hold whatever a step below does; the code named with each is where it is e
 - **A reader's page is its own session's tenant's, and no URL names a tenant.** A request with no
   live session is sent to `/login` before any tenant is looked up, and a session is served the
   pages of the tenant the registry bound it to, whatever the request says (ADR-0029, ADR-0033).
+  The sign-in returns the reader to the page asked for, and to `/` for any `next` that is not a
+  page of the site, another host or `//host` among them (`returnTo` in
+  `workers/app/src/hosted_login.js`, ADR-0060).
   An old `/t/<tenant>/` path is a 404 like any path no route serves. Every page is served
   `Cache-Control: no-store`, and every page but the settings page is sandboxed by its Content
   Security Policy, and every answer of the Worker carries `nosniff`, `noindex` and `no-referrer`
   (`privateHeaders` in `workers/app/src/hosted_pages.js`). A page's `Content-Type` is the Worker's,
   by its path's extension, never the type its row stores, which the tenant's container can rewrite.
 - **The settings page's writes need this Worker's own `Origin`** (`sameOrigin`), and no route reads
-  a `Referer` (ADR-0043).
+  a `Referer` (ADR-0043). Each also needs the form token the page was served with, which is bound
+  to its session (`formToken` in `workers/app/src/hosted_session.js`), so a page left open after
+  its reader signed out saves nothing to the next reader's tenant (ADR-0060).
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
   them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
   through the gateways its run object registers before every start, each bound to that tenant and
@@ -161,7 +166,9 @@ You need:
   (Email > Email Sending > Onboard Domain, *label unverified*). Onboarding adds SPF, DKIM, DMARC
   and bounce MX records to the domain. Until a domain is onboarded, the sign-in mail reaches only
   the account's verified destination addresses, and a new account starts with a daily quota that
-  Cloudflare does not publish. Workers Paid includes 3,000 mails a month
+  Cloudflare does not publish. That quota is the one sending budget every tenant shares, so keep it
+  above ten mails a day per tenant, the most readers' asks can spend (ADR-0060). Workers Paid
+  includes 3,000 mails a month
   ([limits](https://developers.cloudflare.com/email-service/platform/limits/),
   [pricing](https://developers.cloudflare.com/email-service/platform/pricing/));
 - for step 10, an inbox outside the account that is not one of its verified destination
@@ -837,8 +844,9 @@ card: the tenant's settings page (step 10) adds and removes RSS sources only.
 
 ## 10. Invite a reader and check the sign-in
 
-Only the operator puts an address on a tenant's invite list, and an address belongs to one
-tenant. Invite an address you can read, from step 0's external inbox:
+Only the operator puts an address on a tenant's invite list. An address belongs to one tenant,
+and a tenant has one reader, so its list holds one address (ADR-0060). Invite an address you can
+read, from step 0's external inbox:
 
 ```bash
 scripts/hosted.sh invite alpha reader@example.net
@@ -849,7 +857,11 @@ URL. The answer is the address's row and `mail`: `{"sent": true, ...}` when the 
 It answers 502 and names what is missing when the Worker has no `MAIL` binding, no
 `CYRIS_HOSTED_MAIL_FROM` or no `CYRIS_STORE_HOSTED_READER_HOST`, or with the Email Service's error
 code when the send was refused. `E_RECIPIENT_NOT_ALLOWED` there means that no sending domain is
-onboarded yet. Either way the address stays on the list.
+onboarded yet. Either way the address stays on the list. It answers 409 when the tenant already
+has a reader: to change a reader's address, `revoke` the old one first, which ends its sessions,
+then invite the new one. A tenant invited to before ADR-0060 may still list more than one
+address: run `scripts/hosted.sh members` for each tenant, and revoke every address but its
+reader's.
 
 Then check each of these, and keep the result:
 
@@ -884,20 +896,29 @@ Then check each of these, and keep the result:
    sign-in page links both, and the invitation ends with both links on `READER_URL`.
 8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access
    sign-in, and set no cookie: the operator host serves no reader's page.
+9. Sign out, then open an older issue's URL, `READER_URL/<YYYYMMDD>-<n>`: it goes to
+   `READER_URL/login?next=...`. Ask for a link there; the mail's link carries `?next=` before its
+   `#`, and pressing Sign in lands on that issue, not on `/`. `READER_URL/login?next=//example.com`
+   and `READER_URL/login?next=https://example.com/` sign in to `READER_URL/`. A reply to the
+   sign-in mail is addressed to `support@readcyris.com`.
+10. Open `READER_URL/settings` as alpha's reader and leave the tab open. In another tab of the
+    same browser, sign out at `READER_URL/logout` and sign in as bravo's reader. Back in the first
+    tab, change the style and save: the save is refused with `This page was opened for an earlier
+    sign-in. Reload it, then save again.`, and neither tenant's settings change. Reloaded, the
+    page is bravo's and saves.
 
 `scripts/hosted.sh members alpha` lists alpha's addresses, each with its live session count.
 `scripts/hosted.sh revoke alpha reader@example.net` takes an address off the list. Its sessions
 end at their next request, and any unspent link stops working. A reader signs out at
 `READER_URL/logout`. A reader whose session has expired, after 14 days, asks for a new link at
 `READER_URL/login`. A reader's asks are capped: one address gets at most one link a minute and
-three an hour, one tenant's readers together ten an hour, and everyone 500 a day. When a reader
-says no link came, look in the Worker's logs for `sign-in mail held`: it names which cap was
-reached. Someone else asking in a reader's name can hold that reader until an hour after the
-asking stops, so re-invite them: `scripts/hosted.sh invite alpha reader@example.net` mails a link
-at once, whatever the caps, and needs no revoke. A flood of one tenant holds no other tenant, but
-a flood of three does: asking in the names of about 12 readers, four of each tenant, reaches the
-500-a-day ceiling in about 17 hours, and then every tenant's readers are held, the log line names
-`daily`, and only a re-invite mails a link (ADR-0033).
+three an hour, and one tenant ten a day. No cap is shared between tenants, so asking in the names
+of any number of readers holds those readers only (ADR-0060). When a reader says no link came, look
+in the Worker's logs for `sign-in mail held`: it names which cap was reached, `address` or
+`tenant`. Someone else asking in a reader's name can hold that reader until an hour after the
+asking stops, or, past ten asks in a day, until the first of them is a day old, so re-invite
+them: `scripts/hosted.sh invite alpha reader@example.net` mails a link at once, whatever the
+caps, and needs no revoke.
 
 The vote buttons show on a page served to a signed-in reader, and a vote lands in that
 tenant's own `hosted_votes` table and no one else's, through a token the Worker put in the page
@@ -1073,7 +1094,9 @@ To check it on a trial tenant, after a deploy that built the page:
 
 A save refused with `This save was refused: it did not come from this settings page.` means the
 browser sent the save without this Worker's `Origin`; the browser's console names any script or
-style the page's policy refused.
+style the page's policy refused. A save refused with `This page was opened for an earlier sign-in.
+Reload it, then save again.` means the page's form token is not the session's: the reader signed
+in again, or another reader did, since the page was opened (ADR-0060).
 
 ### The reader's interest map
 
@@ -1216,7 +1239,7 @@ To check the drill, run `scripts/hosted.sh check` right after 11.2's `backup`, b
 hour's tick polls `alpha` again. Its report for `alpha` lists `tables`, each with its row count.
 The restore's `restored` must list the same tables with the same counts. To compare rows rather
 than counts, `cyris --tenant alpha-restored` (step 8, *Reading or changing one tenant from the
-CLI*) reads the registered, paused id the way `cyris --tenant alpha` reads `alpha`. To replace a lost tenant, invite its readers to the new id (step 10) and
+CLI*) reads the registered, paused id the way `cyris --tenant alpha` reads `alpha`. To replace a lost tenant, revoke its reader from the old id and invite them to the new one (step 10), and
 resume it with `register alpha-restored active`. Give it a schedule (step 5) and a newsletter
 address too: neither is in a tenant's own export, since both are the registry's. To retire a
 drill's id, delete it with `scripts/hosted.sh delete-tenant alpha-restored`; the id stays in the
@@ -1233,7 +1256,8 @@ with them. Its export is the record of what to re-enter. Read it with `backup_to
 - `schedule` each one with its `digest_times`, `timezone`, `daily_run_cap` and
   `max_digest_times`, and `budget`
   each `monthly_ai_budget_usd` that is set;
-- `invite` each member again, which mails each reader a new link.
+- `invite` each member again, which mails each reader a new link; a tenant takes one, and a
+  second is refused (ADR-0060).
 
 What cannot be re-entered: sessions, sign-in links, the vote key, spend and the audit log. Readers sign in
 again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
