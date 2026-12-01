@@ -13,7 +13,7 @@ import { TICK_IDENTITY } from "../src/hosted_account.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, SIGN_IN_TENANT_DAILY_CAP, SIGN_IN_TTL_MS, formToken, tokenHash } from "../src/hosted_session.js";
 import { DUMP_FORMAT } from "../src/sqlite_dump.js";
-import { tenantRegistry } from "../src/tenant_registry.js";
+import { TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
@@ -476,6 +476,46 @@ describe("a reader's deletion", () => {
     await worker.scheduled();
     expect(registry().tenant("alpha").status).toBe("deleted");
   });
+
+  // A cancel that lands after the tick listed the pending tenants and before it acted on alpha.
+  function cancelAfterListing() {
+    const list = TenantRegistry.prototype.tenants;
+    const cancels = [];
+    vi.spyOn(TenantRegistry.prototype, "tenants").mockImplementation(function (options) {
+      const rows = list.call(this, options);
+      if (options?.status === "pending_deletion" && !cancels.length) cancels.push(this.cancelDeletion("alpha"));
+      return rows;
+    });
+    return cancels;
+  }
+
+  it("keeps a cancel that lands while the tick settles a due deletion", async () => {
+    await confirmed();
+    registry().register("bravo", { status: "paused" });
+    vi.setSystemTime(new Date(DUE.getTime() + 60 * 1000));
+    const cancels = cancelAfterListing();
+
+    await worker.scheduled();
+
+    expect(cancels[0].tenant.status).toBe("active");
+    expect(registry().tenant("alpha").status).toBe("active");
+    expect(dbOf("alpha").tables()).not.toEqual({});
+    expect(registry().audit("alpha").accesses).toEqual([]);
+  });
+
+  it("mails no reminder for a deletion cancelled while the tick settles it", async () => {
+    await confirmed();
+    registry().register("bravo", { status: "paused" });
+    vi.setSystemTime(new Date(DUE.getTime() - LEGAL.deletion_reminder_days * DAY_MS));
+    const sent = bound.MAIL.sent.length;
+    cancelAfterListing();
+
+    await worker.scheduled();
+
+    expect(bound.MAIL.sent.length).toBe(sent);
+    expect(registry().tenant("alpha")).toMatchObject({ status: "active", deletion_reminded_at: null });
+  });
+
 });
 
 describe("signing out of every device", () => {

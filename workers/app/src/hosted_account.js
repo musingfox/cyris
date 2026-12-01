@@ -428,29 +428,37 @@ export async function handleCancel(request, { session, formToken, cancel }) {
   return home(answer.refused ? "/" : CANCELLED_PAGE);
 }
 
+// The audit log's record of the tick's deletion of `tenant`: under TICK_IDENTITY, at the path of
+// the operator's own delete route.
+const tickAccess = (tenant) => ({ identity: TICK_IDENTITY, tenant, method: "TICK", path: `/hosted/tenants/${tenant}/delete` });
+
 // The tick's part in a pending deletion, for one `row` of the registry's `pending_deletion`
-// tenants at `now`: once it is due, the deletion, recorded in the audit log under TICK_IDENTITY
-// before it acts (ADR-0056), and done by `deleteTenant`, the operator's own (ADR-0059); before
-// then, LEGAL.deletion_reminder_days ahead, one reminder to each member, marked once every one is
-// sent, so a failed send is tried again at the next tick. A deletion the registry refuses, a run
-// held, is tried again at the next tick too. Answers what it did. `deps`: `recordAccess(access)`,
-// `deleteTenant(tenant)`, `members(tenant)`, `language(tenant)`, `send` (createMailer's) and
-// `reminded(tenant)`.
+// tenants at `now`: once it is due, the deletion, which the registry decides and does in one turn
+// (`deleteDue`), so a cancel it took after `row` was read is kept, and records in the audit log
+// under TICK_IDENTITY before it acts (ADR-0056), as the operator's deletion is done (ADR-0059);
+// then `erase`, which empties the tenant's object. Before then, LEGAL.deletion_reminder_days ahead,
+// one reminder to each member while the registry still holds the same deletion pending, marked
+// once every one is sent, so a failed send is tried again at the next tick. A deletion the
+// registry refuses, a run held, is tried again at the next tick too. Answers what it did.
+// `deps`: `deleteDue(tenant, access)`, `erase(tenant)`, `tenant(tenant)`, `members(tenant)`,
+// `language(tenant)`, `send` (createMailer's) and `reminded(tenant)`.
 export async function settleDeletion(row, now, deps) {
   const due = Date.parse(row.deletion_due_at);
   if (now.getTime() >= due) {
-    const path = `/hosted/tenants/${row.id}/delete`;
-    const record = await Promise.resolve()
-      .then(() => deps.recordAccess({ identity: TICK_IDENTITY, tenant: row.id, method: "TICK", path }))
-      .catch(() => null);
-    if (!Number.isInteger(record?.recorded)) return { tenant: row.id, held: "the audit log did not record the deletion" };
-    const answer = await deps.deleteTenant(row.id);
-    return answer.refused ? { tenant: row.id, held: answer.refused } : { tenant: row.id, deleted: true };
+    const answer = await deps.deleteDue(row.id, tickAccess(row.id));
+    if (answer.refused) return { tenant: row.id, held: answer.refused };
+    await deps.erase(row.id);
+    return { tenant: row.id, deleted: true };
   }
   if (row.deletion_reminded_at || now.getTime() < due - LEGAL.deletion_reminder_days * DAY_MS) return { tenant: row.id };
   const tag = await deps.language(row.id);
+  const members = await deps.members(row.id);
+  const current = await deps.tenant(row.id);
+  if (current?.status !== PENDING_DELETION || current.deletion_due_at !== row.deletion_due_at || current.deletion_reminded_at) {
+    return { tenant: row.id };
+  }
   const sent = await Promise.all(
-    (await deps.members(row.id)).map(({ email }) => deps.send((domain) => deletionMail({ to: email, tag, domain, row, reminder: true }))),
+    members.map(({ email }) => deps.send((domain) => deletionMail({ to: email, tag, domain, row, reminder: true }))),
   );
   if (sent.some((answer) => answer.error)) return { tenant: row.id, held: "a reminder was not sent" };
   await deps.reminded(row.id);

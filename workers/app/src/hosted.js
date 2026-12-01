@@ -57,8 +57,9 @@ async function copySchedule(tenant) {
 }
 
 // The registry first: once it holds the tenant as deleted, no run, poll, mail or reader reaches
-// its object, which is then emptied. R2 is left alone (ADR-0059). The operator's delete route and
-// the tick's end of a reader's grace period (ADR-0061) both delete this way.
+// its object, which is then emptied. R2 is left alone (ADR-0059). The operator's delete route
+// deletes this way; the tick's end of a reader's grace period (ADR-0061) empties the object the
+// same way once the registry has decided and deleted.
 async function deleteTenant(tenant) {
   const answer = await tenantRegistry(env).deleteTenant(tenant);
   if (answer.refused) return answer;
@@ -344,8 +345,9 @@ const hosted = {
 async function settleDeletions(registry) {
   const now = new Date();
   const deps = {
-    recordAccess: (access) => registry.recordAccess(access),
-    deleteTenant,
+    deleteDue: (tenant, access) => registry.deleteDueTenant(tenant, access),
+    erase: (tenant) => tenantDb(env, tenant).erase(),
+    tenant: (tenant) => registry.tenant(tenant),
     members: (tenant) => registry.members(tenant),
     language: tenantLanguage,
     send: accountMailer(),

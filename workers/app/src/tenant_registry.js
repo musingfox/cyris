@@ -359,6 +359,21 @@ export class TenantRegistry extends DurableObject {
     return { tenant: this.tenant(id), deleted };
   }
 
+  // Deletes `id` at the end of its reader's grace period (ADR-0061), as `deleteTenant` does, once
+  // `access`, the tick's, is in the audit log (ADR-0056). Whether to is decided here, in the same
+  // synchronous turn as the deletion, so a cancel this object accepted first is kept: only while
+  // the tenant is still `pending_deletion` and due at `now`. Answers as `deleteTenant` does, or
+  // `{refused}`, writing nothing, for a tenant whose deletion is not pending or not yet due, and
+  // for an access the log refuses.
+  deleteDueTenant(id, access, { now = new Date() } = {}) {
+    const row = this.tenant(id);
+    if (row?.status !== PENDING_DELETION) return { refused: `${id}'s deletion is not pending` };
+    if (row.deletion_due_at > stamp(now)) return { refused: `${id}'s deletion is due ${row.deletion_due_at}` };
+    const record = this.recordAccess(access, { now });
+    if (record.refused) return { refused: `the audit log did not record the deletion: ${record.refused}` };
+    return this.deleteTenant(id, { now });
+  }
+
   // How many rows of `id` each table its deletion empties holds.
   #deletable(id) {
     const sql = this.ctx.storage.sql;

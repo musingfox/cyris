@@ -535,6 +535,26 @@ describe("the registry's account links and pending deletions", () => {
     expect(registry.redeemAccountLink("h-export", "export", { now: later(1000) })).toEqual({ tenant: "alpha", email: "ana@example.com" });
   });
 
+  it("deletes a pending tenant at the tick's word only while it is still pending and due, recording it first", () => {
+    const registry = accountRegistry();
+    const access = (tenant) => ({ identity: "system:hourly-tick", tenant, method: "TICK", path: `/hosted/tenants/${tenant}/delete` });
+    registry.issueAccountLink("alpha", "ana@example.com", "delete", "h-delete", { now: AT });
+    registry.redeemAccountLink("h-delete", "delete", { now: AT });
+    const due = later(LEGAL.deletion_grace_days * 24 * 60 * 60 * 1000);
+
+    expect(registry.deleteDueTenant("bravo", access("bravo"), { now: due })).toEqual({ refused: "bravo's deletion is not pending" });
+    expect(registry.deleteDueTenant("alpha", access("alpha"), { now: new Date(due.getTime() - 1000) }).refused).toMatch(/^alpha's deletion is due /);
+    expect(registry.deleteDueTenant("alpha", { ...access("alpha"), identity: "" }, { now: due })).toEqual({
+      refused: "the audit log did not record the deletion: an access names its identity",
+    });
+    expect(registry.tenant("alpha").status).toBe("pending_deletion");
+    expect(registry.audit("alpha").accesses).toEqual([]);
+
+    expect(registry.deleteDueTenant("alpha", access("alpha"), { now: due }).tenant.status).toBe("deleted");
+    expect(registry.audit("alpha").accesses.map(({ identity, path }) => [identity, path])).toEqual([["system:hourly-tick", "/hosted/tenants/alpha/delete"]]);
+    expect(registry.deleteDueTenant("alpha", access("alpha"), { now: due })).toEqual({ refused: "alpha's deletion is not pending" });
+  });
+
   it("ends every session of one tenant at once, and no other tenant's", () => {
     const registry = accountRegistry();
     registry.issueSignIn("ana@example.com", "code-again", { now: later(SIGN_IN_GAP_MS) });
