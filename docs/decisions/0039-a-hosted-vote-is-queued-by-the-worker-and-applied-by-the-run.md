@@ -163,6 +163,9 @@ Worker has neither a Settings page nor an interest page, so the buttons open and
   registry ends it with the session.
 * Bad, because a page left open more than 12 hours shows the signed-out message at its next vote
   although the session is live; a reload mends it.
+  (2026-12-01: while the session lives, such a page now shows the reload message,
+  `vote.token_expired`, and the signed-out message only once the session has ended. The Worker
+  tells the two apart with `voteTokenExpired`, and answers `vote_token_expired`.)
 * Bad, because every page view of a signed-in reader makes one more registry call, for the token,
   and the route's CORS answer is open to any origin. The credential, not the origin, is what is
   checked.

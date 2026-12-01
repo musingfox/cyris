@@ -641,8 +641,9 @@ export class TenantRegistry extends DurableObject {
 
   // The live session a vote token names, `{tenant_id, email, expires_at}`, or null for a token
   // whose MAC is not this registry's, that is past its own lifetime, whose session has ended, or
-  // whose address was revoked: the caller cannot tell which. The tenant is the session's, never
-  // one the request names.
+  // whose address was revoked: this answer cannot tell which, and `voteTokenExpired`, just below,
+  // is what separates the stale token of a live session. The tenant is the session's, never one
+  // the request names.
   async voteSession(token, { now = new Date() } = {}) {
     const [sessionHash, issued, mac, ...extra] = typeof token === "string" ? token.split(".") : [];
     if (!sessionHash || !/^\d{1,12}$/.test(issued ?? "") || !mac || extra.length) return null;
