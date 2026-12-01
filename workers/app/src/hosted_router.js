@@ -64,7 +64,7 @@ import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSite
 import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
 import { handleVote } from "./hosted_vote.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
-import { clearedSessionCookie, crossSite, sessionToken, tokenHash } from "./hosted_session.js";
+import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
 import { MONTH } from "./ai_budget.js";
 import { RUN_PERIODS, accessRefusal, dayIn, refuseRunDate } from "./router.js";
 import { ACTIVE, DELETED } from "./tenant_status.js";
@@ -169,7 +169,9 @@ async function siteRequest(request, path, deps) {
   // tenant may still change its settings. It carries this session's vote token, as a page the run
   // wrote does, so its probe shows a signed-in reader the site bar's links.
   const voteToken = () => deps.voteToken(sessionHash);
-  if (path === SHARED_PAGE) return siteHeaders(await deps.sharedSettings(request, tenant, path, voteToken));
+  if (path === SHARED_PAGE) {
+    return siteHeaders(await deps.sharedSettings(request, tenant, path, { voteToken, formToken: await formToken(token) }));
+  }
   // The interest map is a page the tenant's run wrote (ADR-0048), served as its issues are, and a
   // page only while it is on (`isPage`). Until a run has written it, the reader gets the one fixed
   // 404.
@@ -187,7 +189,7 @@ async function siteRequest(request, path, deps) {
 async function sharedRequest(request, path, deps) {
   const { token, session } = await liveSession(request, deps);
   if (!session) return signInFirst(request, token !== null);
-  return deps.sharedSettings(request, session.tenant_id, path);
+  return deps.sharedSettings(request, session.tenant_id, path, { formToken: await formToken(token) });
 }
 
 // The address in an operator route's JSON body, `{"email": ...}`: in the body, so it is in no URL
@@ -259,8 +261,9 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // it would remove, and `deleteTenant(tenant)`, which deletes it and answers what went or
 // `{refused, status}`. For readers:
 // `session(sessionHash)`, the registry's live session or null,
-// `sharedSettings(request, tenant, path, voteToken)`, which answers the shared settings page, its
-// JSON and its files (hosted_shared_settings.js), the page with the token `voteToken()` answers,
+// `sharedSettings(request, tenant, path, {voteToken, formToken})`, which answers the shared
+// settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
+// `voteToken()` answers and every write held to `formToken`, the session's form token,
 // `voteToken(sessionHash)`, the token that session's pages vote with, `voteSession(token)`, the
 // live session a vote token names or null, `voteTokenExpired(token)`, whether a refused token is
 // one made here, past its lifetime, for a session still live, `recordVote(tenant, {url, vote})`, which queues the

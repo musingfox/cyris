@@ -37,6 +37,7 @@ import {
   VOTE_TOKEN_TTL_MS,
   isEmail,
   normalEmail,
+  sameText,
 } from "./hosted_session.js";
 import { randomAddress } from "./inbound_address.js";
 import {
@@ -217,14 +218,6 @@ const SESSION_SQL =
   "SELECT s.tenant_id, s.email, s.expires_at FROM sessions s " +
   "JOIN members m ON m.email = s.email AND m.tenant_id = s.tenant_id " +
   "JOIN tenants t ON t.id = s.tenant_id WHERE s.token_hash = ? AND s.expires_at > ?";
-
-// Whether two texts are equal, comparing every character of the longer, so a MAC's check takes the
-// same time wherever it first differs.
-function sameText(a, b) {
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
-  return diff === 0;
-}
 
 // The registry, from any Worker-side code that holds the binding. Created with the tenant
 // objects' hint: only an object's first get() honours one, and that may be the operator's.

@@ -67,6 +67,7 @@
   "hosted_settings.refused_body": "The request is not a JSON object of settings.",
   "hosted_settings.refused_cross_origin": "Settings are saved only from this digest's own settings page.",
   "hosted_settings.refused_empty": "Nothing to save.",
+  "hosted_settings.refused_form_token": "This page was opened for an earlier sign-in. Reload it, then save again.",
   "hosted_settings.refused_lane": "Lane is skim, read or follow.",
   "hosted_settings.refused_not_seeded": "This digest is not set up yet. The service's operator sets it up first.",
   "hosted_settings.refused_on_off": "{$label} is on or off.",

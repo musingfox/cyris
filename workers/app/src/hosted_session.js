@@ -67,6 +67,25 @@ export async function tokenHash(token) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// Whether two texts are equal, comparing every character of the longer, so a MAC's or a token's
+// check takes the same time wherever it first differs.
+export function sameText(a, b) {
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return diff === 0;
+}
+
+// The settings page's form token, which the Worker puts in the page as `FORM_TOKEN_META` and every
+// settings write sends back as `FORM_TOKEN_HEADER` (hosted_shared_settings.js, ADR-0060). It is the
+// SHA-256 of the session's own token under a label of its own, so it is bound to the session the
+// page was served to: once another session's cookie replaces it in the browser, as when one reader
+// signs out and another signs in, a write from the old page carries a token the new session's is
+// not, and is refused, rather than saved to the new session's tenant. The registry keeps only the
+// session token's plain SHA-256, from which this cannot be made.
+export const FORM_TOKEN_META = "cyris-form-token";
+export const FORM_TOKEN_HEADER = "X-Cyris-Form-Token";
+export const formToken = (sessionToken) => tokenHash(`settings form\u0000${sessionToken}`);
+
 // The session token the request's cookie carries, or null for none or one of the wrong shape.
 export function sessionToken(request) {
   for (const part of (request.headers.get("Cookie") ?? "").split(";")) {

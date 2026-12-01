@@ -42,6 +42,7 @@ const REFUSALS = {
   empty: (t, v) => t("hosted_settings.refused_empty", v),
   too_large: (t, v) => t("hosted_settings.refused_too_large", v),
   cross_origin: (t, v) => t("hosted_settings.refused_cross_origin", v),
+  form_token: (t, v) => t("hosted_settings.refused_form_token", v),
   not_seeded: (t, v) => t("hosted_settings.refused_not_seeded", v),
   unknown_key: (t, v) => t("hosted_settings.refused_unknown_key", v),
   operator_key: (t, v) => t("hosted_settings.refused_operator_key", v),
@@ -78,6 +79,7 @@ export function refusalText(t, { reason, key, ...values }) {
 
 export const STATUS = {
   cross_origin: 403,
+  form_token: 403,
   too_large: 413,
   not_seeded: 409,
   source_cap: 409,
