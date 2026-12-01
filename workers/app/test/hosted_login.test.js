@@ -4,6 +4,7 @@ import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type: "json" };
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { createSignIn, signInMail } from "../src/hosted_login.js";
 import { SITE_POLICY, votePolicy } from "../src/hosted_pages.js";
@@ -206,7 +207,7 @@ describe("signing in to a hosted tenant", () => {
     expect(await listed.text()).toBe(await unlisted.text());
     expect(bound.MAIL.sent).toHaveLength(1);
     const [mail] = bound.MAIL.sent;
-    expect(mail).toMatchObject({ to: "ana@example.com", from: SENDER, subject: "Your cyris sign-in link" });
+    expect(mail).toMatchObject({ to: "ana@example.com", from: SENDER, replyTo: LEGAL.contacts.support, subject: "Your cyris sign-in link" });
     expect(mail.text).toContain(`https://${DOMAIN}/login/confirm#`);
     expect(mail.text).toContain(`https://${DOMAIN}/login`);
     expect(rows("invites").map((row) => row.email)).toEqual(["ana@example.com"]);
@@ -862,6 +863,7 @@ describe("the sign-in mail", () => {
 
     expect(invited.status).toBe(200);
     expect(mail.to).toBe("cy@example.com");
+    expect(mail.replyTo).toBe("support@readcyris.com");
     for (const path of ["/privacy", "/terms"]) {
       expect(mail.text).toContain(`https://${DOMAIN}${path}`);
       expect((await call(path)).status).toBe(200);

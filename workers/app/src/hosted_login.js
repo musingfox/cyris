@@ -17,6 +17,7 @@
 
 import EN from "../../../src/cyris/locales/en.json";
 import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/messageformat.js";
+import LEGAL from "./hosted_legal.json";
 import { PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import {
@@ -54,7 +55,8 @@ const escape = (text) =>
 const MINUTES = String(SIGN_IN_TTL_MS / 60_000);
 
 // The mail's link and its words: the token in the fragment, the form to ask again, and the
-// privacy policy and terms (hosted_legal.js), each an absolute URL on the reader host.
+// privacy policy and terms (hosted_legal.js), each an absolute URL on the reader host. A reply
+// goes to the operator's support address, the one the legal pages name, never to the sender.
 export function signInMail({ to, domain, token }) {
   const lines = [
     t("sign_in.mail_open"),
@@ -66,7 +68,7 @@ export function signInMail({ to, domain, token }) {
       t("sign_in.mail_terms", { url: `https://${domain}${TERMS_PATH}` }),
     ].join("\n"),
   ];
-  return { to, subject: t("sign_in.mail_subject"), text: lines.join("\n\n") };
+  return { to, replyTo: LEGAL.contacts.support, subject: t("sign_in.mail_subject"), text: lines.join("\n\n") };
 }
 
 // `signIn(email, {invitation})`: issues a link for `email` through `issue(email, codeHash,
