@@ -290,11 +290,11 @@ class HtmlDigestWriter:
             starts: Reads each stored issue's `started_at`; `write_index` names the
                 archive's rows by it
             settings_path: Where every page's Settings link leads: `/settings` on a
-                deployment's own host, a hosted tenant's own settings page on the hosted
-                Worker (`hosted_pages.tenant_settings_path`, ADR-0040)
+                deployment's own host, and the shared settings page at the hosted Worker's
+                reader site's root (`hosted_pages.SETTINGS_PAGE`, ADR-0040, ADR-0029)
             interest_path: Where the archive's Interest link leads: `/interest` on a
-                deployment's own host, the interest page a hosted tenant's run writes on the
-                hosted Worker (`hosted_pages.tenant_interest_path`, ADR-0048)
+                deployment's own host, and the interest page a hosted tenant's run writes, at the
+                reader site's root (`hosted_pages.INTEREST_PAGE`, ADR-0048, ADR-0029)
             links: Where every page links an issue, its raw page, the archive and the icon: the
                 file names on a deployment's own site, a hosted tenant's reader URLs on the
                 hosted Worker (`hosted_pages.ReaderSiteLinks`, ADR-0029)
