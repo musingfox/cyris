@@ -7,9 +7,10 @@
 -- buffer existed gets its table at its next tick.
 -- docs/decisions/0029-a-hosted-tenants-pages-live-in-its-durable-object.md
 
--- The tenant's site: every page and asset its runs published, keyed by the path a Pages project
--- would serve it at ("/2026-11-18-morning.html", "/index.html", "/favicon.svg"). The hosted
--- Worker serves each one under /t/<tenant>. A run writes the body as a bound parameter: a raw
+-- The tenant's site: every page and asset its runs published, keyed by its file name
+-- ("/2026-11-18-morning.html", "/index.html", "/favicon.svg"). The hosted Worker serves each one
+-- at the root of its reader host, by a reader URL that names no tenant ("/20261118-1",
+-- "/issues"), to the tenant the reader's session names. A run writes the body as a bound parameter: a raw
 -- page is about 105 KB, over a Durable Object statement's 100 KB and far under a value's 8 MiB.
 CREATE TABLE IF NOT EXISTS hosted_pages (
     path TEXT PRIMARY KEY,
