@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   DB_HOST,
   LOCATION_HINT,
+  TenantDb,
   TenantDbGateway,
   failureStatus,
   isTenantTable,
@@ -9,10 +10,39 @@ import {
   tenantRows,
 } from "../src/tenant_db.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
-import { SCHEMA_SQL, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
+import {
+  HOSTED_SCHEMA_SQL,
+  SCHEMA_SQL,
+  namespace,
+  objectContext,
+  objectStorage,
+  registryNamespace,
+  tenantDb,
+} from "./sql_storage.js";
 
 const query = (tenant, body) =>
   new Request(`http://${DB_HOST}/t/${tenant}/query`, { method: "POST", body: JSON.stringify(body) });
+
+// One newsletter as the email() handler hands it to a tenant's object.
+const NEWSLETTER = {
+  from: "letter@news.example",
+  subject: "Issue 12",
+  html: "",
+  text: "This week's letter.",
+  date: "Tue, 18 Nov 2026 06:00:00 +0000",
+  headers: [],
+  raw_size: 100,
+};
+
+// Every table the object's database holds but SQLite's own, its `_cf_KV` included.
+const allTables = (sql) =>
+  sql
+    .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .toArray()
+    .map((row) => row.name);
+
+// Lets an object built over storage read its erase marker, as the runtime does before delivering it anything.
+const built = () => new Promise((resolve) => setImmediate(resolve));
 
 function gateway(props, TENANT_DB = namespace()) {
   return { gateway: new TenantDbGateway({ props }, { TENANT_DB }), TENANT_DB };
@@ -77,6 +107,56 @@ describe("TenantDb", () => {
   it("leaves out the object's own tables and SQLite's", () => {
     expect(["_cf_KV", "_cf_METADATA", "sqlite_sequence", "digests"].filter(isTenantTable)).toEqual(["digests"]);
   });
+
+  it("erases every table, its queues and any the container made included, and answers what it held", async () => {
+    const { db } = tenantDb();
+    db.query(SCHEMA_SQL);
+    db.query(HOSTED_SCHEMA_SQL);
+    db.query("INSERT INTO sources (name, url) VALUES (?, ?)", ["A", "https://a.test/feed"]);
+    db.query(`CREATE TABLE ${quotedName('x"; DROP TABLE sources; --')} (v)`);
+    const held = db.tables();
+
+    const erased = await db.erase();
+
+    expect(erased).toEqual({ tables: held });
+    expect(held).toMatchObject({ sources: 1, newsletters: 0, hosted_votes: 0, hosted_pages: 0 });
+    expect(db.tables()).toEqual({});
+    expect(await db.erase()).toEqual({ tables: {} });
+  });
+
+  it("refuses every write once erased, so a mail, a vote or a query that comes late leaves no table", async () => {
+    const { db, sql } = tenantDb();
+    db.query(SCHEMA_SQL);
+    db.query(HOSTED_SCHEMA_SQL);
+    db.query("INSERT INTO sources (name, url) VALUES (?, ?)", ["A", "https://a.test/feed"]);
+    await db.erase();
+
+    expect(db.receiveNewsletter("nl:1", NEWSLETTER)).toEqual({ refused: "this tenant was deleted" });
+    expect(db.recordVote({ url: "https://a.test/1", vote: "up" })).toEqual({ refused: "this tenant was deleted", status: 410 });
+    expect(() => db.query("CREATE TABLE notes (v)")).toThrow("this tenant was deleted");
+    expect(() => db.pollRss()).toThrow("this tenant was deleted");
+    expect(db.restoreDump(new Uint8Array())).toEqual({ refused: "was deleted" });
+    expect(db.saveSettings([["general.timezone", "UTC"]])).toMatchObject({ refused: "not_seeded" });
+    expect(db.tables()).toEqual({});
+    expect(allTables(sql)).toEqual(["_cf_KV"]);
+  });
+
+  it("still refuses once evicted, from the marker its erase left, and erasing it again keeps the marker", async () => {
+    const storage = objectStorage();
+    const first = new TenantDb(objectContext(storage), {});
+    first.query(HOSTED_SCHEMA_SQL);
+    await first.erase();
+
+    const again = new TenantDb(objectContext(storage), {});
+    await built();
+    expect(again.receiveNewsletter("nl:1", NEWSLETTER)).toEqual({ refused: "this tenant was deleted" });
+    expect(await again.erase()).toEqual({ tables: {} });
+
+    const third = new TenantDb(objectContext(storage), {});
+    await built();
+    expect(() => third.query("CREATE TABLE notes (v)")).toThrow("this tenant was deleted");
+    expect(allTables(storage.sql)).toEqual(["_cf_KV"]);
+  });
 });
 
 describe("TenantDbGateway", () => {
@@ -88,6 +168,19 @@ describe("TenantDbGateway", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ rows: [{ one: 1 }], changes: 0 });
     expect(TENANT_DB.gets).toEqual([{ name: "alpha", options: { locationHint: LOCATION_HINT } }]);
+  });
+
+  it("refuses its run's query once the tenant's object is erased, and the query creates nothing", async () => {
+    const { gateway: alpha, TENANT_DB } = gateway({ tenant: "alpha" });
+    const object = TENANT_DB.getByName("alpha");
+    object.query(SCHEMA_SQL);
+    await object.erase();
+
+    const response = await alpha.fetch(query("alpha", { sql: "CREATE TABLE notes (v)", params: [] }));
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ errors: [{ message: "this tenant was deleted" }] });
+    expect(object.tables()).toEqual({});
   });
 
   it("refuses another tenant with 403, before any object is reached", async () => {

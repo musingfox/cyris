@@ -36,6 +36,8 @@
 //   POST /hosted/tenants/<tenant>/revoke   {"email": E}     take E off the list, ending its sessions
 //   GET  /hosted/tenants/<tenant>/members                   the tenant's invite list
 //   POST /hosted/tenants/<new>/restore?date=D&from=T        T's export of day D into the new id <new>
+//   GET  /hosted/tenants/<tenant>/deletion                  what deleting the tenant would remove
+//   POST /hosted/tenants/<tenant>/delete                    delete the tenant's data, for good (ADR-0057)
 //   GET  /hosted/tenants/<tenant>/audit                     the audit log's records for the tenant (hosted_audit.js)
 //
 // On the reader host, each to a session, for the session's own tenant:
@@ -65,7 +67,7 @@ import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
 import { clearedSessionCookie, crossSite, sessionToken, tokenHash } from "./hosted_session.js";
 import { MONTH } from "./ai_budget.js";
 import { RUN_PERIODS, accessRefusal, dayIn, refuseRunDate } from "./router.js";
-import { ACTIVE } from "./tenant_status.js";
+import { ACTIVE, DELETED } from "./tenant_status.js";
 
 const ACTIONS = [
   "register",
@@ -86,6 +88,8 @@ const ACTIONS = [
   "budget",
   "restore",
   "audit",
+  "deletion",
+  "delete",
 ];
 const ROUTE = new RegExp(`^/hosted/tenants/([^/]+)/(${ACTIONS.join("|")})$`);
 const METHOD = {
@@ -107,13 +111,15 @@ const METHOD = {
   budget: "POST",
   restore: "POST",
   audit: "GET",
+  deletion: "GET",
+  delete: "POST",
 };
 // Every POST route changes a tenant or the registry: its status (register), its tables (seed, or
 // any SQL by query, or a restored export), its runs and their spend (run, poll), its schedule,
 // its AI allowance (budget), its newsletter address and sources, and who may sign in to it
-// (invite, revoke); and POST /hosted/backup writes every tenant's export. So
-// none takes another site's request (`crossSite`); a GET route changes nothing and is left to
-// Access.
+// (invite, revoke), or all of its data at once (delete); and POST /hosted/backup writes every
+// tenant's export. So none takes another site's request (`crossSite`); a GET route changes
+// nothing and is left to Access.
 
 // The operator routes that reach every tenant at once, which the audit log records under no one
 // tenant: every tenant's spend, and the backup, which reads every tenant's database.
@@ -248,7 +254,9 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `revoke(tenant, email)`, which answer the registry's `{member}`, `{revoked}` or
 // `{refused, status}`, `members(tenant)`, and `signIn(email, {invitation})` (hosted_login.js's
 // createSignIn); `restore(tenant, {date, from})`, which answers what hosted_backup.js's
-// restoreExport does, and `backup()`, today's backup's summary. For readers:
+// restoreExport does, and `backup()`, today's backup's summary; `deletion(tenant)`, what deleting
+// it would remove, and `deleteTenant(tenant)`, which deletes it and answers what went or
+// `{refused, status}`. For readers:
 // `session(sessionHash)`, the registry's live session or null,
 // `sharedSettings(request, tenant, path, voteToken)`, which answers the shared settings page, its
 // JSON and its files (hosted_shared_settings.js), the page with the token `voteToken()` answers,
@@ -381,6 +389,18 @@ async function operatorRoute(request, url, env, deps) {
   if (action === "audit") return json(await deps.audit(tenant));
   const registered = await deps.tenant(tenant);
   if (!registered) return json({ error: `${tenant} is not a registered tenant` }, 404);
+
+  // What deleting the tenant would remove, then its deletion (ADR-0057): first the registry's rows
+  // that let a reader or a mail in, then every table of its own object. Both answer for a tenant
+  // already deleted, so a deletion cut short between the two is finished by asking again.
+  if (action === "deletion") return json(await deps.deletion(tenant));
+  if (action === "delete") {
+    const answer = await deps.deleteTenant(tenant);
+    return answer.refused ? json({ error: answer.refused }, answer.status) : json(answer);
+  }
+  // A deleted tenant stays deleted: no route below seeds, reads, schedules, addresses, invites or
+  // runs it again, so none puts back a row or a table its deletion removed.
+  if (registered.status === DELETED) return json({ error: `${tenant} was deleted` }, 410);
 
   if (action === "seed") return json(await deps.seed(tenant));
   if (action === "report") return json(await deps.report(tenant));

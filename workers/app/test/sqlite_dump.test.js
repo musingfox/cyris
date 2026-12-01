@@ -191,11 +191,13 @@ describe("a hosted database's dump", () => {
   it("holds every other event back while it is read, so it is one moment's data", async () => {
     const { db } = seededTenant();
     const registry = registryObject();
+    // A tenant's object holds events back once as it is built, to read its erase marker.
+    const built = db.ctx.blocked;
 
     await db.exportDump();
     await registry.exportDump();
 
-    expect(db.ctx.blocked).toBe(1);
+    expect(db.ctx.blocked - built).toBe(1);
     expect(registry.ctx.blocked).toBe(1);
   });
 
@@ -207,13 +209,14 @@ describe("a hosted database's dump", () => {
     const maxBytes = 16 * 1024;
     const rows = 4 * PAGE_ROWS;
     for (let i = 0; i < rows; i++) sql.exec("INSERT INTO noise VALUES (?)", randomBytes(2 ** 10));
+    const built = db.ctx.blocked;
 
     // Refused while it is written, or, if the compressor had not yet given its output, at its end.
     await expect(db.exportDump({ maxBytes })).rejects.toThrow(
       new RegExp(`^the dump (passed ${maxBytes} bytes compressed|is \\d+ bytes compressed, over ${maxBytes})$`),
     );
 
-    expect(db.ctx.blocked).toBe(1);
+    expect(db.ctx.blocked - built).toBe(1);
     expect(db.ctx.resets).toBe(0);
     expect(db.tables()).toEqual({ noise: rows });
     // Under the default limit the same rows are a dump, so only the limit refused them.

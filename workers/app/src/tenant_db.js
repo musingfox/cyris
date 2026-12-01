@@ -76,11 +76,36 @@ const stored = (value) => {
 // the writable keys; the registry's is what the tick reads.
 const SCHEDULE_COPY = [SCHEDULE_KEY, TIMEZONE_KEY];
 
+// The key erase() leaves in the object's own key-value storage once deleteAll() has emptied it,
+// which no table holds and no dump carries; and what every entry that could create a table
+// answers once it is set (ADR-0057).
+const ERASED = "erased";
+const ERASED_REFUSAL = "this tenant was deleted";
+
 export class TenantDb extends DurableObject {
+  #erased = false;
+
+  // The marker is read before any event is delivered, so an object evicted after its erase still
+  // refuses the first write it is sent.
+  constructor(ctx, env) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(async () => {
+      if (await ctx.storage.get(ERASED)) this.#erased = true;
+    });
+  }
+
+  // Every entry that could create a table refuses once the object is erased: a mail, a vote, a
+  // query (the run's gateway, the operator's routes, the seed), a poll and a restore. Every other
+  // write needs a table the tenant's schema made, so it refuses as not seeded.
+  #refuseErased() {
+    if (this.#erased) throw new Error(ERASED_REFUSAL);
+  }
+
   // `D1Queryable.query`'s shape: SQL and its bound values in, rows and rows changed out.
   // `changes` is the difference of two `total_changes()` readings, the rows-affected figure D1
   // reports; `rowsWritten` would count index writes too (2 for a one-row insert with a key).
   query(sql, params = []) {
+    this.#refuseErased();
     const storage = this.ctx.storage.sql;
     const total = () => storage.exec("SELECT total_changes() AS n").one().n;
     const before = total();
@@ -92,13 +117,15 @@ export class TenantDb extends DurableObject {
   // tick asks for: the feed requests are this object's invocation's, not the tick's. `ownHosts`,
   // the hosted Worker's names, are hosts no feed of the tenant's may be fetched from.
   pollRss({ ownHosts = [] } = {}) {
+    this.#refuseErased();
     return pollTenantBuffer(this.ctx.storage, { ownHosts });
   }
 
   // One newsletter the hosted Worker's email() handler took at this tenant's address, into its own
   // queue (tenant_inbound.js); the handler found the tenant in the registry, and the address is
-  // not passed here.
+  // not passed here. An erased object refuses it, and the handler drops it as it drops any other.
   receiveNewsletter(id, record) {
+    if (this.#erased) return { refused: ERASED_REFUSAL };
     return storeNewsletter(this.ctx.storage, id, record);
   }
 
@@ -106,6 +133,7 @@ export class TenantDb extends DurableObject {
   // tenant's own vote queue (tenant_votes.js); the Worker took the tenant from the session, and
   // the object checks that the article is its own.
   recordVote(vote) {
+    if (this.#erased) return { refused: ERASED_REFUSAL, status: 410 };
     return queueVote(this.ctx.storage, vote);
   }
 
@@ -246,7 +274,24 @@ export class TenantDb extends DurableObject {
   // A dump loaded into this object, which must hold no table yet: the operator's restore of an
   // export into a new tenant id (hosted_backup.js).
   restoreDump(bytes) {
+    if (this.#erased) return { refused: "was deleted" };
     return restoreObject(this.ctx, bytes);
+  }
+
+  // Every table and row of the tenant gone, its newsletter and vote queues with them
+  // (storage.deleteAll), and the ERASED marker left, so this object refuses every later write,
+  // whatever had looked the tenant up before the registry held it as deleted: the operator's
+  // deletion of the tenant (ADR-0057). The flag is set before the first await, so no event
+  // between the two storage calls writes either. Erasing again empties nothing more and leaves
+  // the marker, so a deletion cut off between the two is finished by running it again. Answers
+  // `{tables}`, the tables it held.
+  // https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#deleteall
+  async erase() {
+    const tables = this.tables();
+    this.#erased = true;
+    await this.ctx.storage.deleteAll();
+    await this.ctx.storage.put(ERASED, true);
+    return { tables };
   }
 }
 

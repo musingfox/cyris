@@ -417,6 +417,108 @@ describe("the operator's registry", () => {
   });
 });
 
+// The operator's deletion of one tenant (ADR-0057): what goes from the registry, what stays, and
+// that the tenant stays deleted.
+describe("the registry's deletion of a tenant", () => {
+  const TENANT_RUN = { getByName: () => ({ startRun: async () => ({ started: true }) }) };
+  const ISSUE = { period: "morning", date: "2026-11-18", origin: "operator" };
+  const GONE = ["invites", "sessions", "sign_in_asks", "inbound_addresses", "spend_reports", "members"];
+  const KEPT = ["runs", "spend_rollup", "audit_log"];
+  const rowsOf = (registry, table, tenant) =>
+    registry.ctx.storage.sql.exec(`SELECT * FROM ${table} WHERE tenant_id = ?`, tenant).toArray();
+  const counts = (registry, tables, tenant) => Object.fromEntries(tables.map((table) => [table, rowsOf(registry, table, tenant).length]));
+
+  // alpha and bravo, each with a member who asked for a link and signed in, an address, a run
+  // that ended, a month's spend and an audit record.
+  async function populated() {
+    const registry = registryObject({ TENANT_RUN });
+    for (const [tenant, email] of [
+      ["alpha", "ana@example.com"],
+      ["bravo", "bea@example.com"],
+    ]) {
+      registry.register(tenant, { now: AT });
+      registry.invite(tenant, email, { now: AT });
+      registry.issueSignIn(email, `code-${tenant}`, { now: AT });
+      registry.redeemSignIn(`code-${tenant}`, `session-${tenant}`, { now: AT });
+      registry.rotateInboundAddress(tenant, { now: AT, address: `${tenant}-address` });
+      registry.addSpend(tenant, { report_id: "0123456789abcdef0123456789abcdef", llm_usd: 0.25 }, { now: AT });
+      registry.recordAccess({ identity: "operator", tenant, method: "GET", path: `/hosted/tenants/${tenant}/report` }, { now: AT });
+      await registry.queueRun(tenant, ISSUE, { now: AT });
+      await drainAlarms(registry);
+      const [run] = registry.runs(tenant);
+      await registry.runEnded(tenant, { exitCode: 0, run: { id: run.id, attempt: run.attempts } });
+    }
+    return registry;
+  }
+
+  it("deletes the tenant's sign-in, address and spend report rows, keeps its row, runs, spend and audit records, and leaves another tenant whole", async () => {
+    const registry = await populated();
+    const bravo = counts(registry, [...GONE, ...KEPT], "bravo");
+    const one = Object.fromEntries(GONE.map((table) => [table, 1]));
+
+    expect(registry.deletion("alpha")).toEqual({ tenant: registry.tenant("alpha"), rows: one });
+    const answer = registry.deleteTenant("alpha", { now: later(60_000) });
+
+    expect(answer).toEqual({ tenant: registry.tenant("alpha"), deleted: one });
+    expect(answer.tenant).toMatchObject({ id: "alpha", status: "deleted", created_at: STAMP, updated_at: "2026-11-18T06:01:00+00:00" });
+    expect(counts(registry, GONE, "alpha")).toEqual(Object.fromEntries(GONE.map((table) => [table, 0])));
+    expect(counts(registry, KEPT, "alpha")).toEqual({ runs: 1, spend_rollup: 1, audit_log: 1 });
+    // What is kept names the tenant by its id and holds no reader's address.
+    for (const table of ["tenants", ...KEPT]) {
+      expect(JSON.stringify(registry.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray()), table).not.toContain("ana@");
+    }
+    expect(counts(registry, [...GONE, ...KEPT], "bravo")).toEqual(bravo);
+  });
+
+  it("lets no reader of a deleted tenant in again, and takes no member or address for it", async () => {
+    const registry = await populated();
+
+    registry.deleteTenant("alpha", { now: AT });
+
+    expect(registry.session("session-alpha", { now: AT })).toBeNull();
+    expect(registry.session("session-bravo", { now: AT })).toMatchObject({ tenant_id: "bravo" });
+    expect(registry.issueSignIn("ana@example.com", "code-again", { now: later(SIGN_IN_HOUR_MS) })).toEqual({ refused: "not invited" });
+    expect(registry.invite("alpha", "ana@example.com")).toEqual({ refused: "alpha was deleted", status: 410 });
+    expect(registry.rotateInboundAddress("alpha")).toEqual({ refused: "alpha was deleted" });
+    expect(registry.inboundTenant("alpha-address")).toBeNull();
+    expect(registry.inboundAddress("alpha")).toBeNull();
+    expect(registry.inboundTenant("bravo-address")).toBe("bravo");
+  });
+
+  it("keeps a deleted tenant deleted: register neither changes its status nor takes its id again, and no run is queued", async () => {
+    const registry = await populated();
+    registry.deleteTenant("alpha", { now: AT });
+
+    for (const status of [undefined, "active", "paused"]) {
+      expect(registry.register("alpha", { status }).refused, status).toBe("alpha was deleted, and a deleted tenant's id is never registered again");
+    }
+    expect(registry.register("alpha", { status: "deleted" }).refused).toBe("a tenant's status is one of active, paused, not deleted");
+    expect(registry.tenant("alpha")).toMatchObject({ status: "deleted", updated_at: STAMP });
+    expect(registry.tenants({ status: "active" }).map((row) => row.id)).toEqual(["bravo"]);
+    expect((await registry.queueRun("alpha", { ...ISSUE, date: "2026-11-19" })).code).toBe("inactive");
+    // Deleting it again is safe, and finds nothing left to delete.
+    expect(registry.deleteTenant("alpha", { now: later(1000) })).toEqual({
+      tenant: registry.tenant("alpha"),
+      deleted: Object.fromEntries(GONE.map((table) => [table, 0])),
+    });
+  });
+
+  it("refuses an id it does not hold, and a tenant whose run is starting or running, deleting nothing", async () => {
+    const registry = registryObject({ TENANT_RUN });
+    registry.register("alpha", { now: AT });
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    await registry.queueRun("alpha", ISSUE, { now: AT });
+    await drainAlarms(registry);
+
+    expect(registry.deleteTenant("charlie")).toEqual({ refused: "charlie is not a registered tenant", status: 404 });
+    expect(registry.deletion("charlie")).toBeNull();
+    expect(registry.tenant("charlie")).toBeNull();
+    expect(registry.deleteTenant("alpha")).toEqual({ refused: "alpha has a run running; delete it once that run has ended", status: 409 });
+    expect(registry.tenant("alpha").status).toBe("active");
+    expect(registry.members("alpha")).toHaveLength(1);
+  });
+});
+
 // The hosted Worker's entry itself, hosted.js, over the registry, the tenant databases and a
 // TENANT_RUN that records each start instead of starting a container. The registry starts runs
 // through the same TENANT_RUN.
@@ -466,16 +568,19 @@ describe("the hosted Worker's hourly tick", () => {
     for (const key of Object.keys(env)) delete env[key];
   });
 
-  it("schedules only the registry's active tenants, and reads no other tenant's database", async () => {
+  it("schedules only the registry's active tenants, never a paused or deleted one, and reads no other tenant's database", async () => {
     const registry = tenantRegistry(env);
     await registry.register("alpha");
     await registry.register("bravo", { status: "paused" });
     await registry.register("delta");
-    for (const tenant of ["alpha", "bravo", "delta"]) {
+    await registry.register("echo");
+    for (const tenant of ["alpha", "bravo", "delta", "echo"]) {
       await registry.setSchedule(tenant, { times: ["08:00", "20:00"], timeZone: "UTC", maxDigestTimes: 2 });
     }
-    // charlie has a database with a due schedule, but the registry never heard of it.
-    for (const tenant of ["alpha", "bravo", "charlie", "delta"]) scheduled(bound.TENANT_DB, tenant);
+    await registry.deleteTenant("echo");
+    // charlie has a database with a due schedule, but the registry never heard of it; echo's
+    // deletion left its schedule in the registry, and here its database too.
+    for (const tenant of ["alpha", "bravo", "charlie", "delta", "echo"]) scheduled(bound.TENANT_DB, tenant);
     bound.TENANT_DB.gets.length = 0;
     vi.setSystemTime(new Date("2026-11-18T08:00:00Z"));
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -780,6 +885,124 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     expect(unset.status).toBe(403);
     expect(bound.REGISTRY.gets).toEqual([]);
     expect(bound.TENANT_DB.gets).toEqual([]);
+  });
+
+  // alpha registered, seeded, with an address and a member signed in; bravo the same, untouched.
+  async function deletable() {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const registry = registryOf(bound);
+    for (const [tenant, email] of [
+      ["alpha", "ana@example.com"],
+      ["bravo", "bea@example.com"],
+    ]) {
+      await operator("POST", `/hosted/tenants/${tenant}/register`);
+      await operator("POST", `/hosted/tenants/${tenant}/seed`);
+      await operator("POST", `/hosted/tenants/${tenant}/rotate-address`);
+      registry.invite(tenant, email);
+      registry.issueSignIn(email, `code-${tenant}`, { invitation: true });
+      registry.redeemSignIn(`code-${tenant}`, `session-${tenant}`);
+    }
+    return registry;
+  }
+  const signInRows = (registry, tenant) =>
+    ["members", "invites", "sessions", "sign_in_asks", "inbound_addresses"].map(
+      (table) => registry.ctx.storage.sql.exec(`SELECT count(*) AS n FROM ${table} WHERE tenant_id = ?`, tenant).one().n,
+    );
+
+  it("show what deleting a tenant removes, then delete it: its object holds no table and the registry keeps only its row, runs, spend and audit records", async () => {
+    const registry = await deletable();
+    const alpha = bound.TENANT_DB.getByName("alpha");
+    const tables = alpha.tables();
+    const bravoTables = bound.TENANT_DB.getByName("bravo").tables();
+
+    const shown = await operator("GET", "/hosted/tenants/alpha/deletion");
+    expect(shown.status).toBe(200);
+    expect(await shown.json()).toEqual({
+      tenant: expect.objectContaining({ id: "alpha", status: "active" }),
+      rows: { invites: 1, sessions: 1, sign_in_asks: 0, inbound_addresses: 1, spend_reports: 0, members: 1 },
+      tables,
+      last_export: { unread: "the Worker has no BACKUP binding" },
+    });
+    expect(alpha.tables()).toEqual(tables);
+
+    const deleted = await operator("POST", "/hosted/tenants/alpha/delete");
+
+    expect(deleted.status).toBe(200);
+    const answer = await deleted.json();
+    expect(answer).toMatchObject({ tenant: { id: "alpha", status: "deleted" }, deleted: { members: 1, sessions: 1 }, tables });
+    expect(Object.keys(tables).length).toBeGreaterThan(0);
+    expect(alpha.tables()).toEqual({});
+    expect(signInRows(registry, "alpha")).toEqual([0, 0, 0, 0, 0]);
+    expect(registry.tenant("alpha")).toMatchObject({ status: "deleted" });
+    expect(registry.audit("alpha").accesses.map((access) => access.path)).toContain("/hosted/tenants/alpha/delete");
+    expect(bound.TENANT_DB.getByName("bravo").tables()).toEqual(bravoTables);
+    expect(signInRows(registry, "bravo")).toEqual([1, 1, 1, 0, 1]);
+    expect(registry.session("session-bravo")).toMatchObject({ tenant_id: "bravo" });
+    vi.restoreAllMocks();
+  });
+
+  it("refuse every other route for a deleted tenant, keep it deleted, and delete it again safely", async () => {
+    const registry = await deletable();
+    await operator("POST", "/hosted/tenants/alpha/delete");
+    bound.TENANT_DB.gets.length = 0;
+
+    for (const [method, path] of [
+      ["POST", "/hosted/tenants/alpha/seed"],
+      ["POST", "/hosted/tenants/alpha/run?period=morning"],
+      ["POST", "/hosted/tenants/alpha/poll"],
+      ["GET", "/hosted/tenants/alpha/report"],
+      ["POST", "/hosted/tenants/alpha/query"],
+      ["POST", "/hosted/tenants/alpha/schedule?times=08:00&timezone=UTC"],
+      ["POST", "/hosted/tenants/alpha/budget?usd=1"],
+      ["GET", "/hosted/tenants/alpha/address"],
+      ["POST", "/hosted/tenants/alpha/rotate-address"],
+      ["POST", "/hosted/tenants/alpha/newsletter-source?name=N&from=n%40news.example"],
+      ["GET", "/hosted/tenants/alpha/page"],
+      ["POST", "/hosted/tenants/alpha/invite"],
+      ["GET", "/hosted/tenants/alpha/members"],
+    ]) {
+      const response = await operator(method, path, path.endsWith("/invite") ? { email: "ana@example.com" } : undefined);
+      expect(response.status, path).toBe(410);
+      expect(await response.json()).toEqual({ error: "alpha was deleted" });
+    }
+    expect(bound.TENANT_DB.gets).toEqual([]);
+    for (const query of ["", "?status=active", "?status=paused"]) {
+      expect((await operator("POST", `/hosted/tenants/alpha/register${query}`)).status, query).toBe(400);
+    }
+    expect(registry.tenant("alpha").status).toBe("deleted");
+    expect(bound.starts).toEqual([]);
+
+    const again = await operator("POST", "/hosted/tenants/alpha/delete");
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ tenant: { status: "deleted" }, deleted: { members: 0, sessions: 0 }, tables: {} });
+    expect((await operator("GET", "/hosted/tenants/alpha/deletion")).status).toBe(200);
+    for (const [method, action] of [
+      ["GET", "deletion"],
+      ["POST", "delete"],
+    ]) {
+      const unregistered = await operator(method, `/hosted/tenants/charlie/${action}`);
+      expect(unregistered.status, action).toBe(404);
+      expect(await unregistered.json()).toEqual({ error: "charlie is not a registered tenant" });
+    }
+    expect(bound.TENANT_DB.objects.has("charlie")).toBe(false);
+    vi.restoreAllMocks();
+  });
+
+  it("refuse to delete a tenant while its run is held, deleting nothing", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    await operator("POST", "/hosted/tenants/alpha/register");
+    await operator("POST", "/hosted/tenants/alpha/seed");
+    await operator("POST", "/hosted/tenants/alpha/run?period=morning");
+    await drainAlarms(registryOf(bound));
+    const tables = bound.TENANT_DB.getByName("alpha").tables();
+
+    const refused = await operator("POST", "/hosted/tenants/alpha/delete");
+
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toBe("alpha has a run running; delete it once that run has ended");
+    expect(bound.TENANT_DB.getByName("alpha").tables()).toEqual(tables);
+    expect(await tenantRegistry(env).tenant("alpha")).toMatchObject({ status: "active" });
+    vi.restoreAllMocks();
   });
 
   it("refuse to register an id or a status the registry does not take", async () => {

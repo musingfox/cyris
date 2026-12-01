@@ -100,6 +100,15 @@ These hold whatever a step below does; the code named with each is where it is e
   refuses a tenant the registry does not hold, a run starts only for an active one, and the
   hourly tick reads each tenant's schedule from the registry, never from the tenant's own
   `settings`, which its run container can rewrite (ADR-0032).
+- **A deleted tenant stays deleted.** `register` refuses its id with any status (400), `restore`
+  into it answers 409, every other tenant route but `deletion`, `delete` and `audit` answers it
+  410, the tick neither polls nor runs it, the daily backup does not export it, and mail to its
+  former address is dropped as mail to an address never issued is (`deleteTenant` in
+  `workers/app/src/tenant_registry.js`,
+  [ADR-0057](decisions/0057-a-deleted-hosted-tenant-keeps-only-its-operating-record.md)). Its
+  emptied database refuses any write that still reaches it, such as a mail looked up just before
+  the deletion or a lost run's container still running (`TenantDb.erase` in
+  `workers/app/src/tenant_db.js`).
 - **An operator route refuses a browser posting from another site**, before any tenant is looked
   up: every operator POST refuses an `Origin` that is not the Worker's, or a `Sec-Fetch-Site` of
   `cross-site` or `same-site` (`crossSite` in `workers/app/src/hosted_session.js`). The Access
@@ -920,7 +929,8 @@ The pages also make promises that only you keep; nothing in the code does it for
 - **One reader to a tenant.** Invite one address to each tenant. The registry would take a second
   one, but the policy says each digest has one reader.
 - **A tenant id is not the reader.** The policy says what stays after a deletion is kept under the
-  digest's id and holds no email address, so never name a tenant after its reader's name or address.
+  digest's id and holds no email address, so never derive a tenant id from its reader's name or
+  email address: the id outlives the deletion in the registry's row, runs, spend and audit log.
 - **A change that affects readers is mailed first.** Before a change to either page that touches a
   reader's rights or obligations, or how their data is collected, processed or used (what is
   collected, who receives it), takes effect, mail it to every reader
@@ -956,16 +966,40 @@ The pages also make promises that only you keep; nothing in the code does it for
 A reader asks for a copy or a deletion at the privacy address, since there is no account page yet.
 Answer only a request mailed from the address the reader signs in with. For a copy, read the
 tenant's latest export as 11.2 does and send the file. For a deletion, within 30 days:
-`scripts/hosted.sh revoke TENANT EMAIL` takes the address off the list, which ends its sessions and
-deletes its sign-in links and asks. Then empty the tenant's own database: nothing deletes a tenant
-yet (11.3), so do it through `POST /hosted/tenants/<tenant>/query` (step 8, *Reading or changing
-one tenant from the CLI*). Revoke its newsletter address (`POST /hosted/tenants/<tenant>/revoke-address`,
-as `scripts/hosted.sh address revoke` sends it), and pause the tenant so no tick polls it again. The
-registry keeps the tenant's row, its `runs`, its AI spend and its audit log rows under its id, which
-the policy lists as what remains; the deletion's own `query` and `revoke` calls are rows of that
-log. The deleted rows leave the backups as each day's export expires: `backup_days` days after
-upload by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours`
-hours, so about a day more.
+
+```bash
+scripts/hosted.sh delete-tenant TENANT
+```
+
+Not `delete`, which tears down the whole Worker (step 12). It first prints what the deletion
+removes (`GET /hosted/tenants/<tenant>/deletion`): the tenant's rows in the registry's `members`,
+`invites`, `sessions`, `sign_in_asks`, `inbound_addresses` and `spend_reports`, and the tables of
+its own database with their rows. Type the tenant id again to go on; anything else stops it with
+nothing deleted. Then `POST /hosted/tenants/<tenant>/delete` marks the tenant `deleted` in the
+registry and deletes those rows at once, which ends its readers' sessions and revokes its
+newsletter address, and then empties its database, newsletter and vote queues included. A tenant
+with a run starting or running is refused with 409: run it again once the run has ended. An id the
+registry does not hold is refused with 404. Deleting a deleted tenant again is safe, and finishes a
+deletion cut short between the registry and the database.
+
+Deleting `alpha` or `bravo`, the tenants `workers/app/src/hosted_seed.json` names, leaves it in the
+loops of `register`, `seed`, `run`, `poll`, `address` and `check`: each still acts on every other
+tenant, then prints `failed for: <tenant>` and exits 1, since the deleted one is refused (`register`
+400, the others 410). After such a deletion, read that exit as expected only when the line names the
+deleted tenant alone, and read the rest of the output as usual; `check` still judges the other
+reports before it exits. Any other tenant named there failed for real.
+
+A deleted tenant stays deleted (*What the Worker refuses*), and its id is never registered again.
+The registry keeps the tenant's row, as `deleted`, its schedule with it, its `runs`, its AI spend
+and its audit log rows under its id, which the policy lists as what remains; the deletion's two
+requests are rows of that log, each written before it acts. None of them holds an email address, as
+long as the id was not made from the reader's name or address (above). The command does not touch
+R2: the deleted rows leave the backups as each day's export expires, `backup_days` days after upload
+by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours` hours, so
+about a day more. It prints the key of the tenant's last export, the date it expires, and the day R2
+has removed it by.
+**Never restore a tenant deleted at a reader's request from a backup.** `restore` still takes a
+deleted tenant as its source (11.3), but only to undo your own mistaken deletion.
 
 ### The reader's settings page
 
@@ -1090,7 +1124,8 @@ To enable the waitlist:
 ## 11. Back up every tenant daily, and drill a restore
 
 Once a day, in the hourly tick of 04:00 UTC (`BACKUP_HOUR_UTC`) and after that tick's polls and
-queued runs, the Worker exports every registered tenant, paused ones too, and then the registry.
+queued runs, the Worker exports every registered tenant, paused ones too but no deleted one, and
+then the registry.
 Each export goes to the R2 bucket `cyris-hosted-backup`
 ([ADR-0041](decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md),
 [ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). That bucket is in the Cloudflare
@@ -1167,8 +1202,11 @@ scripts/hosted.sh register alpha-restored paused
 ```
 
 `restore DATE TENANT NEW_TENANT` loads TENANT's R2 export of that UTC day into NEW_TENANT
-(`POST /hosted/tenants/<new>/restore?date=D&from=T`). It refuses with 409 an id the registry
-already holds, of any status, or whose database already holds a table. It refuses with 400 an
+(`POST /hosted/tenants/<new>/restore?date=D&from=T`). TENANT may be a deleted tenant, whose exports
+stay until they expire: that undoes your own mistaken deletion, into a new id, and is never done
+for a tenant deleted at a reader's request (*The privacy policy and terms*). It refuses with 409 an
+id the registry already holds, of any status, a deleted one's included, or whose database already
+holds a table. It refuses with 400 an
 id no tenant may take, and with 404 a day with no export; in each case it writes nothing. The
 answer lists each table with the rows it restored. The restore is one transaction, so a restore
 that fails leaves the new id empty, and running it again is safe. Registering the id paused lets
@@ -1181,7 +1219,8 @@ than counts, `cyris --tenant alpha-restored` (step 8, *Reading or changing one t
 CLI*) reads the registered, paused id the way `cyris --tenant alpha` reads `alpha`. To replace a lost tenant, invite its readers to the new id (step 10) and
 resume it with `register alpha-restored active`. Give it a schedule (step 5) and a newsletter
 address too: neither is in a tenant's own export, since both are the registry's. To retire a
-drill's id, pause it and leave it, as nothing deletes a tenant yet.
+drill's id, delete it with `scripts/hosted.sh delete-tenant alpha-restored`; the id stays in the
+registry as deleted and is never taken again.
 
 ### 11.4 The registry: by hand
 

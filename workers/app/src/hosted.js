@@ -20,7 +20,7 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
-import { backupAll, backupHours, dailyBackup, restoreExport } from "./hosted_backup.js";
+import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { createSignIn } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
@@ -193,6 +193,19 @@ const hosted = {
       sourceReviews: (tenant) => tenantDb(env, tenant).sourceReviews(),
       reviewSource: (tenant, name, review) => tenantDb(env, tenant).setSourceReview(name, review),
       restore: (tenant, { date, from }) => restoreExport(env, { date, from, into: tenant }),
+      deletion: async (tenant) => ({
+        ...(await registry().deletion(tenant)),
+        tables: await tenantDb(env, tenant).tables(),
+        last_export: await lastExport(env, tenant),
+      }),
+      // The registry first: once it holds the tenant as deleted, no run, poll, mail or reader
+      // reaches its object, which is then emptied. R2 is left alone (ADR-0057).
+      deleteTenant: async (tenant) => {
+        const answer = await registry().deleteTenant(tenant);
+        if (answer.refused) return answer;
+        const { tables } = await tenantDb(env, tenant).erase();
+        return { ...answer, tables, last_export: await lastExport(env, tenant) };
+      },
       backup: () => backupAll(env),
       waitlist: {
         recordAttempt: (ipHash) => registry().recordWaitlistAttempt(ipHash),

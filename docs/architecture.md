@@ -373,8 +373,8 @@ store and the RSS buffer share one database on purpose, with different lifecycle
 
 - **KV**: the promote Worker's vote queue and the newsletter Worker's mail queue, both transient
   and drained by the runs. A hosted tenant has neither, and a local install has no vote queue.
-- **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant and of the registry, the
-  only copy of a hosted tenant's data that outlives its object
+- **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
+  registry, the only copy of a hosted tenant's data that outlives its object
   ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). How long it is kept is the
   bucket's lifecycle rule, which `scripts/r2_backup_lifecycle.sh` sets.
 - **A hosted run object's storage** (`TenantContainer`, `workers/app/src/hosted_container.js`):
