@@ -323,6 +323,19 @@ def hosted_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return cfg, gateway
 
 
+def test_the_digest_mail_sender_binds_the_links_it_is_given_and_none_unless_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the tenant mail will be built with: a self-hosted mail keeps its own file names."""
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "token")
+
+    assert bootstrap.build_send_email("en", links=READER_SITE_LINKS).keywords["links"] is (
+        READER_SITE_LINKS
+    )
+    assert "links" not in bootstrap.build_send_email("en").keywords
+
+
 def test_a_hosted_run_is_wired_to_its_own_site_and_to_no_queue_page_or_channel(hosted_cfg) -> None:
     cfg, _ = hosted_cfg
 
@@ -347,7 +360,10 @@ def test_a_hosted_run_is_wired_to_its_own_site_and_to_no_queue_page_or_channel(h
     assert deps.worker_domains() == [DOMAIN]
     assert deps.issue_path == READER_SITE_LINKS.issue
     assert deps.send_discord is skip_digest_notification
-    assert deps.send_email is skip_digest_notification
+    # The mail stands in until tenant mail lands, already bound to the reader site's links, so
+    # the mail that replaces it links `/issues` and the issues' reader URLs (ADR-0029).
+    assert deps.send_email.func is skip_digest_notification
+    assert deps.send_email.keywords == {"links": READER_SITE_LINKS}
     # The reader's alert channels are the tenant's own, worded with the error withheld.
     assert deps.send_discord_alert.keywords == {"wording": reader_alert_message}
     assert deps.send_email_alert.keywords["wording"] is reader_alert_message
@@ -660,8 +676,10 @@ async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_reade
     assert summary["discord_notification"] == NOT_SENT
     assert summary["mail_notification"] == NOT_SENT
     assert summary["digest_url"] == digest_url
-    # Both notifications were handed the hosted link, though neither is sent yet.
+    # Both notifications were handed the hosted link, though neither is sent yet, and the mail
+    # the reader site's links, by which it names the raw page and the archive.
     assert [call["digest_url"] for call in sent] == [digest_url, digest_url]
+    assert [call.get("links") for call in sent] == [None, READER_SITE_LINKS]
     assert [call["publish_failed"] for call in sent] == [False, False]
 
     # Every link a page makes to its own site is a reader URL at the reader host's root, and

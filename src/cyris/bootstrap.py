@@ -211,10 +211,12 @@ def _email_api_credentials() -> tuple[str, str] | None:
     return account_id, token
 
 
-def build_send_email(language: str = "") -> Callable[..., Any] | None:
+def build_send_email(language: str = "", links: Any = None) -> Callable[..., Any] | None:
     """The digest mail bound to this account's Email Sending API, or None without it.
 
     `language` is the current `digest.output_language`, which words an issue stored with none.
+    `links` is where the issue's site keeps its raw page and archive (`html_digest.SiteLinks`);
+    None is a self-hosted site's own file names.
     """
     from cyris.adapters.mail import send_digest_mail
 
@@ -222,7 +224,8 @@ def build_send_email(language: str = "") -> Callable[..., Any] | None:
     if credentials is None:
         return None
     account_id, token = credentials
-    return partial(send_digest_mail, account_id=account_id, token=token, language=language)
+    bound = {"links": links} if links is not None else {}
+    return partial(send_digest_mail, account_id=account_id, token=token, language=language, **bound)
 
 
 def build_send_email_alert(**wording: Any) -> Callable[..., Any] | None:
@@ -804,9 +807,14 @@ def build_deps(
     send_discord_alert_to, send_email_alert = build_alert_senders(cfg)
     if hosted:
         from cyris.adapters.hosted import skip_digest_notification
+        from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 
         notify_discord: Callable[..., Any] = skip_digest_notification
-        send_email: Callable[..., Any] | None = skip_digest_notification
+        # Bound to the reader site's links already, so the tenant mail that replaces the stand-in
+        # links the archive at `/issues` and the issues' reader URLs (ADR-0029).
+        send_email: Callable[..., Any] | None = partial(
+            skip_digest_notification, links=READER_SITE_LINKS
+        )
     else:
         notify_discord = partial(send_discord, language=language)
         send_email = build_send_email(language)
