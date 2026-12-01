@@ -6,6 +6,12 @@ decision-makers: ""
 
 # A hosted tenant edits its settings and sources on a page the hosted Worker renders
 
+> Amended by [ADR-0060](0060-a-hosted-tenant-has-one-reader-and-its-sign-in-shares-nothing-with-another.md)
+> (proposed, 2026-12-02). *CSRF*'s "No form token" no longer holds: the settings page carries a
+> form token bound to its session, and every write must send it back as well as this Worker's
+> `Origin`, so a page left open after its reader signed out saves nothing to the next reader's
+> tenant.
+>
 > Superseded in part by [ADR-0043](0043-one-settings-page-an-edition-locks-a-key.md)
 > (2026-11-24). The settings page every edition shares is served by the hosted Worker too, built
 > from `settings.html.j2` at build time, at `/t/<tenant>/settings-next` until M3 replaces this

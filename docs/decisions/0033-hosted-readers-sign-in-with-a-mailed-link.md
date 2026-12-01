@@ -6,6 +6,14 @@ decision-makers: ""
 
 # A hosted reader signs in with a mailed single-use link, and Access guards only the operator
 
+> Amended by [ADR-0060](0060-a-hosted-tenant-has-one-reader-and-its-sign-in-shares-nothing-with-another.md)
+> (proposed, 2026-12-02). A tenant's invite list holds one address: another is refused until the
+> operator revokes it. The caps on asking are an address's three an hour and a tenant's ten a day;
+> the hourly cap of ten per tenant and the 500-a-day ceiling every tenant shared are gone, so *The
+> link*'s caps and the *Consequences* on a flood of three tenants no longer hold. A reader sent to
+> sign in from a page returns to it, and the sign-in mail's reply-to is the support address. The
+> rest of this record stands.
+>
 > Update (2026-12-01): the reader site is at the reader host's root, and no URL names a tenant
 > ([ADR-0029](0029-a-hosted-tenants-pages-live-in-its-durable-object.md)). The session alone
 > decides whose pages a request reads, so the tenant check below no longer compares a path's
