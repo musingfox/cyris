@@ -842,7 +842,8 @@ case "${1:-}" in
     # Worker's. It prints what will go, the registry's rows of TENANT and its database's tables, and
     # deletes only once TENANT is typed again. TENANT stays registered as deleted, and its id is
     # never taken again; its runs, spend and audit records stay. R2 is not touched: its exports
-    # expire by the bucket's lifecycle, and the date its last one goes by is printed.
+    # expire by the bucket's lifecycle, and the date its last one expires is printed, with the day
+    # R2 has removed it by, `backup_removal_hours` (hosted_legal.json) later.
     tenant=${2:-}
     [[ "$tenant" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "usage: $0 delete-tenant TENANT" >&2; exit 2; }
     ask_access
@@ -861,16 +862,20 @@ print("and keeps its registry row, as deleted, its runs, its spend and its audit
     [[ "$answer" == "$tenant" ]] || { echo "not confirmed; nothing was deleted" >&2; exit 1; }
     call "$tenant" POST "/hosted/tenants/$tenant/delete" "$out/delete.json" || finish "$tenant"
     python3 -c '
-import json, sys
+import json, math, sys
+from datetime import date, timedelta
 tenant, last = sys.argv[2], json.load(open(sys.argv[1])).get("last_export")
+hours = json.load(open(sys.argv[3]))["backup_removal_hours"]
 print("%s is deleted. R2 was not touched." % tenant)
 if last is None:
     print("R2 holds no export of %s within its lifecycle." % tenant)
 elif "unread" in last:
     print("Its last export could not be dated: %s" % last["unread"])
 else:
-    print("Its last export, %s, is removed by the bucket lifecycle by %s." % (last["key"], last["purge_by"]))
-' "$out/delete.json" "$tenant"
+    removed = date.fromisoformat(last["purge_by"]) + timedelta(days=math.ceil(hours / 24))
+    print("Its last export, %s, expires by the bucket lifecycle on %s; R2 typically removes it within %d hours, by about %s."
+          % (last["key"], last["purge_by"], hours, removed))
+' "$out/delete.json" "$tenant" workers/app/src/hosted_legal.json
     ;;
   tail)
     ask_account

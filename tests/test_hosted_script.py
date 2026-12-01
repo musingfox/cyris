@@ -242,6 +242,7 @@ def repo(tmp_path: Path) -> Path:
         "scripts/hosted_check.py",
         "wrangler.hosted.toml",
         "workers/app/src/hosted_seed.json",
+        "workers/app/src/hosted_legal.json",
     ):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, tmp_path / rel)
@@ -756,8 +757,8 @@ def test_delete_tenant_prints_what_goes_and_deletes_once_the_id_is_typed_again(
     )
     assert "in its database: 2 table(s), 43 row(s)" in done.stdout
     assert (
-        "Its last export, 2026-11-30/alpha.jsonl.gz, is removed by the bucket lifecycle by "
-        "2026-12-30." in done.stdout
+        "Its last export, 2026-11-30/alpha.jsonl.gz, expires by the bucket lifecycle on "
+        "2026-12-30; R2 typically removes it within 24 hours, by about 2026-12-31." in done.stdout
     )
     assert sorted(p.name for p in repo.glob("cyris-hosted-*")) == []
 
