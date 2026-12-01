@@ -50,17 +50,29 @@ the policy already says a backup lives.
 
 * **The status.** `DELETED` in `workers/app/src/tenant_status.js`, graded A with the others. Only
   the registry's `deleteTenant` sets it; `register` takes neither the status nor the id of a tenant
-  that holds it, so the status never changes again and the id is never registered again. Every
-  other tenant route answers a deleted tenant 410, the tick neither polls nor schedules it, the
-  daily backup does not export it, and its run object refuses a start for a tenant that is not
-  active.
+  that holds it, so the status never changes again and the id is never registered again: `register`
+  answers it 400, and `restore` into the id 409, since the id is still registered. Every tenant route
+  but `deletion`, `delete` and `audit` answers a deleted tenant 410, the tick neither polls nor
+  schedules it, the daily backup does not export it, and its run object refuses a start for a
+  tenant that is not active.
 * **What goes.** In one synchronous turn of the registry: the tenant's `members`, `invites` (with
   any link to one of its members' addresses), `sessions`, `sign_in_asks` and `inbound_addresses`,
   and its `spend_reports`, the day's report ids that would expire within a day anyway. Then the
   tenant's own object is emptied with `storage.deleteAll()` (`TenantDb.erase`), every table with
-  it, its newsletter and vote queues included. The registry goes first: once it holds the tenant as
-  deleted, no run, poll, mail or reader reaches the object again. A deletion cut short between the
-  two is finished by deleting again, which is safe.
+  it, its newsletter and vote queues included. The registry goes first, so nothing looks the tenant
+  up after it; but a mail or a vote looked up just before, an operator request in flight, or a run
+  whose row the queue already holds `lost` while its container still runs can reach the object
+  after it is emptied, and the hosted schema would come back with them.
+* **The emptied object refuses every later write.** `erase` sets a flag before its first await and
+  leaves an `erased` key in the object's own key-value storage after `deleteAll()`; the object reads
+  it under `blockConcurrencyWhile` whenever it starts. While it is set, every entry that could
+  create a table refuses: `query` (the run's gateway, the operator's routes), `pollRss`,
+  `receiveNewsletter`, whose refusal the email handler drops as silently as any other (ADR-0034),
+  `recordVote` and `restoreDump`. Every other write needs a table the tenant's schema made, so it
+  refuses as not seeded. The guarantee holds by construction, whatever the timing. A key, not a
+  table, because a key is in no tenant table count and no dump. A deletion cut short between the
+  registry and the object, or between `deleteAll()` and the marker, is finished by deleting again,
+  which is safe and leaves the marker.
 * **What stays.** The `tenants` row, as `deleted`, with its schedule, run cap and allowance; its
   `runs`; its `spend_rollup`; and its `audit_log` rows, the deletion's own two requests among them.
   These are the operating record `privacy.deletion` lists, and none of them holds an email address,
@@ -74,7 +86,7 @@ the policy already says a backup lives.
   after upload, and R2 removes an expired object typically within `backup_removal_hours`, as
   `privacy.retention` already says. Deleting a tenant's exports would give the Worker a write path
   into the bucket that nothing else needs, across one folder per day. The operator's command reads
-  R2 only to print the tenant's last export and the date the rule removes it by.
+  R2 only to print the tenant's last export, the date it expires, and the day R2 has removed it by.
 * **Restore stays open for the operator's mistakes.** `restoreExport` still takes a deleted tenant
   as its source, and only into a new id, since the deleted id is still registered. That a tenant
   deleted at a reader's request is never restored is a runbook rule (`docs/hosted-tenants.md`, *The
@@ -106,10 +118,12 @@ the policy already says a backup lives.
 operator routes over the registry) holds what goes and what stays, that no session or sign-in
 opens again, that `register` refuses the id, that every other route answers 410, that the tick
 skips the tenant, that a held run refuses the deletion, and that deleting again is safe.
-`workers/app/test/tenant_db.test.js` holds that `erase` leaves no table.
+`workers/app/test/tenant_db.test.js` holds that `erase` leaves no table, and that a mail, a vote,
+a query or a gateway write after it, also once the object is evicted, leaves none.
 `workers/app/test/hosted_inbound.test.js` holds that a former address takes the unknown-address
-drop. `workers/app/test/hosted_backup.test.js` holds that the backup skips a deleted tenant, that
-its export restores into a new id but not its own, and how the last export is dated.
+drop, and that a mail looked up before the deletion and stored after it is dropped with no row.
+`workers/app/test/hosted_backup.test.js` holds that the backup skips a deleted tenant, that its
+export restores into a new id but not its own, and how the last export is dated.
 `workers/app/test/hosted.test.js` records both routes before they act and refuses them on a failed
 record. `tests/test_hosted_script.py` holds the subcommand's confirmation.
 

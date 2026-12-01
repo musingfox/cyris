@@ -99,11 +99,15 @@ These hold whatever a step below does; the code named with each is where it is e
   refuses a tenant the registry does not hold, a run starts only for an active one, and the
   hourly tick reads each tenant's schedule from the registry, never from the tenant's own
   `settings`, which its run container can rewrite (ADR-0032).
-- **A deleted tenant stays deleted.** `register` refuses its id with any status, every tenant
-  route but `deletion`, `delete` and `audit` answers it 410, the tick neither polls nor runs it, the
-  daily backup does not export it, and mail to its former address is dropped as mail to an address
-  never issued is (`deleteTenant` in `workers/app/src/tenant_registry.js`,
-  [ADR-0057](decisions/0057-a-deleted-hosted-tenant-keeps-only-its-operating-record.md)).
+- **A deleted tenant stays deleted.** `register` refuses its id with any status (400), `restore`
+  into it answers 409, every other tenant route but `deletion`, `delete` and `audit` answers it
+  410, the tick neither polls nor runs it, the daily backup does not export it, and mail to its
+  former address is dropped as mail to an address never issued is (`deleteTenant` in
+  `workers/app/src/tenant_registry.js`,
+  [ADR-0057](decisions/0057-a-deleted-hosted-tenant-keeps-only-its-operating-record.md)). Its
+  emptied database refuses any write that still reaches it, such as a mail looked up just before
+  the deletion or a lost run's container still running (`TenantDb.erase` in
+  `workers/app/src/tenant_db.js`).
 - **An operator route refuses a browser posting from another site**, before any tenant is looked
   up: every operator POST refuses an `Origin` that is not the Worker's, or a `Sec-Fetch-Site` of
   `cross-site` or `same-site` (`crossSite` in `workers/app/src/hosted_session.js`). The Access
@@ -972,7 +976,8 @@ requests are rows of that log, each written before it acts. None of them holds a
 long as the id was not made from the reader's name or address (above). The command does not touch
 R2: the deleted rows leave the backups as each day's export expires, `backup_days` days after upload
 by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours` hours, so
-about a day more. It prints the key of the tenant's last export and the date the rule removes it by.
+about a day more. It prints the key of the tenant's last export, the date it expires, and the day R2
+has removed it by.
 **Never restore a tenant deleted at a reader's request from a backup.** `restore` still takes a
 deleted tenant as its source (11.3), but only to undo your own mistaken deletion.
 
