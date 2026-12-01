@@ -155,9 +155,10 @@ async function signIn(email) {
   return new RegExp(`^${SESSION_COOKIE}=([^;]*)`).exec(confirmed.headers.get("Set-Cookie"))[1];
 }
 
-// What a page's vote button reads: the token in the <meta> of the page the session was served.
-async function voteTokenOf(session, tenant) {
-  const served = await call(`/t/${tenant}/`, { session });
+// What a page's vote button reads: the token in the <meta> of the page the session was served,
+// its tenant's latest issue at the reader site's root.
+async function voteTokenOf(session) {
+  const served = await call("/", { session });
   const text = await served.text();
   return { served, token: new RegExp(`<meta name="${VOTE_TOKEN_META}" content="([^"]+)">`).exec(text)?.[1] };
 }
@@ -177,15 +178,15 @@ describe("a tenant page's vote token", () => {
   it("is in the page a session is served, which may post its votes to the vote route and nowhere else", async () => {
     const session = await signIn("ana@example.com");
 
-    const { served, token } = await voteTokenOf(session, "alpha");
+    const { served, token } = await voteTokenOf(session);
 
     expect(token).toBeTruthy();
     expect(served.headers.get("Content-Security-Policy")).toBe(votePolicy(ORIGIN));
     expect(votePolicy(ORIGIN)).toContain(`connect-src ${ORIGIN}/api/vote;`);
     expect(votePolicy(ORIGIN)).not.toContain("allow-same-origin");
-    // Every other answer under /t/ keeps connect-src 'none', and the cookie is not in the page.
-    expect((await call("/t/alpha/missing", { session })).headers.get("Content-Security-Policy")).toBe(SITE_POLICY);
-    expect(await (await call("/t/alpha/", { session })).text()).not.toContain(session);
+    // Every other answer of the site keeps connect-src 'none', and the cookie is not in the page.
+    expect((await call("/20200101-1", { session })).headers.get("Content-Security-Policy")).toBe(SITE_POLICY);
+    expect(await (await call("/", { session })).text()).not.toContain(session);
   });
 
   it("is never in the operator's copy of a page, which may post no vote at all", async () => {
@@ -196,16 +197,16 @@ describe("a tenant page's vote token", () => {
     expect(served.headers.get("Content-Security-Policy")).toBe(SITE_POLICY);
     expect(SITE_POLICY).toContain("connect-src 'none'");
     // A page with no session is sent to sign in, with no page and no token.
-    const unsigned = await call("/t/alpha/");
+    const unsigned = await call("/");
     expect(unsigned.status).toBe(302);
     expect(await unsigned.text()).not.toContain(VOTE_TOKEN_META);
   });
 
   it("opens no page: the token in a cookie is no session, and the session's cookie is no vote", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
 
-    expect((await call("/t/alpha/", { session: token })).status).toBe(302);
+    expect((await call("/", { session: token })).status).toBe(302);
     expect((await castVote(null, { url: ALPHA_URL, vote: "up" }, { session })).status).toBe(401);
     expect(await queued("alpha")).toEqual([]);
   });
@@ -214,7 +215,7 @@ describe("a tenant page's vote token", () => {
 describe("a vote", () => {
   it("is queued in the session's tenant with the Worker's own clock, and is answered to the sandboxed page", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
 
     const answer = await castVote(token, { url: ALPHA_URL, vote: "down", digest_date: "2026-11-21", ts: "1999-01-01T00:00:00Z" });
 
@@ -229,7 +230,7 @@ describe("a vote", () => {
 
   it("shows the whole page to a live session's page only: the probe asks with the token", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
     const probe = (headers) => call("/api/vote", { headers: { Origin: "null", "Sec-Fetch-Site": "cross-site", ...headers } });
 
     const open = await probe({ "X-Cyris-Vote": token });
@@ -255,7 +256,7 @@ describe("a vote", () => {
 
   it("never reaches the shared promote Worker", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
     fetched.length = 0;
 
     await castVote(token, { url: ALPHA_URL, vote: "up" });
@@ -266,7 +267,7 @@ describe("a vote", () => {
 
   it("is not taken for an article the tenant has not stored", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
 
     for (const url of ["https://alpha.example/other", "https://alpha.example/story ", "javascript:alert(1)"]) {
       expect((await castVote(token, { url, vote: "up" })).status, url).toBe(404);
@@ -276,7 +277,7 @@ describe("a vote", () => {
 
   it("takes only up and down, a URL and a small JSON body", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
 
     expect((await castVote(token, { url: ALPHA_URL, vote: "deep" })).status).toBe(400);
     expect((await castVote(token, { url: ALPHA_URL })).status).toBe(400);
@@ -323,7 +324,7 @@ describe("a vote", () => {
 
   it("is refused once a tenant's queue is full, until its run drains it", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
     const db = bound.TENANT_DB.getByName("alpha");
     for (let i = 0; i < MAX_QUEUED_VOTES; i++) {
       await db.query("INSERT INTO hosted_votes (url, vote, ts) VALUES (?, 'up', ?)", [ALPHA_URL, AT.toISOString()]);
@@ -338,10 +339,10 @@ describe("a vote", () => {
 describe("one tenant's session and another tenant's votes", () => {
   it("cannot cast a vote for bravo, whatever the request names", async () => {
     const ana = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(ana, "alpha");
+    const { token } = await voteTokenOf(ana);
     const named = {
       path: "/api/vote?tenant=bravo",
-      headers: { Referer: `${ORIGIN}/t/bravo/`, "X-Cyris-Tenant": "bravo" },
+      headers: { Referer: `${ORIGIN}/t/bravo/`, "X-Cyris-Tenant": "bravo", Cookie: "tenant=bravo" },
     };
 
     // Bravo's article is not alpha's: refused, and neither queue holds it.
@@ -359,8 +360,8 @@ describe("one tenant's session and another tenant's votes", () => {
   it("gives each reader's page a token of its own tenant: bea's votes land in bravo", async () => {
     const ana = await signIn("ana@example.com");
     const bea = await signIn("bea@example.com");
-    const { token: anaToken } = await voteTokenOf(ana, "alpha");
-    const { token: beaToken } = await voteTokenOf(bea, "bravo");
+    const { token: anaToken } = await voteTokenOf(ana);
+    const { token: beaToken } = await voteTokenOf(bea);
     expect(anaToken).not.toBe(beaToken);
 
     expect((await castVote(beaToken, { url: BRAVO_URL, vote: "down" })).status).toBe(200);
@@ -368,15 +369,17 @@ describe("one tenant's session and another tenant's votes", () => {
 
     expect(await queued("bravo")).toHaveLength(1);
     expect(await queued("alpha")).toEqual([]);
-    // And a session cannot be served the other's page, so can never read the other's token.
-    expect((await call("/t/alpha/", { session: bea })).status).toBe(404);
+    // And a session is served its own tenant's page alone, so can never read the other's token.
+    const beasPage = await (await call("/", { session: bea })).text();
+    expect(beasPage).toContain("<title>bravo</title>");
+    expect(beasPage).not.toContain(anaToken);
   });
 
   it("refuses a token whose session hash is another's, however the rest is made up", async () => {
     const ana = await signIn("ana@example.com");
     const bea = await signIn("bea@example.com");
-    const { token: anaToken } = await voteTokenOf(ana, "alpha");
-    const { token: beaToken } = await voteTokenOf(bea, "bravo");
+    const { token: anaToken } = await voteTokenOf(ana);
+    const { token: beaToken } = await voteTokenOf(bea);
     const [anaHash, anaIssued, anaMac] = anaToken.split(".");
     const [beaHash, beaIssued, beaMac] = beaToken.split(".");
 
@@ -403,7 +406,7 @@ describe("one tenant's session and another tenant's votes", () => {
 describe("a vote and forged requests", () => {
   it("is not cast by a cross-site form or fetch carrying the reader's cookie", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
     const vote = { url: ALPHA_URL, vote: "up" };
 
     // The cookie alone, as a form on another site sends it: no token, so no vote.
@@ -419,7 +422,7 @@ describe("a vote and forged requests", () => {
 
   it("is taken from the Worker's own origin, and from a client that names no origin", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
 
     const sameOrigin = await call("/api/vote", { method: "POST", headers: { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "X-Cyris-Vote": token }, body: { url: ALPHA_URL, vote: "up" } });
     const curl = await call("/api/vote", { method: "POST", headers: { "X-Cyris-Vote": token }, body: { url: ALPHA_URL, vote: "down" } });
@@ -431,8 +434,8 @@ describe("a vote and forged requests", () => {
     const registry = tenantRegistry(env);
     const out = await signIn("ana@example.com");
     const revoked = await signIn("ana@example.com");
-    const { token: outToken } = await voteTokenOf(out, "alpha");
-    const { token: revokedToken } = await voteTokenOf(revoked, "alpha");
+    const { token: outToken } = await voteTokenOf(out);
+    const { token: revokedToken } = await voteTokenOf(revoked);
     expect((await castVote(outToken, { url: ALPHA_URL, vote: "up" })).status).toBe(200);
 
     await call("/logout", { method: "POST", session: out, headers: { Origin: ORIGIN } });
@@ -454,7 +457,7 @@ describe("a vote and forged requests", () => {
 describe("a vote token's own lifetime", () => {
   it("ends hours after the page view that made it, while the session lives on", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
     const vote = { url: ALPHA_URL, vote: "up" };
 
     vi.setSystemTime(new Date(AT.getTime() + VOTE_TOKEN_TTL_MS - 1000));
@@ -471,7 +474,7 @@ describe("a vote token's own lifetime", () => {
     expect(VOTE_TOKEN_TTL_MS).toBeLessThanOrEqual(SESSION_TTL_MS / 28);
 
     // The session is still live: the next page view, a reload, carries a fresh token that votes.
-    const { token: fresh } = await voteTokenOf(session, "alpha");
+    const { token: fresh } = await voteTokenOf(session);
     expect(fresh).not.toBe(token);
     expect((await castVote(fresh, vote)).status).toBe(200);
     expect(await queued("alpha")).toHaveLength(2);
@@ -509,7 +512,7 @@ describe("a vote token's own lifetime", () => {
 
   it("cannot be lengthened by rewriting the time it names", async () => {
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
     const [hash, issued, mac] = token.split(".");
     vi.setSystemTime(new Date(AT.getTime() + VOTE_TOKEN_TTL_MS + 60_000));
 
@@ -530,7 +533,7 @@ describe("the registry's vote token", () => {
   it("is made for a live session only, and a new registry key ends every token", async () => {
     const registry = tenantRegistry(env);
     const session = await signIn("ana@example.com");
-    const { token } = await voteTokenOf(session, "alpha");
+    const { token } = await voteTokenOf(session);
 
     expect(await registry.voteToken("0".repeat(64))).toBeNull();
     expect((await registry.voteSession(token)).tenant_id).toBe("alpha");

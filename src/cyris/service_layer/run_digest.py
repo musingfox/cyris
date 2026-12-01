@@ -1000,10 +1000,16 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
             if deps.publish_site is not None:
                 if published:
                     report.slug = slug
-                    # Cloudflare Pages serves the extensionless clean URL.
+                    # Cloudflare Pages serves the extensionless clean URL; a hosted tenant's
+                    # site its reader URL (`Deps.issue_path`).
                     host = cfg.app.promote.custom_domain or _worker_domain(deps)
                     if host:
-                        digest_url = f"https://{host}/{slug}"
+                        path = (
+                            deps.issue_path(content.date, content.period)
+                            if deps.issue_path is not None
+                            else f"/{slug}"
+                        )
+                        digest_url = f"https://{host}{path}"
                     else:
                         digest_url = f"https://{cfg.app.promote.pages_project}.pages.dev/{slug}"
                 else:

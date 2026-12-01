@@ -384,8 +384,9 @@ store and the RSS buffer share one database on purpose, with different lifecycle
 - **Workers Logs**: the container's stdout for 7 days, an operational window and not a record; a
   run's durable summary is its `digest_runs` row.
 - **Published pages**: a Pages project, uploaded from memory, whose file list is the
-  `pages_manifest` table; a hosted tenant's are rows of its own object, and a local install's are
-  files under `agent-vault/html/`.
+  `pages_manifest` table; a hosted tenant's are rows of its own object's `hosted_pages`, keyed by
+  file name and served at the reader site's URLs (§6), and a local install's are files under
+  `agent-vault/html/`.
 - **The marketing website**: `website/` in its own Pages project, `cyris-site`, and the launch film
   in R2 `musingfox-media`, outside the pipeline (§6).
 
@@ -694,9 +695,29 @@ ADR-0033): the operator host, wholly behind Access, serves `/hosted/` alone, and
 serves everything else; a path no route on its host matches, `/hosted/` on the reader host included,
 and every path on any other host, is a 404. The Worker has separate doors, each with its own
 credential, and none opens another: the operator's routes take the Access JWT of an identity
-`CYRIS_HOSTED_OPERATORS` names (ADR-0037); a tenant's site at `/t/<tenant>/` takes a mailed-link
-session (ADR-0033); `POST /api/vote` takes the page's vote token (ADR-0039); and the privacy policy,
-the terms and the waitlist signup take none. A run container holds no credential, no model key or
+`CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session (ADR-0033);
+`POST /api/vote` takes the page's vote token (ADR-0039); and the privacy policy, the terms and the
+waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
+tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
+site's, and every other path is one of the Worker's routes or the 404:
+
+```
+/                          the session's tenant's latest issue; with no session, 302 to /login
+/issues                    its archive (stored as /index.html)
+/<YYYYMMDD>-<n>            one issue: n is the period's fixed number, morning 1, evening 2
+/<YYYYMMDD>-<n>-raw        its raw page; rows stay /<YYYY-MM-DD>-<period>[-raw].html
+/favicon.svg               the site's icon
+/settings · /api/settings* · /api/sources* · /api/topics · /static/*
+                           the shared settings page and its JSON and files (ADR-0043)
+POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
+/login* · /logout · /privacy · /terms · POST /waitlist
+                           the sign-in, the legal pages and the waitlist
+```
+
+A page answers `Cache-Control: no-store`, since one URL serves every tenant's reader. The run
+links these URLs (`ReaderSiteLinks` in `adapters/output/hosted_pages.py`, the URL builder
+`HtmlDigestWriter` and the mail take as `links`), and `tests/test_hosted_config.py` holds the two
+sides to one shape. A run container holds no credential, no model key or
 Cloudflare token among them: it reaches its own tenant's object, the operator's alert webhook, its
 spend ledger and its model and embedder only through gateways its run object binds to that tenant
 (ADR-0028, ADR-0035, ADR-0038, ADR-0055). The model gateway (`workers/app/src/hosted_model.js`)
@@ -745,8 +766,8 @@ POST /run?period=[&date=]                  same lock; the Worker starts the `run
 
 The interest map is off for now (`INTEREST_MAP_ENABLED` in `adapters/output/html_digest.py`, and
 its twin in `workers/app/src/hosted_pages.js` for the hosted Worker): the container answers
-`/interest` with 404, no archive links it, the hosted Worker answers a tenant's map with its fixed
-404, and a hosted run deletes the page an earlier run wrote. Turned back on, the interest map at
+`/interest` with 404, no archive links it, the hosted Worker answers `/interest` as a path no
+route serves, and a hosted run deletes the page an earlier run wrote. Turned back on, the interest map at
 `/interest` needs sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, because it
 shows the reader's own votes and the holds they set, and it is a container page, never a Pages
 asset, so `<project>.pages.dev` has no copy of it.
@@ -773,4 +794,6 @@ lives in `adapters/` and in `bootstrap.build_deps()`. That is the payoff of the 
 composition-root design, and the reason the D1 store landed without a single line changing in the
 pipeline. The exception is an optional `Deps` callable that `run_digest` calls, its IO in
 `adapters/` and None leaving the run unchanged: each such field of `bootstrap.Deps` carries an
-`# optional callable:` comment, and a new one takes the same comment.
+`# optional callable:` comment, and a new one takes the same comment. One of them does no IO:
+`issue_path`, the path a hosted tenant's digest link takes (`/<YYYYMMDD>-<n>`, ADR-0029), which an
+edition's composition root decides, as it decides the link's host.

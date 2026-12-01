@@ -119,11 +119,11 @@ const sha256 = (text) => `sha256-${createHash("sha256").update(text, "utf8").dig
 const TOKEN_META = /<meta name="cyris-vote-token" content="([^"]+)">\n<\/head>/;
 const untokened = (html) => html.replace(TOKEN_META, "</head>");
 
-describe("GET /t/<tenant>/settings", () => {
+describe("GET /settings", () => {
   it("is the page TriageServer renders, built per catalog, in the tenant's", async () => {
     const session = await signIn();
 
-    const response = await call("/t/alpha/settings", { session });
+    const response = await call("/settings", { session });
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
@@ -136,10 +136,9 @@ describe("GET /t/<tenant>/settings", () => {
   it("carries the session's vote token, as a page the run wrote does, and no request without a session gets one", async () => {
     const session = await signIn();
 
-    const html = await (await call("/t/alpha/settings", { session })).text();
-    const head = await call("/t/alpha/settings", { method: "HEAD", session });
-    const signedOut = await call("/t/alpha/settings");
-    const other = await call("/t/bravo/settings", { session });
+    const html = await (await call("/settings", { session })).text();
+    const head = await call("/settings", { method: "HEAD", session });
+    const signedOut = await call("/settings");
 
     const [, token] = TOKEN_META.exec(html) ?? [];
     expect(token).toBeTruthy();
@@ -147,8 +146,7 @@ describe("GET /t/<tenant>/settings", () => {
     expect(await tenantRegistry(env).voteSession(token)).toMatchObject({ tenant_id: "alpha" });
     expect(head.status).toBe(200);
     expect(signedOut.status).toBe(302);
-    expect(other.status).toBe(404);
-    for (const response of [head, signedOut, other]) expect(await response.text()).not.toContain('<meta name="cyris-vote-token" content=');
+    for (const response of [head, signedOut]) expect(await response.text()).not.toContain('<meta name="cyris-vote-token" content=');
     expect(BUILT.pages.en.html).not.toContain('<meta name="cyris-vote-token" content=');
   });
 
@@ -156,7 +154,7 @@ describe("GET /t/<tenant>/settings", () => {
     const session = await signIn();
     await bound.TENANT_DB.getByName("alpha").saveSettings([["digest.output_language", "zh-Hant"]]);
 
-    const html = await (await call("/t/alpha/settings", { session })).text();
+    const html = await (await call("/settings", { session })).text();
 
     expect(untokened(html)).toBe(BUILT.pages["zh-Hant"].html);
     expect(html).toContain('<html lang="zh-Hant">');
@@ -166,7 +164,7 @@ describe("GET /t/<tenant>/settings", () => {
   it("runs under a policy of its own: this Worker's /static/ and the hashes of its own inline blocks", async () => {
     const session = await signIn();
 
-    const response = await call("/t/alpha/settings", { session });
+    const response = await call("/settings", { session });
     const policy = response.headers.get("Content-Security-Policy");
     const html = await response.text();
 
@@ -184,22 +182,27 @@ describe("GET /t/<tenant>/settings", () => {
     expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
   });
 
-  it("is served only after the session check: none signs in first, another tenant's finds nothing", async () => {
+  it("is served only after the session check, to the tenant the session names: none signs in first", async () => {
     const session = await signIn();
+    await bound.TENANT_DB.getByName("bravo").saveSettings([["digest.output_language", "zh-Hant"]]);
 
-    const signedOut = await call("/t/alpha/settings");
-    const other = await call("/t/bravo/settings", { session });
+    const signedOut = await call("/settings");
+    const own = await call("/settings", { session });
 
     expect(signedOut.status).toBe(302);
     expect(signedOut.headers.get("Location")).toBe("/login");
-    expect(other.status).toBe(404);
+    // bravo's language is not alpha's reader's: the page is alpha's.
+    expect(untokened(await own.text())).toBe(BUILT.pages.en.html);
   });
 
-  it("is the tenant's one settings page: the stub's path and the old page's routes are gone", async () => {
+  it("is the tenant's one settings page: the stub's path, the old page's routes and the old /t/<tenant>/ site are gone", async () => {
     const session = await signIn();
     const before = await stateOf("alpha");
     const sources = await sourceRows("alpha");
     const old = [
+      ["/settings-next"],
+      ["/settings/"],
+      ["/t/alpha/settings"],
       ["/t/alpha/settings-next"],
       ["/t/alpha/api/settings", { "digest.style_prompt": "Old route" }],
       ["/t/alpha/api/sources", { name: "Old route", url: "https://old.example/feed" }],
@@ -207,11 +210,11 @@ describe("GET /t/<tenant>/settings", () => {
     ];
 
     for (const [path, body] of old) {
-      // What any path under the tenant's site its run wrote no page for answers.
+      // What any path no route serves answers, whatever the method.
       const read = await call(path, { session });
       expect(read.status, path).toBe(404);
-      expect(await read.json(), path).toEqual({ error: `alpha has no page ${path.slice("/t/alpha/".length)}` });
-      if (body) expect((await call(path, { method: "POST", session, headers: { Origin: ORIGIN }, body })).status, path).toBe(405);
+      expect(await read.json(), path).toEqual({ error: "not found" });
+      if (body) expect((await call(path, { method: "POST", session, headers: { Origin: ORIGIN }, body })).status, path).toBe(404);
     }
     expect(await stateOf("alpha")).toEqual(before);
     expect(await sourceRows("alpha")).toEqual(sources);
@@ -221,8 +224,8 @@ describe("GET /t/<tenant>/settings", () => {
   // (tests/test_local_pages.py runs the probe on this Worker's answer).
   it("links Sign out to the sign-out, which ends the session the page was served to", async () => {
     const session = await signIn();
-    const page = `${ORIGIN}/t/alpha/settings`;
-    const html = await (await call("/t/alpha/settings", { session })).text();
+    const page = `${ORIGIN}/settings`;
+    const html = await (await call("/settings", { session })).text();
 
     const [, href, words] = /<a class="label signout-link" href="([^"]+)" hidden>([^<]+)<\/a>/.exec(html) ?? [];
     expect(words).toBe(EN["site.sign_out"]);
@@ -232,33 +235,39 @@ describe("GET /t/<tenant>/settings", () => {
 
     expect(ended.status).toBe(303);
     expect(ended.headers.get("Location")).toBe("/login");
-    expect((await call("/t/alpha/settings", { session })).headers.get("Location")).toBe("/login");
-  });
-
-  it("leaves /settings a 404 to a reader, as every path no reader's route matches is", async () => {
-    const session = await signIn();
-
-    expect((await call("/settings", { session })).status).toBe(404);
+    expect((await call("/settings", { session })).headers.get("Location")).toBe("/login");
   });
 
   // The two links of the site bar the run writes into a tenant's digest pages
-  // (tests/test_html_digest.py holds the run's pages to them): Settings, by path, and the archive.
+  // (tests/test_html_digest.py holds the run's pages to them): Settings, and the archive.
   it("is where a digest page's Settings link leads, beside the archive its Archive link leads to", async () => {
     // A page served to a session carries its vote token, which workerd's HTMLRewriter puts in <head>.
     vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
     const session = await signIn();
     const db = dbOf("alpha");
-    const bar = '<a class="label" href="index.html">Archive</a><a class="label settings-link" href="/t/alpha/settings">Settings</a>';
+    const bar = '<a class="label" href="/issues">Archive</a><a class="label settings-link" href="/settings">Settings</a>';
     const upsert = "INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, ?, '')";
     await db.query(upsert, ["/2026-11-24-morning.html", `<!doctype html><html><body>${bar}</body></html>`, "text/html; charset=utf-8"]);
     await db.query(upsert, ["/index.html", "<!doctype html><html><body>the archive</body></html>", "text/html; charset=utf-8"]);
-    const page = `${ORIGIN}/t/alpha/2026-11-24-morning`;
+    const page = `${ORIGIN}/20261124-1`;
     const html = await (await call(new URL(page).pathname, { session })).text();
     const [archive, settings] = [...html.matchAll(/<a class="label[^"]*" href="([^"]+)">/g)].map(([, href]) => new URL(href, page).pathname);
 
-    expect([archive, settings]).toEqual(["/t/alpha/index.html", "/t/alpha/settings"]);
+    expect([archive, settings]).toEqual(["/issues", "/settings"]);
     expect(await (await call(archive, { session })).text()).toContain("the archive");
     expect(untokened(await (await call(settings, { session })).text())).toBe(BUILT.pages.en.html);
+  });
+
+  // The settings page's own links to the site, as the build drew them (scripts/build_shared_settings.py).
+  it("links the archive, its brand and its icon at the reader site's root", async () => {
+    const session = await signIn();
+    const html = await (await call("/settings", { session })).text();
+    const page = `${ORIGIN}/settings`;
+
+    const [, archive] = /<a class="label archive-link" href="([^"]+)"/.exec(html);
+    const [, brand] = /<a class="brand" data-gated-href="([^"]+)"/.exec(html);
+    const [, icon] = /<link rel="icon" href="([^"]+)"/.exec(html);
+    expect([archive, brand, icon].map((href) => new URL(href, page).pathname)).toEqual(["/issues", "/issues", "/favicon.svg"]);
   });
 });
 
@@ -748,7 +757,7 @@ describe("POST /api/settings/values on the hosted Worker", () => {
 
     await save(session, { values: { "digest.output_language": "zh-Hant" } });
 
-    expect(untokened(await (await call("/t/alpha/settings", { session })).text())).toBe(BUILT.pages["zh-Hant"].html);
+    expect(untokened(await (await call("/settings", { session })).text())).toBe(BUILT.pages["zh-Hant"].html);
   });
 
   it("refuses a write from no page of this origin, and one with no session", async () => {
@@ -1074,6 +1083,41 @@ describe("the Sources tab: what a hosted tenant is held to", () => {
     expect(names).toContain("Example");
     expect(names).not.toContain("Hacker News");
     expect(await sourceRows("bravo")).toEqual(bravo);
+  });
+
+  // The page names a source as settings.js does, `encodeURIComponent(name)` as one segment, and the
+  // request's URL is parsed as a browser parses it, at the reader site's root, where a page's own
+  // paths sit beside the API's.
+  it.each(["Feeds/Tech", "../settings", "a/../../issues", "a..b", "...", "Two  Words ", "科技新聞", "Café ☕", "100%", "20261118-1"])(
+    "removes the source named %j, and only it",
+    async (name) => {
+      const session = await signIn();
+      const added = await sourceCall(session, "POST", "/api/sources", { name, url: "https://named.example/feed.xml" });
+      expect(added.status).toBe(200);
+      const stored = (await added.json()).name;
+      const others = (await sourceRows("alpha")).filter((row) => row.name !== stored);
+      const bravo = await sourceRows("bravo");
+
+      const removed = await sourceCall(session, "DELETE", `/api/sources/${encodeURIComponent(stored)}`);
+
+      expect(removed.status).toBe(200);
+      expect(await removed.json()).toMatchObject({ ok: true, name: stored });
+      expect(await sourceRows("alpha")).toEqual(others);
+      expect(await sourceRows("bravo")).toEqual(bravo);
+    },
+  );
+
+  // A name that is a whole dot segment is resolved away by the URL parser before any route sees
+  // it, so its DELETE reaches no source: it removes nothing, here or in any other path's place.
+  it.each([".", ".."])("removes nothing for the source named %j, whose segment the URL parser drops", async (name) => {
+    const session = await signIn();
+    expect((await sourceCall(session, "POST", "/api/sources", { name, url: "https://dots.example/feed.xml" })).status).toBe(200);
+    const before = await sourceRows("alpha");
+
+    const removed = await sourceCall(session, "DELETE", `/api/sources/${encodeURIComponent(name)}`);
+
+    expect(removed.status).toBe(404);
+    expect(await sourceRows("alpha")).toEqual(before);
   });
 
   it.each(RULE_CASES.sources.written)("writes $body.name as the hosted rules make its row", async ({ body, row }) => {

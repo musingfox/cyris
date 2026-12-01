@@ -211,10 +211,12 @@ def _email_api_credentials() -> tuple[str, str] | None:
     return account_id, token
 
 
-def build_send_email(language: str = "") -> Callable[..., Any] | None:
+def build_send_email(language: str = "", links: Any = None) -> Callable[..., Any] | None:
     """The digest mail bound to this account's Email Sending API, or None without it.
 
     `language` is the current `digest.output_language`, which words an issue stored with none.
+    `links` is where the issue's site keeps its raw page and archive (`html_digest.SiteLinks`);
+    None is a self-hosted site's own file names.
     """
     from cyris.adapters.mail import send_digest_mail
 
@@ -222,7 +224,8 @@ def build_send_email(language: str = "") -> Callable[..., Any] | None:
     if credentials is None:
         return None
     account_id, token = credentials
-    return partial(send_digest_mail, account_id=account_id, token=token, language=language)
+    bound = {"links": links} if links is not None else {}
+    return partial(send_digest_mail, account_id=account_id, token=token, language=language, **bound)
 
 
 def build_send_email_alert(**wording: Any) -> Callable[..., Any] | None:
@@ -465,6 +468,10 @@ class Deps:
     # The app Worker's custom domains, for the digest link when none is configured;
     # None where the Worker is unknown, as in a compose install.
     worker_domains: Callable[[], list[str]] | None = None
+    # optional callable: the path of the digest link on its site, from the issue's date and
+    # period: a hosted tenant's reader URL, `/<YYYYMMDD>-<n>` (ADR-0029). None links the slug,
+    # `/<date>-<period>`, as Pages serves it; None changes nothing.
+    issue_path: Callable[[str, str], str] | None = None
     # Beside `send_discord`, not behind a sink list: the email channel is a
     # prototype, and the multi-channel shape waits until it is done (2026-09-27).
     # None without a Cloudflare account and token to send with.
@@ -711,11 +718,17 @@ def build_deps(
     site_filenames: Callable[[], list[str]] = list
     publish_interest = None
     worker_domains = None if hosted else build_worker_domains()
+    issue_path = None
     if hosted or cfg.app.html_output.enabled:
-        from cyris.adapters.output.hosted_pages import tenant_interest_path, tenant_settings_path
+        from cyris.adapters.output.hosted_pages import (
+            INTEREST_PAGE,
+            READER_SITE_LINKS,
+            SETTINGS_PAGE,
+        )
         from cyris.adapters.output.html_digest import (
             INTEREST_PATH,
             SETTINGS_PATH,
+            SITE_LINKS,
             HtmlDigestWriter,
         )
 
@@ -723,15 +736,13 @@ def build_deps(
             Path(cfg.app.html_output.output_dir),
             language=language,
             starts=D1ArchiveMeta(d1).issue_starts,
-            # A tenant's pages are served under /t/<tenant>/, where `/settings` is an operator
-            # route; its Settings link is the tenant's own page (ADR-0040).
-            settings_path=(
-                tenant_settings_path(cfg.app.store.tenant_id) if hosted else SETTINGS_PATH
-            ),
-            # Its Interest link the page its run writes there (ADR-0048).
-            interest_path=(
-                tenant_interest_path(cfg.app.store.tenant_id) if hosted else INTEREST_PATH
-            ),
+            # A tenant's pages are served at the reader host's root, to the tenant its reader's
+            # session names: its Settings link is the shared settings page there (ADR-0040),
+            settings_path=SETTINGS_PAGE if hosted else SETTINGS_PATH,
+            # its Interest link the page its run writes (ADR-0048),
+            interest_path=INTEREST_PAGE if hosted else INTEREST_PATH,
+            # and its issues, archive and icon their reader URLs, which name no tenant (ADR-0029).
+            links=READER_SITE_LINKS if hosted else SITE_LINKS,
             # Read at render, so the run's own new sources are marked and a rerender is current.
             list_sources=D1SourceStore(d1).list_sources,
             # This run's own pull, so a rerender, which pulls nothing, says nothing of forwards.
@@ -739,9 +750,10 @@ def build_deps(
         )
     if hosted:
         # The tenant's site is its own Durable Object, which the hosted Worker serves behind
-        # sign-in. The digest link's "Worker domain" is that site's root on the hosted Worker,
-        # so `run_digest` links https://<reader host>/t/<tenant>/<slug> (ADR-0029).
-        from cyris.adapters.output.hosted_pages import HostedPages, tenant_site
+        # sign-in at its reader host's root. The digest link's "Worker domain" is that host,
+        # and its path the issue's reader URL, so `run_digest` links
+        # https://<reader host>/<YYYYMMDD>-<n> (ADR-0029).
+        from cyris.adapters.output.hosted_pages import READER_SITE_LINKS, HostedPages
 
         site = HostedPages(d1)
         publish_site = site.publish
@@ -762,8 +774,9 @@ def build_deps(
             if INTEREST_MAP_ENABLED
             else site.retire_interest
         )
-        tenant_root = tenant_site(cfg.app.store.hosted_reader_host, cfg.app.store.tenant_id)
-        worker_domains = lambda: [tenant_root]  # noqa: E731
+        reader_host = cfg.app.store.hosted_reader_host
+        worker_domains = lambda: [reader_host]  # noqa: E731
+        issue_path = READER_SITE_LINKS.issue
     elif html_writer is not None and cfg.app.promote.publish_enabled:
         # The site's file list lives in D1, so the archive does not have
         # to live on this machine.
@@ -794,9 +807,14 @@ def build_deps(
     send_discord_alert_to, send_email_alert = build_alert_senders(cfg)
     if hosted:
         from cyris.adapters.hosted import skip_digest_notification
+        from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 
         notify_discord: Callable[..., Any] = skip_digest_notification
-        send_email: Callable[..., Any] | None = skip_digest_notification
+        # Bound to the reader site's links already, so the tenant mail that replaces the stand-in
+        # links the archive at `/issues` and the issues' reader URLs (ADR-0029).
+        send_email: Callable[..., Any] | None = partial(
+            skip_digest_notification, links=READER_SITE_LINKS
+        )
     else:
         notify_discord = partial(send_discord, language=language)
         send_email = build_send_email(language)
@@ -859,6 +877,7 @@ def build_deps(
         digest_store=D1DigestStore(d1),
         digest_input_store=D1DigestInputStore(d1),
         worker_domains=worker_domains,
+        issue_path=issue_path,
         send_discord=notify_discord,
         send_email=send_email,
         send_email_alert=send_email_alert,

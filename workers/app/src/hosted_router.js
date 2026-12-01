@@ -1,6 +1,7 @@
 // The hosted Worker's doors, matched by host before path (hosted_hosts.js, ADR-0033). The reader
-// host serves the readers: a tenant's site and the sign-in take a tenant session and never an
-// Access JWT; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
+// host serves the readers, at its root: a tenant's site takes a tenant session and never an
+// Access JWT, and serves the tenant that session names, which no URL does (ADR-0029); the sign-in
+// takes neither; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
 // ADR-0039); /privacy and /terms take no credential (hosted_legal.js); every other path there, a
 // /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
 // routes alone, each of which still takes the Access JWT, by router.js's own check (ADR-0015), of
@@ -30,21 +31,22 @@
 //   POST /hosted/tenants/<tenant>/revoke-address            every address revoked, none issued
 //   POST /hosted/tenants/<tenant>/newsletter-source?name=N&from=A[&homepage=H][&lane=L]
 //                                                           a newsletter source for its mail
-//   GET  /hosted/tenants/<tenant>/page                      the page /t/<tenant>/ serves, for the operator
+//   GET  /hosted/tenants/<tenant>/page                      the page its readers' / serves, for the operator
 //   POST /hosted/tenants/<tenant>/invite   {"email": E}     put E on the invite list and mail it a link
 //   POST /hosted/tenants/<tenant>/revoke   {"email": E}     take E off the list, ending its sessions
 //   GET  /hosted/tenants/<tenant>/members                   the tenant's invite list
 //   POST /hosted/tenants/<new>/restore?date=D&from=T        T's export of day D into the new id <new>
 //   GET  /hosted/tenants/<tenant>/audit                     the audit log's records for the tenant (hosted_audit.js)
 //
-// On the reader host:
-//   GET  /t/<tenant>/...                                    the tenant's pages (hosted_pages.js), to its session
-//   GET  /t/<tenant>/interest                               the interest map its run wrote, to its session (ADR-0048);
-//                                                           off for now: the fixed 404 (hosted_pages.js INTEREST_MAP_ENABLED)
-//   GET  /t/<tenant>/settings                               the settings page every edition shares, to its session
+// On the reader host, each to a session, for the session's own tenant:
+//   GET  /, /issues, /<YYYYMMDD>-<n>, /<YYYYMMDD>-<n>-raw, /favicon.svg
+//                                                           the tenant's site: its latest issue, archive, issues,
+//                                                           raw pages and icon (hosted_pages.js)
+//   GET  /interest                                          the interest map its run wrote (ADR-0048); off for
+//                                                           now: no page, the fixed 404 (hosted_pages.js INTEREST_MAP_ENABLED)
+//   GET  /settings                                          the settings page every edition shares
 //   /api/settings, /api/settings/values, /api/{sources,topics}, /static/...
-//                                                           that page's JSON and files, to a session, for its own tenant
-//                                                           (hosted_shared_settings.js, ADR-0043)
+//                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043)
 //   /login, /login/confirm, /logout                         the sign-in (hosted_login.js)
 //   GET  /privacy, /terms                                   the privacy policy and terms, to anyone (hosted_legal.js)
 //   POST /waitlist                                          join the hosted waitlist (hosted_waitlist.js)
@@ -56,7 +58,7 @@ import { LEGAL_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
 import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
-import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, SITE_ROUTE, VOTE_PATH, privateHeaders, siteHeaders } from "./hosted_pages.js";
+import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
 import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
 import { handleVote } from "./hosted_vote.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
@@ -124,11 +126,12 @@ const REFUSED_RUN = { live: 409, inactive: 409, cap: 429 };
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-// The one answer a session gets for a path of any tenant but its own, registered or not.
+// The one answer for a path no route serves, and for a page the site lacks that might name
+// something of the tenant's.
 const NOT_FOUND = { error: "not found" };
 
-// Where a request with no live session goes: to the sign-in, before any tenant is looked up, so
-// it learns nothing of the path's tenant. A cookie that opened nothing is cleared.
+// Where a request with no live session goes: to the sign-in, before any tenant is looked up. A
+// cookie that opened nothing is cleared.
 function signInFirst(request, stale) {
   const headers = new Headers({ "Cache-Control": "no-store", ...PRIVATE_HEADERS });
   if (stale) headers.append("Set-Cookie", clearedSessionCookie());
@@ -149,27 +152,27 @@ async function liveSession(request, deps) {
   return { token, sessionHash, session };
 }
 
-// A request under /t/<tenant>: served only to a live session whose tenant is the path's.
-async function siteRequest(request, tenant, rest, deps) {
+// A page of the reader site, at `path`: served only to a live session, from the tenant the
+// registry bound that session to; nothing in the request names a tenant.
+async function siteRequest(request, path, deps) {
   const { token, sessionHash, session } = await liveSession(request, deps);
   if (!session) return signInFirst(request, token !== null);
-  if (session.tenant_id !== tenant) return siteHeaders(json(NOT_FOUND, 404));
+  const tenant = session.tenant_id;
   // The tenant's settings page is the Worker's own (ADR-0043), not a page its run wrote; a paused
   // tenant may still change its settings. It carries this session's vote token, as a page the run
   // wrote does, so its probe shows a signed-in reader the site bar's links.
   const voteToken = () => deps.voteToken(sessionHash);
-  if (rest === SHARED_PAGE) return siteHeaders(await deps.sharedSettings(request, tenant, rest, voteToken));
-  // The interest map is a page the tenant's run wrote (ADR-0048), served as its issues are. Until
-  // a run has written it, the reader gets the one fixed 404, as for a page of another tenant. It
-  // is off for now, so every reader gets that 404, whatever the site still holds.
-  if (rest === INTEREST_PAGE) {
-    if (!INTEREST_MAP_ENABLED) return siteHeaders(json(NOT_FOUND, 404));
-    const map = await deps.page(request, tenant, rest, voteToken);
+  if (path === SHARED_PAGE) return siteHeaders(await deps.sharedSettings(request, tenant, path, voteToken));
+  // The interest map is a page the tenant's run wrote (ADR-0048), served as its issues are, and a
+  // page only while it is on (`isPage`). Until a run has written it, the reader gets the one fixed
+  // 404.
+  if (path === INTEREST_PAGE) {
+    const map = await deps.page(request, tenant, path, voteToken);
     return siteHeaders(map.status === 404 ? json(NOT_FOUND, 404) : map);
   }
   // A paused tenant's pages stay readable; only its runs stop. The page carries a vote token for
   // this session, made only if the page is one that is served.
-  return siteHeaders(await deps.page(request, tenant, rest, voteToken));
+  return siteHeaders(await deps.page(request, tenant, path, voteToken));
 }
 
 // The shared settings page's JSON and /static/ files (ADR-0043): to a live session, for the
@@ -240,8 +243,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // or `{error}`, `query(tenant, request)`, which answers the request's `{sql, params}` from that
 // tenant's object as its run's gateway does, `inboundAddress(tenant)`, `rotateAddress(tenant)`
 // and `revokeAddress(tenant)`, the registry's answers, `addNewsletterSource(tenant, params)`,
-// which answers `{source}` or `{refused, status}`, `page(request, tenant, rest, voteToken)`, which
-// answers under /t/<tenant> from that tenant's object, `invite(tenant, email)` and
+// which answers `{source}` or `{refused, status}`, `page(request, tenant, path, voteToken)`, which
+// answers a page of the reader site from that tenant's object, `invite(tenant, email)` and
 // `revoke(tenant, email)`, which answer the registry's `{member}`, `{revoked}` or
 // `{refused, status}`, `members(tenant)`, and `signIn(email, {invitation})` (hosted_login.js's
 // createSignIn); `restore(tenant, {date, from})`, which answers what hosted_backup.js's
@@ -272,10 +275,16 @@ async function route(request, env, deps) {
 // Every path the operator host serves is under it; no reader's path is.
 const OPERATOR_PREFIX = "/hosted/";
 
-// A reader's route on the reader host, or undefined when the path is none.
+// Whether `path` is a page of the reader site: the settings page, or a path of the site's own shape
+// (hosted_pages.js `isSitePath`). The interest map is none while it is off, so a map an earlier
+// run wrote is unreadable and its path a 404 like any other path no route serves.
+const isPage = (path) => path === SHARED_PAGE || (isSitePath(path) && (INTEREST_MAP_ENABLED || path !== INTEREST_PAGE));
+
+// A reader's route on the reader host, or undefined when the path is none. The site is at the
+// root: a page (`isPage`) is the session's tenant's, and every other path is one of the Worker's
+// routes or none.
 async function readerRoute(request, url, env, deps) {
-  const site = SITE_ROUTE.exec(url.pathname);
-  if (site) return siteRequest(request, site[1], site[2] ?? "", deps);
+  if (isPage(url.pathname)) return siteRequest(request, url.pathname, deps);
   if (isSharedPath(url.pathname)) return sharedRequest(request, url.pathname, deps);
   if (LOGIN_PATHS.has(url.pathname)) return handleLogin(request, deps.login);
   // The privacy policy and terms take no credential at all: a reader reads them before signing in.
@@ -408,8 +417,8 @@ async function operatorRoute(request, url, env, deps) {
     const answer = await deps.addNewsletterSource(tenant, Object.fromEntries(url.searchParams));
     return answer.refused ? json({ error: answer.refused }, answer.status) : json({ tenant, ...answer });
   }
-  // The operator reads a tenant's latest page here, with Access, sandboxed as /t/ serves it; the
-  // operator holds no tenant session, so /t/ itself is never theirs.
+  // The operator reads a tenant's latest page here, with Access, sandboxed as the reader site
+  // serves it; the operator holds no tenant session, so the reader site itself is never theirs.
   if (action === "page") return siteHeaders(await deps.page(request, tenant, "/"));
   if (action === "members") return json(await deps.members(tenant));
   if (action === "revoke") {

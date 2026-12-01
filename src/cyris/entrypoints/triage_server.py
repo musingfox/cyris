@@ -410,15 +410,18 @@ BROWSER_MESSAGES: tuple[str, ...] = (
 BROWSER_MESSAGES_URL = "/static/i18n/{tag}.json"
 
 
-def _render_page(template: str, language: str) -> str:
+def _render_page(
+    template: str, language: str, links: html_digest.SiteLinks = html_digest.SITE_LINKS
+) -> str:
     """Render one of this server's pages, worded in `language`, with the digest pages' site bar.
 
     The pages live outside `static/` so no unrendered copy is served, and the
-    environment also reads the digest templates, where the site bar partial is.
+    environment also reads the digest templates, where the site bar partial is. `links` is where
+    the page links the site's archive and icon (`html_digest.SiteLinks`).
     """
     env = html_digest.environment(language, TEMPLATES_DIR)
     url = BROWSER_MESSAGES_URL.format(tag=env.globals["ui_lang"])
-    return env.get_template(template).render(i18n_catalog=url)
+    return env.get_template(template).render(i18n_catalog=url, links=links)
 
 
 def _etag_matches(if_none_match: str, etag: str) -> bool:
@@ -427,8 +430,12 @@ def _etag_matches(if_none_match: str, etag: str) -> bool:
     return "*" in tags or etag in tags or f"W/{etag}" in tags
 
 
-def render_settings_page(language: str = ENGLISH) -> str:
-    return _render_page("settings.html.j2", language)
+def render_settings_page(
+    language: str = ENGLISH, links: html_digest.SiteLinks = html_digest.SITE_LINKS
+) -> str:
+    """The settings page every edition shares; the hosted Worker's is built with the reader
+    site's `links` (scripts/build_shared_settings.py, ADR-0043)."""
+    return _render_page("settings.html.j2", language, links)
 
 
 def render_labels_page(language: str = ENGLISH) -> str:

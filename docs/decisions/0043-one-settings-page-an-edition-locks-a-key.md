@@ -16,6 +16,11 @@ decision-makers: ""
 > gated controls open too, the archive's Interest link to the map the tenant's run writes among
 > them; *The probe*'s "the gated controls still closed" no longer holds.
 >
+> Update (2026-12-01): the hosted Worker serves the page at `/settings` on its reader host, for
+> the tenant the session names, and builds it with the reader site's archive and icon links
+> (`/issues`, `/favicon.svg`; [ADR-0029](0029-a-hosted-tenants-pages-live-in-its-durable-object.md)),
+> so it is the local page byte for byte but for those links. No path below names a tenant now.
+>
 > Update (2026-11-24, M3): the shared page has left its stub path. The hosted Worker serves it at
 > `/t/<tenant>/settings`, the path the digest pages' Settings link opens, and
 > `/t/<tenant>/settings-next` is gone. The page ADR-0040 built is deleted with its policy and its

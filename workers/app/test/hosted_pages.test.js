@@ -3,7 +3,7 @@ import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet } from "jose";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type: "json" };
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
-import { serveTenantPage, sha256Hex } from "../src/hosted_pages.js";
+import { isSitePath, serveTenantPage, sha256Hex, storedPath } from "../src/hosted_pages.js";
 import { handleHostedRequest } from "../src/hosted_router.js";
 import { createSitePage } from "../src/hosted_site.js";
 import { seedTenant, tenantReport } from "../src/hosted_seed.js";
@@ -24,8 +24,8 @@ const ACCESS_KEYS = { keySet: createLocalJWKSet({ keys: [JWK] }), issuer: `https
 // The service token the operator signs in with: its Client ID, which Access signs in as `common_name`.
 const OPERATOR = "operator-token.access";
 const ENV = { CYRIS_ACCESS_TEAM_DOMAIN: TEAM, CYRIS_ACCESS_AUD: AUD, CYRIS_HOSTED_OPERATORS: OPERATOR, ...HOSTS };
-// A tenant's pages are on the reader host.
-const ORIGIN = originFor("/t/");
+// A tenant's pages are on the reader host, at its root.
+const ORIGIN = originFor("/");
 
 const accessJwt = () =>
   new SignJWT({ common_name: OPERATOR })
@@ -37,15 +37,15 @@ const accessJwt = () =>
     .sign(privateKey);
 
 // Each tenant's reader holds a session of that tenant (hosted_session.js), and the operator an
-// Access JWT, which opens no page under /t/.
+// Access JWT, which opens no page of the reader site.
 const SESSIONS = { alpha: newToken(), bravo: newToken(), charlie: newToken() };
 const SESSION_TENANTS = new Map(
   await Promise.all(Object.entries(SESSIONS).map(async ([tenant, token]) => [await tokenHash(token), { tenant_id: tenant }])),
 );
 
-// A request for `path` by the reader of `as`, by default the tenant the path names; `as: null`
-// is a request with no session, and `operator` adds the operator's Access JWT.
-async function reader(path, { method = "GET", as = /^\/t\/([^/]+)/.exec(path)?.[1], operator = false } = {}) {
+// A request for `path` by the reader of `as`, alpha's unless named; `as: null` is a request with
+// no session, and `operator` adds the operator's Access JWT.
+async function reader(path, { method = "GET", as = "alpha", operator = false } = {}) {
   const headers = {};
   if (as && SESSIONS[as]) headers.Cookie = `${SESSION_COOKIE}=${SESSIONS[as]}`;
   if (operator) headers["Cf-Access-Jwt-Assertion"] = await accessJwt();
@@ -137,12 +137,12 @@ async function hosted({ scales = {} } = {}) {
 }
 
 describe("a hosted tenant's pages", () => {
-  it("answer the latest issue, an older issue and a raw page with 200 to the tenant's signed-in reader", async () => {
+  it("answer the latest issue at /, an older issue and a raw page by their reader URLs, to the tenant's signed-in reader", async () => {
     const { get } = await hosted();
 
-    const latest = await get("/t/alpha/");
-    const older = await get("/t/alpha/2026-11-17-evening");
-    const raw = await get("/t/alpha/2026-11-18-morning-raw");
+    const latest = await get("/");
+    const older = await get("/20261117-2");
+    const raw = await get("/20261118-1-raw");
 
     expect([latest.status, older.status, raw.status]).toEqual([200, 200, 200]);
     expect(latest.headers.get("Content-Type")).toBe(HTML);
@@ -151,21 +151,30 @@ describe("a hosted tenant's pages", () => {
     expect(await raw.text()).toContain("raw alpha 2026-11-18-morning");
   });
 
-  it("answer a page by its .html name as Pages does, and the archive and the favicon", async () => {
+  it("answer the archive at /issues and the icon at /favicon.svg", async () => {
     const { get } = await hosted();
 
-    const named = await get("/t/alpha/2026-11-17-evening.html");
-    const archive = await get("/t/alpha/index.html");
-    const icon = await get("/t/alpha/favicon.svg");
+    const archive = await get("/issues");
+    const icon = await get("/favicon.svg");
 
-    expect(await named.text()).toBe(page("alpha", "2026-11-17-evening"));
     expect(await archive.text()).toContain("archive of alpha");
     expect(icon.headers.get("Content-Type")).toBe("image/svg+xml");
   });
 
+  it("number an issue by its period, fixed: morning 1, evening 2, and no other", async () => {
+    const { get, alpha } = await hosted();
+    await publish(alpha, "2026-11-18", "evening", { savedAt: "2026-11-18T20:10:00+00:00", tenant: "alpha" });
+
+    expect(await (await get("/20261118-1")).text()).toBe(page("alpha", "2026-11-18-morning"));
+    expect(await (await get("/20261118-2")).text()).toBe(page("alpha", "2026-11-18-evening"));
+    for (const path of ["/20261118-0", "/20261118-3", "/20261118-12", "/20261118", "/2026111-1", "/20261118-1-raw-raw"]) {
+      expect((await get(path)).status, path).toBe(404);
+    }
+  });
+
   it("send every request without a session to sign in, before reading any tenant, an operator's included", async () => {
     const { get, reads } = await hosted();
-    for (const path of ["/t/alpha/", "/t/alpha/2026-11-17-evening", "/t/bravo/2026-11-18-evening-raw", "/t/nobody/"]) {
+    for (const path of ["/", "/issues", "/20261117-2", "/20261118-2-raw", "/favicon.svg"]) {
       for (const response of [await get(path, { as: null }), await get(path, { as: null, operator: true })]) {
         expect(response.status).toBe(302);
         expect(response.headers.get("Location")).toBe("/login");
@@ -175,20 +184,39 @@ describe("a hosted tenant's pages", () => {
     expect(reads).toEqual([]);
   });
 
-  it("never answer one tenant's route with another tenant's page", async () => {
+  it("answer each reader the pages of the tenant its session names, at the same URLs, and never another's", async () => {
     const { get, reads } = await hosted();
 
     // bravo's issue is the newest saved anywhere, and alpha's latest is still alpha's own.
-    expect(await (await get("/t/alpha/")).text()).toBe(page("alpha", "2026-11-18-morning"));
-    expect(await (await get("/t/bravo/")).text()).toBe(page("bravo", "2026-11-18-evening"));
-    expect((await get("/t/alpha/2026-11-18-evening")).status).toBe(404);
-    expect((await get("/t/bravo/2026-11-17-evening")).status).toBe(404);
-    expect((await get("/t/alpha/..%2Fbravo%2F2026-11-18-evening")).status).toBe(404);
-    // The URL parser resolves that dot segment to bravo's own route before any read, so it is
-    // bravo's reader's page and alpha's reader is refused it.
-    expect((await get("/t/alpha/../bravo/2026-11-18-evening", { as: "alpha" })).status).toBe(404);
-    expect((await get("/t/alpha/../bravo/2026-11-18-evening", { as: "bravo" })).status).toBe(200);
-    expect(reads.at(-1)).toBe("bravo");
+    expect(await (await get("/", { as: "alpha" })).text()).toBe(page("alpha", "2026-11-18-morning"));
+    expect(await (await get("/", { as: "bravo" })).text()).toBe(page("bravo", "2026-11-18-evening"));
+    expect(await (await get("/issues", { as: "bravo" })).text()).toContain("archive of bravo");
+    expect((await get("/20261118-2", { as: "alpha" })).status).toBe(404);
+    expect((await get("/20261117-2", { as: "bravo" })).status).toBe(404);
+    expect(reads).toEqual(["alpha", "bravo", "bravo", "alpha", "bravo"]);
+  });
+
+  it("name no tenant in any URL: the old /t/<tenant>/ paths and the files' own names are no page", async () => {
+    const { get, reads } = await hosted();
+
+    for (const path of [
+      "/t/alpha/",
+      "/t/alpha/2026-11-18-morning",
+      "/t/alpha",
+      "/alpha/",
+      "/index.html",
+      "/2026-11-18-morning",
+      "/2026-11-18-morning.html",
+      "/20261118-1.html",
+      "/2026-11-18-morning-raw.html",
+      "/issues/",
+      "/issues.html",
+    ]) {
+      const response = await get(path);
+      expect(response.status, path).toBe(404);
+      expect(await response.json(), path).toEqual({ error: "not found" });
+    }
+    expect(reads).toEqual([]);
   });
 
   it("serve a page over a Durable Object statement's 100 KB whole", async () => {
@@ -196,7 +224,7 @@ describe("a hosted tenant's pages", () => {
     const filler = "x".repeat(150_000);
     await publish(alpha, "2026-11-18", "evening", { savedAt: "2026-11-18T20:10:00+00:00", tenant: "alpha", filler });
 
-    const raw = await (await get("/t/alpha/2026-11-18-evening-raw")).text();
+    const raw = await (await get("/20261118-2-raw")).text();
 
     expect(raw.length).toBeGreaterThan(150_000);
     expect(raw).toBe(`<html><head></head><body>raw alpha 2026-11-18-evening${filler}</body></html>`);
@@ -208,29 +236,25 @@ describe("a hosted tenant's pages", () => {
   it("carry the tenant's own type size, and pass a page untouched at 1", async () => {
     const { get } = await hosted({ scales: { alpha: 1.125 } });
 
-    const sized = await get("/t/alpha/");
-    const plain = await get("/t/bravo/");
+    const sized = await get("/", { as: "alpha" });
+    const plain = await get("/", { as: "bravo" });
 
     expect(await sized.text()).toContain(`${typeScaleStyle(1.125)}</head>`);
     expect(await plain.text()).toBe(page("bravo", "2026-11-18-evening"));
   });
 
-  it("send the site root to its slashed form, so relative links stay in the tenant's site", async () => {
+  it("answer 404 for a tenant never seeded and a page the site lacks, naming no tenant", async () => {
     const { get } = await hosted();
 
-    const response = await get("/t/alpha");
-
-    expect(response.status).toBe(301);
-    expect(response.headers.get("Location")).toBe("/t/alpha/");
-  });
-
-  it("answer 404 for a tenant the registry does not hold, one never seeded, and a page the site lacks", async () => {
-    const { get } = await hosted();
-
-    expect((await get("/t/delta/", { as: "alpha" })).status).toBe(404);
-    expect((await get("/t/charlie/")).status).toBe(404);
-    expect((await get("/t/alpha/2020-01-01-morning")).status).toBe(404);
-    expect((await get("/t/alpha/nested/2026-11-17-evening")).status).toBe(404);
+    for (const [path, as] of [
+      ["/", "charlie"],
+      ["/20200101-1", "alpha"],
+      ["/issues", "charlie"],
+    ]) {
+      const response = await get(path, { as });
+      expect(response.status, path).toBe(404);
+      expect(await response.text(), path).not.toMatch(/alpha|charlie/);
+    }
   });
 
   it("take each page's type from its name, never from the type its row stores, and serve no other kind of file", async () => {
@@ -243,16 +267,16 @@ describe("a hosted tenant's pages", () => {
     await alpha.query(UPSERT, ["/evil.js", "alert(1)", "text/html", ""]);
     await alpha.query(UPSERT, ["/notes.txt", "<script>alert(1)</script>", "text/html", ""]);
 
-    const older = await get("/t/alpha/2026-11-17-evening");
-    const icon = await get("/t/alpha/favicon.svg");
-    const latest = await get("/t/alpha/");
+    const older = await get("/20261117-2");
+    const icon = await get("/favicon.svg");
+    const latest = await get("/");
 
     expect([older.status, icon.status, latest.status]).toEqual([200, 200, 200]);
     expect(older.headers.get("Content-Type")).toBe(HTML);
     expect(icon.headers.get("Content-Type")).toBe("image/svg+xml");
     expect(latest.headers.get("Content-Type")).toBe(HTML);
     for (const response of [older, icon, latest]) expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    for (const path of ["/t/alpha/evil.js", "/t/alpha/notes.txt"]) {
+    for (const path of ["/evil.js", "/notes.txt"]) {
       const refused = await get(path);
       expect(refused.status, path).toBe(404);
       expect(refused.headers.get("Content-Type"), path).toBe("application/json");
@@ -260,11 +284,23 @@ describe("a hosted tenant's pages", () => {
     }
   });
 
+  it("are kept by no cache, the browser's included: every page answers Cache-Control: no-store", async () => {
+    const { get } = await hosted();
+
+    for (const path of ["/", "/issues", "/20261117-2", "/20261118-1-raw", "/favicon.svg"]) {
+      for (const method of ["GET", "HEAD"]) {
+        const response = await get(path, { method });
+        expect(response.status, `${method} ${path}`).toBe(200);
+        expect(response.headers.get("Cache-Control"), `${method} ${path}`).toBe("no-store");
+      }
+    }
+  });
+
   it("answer HEAD without a body and refuse a write", async () => {
     const { get } = await hosted();
 
-    const head = await get("/t/alpha/", { method: "HEAD" });
-    const post = await get("/t/alpha/", { method: "POST" });
+    const head = await get("/", { method: "HEAD" });
+    const post = await get("/", { method: "POST" });
 
     expect(head.status).toBe(200);
     expect(await head.text()).toBe("");
@@ -274,13 +310,28 @@ describe("a hosted tenant's pages", () => {
   it("are named in the tenant's report by the page its site root serves and that page's hash", async () => {
     const { get, TENANT_DB } = await hosted();
 
-    const served = await (await get("/t/alpha/")).text();
+    const served = await (await get("/")).text();
     const report = await tenantReport({ db: TENANT_DB.getByName("alpha"), tenant: "alpha" });
     const other = await tenantReport({ db: TENANT_DB.getByName("bravo"), tenant: "bravo" });
 
     expect(report.latest_page).toEqual({ path: "/2026-11-18-morning.html", sha256: await sha256Hex(served) });
     expect(report.latest_page.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(other.latest_page.sha256).not.toBe(report.latest_page.sha256);
+  });
+});
+
+describe("a reader URL's stored page", () => {
+  it("is the page the run stored under its file name, and nothing else is a page", () => {
+    expect(storedPath("/")).toBe(null);
+    expect(storedPath("/issues")).toBe("/index.html");
+    expect(storedPath("/favicon.svg")).toBe("/favicon.svg");
+    expect(storedPath("/20261123-1")).toBe("/2026-11-23-morning.html");
+    expect(storedPath("/20261123-2-raw")).toBe("/2026-11-23-evening-raw.html");
+    expect(storedPath("/interest")).toBe("/interest.html");
+    for (const path of ["", "/settings", "/20261123-3", "/20261123-toString", "/20261123-1/", "/x/20261123-1", "/index.html"]) {
+      expect(storedPath(path), path).toBe(undefined);
+      expect(isSitePath(path), path).toBe(false);
+    }
   });
 });
 
@@ -313,7 +364,7 @@ describe("the hosted Worker's page wiring", () => {
     const setScale = (tenant, scale) =>
       TENANT_DB.getByName(tenant).query("UPDATE settings SET value = ? WHERE key = 'digest.type_scale'", [JSON.stringify(scale)]);
     const sitePage = createSitePage({ TENANT_DB });
-    const get = (tenant, path = "/") => sitePage(new Request(`${ORIGIN}/t/${tenant}${path}`), tenant, path);
+    const get = (tenant, path = "/") => sitePage(new Request(`${ORIGIN}${path}`), tenant, path);
     return { get, setScale, TENANT_DB };
   }
 
@@ -322,7 +373,7 @@ describe("the hosted Worker's page wiring", () => {
 
     expect(await (await get("alpha")).text()).toBe(page("alpha", "2026-11-18-morning"));
     expect(await (await get("bravo")).text()).toBe(page("bravo", "2026-11-18-evening"));
-    expect((await get("alpha", "/2026-11-18-evening")).status).toBe(404);
+    expect((await get("alpha", "/20261118-2")).status).toBe(404);
 
     expect(new Set(TENANT_DB.gets.map(({ name }) => name))).toEqual(new Set(["alpha", "bravo"]));
     expect(TENANT_DB.gets.every(({ options }) => options.locationHint === LOCATION_HINT)).toBe(true);

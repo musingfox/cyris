@@ -18,7 +18,8 @@ from cyris.adapters.output.email_digest import (
     render_digest_email,
     tokens,
 )
-from cyris.adapters.output.html_digest import PROJECT_URL
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
+from cyris.adapters.output.html_digest import PROJECT_URL, SiteLinks
 from cyris.domain.models import (
     NO_LLM_MODEL,
     DigestContent,
@@ -359,22 +360,35 @@ class TestSiteLinks:
         assert 'href="https://digest.example.org/settings"' in footer
         assert "index.html" not in html
 
-    def test_a_hosted_mail_keeps_its_links_in_the_tenants_site(self):
-        """A tenant's site root serves its latest issue, so its archive is named (ADR-0029)."""
-        digest_url = "https://cyris-hosted.example.workers.dev/t/alpha/2026-09-27-morning"
+    def test_a_hosted_mail_links_the_reader_site_at_the_hosts_root(self):
+        """The reader host's root serves the latest issue, so the archive is `/issues`; no link
+        names the tenant, which the reader's session decides (ADR-0029)."""
+        digest_url = "https://app.example/20260927-1"
 
-        html = render_digest_email(_full(), digest_url, raw_page=True)
+        html = render_digest_email(_full(), digest_url, raw_page=True, links=READER_SITE_LINKS)
         footer = html[html.index('<footer class="footer">') :]
 
-        site = "https://cyris-hosted.example.workers.dev/t/alpha"
         assert f'href="{digest_url}"' in html
-        assert f'href="{site}/2026-09-27-morning-raw"' in html
-        assert f'href="{site}/index.html"' in footer
-        assert 'href="https://cyris-hosted.example.workers.dev/2026-09-27-morning-raw"' not in html
-        assert f'href="{site}/"' not in html
-        # The tenant's own settings page (ADR-0040); the host's `/settings` is an operator route.
-        assert f'href="{site}/settings"' in footer
-        assert 'href="https://cyris-hosted.example.workers.dev/settings"' not in html
+        assert 'href="https://app.example/20260927-1-raw"' in html
+        assert 'href="https://app.example/issues"' in footer
+        assert 'href="https://app.example/settings"' in footer
+        assert 'href="https://app.example/"' not in html
+        assert "index.html" not in html
+
+    def test_a_mail_given_links_names_its_raw_page_and_archive_by_them(self):
+        class Named(SiteLinks):
+            def archive_url(self, site: str) -> str:
+                return f"{site}/past"
+
+            def raw_url(self, site: str, date: str, period: str) -> str:
+                return f"{site}/all/{date}/{period}"
+
+        html = render_digest_email(_full(), DIGEST_URL, raw_page=True, links=Named())
+        footer = html[html.index('<footer class="footer">') :]
+
+        assert 'href="https://digest.example.org/all/2026-09-27/morning"' in html
+        assert 'href="https://digest.example.org/past"' in footer
+        assert "-raw" not in html
 
     def test_no_raw_page_means_no_raw_link(self):
         html = render_digest_email(_full(), DIGEST_URL, raw_page=False)

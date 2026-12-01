@@ -11,7 +11,7 @@ import pytest
 from css_rules import parse_style_block, receipt_fixtures, text_langs
 
 from cyris.adapters.output import html_digest
-from cyris.adapters.output.hosted_pages import tenant_interest_path, tenant_settings_path
+from cyris.adapters.output.hosted_pages import INTEREST_PAGE, READER_SITE_LINKS, SETTINGS_PAGE
 from cyris.adapters.output.html_digest import PROJECT_URL, HtmlDigestWriter
 from cyris.domain.models import (
     NO_LLM_MODEL,
@@ -1894,34 +1894,89 @@ def test_the_site_bar_marks_the_archive_unless_told_otherwise(tmp_path):
     assert bar == SITE_BAR_ON_THE_ARCHIVE
 
 
-def test_a_hosted_tenants_pages_link_its_own_settings_page(tmp_path):
-    """Under /t/<tenant>/, `/settings` is an operator route of the hosted Worker (ADR-0040)."""
-    pages = _issue_pages(tmp_path, settings_path=tenant_settings_path("alpha"))
+def _reader_pages(tmp_path) -> dict[str, str]:
+    """`_issue_pages` as a hosted tenant's run renders them (bootstrap.build_deps)."""
+    return _issue_pages(tmp_path, settings_path=SETTINGS_PAGE, links=READER_SITE_LINKS)
+
+
+def test_a_hosted_tenants_pages_link_the_reader_site_at_the_hosts_root(tmp_path):
+    """Each link a page makes to its own site is a URL the hosted Worker serves at the reader
+    host's root, from any page there; no URL names the tenant (ADR-0029). workers/app/test/
+    hosted_pages.test.js serves each of them."""
+    pages = _reader_pages(tmp_path)
+    served_at = {"index": "/issues", "digest": "/20260415-2", "raw": "/20260415-2-raw"}
 
     for name, html in pages.items():
-        bar = _site_bar(html)
-        assert '<a class="label settings-link" href="/t/alpha/settings">Settings</a>' in bar, name
-        assert 'href="/settings"' not in html, name
-
-
-def test_a_hosted_tenants_pages_link_its_archive_and_settings_within_its_site(tmp_path):
-    """Each link resolves to the path the hosted Worker serves under /t/<tenant>/: the archive the
-    run wrote, and the shared settings page (workers/app/test/hosted_shared_settings.test.js follows
-    the two from a stored page)."""
-    pages = _issue_pages(tmp_path, settings_path=tenant_settings_path("alpha"))
-    served_at = {
-        "index": "/t/alpha/",
-        "digest": "/t/alpha/2026-04-15-evening",
-        "raw": "/t/alpha/2026-04-15-evening-raw.html",
-    }
-
-    for name, html in pages.items():
+        assert _own_links(html) == {
+            "/issues",
+            "/favicon.svg",
+            "/settings",
+            "/login",
+            "/logout",
+            "/20260415-2",
+            "/20260415-2-raw",
+        }, name
+        assert "/t/" not in html, name
         bar = _site_bar(html)
         archive = re.search(r'<a class="label" href="([^"]+)"[^>]*>Archive</a>', bar)
-        settings = re.search(r'<a class="label settings-link" href="([^"]+)">Settings</a>', bar)
-        assert archive and settings, name
-        assert urljoin(served_at[name], archive[1]) == "/t/alpha/index.html", name
-        assert urljoin(served_at[name], settings[1]) == "/t/alpha/settings", name
+        assert urljoin(served_at[name], archive[1]) == "/issues", name
+        assert '<a class="label settings-link" href="/settings">Settings</a>' in bar, name
+
+
+class _NamedLinks(html_digest.SiteLinks):
+    """Links no page makes by default, so each one a page draws from them is seen."""
+
+    archive = "/past"
+    favicon = "/icon.svg"
+
+    def issue(self, date: str, period: str) -> str:
+        return f"/issue/{date}/{period}"
+
+    def raw(self, date: str, period: str) -> str:
+        return f"/issue/{date}/{period}/all"
+
+
+def _own_links(html: str) -> set[str]:
+    """Every href a page makes to its own site: no scheme, no fragment."""
+    hrefs = re.findall(r"""(?:href|data-gated-href)=["']([^"']*)["']""", html)
+    return {h for h in hrefs if not re.match(r"[a-z]+:", h) and not h.startswith("#")}
+
+
+def test_a_writer_given_links_links_its_site_by_them_on_every_page(tmp_path):
+    """The URL builder reaches every link a page makes to its site: the issue bar, the archive's
+    rows, the site bar, the icon and the empty issue's raw link."""
+    pages = _issue_pages(tmp_path, links=_NamedLinks())
+    empty = HtmlDigestWriter(tmp_path, links=_NamedLinks()).render(
+        _content("2026-04-15", "evening", articles_included=0), raw_page=True
+    )
+
+    expected = {
+        "/past",
+        "/icon.svg",
+        "/settings",
+        "/login",
+        "/logout",
+        "/issue/2026-04-15/evening",
+        "/issue/2026-04-15/evening/all",
+    }
+    for name, html in pages.items():
+        assert _own_links(html) == expected, name
+    assert 'href="/issue/2026-04-15/evening/all"' in empty.split('class="small issue-note"')[1]
+
+
+def test_the_default_links_are_the_file_names_each_page_has_always_linked(tmp_path):
+    pages = _issue_pages(tmp_path)
+
+    for name, html in pages.items():
+        assert _own_links(html) == {
+            "index.html",
+            "favicon.svg",
+            "/settings",
+            "/login",
+            "/logout",
+            "2026-04-15-evening.html",
+            "2026-04-15-evening-raw.html",
+        }, name
 
 
 def test_the_site_bar_can_mark_settings_as_the_current_page(tmp_path):
@@ -1966,7 +2021,7 @@ def test_the_probe_links_sign_in_to_login_with_this_page_as_next(tmp_path):
 def test_every_page_carries_a_hidden_sign_out_the_hosted_probe_opens(tmp_path):
     """A hosted reader signs out from any page; the link to the Worker's /logout ships hidden, and
     only the hosted answer, `settings_link: true`, opens it (tests/test_local_pages.py runs it)."""
-    pages = _issue_pages(tmp_path, settings_path=tenant_settings_path("alpha"))
+    pages = _reader_pages(tmp_path)
 
     for name, html in pages.items():
         bar = _site_bar(html)
@@ -2573,28 +2628,28 @@ def test_the_archive_links_the_interest_map_for_a_signed_in_reader_only(
 def test_a_tenants_archive_links_the_interest_map_its_run_wrote(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """On the hosted Worker the link names the tenant's own map, which the probe opens for its
-    signed-in reader as it does on every edition (ADR-0048, tests/test_local_pages.py)."""
+    """On the hosted Worker the link names the map the tenant's run wrote, at the reader site's
+    root, which the probe opens for its signed-in reader as it does on every edition (ADR-0048,
+    tests/test_local_pages.py)."""
     monkeypatch.setattr(html_digest, "INTEREST_MAP_ENABLED", True)
-    writer = HtmlDigestWriter(tmp_path, interest_path=tenant_interest_path("alpha"))
+    writer = HtmlDigestWriter(tmp_path, interest_path=INTEREST_PAGE, links=READER_SITE_LINKS)
 
     html = writer.render_index(["2026-10-17-morning.html"])
 
     link = re.search(
-        r'<p class="small gated" hidden>[^<]*<a href="/t/alpha/interest">Interest map</a>', html
+        r'<p class="small gated" hidden>[^<]*<a href="/interest">Interest map</a>', html
     )
     assert link is not None
-    assert 'href="/interest"' not in html
 
 
-@pytest.mark.parametrize("interest_path", ["/interest", tenant_interest_path("alpha")])
-def test_with_the_map_off_the_archive_links_no_interest_map(tmp_path, interest_path) -> None:
+@pytest.mark.parametrize("links", [html_digest.SITE_LINKS, READER_SITE_LINKS])
+def test_with_the_map_off_the_archive_links_no_interest_map(tmp_path, links) -> None:
     """`INTEREST_MAP_ENABLED` is off: no edition's archive leads a reader to the map."""
-    writer = HtmlDigestWriter(tmp_path, interest_path=interest_path)
+    writer = HtmlDigestWriter(tmp_path, interest_path=INTEREST_PAGE, links=links)
 
     html = writer.render_index(["2026-10-17-morning.html"])
 
-    assert f'href="{interest_path}"' not in html
+    assert f'href="{INTEREST_PAGE}"' not in html
     assert "Interest map" not in html
 
 

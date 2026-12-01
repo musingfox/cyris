@@ -139,7 +139,7 @@ OPERATOR_TOKEN_ENV_VARS: tuple[str, str] = ("CYRIS_ACCESS_CLIENT_ID", "CYRIS_ACC
 TENANT_ID = re.compile(r"[a-z0-9-]{1,40}")
 
 # A hosted Worker's hostname, either of its two, without a scheme or a path: a tenant's links
-# are `https://<reader host>/t/<tenant>/...`.
+# are `https://<reader host>/...`, which name no tenant (ADR-0029).
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
 HOSTED_HOST = re.compile(rf"{_LABEL}(?:\.{_LABEL})+")
 
@@ -321,8 +321,9 @@ class StoreConfig(BaseModel):
     # name; unlike every other grade-B key, a file may not set it (`inject_b_grade`).
     tenant_id: str = ""
     # Set only beside `tenant_id`: the hosted Worker's reader host, which a hosted run's links
-    # point at (`https://<it>/t/<tenant>/<issue>`). From CYRIS_STORE_HOSTED_READER_HOST, which the
-    # hosted Worker forwards from its own variable of that name (ADR-0029).
+    # point at (`https://<it>/<YYYYMMDD>-<n>`, naming no tenant). From
+    # CYRIS_STORE_HOSTED_READER_HOST, which the hosted Worker forwards from its own variable of
+    # that name (ADR-0029).
     hosted_reader_host: str = ""
     # Set only beside `tenant_id`: the hosted Worker's operator host, where `cyris --tenant`
     # reaches the tenant's tables (ADR-0036). From CYRIS_STORE_HOSTED_OPERATOR_HOST, on the

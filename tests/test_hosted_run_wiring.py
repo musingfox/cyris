@@ -46,7 +46,7 @@ from cyris.adapters.hosted import (
 )
 from cyris.adapters.hosted_votes import sync_hosted_votes
 from cyris.adapters.output import html_digest, publish
-from cyris.adapters.output.hosted_pages import HostedPages
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS, HostedPages
 from cyris.adapters.run_alert import reader_alert_message
 from cyris.adapters.store import tenant_gateway
 from cyris.adapters.store.d1 import D1Client, apply_schema
@@ -323,6 +323,19 @@ def hosted_cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return cfg, gateway
 
 
+def test_the_digest_mail_sender_binds_the_links_it_is_given_and_none_unless_given(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What the tenant mail will be built with: a self-hosted mail keeps its own file names."""
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "token")
+
+    assert bootstrap.build_send_email("en", links=READER_SITE_LINKS).keywords["links"] is (
+        READER_SITE_LINKS
+    )
+    assert "links" not in bootstrap.build_send_email("en").keywords
+
+
 def test_a_hosted_run_is_wired_to_its_own_site_and_to_no_queue_page_or_channel(hosted_cfg) -> None:
     cfg, _ = hosted_cfg
 
@@ -338,13 +351,19 @@ def test_a_hosted_run_is_wired_to_its_own_site_and_to_no_queue_page_or_channel(h
     assert bootstrap.build_promotion_sync(cfg) is None
     # Every environment switch for Pages is on, and still the publisher is the tenant's site.
     assert deps.html_writer is not None
-    # Its pages link the tenant's own settings page, not the host's `/settings` (ADR-0040).
-    assert deps.html_writer.settings_path == "/t/alpha/settings"
+    # Its pages link the reader site at the reader host's root, which names no tenant: the
+    # session decides whose pages it serves (ADR-0029).
+    assert deps.html_writer.settings_path == "/settings"
+    assert deps.html_writer.links is READER_SITE_LINKS
     for wired in (deps.publish_site, deps.page_serves, deps.site_filenames):
         assert isinstance(wired.__self__, HostedPages)
-    assert deps.worker_domains() == [f"{DOMAIN}/t/alpha"]
+    assert deps.worker_domains() == [DOMAIN]
+    assert deps.issue_path == READER_SITE_LINKS.issue
     assert deps.send_discord is skip_digest_notification
-    assert deps.send_email is skip_digest_notification
+    # The mail stands in until tenant mail lands, already bound to the reader site's links, so
+    # the mail that replaces it links `/issues` and the issues' reader URLs (ADR-0029).
+    assert deps.send_email.func is skip_digest_notification
+    assert deps.send_email.keywords == {"links": READER_SITE_LINKS}
     # The reader's alert channels are the tenant's own, worded with the error withheld.
     assert deps.send_discord_alert.keywords == {"wording": reader_alert_message}
     assert deps.send_email_alert.keywords["wording"] is reader_alert_message
@@ -648,29 +667,41 @@ async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_reade
     assert f'<meta name="cyris-issue" content="{slug}">' in pages[f"/{slug}.html"]
     assert article.url in pages[f"/{slug}-raw.html"]
 
-    digest_url = f"https://{DOMAIN}/t/alpha/{slug}"
+    reader_url = READER_SITE_LINKS.issue(issue["date"], "morning")
+    assert re.fullmatch(r"/\d{8}-1", reader_url)
+    digest_url = f"https://{DOMAIN}{reader_url}"
     [run] = gateway.db.query("SELECT status, summary FROM digest_runs").rows
     summary = json.loads(run["summary"])
     assert run["status"] == "ok"
     assert summary["discord_notification"] == NOT_SENT
     assert summary["mail_notification"] == NOT_SENT
     assert summary["digest_url"] == digest_url
-    # Both notifications were handed the hosted link, though neither is sent yet.
+    # Both notifications were handed the hosted link, though neither is sent yet, and the mail
+    # the reader site's links, by which it names the raw page and the archive.
     assert [call["digest_url"] for call in sent] == [digest_url, digest_url]
+    assert [call.get("links") for call in sent] == [None, READER_SITE_LINKS]
     assert [call["publish_failed"] for call in sent] == [False, False]
 
-    # Every link a page makes to its own site lands on the reader host; the issue's own
-    # links (the digest, the raw page, the archive, the icon) stay inside the tenant's site.
+    # Every link a page makes to its own site is a reader URL at the reader host's root, and
+    # none names the tenant: the issue's own links (the issue, its raw page, the archive, the
+    # icon, the settings page) are the routes the hosted Worker serves
+    # (workers/app/test/hosted.test.js).
     for body in pages.values():
         assert "pages.dev" not in body
+        assert "/t/alpha" not in body
     hrefs = re.findall(r"""(?:href|src)=["']([^"']+)["']""", pages[f"/{slug}.html"])
-    own = [h for h in hrefs if not re.match(r"[a-z]+:", h) and not h.startswith("#")]
-    assert own
+    own = {h for h in hrefs if not re.match(r"[a-z]+:", h) and not h.startswith("#")}
+    assert own == {
+        reader_url,
+        f"{reader_url}-raw",
+        "/issues",
+        "/favicon.svg",
+        "/settings",
+        "/login",
+        "/logout",
+    }
     for href in own:
-        assert urljoin(digest_url, href).startswith(f"https://{DOMAIN}/")
-    for name in (f"{slug}-raw.html", "index.html", "favicon.svg"):
-        assert name in own
-        assert urljoin(digest_url, name) == f"https://{DOMAIN}/t/alpha/{name}"
+        assert urljoin(digest_url, href) == f"https://{DOMAIN}{href}"
 
 
 def test_a_page_over_a_statements_100_kb_round_trips_through_the_gateway() -> None:
@@ -929,7 +960,7 @@ async def test_a_hosted_run_stores_its_tenants_interest_map_in_its_own_site_alon
         source_lane=Lane.FOLLOW,
     )
     alpha_deps = replace(bootstrap.build_deps(alpha_cfg), fetch_sources=[FakeSource([article])])
-    assert alpha_deps.html_writer.interest_path == "/t/alpha/interest"
+    assert alpha_deps.html_writer.interest_path == "/interest"
 
     report = await run_digest(alpha_deps, RunOptions(period="morning"))
 
@@ -938,10 +969,11 @@ async def test_a_hosted_run_stores_its_tenants_interest_map_in_its_own_site_alon
     page = _interest_page(alpha)
     assert page is not None
     assert "alphatag-up" in page and "alphatag-down" in page
-    # Its site bar links the tenant's own pages, and the archive's Interest link names this page.
-    assert 'href="/t/alpha/settings"' in page
+    # Its site bar links the reader site's pages, and the archive's Interest link this page.
+    assert 'href="/settings"' in page
+    assert 'href="/issues"' in page
     [index] = alpha.db.query("SELECT body FROM hosted_pages WHERE path = '/index.html'").rows
-    assert 'href="/t/alpha/interest"' in index["body"]
+    assert 'href="/interest"' in index["body"]
     [run] = alpha.db.query("SELECT summary FROM digest_runs").rows
     assert "interest_page_error" not in json.loads(run["summary"])
 

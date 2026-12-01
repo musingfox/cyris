@@ -3,9 +3,9 @@
 `scripts/build_shared_settings.py` renders `settings.html.j2` per catalog, at build time, with the
 `/static/` files the page loads and the two parts of `GET /api/settings` only the Python side
 answers. Each is held here to what a bare TriageServer serves for the same path, so the hosted
-page is the local page, byte for byte. The built file is committed, and held here to what the
-script builds now. What the Worker does with the file is
-`workers/app/test/hosted_shared_settings.test.js`'s.
+page is the local page, byte for byte, but for its links to the reader site (`ReaderSiteLinks`,
+ADR-0029). The built file is committed, and held here to what the script builds now. What the
+Worker does with the file is `workers/app/test/hosted_shared_settings.test.js`'s.
 """
 
 import base64
@@ -21,6 +21,7 @@ from urllib.parse import urljoin
 import pytest
 from aiohttp.test_utils import make_mocked_request
 
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.entrypoints.triage_server import STATIC_DIR, TriageServer, render_settings_page
 from cyris.i18n import catalogs
 
@@ -56,23 +57,36 @@ def _hash(text: str) -> str:
 def test_every_catalog_has_the_page_triageserver_renders_in_it(built) -> None:
     assert set(built["pages"]) == set(catalogs())
     for tag, page in built["pages"].items():
-        assert page["html"] == render_settings_page(tag)
+        assert page["html"] == render_settings_page(tag, READER_SITE_LINKS)
 
 
-# Where the page is served: locally and on a cloud deployment, and on the hosted Worker.
-@pytest.mark.parametrize(
-    ("served_at", "archive"),
-    [("/settings", "/index.html"), ("/t/alpha/settings", "/t/alpha/index.html")],
-)
-def test_the_pages_settings_and_archive_links_lead_within_the_site_it_is_served_in(
-    built, served_at, archive
-) -> None:
+def _links(html: str) -> tuple[str, str, str, str]:
+    """The page's Settings, Archive, brand and icon links."""
+    bar = re.search(r'<header class="site-bar">.*?</header>', html, re.DOTALL)[0]
+    [settings] = re.findall(r'<a class="label settings-link" href="([^"]+)"', bar)
+    [index] = re.findall(r'<a class="label archive-link" href="([^"]+)"', bar)
+    [brand] = re.findall(r'<a class="brand" data-gated-href="([^"]+)"', bar)
+    [icon] = re.findall(r'<link rel="icon" href="([^"]+)"', html)
+    return settings, index, brand, icon
+
+
+def test_the_hosted_pages_links_lead_to_the_reader_site_at_the_hosts_root(built) -> None:
+    """Served at `/settings` on the reader host, it links the archive at `/issues` (ADR-0029)."""
     for page in built["pages"].values():
-        bar = re.search(r'<header class="site-bar">.*?</header>', page["html"], re.DOTALL)[0]
-        [settings] = re.findall(r'<a class="label settings-link" href="([^"]+)"', bar)
-        [index] = re.findall(r'<a class="label archive-link" href="([^"]+)"', bar)
-        assert urljoin(served_at, settings) == served_at
-        assert urljoin(served_at, index) == archive
+        settings, index, brand, icon = _links(page["html"])
+        assert urljoin("/settings", settings) == "/settings"
+        assert urljoin("/settings", index) == urljoin("/settings", brand) == "/issues"
+        assert urljoin("/settings", icon) == "/favicon.svg"
+        assert "index.html" not in page["html"]
+
+
+def test_the_local_pages_links_lead_within_the_site_it_is_served_in() -> None:
+    """Locally and on a cloud deployment it is served at `/settings`, beside `/index.html`."""
+    for tag in catalogs():
+        settings, index, brand, icon = _links(render_settings_page(tag))
+        assert urljoin("/settings", settings) == "/settings"
+        assert urljoin("/settings", index) == urljoin("/settings", brand) == "/index.html"
+        assert urljoin("/settings", icon) == "/favicon.svg"
 
 
 def test_each_page_names_the_hash_of_each_inline_block_and_no_other(built) -> None:

@@ -16,8 +16,9 @@ from urllib.parse import urlsplit
 from markupsafe import Markup
 
 from cyris.adapters.output.html_digest import (
+    SITE_LINKS,
     TEMPLATES,
-    HtmlDigestWriter,
+    SiteLinks,
     _html_lang,
     environment,
     issue_language,
@@ -37,27 +38,23 @@ def tokens() -> dict[str, str]:
 
 
 def _site_of(digest_url: str) -> str:
-    """The site the digest link's page is in: its host, and a hosted tenant's `/t/<tenant>`."""
+    """The site the digest link's page is in: its scheme and host, and any path above the page."""
     parts = urlsplit(digest_url)
     return f"{parts.scheme}://{parts.netloc}{parts.path.rsplit('/', 1)[0]}"
 
 
-def archive_url(site: str) -> str:
-    """The archive of `site`: its root on a Pages site, its `index.html` in a hosted tenant's.
-
-    A hosted tenant's site root serves its latest issue, not the archive (ADR-0029), and both
-    Pages and the hosted Worker serve `index.html`. A site at a host's root keeps `/`, the
-    address a self-hosted mail has always linked.
-    """
-    return f"{site}/index.html" if urlsplit(site).path else f"{site}/"
+def archive_url(site: str, links: SiteLinks = SITE_LINKS) -> str:
+    """The archive of `site`, where `links` puts it (`SiteLinks.archive_url`)."""
+    return links.archive_url(site)
 
 
-def raw_page_url(content: DigestContent, digest_url: str, raw_page: bool) -> str:
+def raw_page_url(
+    content: DigestContent, digest_url: str, raw_page: bool, links: SiteLinks = SITE_LINKS
+) -> str:
     """The issue's raw page beside the digest link's page, or "" when there is none."""
     if not (digest_url and raw_page):
         return ""
-    raw_name = HtmlDigestWriter.raw_filename(content.date, content.period)
-    return f"{_site_of(digest_url)}/{raw_name.removesuffix('.html')}"
+    return links.raw_url(_site_of(digest_url), content.date, content.period)
 
 
 def render_digest_email(
@@ -68,14 +65,15 @@ def render_digest_email(
     degraded: bool = False,
     *,
     language: str = "",
+    links: SiteLinks = SITE_LINKS,
 ) -> str:
     """The issue as one self-contained HTML document with absolute links only.
 
     Worded in the issue's `output_language`, or `language`, the current setting, when the
-    issue stored none.
+    issue stored none. `links` is where the issue's site keeps its raw page and archive.
     """
     site = _site_of(digest_url) if digest_url else ""
-    raw_url = raw_page_url(content, digest_url, raw_page)
+    raw_url = raw_page_url(content, digest_url, raw_page, links)
 
     # Our own tokens, not feed text: escaping would turn a font stack's quotes into
     # entities, which a <style> block does not decode.
@@ -89,7 +87,7 @@ def render_digest_email(
         digest_url=digest_url,
         raw_url=raw_url,
         site=site,
-        archive_url=archive_url(site) if site else "",
+        archive_url=archive_url(site, links) if site else "",
         publish_failed=publish_failed,
         degraded=degraded,
         tok=dark,

@@ -20,7 +20,7 @@
     <title>CYRIS // {{ issue_name(date, started_at) }}</title>
     <meta name="description" content="{{ t("digest.description", issue=issue_name(date, started_at), included=articles_included, received=articles_received) }}">
     <meta name="cyris-issue" content="{{ slug }}">
-    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="{{ links.favicon }}" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700;800;900&family=Geist+Mono:wght@300;400;500;600&display=swap">
@@ -621,7 +621,7 @@
             <p class="notice err issue-note">{{ t("issue.degraded") }}</p>
             {% endif %}
             {% if not articles_included %}
-            <p class="small issue-note">{% if raw_page %}{{ t("issue.empty_raw", elements={"link": ("a", {"href": date ~ "-" ~ period ~ "-raw.html"})}) }}{% else %}{{ t("issue.empty") }}{% endif %}</p>
+            <p class="small issue-note">{% if raw_page %}{{ t("issue.empty_raw", elements={"link": ("a", {"href": links.raw(date, period)})}) }}{% else %}{{ t("issue.empty") }}{% endif %}</p>
             {% endif %}
             {#- Above the layers because a topic is something the reader asked to see. Its
                 hits are links only: a hit is a view of the run's candidates, not an item of

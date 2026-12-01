@@ -30,10 +30,9 @@ from cyris.adapters.hosted_spend import (
 )
 from cyris.adapters.output.hosted_pages import (
     INTEREST_PAGE,
+    ISSUE_NUMBERS,
+    READER_SITE_LINKS,
     SETTINGS_PAGE,
-    SITE_PATH,
-    tenant_interest_path,
-    tenant_settings_path,
 )
 from cyris.adapters.output.html_digest import INTEREST_MAP_ENABLED
 from cyris.adapters.store.source_store import source_from_row
@@ -390,34 +389,49 @@ def test_the_waitlist_secrets_are_not_handed_to_a_container_and_are_set_by_hoste
         assert f"put_secret {name} " in hosted_sh
 
 
-def test_the_tenants_site_path_is_one_shape_on_both_sides() -> None:
-    """The run links `<domain>/t/<tenant>/<page>`, and the Worker serves the tenant's site there."""
-    [route] = re.findall(r"^export const SITE_ROUTE = /(.+)/;", _js("hosted_pages.js"), re.M)
-    site = SITE_PATH.format(tenant="alpha")
+def _js_const(source: str, name: str) -> str:
+    [value] = re.findall(rf"^export const {name} = (.+);$", source, re.M)
+    return value
 
-    for page in ("/", "/2026-11-18-morning", "/2026-11-18-morning-raw.html"):
-        match = re.fullmatch(route, site + page)
-        assert match is not None
-        assert match.groups() == ("alpha", page)
+
+def test_a_reader_url_is_one_shape_on_both_sides() -> None:
+    """The run links `/<YYYYMMDD>-<n>` and its raw page, and the Worker reads the stored page
+    `/<date>-<period>.html` back from the same URL (ADR-0029)."""
+    pages = _js("hosted_pages.js")
+    route = _js_const(pages, "ISSUE_ROUTE").strip("/")
+    periods = dict(re.findall(r'(\d+): "(\w+)"', _js_const(pages, "ISSUE_PERIODS")))
+
+    assert {int(n): period for n, period in periods.items()} == {
+        n: period for period, n in ISSUE_NUMBERS.items()
+    }
+    for period, number in ISSUE_NUMBERS.items():
+        for url, raw in (
+            (READER_SITE_LINKS.issue("2026-11-18", period), None),
+            (READER_SITE_LINKS.raw("2026-11-18", period), "-raw"),
+        ):
+            match = re.fullmatch(route, url)
+            assert match is not None, url
+            assert match.groups() == ("2026", "11", "18", str(number), raw)
+
+
+def test_the_archive_and_the_icon_are_the_paths_the_worker_serves_them_at() -> None:
+    pages = _js("hosted_pages.js")
+
+    assert json.loads(_js_const(pages, "ARCHIVE_PAGE")) == READER_SITE_LINKS.archive
+    assert json.loads(_js_const(pages, "ASSET_PAGES")) == [READER_SITE_LINKS.favicon]
 
 
 def test_a_tenants_settings_link_is_the_path_the_worker_serves_its_settings_page_at() -> None:
-    settings = _js("hosted_shared_settings.js")
-    [page] = re.findall(r'^export const SHARED_PAGE = "([^"]+)";', settings, re.M)
-    [route] = re.findall(r"^export const SITE_ROUTE = /(.+)/;", _js("hosted_pages.js"), re.M)
+    page = json.loads(_js_const(_js("hosted_shared_settings.js"), "SHARED_PAGE"))
 
     assert page == SETTINGS_PAGE
-    assert re.fullmatch(route, tenant_settings_path("alpha")).groups() == ("alpha", page)
 
 
 def test_a_tenants_interest_link_is_the_path_the_worker_serves_its_map_at() -> None:
     """The archive links the map the run stores at `<INTEREST_PAGE>.html` (ADR-0048)."""
-    pages = _js("hosted_pages.js")
-    [page] = re.findall(r'^export const INTEREST_PAGE = "([^"]+)";', pages, re.M)
-    [route] = re.findall(r"^export const SITE_ROUTE = /(.+)/;", pages, re.M)
+    page = json.loads(_js_const(_js("hosted_pages.js"), "INTEREST_PAGE"))
 
     assert page == INTEREST_PAGE
-    assert re.fullmatch(route, tenant_interest_path("alpha")).groups() == ("alpha", page)
 
 
 def test_the_interest_map_is_on_or_off_on_both_sides_at_once() -> None:
