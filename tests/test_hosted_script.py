@@ -151,7 +151,8 @@ sys.exit(2)
 # Records its argv and the config it reads on stdin, and answers each route: a report, the
 # tenant's latest page, which the report names by its hash, or the JSON body it was sent back.
 # NO_PAGE names a tenant whose page answers 404. FULL_REPORT adds what the combined hosted Worker's
-# report also holds: the registry's runs and the tenant's queued newsletters.
+# report also holds: the registry's runs and the tenant's queued newsletters. LAST_EXPORT is the
+# JSON a deletion answers for the tenant's last export in R2.
 CURL = """#!/usr/bin/env python3
 import hashlib, json, os, sys
 args = sys.argv[1:]
@@ -172,6 +173,20 @@ out = args[args.index("-o") + 1]
 if "/hosted/spend" in url or "/budget?" in url:
     with open(out, "w") as body:
         body.write('{"answered": true}')
+    sys.stdout.write("200")
+    sys.exit(0)
+if url.endswith(("/deletion", "/delete")):
+    rows = {"invites": 1, "sessions": 2, "sign_in_asks": 0, "inbound_addresses": 1,
+            "spend_reports": 0, "members": 2}
+    tables = {"articles": 40, "sources": 3}
+    if url.endswith("/deletion"):
+        answer = {"tenant": {"id": tenant, "status": "active"}, "rows": rows, "tables": tables,
+                  "last_export": None}
+    else:
+        answer = {"tenant": {"id": tenant, "status": "deleted"}, "deleted": rows, "tables": tables,
+                  "last_export": json.loads(os.environ.get("LAST_EXPORT", "null"))}
+    with open(out, "w") as body:
+        json.dump(answer, body)
     sys.stdout.write("200")
     sys.exit(0)
 answered = ("/invite", "/revoke", "/members", "/audit", "/hosted/backup")
@@ -706,6 +721,88 @@ def test_restore_and_register_refuse_bad_arguments_before_asking_for_anything(
     assert calls == []
 
 
+def _routes(calls: list[dict]) -> list[tuple[str, str]]:
+    curls = [c for c in calls if c["cmd"] == "curl"]
+    return [(c["args"][c["args"].index("-X") + 1], c["args"][-1]) for c in curls]
+
+
+def test_delete_tenant_prints_what_goes_and_deletes_once_the_id_is_typed_again(
+    repo: Path,
+) -> None:
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    last = {"date": "2026-11-30", "key": "2026-11-30/alpha.jsonl.gz", "purge_by": "2026-12-30"}
+
+    done, calls = _run(
+        repo,
+        ["delete-tenant", "alpha"],
+        ["client-id.access", "client-SECRET", "alpha"],
+        LAST_EXPORT=json.dumps(last),
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert _routes(calls) == [
+        ("GET", f"{URL}/hosted/tenants/alpha/deletion"),
+        ("POST", f"{URL}/hosted/tenants/alpha/delete"),
+    ]
+    for c in calls:
+        assert c["cmd"] == "curl"
+        assert "CF-Access-Client-Secret: client-SECRET" in c["stdin"]
+        assert "client-SECRET" not in " ".join(c["args"])
+    shown = done.stdout.index("Deleting alpha (now active) deletes:")
+    assert done.stdout.index("is deleted. R2 was not touched.") > shown
+    assert (
+        "in the registry: invites 1, sessions 2, sign_in_asks 0, inbound_addresses 1, "
+        "spend_reports 0, members 2" in done.stdout
+    )
+    assert "in its database: 2 table(s), 43 row(s)" in done.stdout
+    assert (
+        "Its last export, 2026-11-30/alpha.jsonl.gz, is removed by the bucket lifecycle by "
+        "2026-12-30." in done.stdout
+    )
+    assert sorted(p.name for p in repo.glob("cyris-hosted-*")) == []
+
+
+@pytest.mark.parametrize("typed", ["", "Alpha", "bravo", "alpha-copy"])
+def test_delete_tenant_deletes_nothing_unless_the_same_id_is_typed(repo: Path, typed: str) -> None:
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+
+    done, calls = _run(
+        repo, ["delete-tenant", "alpha"], ["client-id.access", "client-SECRET", typed]
+    )
+
+    assert done.returncode == 1
+    assert "not confirmed; nothing was deleted" in done.stderr
+    assert _routes(calls) == [("GET", f"{URL}/hosted/tenants/alpha/deletion")]
+
+
+def test_delete_tenant_says_when_no_export_is_left_or_r2_could_not_be_read(repo: Path) -> None:
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    typed = ["client-id.access", "client-SECRET", "alpha"]
+
+    none, _ = _run(repo, ["delete-tenant", "alpha"], typed)
+    unread, _ = _run(
+        repo, ["delete-tenant", "alpha"], typed, LAST_EXPORT='{"unread": "R2 head failed: 500"}'
+    )
+
+    assert (none.returncode, unread.returncode) == (0, 0)
+    assert "R2 holds no export of alpha within its lifecycle." in none.stdout
+    assert "Its last export could not be dated: R2 head failed: 500" in unread.stdout
+
+
+@pytest.mark.parametrize(
+    "args", [["delete-tenant"], ["delete-tenant", "Alpha"], ["delete-tenant", "a/../b"]]
+)
+def test_delete_tenant_refuses_a_bad_id_before_asking_for_anything(
+    repo: Path, args: list[str]
+) -> None:
+    done, calls = _run(repo, args, [])
+
+    assert done.returncode == 2
+    assert "usage: " in done.stderr and "delete-tenant TENANT" in done.stderr
+    assert "deploy|secrets" not in done.stderr
+    assert calls == []
+
+
 def test_secrets_refuses_an_operator_webhook_that_is_not_https(repo: Path) -> None:
     (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     typed = [
@@ -1168,6 +1265,7 @@ def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo:
         ["budget", "alpha", "3"],
         ["backup"],
         ["restore", "2026-11-18", "alpha", "alpha-restored"],
+        ["delete-tenant", "alpha"],
         ["check"],
     ],
     ids=lambda args: args[0] + (f"-{args[1]}" if args[0] == "waitlist" and args[1:] else ""),
@@ -1259,6 +1357,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         "budget TENANT USD",
         "backup",
         "restore DATE TENANT NEW_TENANT",
+        "delete-tenant TENANT",
         "tail",
         "delete",
     ):

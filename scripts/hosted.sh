@@ -837,6 +837,41 @@ case "${1:-}" in
     make_out restore
     call "$new" POST "/hosted/tenants/$new/restore?date=$date&from=$tenant" "$out/$new.json" || finish "$new"
     ;;
+  delete-tenant)
+    # delete-tenant TENANT: delete one tenant's data for good (ADR-0057); `delete` is the whole
+    # Worker's. It prints what will go, the registry's rows of TENANT and its database's tables, and
+    # deletes only once TENANT is typed again. TENANT stays registered as deleted, and its id is
+    # never taken again; its runs, spend and audit records stay. R2 is not touched: its exports
+    # expire by the bucket's lifecycle, and the date its last one goes by is printed.
+    tenant=${2:-}
+    [[ "$tenant" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "usage: $0 delete-tenant TENANT" >&2; exit 2; }
+    ask_access
+    make_out delete-tenant
+    call "$tenant" GET "/hosted/tenants/$tenant/deletion" "$out/deletion.json" || finish "$tenant"
+    python3 -c '
+import json, sys
+shown = json.load(open(sys.argv[1]))
+tables = shown["tables"]
+print("Deleting %s (now %s) deletes:" % (shown["tenant"]["id"], shown["tenant"]["status"]))
+print("  in the registry: " + ", ".join("%s %d" % row for row in shown["rows"].items()))
+print("  in its database: %d table(s), %d row(s)" % (len(tables), sum(tables.values())))
+print("and keeps its registry row, as deleted, its runs, its spend and its audit records.")
+' "$out/deletion.json"
+    read -rp "Type $tenant again to delete its data: " answer || answer=
+    [[ "$answer" == "$tenant" ]] || { echo "not confirmed; nothing was deleted" >&2; exit 1; }
+    call "$tenant" POST "/hosted/tenants/$tenant/delete" "$out/delete.json" || finish "$tenant"
+    python3 -c '
+import json, sys
+tenant, last = sys.argv[2], json.load(open(sys.argv[1])).get("last_export")
+print("%s is deleted. R2 was not touched." % tenant)
+if last is None:
+    print("R2 holds no export of %s within its lifecycle." % tenant)
+elif "unread" in last:
+    print("Its last export could not be dated: %s" % last["unread"])
+else:
+    print("Its last export, %s, is removed by the bucket lifecycle by %s." % (last["key"], last["purge_by"]))
+' "$out/delete.json" "$tenant"
+    ;;
   tail)
     ask_account
     run_wrangler tail
@@ -847,7 +882,7 @@ case "${1:-}" in
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|tail|delete" >&2
+    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|tail|delete" >&2
     exit 2
     ;;
 esac
