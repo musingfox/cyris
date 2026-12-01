@@ -289,9 +289,11 @@ export async function handleRequest(request, env, deps) {
 
   // The Access cookie rides on a request another site's page makes, and the container's own Origin
   // check is off behind this Worker, so every write is checked here: the same `crossSite` the
-  // hosted Worker applies (ADR-0040 D5). The Worker's own pages send their own Origin, and curl
-  // with a service token sends none, so neither is refused. A GET changes nothing.
-  if (request.method === "POST" && PROTECTED(url.pathname) && crossSite(request)) {
+  // hosted Worker applies (ADR-0040 D5). A write is any method but GET, HEAD and OPTIONS, which
+  // change nothing (the container takes DELETE and PUT on /api/sources and /api/topics). The
+  // Worker's own pages send their own Origin, and curl with a service token sends none, so
+  // neither is refused.
+  if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && PROTECTED(url.pathname) && crossSite(request)) {
     return json({ error: "a write is made from this site or with curl, not from another site" }, 403);
   }
 

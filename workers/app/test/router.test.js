@@ -1336,7 +1336,7 @@ describe("AccessJwtCheck", () => {
   });
 });
 
-describe("CrossSitePostRefused", () => {
+describe("CrossSiteWriteRefused", () => {
   // Every state-changing route in the table, reached by a signed-in browser. The gate is the
   // reader's Access cookie, which a page on another site rides on, so each POST also checks the
   // site that sent it (`crossSite`, hosted_session.js; ADR-0040 D5 does the same on the hosted Worker).
@@ -1386,6 +1386,33 @@ describe("CrossSitePostRefused", () => {
         const out = await send(path, headers);
         expect(out.resp.status, `${path} ${JSON.stringify(headers)}`).toBe(200);
         expect(reached(out), path).toBe(1);
+      }
+    }
+  });
+
+  it("refuses a DELETE or PUT from another site, and lets the Worker's own and curl's through", async () => {
+    const paths = ["/api/sources/demo", "/api/topics/demo"];
+    for (const method of ["DELETE", "PUT"]) {
+      for (const path of paths) {
+        const send = async (headers) => {
+          const deps = makeDeps();
+          const resp = await handleRequest(
+            request(method, path, { jwt: await accessJwt(), headers }),
+            env(),
+            deps,
+          );
+          return { resp, deps };
+        };
+        for (const headers of [{ Origin: "https://evil.example" }, { Origin: "null" }, { "Sec-Fetch-Site": "cross-site" }]) {
+          const out = await send(headers);
+          expect(out.resp.status, `${method} ${path} ${JSON.stringify(headers)}`).toBe(403);
+          expect(reached(out), `${method} ${path}`).toBe(0);
+        }
+        for (const headers of [{ Origin: `https://${HOST}` }, {}]) {
+          const out = await send(headers);
+          expect(out.resp.status, `${method} ${path} ${JSON.stringify(headers)}`).toBe(200);
+          expect(out.deps.container.calls, `${method} ${path}`).toHaveLength(1);
+        }
       }
     }
   });
