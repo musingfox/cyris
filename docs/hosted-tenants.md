@@ -109,7 +109,9 @@ These hold whatever a step below does; the code named with each is where it is e
   [ADR-0059](decisions/0059-a-deleted-hosted-tenant-keeps-only-its-operating-record.md)). Its
   emptied database refuses any write that still reaches it, such as a mail looked up just before
   the deletion or a lost run's container still running (`TenantDb.erase` in
-  `workers/app/src/tenant_db.js`).
+  `workers/app/src/tenant_db.js`). Until that database is known emptied (`erased_at` in the
+  registry's row), each hourly tick erases it again and logs `unfinished erase`, recording each try
+  in the audit log under `system:hourly-tick`.
 - **A reader's own deletion pauses everything of the tenant but its backup until it is done or
   cancelled.** A tenant whose reader confirmed a deletion is `pending_deletion` for
   `deletion_grace_days` (14): the tick neither polls nor runs it, its address takes no mail (dropped
@@ -118,7 +120,8 @@ These hold whatever a step below does; the code named with each is where it is e
   still answer it, but `register` sets no status on it: only the reader's cancel, which gives back the
   status it had, or the tick's deletion ends it. The tick deletes it as `delete-tenant` does once it
   is due, recorded in the audit log under `system:hourly-tick`, and waits for the next tick if a run
-  still holds it (`workers/app/src/hosted_account.js`,
+  still holds it. The registry decides that deletion in the same turn it does it, so a cancel that
+  lands while the tick runs is kept (`workers/app/src/hosted_account.js`,
   [ADR-0061](decisions/0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md)).
 - **An operator route refuses a browser posting from another site**, before any tenant is looked
   up: every operator POST refuses an `Origin` that is not the Worker's, or a `Sec-Fetch-Site` of
@@ -1013,7 +1016,8 @@ registry and deletes those rows at once, which ends its readers' sessions and re
 newsletter address, and then empties its database, newsletter and vote queues included. A tenant
 with a run starting or running is refused with 409: run it again once the run has ended. An id the
 registry does not hold is refused with 404. Deleting a deleted tenant again is safe, and finishes a
-deletion cut short between the registry and the database.
+deletion cut short between the registry and the database; the next hourly tick finishes one too,
+with an audit log row under `system:hourly-tick`.
 
 Deleting `alpha` or `bravo`, the tenants `workers/app/src/hosted_seed.json` names, leaves it in the
 loops of `register`, `seed`, `run`, `poll`, `address` and `check`: each still acts on every other

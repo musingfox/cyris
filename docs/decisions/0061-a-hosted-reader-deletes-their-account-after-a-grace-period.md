@@ -54,9 +54,13 @@ How the grace period is held:
 ## Decision Outcome
 
 Chosen: "`/account/confirm`, redirected to `/settings` for a browser with a session", and "a new
-status, `pending_deletion`". The owner decided the grace period, what pauses, the link's rules, the
-mails and the tick's deletion (decisions 1 to 13 of the card, 2026-12-02); the route design and the
-status are this record's.
+status, `pending_deletion`". The owner decided, on 2026-12-02, the Account category on the hosted
+settings page alone; the export by a mailed link, downloaded once in the backup's format; the
+sign-out of every device; the mailed link and destructive confirm before the grace period; the
+link's rules; that the grace period pauses everything and a cancel gives everything back; the
+tick's deletion at its end; the mails; their copy; and the privacy policy's text. The route design,
+the status and how the tick's deletion is made safe against a cancel and a failed erase are this
+record's.
 
 ### The link
 
@@ -115,13 +119,31 @@ status are this record's.
   the four columns and redirects to `/settings#cancelled`, where the settings page says what came
   back and that mail sent during the pause was not kept.
 * **The tick's deletion.** After each hourly tick, every pending tenant is settled
-  (`settleDeletion`, `workers/app/src/hosted_account.js`). Once due, the deletion is recorded in the
-  audit log ([ADR-0056](0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)) before
-  it acts, under the identity `system:hourly-tick` (`TICK_IDENTITY`), which no Access identity can
-  take, method `TICK` and the path of the operator's delete route; then it is the operator's own
-  deletion, the registry's `deleteTenant` and `TenantDb.erase` (`deleteTenant` in `hosted.js`).
-  A pending tenant gets no run, so no held run should refuse it; one that does (409), or a failed
-  audit record, leaves it pending for the next tick.
+  (`settleDeletion`, `workers/app/src/hosted_account.js`). Once its row says it is due, the registry
+  decides and deletes in one synchronous turn (`deleteDueTenant`, `tenant_registry.js`): only if the
+  tenant is still `pending_deletion` and due at that moment, it records the deletion in the audit
+  log ([ADR-0056](0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)), under
+  the identity `system:hourly-tick` (`TICK_IDENTITY`), which no Access identity can take, method
+  `TICK` and the path of the operator's delete route, and then does the operator's own registry
+  deletion, `deleteTenant`; the tick then empties the object with `TenantDb.erase`. The tick's list
+  of pending tenants is read before it acts, and a cancel can land between the two; deciding in the
+  registry's turn means a cancel the registry accepted is a cancel honoured, and a tenant cancelled
+  and confirmed again in that window waits for its new due date. A pending tenant gets no run, so no
+  held run should refuse it; one that does (409), or a failed audit record, leaves it pending for
+  the next tick. The reminder is likewise mailed only while the registry still holds the same
+  deletion pending, read just before the send.
+* **An erase that fails is tried again.** The registry marks a tenant deleted before its object is
+  erased, so an erase that throws, or a Worker stopped between the two, would leave the reader's
+  data in an object the registry calls deleted. Once an erase finishes, the registry stamps
+  `tenants.erased_at` (`tenantErased`); at each tick, before the pending tenants, every deleted
+  tenant without it is erased again (`finishErase`), and `TenantDb.erase` empties nothing more on an
+  object already emptied. This holds for the operator's deletions too
+  ([ADR-0059](0059-a-deleted-hosted-tenant-keeps-only-its-operating-record.md)), which are still
+  finished by deleting again as well. Each try is recorded in the audit log before it acts, as one
+  more record under `system:hourly-tick`, method `TICK`, at the delete route's path, so the log shows
+  how many tries the erase took; a try whose record fails is held for the next tick. A tenant deleted
+  before `erased_at` existed has none, so the first tick after this change erases it once more and
+  records that.
 
 ### The mails
 
@@ -167,9 +189,12 @@ sent only once every one is, so a failed send is tried again at the next tick.
   settings route refused; no vote, decision, mail or export while pending; no poll or run, still
   backed up, the operator's report still served and `register` refused; the cancel giving back a
   paused status; the reminder mailed once; the tick's deletion recorded under `TICK_IDENTITY`; a held
-  run waited for; and the sign-out of every device.
+  run waited for; a cancel that lands after the tick listed the tenant kept, and no reminder mailed
+  for it; an erase that failed, the tick's or the operator's, done at a later tick and recorded
+  each time; and the sign-out of every device.
 * `workers/app/test/tenant_registry.test.js` holds the registry's links, its pending status, the
-  cancel and the sign-out of one tenant's sessions; `workers/app/test/hosted_legal.test.js` the
+  cancel, the deletion only of a tenant still pending and due, `erased_at`, and the sign-out of one
+  tenant's sessions; `workers/app/test/hosted_legal.test.js` the
   policy's settings-page flow and grace period.
 * `tests/test_build_shared_settings.py` holds that only the hosted page has the Account category and
   that its terms are `hosted_legal.json`'s; `tests/test_ui_spec.py` the categories' order;
@@ -211,8 +236,7 @@ sent only once every one is, so a failed send is tried again at the next tick.
 
 ## More Information
 
-* The owner decided the card's thirteen decisions on 2026-12-02, among them the 14 days and the 3-day
-  reminder as new commitments of `hosted_legal.json` (`deletion_grace_days`,
+* The owner's decisions of 2026-12-02 include the 14 days and the 3-day reminder as new commitments of `hosted_legal.json` (`deletion_grace_days`,
   `deletion_reminder_days`), and the change of `privacy.rights` and `privacy.deletion` to the
   settings flow; the policy's `updated` is 2026-12-02. The notice the policy promises readers
   (`notice_days`) is the operator's step in `docs/hosted-tenants.md`.
