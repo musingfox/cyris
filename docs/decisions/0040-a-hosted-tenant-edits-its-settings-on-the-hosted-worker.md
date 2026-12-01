@@ -54,6 +54,11 @@ decision-makers: ""
 > sources. A stopped newsletter source holds no place under the cap. A tenant also writes
 > `notify.own_addresses`, its other addresses, the one `notify` key it writes; the notify targets
 > stay the operator's.
+>
+> Superseded in part by [ADR-0057](0057-a-hosted-feed-url-is-held-by-its-host-and-cloudflares-egress.md)
+> (2026-12-01): a public name that resolves to a private address still passes the check, and
+> Cloudflare's egress refuses it at the fetch, as measured there. The consequence below on that gap,
+> and the DNS-based checks *More Information* leaves out, are ADR-0057's.
 
 ## Context and Problem Statement
 
