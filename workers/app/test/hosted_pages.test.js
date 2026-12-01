@@ -177,7 +177,7 @@ describe("a hosted tenant's pages", () => {
     for (const path of ["/", "/issues", "/20261117-2", "/20261118-2-raw", "/favicon.svg"]) {
       for (const response of [await get(path, { as: null }), await get(path, { as: null, operator: true })]) {
         expect(response.status).toBe(302);
-        expect(response.headers.get("Location")).toBe("/login");
+        expect(response.headers.get("Location")).toBe((path === "/" ? "/login" : `/login?next=${encodeURIComponent(path)}`));
         expect(await response.text()).not.toContain("<html");
       }
     }

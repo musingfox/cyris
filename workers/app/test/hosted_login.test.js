@@ -6,7 +6,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { createSignIn, signInMail } from "../src/hosted_login.js";
+import { createSignIn, returnTo, signInMail } from "../src/hosted_login.js";
 import { SITE_POLICY, votePolicy } from "../src/hosted_pages.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import {
@@ -364,6 +364,75 @@ describe("signing in to a hosted tenant", () => {
   });
 });
 
+describe("returning to the page that sent the reader to sign in", () => {
+  // Every `next` that names no page of this site: another host, written every way a browser
+  // reads as one, and this host's own non-page paths.
+  const ELSEWHERE = [
+    "https://evil.example/",
+    "https://evil.example/20261119-2",
+    "http://app.cyris.example/20261119-2",
+    "//evil.example",
+    "//evil.example/20261119-2",
+    "///evil.example",
+    "/\\evil.example",
+    "\\\\evil.example",
+    "/\t/evil.example",
+    "/%2F%2Fevil.example",
+    "/./\\evil.example",
+    "javascript:alert(1)",
+    "evil.example",
+    "20261119-2",
+    "/login",
+    "/login/confirm",
+    "/logout",
+    "/api/settings",
+    "/hosted/tenants/alpha/report",
+    "",
+  ];
+
+  it("names the page in /login, the form, the mail's link and the confirm form, and returns to it", async () => {
+    const sent = await call("/20261119-2");
+    expect(sent.headers.get("Location")).toBe("/login?next=%2F20261119-2");
+    const form = await (await call("/login?next=%2F20261119-2")).text();
+    expect(form).toContain('<input name="next" type="hidden" value="/20261119-2">');
+
+    await call("/login", { method: "POST", form: { email: "ana@example.com", next: "/20261119-2" } });
+    const link = /https:\/\/\S+/.exec(bound.MAIL.sent.at(-1).text)[0];
+    expect(link).toMatch(new RegExp(`^https://${DOMAIN}/login/confirm\\?next=%2F20261119-2#[A-Za-z0-9_-]{43}$`));
+    const confirm = new URL(link);
+    const opened = await (await call(`${confirm.pathname}${confirm.search}`)).text();
+    expect(opened).toContain('<input name="next" type="hidden" value="/20261119-2">');
+
+    const confirmed = await call("/login/confirm", { method: "POST", form: { token: confirm.hash.slice(1), next: "/20261119-2" } });
+    expect(confirmed.status).toBe(303);
+    expect(confirmed.headers.get("Location")).toBe("/20261119-2");
+    expect((await call("/20261119-2", { session: cookieOf(confirmed) })).status).toBe(200);
+  });
+
+  it("returns to the settings page and to every page shape of the site", () => {
+    for (const page of ["/settings", "/issues", "/20261119-2", "/20261120-1-raw", "/favicon.svg", "/"]) {
+      expect(returnTo(page, ORIGIN), page).toBe(page);
+    }
+    expect(returnTo("/20261119-2?x=1#y", ORIGIN)).toBe("/20261119-2");
+  });
+
+  it("sends every `next` off the site's pages to /, and puts none of it in the form, the mail or the redirect", async () => {
+    for (const next of [...ELSEWHERE, undefined, null, 42]) expect(returnTo(next, ORIGIN), String(next)).toBe("/");
+
+    for (const next of ELSEWHERE) {
+      const form = await (await call(`/login?next=${encodeURIComponent(next)}`)).text();
+      expect(form, next).not.toContain('name="next"');
+      vi.setSystemTime(new Date(AT.getTime() + bound.MAIL.sent.length * (SIGN_IN_DAY_MS + 1000)));
+      await call("/login", { method: "POST", form: { email: "ana@example.com", next } });
+      const mail = bound.MAIL.sent.at(-1);
+      expect(mail.text, next).toMatch(new RegExp(`https://${DOMAIN}/login/confirm#[A-Za-z0-9_-]{43}\n`));
+      const confirmed = await call("/login/confirm", { method: "POST", form: { token: linkToken(mail), next } });
+      expect(confirmed.headers.get("Location"), next).toBe("/");
+    }
+    expect(bound.MAIL.sent).toHaveLength(ELSEWHERE.length);
+  });
+});
+
 describe("the caps on sign-in mail", () => {
   const registry = () => bound.REGISTRY.getByName("cyris:registry");
   // Every part of an answer a client sees: status, headers and body.
@@ -505,7 +574,7 @@ describe("a tenant session and the URLs of the reader site", () => {
     for (const path of ["/", "/issues", "/20261120-1", "/20261120-1-raw", "/favicon.svg", "/settings"]) {
       const response = await call(path);
       expect(response.status).toBe(302);
-      expect(response.headers.get("Location")).toBe("/login");
+      expect(response.headers.get("Location")).toBe((path === "/" ? "/login" : `/login?next=${encodeURIComponent(path)}`));
     }
     // A cookie that is no session's is treated the same, and an operator's JWT opens no page.
     expect((await call("/", { session: "x".repeat(43) })).status).toBe(302);
@@ -803,7 +872,7 @@ describe("a tenant's interest map, once it is back on", () => {
     for (const session of [undefined, "x".repeat(43)]) {
       const response = await call("/interest", { session });
       expect(response.status).toBe(302);
-      expect(response.headers.get("Location")).toBe("/login");
+      expect(response.headers.get("Location")).toBe("/login?next=%2Finterest");
       expect(await response.text()).not.toContain("interest map");
     }
   });

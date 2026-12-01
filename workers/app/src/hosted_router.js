@@ -136,13 +136,14 @@ const json = (body, status = 200) =>
 // something of the tenant's.
 const NOT_FOUND = { error: "not found" };
 
-// Where a request with no live session goes: to the sign-in, before any tenant is looked up. A
+// Where a request with no live session goes: to the sign-in, before any tenant is looked up, which
+// returns to `page`, the page asked for, once the reader is in (hosted_login.js `returnTo`). A
 // cookie that opened nothing is cleared.
-function signInFirst(request, stale) {
+function signInFirst(request, stale, page = "/") {
   const headers = new Headers({ "Cache-Control": "no-store", ...PRIVATE_HEADERS });
   if (stale) headers.append("Set-Cookie", clearedSessionCookie());
   if (request.method === "GET" || request.method === "HEAD") {
-    headers.set("Location", "/login");
+    headers.set("Location", page === "/" ? "/login" : `/login?next=${encodeURIComponent(page)}`);
     return new Response(null, { status: 302, headers });
   }
   headers.set("Content-Type", "application/json");
@@ -162,7 +163,7 @@ async function liveSession(request, deps) {
 // registry bound that session to; nothing in the request names a tenant.
 async function siteRequest(request, path, deps) {
   const { token, sessionHash, session } = await liveSession(request, deps);
-  if (!session) return signInFirst(request, token !== null);
+  if (!session) return signInFirst(request, token !== null, path);
   const tenant = session.tenant_id;
   // The tenant's settings page is the Worker's own (ADR-0043), not a page its run wrote; a paused
   // tenant may still change its settings. It carries this session's vote token, as a page the run

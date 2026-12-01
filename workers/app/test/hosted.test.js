@@ -1088,9 +1088,9 @@ describe("the hosted Worker's two hosts", () => {
 
     for (const path of ["/", "/issues", "/20261118-1", "/20261118-2-raw", "/favicon.svg", "/settings"]) {
       const page = await handleHostedRequest(await operator("GET", path, { host: APP, signedIn: false }), ENV, deps);
-      // No session: the reader is sent to sign in on this host.
+      // No session: the reader is sent to sign in on this host, and back to the page after.
       expect(page.status, path).toBe(302);
-      expect(page.headers.get("Location"), path).toBe("/login");
+      expect(page.headers.get("Location"), path).toBe((path === "/" ? "/login" : `/login?next=${encodeURIComponent(path)}`));
     }
     const legal = await handleHostedRequest(await operator("GET", "/privacy", { host: APP, signedIn: false }), ENV, deps);
     expect(legal.status).toBe(200);

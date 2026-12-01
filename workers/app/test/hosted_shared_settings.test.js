@@ -190,7 +190,7 @@ describe("GET /settings", () => {
     const own = await call("/settings", { session });
 
     expect(signedOut.status).toBe(302);
-    expect(signedOut.headers.get("Location")).toBe("/login");
+    expect(signedOut.headers.get("Location")).toBe("/login?next=%2Fsettings");
     // bravo's language is not alpha's reader's: the page is alpha's.
     expect(untokened(await own.text())).toBe(BUILT.pages.en.html);
   });
@@ -235,7 +235,7 @@ describe("GET /settings", () => {
 
     expect(ended.status).toBe(303);
     expect(ended.headers.get("Location")).toBe("/login");
-    expect((await call("/settings", { session })).headers.get("Location")).toBe("/login");
+    expect((await call("/settings", { session })).headers.get("Location")).toBe("/login?next=%2Fsettings");
   });
 
   // The two links of the site bar the run writes into a tenant's digest pages
