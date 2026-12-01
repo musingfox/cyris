@@ -436,6 +436,7 @@ def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() ->
     [meta] = re.findall(r'^export const VOTE_TOKEN_META = "([^"]+)";', _js("hosted_pages.js"), re.M)
     [header] = re.findall(r'^export const VOTE_HEADER = "([^"]+)";', _js("hosted_vote.js"), re.M)
     [ended] = re.findall(r'^export const SESSION_ENDED = "([^"]+)";', _js("hosted_vote.js"), re.M)
+    [expired] = re.findall(r'^export const TOKEN_EXPIRED = "([^"]+)";', _js("hosted_vote.js"), re.M)
 
     probe = (ROOT / "src/cyris/adapters/output/templates/_probe_script.html.j2").read_text()
 
@@ -452,6 +453,11 @@ def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() ->
     assert f'meta[name="{meta}"]' in script
     assert f"'{header}'" in script
     assert f"body.code === '{ended}'" in script
+    assert f"body.code === '{expired}'" in script
+    source_review = (
+        ROOT / "src/cyris/adapters/output/templates/_source_review_script.html.j2"
+    ).read_text()
+    assert f"body.code === '{expired}'" in source_review
 
 
 def _host_name(const: str) -> str:

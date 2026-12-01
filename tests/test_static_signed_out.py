@@ -17,6 +17,7 @@ TEMPLATES = Path(html_digest.__file__).parent / "templates"
 SETTINGS = STATIC / "settings.js"
 LABELS = STATIC / "labels.js"
 PROMOTE = TEMPLATES / "_promote_script.html.j2"
+SOURCE_REVIEW = TEMPLATES / "_source_review_script.html.j2"
 LOCALES = Path(cyris.__file__).parent / "locales"
 ACCESS_NOT_SET_UP = "Access is not set up for this deployment"
 
@@ -83,3 +84,26 @@ def test_the_vote_script_branches_on_a_401_only_for_the_hosted_workers_ended_ses
     assert source.count("status === 401") == 1
     branch = source.split("status === 401", 1)[1].split("status === 403", 1)[0]
     assert "body.code === 'vote_session_ended'" in branch
+
+
+def test_the_vote_script_tells_a_stale_page_from_an_ended_session():
+    """A live session whose page's token ran out is told to reload, not to sign in again."""
+    source = PROMOTE.read_text()
+    english = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    branch = source.split("status === 401", 1)[1].split("status === 403", 1)[0]
+
+    assert 'tokenExpired: {{ t("vote.token_expired") | tojson }},' in source
+    assert "body.code === 'vote_token_expired'" in branch
+    assert "return VOTE_FAILED.tokenExpired;" in branch
+    assert "sign in" not in english["vote.token_expired"].lower()
+    assert "reload the page" in english["vote.token_expired"].lower()
+
+
+def test_the_source_review_script_tells_a_stale_page_from_an_ended_session():
+    source = SOURCE_REVIEW.read_text()
+    english = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+
+    assert 'tokenExpired: {{ t("digest.source_review_token_expired") | tojson }},' in source
+    assert "body.code === 'vote_token_expired'" in source
+    assert "sign in" not in english["digest.source_review_token_expired"].lower()
+    assert "reload the page" in english["digest.source_review_token_expired"].lower()

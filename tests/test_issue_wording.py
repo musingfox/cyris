@@ -214,6 +214,7 @@ def test_the_digest_page_is_worded_in_its_issues_language(language, tmp_path) ->
         t("vote.more"),
         t("vote.less"),
         t("vote.signed_out"),
+        t("vote.token_expired"),
         t("vote.unanswered"),
         t(
             "digest.description",

@@ -46,6 +46,7 @@
   "digest.source_retry": {"text": "重試", "source": "Retry"},
   "digest.source_review_refused": {"text": "這個決定沒有送出（HTTP {$status}）。請再試一次。", "source": "The decision did not go through (HTTP {$status}). Try again."},
   "digest.source_review_signed_out": {"text": "登入已過期，所以這個決定沒有存下。請重新整理頁面並再次登入。", "source": "Your session has ended, so the decision was not saved. Reload the page and sign in again."},
+  "digest.source_review_token_expired": {"text": "這個頁面開太久了，所以這個決定沒有存下。請重新載入頁面，再決定一次。", "source": "This page has been open too long, so the decision was not saved. Reload the page, then decide again."},
   "digest.source_review_unanswered": {"text": "伺服器沒有回應，這個決定可能沒有存下。請檢查網路連線後再試一次。", "source": "No answer from the server, so the decision may not have been saved. Check your connection, then try again."},
   "digest.source_stop": {"text": "不收", "source": "Stop"},
   "digest.source_stopped": {"text": "已停收", "source": "Stopped"},
@@ -1079,5 +1080,6 @@
   "vote.not_configured": {"text": "目前無法投票：app Worker 未設定 CYRIS_PROMOTE_WORKER_URL。設定後請再投一次。", "source": "Voting is not set up here: the app Worker has no CYRIS_PROMOTE_WORKER_URL. Set it, then vote again."},
   "vote.refused": {"text": "投票失敗（HTTP {$status}），請再試一次。如果持續失敗，請檢查 promote Worker。", "source": "The vote did not go through (HTTP {$status}). Try again; if it keeps failing, check the promote Worker."},
   "vote.signed_out": {"text": "登入已過期，這次投票沒有記錄。請重新載入頁面並再次登入。", "source": "Your session has ended, so the vote was not taken. Reload the page and sign in again."},
+  "vote.token_expired": {"text": "這個頁面開太久了，這次投票沒有記錄。請重新載入頁面，再投一次。", "source": "This page has been open too long, so the vote was not taken. Reload the page, then vote again."},
   "vote.unanswered": {"text": "伺服器沒有回應，投票可能沒有記錄。請檢查網路連線後再試一次。", "source": "No answer from the server, so the vote may not have been taken. Check your connection, then try again."}
 }

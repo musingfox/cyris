@@ -26,6 +26,7 @@
         const LEAVES = { keep: 'kept', stop: 'declined', restore: 'kept' };
         const FAILED = {
             signedOut: {{ t("digest.source_review_signed_out") | tojson }},
+            tokenExpired: {{ t("digest.source_review_token_expired") | tojson }},
             refused: (status) => {{ t("digest.source_review_refused", status="%STATUS%") | tojson }}.replace('%STATUS%', status),
             unanswered: {{ t("digest.source_review_unanswered") | tojson }},
         };
@@ -89,7 +90,13 @@
                 });
                 if (resp.ok) return null;
                 // Access's redirect, or the hosted Worker's answer to an ended session.
-                if (resp.type === 'opaqueredirect' || resp.status === 401) return FAILED.signedOut;
+                if (resp.status === 401) {
+                    const body = await resp.json().catch(() => ({}));
+                    // The page's token ran out while the session lives on: a reload mends it.
+                    if (body.code === 'vote_token_expired') return FAILED.tokenExpired;
+                    return FAILED.signedOut;
+                }
+                if (resp.type === 'opaqueredirect') return FAILED.signedOut;
                 return FAILED.refused(resp.status);
             } catch {
                 return FAILED.unanswered;

@@ -881,7 +881,8 @@ The vote buttons show on a page served to a signed-in reader, and a vote lands i
 tenant's own `hosted_votes` table and no one else's, through a token the Worker put in the page
 (ADR-0039): a page is sandboxed, so its scripts have no cookie and no origin of their own
 (ADR-0033). The token ends 12 hours after the page view that made it, so a page left open longer
-shows the signed-out message at its next vote and a reload mends it. The vote is applied by the
+shows a "reload the page" message at its next vote, not the signed-out one, while the session
+lives on, and a reload mends it. The vote is applied by the
 tenant's next run, not at once, and a reloaded page does not show a past vote (its scripts have no
 storage). To check a trial tenant, vote once as its reader on a digest page, then read the tenant's report
 as the operator (`GET /hosted/tenants/alpha/report` with the service token): its tables list

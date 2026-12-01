@@ -641,8 +641,9 @@ export class TenantRegistry extends DurableObject {
 
   // The live session a vote token names, `{tenant_id, email, expires_at}`, or null for a token
   // whose MAC is not this registry's, that is past its own lifetime, whose session has ended, or
-  // whose address was revoked: the caller cannot tell which. The tenant is the session's, never
-  // one the request names.
+  // whose address was revoked: this answer cannot tell which, and `voteTokenExpired`, just below,
+  // is what separates the stale token of a live session. The tenant is the session's, never one
+  // the request names.
   async voteSession(token, { now = new Date() } = {}) {
     const [sessionHash, issued, mac, ...extra] = typeof token === "string" ? token.split(".") : [];
     if (!sessionHash || !/^\d{1,12}$/.test(issued ?? "") || !mac || extra.length) return null;
@@ -651,6 +652,17 @@ export class TenantRegistry extends DurableObject {
     const age = now.getTime() - Number(issued) * 1000;
     if (age < 0 || age >= VOTE_TOKEN_TTL_MS) return null;
     return this.session(sessionHash, { now });
+  }
+
+  // Whether `token` is one this registry made, past its own lifetime, for a session that is still
+  // live: the reader's page is stale and a reload mends it. False for every other token that
+  // `voteSession` refuses, so a token that was never made here, or whose session has ended, is
+  // not told to reload.
+  async voteTokenExpired(token, { now = new Date() } = {}) {
+    const [sessionHash, issued, mac, ...extra] = typeof token === "string" ? token.split(".") : [];
+    if (!sessionHash || !/^\d{1,12}$/.test(issued ?? "") || !mac || extra.length) return false;
+    if (!sameText(mac, await this.#voteMac(sessionHash, issued))) return false;
+    return now.getTime() - Number(issued) * 1000 >= VOTE_TOKEN_TTL_MS && this.session(sessionHash, { now }) !== null;
   }
 
   // HMAC-SHA-256, as hex, over the session hash and the token's issue second under `vote_key`,

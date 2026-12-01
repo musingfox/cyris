@@ -21,6 +21,10 @@ export const VOTE_HEADER = "X-Cyris-Vote";
 // The page's code reads this to tell a session that has ended from a refusal it cannot mend.
 export const SESSION_ENDED = "vote_session_ended";
 
+// ...and the page's own token that has run out while its session lives on, which a reload mends
+// (VOTE_TOKEN_TTL_MS, hosted_session.js).
+export const TOKEN_EXPIRED = "vote_token_expired";
+
 // What the page's capability probe reads (_probe_script.html.j2): signed in, so the whole page
 // shows, as for every signed-in reader (the owner's rule, 2026-11-24): the vote buttons, the
 // Archive link, the Settings link, which on a tenant's page leads to its own settings page
@@ -62,6 +66,11 @@ const answer = (body, status = 200) =>
   });
 
 const ended = () => answer({ error: "sign in again to vote", code: SESSION_ENDED }, 401);
+const expired = () => answer({ error: "reload the page to vote", code: TOKEN_EXPIRED }, 401);
+
+// The refusal of a token no live session answers to: a stale page's token is told to reload, any
+// other to sign in.
+const refused = async (deps, token) => ((await deps.voteTokenExpired(token)) ? expired() : ended());
 
 // The body as text, or null once it passes `max` bytes: a declared length past it is refused
 // unread, and a body that sends more than it declared, or declares nothing, is read only until it
@@ -93,7 +102,8 @@ export async function boundedText(request, max) {
 }
 
 // `deps`: `voteSession(token)`, the registry's live session `{tenant_id, ...}` or null,
-// `recordVote(tenant, {url, vote})`, which answers that tenant's object's `{queued}` or
+// `voteTokenExpired(token)`, whether a token `voteSession` refused is a past-its-lifetime one of a
+// live session, `recordVote(tenant, {url, vote})`, which answers that tenant's object's `{queued}` or
 // `{refused, status}`, `sourceReviews(tenant)`, the review each of its newsletter sources holds,
 // and `reviewSource(tenant, name, review)`, which writes one (TenantDb.setSourceReview).
 //
@@ -115,7 +125,7 @@ export async function handleVote(request, deps) {
   // The page asks first whether it may show its vote buttons: yes for a live session's token.
   if (probe) {
     const session = await deps.voteSession(token);
-    if (!session) return ended();
+    if (!session) return refused(deps, token);
     // The review each source holds, so the page corrects the marks it was rendered with; a read
     // that fails leaves them as they are.
     const reviews = await Promise.resolve(deps.sourceReviews(session.tenant_id)).catch(() => null);
@@ -137,7 +147,7 @@ export async function handleVote(request, deps) {
   }
   if (isDecisionBody(body)) {
     const session = await deps.voteSession(token);
-    if (!session) return ended();
+    if (!session) return refused(deps, token);
     const store = { decide: (name, review) => deps.reviewSource(session.tenant_id, name, review) };
     const [status, decided] = await answerDecision(body, store);
     return answer(decided, status);
@@ -148,7 +158,7 @@ export async function handleVote(request, deps) {
   }
 
   const session = await deps.voteSession(token);
-  if (!session) return ended();
+  if (!session) return refused(deps, token);
   const queued = await deps.recordVote(session.tenant_id, { url, vote });
   return queued.refused ? answer({ error: queued.refused }, queued.status) : answer({ ok: true });
 }
