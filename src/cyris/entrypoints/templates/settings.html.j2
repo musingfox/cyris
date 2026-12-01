@@ -64,9 +64,9 @@
   </style>
 </head>
 <body>
-{#- The page's own Settings link is relative: this page is served at /settings locally and on a
-    cloud deployment, and at /t/<tenant>/settings on the hosted Worker, and `settings` is itself on
-    each. -#}
+{#- The page's own Settings link is relative: this page is served at /settings locally, on a
+    cloud deployment and on the hosted Worker's reader host, and `settings` is itself on each. Its
+    archive and icon links are the `links` it is rendered with (`html_digest.SiteLinks`). -#}
 {% with current="settings", settings_path="settings" %}{% include "_site_bar.html.j2" %}{% endwith %}
   <main class="page">
     <div class="page-head">

@@ -4,7 +4,7 @@ Usage: python3 scripts/hosted_check.py REPORT.json [REPORT.json ...]
 
 Each file is one tenant's answer to the hosted Worker's `GET /hosted/tenants/<tenant>/report` on
 its operator host (docs/hosted-tenants.md). Beside it, the same name with `.html` is the page the
-Worker serves that tenant's readers at `/t/<tenant>/` on its reader host, as the operator's
+Worker serves that tenant's readers at `/` on its reader host, as the operator's
 `GET /hosted/tenants/<tenant>/page` answers it; `scripts/hosted.sh check` fetches both from the
 operator host and writes the page only when it answered 200. This script makes no request itself.
 A tenant passes when its database holds at least one finished, non-dry `ok` run and at least one
@@ -56,7 +56,7 @@ def problems(report: dict, others: list[dict]) -> list[str]:
 
 
 def page_problems(report: dict, others: list[dict], page: bytes | None) -> list[str]:
-    """What keeps the page `/t/<tenant>/` served from being `report`'s tenant's newest issue."""
+    """What keeps the page the tenant's readers get at `/` from being its newest issue."""
     if page is None:
         return ["its latest page did not answer 200"]
     found: list[str] = []

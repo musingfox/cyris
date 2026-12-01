@@ -481,9 +481,9 @@ call() {
   fi
 }
 
-# fetch_page TENANT OUTFILE: the tenant's latest page, the one /t/TENANT/ serves its readers, read
-# through the operator's GET /hosted/tenants/TENANT/page and signed in as call() is: /t/ takes a
-# tenant session, which the operator never holds (ADR-0033). The page is kept for hosted_check.py
+# fetch_page TENANT OUTFILE: the tenant's latest page, the one / serves its readers, read through
+# the operator's GET /hosted/tenants/TENANT/page and signed in as call() is: the reader site takes
+# a tenant session, which the operator never holds (ADR-0033). The page is kept for hosted_check.py
 # only when it answered 200; it is not printed. Returns non-zero, never ending the script, when it
 # did not answer 200.
 fetch_page() {

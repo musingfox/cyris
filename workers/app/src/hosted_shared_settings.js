@@ -9,7 +9,7 @@
 // zone, which go to the registry, and the tenant's RSS sources; the policy's `shared_page` locks
 // every other key for the operator, and Tracking answers read-only and empty.
 //
-//   GET  /t/<tenant>/settings        the page, in the catalog the tenant's output language reaches
+//   GET  /settings                   the page, in the catalog the tenant's output language reaches
 //   GET  /static/<file>              the page's scripts, its style and its browser messages
 //   GET  /api/settings               values, fields, what is missing, `locked` and `limits`
 //   POST /api/settings/values        {values: {key: value}}: an open key is saved, a locked one refused
@@ -25,7 +25,7 @@
 //   GET  /api/topics                 STUB: read-only and empty
 //
 // The router has checked the session (hosted_router.js). The tenant is the session's: no path,
-// body or header names one, so these paths sit outside /t/<tenant>/.
+// body or header names one (ADR-0029).
 
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
@@ -40,7 +40,7 @@ import { NEWSLETTER, SOURCE_DECISIONS, isDecision } from "./source_review.js";
 import { DEFAULT_MAX_DIGEST_TIMES, checkSchedule, registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, digestHours } from "./schedule.js";
 
-// The page's path under /t/<tenant>, which the run links as Settings: `SETTINGS_PAGE` in
+// The page's path at the reader site's root, which the run links as Settings: `SETTINGS_PAGE` in
 // src/cyris/adapters/output/hosted_pages.py; tests/test_hosted_config.py holds them.
 export const SHARED_PAGE = "/settings";
 const SETTINGS_API = "/api/settings";
@@ -64,7 +64,7 @@ const REVIEW_SUFFIX = "/review";
 // `/api/sources/<name>/review`: the same one segment, then the review.
 const isReviewPath = (path) => path.endsWith(REVIEW_SUFFIX) && isSourcePath(path.slice(0, -REVIEW_SUFFIX.length));
 
-// The paths outside /t/<tenant>/ this module answers, to a live session of any tenant.
+// The page's JSON and files this module answers, to a live session of any tenant, for its own.
 export const isSharedPath = (path) =>
   path === SETTINGS_API ||
   path === VALUES_API ||

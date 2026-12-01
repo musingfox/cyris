@@ -4,8 +4,9 @@ Hosted mode's publisher. `bootstrap.build_deps` wires it into the seam the Pages
 (`publish_site`, `page_serves`, `site_filenames`) when the store carries a tenant id, so a hosted
 run renders its pages as every run does and then writes them through the gateway into the
 tenant's `hosted_pages` table (`adapters/store/hosted_schema.sql`), never to a Pages project.
-The hosted Worker reads them back from the same object and serves them under `/t/<tenant>/`
-after checking the reader's sign-in.
+The hosted Worker reads them back from the same object and serves them at the root of its reader
+host, to the tenant the reader's session names; no URL names a tenant. The pages link that site
+by its reader URLs (`ReaderSiteLinks`), and are stored under their file names.
 docs/decisions/0029-a-hosted-tenants-pages-live-in-its-durable-object.md.
 """
 
@@ -17,14 +18,23 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 
+from cyris.adapters.output.html_digest import FAVICON, SiteLinks
 from cyris.adapters.store.d1 import D1Queryable
 
 logger = logging.getLogger(__name__)
 
-# The path the hosted Worker serves a tenant's site under: `/t/<tenant>/<page>`. `SITE_ROUTE` in
-# workers/app/src/hosted_pages.js reads the same shape; tests/test_hosted_config.py holds them.
-# grade A: where the hosted Worker serves a tenant's pages and the run's links point (ADR-0029).
-SITE_PATH = "/t/{tenant}"
+# Each run period's number in an issue's reader URL, `/<YYYYMMDD>-<n>`: fixed, and always in the
+# URL, so an issue keeps its URL whatever periods a tenant's schedule runs. `ISSUE_PERIODS` in
+# workers/app/src/hosted_pages.js reads them back; tests/test_hosted_config.py holds the two.
+# grade A: the reader URL's shape, the owner's (2026-11-23, ADR-0029).
+ISSUE_NUMBERS = {"morning": 1, "evening": 2}
+
+# The reader URL of the archive, stored as `/index.html`: the root serves the latest issue.
+# `ARCHIVE_PAGE` in workers/app/src/hosted_pages.js; tests/test_hosted_config.py holds them.
+ARCHIVE_PAGE = "/issues"
+
+# The suffix of an issue's raw page's reader URL, as of its file name.
+RAW_SUFFIX = "-raw"
 
 # What a page is served as, by its suffix: the site holds HTML pages and its favicon.
 CONTENT_TYPES = {
@@ -43,30 +53,43 @@ _UPSERT = (
 )
 
 
-# The tenant's settings page under its site: the page every edition shares, which the hosted
+# The tenant's settings page in its site: the page every edition shares, which the hosted
 # Worker serves (ADR-0043). `SHARED_PAGE` in workers/app/src/hosted_shared_settings.js;
 # tests/test_hosted_config.py holds them.
 SETTINGS_PAGE = "/settings"
 
-# The tenant's interest map under its site: a page its run writes beside the digest pages, as of
+# The tenant's interest map in its site: a page its run writes beside the digest pages, as of
 # the run's end, which the Worker serves at the clean URL (ADR-0048). `INTEREST_PAGE` in
 # workers/app/src/hosted_pages.js; tests/test_hosted_config.py holds them.
 INTEREST_PAGE = "/interest"
 
 
-def tenant_site(domain: str, tenant: str) -> str:
-    """The tenant's site on the hosted Worker, as host and path: `<domain>/t/<tenant>`."""
-    return domain + SITE_PATH.format(tenant=tenant)
+class ReaderSiteLinks(SiteLinks):
+    """A hosted tenant's site as its readers reach it: at the reader host's root, by URLs that
+    name no tenant (ADR-0029). `/` is the latest issue, `/issues` the archive, `/<YYYYMMDD>-<n>`
+    an issue and `/<YYYYMMDD>-<n>-raw` its raw page; the files keep their names.
+    """
+
+    archive = ARCHIVE_PAGE
+    favicon = f"/{FAVICON.name}"
+
+    def issue(self, date: str, period: str) -> str:
+        """`/<YYYYMMDD>-<n>`. Raises ValueError for a period with no number: no URL serves it."""
+        if period not in ISSUE_NUMBERS:
+            raise ValueError(f"a reader URL names no issue of period {period!r}")
+        return f"/{date.replace('-', '')}-{ISSUE_NUMBERS[period]}"
+
+    def raw(self, date: str, period: str) -> str:
+        return self.issue(date, period) + RAW_SUFFIX
+
+    def archive_url(self, site: str) -> str:
+        return site + self.archive
+
+    def raw_url(self, site: str, date: str, period: str) -> str:
+        return site + self.raw(date, period)
 
 
-def tenant_settings_path(tenant: str) -> str:
-    """Where a tenant's pages link Settings: its own page on the hosted Worker, by path."""
-    return SITE_PATH.format(tenant=tenant) + SETTINGS_PAGE
-
-
-def tenant_interest_path(tenant: str) -> str:
-    """Where a tenant's archive links its interest map: the page its run writes, by path."""
-    return SITE_PATH.format(tenant=tenant) + INTEREST_PAGE
+READER_SITE_LINKS = ReaderSiteLinks()
 
 
 def _slash(path: str) -> str:

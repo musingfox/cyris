@@ -218,22 +218,23 @@ describe("signing in to a hosted tenant", () => {
 
     const confirmed = await call("/login/confirm", { method: "POST", form: { token, tenant: "bravo" } });
 
-    expect(confirmed.headers.get("Location")).toBe("/t/alpha/");
+    expect(confirmed.headers.get("Location")).toBe("/");
     expect(rows("sessions").map((row) => [row.email, row.tenant_id])).toEqual([["ana@example.com", "alpha"]]);
-    expect((await call("/t/bravo/", { session: cookieOf(confirmed) })).status).toBe(404);
+    const latest = await call("/", { session: cookieOf(confirmed) });
+    expect(withoutVoteToken(await latest.text())).toBe(page("alpha", "2026-11-20-morning"));
   });
 
   it("opens the link into the reader's own latest digest, through a URL with no token", async () => {
     const { token, confirmed, session } = await signIn("ana@example.com");
 
     expect(confirmed.status).toBe(303);
-    expect(confirmed.headers.get("Location")).toBe("/t/alpha/");
+    expect(confirmed.headers.get("Location")).toBe("/");
     expect(confirmed.headers.get("Location")).not.toContain(token);
-    const latest = await call("/t/alpha/", { session });
+    const latest = await call("/", { session });
     expect(latest.status).toBe(200);
     expect(withoutVoteToken(await latest.text())).toBe(page("alpha", "2026-11-20-morning"));
-    expect((await call("/t/alpha/2026-11-19-evening", { session })).status).toBe(200);
-    expect((await call("/t/alpha/2026-11-20-morning-raw", { session })).status).toBe(200);
+    expect((await call("/20261119-2", { session })).status).toBe(200);
+    expect((await call("/20261120-1-raw", { session })).status).toBe(200);
   });
 
   it("sets the session cookie HttpOnly, Secure, SameSite=Lax and host-only, with its expiry", async () => {
@@ -252,7 +253,7 @@ describe("signing in to a hosted tenant", () => {
     }
 
     const { token, session } = await signIn("ana@example.com");
-    await call("/t/alpha/", { session });
+    await call("/", { session });
     await call("/logout", { method: "POST", session, form: {} });
 
     const [link] = rows("invites");
@@ -322,7 +323,7 @@ describe("signing in to a hosted tenant", () => {
     const { session } = await signIn("ana@example.com");
     vi.setSystemTime(new Date(AT.getTime() + SESSION_TTL_MS + 1000));
 
-    const expired = await call("/t/alpha/", { session });
+    const expired = await call("/", { session });
 
     expect(expired.status).toBe(302);
     expect(expired.headers.get("Location")).toBe("/login");
@@ -336,13 +337,13 @@ describe("signing in to a hosted tenant", () => {
     const out = await call("/logout", { method: "POST", session: ana.session, form: {} });
     expect(out.status).toBe(303);
     expect(out.headers.get("Set-Cookie")).toMatch(/Max-Age=0/);
-    expect((await call("/t/alpha/", { session: ana.session })).status).toBe(302);
+    expect((await call("/", { session: ana.session })).status).toBe(302);
 
-    expect((await call("/t/bravo/", { session: bea.session })).status).toBe(200);
+    expect((await call("/", { session: bea.session })).status).toBe(200);
     const revoked = await call("/hosted/tenants/bravo/revoke", { method: "POST", operator: true, body: { email: "bea@example.com" } });
     expect(revoked.status).toBe(200);
     expect(await revoked.json()).toEqual({ email: "bea@example.com", tenant_id: "bravo", sessions: 1 });
-    expect((await call("/t/bravo/", { session: bea.session })).status).toBe(302);
+    expect((await call("/", { session: bea.session })).status).toBe(302);
   });
 
   it("refuses a sign-in form posted from another site", async () => {
@@ -391,7 +392,7 @@ describe("the caps on sign-in mail", () => {
     expect(invited.status).toBe(200);
     expect((await invited.json()).mail).toMatchObject({ sent: true, tenant: "alpha" });
     const opened = await call("/login/confirm", { method: "POST", form: { token: linkToken(bound.MAIL.sent.at(-1)) } });
-    expect(opened.headers.get("Location")).toBe("/t/alpha/");
+    expect(opened.headers.get("Location")).toBe("/");
 
     // And ana's own ask an hour after the flood's first is mailed.
     const sent = bound.MAIL.sent.length;
@@ -468,9 +469,12 @@ describe("the caps on sign-in mail", () => {
   });
 });
 
-describe("a tenant session and the paths of other tenants", () => {
-  // Every shape of path a reader could name for bravo, and for a tenant that is not registered.
+describe("a tenant session and the URLs of the reader site", () => {
+  // Every shape of the old /t/<tenant>/ site a reader could name, its own tenant's included, and
+  // for a tenant that is not registered: no URL names a tenant now (ADR-0029).
   const ELSEWHERE = [
+    "/t/alpha/",
+    "/t/alpha/2026-11-20-morning",
     "/t/bravo/",
     "/t/bravo",
     "/t/bravo/2026-11-20-morning",
@@ -482,7 +486,7 @@ describe("a tenant session and the paths of other tenants", () => {
     "/t/delta/2026-11-20-morning",
   ];
 
-  it("refuse alpha's session every path of another tenant, with one answer whether it exists or not", async () => {
+  it("answer alpha's session every path that names a tenant with the one 404, whether it exists or not", async () => {
     const { session } = await signIn("ana@example.com");
     bound.TENANT_DB.gets.length = 0;
 
@@ -497,28 +501,32 @@ describe("a tenant session and the paths of other tenants", () => {
     expect(bound.TENANT_DB.gets).toEqual([]);
   });
 
-  it("send a request with no session to sign in, whichever tenant it names, before looking any up", async () => {
+  it("send a request with no session to sign in, before looking any tenant up", async () => {
     const registry = bound.REGISTRY.getByName("cyris:registry");
     const lookups = vi.spyOn(registry, "tenant");
 
-    for (const path of ["/t/alpha/", "/t/bravo/2026-11-20-morning", "/t/delta/"]) {
+    for (const path of ["/", "/issues", "/20261120-1", "/20261120-1-raw", "/favicon.svg", "/settings"]) {
       const response = await call(path);
       expect(response.status).toBe(302);
       expect(response.headers.get("Location")).toBe("/login");
     }
     // A cookie that is no session's is treated the same, and an operator's JWT opens no page.
-    expect((await call("/t/alpha/", { session: "x".repeat(43) })).status).toBe(302);
-    expect((await call("/t/alpha/", { operator: true })).status).toBe(302);
+    expect((await call("/", { session: "x".repeat(43) })).status).toBe(302);
+    expect((await call("/", { operator: true })).status).toBe(302);
     expect(lookups).not.toHaveBeenCalled();
     expect(bound.TENANT_DB.gets).toEqual([]);
   });
 
-  it("serve bravo's reader bravo's page, and never alpha's", async () => {
-    const { session } = await signIn("bea@example.com");
+  it("serve bravo's reader bravo's pages at the URLs alpha's reader gets alpha's, and never alpha's", async () => {
+    const { session: bea } = await signIn("bea@example.com");
+    const { session: ana } = await signIn("ana@example.com");
 
-    expect(withoutVoteToken(await (await call("/t/bravo/", { session })).text())).toBe(page("bravo", "2026-11-20-morning"));
-    expect((await call("/t/alpha/", { session })).status).toBe(404);
-    expect((await call("/t/alpha/2026-11-20-morning", { session })).status).toBe(404);
+    expect(withoutVoteToken(await (await call("/", { session: bea })).text())).toBe(page("bravo", "2026-11-20-morning"));
+    expect(withoutVoteToken(await (await call("/20261120-1", { session: bea })).text())).toBe(page("bravo", "2026-11-20-morning"));
+    expect(withoutVoteToken(await (await call("/20261120-1", { session: ana })).text())).toBe(page("alpha", "2026-11-20-morning"));
+    // alpha's older issue is alpha's alone.
+    expect((await call("/20261119-2", { session: ana })).status).toBe(200);
+    expect((await call("/20261119-2", { session: bea })).status).toBe(404);
   });
 });
 
@@ -583,12 +591,12 @@ describe("the operator's routes and a tenant session", () => {
     expect(operator.status).toBe(200);
   });
 
-  it("keep /hosted/ behind the Access JWT alone once Access is off /t/", async () => {
-    // With Access only on /hosted/*, a /t/ request reaches the Worker with no JWT: it is served to
-    // its session. A /hosted/ request with no JWT is refused, cookie or not; with one, it is answered.
+  it("keep /hosted/ behind the Access JWT alone, whatever session the request carries", async () => {
+    // A reader's request reaches the Worker with no JWT: it is served to its session. A /hosted/
+    // request with no JWT is refused, cookie or not; with one, it is answered.
     const { session } = await signIn("ana@example.com");
 
-    expect((await call("/t/alpha/", { session })).status).toBe(200);
+    expect((await call("/", { session })).status).toBe(200);
     expect((await call("/hosted/tenants/alpha/report")).status).toBe(403);
     expect((await call("/hosted/tenants/alpha/report", { session })).status).toBe(403);
     expect((await call("/hosted/tenants/alpha/report", { operator: true })).status).toBe(200);
@@ -602,7 +610,7 @@ describe("the operator's routes and a tenant session", () => {
     expect(await invited.json()).toMatchObject({ email: "cy@example.com", tenant_id: "charlie", mail: { sent: true, tenant: "charlie" } });
     expect(bound.MAIL.sent.at(-1).to).toBe("cy@example.com");
     const opened = await call("/login/confirm", { method: "POST", form: { token: linkToken(bound.MAIL.sent.at(-1)) } });
-    expect(opened.headers.get("Location")).toBe("/t/charlie/");
+    expect(opened.headers.get("Location")).toBe("/");
 
     const elsewhere = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
     expect(elsewhere.status).toBe(409);
@@ -722,7 +730,7 @@ describe("the operator's routes and a tenant session", () => {
     expect(rows("tenants").find((row) => row.id === "alpha").status).toBe("paused");
   });
 
-  it("give the operator a tenant's latest page under /hosted/, sandboxed as /t/ serves it", async () => {
+  it("give the operator a tenant's latest page under /hosted/, sandboxed as the reader site serves it", async () => {
     const response = await call("/hosted/tenants/alpha/page", { operator: true });
 
     expect(response.status).toBe(200);
@@ -740,15 +748,15 @@ describe("a tenant's interest map, while it is off", () => {
     interestSwitch.enabled = false;
   });
 
-  it("answers the tenant's own session the fixed 404, though its site still holds the map", async () => {
+  it("is no page: the tenant's own session, and a request with none, get the fixed 404, though its site still holds the map", async () => {
     await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
     const { session } = await signIn("ana@example.com");
+    bound.TENANT_DB.gets.length = 0;
 
-    const map = await call("/t/alpha/interest", { session });
-
-    expect([map.status, await map.text()]).toEqual([404, '{"error":"not found"}']);
-    expect(map.headers.get("Content-Security-Policy")).toBe(SITE_POLICY);
-    expect(map.headers.get("Cache-Control")).toBe("no-store");
+    for (const map of [await call("/interest", { session }), await call("/interest")]) {
+      expect([map.status, await map.text()]).toEqual([404, '{"error":"not found"}']);
+    }
+    expect(bound.TENANT_DB.gets).toEqual([]);
   });
 });
 
@@ -761,8 +769,8 @@ describe("a tenant's interest map, once it is back on", () => {
     await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
     const { session } = await signIn("ana@example.com");
 
-    const map = await call("/t/alpha/interest", { session });
-    const issue = await call("/t/alpha/", { session });
+    const map = await call("/interest", { session });
+    const issue = await call("/", { session });
 
     expect(map.status).toBe(200);
     const text = await map.text();
@@ -776,30 +784,23 @@ describe("a tenant's interest map, once it is back on", () => {
     expect(map.headers.get("Cache-Control")).toBe("private, no-cache");
   });
 
-  it("answers another tenant's session, and the tenant's own before its run wrote it, with the one fixed 404", async () => {
+  it("answers each session its own tenant's map, and the fixed 404 before that tenant's run wrote one", async () => {
     await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
     const { session: bea } = await signIn("bea@example.com");
 
-    const elsewhere = await call("/t/alpha/interest", { session: bea });
-    // bravo's run has not written its map yet.
-    const unwritten = await call("/t/bravo/interest", { session: bea });
-    const otherTenantsIssue = await call("/t/alpha/", { session: bea });
+    // bravo's run has not written its map yet, and alpha's is never bravo's reader's.
+    const unwritten = await call("/interest", { session: bea });
 
-    const fixed = [otherTenantsIssue.status, await otherTenantsIssue.text()];
-    expect(fixed).toEqual([404, '{"error":"not found"}']);
-    expect([elsewhere.status, await elsewhere.text()]).toEqual(fixed);
-    expect([unwritten.status, await unwritten.text()]).toEqual(fixed);
-    for (const response of [elsewhere, unwritten]) {
-      expect(response.headers.get("Content-Security-Policy")).toBe(SITE_POLICY);
-      expect(response.headers.get("Cache-Control")).toBe("no-store");
-    }
+    expect([unwritten.status, await unwritten.text()]).toEqual([404, '{"error":"not found"}']);
+    expect(unwritten.headers.get("Content-Security-Policy")).toBe(SITE_POLICY);
+    expect(unwritten.headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("sends a request with no session to sign in", async () => {
     await bound.TENANT_DB.getByName("alpha").query(UPSERT, ["/interest.html", interestPage("alpha"), HTML, AT.toISOString()]);
 
     for (const session of [undefined, "x".repeat(43)]) {
-      const response = await call("/t/alpha/interest", { session });
+      const response = await call("/interest", { session });
       expect(response.status).toBe(302);
       expect(response.headers.get("Location")).toBe("/login");
       expect(await response.text()).not.toContain("interest map");
@@ -811,7 +812,7 @@ describe("a tenant's site, as served", () => {
   it("is sandboxed, unindexed, unsniffed and sends no referrer, on every answer", async () => {
     const { session } = await signIn("ana@example.com");
 
-    for (const path of ["/t/alpha/", "/t/alpha/2026-11-20-morning-raw", "/t/alpha/missing", "/t/alpha", "/t/bravo/"]) {
+    for (const path of ["/", "/20261120-1-raw", "/20200101-1", "/issues", "/favicon.svg"]) {
       const response = await call(path, { session });
       // A page served to the session may post its votes to the vote route alone (hosted_vote.test.js).
       const pageServed = response.status === 200 && response.headers.get("Content-Type") === HTML;
@@ -822,9 +823,9 @@ describe("a tenant's site, as served", () => {
       // A page is private and revalidated; any other answer is never stored.
       expect(["private, no-cache", "no-store"], path).toContain(response.headers.get("Cache-Control"));
     }
-    expect((await call("/t/alpha/", { session })).headers.get("Cache-Control")).toBe("private, no-cache");
-    expect((await call("/t/bravo/", { session })).headers.get("Cache-Control")).toBe("no-store");
-    expect((await call("/t/alpha/")).headers.get("Cache-Control")).toBe("no-store");
+    expect((await call("/", { session })).headers.get("Cache-Control")).toBe("private, no-cache");
+    expect((await call("/20200101-1", { session })).headers.get("Cache-Control")).toBe("no-store");
+    expect((await call("/")).headers.get("Cache-Control")).toBe("no-store");
     expect(SITE_POLICY).toMatch(/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; /);
     expect(SITE_POLICY).not.toContain("allow-same-origin");
     expect(SITE_POLICY).toContain("connect-src 'none'");
@@ -836,8 +837,8 @@ describe("a tenant's site, as served", () => {
     await db.query(UPSERT, ["/evil.js", "alert(document.cookie)", "text/javascript", "2026-11-20T06:00:00+00:00"]);
     await db.query(UPSERT, ["/favicon.svg", "<svg/>", "image/svg+xml", "2026-11-20T06:00:00+00:00"]);
 
-    expect((await call("/t/alpha/evil.js", { session })).status).toBe(404);
-    expect((await call("/t/alpha/favicon.svg", { session })).headers.get("Content-Type")).toBe("image/svg+xml");
+    expect((await call("/evil.js", { session })).status).toBe(404);
+    expect((await call("/favicon.svg", { session })).headers.get("Content-Type")).toBe("image/svg+xml");
   });
 });
 

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from fakes import SqliteD1
 
-from cyris.adapters.output.hosted_pages import SITE_PATH, HostedPages, tenant_site
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS, HostedPages
 from cyris.adapters.store.d1 import QueryResult
 from cyris.adapters.store.tenant_gateway import HOSTED_SCHEMA_PATH, apply_hosted_schema
 
@@ -172,11 +172,24 @@ def test_a_refused_write_fails_the_publish_rather_than_raise() -> None:
     assert not HostedPages(db, now=lambda: AT).publish(_pages(), "2026-11-18-morning")
 
 
-def test_the_tenants_site_is_its_path_on_the_hosted_domain() -> None:
-    assert tenant_site("cyris-hosted.example.workers.dev", "alpha") == (
-        "cyris-hosted.example.workers.dev/t/alpha"
+def test_a_reader_url_names_an_issue_by_its_compact_date_and_its_periods_fixed_number() -> None:
+    """No tenant id in any URL: the site is the reader host's root, the tenant the session's."""
+    links = READER_SITE_LINKS
+
+    assert links.issue("2026-11-23", "morning") == "/20261123-1"
+    assert links.issue("2026-11-23", "evening") == "/20261123-2"
+    assert links.raw("2026-11-23", "evening") == "/20261123-2-raw"
+    assert links.archive == "/issues"
+    assert links.favicon == "/favicon.svg"
+    assert links.archive_url("https://app.example") == "https://app.example/issues"
+    assert links.raw_url("https://app.example", "2026-11-23", "morning") == (
+        "https://app.example/20261123-1-raw"
     )
-    assert SITE_PATH == "/t/{tenant}"
+
+
+def test_a_period_with_no_issue_number_has_no_reader_url() -> None:
+    with pytest.raises(ValueError, match="noon"):
+        READER_SITE_LINKS.issue("2026-11-23", "noon")
 
 
 def test_the_pages_table_is_the_hosted_schemas_and_never_a_self_hosted_stores() -> None:

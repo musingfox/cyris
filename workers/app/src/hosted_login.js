@@ -6,7 +6,8 @@
 //   GET  /login            the form that asks for a link
 //   POST /login            mails a link if the address is on the list; one answer either way
 //   GET  /login/confirm    the page the link opens: it moves the token from the fragment into a form
-//   POST /login/confirm    spends the link, sets the session cookie, and sends the reader to /t/<tenant>/
+//   POST /login/confirm    spends the link, sets the session cookie, and sends the reader to /, the
+//                          latest issue of the tenant the session names (ADR-0029)
 //   GET  /logout           the sign-out button
 //   POST /logout           ends the session
 //
@@ -224,7 +225,7 @@ export async function handleLogin(request, deps) {
     if (!redeemed) {
       return page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400 });
     }
-    return redirect(`/t/${redeemed.tenant}/`, sessionCookie(session));
+    return redirect("/", sessionCookie(session));
   }
 
   // /logout

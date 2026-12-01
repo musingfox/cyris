@@ -166,7 +166,7 @@ export async function addNewsletterSource({ db, params }) {
 
 // What decides whether a tenant's runs, issues and pages are its own (scripts/hosted_check.py):
 // its tables and their row counts, its sources, which sources its stored articles came from, its
-// runs, its issues, and the page /t/<tenant>/ serves, by path and SHA-256. A table the tenant
+// runs, its issues, and the page its readers' / serves, by path and SHA-256. A table the tenant
 // does not have yet reads as empty, and a site with no page as null. Its queued newsletters are
 // listed by sender and subject, never by body, so the operator can see an issue reach each
 // tenant it was sent to, and read the code in the subject of Gmail's forwarding confirmation

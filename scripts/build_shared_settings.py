@@ -12,7 +12,8 @@ the template, a script under `static/` or a catalog is committed with the file r
 What the file holds, so the Worker serves the page exactly as the local edition does:
 
 * `pages`: each catalog's page, with the SHA-256 of each inline script and style, which the
-  Worker's policy allows and nothing else inline.
+  Worker's policy allows and nothing else inline. Its archive and icon links are the reader
+  site's (`hosted_pages.ReaderSiteLinks`, ADR-0029), the one way it differs from the local page.
 * `files`: each `/static/` path a page loads, and each module those import, with its type and its
   ETag; and each catalog's browser messages, `/static/i18n/<tag>.json`, as `TriageServer` serves
   them.
@@ -31,6 +32,7 @@ import re
 import sys
 from pathlib import Path, PurePosixPath
 
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.entrypoints.triage_server import (
     BROWSER_MESSAGES,
     STATIC_DIR,
@@ -100,7 +102,7 @@ def build() -> dict:
     files: dict[str, dict[str, str]] = {}
     loaded: list[str] = []
     for tag in catalogs():
-        html = render_settings_page(tag)
+        html = render_settings_page(tag, READER_SITE_LINKS)
         pages[tag] = {"html": html}
         for name, rule in INLINE.items():
             pages[tag][name] = [_hash(block) for block in rule.findall(html)]

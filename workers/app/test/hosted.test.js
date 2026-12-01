@@ -1027,8 +1027,12 @@ describe("the hosted Worker's two hosts", () => {
     ["POST", "/login/confirm"],
     ["GET", "/logout"],
     ["POST", "/logout"],
-    ["GET", "/t/alpha/"],
-    ["GET", "/t/alpha/settings"],
+    ["GET", "/"],
+    ["GET", "/issues"],
+    ["GET", "/20261118-1"],
+    ["GET", "/20261118-2-raw"],
+    ["GET", "/favicon.svg"],
+    ["GET", "/settings"],
     ["GET", "/api/settings"],
     ["GET", "/static/settings.js"],
     ["GET", "/privacy"],
@@ -1080,20 +1084,37 @@ describe("the hosted Worker's two hosts", () => {
     }
   });
 
-  it("still serve the reader's paths on the reader host", async () => {
+  it("still serve the reader's paths on the reader host, the site's pages at its root", async () => {
     const { deps } = recordingDeps();
 
-    const page = await handleHostedRequest(await operator("GET", "/t/alpha/", { host: APP, signedIn: false }), ENV, deps);
+    for (const path of ["/", "/issues", "/20261118-1", "/20261118-2-raw", "/favicon.svg", "/settings"]) {
+      const page = await handleHostedRequest(await operator("GET", path, { host: APP, signedIn: false }), ENV, deps);
+      // No session: the reader is sent to sign in on this host.
+      expect(page.status, path).toBe(302);
+      expect(page.headers.get("Location"), path).toBe("/login");
+    }
     const legal = await handleHostedRequest(await operator("GET", "/privacy", { host: APP, signedIn: false }), ENV, deps);
-
-    // No session: the reader is sent to sign in on this host.
-    expect(page.status).toBe(302);
-    expect(page.headers.get("Location")).toBe("/login");
     expect(legal.status).toBe(200);
   });
 
   it("answer 404 on the reader host for a path no reader route matches, and never fall through to the operator's", async () => {
-    for (const path of ["/", "/settings", "/hosted", "/hostedx/tenants/alpha/report", "/anything"]) {
+    // A path of no page's shape is one of the Worker's routes or none: the old /t/<tenant>/ site,
+    // the files' own names, an issue number no period has, the interest map while it is off.
+    for (const path of [
+      "/t/alpha/",
+      "/t/alpha/settings",
+      "/index.html",
+      "/2026-11-18-morning",
+      "/20261118-3",
+      "/issues/",
+      "/settings/",
+      "/interest",
+      "/static",
+      "/api/nothing",
+      "/hosted",
+      "/hostedx/tenants/alpha/report",
+      "/anything",
+    ]) {
       for (const signedIn of [true, false]) {
         const { deps, calls } = recordingDeps();
         const response = await handleHostedRequest(await operator("GET", path, { host: APP, signedIn }), ENV, deps);
@@ -1219,8 +1240,8 @@ describe("the hosted Worker's operator routes", () => {
       await handleHostedRequest(await operator("GET", "/hosted/tenants/charlie/report"), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { signedIn: false }), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/hosted/nothing"), ENV, hostedDeps()),
-      await handleHostedRequest(await operator("GET", "/t/alpha/", { signedIn: false, host: APP }), ENV, hostedDeps()),
-      await handleHostedRequest(await operator("GET", "/t/alpha/", { signedIn: false }), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/", { signedIn: false, host: APP }), ENV, hostedDeps()),
+      await handleHostedRequest(await operator("GET", "/", { signedIn: false }), ENV, hostedDeps()),
       await handleHostedRequest(await operator("GET", "/hosted/tenants/alpha/report", { host: APP }), ENV, hostedDeps()),
     ];
 

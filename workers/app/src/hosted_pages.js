@@ -1,25 +1,43 @@
-// A hosted tenant's site: the pages its runs stored in its own Durable Object, served under
-// /t/<tenant>/ to a reader signed in to that tenant (hosted_router.js). The run renders them in its container and writes them into
-// the tenant's `hosted_pages` table (src/cyris/adapters/output/hosted_pages.py); this module only
-// reads them back. docs/decisions/0029-a-hosted-tenants-pages-live-in-its-durable-object.md.
+// A hosted tenant's site: the pages its runs stored in its own Durable Object, served at the root
+// of the reader host to a reader signed in to that tenant, the tenant the session names; no URL
+// names a tenant (hosted_router.js). The run renders them in its container and writes them into
+// the tenant's `hosted_pages` table (src/cyris/adapters/output/hosted_pages.py), under their file
+// names; this module only reads them back, by the reader URL each is served at.
+// docs/decisions/0029-a-hosted-tenants-pages-live-in-its-durable-object.md.
 // No workerd-only imports: vitest runs this under Node.
 //
-//   /t/<tenant>/                   the tenant's latest issue
-//   /t/<tenant>/<date>-<period>    one issue, and its raw page at <date>-<period>-raw,
-//                                  as a Pages project serves them; `.html` is taken too
-//   /t/<tenant>/index.html         the archive, and any asset the site holds (favicon.svg)
-//   /t/<tenant>/interest           the interest map the tenant's last run drew (ADR-0048);
-//                                  off for now, a 404 (INTEREST_MAP_ENABLED below)
+//   /                          the tenant's latest issue
+//   /<YYYYMMDD>-<n>            one issue, stored as /<YYYY-MM-DD>-<period>.html, n its period's
+//                              fixed number (ISSUE_PERIODS)
+//   /<YYYYMMDD>-<n>-raw        its raw page, stored as /<YYYY-MM-DD>-<period>-raw.html
+//   /issues                    the archive, stored as /index.html
+//   /favicon.svg               the site's icon
+//   /interest                  the interest map the tenant's last run drew (ADR-0048); off for
+//                              now, which the router answers as no page (INTEREST_MAP_ENABLED)
 
 import { sized } from "./router.js";
 
-// The tenant's site on the hosted Worker. `SITE_PATH` in src/cyris/adapters/output/hosted_pages.py
-// builds the run's links in the same shape; tests/test_hosted_config.py holds the two together.
-// grade A: where the hosted Worker serves a tenant's pages and the run's links point (ADR-0029).
-export const SITE_ROUTE = /^\/t\/([^/]+)(\/.*)?$/;
+// An issue's reader URL, and its raw page's: the date without dashes, the period's number.
+// `ReaderSiteLinks` in src/cyris/adapters/output/hosted_pages.py builds the run's links in the
+// same shape; tests/test_hosted_config.py holds the two together.
+// grade A: the reader URL's shape, the owner's (2026-11-23, ADR-0029).
+export const ISSUE_ROUTE = /^\/(\d{4})(\d{2})(\d{2})-(\d)(-raw)?$/;
 
-// One file of the flat site, as the run stored it: no directories, no dot segments.
-const PAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+// Each issue number's run period, fixed: `ISSUE_NUMBERS` in src/cyris/adapters/output/hosted_pages.py
+// reversed; tests/test_hosted_config.py holds them.
+// grade A: the reader URL's shape, the owner's (2026-11-23, ADR-0029).
+export const ISSUE_PERIODS = { 1: "morning", 2: "evening" };
+
+// The archive's reader URL; the site's root is the latest issue. `ARCHIVE_PAGE` in
+// src/cyris/adapters/output/hosted_pages.py; tests/test_hosted_config.py holds them.
+export const ARCHIVE_PAGE = "/issues";
+const ARCHIVE_FILE = "/index.html";
+
+// The assets the site holds beside its pages, each served at its own name: the icon every page
+// links (`ReaderSiteLinks.favicon`; tests/test_hosted_config.py holds them).
+export const ASSET_PAGES = ["/favicon.svg"];
+
+const LATEST = "/";
 
 // The type each page is served as, by the extension of the path the Worker itself chose to read,
 // as `CONTENT_TYPES` in src/cyris/adapters/output/hosted_pages.py writes them. The row's own
@@ -31,7 +49,7 @@ export const SERVED_TYPES = {
   ".svg": "image/svg+xml",
 };
 
-// Every response under /t/, and the operator's copy of a tenant's page, carries these
+// Every page of a tenant's site, and the operator's copy of one, carries these
 // (ADR-0033). The sandbox gives the page an opaque origin: its scripts still run, but as no
 // origin at all, so they read no cookie and no other page of this host, a tenant's or the
 // operator's, and every request they make is cross-site. The rest keeps what a script could
@@ -53,6 +71,23 @@ export const INTEREST_PAGE = "/interest";
 // tests/test_hosted_config.py holds them equal.
 // grade A: the owner took the map down unfinished, to finish later (owner, 2026-11-30).
 export const INTEREST_MAP_ENABLED = false;
+
+// The stored path the reader URL `path` names: null for the latest issue, which is looked up, and
+// undefined for a path that is no page of the site. Only these shapes are read, so no path a
+// request names reaches any other row.
+export function storedPath(path) {
+  if (path === LATEST) return null;
+  if (path === ARCHIVE_PAGE) return ARCHIVE_FILE;
+  if (ASSET_PAGES.includes(path)) return path;
+  if (path === INTEREST_PAGE) return `${INTEREST_PAGE}.html`;
+  const issue = ISSUE_ROUTE.exec(path);
+  if (!issue || !Object.hasOwn(ISSUE_PERIODS, issue[4])) return undefined;
+  const [, year, month, day, number, raw = ""] = issue;
+  return `/${year}-${month}-${day}-${ISSUE_PERIODS[number]}${raw}.html`;
+}
+
+// Whether `path` is a page of a tenant's site, which the router hands this module.
+export const isSitePath = (path) => storedPath(path) !== undefined;
 
 // The one route a tenant's page may send to (hosted_vote.js). The vote buttons post here.
 export const VOTE_PATH = "/api/vote";
@@ -124,7 +159,7 @@ const LATEST_SQL =
   "JOIN hosted_pages p ON p.path = '/' || d.date || '-' || d.period || '.html' " +
   "ORDER BY d.saved_at DESC, d.rowid DESC LIMIT 1";
 
-// The page /t/<tenant>/ serves, as its row: path and body; undefined for none.
+// The page the site's root serves, as its row: path and body; undefined for none.
 export const latestPage = async (db) => (await db.query(LATEST_SQL, [])).rows[0];
 
 // A page's SHA-256 as hex, over its UTF-8 bytes: what the runbook's check compares the page it
@@ -137,17 +172,9 @@ export async function sha256Hex(text) {
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-// The stored paths a request may name, in the order tried: Pages serves `<name>.html` at the
-// clean URL `<name>`, and an asset or `.html` name at itself.
-function storedPaths(name) {
-  if (name === "") return null;
-  if (!PAGE_NAME.test(name)) return [];
-  return name.includes(".") ? [`/${name}`] : [`/${name}.html`];
-}
-
-// Answers a request under one tenant's site. `rest` is the path after /t/<tenant>, the caller
-// has checked the sign-in and the tenant, and `db` is that tenant's object alone, so no path
-// here can reach another tenant's pages. `deps`: typeScale (type_scale.js, this tenant's own)
+// Answers a request for one page of a tenant's site. `rest` is the reader URL's path (`storedPath`),
+// the caller has checked the sign-in and taken the tenant from it, and `db` is that tenant's
+// object alone, so no path here can reach another tenant's pages. `deps`: typeScale (type_scale.js, this tenant's own)
 // and injectStyle, as router.js takes them. `voteToken`, from a reader's session, is a function
 // answering the token this page's votes carry (hosted_vote.js), or null; with it, an HTML page
 // is served with the token in a <meta> and a policy that lets it post its votes. The operator's
@@ -156,21 +183,11 @@ export async function serveTenantPage(request, { tenant, rest, db, deps, voteTok
   if (request.method !== "GET" && request.method !== "HEAD") {
     return json({ error: "a page takes GET or HEAD" }, 405);
   }
-  // Without the slash, the page's relative links would resolve outside the tenant's site.
-  if (rest === "") return new Response(null, { status: 301, headers: { Location: `/t/${tenant}/` } });
-
-  const name = rest.slice(1);
-  const paths = storedPaths(name);
+  const path = storedPath(rest);
   let row;
   try {
-    if (paths === null) {
-      row = await latestPage(db);
-    } else {
-      for (const path of paths) {
-        row = (await db.query(PAGE_SQL, [path])).rows[0];
-        if (row) break;
-      }
-    }
+    if (path === null) row = await latestPage(db);
+    else if (path !== undefined) row = (await db.query(PAGE_SQL, [path])).rows[0];
   } catch (error) {
     const message = String(error?.message ?? error);
     // A tenant not seeded yet has neither table; that is a site with no page, not a failure.
@@ -182,7 +199,7 @@ export async function serveTenantPage(request, { tenant, rest, db, deps, voteTok
   }
   const contentType = row && servedType(row.path);
   if (!contentType) {
-    return json({ error: paths === null ? `${tenant} has no issue yet` : `${tenant} has no page ${name}` }, 404);
+    return json({ error: path === null ? "no issue yet" : "no such page" }, 404);
   }
 
   const headers = {
