@@ -1085,6 +1085,41 @@ describe("the Sources tab: what a hosted tenant is held to", () => {
     expect(await sourceRows("bravo")).toEqual(bravo);
   });
 
+  // The page names a source as settings.js does, `encodeURIComponent(name)` as one segment, and the
+  // request's URL is parsed as a browser parses it, at the reader site's root, where a page's own
+  // paths sit beside the API's.
+  it.each(["Feeds/Tech", "../settings", "a/../../issues", "a..b", "...", "Two  Words ", "科技新聞", "Café ☕", "100%", "20261118-1"])(
+    "removes the source named %j, and only it",
+    async (name) => {
+      const session = await signIn();
+      const added = await sourceCall(session, "POST", "/api/sources", { name, url: "https://named.example/feed.xml" });
+      expect(added.status).toBe(200);
+      const stored = (await added.json()).name;
+      const others = (await sourceRows("alpha")).filter((row) => row.name !== stored);
+      const bravo = await sourceRows("bravo");
+
+      const removed = await sourceCall(session, "DELETE", `/api/sources/${encodeURIComponent(stored)}`);
+
+      expect(removed.status).toBe(200);
+      expect(await removed.json()).toMatchObject({ ok: true, name: stored });
+      expect(await sourceRows("alpha")).toEqual(others);
+      expect(await sourceRows("bravo")).toEqual(bravo);
+    },
+  );
+
+  // A name that is a whole dot segment is resolved away by the URL parser before any route sees
+  // it, so its DELETE reaches no source: it removes nothing, here or in any other path's place.
+  it.each([".", ".."])("removes nothing for the source named %j, whose segment the URL parser drops", async (name) => {
+    const session = await signIn();
+    expect((await sourceCall(session, "POST", "/api/sources", { name, url: "https://dots.example/feed.xml" })).status).toBe(200);
+    const before = await sourceRows("alpha");
+
+    const removed = await sourceCall(session, "DELETE", `/api/sources/${encodeURIComponent(name)}`);
+
+    expect(removed.status).toBe(404);
+    expect(await sourceRows("alpha")).toEqual(before);
+  });
+
   it.each(RULE_CASES.sources.written)("writes $body.name as the hosted rules make its row", async ({ body, row }) => {
     const session = await signIn();
 
