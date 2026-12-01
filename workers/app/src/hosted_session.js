@@ -21,23 +21,21 @@ export const SESSION_COOKIE = "__Host-reader_session";
 // stranger from filling an inbox (ADR-0033).
 export const SIGN_IN_TTL_MS = 15 * 60 * 1000;
 export const SIGN_IN_GAP_MS = 60 * 1000;
-// The most sign-in links readers may ask for at /login: one address in any hour, one tenant's
-// addresses together in any hour, and every tenant's in any 24 hours. Past one, no link is issued
-// and the answer to /login is the one it always is. The operator's invitation counts against none
-// and is held by none, so the operator can always invite, or re-invite a reader a stranger has
-// held. A session lasts 14 days, so a reader needs one link a fortnight: three an hour covers a
-// second device and a mistyped confirm, and a stranger asking in a reader's name holds that
-// reader until an hour after the asking stops. Ten an hour per tenant is far above a beta
-// tenant's readers, and a flood of one tenant holds no other: its 240 a day at most are under
-// half the deployment's ceiling. A flood of three tenants, about 12 known addresses, reaches the
-// ceiling in about 17 hours and holds every tenant (ADR-0033). The ceiling, 500 a day, is a cost
-// backstop only, a hundred times the beta's few links a day: held for a month it is 15,000
-// mails, about five dollars past Workers Paid's included 3,000.
-// grade A: no one asking at /login can spend the operator's Email Service quota or hold a reader
-// out for long (ADR-0033).
+// The most sign-in links readers may ask for at /login: one address in any hour, and one tenant
+// in any 24 hours. Past one, no link is issued and the answer to /login is the one it always is.
+// The operator's invitation counts against neither and is held by neither, so the operator can
+// always invite, or re-invite a reader a stranger has held. No budget is shared between tenants:
+// a flood of any number of tenants holds only those, and every other tenant's reader is still
+// mailed (ADR-0060). A session lasts 14 days, so a reader needs one link a fortnight: three an
+// hour covers a second device and a mistyped confirm, and ten a day covers a day of both. A
+// stranger asking in a reader's name holds that reader until an hour after the asking stops, or,
+// past ten in a day, until those asks are a day old. The cost of a flood is at most ten mails a
+// day per tenant: for every tenant of a 100-tenant beta held for a month, 30,000 mails, about
+// ten dollars past Workers Paid's included 3,000.
+// grade A: no one asking at /login can spend more than a tenant's share of the operator's Email
+// Service quota, or hold another tenant's reader out at all (ADR-0060).
 export const SIGN_IN_ADDRESS_CAP = 3;
-export const SIGN_IN_TENANT_CAP = 10;
-export const SIGN_IN_DAILY_CEILING = 500;
+export const SIGN_IN_TENANT_DAILY_CAP = 10;
 export const SIGN_IN_HOUR_MS = 60 * 60 * 1000;
 export const SIGN_IN_DAY_MS = 24 * 60 * 60 * 1000;
 // How long a session lasts from the sign-in that made it.

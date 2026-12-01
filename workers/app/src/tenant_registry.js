@@ -29,11 +29,10 @@ import { dumpObject } from "./sqlite_dump.js";
 import {
   SESSION_TTL_MS,
   SIGN_IN_ADDRESS_CAP,
-  SIGN_IN_DAILY_CEILING,
   SIGN_IN_DAY_MS,
   SIGN_IN_GAP_MS,
   SIGN_IN_HOUR_MS,
-  SIGN_IN_TENANT_CAP,
+  SIGN_IN_TENANT_DAILY_CAP,
   SIGN_IN_TTL_MS,
   VOTE_TOKEN_TTL_MS,
   isEmail,
@@ -82,10 +81,10 @@ export const REGISTRY_NAME = "cyris:registry";
 // (run_queue.js) holds every hosted run. `inbound_addresses.address` is a newsletter address's
 // random local part (inbound_address.js); a revoked address is deleted, so a row is an address
 // that takes mail. The sign-in (ADR-0033) has four: `members`, the operator's invite list, one
-// tenant per address; `invites`, each single-use sign-in link, the operator's invitation and
-// every later one alike, keyed by its token's SHA-256 in `code` and never by the token;
-// `sessions`, keyed the same way; and `sign_in_asks`, each link a reader asked for at /login,
-// kept a day so the caps on asking can count it. `vote_key` is the one key that signs a vote
+// tenant per address and one address per tenant (ADR-0060); `invites`, each single-use sign-in
+// link, the operator's invitation and every later one alike, keyed by its token's SHA-256 in
+// `code` and never by the token; `sessions`, keyed the same way; and `sign_in_asks`, each link a
+// reader asked for at /login, kept a day so the caps on asking can count it. `vote_key` is the one key that signs a vote
 // token (ADR-0039), made on first use and never read outside this object. `spend_rollup` is each
 // tenant's AI spend per UTC month, which its runs report through SpendGateway (hosted_spend.js),
 // and `tenants.monthly_ai_budget_usd` the allowance a run is checked against as it starts
@@ -552,8 +551,10 @@ export class TenantRegistry extends DurableObject {
   // `{refused, status}`, the HTTP status the operator's route answers with.
 
   // Puts `email` on `tenant`'s invite list and answers `{member}`, its row. An address belongs to
-  // one tenant: inviting it to a second is refused, and inviting it again to its own keeps the row.
-  // A deleted tenant takes no member again.
+  // one tenant, and a tenant has one reader (ADR-0060): inviting an address to a second tenant, or
+  // a second address to a tenant, is refused, and inviting the reader again keeps the row. To
+  // change a tenant's address, the operator revokes the old one first. A deleted tenant takes no
+  // member again.
   invite(tenant, rawEmail, { now = new Date() } = {}) {
     const email = normalEmail(rawEmail);
     const row = this.tenant(tenant);
@@ -565,6 +566,8 @@ export class TenantRegistry extends DurableObject {
     if (held && held.tenant_id !== tenant) {
       return { refused: `${email} is already invited to ${held.tenant_id}`, status: 409 };
     }
+    const [reader] = held ? [] : sql.exec("SELECT email FROM members WHERE tenant_id = ?", tenant).toArray();
+    if (reader) return { refused: `${tenant} already has a reader, ${reader.email}; revoke it first`, status: 409 };
     if (!held) sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", email, tenant, stamp(now));
     return { member: { ...sql.exec(MEMBER_SQL, email).one() } };
   }
@@ -604,9 +607,9 @@ export class TenantRegistry extends DurableObject {
   // address always gets its link. A reader's own ask also gets `{refused}`, and no row, when the
   // address was sent a link less than SIGN_IN_GAP_MS ago, which that link still serves, or when a
   // cap on asking is reached, `capped` naming which: SIGN_IN_ADDRESS_CAP asks for the address in
-  // an hour, SIGN_IN_TENANT_CAP for its tenant's addresses in an hour, or SIGN_IN_DAILY_CEILING
-  // for everyone in a day. Only an ask that is issued a link writes a `sign_in_asks` row, kept a
-  // day, so that table holds at most SIGN_IN_DAILY_CEILING rows.
+  // an hour, or SIGN_IN_TENANT_DAILY_CAP for its tenant in a day. No cap counts another tenant's
+  // asks (ADR-0060). Only an ask that is issued a link writes a `sign_in_asks` row, kept a day, so
+  // that table holds at most SIGN_IN_TENANT_DAILY_CAP rows a tenant.
   issueSignIn(rawEmail, codeHash, { now = new Date(), invitation = false } = {}) {
     const email = normalEmail(rawEmail);
     const sql = this.ctx.storage.sql;
@@ -639,15 +642,11 @@ export class TenantRegistry extends DurableObject {
     if (count("invites WHERE email = ? AND used_at IS NULL AND created_at > ?", email, since(SIGN_IN_GAP_MS)) > 0) {
       return { refused: "a link was sent less than a minute ago" };
     }
-    const hour = since(SIGN_IN_HOUR_MS);
-    if (count("sign_in_asks WHERE email = ? AND asked_at > ?", email, hour) >= SIGN_IN_ADDRESS_CAP) {
+    if (count("sign_in_asks WHERE email = ? AND asked_at > ?", email, since(SIGN_IN_HOUR_MS)) >= SIGN_IN_ADDRESS_CAP) {
       return { refused: `${SIGN_IN_ADDRESS_CAP} links were sent to this address in an hour`, capped: "address" };
     }
-    if (count("sign_in_asks WHERE tenant_id = ? AND asked_at > ?", tenant, hour) >= SIGN_IN_TENANT_CAP) {
-      return { refused: `${SIGN_IN_TENANT_CAP} links were sent to ${tenant}'s readers in an hour`, capped: "tenant" };
-    }
-    if (count("sign_in_asks WHERE asked_at > ?", since(SIGN_IN_DAY_MS)) >= SIGN_IN_DAILY_CEILING) {
-      return { refused: `${SIGN_IN_DAILY_CEILING} links were sent in a day`, capped: "daily" };
+    if (count("sign_in_asks WHERE tenant_id = ? AND asked_at > ?", tenant, since(SIGN_IN_DAY_MS)) >= SIGN_IN_TENANT_DAILY_CAP) {
+      return { refused: `${SIGN_IN_TENANT_DAILY_CAP} links were sent to ${tenant}'s reader in a day`, capped: "tenant" };
     }
     return null;
   }

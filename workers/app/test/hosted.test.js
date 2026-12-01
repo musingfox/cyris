@@ -173,15 +173,14 @@ describe("a hosted tenant's run container", () => {
     expect(embedderless.container.starts).toHaveLength(1);
   });
 
-  it("is started with its own members' addresses and no other tenant's", async () => {
+  it("is started with its own reader's address and no other tenant's", async () => {
     const { object, container, env } = await runObject("alpha");
     await tenantRegistry(env).invite("alpha", "Reader@Mail.example");
-    await tenantRegistry(env).invite("alpha", "partner@mail.example");
     await tenantRegistry(env).invite("bravo", "other@mail.example");
 
     await object.startRun({ period: "morning" });
 
-    expect(container.starts[0].env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("partner@mail.example,reader@mail.example");
+    expect(container.starts[0].env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("reader@mail.example");
   });
 
   it("names the Worker's two hosts, lower-cased, as its own, which no feed may name", () => {

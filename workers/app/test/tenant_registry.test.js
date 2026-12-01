@@ -7,11 +7,10 @@ import RESERVED_IDS from "../src/hosted_reserved_ids.json" with { type: "json" }
 import {
   SESSION_TTL_MS,
   SIGN_IN_ADDRESS_CAP,
-  SIGN_IN_DAILY_CEILING,
   SIGN_IN_DAY_MS,
   SIGN_IN_GAP_MS,
   SIGN_IN_HOUR_MS,
-  SIGN_IN_TENANT_CAP,
+  SIGN_IN_TENANT_DAILY_CAP,
   SIGN_IN_TTL_MS,
 } from "../src/hosted_session.js";
 import { REGISTRY_NAME, REGISTRY_SCHEMA, TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
@@ -50,6 +49,26 @@ describe("the registry's sign-in", () => {
     expect(registry.invite("charlie", "cy@example.com")).toMatchObject({ status: 404 });
     expect(registry.invite("alpha", "not an address")).toMatchObject({ status: 400 });
     expect(registry.members("alpha", { now: AT })).toEqual([{ email: "ana@example.com", created_at: STAMP, sessions: 0 }]);
+  });
+
+  it("holds one address on a tenant's list: another is refused until the operator revokes the first", () => {
+    const registry = signInRegistry();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+    registry.redeemSignIn("h-ana", "s-ana", { now: AT });
+
+    expect(registry.invite("alpha", "Al@Example.com", { now: later(1000) })).toEqual({
+      refused: "alpha already has a reader, ana@example.com; revoke it first",
+      status: 409,
+    });
+    expect(registry.members("alpha", { now: AT }).map((member) => member.email)).toEqual(["ana@example.com"]);
+    expect(registry.issueSignIn("al@example.com", "h-al", { now: later(1000) })).toEqual({ refused: "not invited" });
+    expect(registry.session("s-ana", { now: later(1000) })).toMatchObject({ tenant_id: "alpha", email: "ana@example.com" });
+
+    registry.revoke("alpha", "ana@example.com");
+    expect(registry.invite("alpha", "al@example.com", { now: later(2000) }).member).toMatchObject({ email: "al@example.com", tenant_id: "alpha" });
+    expect(registry.members("alpha", { now: AT }).map((member) => member.email)).toEqual(["al@example.com"]);
+    expect(registry.session("s-ana", { now: later(2000) })).toBeNull();
+    expect(registry.invite("alpha", "ana@example.com")).toMatchObject({ status: 409 });
   });
 
   it("issues a link only to an address on a registered tenant's list, for that tenant, keyed by its hash", () => {
@@ -99,37 +118,38 @@ describe("the registry's sign-in", () => {
     expect(ask(registry, "ana@example.com", "h-next", SIGN_IN_HOUR_MS + 1000).tenant).toBe("alpha");
   });
 
-  it("lets one tenant's addresses ask for at most SIGN_IN_TENANT_CAP links in any hour, holding no other tenant", () => {
+  it("lets one tenant's reader ask for at most SIGN_IN_TENANT_DAILY_CAP links in any day, holding no other tenant", () => {
     const registry = signInRegistry();
-    const cohort = Array.from({ length: SIGN_IN_TENANT_CAP }, (_, i) => `reader${i}@example.com`);
-    for (const email of cohort) registry.invite("alpha", email, { now: AT });
-    for (const email of cohort) expect(ask(registry, email, `h-${email}`).tenant).toBe("alpha");
+    // ana asks as often as the address's cap lets her, an hour's worth at a time.
+    const asks = [];
+    for (let ms = 0; asks.length < SIGN_IN_TENANT_DAILY_CAP; ms += SIGN_IN_HOUR_MS / SIGN_IN_ADDRESS_CAP + 1000) asks.push(ms);
+    for (const ms of asks) expect(ask(registry, "ana@example.com", `h-${ms}`, ms).tenant).toBe("alpha");
+    const last = asks.at(-1);
 
-    expect(ask(registry, "ana@example.com", "h-ana", SIGN_IN_HOUR_MS - 1000)).toMatchObject({ capped: "tenant" });
-    expect(ask(registry, "bea@example.com", "h-bea", SIGN_IN_HOUR_MS - 1000).tenant).toBe("bravo");
-    expect(ask(registry, "ana@example.com", "h-ana", SIGN_IN_HOUR_MS + 1000).tenant).toBe("alpha");
+    expect(ask(registry, "ana@example.com", "h-held", last + SIGN_IN_HOUR_MS)).toMatchObject({ capped: "tenant" });
+    expect(ask(registry, "bea@example.com", "h-bea", last + SIGN_IN_HOUR_MS).tenant).toBe("bravo");
+    // A day after her first ask, one more is let through.
+    expect(ask(registry, "ana@example.com", "h-next", SIGN_IN_DAY_MS + 1000).tenant).toBe("alpha");
   });
 
-  it("holds every ask past SIGN_IN_DAILY_CEILING in a day, which one tenant's flood cannot reach", () => {
+  it("holds no tenant's reader for a flood of any number of other tenants, sharing no budget between them", () => {
     const registry = signInRegistry();
-    // A day of alpha's readers asking as fast as anyone may: four addresses, each every gap.
-    const flood = ["ana", "al", "amy", "abe"].map((name) => `${name}@example.com`);
-    for (const email of flood.slice(1)) registry.invite("alpha", email, { now: AT });
+    // Twenty tenants, each reader asked for as fast as anyone may, a whole day long: under the
+    // shared daily ceiling this replaced, three were enough to hold every tenant.
+    const flooded = Array.from({ length: 20 }, (_, i) => [`flood${i}`, `reader${i}@example.com`]);
+    for (const [tenant, email] of flooded) {
+      registry.register(tenant, { now: AT });
+      registry.invite(tenant, email, { now: AT });
+    }
     let issued = 0;
     for (let ms = 0; ms < SIGN_IN_DAY_MS; ms += step) {
-      for (const email of flood) if (ask(registry, email, `h-${email}-${ms}`, ms).tenant) issued++;
+      for (const [, email] of flooded) if (ask(registry, email, `h-${email}-${ms}`, ms).tenant) issued++;
     }
-    expect(issued).toBeLessThanOrEqual((SIGN_IN_DAY_MS / SIGN_IN_HOUR_MS + 1) * SIGN_IN_TENANT_CAP);
-    expect(issued).toBeLessThan(SIGN_IN_DAILY_CEILING);
-    expect(ask(registry, "bea@example.com", "h-bea", SIGN_IN_DAY_MS).tenant).toBe("bravo");
+    expect(issued).toBe(flooded.length * SIGN_IN_TENANT_DAILY_CAP);
 
-    // Asks enough to reach the ceiling, from many tenants, hold every reader, bravo's too.
-    const fresh = signInRegistry();
-    for (let i = 0; i < SIGN_IN_DAILY_CEILING; i++) {
-      fresh.ctx.storage.sql.exec("INSERT INTO sign_in_asks (email, tenant_id, asked_at) VALUES (?, ?, ?)", `r${i}@example.com`, `t${i}`, STAMP);
-    }
-    expect(ask(fresh, "bea@example.com", "h-bea", 1000)).toMatchObject({ capped: "daily" });
-    expect(ask(fresh, "bea@example.com", "h-bea", SIGN_IN_DAY_MS + 1000).tenant).toBe("bravo");
+    // bravo's reader, and alpha's, are still each mailed a link, at the flood's height.
+    expect(ask(registry, "bea@example.com", "h-bea", SIGN_IN_DAY_MS - 1000).tenant).toBe("bravo");
+    expect(ask(registry, "ana@example.com", "h-ana", SIGN_IN_DAY_MS - 1000).tenant).toBe("alpha");
   });
 
   it("issues the operator's invitation whatever the gap and the caps, counting it against none", () => {
@@ -139,12 +159,10 @@ describe("the registry's sign-in", () => {
 
     // Held by its cap and inside the gap, ana is still invited again at once.
     expect(invitation(registry, "ana@example.com", "h-invite", SIGN_IN_ADDRESS_CAP * step + 2000).tenant).toBe("alpha");
-    // A cohort invited at once takes nothing from the tenant's readers' hour.
-    const cohort = Array.from({ length: SIGN_IN_TENANT_CAP * 3 }, (_, i) => `reader${i}@example.com`);
-    for (const email of cohort) registry.invite("bravo", email, { now: AT });
-    for (const email of cohort) expect(invitation(registry, email, `h-${email}`).tenant).toBe("bravo");
+    // Invitations however many take nothing from the tenant's day.
+    for (let i = 0; i < SIGN_IN_TENANT_DAILY_CAP * 3; i++) expect(invitation(registry, "bea@example.com", `h-bea-${i}`).tenant).toBe("bravo");
     expect(rows(registry, "sign_in_asks").filter((row) => row.tenant_id === "bravo")).toEqual([]);
-    expect(ask(registry, "bea@example.com", "h-bea").tenant).toBe("bravo");
+    expect(ask(registry, "bea@example.com", "h-bea", step).tenant).toBe("bravo");
     // An invitation still goes only to an address on the list.
     expect(invitation(registry, "stranger@example.com", "h-x")).toEqual({ refused: "not invited" });
   });
@@ -154,7 +172,7 @@ describe("the registry's sign-in", () => {
     const tables = ["members", "invites", "sessions", "tenants", "sign_in_asks"];
     const before = JSON.stringify(tables.map((table) => rows(registry, table)));
 
-    for (let i = 0; i < SIGN_IN_TENANT_CAP * 30; i++) {
+    for (let i = 0; i < SIGN_IN_TENANT_DAILY_CAP * 30; i++) {
       expect(ask(registry, `stranger${i}@example.com`, `h-${i}`)).toEqual({ refused: "not invited" });
     }
 

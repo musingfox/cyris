@@ -12,10 +12,10 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   SIGN_IN_ADDRESS_CAP,
-  SIGN_IN_DAILY_CEILING,
+  SIGN_IN_DAY_MS,
   SIGN_IN_GAP_MS,
   SIGN_IN_HOUR_MS,
-  SIGN_IN_TENANT_CAP,
+  SIGN_IN_TENANT_DAILY_CAP,
   SIGN_IN_TTL_MS,
   tokenHash,
 } from "../src/hosted_session.js";
@@ -371,13 +371,16 @@ describe("the caps on sign-in mail", () => {
   const at = (ms) => vi.setSystemTime(new Date(AT.getTime() + ms));
   const reInvite = (tenant, email) => call(`/hosted/tenants/${tenant}/invite`, { method: "POST", operator: true, body: { email } });
   const mailedTo = (email) => bound.MAIL.sent.filter((mail) => mail.to === email).length;
-  // A stranger asks in `email`'s name `times` times, each a gap apart, from `from` ms on.
-  async function flood(email, times, from = 0) {
+  // A stranger asks in `email`'s name `times` times, each `stride` ms apart, from `from` ms on.
+  async function flood(email, times, from = 0, stride = SIGN_IN_GAP_MS + 1000) {
     for (let i = 0; i < times; i++) {
-      at(from + i * (SIGN_IN_GAP_MS + 1000));
+      at(from + i * stride);
       await ask(email);
     }
   }
+  // As often as the address's cap lets a link through: each ask between two of these is held by
+  // the address's own cap, and writes nothing.
+  const PACE = SIGN_IN_HOUR_MS / SIGN_IN_ADDRESS_CAP + 1000;
   beforeEach(() => vi.spyOn(console, "warn").mockImplementation(() => {}));
 
   it("let a reader a stranger asked for five times sign in again within the hour, and be re-invited at once (Q1, Q3)", async () => {
@@ -402,27 +405,29 @@ describe("the caps on sign-in mail", () => {
     expect(bound.MAIL.sent.at(-1).to).toBe("ana@example.com");
   });
 
-  it("keep one tenant's flood from every other tenant's readers and from the operator's invitations (Q2)", async () => {
-    // Six of alpha's addresses asked for five times each, as the review's global lockout did.
-    const known = Array.from({ length: 6 }, (_, i) => `known${i}@example.com`);
-    for (const email of known) registry().invite("alpha", email);
-    for (const email of known) await flood(email, 5);
-    expect(bound.MAIL.sent.length).toBeLessThanOrEqual(SIGN_IN_TENANT_CAP);
-    const sent = bound.MAIL.sent.length;
+  it("keep a flood of a few tenants from every other tenant's reader and from the operator's invitations (Q2)", async () => {
+    // alpha's, charlie's and delta's readers asked for as fast as their caps let through, for a
+    // day: under the shared ceiling this replaced, about 17 hours of it held every tenant.
+    await registry().register("delta");
+    registry().invite("charlie", "cy@example.com");
+    registry().invite("delta", "dee@example.com");
+    const flooded = ["ana@example.com", "cy@example.com", "dee@example.com"];
+    for (let ms = 0; ms < SIGN_IN_DAY_MS; ms += PACE) {
+      at(ms);
+      for (const email of flooded) await ask(email);
+    }
+    expect(flooded.map(mailedTo)).toEqual(Array(flooded.length).fill(SIGN_IN_TENANT_DAILY_CAP));
 
-    await ask("ana@example.com");
-    expect(bound.MAIL.sent).toHaveLength(sent);
-    // bravo's reader is mailed, and the operator still invites to alpha.
+    // At the flood's end, bravo's reader is mailed, and the operator still invites to alpha.
+    const sent = bound.MAIL.sent.length;
     await ask("bea@example.com");
+    expect(bound.MAIL.sent).toHaveLength(sent + 1);
     expect(bound.MAIL.sent.at(-1).to).toBe("bea@example.com");
     expect((await (await reInvite("alpha", "ana@example.com")).json()).mail).toMatchObject({ sent: true });
-    // A cohort the operator invites at once is mailed whole, and takes none of its tenant's hour:
-    // once the gap has passed, each of its readers may still ask.
-    const cohort = Array.from({ length: SIGN_IN_TENANT_CAP * 3 }, (_, i) => `cohort${i}@example.com`);
-    for (const email of cohort) expect((await (await reInvite("charlie", email)).json()).mail).toMatchObject({ sent: true });
-    at(5 * (SIGN_IN_GAP_MS + 1000));
-    for (const email of cohort.slice(0, SIGN_IN_TENANT_CAP)) await ask(email);
-    expect(cohort.slice(0, SIGN_IN_TENANT_CAP).map(mailedTo)).toEqual(Array(SIGN_IN_TENANT_CAP).fill(2));
+    // The invitation takes none of alpha's day: ana's own ask a day after the flood's first is mailed.
+    at(SIGN_IN_DAY_MS + 1000);
+    await ask("ana@example.com");
+    expect(mailedTo("ana@example.com")).toBe(SIGN_IN_TENANT_DAILY_CAP + 2);
   });
 
   it("answer an ask past any cap as they answer an address off the list, and mail none", async () => {
@@ -437,22 +442,13 @@ describe("the caps on sign-in mail", () => {
     await flood("ana@example.com", SIGN_IN_ADDRESS_CAP);
     at(SIGN_IN_ADDRESS_CAP * (SIGN_IN_GAP_MS + 1000));
     expect(await held("ana@example.com")).toEqual(await unlisted());
-    // The tenant's cap, reached by bravo's readers.
-    for (let i = 0; i < SIGN_IN_TENANT_CAP; i++) {
-      registry().invite("bravo", `b${i}@example.com`);
-      await ask(`b${i}@example.com`);
-    }
+    // The tenant's cap, reached by bravo's reader over the day.
+    await flood("bea@example.com", SIGN_IN_TENANT_DAILY_CAP, 0, PACE);
+    at(SIGN_IN_TENANT_DAILY_CAP * PACE);
     expect(await held("bea@example.com")).toEqual(await unlisted());
-    // The deployment's ceiling, reached by asks of other tenants.
-    const sql = registry().ctx.storage.sql;
-    for (let i = 0; i < SIGN_IN_DAILY_CEILING; i++) {
-      sql.exec("INSERT INTO sign_in_asks (email, tenant_id, asked_at) VALUES (?, ?, ?)", `r${i}@example.com`, `t${i}`, "2026-11-20T06:00:00+00:00");
-    }
-    registry().invite("charlie", "cy@example.com");
-    expect(await held("cy@example.com")).toEqual(await unlisted());
 
     const lines = console.warn.mock.calls.flat().join("\n");
-    expect(lines.split("\n")).toEqual(["address", "tenant", "daily"].map((cap) => `sign-in mail held: the ${cap} cap on asking is reached`));
+    expect(lines.split("\n")).toEqual(["address", "tenant"].map((cap) => `sign-in mail held: the ${cap} cap on asking is reached`));
     expect(lines).not.toMatch(/@/);
   });
 
@@ -460,7 +456,7 @@ describe("the caps on sign-in mail", () => {
     const tables = ["members", "invites", "sessions", "tenants", "sign_in_asks"];
     const before = JSON.stringify(tables.map(rows));
 
-    for (let i = 0; i < SIGN_IN_TENANT_CAP * 6; i++) await ask(`stranger${i}@example.com`);
+    for (let i = 0; i < SIGN_IN_TENANT_DAILY_CAP * 6; i++) await ask(`stranger${i}@example.com`);
 
     expect(JSON.stringify(tables.map(rows))).toBe(before);
     expect(bound.MAIL.sent).toEqual([]);
@@ -614,6 +610,10 @@ describe("the operator's routes and a tenant session", () => {
 
     const elsewhere = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
     expect(elsewhere.status).toBe(409);
+    // charlie has its one reader; another address waits until the operator revokes cy.
+    const second = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cyd@example.com" } });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "charlie already has a reader, cy@example.com; revoke it first" });
     const unregistered = await call("/hosted/tenants/delta/invite", { method: "POST", operator: true, body: { email: "d@example.com" } });
     expect(unregistered.status).toBe(404);
     const noAddress = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: {} });
@@ -857,7 +857,7 @@ describe("the sign-in mail", () => {
   });
 
   it("carries the legal pages' links in the operator's invitation too, each answering 200", async () => {
-    const invited = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
+    const invited = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
     const mail = bound.MAIL.sent.at(-1);
 
     expect(invited.status).toBe(200);
