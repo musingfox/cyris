@@ -13,6 +13,7 @@ import { TICK_IDENTITY } from "../src/hosted_account.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, SIGN_IN_TENANT_DAILY_CAP, SIGN_IN_TTL_MS, formToken, tokenHash } from "../src/hosted_session.js";
 import { DUMP_FORMAT } from "../src/sqlite_dump.js";
+import { TenantDb } from "../src/tenant_db.js";
 import { TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
@@ -516,6 +517,46 @@ describe("a reader's deletion", () => {
     expect(registry().tenant("alpha")).toMatchObject({ status: "active", deletion_reminded_at: null });
   });
 
+  it("erases at a later tick what a failed erase left, recording each try, until it is done", async () => {
+    await confirmed();
+    registry().register("bravo", { status: "paused" });
+    vi.spyOn(TenantDb.prototype, "erase").mockRejectedValueOnce(new Error("storage hiccup"));
+
+    vi.setSystemTime(DUE);
+    await worker.scheduled();
+    expect(registry().tenant("alpha")).toMatchObject({ status: "deleted", erased_at: null });
+    expect(dbOf("alpha").tables()).not.toEqual({});
+
+    const next = new Date(DUE.getTime() + 60 * 60 * 1000);
+    vi.setSystemTime(next);
+    await worker.scheduled();
+    vi.setSystemTime(new Date(next.getTime() + 60 * 60 * 1000));
+    await worker.scheduled();
+
+    expect(dbOf("alpha").tables()).toEqual({});
+    expect(registry().tenant("alpha").erased_at).toBe(next.toISOString().replace(".000Z", "+00:00"));
+    expect(registry().audit("alpha").accesses.map(({ identity, method, path, at }) => [identity, method, path, at])).toEqual([
+      [TICK_IDENTITY, "TICK", "/hosted/tenants/alpha/delete", DUE.toISOString().replace(".000Z", "+00:00")],
+      [TICK_IDENTITY, "TICK", "/hosted/tenants/alpha/delete", next.toISOString().replace(".000Z", "+00:00")],
+    ]);
+  });
+
+  it("erases at the next tick what the operator's deletion left when its erase failed", async () => {
+    registry().register("alpha", { status: "paused" });
+    vi.spyOn(TenantDb.prototype, "erase").mockRejectedValueOnce(new Error("storage hiccup"));
+    await call("/hosted/tenants/bravo/delete", { method: "POST", operator: true, origin: null }).catch(() => null);
+    expect(registry().tenant("bravo")).toMatchObject({ status: "deleted", erased_at: null });
+    expect(dbOf("bravo").tables()).not.toEqual({});
+
+    await worker.scheduled();
+
+    expect(dbOf("bravo").tables()).toEqual({});
+    expect(registry().tenant("bravo").erased_at).toBe("2026-12-02T06:00:00+00:00");
+    expect(registry().audit("bravo").accesses.map(({ identity, method }) => [identity, method])).toEqual([
+      [OPERATOR, "POST"],
+      [TICK_IDENTITY, "TICK"],
+    ]);
+  });
 });
 
 describe("signing out of every device", () => {

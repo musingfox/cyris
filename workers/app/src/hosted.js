@@ -21,7 +21,7 @@ import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
-import { createAccountLinks, createMailer, deletionMail, pendingPage, settleDeletion } from "./hosted_account.js";
+import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { createSignIn } from "./hosted_login.js";
@@ -38,7 +38,7 @@ import { registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
 import { answerQuery, tenantDb, tenantRows } from "./tenant_db.js";
 import { tenantRegistry } from "./tenant_registry.js";
-import { ACTIVE, PENDING_DELETION } from "./tenant_status.js";
+import { ACTIVE, DELETED, PENDING_DELETION } from "./tenant_status.js";
 
 export { OperatorAlertGateway } from "./hosted_alerts.js";
 export { TenantContainer } from "./hosted_container.js";
@@ -56,6 +56,14 @@ async function copySchedule(tenant) {
   return schedule ? writeSchedule({ db: tenantDb(env, tenant), schedule }) : false;
 }
 
+// Empties a deleted tenant's own object and marks it so in the registry: until the mark is set,
+// the tick erases it again (`finishErase`, ADR-0061). Answers the tables it held.
+async function eraseTenant(tenant) {
+  const { tables } = await tenantDb(env, tenant).erase();
+  await tenantRegistry(env).tenantErased(tenant);
+  return tables;
+}
+
 // The registry first: once it holds the tenant as deleted, no run, poll, mail or reader reaches
 // its object, which is then emptied. R2 is left alone (ADR-0059). The operator's delete route
 // deletes this way; the tick's end of a reader's grace period (ADR-0061) empties the object the
@@ -63,7 +71,7 @@ async function copySchedule(tenant) {
 async function deleteTenant(tenant) {
   const answer = await tenantRegistry(env).deleteTenant(tenant);
   if (answer.refused) return answer;
-  const { tables } = await tenantDb(env, tenant).erase();
+  const tables = await eraseTenant(tenant);
   return { ...answer, tables, last_export: await lastExport(env, tenant) };
 }
 
@@ -294,7 +302,8 @@ const hosted = {
   // digest_runs cannot be read gets no catch-up. One tenant's failure is logged and leaves the
   // others' polls and ticks alone. A tenant whose deletion is pending is neither polled nor
   // ticked: the tick only reminds its reader as the end nears, and deletes it once it is due
-  // (`settleDeletion`, ADR-0061).
+  // (`settleDeletion`, ADR-0061). A deleted tenant whose object is not yet known emptied is
+  // erased again (`finishErase`).
   async scheduled() {
     const tick = { started: Date.now(), calls: 0, polls: [], queued: 0 };
     const call = (what) => {
@@ -340,25 +349,34 @@ const hosted = {
   },
 };
 
-// Each tenant whose deletion is pending, one after another: its reminder, or its deletion once it
-// is due. One tenant's failure is logged and leaves the others alone.
+// Each deleted tenant whose object is not yet known emptied, its erase again; then each tenant
+// whose deletion is pending, its reminder, or its deletion once it is due.
 async function settleDeletions(registry) {
   const now = new Date();
   const deps = {
+    recordAccess: (access) => registry.recordAccess(access),
     deleteDue: (tenant, access) => registry.deleteDueTenant(tenant, access),
-    erase: (tenant) => tenantDb(env, tenant).erase(),
+    erase: eraseTenant,
     tenant: (tenant) => registry.tenant(tenant),
     members: (tenant) => registry.members(tenant),
     language: tenantLanguage,
     send: accountMailer(),
     reminded: (tenant) => registry.deletionReminded(tenant),
   };
-  for (const row of await registry.tenants({ status: PENDING_DELETION })) {
+  const unerased = (await registry.tenants({ status: DELETED })).filter((row) => !row.erased_at);
+  await settleEach(unerased, "unfinished erase", (row) => finishErase(row, deps));
+  await settleEach(await registry.tenants({ status: PENDING_DELETION }), "pending deletion", (row) => settleDeletion(row, now, deps));
+}
+
+// `settle(row)` for each of `rows`, one after another, what it did logged as `what`. One tenant's
+// failure is logged and leaves the others alone.
+async function settleEach(rows, what, settle) {
+  for (const row of rows) {
     try {
-      const settled = await settleDeletion(row, now, deps);
-      if (settled.deleted || settled.reminded !== undefined || settled.held) console.log("pending deletion", settled);
+      const settled = await settle(row);
+      if (Object.keys(settled).length > 1) console.log(what, settled);
     } catch (error) {
-      console.log("pending deletion failed", { tenant: row.id, error: String(error?.message ?? error) });
+      console.log(`${what} failed`, { tenant: row.id, error: String(error?.message ?? error) });
     }
   }
 }

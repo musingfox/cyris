@@ -95,10 +95,11 @@ export const REGISTRY_NAME = "cyris:registry";
 // (ai_budget.js, ADR-0038). `audit_log` is the operator's audit log, one row for each operator
 // request that reached tenant data (hosted_audit.js, ADR-0056). A reader's own deletion in its
 // grace period is four columns of `tenants`: when it was asked for, when it is due, the status to
-// give back if it is cancelled, and when its reminder was mailed (ADR-0061). `account_links` is
-// each link a reader asked for to confirm a deletion or download an export, keyed by its token's
-// SHA-256 as `invites` is, bound to its purpose, its tenant and the address it was mailed to, and
-// kept a day so the cap on asking can count it.
+// give back if it is cancelled, and when its reminder was mailed (ADR-0061). `tenants.erased_at`
+// is when a deleted tenant's own object was known emptied; until it is set, the tick erases that
+// object again (ADR-0061). `account_links` is each link a reader asked for to confirm a deletion
+// or download an export, keyed by its token's SHA-256 as `invites` is, bound to its purpose, its
+// tenant and the address it was mailed to, and kept a day so the cap on asking can count it.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -112,6 +113,7 @@ CREATE TABLE IF NOT EXISTS tenants (
   deletion_due_at TEXT,
   status_before_deletion TEXT,
   deletion_reminded_at TEXT,
+  erased_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -195,11 +197,12 @@ const ADDED_COLUMNS = [
   ["tenants", "max_digest_times", `INTEGER NOT NULL DEFAULT ${DEFAULT_MAX_DIGEST_TIMES}`],
   ...SPEND_COLUMNS,
   ...DELETION_COLUMNS.map((column) => ["tenants", column, "TEXT"]),
+  ["tenants", "erased_at", "TEXT"],
 ];
 
 const TENANT_COLUMNS =
   "id, status, digest_times, timezone, daily_run_cap, max_digest_times, monthly_ai_budget_usd, " +
-  `${DELETION_COLUMNS.join(", ")}, created_at, updated_at`;
+  `${DELETION_COLUMNS.join(", ")}, erased_at, created_at, updated_at`;
 const TENANT_INSERT = "INSERT INTO tenants (id, status, created_at, updated_at) VALUES (?, ?, ?, ?)";
 // A status named sets it; none named adds an absent tenant as active and leaves a present one alone.
 const TENANT_UPSERT =
@@ -372,6 +375,12 @@ export class TenantRegistry extends DurableObject {
     const record = this.recordAccess(access, { now });
     if (record.refused) return { refused: `the audit log did not record the deletion: ${record.refused}` };
     return this.deleteTenant(id, { now });
+  }
+
+  // Marks deleted `id`'s own object as emptied (TenantDb.erase), so the tick stops erasing it.
+  tenantErased(id, { now = new Date() } = {}) {
+    this.ctx.storage.sql.exec("UPDATE tenants SET erased_at = ? WHERE id = ? AND status = ?", stamp(now), id, DELETED);
+    return { tenant: this.tenant(id) };
   }
 
   // How many rows of `id` each table its deletion empties holds.

@@ -420,7 +420,8 @@ async function operatorRoute(request, url, env, deps) {
 
   // What deleting the tenant would remove, then its deletion (ADR-0059): first the registry's rows
   // that let a reader or a mail in, then every table of its own object. Both answer for a tenant
-  // already deleted, so a deletion cut short between the two is finished by asking again.
+  // already deleted, so a deletion cut short between the two is finished by asking again, or by
+  // the next tick (ADR-0061).
   if (action === "deletion") return json(await deps.deletion(tenant));
   if (action === "delete") {
     const answer = await deps.deleteTenant(tenant);

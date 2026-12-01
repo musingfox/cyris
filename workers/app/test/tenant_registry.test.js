@@ -313,6 +313,7 @@ describe("the registry's schema on a registry an earlier version created", () =>
       "deletion_due_at",
       "status_before_deletion",
       "deletion_reminded_at",
+      "erased_at",
     ]);
     expect(registry.tenants().map(({ id, status, daily_run_cap, max_digest_times }) => [id, status, daily_run_cap, max_digest_times])).toEqual([
       ["alpha", "active", DEFAULT_DAILY_RUN_CAP, DEFAULT_MAX_DIGEST_TIMES],
@@ -373,6 +374,8 @@ describe("the operator's registry", () => {
         deletion_due_at: null,
         status_before_deletion: null,
         deletion_reminded_at: null,
+        // Not deleted, so never erased.
+        erased_at: null,
         created_at: STAMP,
         updated_at: STAMP,
       },
@@ -550,9 +553,11 @@ describe("the registry's account links and pending deletions", () => {
     expect(registry.tenant("alpha").status).toBe("pending_deletion");
     expect(registry.audit("alpha").accesses).toEqual([]);
 
-    expect(registry.deleteDueTenant("alpha", access("alpha"), { now: due }).tenant.status).toBe("deleted");
+    expect(registry.deleteDueTenant("alpha", access("alpha"), { now: due }).tenant).toMatchObject({ status: "deleted", erased_at: null });
     expect(registry.audit("alpha").accesses.map(({ identity, path }) => [identity, path])).toEqual([["system:hourly-tick", "/hosted/tenants/alpha/delete"]]);
     expect(registry.deleteDueTenant("alpha", access("alpha"), { now: due })).toEqual({ refused: "alpha's deletion is not pending" });
+    expect(registry.tenantErased("bravo", { now: due }).tenant.erased_at).toBeNull();
+    expect(registry.tenantErased("alpha", { now: due }).tenant.erased_at).toBe(due.toISOString().replace(".000Z", "+00:00"));
   });
 
   it("ends every session of one tenant at once, and no other tenant's", () => {
@@ -729,8 +734,9 @@ describe("the hosted Worker's hourly tick", () => {
       await registry.setSchedule(tenant, { times: ["08:00", "20:00"], timeZone: "UTC", maxDigestTimes: 2 });
     }
     await registry.deleteTenant("echo");
+    await registry.tenantErased("echo");
     // charlie has a database with a due schedule, but the registry never heard of it; echo's
-    // deletion left its schedule in the registry, and here its database too.
+    // finished deletion left its schedule in the registry, and here its database too.
     for (const tenant of ["alpha", "bravo", "charlie", "delta", "echo"]) scheduled(bound.TENANT_DB, tenant);
     bound.TENANT_DB.gets.length = 0;
     vi.setSystemTime(new Date("2026-11-18T08:00:00Z"));

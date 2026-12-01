@@ -428,8 +428,8 @@ export async function handleCancel(request, { session, formToken, cancel }) {
   return home(answer.refused ? "/" : CANCELLED_PAGE);
 }
 
-// The audit log's record of the tick's deletion of `tenant`: under TICK_IDENTITY, at the path of
-// the operator's own delete route.
+// The audit log's record of the tick's deletion of `tenant`, or of its erase again: under
+// TICK_IDENTITY, at the path of the operator's own delete route.
 const tickAccess = (tenant) => ({ identity: TICK_IDENTITY, tenant, method: "TICK", path: `/hosted/tenants/${tenant}/delete` });
 
 // The tick's part in a pending deletion, for one `row` of the registry's `pending_deletion`
@@ -439,9 +439,10 @@ const tickAccess = (tenant) => ({ identity: TICK_IDENTITY, tenant, method: "TICK
 // then `erase`, which empties the tenant's object. Before then, LEGAL.deletion_reminder_days ahead,
 // one reminder to each member while the registry still holds the same deletion pending, marked
 // once every one is sent, so a failed send is tried again at the next tick. A deletion the
-// registry refuses, a run held, is tried again at the next tick too. Answers what it did.
-// `deps`: `deleteDue(tenant, access)`, `erase(tenant)`, `tenant(tenant)`, `members(tenant)`,
-// `language(tenant)`, `send` (createMailer's) and `reminded(tenant)`.
+// registry refuses, a run held, is tried again at the next tick too, and an erase that fails by
+// `finishErase`. Answers what it did. `deps`: `deleteDue(tenant, access)`, `erase(tenant)`,
+// `tenant(tenant)`, `members(tenant)`, `language(tenant)`, `send` (createMailer's) and
+// `reminded(tenant)`.
 export async function settleDeletion(row, now, deps) {
   const due = Date.parse(row.deletion_due_at);
   if (now.getTime() >= due) {
@@ -463,4 +464,18 @@ export async function settleDeletion(row, now, deps) {
   if (sent.some((answer) => answer.error)) return { tenant: row.id, held: "a reminder was not sent" };
   await deps.reminded(row.id);
   return { tenant: row.id, reminded: sent.length };
+}
+
+// The tick's erase again of `row`, a tenant the registry holds as deleted whose object is not
+// known emptied: a deletion, the operator's or the tick's own, whose erase failed or was cut off.
+// TenantDb.erase empties nothing more on an object already emptied. Recorded in the audit log
+// under TICK_IDENTITY before it acts, each try its own record, and held while the log refuses.
+// `deps`: `recordAccess(access)` and `erase(tenant)`, which marks it done in the registry.
+export async function finishErase(row, deps) {
+  const record = await Promise.resolve()
+    .then(() => deps.recordAccess(tickAccess(row.id)))
+    .catch(() => null);
+  if (!Number.isInteger(record?.recorded)) return { tenant: row.id, held: "the audit log did not record the erase" };
+  await deps.erase(row.id);
+  return { tenant: row.id, erased: true };
 }
