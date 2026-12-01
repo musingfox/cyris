@@ -530,12 +530,15 @@ async function parseAnswer(res) {
 // A write names `same-origin`, so under the hosted Worker's `Referrer-Policy: no-referrer` it
 // sends a Referer to this origin and nowhere else; no route reads one. The Origin a write needs
 // is sent either way: a fetch is in `cors` mode, which no referrer policy nulls.
+// The hosted Worker puts its session's form token in the page and refuses a write without it
+// (ADR-0060); the local server puts none in and reads none.
 async function post(url, body, method = "POST") {
+  const formToken = document.querySelector('meta[name="cyris-form-token"]')?.content;
   let res;
   try {
     res = await fetch(url, {
       method,
-      headers: {"Content-Type": "application/json"},
+      headers: {"Content-Type": "application/json", ...(formToken ? {"X-Cyris-Form-Token": formToken} : {})},
       body: body ? JSON.stringify(body) : undefined,
       redirect: "manual",
       referrerPolicy: "same-origin",

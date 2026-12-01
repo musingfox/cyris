@@ -173,15 +173,14 @@ describe("a hosted tenant's run container", () => {
     expect(embedderless.container.starts).toHaveLength(1);
   });
 
-  it("is started with its own members' addresses and no other tenant's", async () => {
+  it("is started with its own reader's address and no other tenant's", async () => {
     const { object, container, env } = await runObject("alpha");
     await tenantRegistry(env).invite("alpha", "Reader@Mail.example");
-    await tenantRegistry(env).invite("alpha", "partner@mail.example");
     await tenantRegistry(env).invite("bravo", "other@mail.example");
 
     await object.startRun({ period: "morning" });
 
-    expect(container.starts[0].env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("partner@mail.example,reader@mail.example");
+    expect(container.starts[0].env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("reader@mail.example");
   });
 
   it("names the Worker's two hosts, lower-cased, as its own, which no feed may name", () => {
@@ -1089,9 +1088,9 @@ describe("the hosted Worker's two hosts", () => {
 
     for (const path of ["/", "/issues", "/20261118-1", "/20261118-2-raw", "/favicon.svg", "/settings"]) {
       const page = await handleHostedRequest(await operator("GET", path, { host: APP, signedIn: false }), ENV, deps);
-      // No session: the reader is sent to sign in on this host.
+      // No session: the reader is sent to sign in on this host, and back to the page after.
       expect(page.status, path).toBe(302);
-      expect(page.headers.get("Location"), path).toBe("/login");
+      expect(page.headers.get("Location"), path).toBe((path === "/" ? "/login" : `/login?next=${encodeURIComponent(path)}`));
     }
     const legal = await handleHostedRequest(await operator("GET", "/privacy", { host: APP, signedIn: false }), ENV, deps);
     expect(legal.status).toBe(200);

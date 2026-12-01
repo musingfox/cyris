@@ -16,7 +16,7 @@ import { QUIET_DAYS, UNHEALTHY_FAILURE_STREAK, findings } from "../src/hosted_fe
 import { refusalText, translator } from "../src/hosted_settings.js";
 import { checkSettings } from "../src/hosted_settings_rules.js";
 import { handleSharedSettings, hostedValues, isSharedPath, sharedPagePolicy } from "../src/hosted_shared_settings.js";
-import { SESSION_COOKIE } from "../src/hosted_session.js";
+import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, tokenHash } from "../src/hosted_session.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import CASES from "./shared_settings_cases.json" with { type: "json" };
 import RULE_CASES from "./hosted_settings_cases.json" with { type: "json" };
@@ -83,9 +83,12 @@ afterEach(() => {
   for (const key of Object.keys(env)) delete env[key];
 });
 
+// A write with a session carries that session's form token, as the page it was served sends it,
+// unless `headers` names one of its own.
 async function call(path, { method = "GET", session, headers = {}, body, raw } = {}) {
   const sent = new Headers(headers);
   if (session) sent.set("Cookie", `${SESSION_COOKIE}=${session}`);
+  if (session && method !== "GET" && method !== "HEAD" && !sent.has(FORM_TOKEN_HEADER)) sent.set(FORM_TOKEN_HEADER, await formToken(session));
   let payload = raw;
   if (body !== undefined) {
     sent.set("Content-Type", "application/json");
@@ -115,9 +118,11 @@ const settingsOf = (tenant) => bound.TENANT_DB.getByName(tenant).settings();
 const rowsOf = async (tenant) =>
   (await bound.TENANT_DB.getByName(tenant).query("SELECT key, value FROM settings ORDER BY key")).rows;
 const sha256 = (text) => `sha256-${createHash("sha256").update(text, "utf8").digest("base64")}`;
-// The page as served to a session, less the vote token the Worker puts in it, which is the build's.
+// The page as served to a session, less the form and vote tokens the Worker puts in it, which is
+// the build's.
 const TOKEN_META = /<meta name="cyris-vote-token" content="([^"]+)">\n<\/head>/;
-const untokened = (html) => html.replace(TOKEN_META, "</head>");
+const FORM_META = /<meta name="cyris-form-token" content="([0-9a-f]{64})">\n/;
+const untokened = (html) => html.replace(FORM_META, "").replace(TOKEN_META, "</head>");
 
 describe("GET /settings", () => {
   it("is the page TriageServer renders, built per catalog, in the tenant's", async () => {
@@ -190,7 +195,7 @@ describe("GET /settings", () => {
     const own = await call("/settings", { session });
 
     expect(signedOut.status).toBe(302);
-    expect(signedOut.headers.get("Location")).toBe("/login");
+    expect(signedOut.headers.get("Location")).toBe("/login?next=%2Fsettings");
     // bravo's language is not alpha's reader's: the page is alpha's.
     expect(untokened(await own.text())).toBe(BUILT.pages.en.html);
   });
@@ -235,7 +240,7 @@ describe("GET /settings", () => {
 
     expect(ended.status).toBe(303);
     expect(ended.headers.get("Location")).toBe("/login");
-    expect((await call("/settings", { session })).headers.get("Location")).toBe("/login");
+    expect((await call("/settings", { session })).headers.get("Location")).toBe("/login?next=%2Fsettings");
   });
 
   // The two links of the site bar the run writes into a tenant's digest pages
@@ -465,6 +470,81 @@ async function holdsTo(session, response, { status, answer, refuses, reads_back:
 }
 
 const stateOf = async (tenant) => ({ rows: await rowsOf(tenant), registry: await registryOf(tenant) });
+
+// The page's form token (ADR-0060): bound to the session the page was served to, so a page left
+// open across a sign-out and another reader's sign-in in the same browser saves nothing.
+describe("a settings write and the page's form token", () => {
+  const formOf = async (session) => FORM_META.exec(await (await call("/settings", { session })).text())?.[1];
+  const refusedForm = { ok: false, error: EN["hosted_settings.refused_form_token"], reason: "form_token" };
+  // Every write the page makes, each from the page with the token it was served; the source ones
+  // on a newsletter source both tenants hold.
+  const LETTER = { name: "Letter", type: "newsletter", url: null, config: { lane: "read", email_match: "from:news@letter.example" } };
+  const WRITES = [
+    ["POST", "/api/settings/values", { values: { "digest.style_prompt": "From the old tab." } }],
+    ["POST", "/api/settings/vote-similarity", { enabled: true, provider: POLICY.embedding_provider, model: POLICY.embedding_model, max_seeds: 7 }],
+    ["POST", "/api/settings/schedule", { times: ["09:00"] }],
+    ["POST", "/api/sources", { name: "Old tab", url: "https://old-tab.example/feed.xml", lane: "skim" }],
+    ["DELETE", "/api/sources/Letter", undefined],
+    ["POST", "/api/sources/Letter/review", { decision: "stop" }],
+  ];
+  // What any of WRITES could change of `tenant`.
+  const everything = async (tenant) => ({ ...(await stateOf(tenant)), sources: await sourceRows(tenant) });
+  beforeEach(async () => {
+    for (const tenant of ["alpha", "bravo"]) await put(dbOf(tenant), LETTER);
+  });
+
+  it("is in the settings page, the session's own, and in no page served without a session", async () => {
+    const session = await signIn();
+
+    const token = await formOf(session);
+
+    expect(token).toBe(await formToken(session));
+    expect(token).not.toBe(await tokenHash(session));
+    expect(await (await call("/settings")).text()).not.toContain("cyris-form-token");
+    expect(BUILT.pages.en.html).not.toContain("cyris-form-token");
+  });
+
+  it.each(WRITES)("refuses %s %s with no token, or a token that is not the session's, writing nothing", async (method, path, body) => {
+    const session = await signIn();
+    const before = await everything("alpha");
+
+    for (const token of ["", "0".repeat(64), (await formToken(session)).slice(0, 63)]) {
+      const response = await call(path, { method, session, body, headers: { Origin: ORIGIN, [FORM_TOKEN_HEADER]: token } });
+      expect(response.status, token).toBe(403);
+      expect(await response.json()).toEqual(refusedForm);
+    }
+    expect(await everything("alpha")).toEqual(before);
+  });
+
+  it.each(WRITES)("refuses %s %s from A's old page once A signs out and B signs in on the same browser", async (method, path, body) => {
+    await tenantRegistry(env).invite("bravo", "bea@example.com");
+    const ana = await signIn("ana@example.com");
+    const anaForm = await formOf(ana);
+    expect((await call("/logout", { method: "POST", session: ana, headers: { Origin: ORIGIN } })).status).toBe(303);
+    const bea = await signIn("bea@example.com");
+    const [alpha, bravo] = [await everything("alpha"), await everything("bravo")];
+
+    // A's tab, still open, saves with the cookie the browser now holds, B's.
+    const stale = await call(path, { method, session: bea, body, headers: { Origin: ORIGIN, [FORM_TOKEN_HEADER]: anaForm } });
+
+    expect(stale.status).toBe(403);
+    expect(await stale.json()).toEqual(refusedForm);
+    expect(await everything("bravo")).toEqual(bravo);
+    expect(await everything("alpha")).toEqual(alpha);
+    // B's own page, reloaded, saves to bravo, and to no other tenant.
+    const own = await call(path, { method, session: bea, body, headers: { Origin: ORIGIN, [FORM_TOKEN_HEADER]: await formOf(bea) } });
+    expect(own.status).toBe(200);
+    expect(await everything("bravo")).not.toEqual(bravo);
+    expect(await everything("alpha")).toEqual(alpha);
+  });
+
+  it("is what settings.js sends with every write, read from the page's <meta>", () => {
+    const script = readFileSync(new URL("settings.js", STATIC_DIR), "utf8");
+
+    expect(script).toContain(`document.querySelector('meta[name="cyris-form-token"]')?.content`);
+    expect(script).toContain(`{"${FORM_TOKEN_HEADER}": formToken}`);
+  });
+});
 
 describe("POST /api/settings/values on the hosted Worker", () => {
   it.each(CASES.writes)("gives TriageServer's answer: $name", async (written) => {
@@ -870,11 +950,21 @@ describe("POST /api/settings/schedule on the hosted Worker", () => {
 // whose schedule writes the test sees and can refuse.
 describe("a shared save that writes settings rows and the zone", () => {
   const SCHEDULE = { times: ["08:00", "20:00"], timeZone: "UTC" };
+  const FORM = "f".repeat(64);
   const body = { values: { "digest.style_prompt": "Short.", "general.timezone": "Asia/Taipei" } };
   const post = (deps, path = "/api/settings/values", sent = body) =>
     handleSharedSettings(
-      new Request(`${ORIGIN}${path}`, { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/json" }, body: JSON.stringify(sent) }),
-      { path, registryRow: () => ({ digest_times: JSON.stringify(SCHEDULE.times), timezone: SCHEDULE.timeZone, max_digest_times: 2 }), ...deps },
+      new Request(`${ORIGIN}${path}`, {
+        method: "POST",
+        headers: { Origin: ORIGIN, "Content-Type": "application/json", [FORM_TOKEN_HEADER]: FORM },
+        body: JSON.stringify(sent),
+      }),
+      {
+        path,
+        formToken: FORM,
+        registryRow: () => ({ digest_times: JSON.stringify(SCHEDULE.times), timezone: SCHEDULE.timeZone, max_digest_times: 2 }),
+        ...deps,
+      },
     );
   const seeded = async () => {
     const { db } = tenantDb();

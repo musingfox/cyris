@@ -183,6 +183,7 @@
   "hosted_settings.refused_body": {"text": "這個請求不是設定的 JSON 物件。", "source": "The request is not a JSON object of settings."},
   "hosted_settings.refused_cross_origin": {"text": "設定只能從這份精選自己的設定頁儲存。", "source": "Settings are saved only from this digest's own settings page."},
   "hosted_settings.refused_empty": {"text": "沒有要儲存的內容。", "source": "Nothing to save."},
+  "hosted_settings.refused_form_token": {"text": "這個頁面是在先前一次登入時開啟的。請重新載入後再儲存。", "source": "This page was opened for an earlier sign-in. Reload it, then save again."},
   "hosted_settings.refused_lane": {"text": "處理方式是瀏覽、必讀或關注其中之一。", "source": "Lane is skim, read or follow."},
   "hosted_settings.refused_not_seeded": {"text": "這份精選還沒設定好，要先由服務的營運方設定。", "source": "This digest is not set up yet. The service's operator sets it up first."},
   "hosted_settings.refused_on_off": {"text": "{$label}只能是開或關。", "source": "{$label} is on or off."},

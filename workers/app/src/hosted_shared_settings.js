@@ -25,7 +25,8 @@
 //   GET  /api/topics                 STUB: read-only and empty
 //
 // The router has checked the session (hosted_router.js). The tenant is the session's: no path,
-// body or header names one (ADR-0029).
+// body or header names one (ADR-0029). Every write also carries the form token the page was served
+// with, which is bound to that session (hosted_session.js `formToken`, ADR-0060).
 
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
@@ -35,7 +36,7 @@ import { healthJson } from "./hosted_feed_health.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
 import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogTag, checkSettings, rssSource } from "./hosted_settings_rules.js";
-import { sameOrigin } from "./hosted_session.js";
+import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { NEWSLETTER, SOURCE_DECISIONS, isDecision } from "./source_review.js";
 import { DEFAULT_MAX_DIGEST_TIMES, checkSchedule, registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, digestHours } from "./schedule.js";
@@ -461,11 +462,16 @@ export function sharedPagePolicy(origin, page) {
 
 // The built page, with the session's vote token in a <meta> at the end of its <head> when there is
 // one, as a page the run wrote is served (hosted_pages.js): its capability probe sends it, and the
-// Worker answers a signed-in reader, so the site bar shows its Archive and Settings links. No inline
-// block changes, so the policy's hashes still hold.
-function servePage(request, tag, token) {
+// Worker answers a signed-in reader, so the site bar shows its Archive and Settings links. Before
+// it, the session's form token, which settings.js sends with every write. No inline block
+// changes, so the policy's hashes still hold.
+function servePage(request, tag, token, form) {
   const page = BUILT.pages[tag] ?? BUILT.pages.en;
-  const html = token ? page.html.replace("</head>", `<meta name="${VOTE_TOKEN_META}" content="${token}">\n</head>`) : page.html;
+  const metas = [
+    form && `<meta name="${FORM_TOKEN_META}" content="${form}">\n`,
+    token && `<meta name="${VOTE_TOKEN_META}" content="${token}">\n`,
+  ].filter(Boolean);
+  const html = metas.length ? page.html.replace("</head>", `${metas.join("")}</head>`) : page.html;
   return new Response(html, {
     status: 200,
     headers: {
@@ -493,11 +499,12 @@ function serveStatic(request, path) {
 // answers `{refused}` or not; `secrets`, the names of the operator's keys the Worker holds, which
 // its model gateway adds to a run's calls and no container is handed (hosted_model.js `heldSecrets`);
 // `ownHosts`, this Worker's host names, which no feed may name; `locks`, the policy's
-// (`tenantLocks`) unless a test names others; and `voteToken()`, the session's vote token for the
-// page, or none.
+// (`tenantLocks`) unless a test names others; `voteToken()`, the session's vote token for the
+// page, or none; and `formToken`, the session's form token (hosted_session.js `formToken`), which
+// the page carries and every write must send back: with none, every write is refused.
 export async function handleSharedSettings(
   request,
-  { path, db, registryRow, setSchedule, secrets = new Set(), ownHosts = [], locks = tenantLocks(), voteToken = null },
+  { path, db, registryRow, setSchedule, secrets = new Set(), ownHosts = [], locks = tenantLocks(), voteToken = null, formToken = null },
 ) {
   const method = request.method === "HEAD" ? "GET" : request.method;
   const allowed =
@@ -507,7 +514,7 @@ export async function handleSharedSettings(
   if (Object.hasOwn(EMPTY_READS, path)) return json(EMPTY_READS[path]);
   const stored = await db.settings(STORED_KEYS);
   const tag = catalogTag(stored?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS));
-  if (path === SHARED_PAGE) return servePage(request, tag, voteToken && request.method === "GET" ? await voteToken() : null);
+  if (path === SHARED_PAGE) return servePage(request, tag, voteToken && request.method === "GET" ? await voteToken() : null, formToken);
   const t = translator(tag);
   if (path === SETTINGS_API) return json(settingsAnswer(t, stored, await registryRow(), secrets, locks));
   if (path === SOURCES_API && method === "GET") return json(sourcesAnswer(t, await db.sourceList()));
@@ -515,6 +522,12 @@ export async function handleSharedSettings(
   // `reason` is TriageServer's for the same refusal, which the page words as its own.
   if (!sameOrigin(request)) {
     return json({ ok: false, error: refusalText(t, { reason: "cross_origin" }), reason: "cross_origin" }, STATUS.cross_origin);
+  }
+  // A page served to another session, such as a reader's tab left open after they signed out and
+  // another reader signed in on the same browser, holds that session's token: its write is
+  // refused, and nothing is saved to the tenant the cookie now names.
+  if (!formToken || !sameText(request.headers.get(FORM_TOKEN_HEADER) ?? "", formToken)) {
+    return json({ ok: false, error: refusalText(t, { reason: "form_token" }), reason: "form_token" }, STATUS.form_token);
   }
   if (path === SOURCES_API) {
     const hosts = [...new Set([new URL(request.url).hostname, ...ownHosts].map((host) => host.toLowerCase()))];

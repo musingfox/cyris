@@ -4,18 +4,19 @@ import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type: "json" };
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { createSignIn, signInMail } from "../src/hosted_login.js";
+import { createSignIn, returnTo, signInMail } from "../src/hosted_login.js";
 import { SITE_POLICY, votePolicy } from "../src/hosted_pages.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   SIGN_IN_ADDRESS_CAP,
-  SIGN_IN_DAILY_CEILING,
+  SIGN_IN_DAY_MS,
   SIGN_IN_GAP_MS,
   SIGN_IN_HOUR_MS,
-  SIGN_IN_TENANT_CAP,
+  SIGN_IN_TENANT_DAILY_CAP,
   SIGN_IN_TTL_MS,
   tokenHash,
 } from "../src/hosted_session.js";
@@ -206,7 +207,7 @@ describe("signing in to a hosted tenant", () => {
     expect(await listed.text()).toBe(await unlisted.text());
     expect(bound.MAIL.sent).toHaveLength(1);
     const [mail] = bound.MAIL.sent;
-    expect(mail).toMatchObject({ to: "ana@example.com", from: SENDER, subject: "Your cyris sign-in link" });
+    expect(mail).toMatchObject({ to: "ana@example.com", from: SENDER, replyTo: LEGAL.contacts.support, subject: "Your cyris sign-in link" });
     expect(mail.text).toContain(`https://${DOMAIN}/login/confirm#`);
     expect(mail.text).toContain(`https://${DOMAIN}/login`);
     expect(rows("invites").map((row) => row.email)).toEqual(["ana@example.com"]);
@@ -363,6 +364,75 @@ describe("signing in to a hosted tenant", () => {
   });
 });
 
+describe("returning to the page that sent the reader to sign in", () => {
+  // Every `next` that names no page of this site: another host, written every way a browser
+  // reads as one, and this host's own non-page paths.
+  const ELSEWHERE = [
+    "https://evil.example/",
+    "https://evil.example/20261119-2",
+    "http://app.cyris.example/20261119-2",
+    "//evil.example",
+    "//evil.example/20261119-2",
+    "///evil.example",
+    "/\\evil.example",
+    "\\\\evil.example",
+    "/\t/evil.example",
+    "/%2F%2Fevil.example",
+    "/./\\evil.example",
+    "javascript:alert(1)",
+    "evil.example",
+    "20261119-2",
+    "/login",
+    "/login/confirm",
+    "/logout",
+    "/api/settings",
+    "/hosted/tenants/alpha/report",
+    "",
+  ];
+
+  it("names the page in /login, the form, the mail's link and the confirm form, and returns to it", async () => {
+    const sent = await call("/20261119-2");
+    expect(sent.headers.get("Location")).toBe("/login?next=%2F20261119-2");
+    const form = await (await call("/login?next=%2F20261119-2")).text();
+    expect(form).toContain('<input name="next" type="hidden" value="/20261119-2">');
+
+    await call("/login", { method: "POST", form: { email: "ana@example.com", next: "/20261119-2" } });
+    const link = /https:\/\/\S+/.exec(bound.MAIL.sent.at(-1).text)[0];
+    expect(link).toMatch(new RegExp(`^https://${DOMAIN}/login/confirm\\?next=%2F20261119-2#[A-Za-z0-9_-]{43}$`));
+    const confirm = new URL(link);
+    const opened = await (await call(`${confirm.pathname}${confirm.search}`)).text();
+    expect(opened).toContain('<input name="next" type="hidden" value="/20261119-2">');
+
+    const confirmed = await call("/login/confirm", { method: "POST", form: { token: confirm.hash.slice(1), next: "/20261119-2" } });
+    expect(confirmed.status).toBe(303);
+    expect(confirmed.headers.get("Location")).toBe("/20261119-2");
+    expect((await call("/20261119-2", { session: cookieOf(confirmed) })).status).toBe(200);
+  });
+
+  it("returns to the settings page and to every page shape of the site", () => {
+    for (const page of ["/settings", "/issues", "/20261119-2", "/20261120-1-raw", "/favicon.svg", "/"]) {
+      expect(returnTo(page, ORIGIN), page).toBe(page);
+    }
+    expect(returnTo("/20261119-2?x=1#y", ORIGIN)).toBe("/20261119-2");
+  });
+
+  it("sends every `next` off the site's pages to /, and puts none of it in the form, the mail or the redirect", async () => {
+    for (const next of [...ELSEWHERE, undefined, null, 42]) expect(returnTo(next, ORIGIN), String(next)).toBe("/");
+
+    for (const next of ELSEWHERE) {
+      const form = await (await call(`/login?next=${encodeURIComponent(next)}`)).text();
+      expect(form, next).not.toContain('name="next"');
+      vi.setSystemTime(new Date(AT.getTime() + bound.MAIL.sent.length * (SIGN_IN_DAY_MS + 1000)));
+      await call("/login", { method: "POST", form: { email: "ana@example.com", next } });
+      const mail = bound.MAIL.sent.at(-1);
+      expect(mail.text, next).toMatch(new RegExp(`https://${DOMAIN}/login/confirm#[A-Za-z0-9_-]{43}\n`));
+      const confirmed = await call("/login/confirm", { method: "POST", form: { token: linkToken(mail), next } });
+      expect(confirmed.headers.get("Location"), next).toBe("/");
+    }
+    expect(bound.MAIL.sent).toHaveLength(ELSEWHERE.length);
+  });
+});
+
 describe("the caps on sign-in mail", () => {
   const registry = () => bound.REGISTRY.getByName("cyris:registry");
   // Every part of an answer a client sees: status, headers and body.
@@ -371,13 +441,16 @@ describe("the caps on sign-in mail", () => {
   const at = (ms) => vi.setSystemTime(new Date(AT.getTime() + ms));
   const reInvite = (tenant, email) => call(`/hosted/tenants/${tenant}/invite`, { method: "POST", operator: true, body: { email } });
   const mailedTo = (email) => bound.MAIL.sent.filter((mail) => mail.to === email).length;
-  // A stranger asks in `email`'s name `times` times, each a gap apart, from `from` ms on.
-  async function flood(email, times, from = 0) {
+  // A stranger asks in `email`'s name `times` times, each `stride` ms apart, from `from` ms on.
+  async function flood(email, times, from = 0, stride = SIGN_IN_GAP_MS + 1000) {
     for (let i = 0; i < times; i++) {
-      at(from + i * (SIGN_IN_GAP_MS + 1000));
+      at(from + i * stride);
       await ask(email);
     }
   }
+  // As often as the address's cap lets a link through: each ask between two of these is held by
+  // the address's own cap, and writes nothing.
+  const PACE = SIGN_IN_HOUR_MS / SIGN_IN_ADDRESS_CAP + 1000;
   beforeEach(() => vi.spyOn(console, "warn").mockImplementation(() => {}));
 
   it("let a reader a stranger asked for five times sign in again within the hour, and be re-invited at once (Q1, Q3)", async () => {
@@ -402,27 +475,29 @@ describe("the caps on sign-in mail", () => {
     expect(bound.MAIL.sent.at(-1).to).toBe("ana@example.com");
   });
 
-  it("keep one tenant's flood from every other tenant's readers and from the operator's invitations (Q2)", async () => {
-    // Six of alpha's addresses asked for five times each, as the review's global lockout did.
-    const known = Array.from({ length: 6 }, (_, i) => `known${i}@example.com`);
-    for (const email of known) registry().invite("alpha", email);
-    for (const email of known) await flood(email, 5);
-    expect(bound.MAIL.sent.length).toBeLessThanOrEqual(SIGN_IN_TENANT_CAP);
-    const sent = bound.MAIL.sent.length;
+  it("keep a flood of a few tenants from every other tenant's reader and from the operator's invitations (Q2)", async () => {
+    // alpha's, charlie's and delta's readers asked for as fast as their caps let through, for a
+    // day: under the shared ceiling this replaced, about 17 hours of it held every tenant.
+    await registry().register("delta");
+    registry().invite("charlie", "cy@example.com");
+    registry().invite("delta", "dee@example.com");
+    const flooded = ["ana@example.com", "cy@example.com", "dee@example.com"];
+    for (let ms = 0; ms < SIGN_IN_DAY_MS; ms += PACE) {
+      at(ms);
+      for (const email of flooded) await ask(email);
+    }
+    expect(flooded.map(mailedTo)).toEqual(Array(flooded.length).fill(SIGN_IN_TENANT_DAILY_CAP));
 
-    await ask("ana@example.com");
-    expect(bound.MAIL.sent).toHaveLength(sent);
-    // bravo's reader is mailed, and the operator still invites to alpha.
+    // At the flood's end, bravo's reader is mailed, and the operator still invites to alpha.
+    const sent = bound.MAIL.sent.length;
     await ask("bea@example.com");
+    expect(bound.MAIL.sent).toHaveLength(sent + 1);
     expect(bound.MAIL.sent.at(-1).to).toBe("bea@example.com");
     expect((await (await reInvite("alpha", "ana@example.com")).json()).mail).toMatchObject({ sent: true });
-    // A cohort the operator invites at once is mailed whole, and takes none of its tenant's hour:
-    // once the gap has passed, each of its readers may still ask.
-    const cohort = Array.from({ length: SIGN_IN_TENANT_CAP * 3 }, (_, i) => `cohort${i}@example.com`);
-    for (const email of cohort) expect((await (await reInvite("charlie", email)).json()).mail).toMatchObject({ sent: true });
-    at(5 * (SIGN_IN_GAP_MS + 1000));
-    for (const email of cohort.slice(0, SIGN_IN_TENANT_CAP)) await ask(email);
-    expect(cohort.slice(0, SIGN_IN_TENANT_CAP).map(mailedTo)).toEqual(Array(SIGN_IN_TENANT_CAP).fill(2));
+    // The invitation takes none of alpha's day: ana's own ask a day after the flood's first is mailed.
+    at(SIGN_IN_DAY_MS + 1000);
+    await ask("ana@example.com");
+    expect(mailedTo("ana@example.com")).toBe(SIGN_IN_TENANT_DAILY_CAP + 2);
   });
 
   it("answer an ask past any cap as they answer an address off the list, and mail none", async () => {
@@ -437,22 +512,13 @@ describe("the caps on sign-in mail", () => {
     await flood("ana@example.com", SIGN_IN_ADDRESS_CAP);
     at(SIGN_IN_ADDRESS_CAP * (SIGN_IN_GAP_MS + 1000));
     expect(await held("ana@example.com")).toEqual(await unlisted());
-    // The tenant's cap, reached by bravo's readers.
-    for (let i = 0; i < SIGN_IN_TENANT_CAP; i++) {
-      registry().invite("bravo", `b${i}@example.com`);
-      await ask(`b${i}@example.com`);
-    }
+    // The tenant's cap, reached by bravo's reader over the day.
+    await flood("bea@example.com", SIGN_IN_TENANT_DAILY_CAP, 0, PACE);
+    at(SIGN_IN_TENANT_DAILY_CAP * PACE);
     expect(await held("bea@example.com")).toEqual(await unlisted());
-    // The deployment's ceiling, reached by asks of other tenants.
-    const sql = registry().ctx.storage.sql;
-    for (let i = 0; i < SIGN_IN_DAILY_CEILING; i++) {
-      sql.exec("INSERT INTO sign_in_asks (email, tenant_id, asked_at) VALUES (?, ?, ?)", `r${i}@example.com`, `t${i}`, "2026-11-20T06:00:00+00:00");
-    }
-    registry().invite("charlie", "cy@example.com");
-    expect(await held("cy@example.com")).toEqual(await unlisted());
 
     const lines = console.warn.mock.calls.flat().join("\n");
-    expect(lines.split("\n")).toEqual(["address", "tenant", "daily"].map((cap) => `sign-in mail held: the ${cap} cap on asking is reached`));
+    expect(lines.split("\n")).toEqual(["address", "tenant"].map((cap) => `sign-in mail held: the ${cap} cap on asking is reached`));
     expect(lines).not.toMatch(/@/);
   });
 
@@ -460,7 +526,7 @@ describe("the caps on sign-in mail", () => {
     const tables = ["members", "invites", "sessions", "tenants", "sign_in_asks"];
     const before = JSON.stringify(tables.map(rows));
 
-    for (let i = 0; i < SIGN_IN_TENANT_CAP * 6; i++) await ask(`stranger${i}@example.com`);
+    for (let i = 0; i < SIGN_IN_TENANT_DAILY_CAP * 6; i++) await ask(`stranger${i}@example.com`);
 
     expect(JSON.stringify(tables.map(rows))).toBe(before);
     expect(bound.MAIL.sent).toEqual([]);
@@ -508,7 +574,7 @@ describe("a tenant session and the URLs of the reader site", () => {
     for (const path of ["/", "/issues", "/20261120-1", "/20261120-1-raw", "/favicon.svg", "/settings"]) {
       const response = await call(path);
       expect(response.status).toBe(302);
-      expect(response.headers.get("Location")).toBe("/login");
+      expect(response.headers.get("Location")).toBe((path === "/" ? "/login" : `/login?next=${encodeURIComponent(path)}`));
     }
     // A cookie that is no session's is treated the same, and an operator's JWT opens no page.
     expect((await call("/", { session: "x".repeat(43) })).status).toBe(302);
@@ -614,6 +680,10 @@ describe("the operator's routes and a tenant session", () => {
 
     const elsewhere = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
     expect(elsewhere.status).toBe(409);
+    // charlie has its one reader; another address waits until the operator revokes cy.
+    const second = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cyd@example.com" } });
+    expect(second.status).toBe(409);
+    expect(await second.json()).toEqual({ error: "charlie already has a reader, cy@example.com; revoke it first" });
     const unregistered = await call("/hosted/tenants/delta/invite", { method: "POST", operator: true, body: { email: "d@example.com" } });
     expect(unregistered.status).toBe(404);
     const noAddress = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: {} });
@@ -802,7 +872,7 @@ describe("a tenant's interest map, once it is back on", () => {
     for (const session of [undefined, "x".repeat(43)]) {
       const response = await call("/interest", { session });
       expect(response.status).toBe(302);
-      expect(response.headers.get("Location")).toBe("/login");
+      expect(response.headers.get("Location")).toBe("/login?next=%2Finterest");
       expect(await response.text()).not.toContain("interest map");
     }
   });
@@ -857,11 +927,12 @@ describe("the sign-in mail", () => {
   });
 
   it("carries the legal pages' links in the operator's invitation too, each answering 200", async () => {
-    const invited = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
+    const invited = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
     const mail = bound.MAIL.sent.at(-1);
 
     expect(invited.status).toBe(200);
     expect(mail.to).toBe("cy@example.com");
+    expect(mail.replyTo).toBe("support@readcyris.com");
     for (const path of ["/privacy", "/terms"]) {
       expect(mail.text).toContain(`https://${DOMAIN}${path}`);
       expect((await call(path)).status).toBe(200);

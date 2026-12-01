@@ -171,10 +171,11 @@ const hosted = {
       page: sitePage,
       // A provider's key is ready on the shared page when the operator set it on this Worker, whose
       // model gateway adds it to a run's calls; no container is handed it (ADR-0055).
-      sharedSettings: (request, tenant, path, voteToken) =>
+      sharedSettings: (request, tenant, path, { voteToken, formToken } = {}) =>
         handleSharedSettings(request, {
           path,
           voteToken,
+          formToken,
           db: tenantDb(env, tenant),
           registryRow: () => registry().tenant(tenant),
           setSchedule: readerSchedule(tenant),

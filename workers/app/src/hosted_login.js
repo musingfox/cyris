@@ -3,11 +3,13 @@
 // registry names. docs/decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md.
 // No workerd-only imports: vitest runs this under Node.
 //
-//   GET  /login            the form that asks for a link
+//   GET  /login[?next=P]   the form that asks for a link
 //   POST /login            mails a link if the address is on the list; one answer either way
-//   GET  /login/confirm    the page the link opens: it moves the token from the fragment into a form
-//   POST /login/confirm    spends the link, sets the session cookie, and sends the reader to /, the
-//                          latest issue of the tenant the session names (ADR-0029)
+//   GET  /login/confirm[?next=P]
+//                          the page the link opens: it moves the token from the fragment into a form
+//   POST /login/confirm    spends the link, sets the session cookie, and sends the reader to P, the
+//                          page that sent them to sign in, or to /, the latest issue of the tenant
+//                          the session names (ADR-0029)
 //   GET  /logout           the sign-out button
 //   POST /logout           ends the session
 //
@@ -17,8 +19,11 @@
 
 import EN from "../../../src/cyris/locales/en.json";
 import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/messageformat.js";
+import LEGAL from "./hosted_legal.json";
 import { PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
-import { PRIVATE_HEADERS } from "./hosted_pages.js";
+import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
+import { SHARED_PAGE } from "./hosted_shared_settings.js";
+import { returnPath } from "./router.js";
 import {
   SIGN_IN_TTL_MS,
   clearedSessionCookie,
@@ -53,12 +58,27 @@ const escape = (text) =>
 
 const MINUTES = String(SIGN_IN_TTL_MS / 60_000);
 
-// The mail's link and its words: the token in the fragment, the form to ask again, and the
-// privacy policy and terms (hosted_legal.js), each an absolute URL on the reader host.
-export function signInMail({ to, domain, token }) {
+// Where a sign-in returns to: `next`, when it is a page of the reader site on `origin` (the
+// settings page, or a path of the site's own shape, hosted_pages.js `isSitePath`), else `/`.
+// Another host, `//host`, a full URL and any path no page has fall back, so the sign-in is never
+// an open redirect and a mail carries no path a stranger chose but a page's.
+export function returnTo(next, origin) {
+  const { pathname } = new URL(returnPath(next, origin), origin);
+  return pathname === SHARED_PAGE || isSitePath(pathname) ? pathname : "/";
+}
+
+// `next` as a query string, for a page other than `/`.
+const nextQuery = (next) => (next === "/" ? "" : `?next=${encodeURIComponent(next)}`);
+const nextField = (next) => (next === "/" ? "" : `<input name="next" type="hidden" value="${escape(next)}">`);
+
+// The mail's link and its words: the token in the fragment, the page to return to in the query
+// (`returnTo`), the form to ask again, and the privacy policy and terms (hosted_legal.js), each an
+// absolute URL on the reader host. A reply goes to the operator's support address, the one the
+// legal pages name, never to the sender.
+export function signInMail({ to, domain, token, next = "/" }) {
   const lines = [
     t("sign_in.mail_open"),
-    `https://${domain}/login/confirm#${token}`,
+    `https://${domain}/login/confirm${nextQuery(returnTo(next, `https://${domain}`))}#${token}`,
     t("sign_in.mail_once", { minutes: MINUTES }),
     t("sign_in.mail_later", { login: `https://${domain}/login` }),
     [
@@ -66,18 +86,19 @@ export function signInMail({ to, domain, token }) {
       t("sign_in.mail_terms", { url: `https://${domain}${TERMS_PATH}` }),
     ].join("\n"),
   ];
-  return { to, subject: t("sign_in.mail_subject"), text: lines.join("\n\n") };
+  return { to, replyTo: LEGAL.contacts.support, subject: t("sign_in.mail_subject"), text: lines.join("\n\n") };
 }
 
-// `signIn(email, {invitation})`: issues a link for `email` through `issue(email, codeHash,
+// `signIn(email, {invitation, next})`: issues a link for `email` through `issue(email, codeHash,
 // {invitation})` (the registry's `issueSignIn`) and mails it from `from` through `mail`, the Email
-// Service binding. `invitation` is the operator's invite route alone; /login never sets it.
+// Service binding, to return to `next` (`returnTo`). `invitation` is the operator's invite route
+// alone; /login never sets it.
 // Answers `{sent, tenant, expires_at}`, `{refused}` when the registry issued none (an address off
 // the list, or a reader's ask within the gap or past a cap on asking), or `{error}` when the
 // Worker cannot mail or the mail was refused. The token exists only here and in the mail; an
 // error names the binding's code, never the token or the address.
 export function createSignIn({ issue, mail, from, domain }) {
-  return async (rawEmail, { invitation = false } = {}) => {
+  return async (rawEmail, { invitation = false, next = "/" } = {}) => {
     const unset = [!mail && "MAIL binding", !from && "CYRIS_HOSTED_MAIL_FROM", !domain && "CYRIS_STORE_HOSTED_READER_HOST"];
     if (unset.some(Boolean)) return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so no link can be mailed` };
     const email = normalEmail(rawEmail);
@@ -90,7 +111,7 @@ export function createSignIn({ issue, mail, from, domain }) {
       return { refused: issued.refused };
     }
     try {
-      await mail.send({ ...signInMail({ to: email, domain, token }), from });
+      await mail.send({ ...signInMail({ to: email, domain, token, next }), from });
     } catch (error) {
       const code = String(error?.code ?? error?.name ?? "unknown error");
       console.error("sign-in mail not sent:", code);
@@ -169,9 +190,10 @@ function redirect(location, cookie) {
   return new Response(null, { status: 303, headers });
 }
 
-const askForm = () =>
+const askForm = (next = "/") =>
   `<form method="post" action="/login"><label for="email">${escape(t("sign_in.email_label"))}</label>` +
   '<input id="email" name="email" type="email" autocomplete="email" required>' +
+  nextField(next) +
   `<button type="submit">${escape(t("sign_in.send"))}</button></form>`;
 
 const askAgain = () => `<p><a href="/login">${escape(t("sign_in.ask_again"))}</a></p>`;
@@ -194,18 +216,22 @@ async function formOf(request) {
 // Answers a request on one of LOGIN_PATHS. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
 // `redeem(codeHash, sessionHash)` (the registry's `redeemSignIn`) and `endSession(sessionHash)`.
 export async function handleLogin(request, deps) {
-  const path = new URL(request.url).pathname;
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const next = returnTo(url.searchParams.get("next"), url.origin);
   const method = request.method === "HEAD" ? "GET" : request.method;
   if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm(), { status: 405 });
   if (method === "POST" && crossSite(request)) return refused();
 
   if (path === "/login") {
-    if (method === "GET") return page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm()}`);
+    if (method === "GET") return page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next)}`);
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are
     // the same for an address on the list and one off it.
-    const email = normalEmail((await formOf(request)).get("email"));
+    const form = await formOf(request);
+    const email = normalEmail(form.get("email"));
     if (isEmail(email)) {
-      deps.waitUntil(deps.signIn(email).catch((error) => console.error("sign-in failed:", String(error?.message ?? error))));
+      const back = returnTo(form.get("next"), url.origin);
+      deps.waitUntil(deps.signIn(email, { next: back }).catch((error) => console.error("sign-in failed:", String(error?.message ?? error))));
     }
     return page(t("sign_in.title"), `<p>${escape(t("sign_in.sent", { minutes: MINUTES }))}</p>${askAgain()}`);
   }
@@ -214,18 +240,20 @@ export async function handleLogin(request, deps) {
     if (method === "GET") {
       const body =
         `<form id="confirm" method="post" action="/login/confirm" hidden><input id="token" name="token" type="hidden">` +
+        nextField(next) +
         `<button type="submit">${escape(t("sign_in.confirm"))}</button>` +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
         `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;
       return page(t("sign_in.confirm_title"), body, { script: CONFIRM_SCRIPT });
     }
-    const token = (await formOf(request)).get("token");
+    const form = await formOf(request);
+    const token = form.get("token");
     const session = newToken();
     const redeemed = isToken(token) ? await deps.redeem(await tokenHash(token), await tokenHash(session)) : null;
     if (!redeemed) {
       return page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400 });
     }
-    return redirect("/", sessionCookie(session));
+    return redirect(returnTo(form.get("next"), url.origin), sessionCookie(session));
   }
 
   // /logout
