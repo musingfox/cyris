@@ -969,6 +969,13 @@ with a run starting or running is refused with 409: run it again once the run ha
 registry does not hold is refused with 404. Deleting a deleted tenant again is safe, and finishes a
 deletion cut short between the registry and the database.
 
+Deleting `alpha` or `bravo`, the tenants `workers/app/src/hosted_seed.json` names, leaves it in the
+loops of `register`, `seed`, `run`, `poll`, `address` and `check`: each still acts on every other
+tenant, then prints `failed for: <tenant>` and exits 1, since the deleted one is refused (`register`
+400, the others 410). After such a deletion, read that exit as expected only when the line names the
+deleted tenant alone, and read the rest of the output as usual; `check` still judges the other
+reports before it exits. Any other tenant named there failed for real.
+
 A deleted tenant stays deleted (*What the Worker refuses*), and its id is never registered again.
 The registry keeps the tenant's row, as `deleted`, its schedule with it, its `runs`, its AI spend
 and its audit log rows under its id, which the policy lists as what remains; the deletion's two
