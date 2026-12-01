@@ -1148,6 +1148,54 @@ def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo:
     assert "usage: " in missing[0].stderr and "invite TENANT EMAIL" in missing[0].stderr
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["waitlist"],
+        ["waitlist", "remove", "reader@example.com"],
+        ["register"],
+        ["schedule", "alpha", "07:00", "Asia/Taipei"],
+        ["seed"],
+        ["run", "evening"],
+        ["poll"],
+        ["address", "show"],
+        ["newsletter-source", "alpha", "Letter", "letter@news.example"],
+        ["invite", "alpha", "reader@example.com"],
+        ["revoke", "alpha", "reader@example.com"],
+        ["members", "alpha"],
+        ["audit", "alpha"],
+        ["spend"],
+        ["budget", "alpha", "3"],
+        ["backup"],
+        ["restore", "2026-11-18", "alpha", "alpha-restored"],
+        ["check"],
+    ],
+    ids=lambda args: args[0] + (f"-{args[1]}" if args[0] == "waitlist" and args[1:] else ""),
+)
+def test_no_subcommand_leaves_an_operator_answer_in_the_temp_directory(
+    repo: Path, args: list[str]
+) -> None:
+    """An answer names readers' addresses (invite, members, waitlist) and tenants' content: it is
+    on this machine only while the script runs, whether the route answered or not."""
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+
+    done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
+
+    assert [c for c in calls if c["cmd"] == "curl"], done.stderr
+    assert sorted(p.name for p in repo.glob("cyris-hosted-*")) == []
+
+
+def test_a_failed_route_leaves_no_answer_behind_either(repo: Path) -> None:
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+
+    done, _ = _run(
+        repo, ["members", "alpha"], ["client-id.access", "client-SECRET"], UNREACHABLE="alpha"
+    )
+
+    assert done.returncode == 1
+    assert sorted(p.name for p in repo.glob("cyris-hosted-*")) == []
+
+
 def test_audit_lists_one_tenants_records_with_a_get_and_refuses_any_other_id(
     repo: Path,
 ) -> None:

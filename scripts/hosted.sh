@@ -501,6 +501,14 @@ fetch_page() {
   fi
 }
 
+# make_out NAME: sets `out` to a fresh private directory for the operator routes' answers, and has
+# the script delete it however it ends. An answer names readers' addresses (invite, members,
+# waitlist) or a tenant's content, so none stays on this machine once the script is done.
+make_out() {
+  out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-$1.XXXXXX")
+  trap 'rm -rf "$out"' EXIT
+}
+
 # email_body EMAIL: the JSON body the invite and revoke routes take.
 email_body() {
   python3 -c 'import json, sys; print(json.dumps({"email": sys.argv[1]}))' "$1"
@@ -623,15 +631,13 @@ case "${1:-}" in
     sub=${2:-list}
     if [[ "$sub" == list ]]; then
       ask_access
-      out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-waitlist.XXXXXX")
-      trap 'rm -rf "$out"' EXIT
+      make_out waitlist
       call waitlist GET /hosted/waitlist "$out/waitlist.json" || finish waitlist
     elif [[ "$sub" == remove ]]; then
       email=${3:-}
       [[ -n "$email" ]] || { echo "usage: $0 waitlist remove EMAIL" >&2; exit 2; }
       ask_access
-      out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-waitlist.XXXXXX")
-      trap 'rm -rf "$out"' EXIT
+      make_out waitlist
       call waitlist POST /hosted/waitlist/remove "$out/remove.json" "$(email_body "$email")" || finish waitlist
     else
       echo "usage: $0 waitlist [remove EMAIL]" >&2
@@ -651,7 +657,7 @@ case "${1:-}" in
       exit 2
     fi
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-register.XXXXXX")
+    make_out register
     failed=()
     for tenant in ${one:-$TENANTS}; do
       call "$tenant" POST "/hosted/tenants/$tenant/register${status:+?status=$status}" "$out/$tenant.json" || failed+=("$tenant")
@@ -672,12 +678,12 @@ case "${1:-}" in
     query=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.urlencode([tuple(a.split("=", 1)) for a in sys.argv[1:] if not a.endswith("=")]))' \
       "times=$times" "timezone=$zone" "daily_run_cap=$cap" "max_digest_times=$most")
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-schedule.XXXXXX")
+    make_out schedule
     call "$tenant" POST "/hosted/tenants/$tenant/schedule?$query" "$out/$tenant.json" || finish "$tenant"
     ;;
   seed)
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-seed.XXXXXX")
+    make_out seed
     failed=()
     for tenant in $TENANTS; do
       call "$tenant" POST "/hosted/tenants/$tenant/seed" "$out/$tenant.json" || failed+=("$tenant")
@@ -688,7 +694,7 @@ case "${1:-}" in
     period=${2:-morning}
     [[ "$period" == morning || "$period" == evening ]] || { echo "period is morning or evening" >&2; exit 2; }
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-run.XXXXXX")
+    make_out run
     failed=()
     for tenant in $TENANTS; do
       call "$tenant" POST "/hosted/tenants/$tenant/run?period=$period" "$out/$tenant.json" || failed+=("$tenant")
@@ -699,7 +705,7 @@ case "${1:-}" in
     # The hourly tick's RSS poll of each tenant, now: what it fetched and wrote into the
     # tenant's own buffer, which the tick's "hosted tick" log line sums.
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-poll.XXXXXX")
+    make_out poll
     failed=()
     for tenant in $TENANTS; do
       call "$tenant" POST "/hosted/tenants/$tenant/poll" "$out/$tenant.json" || failed+=("$tenant")
@@ -717,7 +723,7 @@ case "${1:-}" in
       *) echo "address takes show, rotate or revoke" >&2; exit 2 ;;
     esac
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-address.XXXXXX")
+    make_out address
     failed=()
     for tenant in $TENANTS; do
       call "$tenant" "$method" "/hosted/tenants/$tenant/$route" "$out/$tenant.json" || failed+=("$tenant")
@@ -735,17 +741,16 @@ case "${1:-}" in
     fi
     query=$(python3 -c 'import sys, urllib.parse; n, f, h = sys.argv[1:]; print(urllib.parse.urlencode({"name": n, "from": f, **({"homepage": h} if h else {})}))' "$name" "$from" "$homepage")
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-source.XXXXXX")
+    make_out source
     failed=()
     call "$tenant" POST "/hosted/tenants/$tenant/newsletter-source?$query" "$out/$tenant.json" || failed+=("$tenant")
     finish ${failed[@]+"${failed[@]}"}
     ;;
   check)
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-report.XXXXXX")
+    make_out report
     # The reports and pages are tenants' content, so none is left on this machine: the directory
-    # goes when the script ends, however it ends. Each page's SHA-256 is what is kept, printed.
-    trap 'rm -rf "$out"' EXIT
+    # goes when the script ends, however it ends (make_out). Each page's SHA-256 is what is kept, printed.
     files=()
     failed=()
     for tenant in $TENANTS; do
@@ -775,7 +780,7 @@ case "${1:-}" in
     action=$1 tenant=${2:-} email=${3:-}
     [[ -n "$tenant" && -n "$email" ]] || { echo "usage: $0 $action TENANT EMAIL" >&2; exit 2; }
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-$action.XXXXXX")
+    make_out "$action"
     call "$tenant" POST "/hosted/tenants/$tenant/$action" "$out/$tenant.json" "$(email_body "$email")" ||
       finish "$tenant"
     ;;
@@ -783,7 +788,7 @@ case "${1:-}" in
     tenant=${2:-}
     [[ -n "$tenant" ]] || { echo "usage: $0 members TENANT" >&2; exit 2; }
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-members.XXXXXX")
+    make_out members
     call "$tenant" GET "/hosted/tenants/$tenant/members" "$out/$tenant.json" || finish "$tenant"
     ;;
   audit)
@@ -792,7 +797,7 @@ case "${1:-}" in
     tenant=${2:-}
     [[ "$tenant" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "usage: $0 audit TENANT" >&2; exit 2; }
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-audit.XXXXXX")
+    make_out audit
     call "$tenant" GET "/hosted/tenants/$tenant/audit" "$out/$tenant.json" || finish "$tenant"
     ;;
   spend)
@@ -801,7 +806,7 @@ case "${1:-}" in
     month=${2:-}
     [[ -z "$month" || "$month" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || { echo "usage: $0 spend [YYYY-MM]" >&2; exit 2; }
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-spend.XXXXXX")
+    make_out spend
     call spend GET "/hosted/spend${month:+?month=$month}" "$out/spend.json" || finish spend
     ;;
   budget)
@@ -809,14 +814,14 @@ case "${1:-}" in
     tenant=${2:-} usd=${3:-}
     [[ -n "$tenant" && "$usd" =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "usage: $0 budget TENANT USD" >&2; exit 2; }
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-budget.XXXXXX")
+    make_out budget
     call "$tenant" POST "/hosted/tenants/$tenant/budget?usd=$usd" "$out/$tenant.json" || finish "$tenant"
     ;;
   backup)
     # Today's daily backup now, as the tick runs it at its hour (ADR-0041): what it exported and
     # which copies failed, each of which the operator's webhook was also told.
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-backup.XXXXXX")
+    make_out backup
     call backup POST /hosted/backup "$out/backup.json" || finish backup
     ;;
   restore)
@@ -829,7 +834,7 @@ case "${1:-}" in
       exit 2
     fi
     ask_access
-    out=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-restore.XXXXXX")
+    make_out restore
     call "$new" POST "/hosted/tenants/$new/restore?date=$date&from=$tenant" "$out/$new.json" || finish "$new"
     ;;
   tail)

@@ -713,7 +713,10 @@ rebinding, and a write from another site's page is refused. **This is no sign-in
 another page in the reader's browser, and anything that can open a socket to the port and send its
 own headers still gets in. Behind the app Worker the check is off, because
 `CYRIS_BEHIND_APP_WORKER` says so and only the Worker's code sets it; a deployment that sets
-nothing keeps the check.
+nothing keeps the check. The Worker takes it over: the self-hosted app Worker refuses a write (any method
+but GET, HEAD and OPTIONS) to a protected path whose `Origin` or `Sec-Fetch-Site` names another
+site (`crossSite` in `router.js`, the helper the hosted Worker uses, ADR-0040 D5), so a request
+with neither, such as curl with a service token, still passes.
 
 **A local server stands in for the Worker.** Where no app Worker is in front, `cyris triage-ui`
 serves the archive, takes `POST /run` and `/api/vote` with the Worker's answers

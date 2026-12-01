@@ -1336,6 +1336,99 @@ describe("AccessJwtCheck", () => {
   });
 });
 
+describe("CrossSiteWriteRefused", () => {
+  // Every state-changing route in the table, reached by a signed-in browser. The gate is the
+  // reader's Access cookie, which a page on another site rides on, so each POST also checks the
+  // site that sent it (`crossSite`, hosted_session.js; ADR-0040 D5 does the same on the hosted Worker).
+  const posts = routes.filter((row) => row.method === "POST");
+  const send = async (path, headers) => {
+    const deps = makeDeps();
+    const resp = await handleRequest(
+      request("POST", path, { jwt: await accessJwt(), headers, body: VOTE_BODY }),
+      env(),
+      deps,
+    );
+    return { resp, deps };
+  };
+  const reached = ({ deps }) =>
+    deps.container.calls.length +
+    deps.startRun.calls.length +
+    deps.probeGemini.calls.length +
+    deps.fetchImpl.calls.length;
+
+  it("covers every POST route the table names", () => {
+    expect(posts.map((row) => row.path)).toEqual(expect.arrayContaining(["/run", "/api/settings/values"]));
+  });
+
+  it("refuses a POST from another origin before any route runs", async () => {
+    for (const row of posts) {
+      const out = await send(row.path, { Origin: "https://evil.example" });
+      expect(out.resp.status, row.path).toBe(403);
+      expect(reached(out), row.path).toBe(0);
+    }
+  });
+
+  it("refuses the sandboxed page's null Origin and a Sec-Fetch-Site that names another site", async () => {
+    for (const headers of [{ Origin: "null" }, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }]) {
+      const out = await send("/run?period=morning", headers);
+      expect(out.resp.status, JSON.stringify(headers)).toBe(403);
+      expect(reached(out), JSON.stringify(headers)).toBe(0);
+    }
+  });
+
+  it("lets the Worker's own pages and curl through", async () => {
+    for (const headers of [
+      { Origin: `https://${HOST}`, "Sec-Fetch-Site": "same-origin" },
+      { Origin: `https://${HOST}` },
+      {},
+    ]) {
+      for (const path of ["/run?period=morning", "/api/settings/values", "/api/diagnostics/gemini?model=m"]) {
+        const out = await send(path, headers);
+        expect(out.resp.status, `${path} ${JSON.stringify(headers)}`).toBe(200);
+        expect(reached(out), path).toBe(1);
+      }
+    }
+  });
+
+  it("refuses a DELETE or PUT from another site, and lets the Worker's own and curl's through", async () => {
+    const paths = ["/api/sources/demo", "/api/topics/demo"];
+    for (const method of ["DELETE", "PUT"]) {
+      for (const path of paths) {
+        const send = async (headers) => {
+          const deps = makeDeps();
+          const resp = await handleRequest(
+            request(method, path, { jwt: await accessJwt(), headers }),
+            env(),
+            deps,
+          );
+          return { resp, deps };
+        };
+        for (const headers of [{ Origin: "https://evil.example" }, { Origin: "null" }, { "Sec-Fetch-Site": "cross-site" }]) {
+          const out = await send(headers);
+          expect(out.resp.status, `${method} ${path} ${JSON.stringify(headers)}`).toBe(403);
+          expect(reached(out), `${method} ${path}`).toBe(0);
+        }
+        for (const headers of [{ Origin: `https://${HOST}` }, {}]) {
+          const out = await send(headers);
+          expect(out.resp.status, `${method} ${path} ${JSON.stringify(headers)}`).toBe(200);
+          expect(out.deps.container.calls, `${method} ${path}`).toHaveLength(1);
+        }
+      }
+    }
+  });
+
+  it("leaves a GET from another origin alone", async () => {
+    const deps = makeDeps();
+    const resp = await handleRequest(
+      request("GET", "/api/settings", { jwt: await accessJwt(), headers: { Origin: "https://evil.example" } }),
+      env(),
+      deps,
+    );
+    expect(resp.status).toBe(200);
+    expect(deps.container.calls).toHaveLength(1);
+  });
+});
+
 describe("AccessGate", () => {
   const forbiddenShape = async (resp) => {
     expect(resp.status).toBe(403);
