@@ -461,9 +461,10 @@ describe("a vote token's own lifetime", () => {
     expect((await castVote(token, vote)).status).toBe(200);
 
     vi.setSystemTime(new Date(AT.getTime() + VOTE_TOKEN_TTL_MS));
+    // The session lives on, so the answer says the page is stale, not that the reader is out.
     const stale = await castVote(token, vote);
     expect(stale.status).toBe(401);
-    expect(await stale.json()).toEqual({ error: "sign in again to vote", code: "vote_session_ended" });
+    expect(await stale.json()).toEqual({ error: "reload the page to vote", code: "vote_token_expired" });
     const probe = await call("/api/vote", { headers: { Origin: "null", "X-Cyris-Vote": token } });
     expect(probe.status).toBe(401);
     // Far under the session's own fourteen days.
@@ -476,6 +477,36 @@ describe("a vote token's own lifetime", () => {
     expect(await queued("alpha")).toHaveLength(2);
   });
 
+  it("is called ended, not expired, once its session has ended too", async () => {
+    const out = await signIn("ana@example.com");
+    const gone = await signIn("ana@example.com");
+    const { token: outToken } = await voteTokenOf(out, "alpha");
+    const { token: goneToken } = await voteTokenOf(gone, "alpha");
+    const vote = { url: ALPHA_URL, vote: "up" };
+    await call("/logout", { method: "POST", session: out, headers: { Origin: ORIGIN } });
+    await tenantRegistry(env).revoke("alpha", "ana@example.com");
+
+    vi.setSystemTime(new Date(AT.getTime() + VOTE_TOKEN_TTL_MS + 1000));
+    for (const token of [outToken, goneToken, "not.a.token"]) {
+      const refused = await castVote(token, vote);
+      expect(refused.status).toBe(401);
+      expect((await refused.json()).code).toBe("vote_session_ended");
+    }
+    expect(await queued("alpha")).toEqual([]);
+  });
+
+  it("is called expired for a source decision and for the probe, as for a vote", async () => {
+    const session = await signIn("ana@example.com");
+    const { token } = await voteTokenOf(session, "alpha");
+    vi.setSystemTime(new Date(AT.getTime() + VOTE_TOKEN_TTL_MS));
+
+    const decision = await castVote(token, { source: "Alpha Weekly", decision: "approve" });
+    expect(decision.status).toBe(401);
+    expect((await decision.json()).code).toBe("vote_token_expired");
+    const probe = await call("/api/vote", { headers: { Origin: "null", "X-Cyris-Vote": token } });
+    expect((await probe.json()).code).toBe("vote_token_expired");
+  });
+
   it("cannot be lengthened by rewriting the time it names", async () => {
     const session = await signIn("ana@example.com");
     const { token } = await voteTokenOf(session, "alpha");
@@ -483,7 +514,10 @@ describe("a vote token's own lifetime", () => {
     vi.setSystemTime(new Date(AT.getTime() + VOTE_TOKEN_TTL_MS + 60_000));
 
     const later = String(Number(issued) + VOTE_TOKEN_TTL_MS / 1000);
-    expect((await castVote(`${hash}.${later}.${mac}`, { url: ALPHA_URL, vote: "up" })).status).toBe(401);
+    const forged = await castVote(`${hash}.${later}.${mac}`, { url: ALPHA_URL, vote: "up" });
+    expect(forged.status).toBe(401);
+    // A token whose MAC does not hold names nothing, so it is never "expired".
+    expect((await forged.json()).code).toBe("vote_session_ended");
     // Nor made in advance: a token dated after now is refused even with its own MAC.
     const registry = tenantRegistry(env);
     const ahead = await registry.voteToken(hash, { now: new Date(Date.now() + 60_000) });

@@ -40,6 +40,7 @@
   "digest.source_retry": "Retry",
   "digest.source_review_refused": "The decision did not go through (HTTP {$status}). Try again.",
   "digest.source_review_signed_out": "Your session has ended, so the decision was not saved. Reload the page and sign in again.",
+  "digest.source_review_token_expired": "This page has been open too long, so the decision was not saved. Reload the page, then decide again.",
   "digest.source_review_unanswered": "No answer from the server, so the decision may not have been saved. Check your connection, then try again.",
   "digest.source_stop": "Stop",
   "digest.source_stopped": "Stopped",
@@ -647,5 +648,6 @@
   "vote.not_configured": "Voting is not set up here: the app Worker has no CYRIS_PROMOTE_WORKER_URL. Set it, then vote again.",
   "vote.refused": "The vote did not go through (HTTP {$status}). Try again; if it keeps failing, check the promote Worker.",
   "vote.signed_out": "Your session has ended, so the vote was not taken. Reload the page and sign in again.",
+  "vote.token_expired": "This page has been open too long, so the vote was not taken. Reload the page, then vote again.",
   "vote.unanswered": "No answer from the server, so the vote may not have been taken. Check your connection, then try again."
 }

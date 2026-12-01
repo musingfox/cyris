@@ -250,7 +250,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `sharedSettings(request, tenant, path, voteToken)`, which answers the shared settings page, its
 // JSON and its files (hosted_shared_settings.js), the page with the token `voteToken()` answers,
 // `voteToken(sessionHash)`, the token that session's pages vote with, `voteSession(token)`, the
-// live session a vote token names or null, `recordVote(tenant, {url, vote})`, which queues the
+// live session a vote token names or null, `voteTokenExpired(token)`, whether a refused token is
+// one made here, past its lifetime, for a session still live, `recordVote(tenant, {url, vote})`, which queues the
 // vote in that tenant's object and answers `{queued}` or `{refused, status}`, and `login`, what
 // handleLogin takes.
 export async function handleHostedRequest(request, env, deps) {

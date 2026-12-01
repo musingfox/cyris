@@ -83,6 +83,7 @@ function hostedWorker() {
   for (const row of contract.rows) put((statement, params) => db.query(statement, params), row);
   const deps = {
     voteSession: async (token) => (token === "page-token" ? { tenant_id: "alpha" } : null),
+    voteTokenExpired: async () => false,
     sourceReviews: async () => db.sourceReviews(),
     reviewSource: async (_tenant, name, review) => db.setSourceReview(name, review),
     recordVote: () => Promise.reject(new Error("a decision was queued as a vote")),
