@@ -24,9 +24,12 @@ import {
 } from "./ai_budget.js";
 import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import { AUDIT_DAY_MS, AUDIT_KEPT_DAYS, AUDIT_SCHEMA, auditLog, recordAccess } from "./hosted_audit.js";
+import LEGAL from "./hosted_legal.json";
 import RESERVED_IDS from "./hosted_reserved_ids.json";
 import { dumpObject } from "./sqlite_dump.js";
 import {
+  ACCOUNT_DELETE,
+  ACCOUNT_PURPOSES,
   SESSION_TTL_MS,
   SIGN_IN_ADDRESS_CAP,
   SIGN_IN_DAY_MS,
@@ -56,7 +59,7 @@ import {
   tenantRun,
 } from "./run_queue.js";
 import { LOCATION_HINT, TENANT, tenantRows } from "./tenant_db.js";
-import { ACTIVE, DELETED, TENANT_STATUSES } from "./tenant_status.js";
+import { ACTIVE, DELETED, PENDING_DELETION, TENANT_STATUSES } from "./tenant_status.js";
 import {
   WAITLIST_DAILY_CAP,
   WAITLIST_IP_HOURLY_CAP,
@@ -90,7 +93,12 @@ export const REGISTRY_NAME = "cyris:registry";
 // tenant's AI spend per UTC month, which its runs report through SpendGateway (hosted_spend.js),
 // and `tenants.monthly_ai_budget_usd` the allowance a run is checked against as it starts
 // (ai_budget.js, ADR-0038). `audit_log` is the operator's audit log, one row for each operator
-// request that reached tenant data (hosted_audit.js, ADR-0056).
+// request that reached tenant data (hosted_audit.js, ADR-0056). A reader's own deletion in its
+// grace period is four columns of `tenants`: when it was asked for, when it is due, the status to
+// give back if it is cancelled, and when its reminder was mailed (ADR-0061). `account_links` is
+// each link a reader asked for to confirm a deletion or download an export, keyed by its token's
+// SHA-256 as `invites` is, bound to its purpose, its tenant and the address it was mailed to, and
+// kept a day so the cap on asking can count it.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -100,6 +108,10 @@ CREATE TABLE IF NOT EXISTS tenants (
   daily_run_cap INTEGER NOT NULL DEFAULT ${DEFAULT_DAILY_RUN_CAP},
   max_digest_times INTEGER NOT NULL DEFAULT ${DEFAULT_MAX_DIGEST_TIMES},
   monthly_ai_budget_usd ${MONTHLY_AI_BUDGET_COLUMN},
+  deletion_requested_at TEXT,
+  deletion_due_at TEXT,
+  status_before_deletion TEXT,
+  deletion_reminded_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -133,6 +145,16 @@ CREATE TABLE IF NOT EXISTS sign_in_asks (
   asked_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_sign_in_asks_asked ON sign_in_asks(asked_at);
+CREATE TABLE IF NOT EXISTS account_links (
+  code TEXT PRIMARY KEY,
+  purpose TEXT NOT NULL,
+  tenant_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_account_links_tenant ON account_links(tenant_id, created_at);
 CREATE TABLE IF NOT EXISTS vote_key (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   key TEXT NOT NULL
@@ -161,6 +183,10 @@ ${SPEND_REPORTS_SCHEMA}
 ${RUNS_SCHEMA}
 ${AUDIT_SCHEMA}`;
 
+// A reader's own deletion in its grace period (ADR-0061): none set unless the tenant is
+// `pending_deletion`, and cleared when it is cancelled.
+const DELETION_COLUMNS = ["deletion_requested_at", "deletion_due_at", "status_before_deletion", "deletion_reminded_at"];
+
 // The columns a registry created before them lacks, added in place: each is additive and has a
 // default, so a check of the table's own columns is the whole migration (ADR-0032).
 const ADDED_COLUMNS = [
@@ -168,10 +194,12 @@ const ADDED_COLUMNS = [
   ["tenants", "daily_run_cap", `INTEGER NOT NULL DEFAULT ${DEFAULT_DAILY_RUN_CAP}`],
   ["tenants", "max_digest_times", `INTEGER NOT NULL DEFAULT ${DEFAULT_MAX_DIGEST_TIMES}`],
   ...SPEND_COLUMNS,
+  ...DELETION_COLUMNS.map((column) => ["tenants", column, "TEXT"]),
 ];
 
 const TENANT_COLUMNS =
-  "id, status, digest_times, timezone, daily_run_cap, max_digest_times, monthly_ai_budget_usd, created_at, updated_at";
+  "id, status, digest_times, timezone, daily_run_cap, max_digest_times, monthly_ai_budget_usd, " +
+  `${DELETION_COLUMNS.join(", ")}, created_at, updated_at`;
 const TENANT_INSERT = "INSERT INTO tenants (id, status, created_at, updated_at) VALUES (?, ?, ?, ?)";
 // A status named sets it; none named adds an absent tenant as active and leaves a present one alone.
 const TENANT_UPSERT =
@@ -190,14 +218,16 @@ const MADE_SINCE =
 // addresses, so they are found before its members are deleted.
 const INVITES_OF = "tenant_id = ?1 OR email IN (SELECT email FROM members WHERE tenant_id = ?1)";
 
-// An address's tenant, only while the registry holds that tenant.
+// An address's tenant, only while the registry holds that tenant and its deletion is not pending:
+// a pending tenant keeps its address, so a cancel gives it back, but takes no mail (ADR-0061).
 const INBOUND_TENANT =
-  "SELECT a.tenant_id FROM inbound_addresses a JOIN tenants t ON t.id = a.tenant_id WHERE a.address = ?";
+  "SELECT a.tenant_id FROM inbound_addresses a JOIN tenants t ON t.id = a.tenant_id WHERE a.address = ? AND t.status != ?";
 
 // The time a row is written at, as the container's stores write it (seconds, UTC offset). Every
 // stamp has this one shape, so comparing two as text compares the times.
 const stamp = (now) => `${now.toISOString().slice(0, 19)}+00:00`;
 const after = (now, ms) => stamp(new Date(now.getTime() + ms));
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 // Why `id` may not be registered, or null. TENANT is the shape of a name the tenant's objects
 // can take; a new tenant must also start and end with a letter or a digit, as a host label
@@ -214,8 +244,10 @@ const MEMBER_SQL =
   "SELECT m.email, m.tenant_id, m.created_at FROM members m JOIN tenants t ON t.id = m.tenant_id WHERE m.email = ?";
 // A live session, only while its address is still a member of its tenant and the tenant is
 // registered: removing either ends the session at its next request, before any row is deleted.
+// Its tenant's status comes with it, so a tenant whose deletion is pending is served only the
+// page that cancels it (ADR-0061).
 const SESSION_SQL =
-  "SELECT s.tenant_id, s.email, s.expires_at FROM sessions s " +
+  "SELECT s.tenant_id, s.email, s.expires_at, t.status FROM sessions s " +
   "JOIN members m ON m.email = s.email AND m.tenant_id = s.tenant_id " +
   "JOIN tenants t ON t.id = s.tenant_id WHERE s.token_hash = ? AND s.expires_at > ?";
 
@@ -271,18 +303,23 @@ export class TenantRegistry extends DurableObject {
   // Registers `id` and answers `{tenant}`, its row. With `status`, the tenant gets it whether or
   // not it was registered. Without one, an absent tenant is registered as active and a present
   // one keeps its status, so registering again never resumes a paused tenant. An id
-  // `refuseTenantId` refuses, a status outside TENANT_STATUSES, or a deleted tenant's id, whose
-  // status never changes and which no new tenant takes (ADR-0059), writes nothing and answers
-  // `{refused}`, the reason: an answer and not a throw, so the caller can tell the operator's
-  // mistake from a registry that failed.
+  // `refuseTenantId` refuses, a status outside TENANT_STATUSES, a deleted tenant's id, whose
+  // status never changes and which no new tenant takes (ADR-0059), or a status for a tenant whose
+  // reader's deletion is pending, which only the reader's cancel or the tick's deletion ends
+  // (ADR-0061), writes nothing and answers `{refused}`, the reason: an answer and not a throw, so
+  // the caller can tell the operator's mistake from a registry that failed.
   register(id, { status, now = new Date() } = {}) {
     const refused = refuseTenantId(id);
     if (refused) return { refused };
     if (status !== undefined && !TENANT_STATUSES.includes(status)) {
       return { refused: `a tenant's status is one of ${TENANT_STATUSES.join(", ")}, not ${status}` };
     }
-    if (this.tenant(id)?.status === DELETED) {
+    const held = this.tenant(id);
+    if (held?.status === DELETED) {
       return { refused: `${id} was deleted, and a deleted tenant's id is never registered again` };
+    }
+    if (held?.status === PENDING_DELETION && status !== undefined) {
+      return { refused: `${id}'s reader asked for its deletion, due ${held.deletion_due_at}; only their cancel ends it` };
     }
     const at = stamp(now);
     if (status === undefined) this.ctx.storage.sql.exec(TENANT_ADD, id, ACTIVE, at, at);
@@ -314,6 +351,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec(`DELETE FROM invites WHERE ${INVITES_OF}`, id);
     sql.exec("DELETE FROM sessions WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM sign_in_asks WHERE tenant_id = ?", id);
+    sql.exec("DELETE FROM account_links WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM inbound_addresses WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM spend_reports WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM members WHERE tenant_id = ?", id);
@@ -329,6 +367,7 @@ export class TenantRegistry extends DurableObject {
       invites: count(sql.exec(`SELECT count(*) AS n FROM invites WHERE ${INVITES_OF}`, id)),
       sessions: count(sql.exec("SELECT count(*) AS n FROM sessions WHERE tenant_id = ?", id)),
       sign_in_asks: count(sql.exec("SELECT count(*) AS n FROM sign_in_asks WHERE tenant_id = ?", id)),
+      account_links: count(sql.exec("SELECT count(*) AS n FROM account_links WHERE tenant_id = ?", id)),
       inbound_addresses: count(sql.exec("SELECT count(*) AS n FROM inbound_addresses WHERE tenant_id = ?", id)),
       spend_reports: count(sql.exec("SELECT count(*) AS n FROM spend_reports WHERE tenant_id = ?", id)),
       members: count(sql.exec("SELECT count(*) AS n FROM members WHERE tenant_id = ?", id)),
@@ -495,10 +534,10 @@ export class TenantRegistry extends DurableObject {
     return { tenant: this.tenant(id) };
   }
 
-  // The tenant `address` delivers to, or null when no registered tenant holds it: the hosted
-  // email() handler's one lookup (hosted_inbound.js).
+  // The tenant `address` delivers to, or null when no registered tenant holds it or that tenant's
+  // deletion is pending: the hosted email() handler's one lookup (hosted_inbound.js).
   inboundTenant(address) {
-    const [row] = this.ctx.storage.sql.exec(INBOUND_TENANT, address).toArray();
+    const [row] = this.ctx.storage.sql.exec(INBOUND_TENANT, address, PENDING_DELETION).toArray();
     return row ? row.tenant_id : null;
   }
 
@@ -736,6 +775,122 @@ export class TenantRegistry extends DurableObject {
   endSession(sessionHash) {
     this.ctx.storage.sql.exec("DELETE FROM sessions WHERE token_hash = ?", sessionHash);
     return { ended: true };
+  }
+
+  // Ends every session of `tenant`, the one asking among them: the reader's sign-out of all
+  // devices (ADR-0061). Answers `{ended}`, how many.
+  endTenantSessions(tenant) {
+    const sql = this.ctx.storage.sql;
+    const ended = sql.exec("SELECT count(*) AS n FROM sessions WHERE tenant_id = ?", tenant).one().n;
+    sql.exec("DELETE FROM sessions WHERE tenant_id = ?", tenant);
+    return { ended };
+  }
+
+  // A reader's account links (ADR-0061). Each is a sign-in link's sibling: issued only to a live
+  // session's own address, for that session's tenant, keyed by its token's SHA-256, spent once
+  // within SIGN_IN_TTL_MS, and good for its one `purpose` (ACCOUNT_PURPOSES) alone.
+
+  // Records an account link for `purpose`, keyed by `codeHash`, for `rawEmail`, a member of
+  // `tenant`, and answers `{tenant, email, expires_at}`. Writes nothing and answers `{refused,
+  // code}` for an address that is not the tenant's member (`member`), a tenant whose deletion is
+  // pending or done (`pending`), a link of the same purpose sent less than SIGN_IN_GAP_MS ago that
+  // is still unspent (`gap`), or SIGN_IN_TENANT_DAILY_CAP links for the tenant in a day (`cap`),
+  // which bounds the mail a session can make.
+  issueAccountLink(tenant, rawEmail, purpose, codeHash, { now = new Date() } = {}) {
+    if (!ACCOUNT_PURPOSES.includes(purpose)) return { refused: `an account link is for ${ACCOUNT_PURPOSES.join(" or ")}`, code: "purpose" };
+    const email = normalEmail(rawEmail);
+    const sql = this.ctx.storage.sql;
+    const since = (ms) => stamp(new Date(now.getTime() - ms));
+    const count = (where, ...values) => sql.exec(`SELECT count(*) AS n FROM account_links WHERE ${where}`, ...values).one().n;
+    sql.exec("DELETE FROM account_links WHERE created_at <= ?", since(SIGN_IN_DAY_MS));
+    const [member] = sql.exec(MEMBER_SQL, email).toArray();
+    if (!member || member.tenant_id !== tenant) return { refused: `${email} is not invited to ${tenant}`, code: "member" };
+    const status = this.tenant(tenant).status;
+    if (status === PENDING_DELETION || status === DELETED) return { refused: `${tenant} is ${status}`, code: "pending" };
+    if (count("tenant_id = ? AND purpose = ? AND used_at IS NULL AND created_at > ?", tenant, purpose, since(SIGN_IN_GAP_MS)) > 0) {
+      return { refused: "a link was sent less than a minute ago", code: "gap" };
+    }
+    if (count("tenant_id = ? AND created_at > ?", tenant, since(SIGN_IN_DAY_MS)) >= SIGN_IN_TENANT_DAILY_CAP) {
+      return { refused: `${SIGN_IN_TENANT_DAILY_CAP} account links were sent to ${tenant}'s reader in a day`, code: "cap" };
+    }
+    const expires = after(now, SIGN_IN_TTL_MS);
+    sql.exec(
+      "INSERT INTO account_links (code, purpose, tenant_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
+      codeHash,
+      purpose,
+      tenant,
+      email,
+      stamp(now),
+      expires,
+    );
+    return { tenant, email, expires_at: expires };
+  }
+
+  // Spends the account link `codeHash` for `purpose` and answers its `{tenant, email}`: the tenant
+  // it was issued for, never one the caller names. For ACCOUNT_DELETE it also starts that tenant's
+  // grace period, in the same synchronous turn: the tenant becomes `pending_deletion`, its status
+  // kept to give back on a cancel, due LEGAL.deletion_grace_days from now; the answer adds the
+  // tenant's row. Null, spending nothing, for a link that is unknown, of another purpose, spent or
+  // expired; spent and null when its address has since left the tenant's list. `{refused:
+  // "pending"}`, spending nothing, for a tenant whose deletion is pending or done, which neither
+  // purpose acts on.
+  redeemAccountLink(codeHash, purpose, { now = new Date() } = {}) {
+    const sql = this.ctx.storage.sql;
+    const [link] = sql
+      .exec(
+        "SELECT tenant_id, email FROM account_links WHERE code = ? AND purpose = ? AND used_at IS NULL AND expires_at > ?",
+        codeHash,
+        purpose,
+        stamp(now),
+      )
+      .toArray();
+    if (!link) return null;
+    const row = this.tenant(link.tenant_id);
+    if (!row || row.status === PENDING_DELETION || row.status === DELETED) return { refused: "pending" };
+    sql.exec("UPDATE account_links SET used_at = ? WHERE code = ?", stamp(now), codeHash);
+    const [member] = sql.exec(MEMBER_SQL, link.email).toArray();
+    if (!member || member.tenant_id !== link.tenant_id) return null;
+    const answer = { tenant: link.tenant_id, email: link.email };
+    if (purpose !== ACCOUNT_DELETE) return answer;
+    sql.exec(
+      "UPDATE tenants SET status = ?, status_before_deletion = ?, deletion_requested_at = ?, deletion_due_at = ?, " +
+        "deletion_reminded_at = NULL, updated_at = ? WHERE id = ?",
+      PENDING_DELETION,
+      row.status,
+      stamp(now),
+      after(now, LEGAL.deletion_grace_days * DAY_MS),
+      stamp(now),
+      link.tenant_id,
+    );
+    return { ...answer, row: this.tenant(link.tenant_id) };
+  }
+
+  // Ends `id`'s grace period at its reader's cancel: the status it had before is given back, a
+  // paused tenant staying paused, and the deletion's columns are cleared. Answers `{tenant}`, its
+  // row, or `{refused}` for a tenant whose deletion is not pending.
+  cancelDeletion(id, { now = new Date() } = {}) {
+    const row = this.tenant(id);
+    if (row?.status !== PENDING_DELETION) return { refused: `${id}'s deletion is not pending` };
+    this.ctx.storage.sql.exec(
+      "UPDATE tenants SET status = ?, status_before_deletion = NULL, deletion_requested_at = NULL, deletion_due_at = NULL, " +
+        "deletion_reminded_at = NULL, updated_at = ? WHERE id = ? AND status = ?",
+      TENANT_STATUSES.includes(row.status_before_deletion) ? row.status_before_deletion : ACTIVE,
+      stamp(now),
+      id,
+      PENDING_DELETION,
+    );
+    return { tenant: this.tenant(id) };
+  }
+
+  // Marks the reminder of `id`'s pending deletion as mailed, so the tick mails it once.
+  deletionReminded(id, { now = new Date() } = {}) {
+    this.ctx.storage.sql.exec(
+      "UPDATE tenants SET deletion_reminded_at = ? WHERE id = ? AND status = ?",
+      stamp(now),
+      id,
+      PENDING_DELETION,
+    );
+    return { tenant: this.tenant(id) };
   }
 
   // Records a waitlist submission attempt for `ipHash` after checking the hourly per-IP and

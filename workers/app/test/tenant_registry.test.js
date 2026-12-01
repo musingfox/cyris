@@ -4,6 +4,7 @@ import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import worker from "../src/hosted.js";
 import { LOCATION_HINT, TENANT } from "../src/tenant_db.js";
 import RESERVED_IDS from "../src/hosted_reserved_ids.json" with { type: "json" };
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import {
   SESSION_TTL_MS,
   SIGN_IN_ADDRESS_CAP,
@@ -308,6 +309,10 @@ describe("the registry's schema on a registry an earlier version created", () =>
       "daily_run_cap",
       "max_digest_times",
       "monthly_ai_budget_usd",
+      "deletion_requested_at",
+      "deletion_due_at",
+      "status_before_deletion",
+      "deletion_reminded_at",
     ]);
     expect(registry.tenants().map(({ id, status, daily_run_cap, max_digest_times }) => [id, status, daily_run_cap, max_digest_times])).toEqual([
       ["alpha", "active", DEFAULT_DAILY_RUN_CAP, DEFAULT_MAX_DIGEST_TIMES],
@@ -339,7 +344,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["audit_log", "inbound_addresses", "invites", "members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "inbound_addresses", "invites", "members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
@@ -363,6 +368,11 @@ describe("the operator's registry", () => {
         max_digest_times: DEFAULT_MAX_DIGEST_TIMES,
         // Unset: the default is DEFAULT_MONTHLY_AI_BUDGET_USD's alone (ai_budget.js).
         monthly_ai_budget_usd: null,
+        // No deletion of the reader's own is pending (ADR-0061).
+        deletion_requested_at: null,
+        deletion_due_at: null,
+        status_before_deletion: null,
+        deletion_reminded_at: null,
         created_at: STAMP,
         updated_at: STAMP,
       },
@@ -437,19 +447,119 @@ describe("the operator's registry", () => {
   });
 });
 
+// A reader's own account links and deletion (ADR-0061): a link is bound to its purpose, its
+// tenant and its address, and a confirmed deletion holds the tenant pending until a cancel gives
+// back the status it had.
+describe("the registry's account links and pending deletions", () => {
+  function accountRegistry() {
+    const registry = registryObject();
+    for (const [tenant, email] of [
+      ["alpha", "ana@example.com"],
+      ["bravo", "bea@example.com"],
+    ]) {
+      registry.register(tenant, { now: AT });
+      registry.invite(tenant, email, { now: AT });
+      registry.issueSignIn(email, `code-${tenant}`, { now: AT });
+      registry.redeemSignIn(`code-${tenant}`, `session-${tenant}`, { now: AT });
+    }
+    registry.rotateInboundAddress("alpha", { now: AT, address: "alpha-address" });
+    return registry;
+  }
+
+  it("issues a link only to a tenant's own member, for one purpose, with the sign-in's gap and daily cap", () => {
+    const registry = accountRegistry();
+
+    expect(registry.issueAccountLink("alpha", "bea@example.com", "delete", "h-x", { now: AT })).toMatchObject({ code: "member" });
+    expect(registry.issueAccountLink("alpha", "ana@example.com", "sign-in", "h-x", { now: AT })).toMatchObject({ code: "purpose" });
+    expect(registry.issueAccountLink("alpha", "Ana@Example.com", "delete", "h-1", { now: AT })).toEqual({
+      tenant: "alpha",
+      email: "ana@example.com",
+      expires_at: later(SIGN_IN_TTL_MS).toISOString().replace(".000Z", "+00:00"),
+    });
+    expect(registry.issueAccountLink("alpha", "ana@example.com", "delete", "h-2", { now: later(SIGN_IN_GAP_MS - 1000) })).toMatchObject({ code: "gap" });
+    expect(registry.issueAccountLink("alpha", "ana@example.com", "export", "h-3", { now: later(1000) }).tenant).toBe("alpha");
+    for (let i = 3; i <= SIGN_IN_TENANT_DAILY_CAP; i++) {
+      expect(registry.issueAccountLink("alpha", "ana@example.com", "export", `h-${i + 1}`, { now: later(i * SIGN_IN_GAP_MS) }).tenant, String(i)).toBe("alpha");
+    }
+    expect(registry.issueAccountLink("alpha", "ana@example.com", "delete", "h-cap", { now: later(SIGN_IN_HOUR_MS) })).toMatchObject({ code: "cap" });
+    expect(registry.issueAccountLink("bravo", "bea@example.com", "delete", "h-bravo", { now: later(SIGN_IN_HOUR_MS) }).tenant).toBe("bravo");
+    expect(registry.issueAccountLink("alpha", "ana@example.com", "delete", "h-day", { now: later(SIGN_IN_DAY_MS + 1000) }).tenant).toBe("alpha");
+  });
+
+  it("spends a link once, for its own purpose and tenant, and starts that tenant's grace period", () => {
+    const registry = accountRegistry();
+    registry.register("alpha", { status: "paused", now: AT });
+    registry.issueAccountLink("alpha", "ana@example.com", "export", "h-export", { now: AT });
+    registry.issueAccountLink("alpha", "ana@example.com", "delete", "h-delete", { now: AT });
+
+    expect(registry.redeemAccountLink("h-export", "delete", { now: AT })).toBeNull();
+    expect(registry.redeemAccountLink("h-export", "export", { now: AT })).toEqual({ tenant: "alpha", email: "ana@example.com" });
+    expect(registry.redeemAccountLink("h-export", "export", { now: AT })).toBeNull();
+    const started = registry.redeemAccountLink("h-delete", "delete", { now: later(60_000) });
+
+    expect(started.row).toMatchObject({
+      id: "alpha",
+      status: "pending_deletion",
+      status_before_deletion: "paused",
+      deletion_requested_at: "2026-11-18T06:01:00+00:00",
+      deletion_due_at: later(60_000 + LEGAL.deletion_grace_days * 24 * 60 * 60 * 1000).toISOString().replace(".000Z", "+00:00"),
+    });
+    expect(registry.tenant("bravo").status).toBe("active");
+    expect(registry.redeemAccountLink("h-delete", "delete", { now: later(60_000) })).toBeNull();
+  });
+
+  it("holds a pending tenant out of every mail, link and status change but its reader's cancel", () => {
+    const registry = accountRegistry();
+    registry.issueAccountLink("alpha", "ana@example.com", "export", "h-export", { now: AT });
+    registry.issueAccountLink("alpha", "ana@example.com", "delete", "h-delete", { now: AT });
+    registry.redeemAccountLink("h-delete", "delete", { now: AT });
+
+    expect(registry.session("session-alpha", { now: AT })).toMatchObject({ tenant_id: "alpha", status: "pending_deletion" });
+    expect(registry.inboundTenant("alpha-address")).toBeNull();
+    expect(registry.inboundAddress("alpha")).toMatchObject({ address: "alpha-address" });
+    expect(registry.issueAccountLink("alpha", "ana@example.com", "export", "h-again", { now: later(SIGN_IN_GAP_MS) })).toMatchObject({ code: "pending" });
+    expect(registry.redeemAccountLink("h-export", "export", { now: AT })).toEqual({ refused: "pending" });
+    for (const status of ["active", "paused"]) expect(registry.register("alpha", { status }).refused, status).toMatch(/only their cancel ends it/);
+    expect(registry.register("alpha").tenant.status).toBe("pending_deletion");
+    expect(registry.tenants({ status: "active" }).map((row) => row.id)).toEqual(["bravo"]);
+
+    expect(registry.cancelDeletion("bravo")).toEqual({ refused: "bravo's deletion is not pending" });
+    expect(registry.cancelDeletion("alpha", { now: later(1000) }).tenant).toMatchObject({
+      status: "active",
+      status_before_deletion: null,
+      deletion_requested_at: null,
+      deletion_due_at: null,
+      deletion_reminded_at: null,
+    });
+    expect(registry.inboundTenant("alpha-address")).toBe("alpha");
+    expect(registry.redeemAccountLink("h-export", "export", { now: later(1000) })).toEqual({ tenant: "alpha", email: "ana@example.com" });
+  });
+
+  it("ends every session of one tenant at once, and no other tenant's", () => {
+    const registry = accountRegistry();
+    registry.issueSignIn("ana@example.com", "code-again", { now: later(SIGN_IN_GAP_MS) });
+    registry.redeemSignIn("code-again", "session-again", { now: later(SIGN_IN_GAP_MS) });
+
+    expect(registry.endTenantSessions("alpha")).toEqual({ ended: 2 });
+    expect(registry.session("session-alpha", { now: AT })).toBeNull();
+    expect(registry.session("session-again", { now: AT })).toBeNull();
+    expect(registry.session("session-bravo", { now: AT })).toMatchObject({ tenant_id: "bravo", status: "active" });
+  });
+});
+
 // The operator's deletion of one tenant (ADR-0059): what goes from the registry, what stays, and
 // that the tenant stays deleted.
 describe("the registry's deletion of a tenant", () => {
   const TENANT_RUN = { getByName: () => ({ startRun: async () => ({ started: true }) }) };
   const ISSUE = { period: "morning", date: "2026-11-18", origin: "operator" };
-  const GONE = ["invites", "sessions", "sign_in_asks", "inbound_addresses", "spend_reports", "members"];
+  const GONE = ["invites", "sessions", "sign_in_asks", "account_links", "inbound_addresses", "spend_reports", "members"];
   const KEPT = ["runs", "spend_rollup", "audit_log"];
   const rowsOf = (registry, table, tenant) =>
     registry.ctx.storage.sql.exec(`SELECT * FROM ${table} WHERE tenant_id = ?`, tenant).toArray();
   const counts = (registry, tables, tenant) => Object.fromEntries(tables.map((table) => [table, rowsOf(registry, table, tenant).length]));
 
-  // alpha and bravo, each with a member who asked for a link and signed in, an address, a run
-  // that ended, a month's spend and an audit record.
+  // alpha and bravo, each with a member who asked for a link and signed in, then for an export
+  // link, an address, a run that ended, a month's spend and an audit record.
   async function populated() {
     const registry = registryObject({ TENANT_RUN });
     for (const [tenant, email] of [
@@ -460,6 +570,7 @@ describe("the registry's deletion of a tenant", () => {
       registry.invite(tenant, email, { now: AT });
       registry.issueSignIn(email, `code-${tenant}`, { now: AT });
       registry.redeemSignIn(`code-${tenant}`, `session-${tenant}`, { now: AT });
+      registry.issueAccountLink(tenant, email, "export", `link-${tenant}`, { now: AT });
       registry.rotateInboundAddress(tenant, { now: AT, address: `${tenant}-address` });
       registry.addSpend(tenant, { report_id: "0123456789abcdef0123456789abcdef", llm_usd: 0.25 }, { now: AT });
       registry.recordAccess({ identity: "operator", tenant, method: "GET", path: `/hosted/tenants/${tenant}/report` }, { now: AT });
@@ -939,7 +1050,7 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     expect(shown.status).toBe(200);
     expect(await shown.json()).toEqual({
       tenant: expect.objectContaining({ id: "alpha", status: "active" }),
-      rows: { invites: 1, sessions: 1, sign_in_asks: 0, inbound_addresses: 1, spend_reports: 0, members: 1 },
+      rows: { invites: 1, sessions: 1, sign_in_asks: 0, account_links: 0, inbound_addresses: 1, spend_reports: 0, members: 1 },
       tables,
       last_export: { unread: "the Worker has no BACKUP binding" },
     });
