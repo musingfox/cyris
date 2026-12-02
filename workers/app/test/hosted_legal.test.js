@@ -459,7 +459,7 @@ describe("changes and disputes", () => {
     expect(english).toContain("checks each submission of the waitlist form to block automated ones");
     expect(chinese).toContain("候補名單登記：");
     expect(chinese).toContain("IP 位址的 SHA-256 雜湊值");
-    expect(chinese).toContain("檢查候補名單表單的每次送出，以阻擋自動化送出");
+    expect(chinese).toContain("檢查候補名單表單的每次送出，以阻擋自動化程式的提交");
   });
 
   // A digest page contacts the sites of its fonts and of its articles' pictures
