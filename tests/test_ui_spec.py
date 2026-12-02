@@ -732,18 +732,20 @@ def test_the_onboarding_script_keeps_the_scroll_and_dialog_rules() -> None:
     assert not _uses_confirm(_source("onboarding"))
 
 
-# The settings categories and their order; docs/design/ui-language.md §6 points here. Account is
-# the hosted edition's alone (ADR-0061): only the page the hosted Worker serves has it.
+# The settings categories and their order; docs/design/ui-language.md §6 points here. Inbox and
+# Account are the hosted edition's alone (ADR-0062, ADR-0061): only the page the hosted Worker
+# serves has them.
 SETTINGS_HASHES = [
     "#model",
     "#digest",
     "#pipeline",
     "#notifications",
     "#sources",
+    "#inbox",
     "#tracking",
     "#account",
 ]
-HOSTED_ONLY_HASHES = ["#account"]
+HOSTED_ONLY_HASHES = ["#inbox", "#account"]
 # The page the hosted Worker serves, built from this template by scripts/build_shared_settings.py.
 HOSTED_PAGES = json.loads(
     (Path(__file__).resolve().parents[1] / "workers/app/src/shared_settings.build.json").read_text(

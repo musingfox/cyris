@@ -1,4 +1,5 @@
 import { t } from "./i18n.js";
+import { mailCard } from "./inbox.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -8,8 +9,9 @@ const listJoin = (items) => items.length < 2 ? items.join("")
   : t("settings.list_last", {head: list(items.slice(0, -1)), last: items.at(-1)});
 let state = null;
 
-// Account is the hosted edition's alone (ADR-0061): a page without it has no such category.
-const TABS = ["model", "digest", "pipeline", "notifications", "sources", "tracking", "account"]
+// Inbox and Account are the hosted edition's alone (ADR-0062, ADR-0061): a page without them has
+// no such category.
+const TABS = ["model", "digest", "pipeline", "notifications", "sources", "inbox", "tracking", "account"]
   .filter((tab) => document.querySelector(`.settings-nav a[data-tab="${tab}"]`));
 const SETTINGS_NOTICES = ["model-result", "digest-result", "pipeline-result", "notify-result"];
 
@@ -1268,6 +1270,45 @@ const loadTopics = () =>
     });
 
 loadTopics();
+
+// Inbox (ADR-0062): the tenant's newsletter address and the mail waiting at it, each mail a card
+// inbox.js fills with text alone, so nothing of a mail runs here.
+const inboxTab = document.querySelector('.tab[data-tab="inbox"]');
+if (inboxTab) {
+  const words = {
+    from: (sender, when) => t("inbox.from", {sender, when}),
+    noSubject: t("inbox.no_subject"),
+    lang: document.documentElement.lang,
+  };
+  const loadInbox = async () => {
+    $("inbox-refresh").disabled = true;
+    try {
+      const answer = await fetch("/api/inbox", {redirect: "manual"}).then(parseAnswer);
+      $("inbox-notice").hidden = true;
+      $("inbox-address").textContent = answer.address ?? "";
+      $("inbox-address-line").hidden = !answer.address;
+      $("inbox-no-address").hidden = Boolean(answer.address);
+      const cards = answer.messages.map((mail) => mailCard(document, $("mail-tpl"), mail, words));
+      $("inbox-mail").replaceChildren(...cards);
+      $("inbox-empty").hidden = cards.length > 0;
+    } catch (e) {
+      show("err", e.refusal ? e.message : t("inbox.load_failed", {error: String(e)}), "inbox-notice");
+    } finally {
+      $("inbox-loading").hidden = true;
+      $("inbox-refresh").disabled = false;
+    }
+  };
+  $("inbox-refresh").addEventListener("click", loadInbox);
+  $("inbox-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText($("inbox-address").textContent);
+      show("ok", t("inbox.copied"), "inbox-copy-result");
+    } catch {
+      show("err", t("inbox.copy_failed"), "inbox-copy-result");
+    }
+  });
+  loadInbox();
+}
 
 // Account (ADR-0061): an export and a deletion, each confirmed by a mailed link, and a sign-out
 // of every device. A link's panel spends its token only on a press: a mail scanner that opened

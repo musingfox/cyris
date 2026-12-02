@@ -13,9 +13,10 @@ What the file holds, so the Worker serves the page exactly as the local edition 
 
 * `pages`: each catalog's page, with the SHA-256 of each inline script and style, which the
   Worker's policy allows and nothing else inline. Its archive and icon links are the reader
-  site's (`hosted_pages.ReaderSiteLinks`, ADR-0029), and it has the Account category, whose
-  words state the commitments of `workers/app/src/hosted_legal.json` (`account_terms`,
-  ADR-0061): the two ways it differs from the local page.
+  site's (`hosted_pages.ReaderSiteLinks`, ADR-0029), and it has the Inbox and Account
+  categories, whose words state the commitments and the support address of
+  `workers/app/src/hosted_legal.json` (`account_terms`, ADR-0062, ADR-0061): the two ways it
+  differs from the local page.
 * `files`: each `/static/` path a page loads, and each module those import, with its type and its
   ETag; and each catalog's browser messages, `/static/i18n/<tag>.json`, as `TriageServer` serves
   them.
@@ -102,10 +103,11 @@ def _module_closure(paths: list[str]) -> list[str]:
 
 
 def account_terms(legal_path: Path = LEGAL) -> dict[str, str]:
-    """What the Account category states, from the operator's commitments in `hosted_legal.json`:
-    the grace period, the backups' lifetime, R2's removal after it, the longest a deleted row stays
-    in them (`BACKUP_MOST_DAYS` in workers/app/src/hosted_legal.js, which
-    tests/test_build_shared_settings.py holds to this) and the logs' period."""
+    """What the Account and Inbox categories state, from the operator's commitments in
+    `hosted_legal.json`: the grace period, the backups' lifetime, R2's removal after it, the
+    longest a deleted row stays in them (`BACKUP_MOST_DAYS` in workers/app/src/hosted_legal.js,
+    which tests/test_build_shared_settings.py holds to this), the logs' period, how long mail no
+    source takes waits, and the support address."""
     legal = json.loads(legal_path.read_text(encoding="utf-8"))
     most = legal["backup_days"] + math.ceil(legal["backup_removal_hours"] / 24)
     return {
@@ -114,6 +116,8 @@ def account_terms(legal_path: Path = LEGAL) -> dict[str, str]:
         "removal_hours": str(legal["backup_removal_hours"]),
         "most_days": str(most),
         "log_days": str(legal["log_days"]),
+        "hold_days": str(legal["newsletter_hold_days"]),
+        "support": legal["contacts"]["support"],
     }
 
 
