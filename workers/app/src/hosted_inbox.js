@@ -25,24 +25,30 @@ export const LINKS_SHOWN = 20;
 // grade A: a confirmation mail carries one code, and this leaves room for a stray number or two.
 export const CODES_SHOWN = 5;
 
+// grade A: as much of a part as is read, a few times a confirmation mail's HTML and far under a
+// stored record's MAX_RECORD_BYTES (hosted_inbound.js), so reading a page of mail stays a few
+// milliseconds of the Worker's CPU whatever a sender put in it.
+export const MAIL_READ = 200_000;
+
 // A confirmation code as mailers send one: 6 to 10 digits standing alone, so a year, a time or
 // a date's parts are none. Read from the subject and the text with every link taken out.
 const CODE = /(?<![\p{L}\p{N}])\p{Nd}{6,10}(?![\p{L}\p{N}])/gu;
 // A link written out in a mail's text, up to the first space or bracket; its trailing
-// punctuation is the sentence's.
+// punctuation is the sentence's (`trimStops`).
 const TEXT_LINK = /https?:\/\/[^\s<>"'()[\]{}]+/gi;
-const TRAILING = /[.,;:!?]+$/;
-// The blocks of an HTML part that hold no text a reader sees.
-const HIDDEN = /<(head|script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
-const COMMENT = /<!--[\s\S]*?-->/g;
-// The tags that end a line.
-const LINE_END = /<(?:br|\/p|\/div|\/tr|\/li|\/h[1-6]|\/blockquote|\/table)\b[^>]*>/gi;
-const TAG = /<[^>]*>/g;
-const ANCHOR = /<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a\s*>/gi;
+const STOPS = ".,;:!?";
+// The blocks of an HTML part that hold no text a reader sees: dropped up to their closing tag.
+const HIDDEN = new Set(["head", "script", "style", "template", "noscript"]);
+// The tags that end a line, by name, `/` first for a closing one.
+const LINE_END = new Set(["br", "/p", "/div", "/tr", "/li", "/h1", "/h2", "/h3", "/h4", "/h5", "/h6", "/blockquote", "/table"]);
+// A tag's name, read from inside its `<` and `>`; anything else after a `<` is text.
+const TAG_NAME = /^(\/?)([a-z][a-z0-9]{0,15})(?![a-z0-9])/;
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
+// No pattern here backtracks over more than a bounded run, and the HTML is scanned once with
+// indexOf: a sender's unclosed tag, comment or quote costs a single pass, never one per position.
 const decode = (text) =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name) => {
+  text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{1,8});/gi, (whole, name) => {
     if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? whole;
     const point = name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
     return point > 0 && point <= 0x10ffff ? String.fromCodePoint(point) : whole;
@@ -52,14 +58,94 @@ const decode = (text) =>
 const tidy = (text) =>
   text
     .replace(/[^\S\n]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-// An HTML part's text: what a reader of the mail sees, its lines kept, every tag and what the
-// hidden blocks hold dropped.
-export function htmlText(html) {
-  return tidy(decode(String(html).replace(HIDDEN, " ").replace(COMMENT, " ").replace(LINE_END, "\n").replace(TAG, " ")));
+// `text` with ASCII letters lower-cased and nothing else changed, so an index into one is an index
+// into the other (`toLowerCase` can change a string's length).
+const asciiLower = (text) => text.replace(/[A-Z]+/g, (run) => run.toLowerCase());
+
+// The value of the first `href` attribute of a tag's inside, or null.
+function hrefOf(tag, lower) {
+  for (let at = lower.indexOf("href"); at >= 0; at = lower.indexOf("href", at + 4)) {
+    if (at === 0 || !/\s/.test(tag[at - 1])) continue;
+    let i = at + 4;
+    while (i < tag.length && /\s/.test(tag[i])) i++;
+    if (tag[i] !== "=") continue;
+    i++;
+    while (i < tag.length && /\s/.test(tag[i])) i++;
+    const quote = tag[i] === '"' || tag[i] === "'" ? tag[i] : null;
+    if (quote) {
+      const close = tag.indexOf(quote, i + 1);
+      return tag.slice(i + 1, close < 0 ? tag.length : close);
+    }
+    let end = i;
+    while (end < tag.length && !/\s/.test(tag[end])) end++;
+    return tag.slice(i, end);
+  }
+  return null;
+}
+
+// An HTML part read once, front to back: the text a reader of the mail sees, its lines kept, every
+// tag and what the hidden blocks and comments hold dropped; and its anchors, each with its text. An
+// unclosed comment, hidden block or tag ends the part where it opens.
+export function readHtml(html) {
+  const source = String(html).slice(0, MAIL_READ);
+  const lower = asciiLower(source);
+  const anchors = [];
+  let out = "";
+  let open = null;
+  let i = 0;
+  while (i < source.length) {
+    const lt = source.indexOf("<", i);
+    if (lt < 0) {
+      out += source.slice(i);
+      break;
+    }
+    out += source.slice(i, lt);
+    if (lower.startsWith("<!--", lt)) {
+      const end = source.indexOf("-->", lt + 4);
+      if (end < 0) break;
+      out += " ";
+      i = end + 3;
+      continue;
+    }
+    const name = TAG_NAME.exec(lower.slice(lt + 1, lt + 18));
+    if (!name) {
+      out += "<";
+      i = lt + 1;
+      continue;
+    }
+    const gt = source.indexOf(">", lt + 1);
+    if (gt < 0) break;
+    const [, slash, tagName] = name;
+    if (!slash && HIDDEN.has(tagName)) {
+      const close = lower.indexOf(`</${tagName}`, gt + 1);
+      const end = close < 0 ? -1 : source.indexOf(">", close);
+      if (end < 0) break;
+      out += " ";
+      i = end + 1;
+      continue;
+    }
+    if (tagName === "a" && !slash) {
+      const href = hrefOf(source.slice(lt + 1, gt), lower.slice(lt + 1, gt));
+      open = href === null ? null : { href, from: out.length };
+    } else if (tagName === "a" && open) {
+      anchors.push({ url: decode(open.href), text: tidy(decode(out.slice(open.from))) });
+      open = null;
+    }
+    out += LINE_END.has(slash + tagName) ? "\n" : " ";
+    i = gt + 1;
+  }
+  return { text: tidy(decode(out)), anchors };
+}
+
+// A link written in text without the sentence's stops after it.
+function trimStops(link) {
+  let end = link.length;
+  while (end > 0 && STOPS.includes(link[end - 1])) end--;
+  return link.slice(0, end);
 }
 
 // `url` as an http(s) URL the page may link, or null: any other scheme, a mailto:, a javascript:
@@ -75,12 +161,9 @@ export function webLink(url) {
 
 // The mail's links, its HTML part's anchors first, with their text, then those its text writes
 // out; each once, the first time it is seen.
-function linksOf(html, text) {
-  const found = [];
-  for (const [, double, single, bare, inner] of String(html).matchAll(ANCHOR)) {
-    found.push({ url: decode(double ?? single ?? bare), text: htmlText(inner) });
-  }
-  for (const [written] of text.matchAll(TEXT_LINK)) found.push({ url: written.replace(TRAILING, ""), text: "" });
+function linksOf(anchors, text) {
+  const found = [...anchors];
+  for (const [written] of text.matchAll(TEXT_LINK)) found.push({ url: trimStops(written), text: "" });
   const links = new Map();
   for (const { url, text: words } of found) {
     const href = webLink(url);
@@ -96,18 +179,20 @@ function codesOf(...texts) {
 }
 
 // One `newsletters` row as the inbox shows it: its text part, or its HTML part's text when it has
-// none, cut at TEXT_SHOWN; its links and its codes, read from the whole mail.
+// none, cut at TEXT_SHOWN; its links and its codes, read from the first MAIL_READ characters of
+// each part.
 export function mailView({ sender, subject, text, html, received_at }) {
-  const plain = tidy(String(text ?? ""));
-  const whole = plain || htmlText(html ?? "");
+  const read = readHtml(html ?? "");
+  const plain = tidy(String(text ?? "").slice(0, MAIL_READ));
+  const whole = plain || read.text;
   return {
     sender,
     subject,
     received_at,
     text: whole.slice(0, TEXT_SHOWN),
-    cut: whole.length > TEXT_SHOWN,
-    links: linksOf(html ?? "", whole),
-    codes: codesOf(String(subject ?? ""), whole),
+    cut: whole.length > TEXT_SHOWN || String((plain ? text : html) ?? "").length > MAIL_READ,
+    links: linksOf(read.anchors, whole),
+    codes: codesOf(String(subject ?? "").slice(0, MAIL_READ), whole),
   };
 }
 

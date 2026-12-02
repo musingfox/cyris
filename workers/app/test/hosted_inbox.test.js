@@ -9,7 +9,8 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { seedTenant } from "../src/hosted_seed.js";
-import { CODES_SHOWN, INBOX_SHOWN, LINKS_SHOWN, TEXT_SHOWN, mailView } from "../src/hosted_inbox.js";
+import { CODES_SHOWN, INBOX_SHOWN, LINKS_SHOWN, MAIL_READ, TEXT_SHOWN, mailView } from "../src/hosted_inbox.js";
+import { MAX_RECORD_BYTES } from "../src/hosted_inbound.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
@@ -226,5 +227,44 @@ describe("a waiting mail as the inbox shows it", () => {
     expect(view.links).toHaveLength(LINKS_SHOWN);
     expect(view.links[0].url).toBe("https://news.example/0");
     expect(view.codes).toHaveLength(CODES_SHOWN);
+  });
+});
+
+describe("a hostile mail as the inbox reads it", () => {
+  const row = (fields) => ({ sender: "letter@news.example", subject: "", text: "", html: "", received_at: "2026-12-02T06:00:00.000Z", ...fields });
+  // As much of a part as a stored record can hold.
+  const fill = (unit) => unit.repeat(Math.ceil(MAX_RECORD_BYTES / unit.length));
+  const timed = (fields) => {
+    const started = performance.now();
+    const view = mailView(row(fields));
+    return { view, ms: performance.now() - started };
+  };
+
+  it.each([
+    ["an unclosed anchor", { html: fill("<a href=x>") }],
+    ["an anchor whose quote never closes", { html: fill('<a href="') }],
+    ["an unclosed script", { html: `<script>${fill("x")}` }],
+    ["an unclosed comment", { html: `<!--${fill("x")}` }],
+    ["unclosed tags", { html: fill("<p") }],
+    ["an entity that never ends", { html: fill("&") + fill("a") }],
+    ["a link that ends in a run of stops", { text: `https://news.example/${fill(".")}x` }],
+    ["a text of stops and spaces", { text: fill(". ") }],
+  ])("is read in well under a second from %s of a whole record", (_kind, fields) => {
+    expect(timed(fields).ms).toBeLessThan(500);
+  });
+
+  it("reads no more of either part than MAIL_READ, so a link past it is none", () => {
+    const past = "https://news.example/past";
+    const html = `${"x".repeat(MAIL_READ)}<a href="${past}">past</a>`;
+
+    expect(MAIL_READ).toBeLessThan(MAX_RECORD_BYTES);
+    expect(mailView(row({ html })).links).toEqual([]);
+    expect(mailView(row({ text: `${"x ".repeat(MAIL_READ / 2)}${past}` })).links).toEqual([]);
+  });
+
+  it("drops the rest of a part from an unclosed hidden block or comment, and keeps a lone < as text", () => {
+    expect(mailView(row({ html: "<p>Before</p><script>alert(1)" })).text).toBe("Before");
+    expect(mailView(row({ html: "<p>Before</p><!-- never closed <a href='https://x.example'>x</a>" })).text).toBe("Before");
+    expect(mailView(row({ html: "<p>1 < 2 and 3 > 2</p>" })).text).toBe("1 < 2 and 3 > 2");
   });
 });

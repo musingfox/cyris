@@ -70,8 +70,11 @@ read out of it".
   registry's `inboundAddress` and `TenantDb.inbox`, the tenant's own object. While the tenant's
   deletion is pending it is refused 409, as every settings route is (ADR-0061).
 * **The body.** The Worker answers each message as `{sender, subject, received_at, text, cut, links,
-  codes}`: the text part, or the HTML part's text with its `head`, `script`, `style`, `template` and
-  `noscript` blocks and every tag dropped, cut at `TEXT_SHOWN` (4000) characters; the anchors of the
+  codes}`, read from the first `MAIL_READ` (200,000) characters of each part, so a sender's
+  unclosed tag, comment or quote costs one pass: the HTML part is scanned once, front to back, with
+  `indexOf`, and no pattern backtracks over an unbounded run. The text is the text part, or the HTML
+  part's text with its `head`, `script`, `style`, `template` and `noscript` blocks, its comments and
+  every tag dropped (an unclosed one ends the part), cut at `TEXT_SHOWN` (4000) characters; the anchors of the
   HTML part and the URLs written in the text, http(s) only, each once, at most `LINKS_SHOWN` (20);
   and the runs of 6 to 10 digits standing alone in the subject or the text with its links taken out,
   at most `CODES_SHOWN` (5), so a Gmail code in a subject such as `(#123456789)` is read and a year
@@ -114,8 +117,9 @@ read out of it".
 * `workers/app/test/hosted_inbox.test.js` drives `hosted.js`: each reader sees their own tenant's
   address and mail and never another's; no session is sent to the sign-in; no address while the
   tenant has none or the domain is unset; newest first, at most `INBOX_SHOWN`, and a message a run
-  deleted gone; refused while a deletion is pending; and `mailView` dropping markup, scripts, styles,
-  non-http(s) links, a year and a link's digits.
+  deleted gone; refused while a deletion is pending; `mailView` dropping markup, scripts, styles,
+  non-http(s) links, a year and a link's digits; and a whole record of an unclosed anchor, quote,
+  script, comment, tag or entity read in well under a second.
 * `workers/app/test/inbox_card.test.js` holds the card to text alone and http(s) links, with a DOM
   stand-in that throws on any markup; `tests/test_build_shared_settings.py` holds that stand-in's
   slots to the built template and Inbox to the hosted page alone; `tests/test_ui_spec.py` the
