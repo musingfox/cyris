@@ -160,12 +160,13 @@ describe("what the privacy policy states", () => {
     }
   });
 
-  it("names the model the hosted runs are pinned to, and the backup's retention", async () => {
-    const english = block(await (await call("/privacy")).text(), "en");
+  it("gives the backup's retention as the operator sets it, on the cloud host's storage alone", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
-    expect(english).toContain(`the model ${POLICY.model}.`);
-    expect(english).toContain(`set to expire ${LEGAL.backup_days} days after it is uploaded`);
-    expect(english).not.toMatch(/backblaze|\bB2\b/i);
+    expect(english).toContain(`to the cloud host&#39;s storage as a backup. We set each export to expire ${LEGAL.backup_days} days after it is uploaded`);
+    expect(chinese).toContain(`匯出到雲端服務供應商的儲存空間作為備份，我們把每份匯出檔設定為上傳 ${LEGAL.backup_days} 天後到期`);
+    expect(html).not.toMatch(/backblaze|\bB2\b/i);
   });
 
   it("gives a deleted row's longest stay in the backups as the export's lifetime and R2's removal", async () => {
@@ -180,14 +181,14 @@ describe("what the privacy policy states", () => {
     expect(html).not.toMatch(/leaves the backups within|從備份中消失/);
   });
 
-  it("states how long a deletion takes, and how long Cloudflare keeps the logs", async () => {
+  it("states how long a deletion takes, and how long the cloud host keeps the logs", async () => {
     const html = await (await call("/privacy")).text();
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
     expect(english).toContain(`we finish within ${LEGAL.deletion_days} days of your request`);
     expect(chinese).toContain(`收到請求後 ${LEGAL.deletion_days} 天內完成`);
-    expect(english).toContain(`for up to ${LEGAL.log_days} days`);
-    expect(chinese).toContain(`最長 ${LEGAL.log_days} 天`);
+    expect(english).toContain(`The cloud host keeps these logs for up to ${LEGAL.log_days} days`);
+    expect(chinese).toContain(`雲端服務供應商保存這些日誌最長 ${LEGAL.log_days} 天`);
   });
 
   it("deletes on a request, on the end of access, and after a reminded spell without a sign-in", async () => {
@@ -220,11 +221,28 @@ describe("what the privacy policy states", () => {
     expect(grace).toBeLessThan(LEGAL.deletion_days);
   });
 
-  it("names what a deletion leaves behind", async () => {
-    const english = block(await (await call("/privacy")).text(), "en");
+  // The settings page's Account category lists the same (account.stays_*).
+  it("names what a deletion leaves behind, by category", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
-    for (const left of ["the daily backups", "Cloudflare's logs", "what Anthropic received", "the run records, AI spend and schedule"]) {
+    for (const left of [
+      "the daily backups",
+      "the service's logs",
+      "what services outside cyris received, including but not limited to language models, embedding models and message notifications, whose retention is outside our control",
+      "the run records, AI spend, schedule and failed-run alerts",
+      "the record of each access by the operator's tools",
+    ]) {
       expect(english).toContain(escape(left));
+    }
+    for (const left of [
+      "每日備份",
+      "服務日誌",
+      "送到 cyris 以外服務的資訊，包含但不限於語言模型、embedding 模型與訊息通知收到的內容，其留存不在我們的管理範圍內",
+      "執行紀錄、AI 費用、排程與執行失敗警示",
+      "營運者工具每次存取的紀錄",
+    ]) {
+      expect(chinese).toContain(left);
     }
   });
 
@@ -255,6 +273,56 @@ describe("what the privacy policy states", () => {
         expect(block(html, tag)).toContain(`<a href="mailto:${address}">${address}</a>`);
       }
     }
+  });
+});
+
+describe("who else receives a reader's data", () => {
+  // The provider within a category may change, so neither page names one (product owner, 2026-12-02).
+  const NAMES = [/Cloudflare/i, /Anthropic/i, /Discord/i, /Google/i, /Turnstile/i, /Workers Logs/i, /\bR2\b/i, /Claude/i, /Haiku/i];
+
+  it.each(Object.keys(PAGES))("names no provider, product or model on %s, in either language", async (path) => {
+    const html = await (await call(path)).text();
+    const model = new RegExp(POLICY.model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+
+    for (const tag of ["zh-Hant", "en"]) {
+      for (const name of [...NAMES, model]) expect(block(html, tag), `${tag} ${name}`).not.toMatch(name);
+    }
+  });
+
+  it("names each recipient by its category, in both languages", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("The cloud host hosts the service and stores the data above, the logs and the daily backups included.");
+    expect(english).toContain("A language model writes the summaries.");
+    expect(english).toContain("goes to the operator through a message notification service.");
+    expect(chinese).toContain("雲端服務供應商代管本服務並儲存上述資料，包括日誌與每日備份");
+    expect(chinese).toContain("語言模型負責撰寫摘要。");
+    expect(chinese).toContain("透過訊息通知服務送給營運者。");
+  });
+
+  // vote_similarity.judge_by_votes embeds titles alone, and only while the reader's switch is on.
+  it("says the embedding model receives titles, not text, and only once the reader turns it on", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("An embedding model is used only if you turn on Vote similarity on your settings page; it is off until you do.");
+    expect(english).toContain("the titles of the run&#39;s candidate articles and of articles you have voted on, but not their text");
+    expect(chinese).toContain("只有在您於設定頁開啟「投票相似度」時，才會使用 embedding 模型");
+    expect(chinese).toContain("候選文章的標題，以及您投過票的文章的標題送到 embedding 模型，但不送出文章內文");
+  });
+
+  // The settings page's Account category says the same (account.stays_outside).
+  it("says what services outside cyris received is retained outside our control, in both languages", async () => {
+    const html = await (await call("/privacy")).text();
+    // The paragraph under the list of the section "Who else receives it", in each language's block.
+    const outside = (tag, heading) =>
+      new RegExp(`<section><h2 class="heading">${heading}</h2><ul>[^]*?</ul><p>(.*?)</p></section>`).exec(block(html, tag))?.[1];
+
+    expect(outside("en", EN["privacy.recipients_heading"])).toBe(
+      "Information sent to services outside cyris: what they received, including but not limited to language models, embedding models and message notifications, is retained outside our control.",
+    );
+    expect(outside("zh-Hant", ZH_HANT["privacy.recipients_heading"].text)).toBe("送到 cyris 以外服務的資訊：包含但不限於語言模型、embedding 模型與訊息通知收到的內容，留存不在我們的管理範圍內。");
   });
 });
 
@@ -373,25 +441,30 @@ describe("changes and disputes", () => {
     expect(chinese).toContain("公開來源只抓取一次");
   });
 
-  it("discloses waitlist signups and Turnstile in both languages", async () => {
+  it("discloses waitlist signups and the check of the waitlist form in both languages", async () => {
     const html = await (await call("/privacy")).text();
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
     expect(english).toContain("Waitlist signups:");
     expect(english).toContain("SHA-256 hash of your IP address");
-    expect(english).toContain("runs Turnstile on the waitlist form");
+    expect(english).toContain("checks each submission of the waitlist form to block automated ones");
     expect(chinese).toContain("候補名單登記：");
     expect(chinese).toContain("IP 位址的 SHA-256 雜湊值");
-    expect(chinese).toContain("執行 Turnstile");
+    expect(chinese).toContain("檢查候補名單表單的每次送出，以阻擋自動化送出");
   });
 
-  // A digest page contacts Google Fonts and publishers' image hosts (privacy.recipient_browser), so
-  // the cookie section speaks only for the service and points there instead of denying any tracker.
+  // A digest page contacts the sites of its fonts and of its articles' pictures
+  // (privacy.recipient_browser), so the cookie section speaks only for the service and points
+  // there instead of denying any tracker.
   it("speaks for the service's own tools and points to the sites a digest page contacts", async () => {
     const html = await (await call("/privacy")).text();
 
     expect(block(html, "en")).toContain("uses no analytics, advertising or tracking tools. The other sites a digest page contacts");
     expect(block(html, "zh-Hant")).toContain("也不使用分析、廣告或追蹤工具。精選摘要頁面會連線到的其他網站");
+    expect(block(html, "en")).toContain("A digest page loads its fonts and each article&#39;s picture from other sites");
+    expect(block(html, "zh-Hant")).toContain("精選摘要頁面會從其他網站載入字型與每篇文章的圖片");
+    expect(block(html, "en")).toContain("The sign-in pages, this page and the settings page load nothing from any other site.");
+    expect(block(html, "zh-Hant")).toContain("登入頁、本頁與設定頁不從任何其他網站載入內容。");
     expect(html).not.toMatch(/no third-party trackers|沒有第三方追蹤工具/);
   });
 });
