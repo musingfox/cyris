@@ -168,7 +168,10 @@ differently.
 
 **A hosted tenant buffers in its own Durable Object**, polled by the hosted Worker by
 `workers/rss`'s own rules, because one shared buffer would hand each tenant's run every tenant's
-rows ([ADR-0031](decisions/0031-a-hosted-tenants-rss-is-polled-by-the-hosted-worker.md)).
+rows ([ADR-0031](decisions/0031-a-hosted-tenants-rss-is-polled-by-the-hosted-worker.md)). The
+hosted onboarding wizard deals its vote cards from that buffer, after the same poll, and its votes
+are queued on them; the run stores a voted card from the buffer before it applies the vote
+([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)).
 
 **A local install buffers in its own store.** Without the Worker, `cyris ingest`
 (`service_layer/ingest.py`) polls through `RssSource` every hour and saves what it gets, with no
@@ -338,7 +341,7 @@ A hosted run whose tenant's AI allowance is spent or 0 is not: the issue stores 
 (`DigestContent.ai_paused`) and says the allowance did it, on every re-render too.
 
 ## 4. Data residency
-<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -354,8 +357,10 @@ home nobody added.
   ([ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md)).
 - `src/cyris/adapters/store/hosted_schema.sql`: the tables only a hosted tenant's object holds,
   its pages, RSS buffer, votes and newsletter queue.
-- `src/cyris/adapters/store/migrations.py`: the versioned steps that change a table that already
-  exists (§6).
+- `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
+  exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
+  (`workers/app/src/tenant_migrations.js`,
+  [ADR-0063](decisions/0063-a-hosted-tenants-database-is-migrated-as-its-object-wakes.md)).
 
 The RSS buffer's table is created by `workers/rss` itself, and the hosted operator's registry has
 its own schema, `REGISTRY_SCHEMA` in `workers/app/src/tenant_registry.js`
@@ -661,8 +666,11 @@ Whether a digest counts as published is `_page_is_live`, or for a publishing rer
 **A first boot creates its own tables, and a versioned step changes the ones that already exist.**
 Every statement in `schema.sql` is `CREATE ... IF NOT EXISTS`, so a new table reaches an existing
 deployment on its next boot and a column does not: a column reaches it only as a step in
-`adapters/store/migrations.py`. **`schema.sql` must not index a column a step adds**, since it runs
-first ([ADR-0016](decisions/0016-version-table-schema-migrations.md) gives the rules). A first boot
+`adapters/store/migrations.json`. **`schema.sql` must not index a column a step adds**, since it runs
+first ([ADR-0016](decisions/0016-version-table-schema-migrations.md) gives the rules). A hosted
+tenant's object applies the same steps as it wakes, before any entry reads it, so the hosted
+Worker never meets an older shape than its own
+([ADR-0063](decisions/0063-a-hosted-tenants-database-is-migrated-as-its-object-wakes.md)). A first boot
 then stops every run, naming what is missing, until the settings and a source are in the store
 (§5).
 
@@ -686,7 +694,10 @@ Access secrets (*Where a Preview's settings live*, §5;
 `cyris-hosted` (`workers/app/src/hosted.js`), its own file and not an environment of
 `wrangler.toml`, so no workflow reaches it; `tests/test_hosted_config.py` holds the two apart. Each
 tenant has a SQLite Durable Object for its tables and one for its run container (ADR-0028), and the
-operator's registry is one more (§4, ADR-0030). **The registry, never a tenant's own `settings`, is
+operator's registry is one more (§4, ADR-0030). A reader's tenant is made at their first sign-in,
+from an address the operator invited with no tenant: a random id, its database set up for
+onboarding, and no run while it has no source
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). **The registry, never a tenant's own `settings`, is
 the truth for who is active and when each tenant runs**, because a tenant's run container can
 rewrite its own `settings` (ADR-0032). Every hosted run waits in the registry's run queue, which
 names its period and date when it is queued (ADR-0032). The Worker answers on two custom domains and
@@ -705,7 +716,8 @@ tenant**: the tenant is the one the session names (ADR-0029). A path of a page's
 site's, and every other path is one of the Worker's routes or the 404:
 
 ```
-/                          the session's tenant's latest issue; with no session, 302 to /login
+/                          the session's tenant's latest issue; with none yet, 302 to /onboarding;
+                           with no session, 302 to /login
 /issues                    its archive (stored as /index.html)
 /<YYYYMMDD>-<n>            one issue: n is the period's fixed number, morning 1, evening 2
 /<YYYYMMDD>-<n>-raw        its raw page; rows stay /<YYYY-MM-DD>-<period>[-raw].html
@@ -714,7 +726,11 @@ site's, and every other path is one of the Worker's routes or the 404:
                            the shared settings page and its JSON and files (ADR-0043); the
                            hosted page's Inbox and Account categories are its alone: the
                            tenant's newsletter address and waiting mail (ADR-0062), the account
-                           (ADR-0061)
+                           (ADR-0061); /settings
+                           sends a tenant with no source to /onboarding
+/onboarding · /api/onboarding/* · POST /run?period=&date=
+                           the shared onboarding wizard, without notify and model, its JSON, and
+                           its start of the first issue, queued in the registry (ADR-0064)
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)

@@ -17,6 +17,9 @@
 //   POST /hosted/backup                                     today's backup, now (hosted_backup.js)
 //   GET  /hosted/waitlist                                   hosted waitlist entries in signup order
 //   POST /hosted/waitlist/remove {"email": E}               remove an address from the waitlist
+//   POST /hosted/invite {"email": E}                        invite E with no tenant: its first sign-in makes one
+//   GET  /hosted/invites                                    the addresses invited so that have not signed in yet
+//   POST /hosted/invite/revoke {"email": E}                 take such an address off the list, with its links
 //   POST /hosted/tenants/<tenant>/register[?status=S]       register a tenant, or set its status
 //   POST /hosted/tenants/<tenant>/schedule?times=T&timezone=Z[&daily_run_cap=N][&max_digest_times=M]
 //                                                           the tenant's digest hours, run cap and most hours
@@ -46,6 +49,11 @@
 //                                                           raw pages and icon (hosted_pages.js)
 //   GET  /interest                                          the interest map its run wrote (ADR-0048); off for
 //                                                           now: no page, the fixed 404 (hosted_pages.js INTEREST_MAP_ENABLED)
+//   GET  /onboarding                                        the onboarding wizard every edition shares (ADR-0064);
+//                                                           / sends a tenant with no issue yet here, and /settings
+//                                                           one with no source, but from the wizard's own Finish
+//   /api/onboarding/*, POST /run?period=P&date=D            the wizard's JSON and its start of the first issue
+//                                                           (hosted_onboarding.js)
 //   GET  /settings                                          the settings page every edition shares
 //   /api/settings, /api/settings/values, /api/{sources,topics}, /api/account/..., /static/...
 //                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043)
@@ -65,6 +73,7 @@ import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./h
 import { hostRole } from "./hosted_hosts.js";
 import { DOCUMENT_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
+import { ONBOARDING_PAGE, isOnboardingApi } from "./hosted_onboarding.js";
 import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
 import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
@@ -179,6 +188,15 @@ async function siteRequest(request, path, deps) {
   // tenant may still change its settings. It carries this session's vote token, as a page the run
   // wrote does, so its probe shows a signed-in reader the site bar's links.
   const voteToken = () => deps.voteToken(sessionHash);
+  // The onboarding wizard is the Worker's own page too (ADR-0064), served as the settings page is.
+  if (path === ONBOARDING_PAGE) {
+    return siteHeaders(await deps.onboarding(request, tenant, path, { voteToken, formToken: await formToken(token), session }));
+  }
+  // A tenant with no source waits for onboarding, so its settings page sends it there, unless the
+  // wizard's own Finish sent the reader here (ADR-0020).
+  if (path === SHARED_PAGE && new URL(request.url).searchParams.get("from") !== "onboarding" && (await deps.awaitingOnboarding(tenant))) {
+    return toOnboarding();
+  }
   if (path === SHARED_PAGE) {
     return siteHeaders(await deps.sharedSettings(request, tenant, path, { voteToken, formToken: await formToken(token), session }));
   }
@@ -190,8 +208,24 @@ async function siteRequest(request, path, deps) {
     return siteHeaders(map.status === 404 ? json(NOT_FOUND, 404) : map);
   }
   // A paused tenant's pages stay readable; only its runs stop. The page carries a vote token for
-  // this session, made only if the page is one that is served.
-  return siteHeaders(await deps.page(request, tenant, path, voteToken));
+  // this session, made only if the page is one that is served. A tenant with no issue yet has no
+  // latest page: its reader is sent to the wizard, whose last step makes the first (ADR-0064).
+  const page = await deps.page(request, tenant, path, voteToken);
+  if (path === "/" && page.status === 404) return toOnboarding();
+  return siteHeaders(page);
+}
+
+// The reader sent to the onboarding wizard.
+function toOnboarding() {
+  return new Response(null, { status: 302, headers: { Location: ONBOARDING_PAGE, "Cache-Control": "no-store", ...PRIVATE_HEADERS } });
+}
+
+// The wizard's JSON and its start of the first issue (hosted_onboarding.js): to a live session, for
+// the session's own tenant, which nothing in the request names.
+async function onboardingRequest(request, path, deps) {
+  const { token, session } = await liveSession(request, deps);
+  if (!session) return signInFirst(request, token !== null);
+  return deps.onboarding(request, session.tenant_id, path, { formToken: await formToken(token), session });
 }
 
 // The shared settings page's JSON and /static/ files (ADR-0043): to a live session, for the
@@ -277,12 +311,16 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // answers a page of the reader site from that tenant's object, `invite(tenant, email)` and
 // `revoke(tenant, email)`, which answer the registry's `{member}`, `{revoked}` or
 // `{refused, status}`, `members(tenant)`, and `signIn(email, {invitation})` (hosted_login.js's
-// createSignIn); `restore(tenant, {date, from})`, which answers what hosted_backup.js's
+// createSignIn); `inviteAddress(email)`, which answers the registry's `{member}` with a null
+// `tenant_id` for an address invited with no tenant, or `{refused, status}`, `pendingInvites()` and
+// `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `restore(tenant, {date, from})`, which answers what hosted_backup.js's
 // restoreExport does, and `backup()`, today's backup's summary; `deletion(tenant)`, what deleting
 // it would remove, and `deleteTenant(tenant)`, which deletes it and answers what went or
 // `{refused, status}`. For readers:
 // `session(sessionHash)`, the registry's live session or null, its tenant's status with it,
-// `sharedSettings(request, tenant, path, {voteToken, formToken, session})`, which answers the shared
+// `onboarding(request, tenant, path, {voteToken, formToken, session})`, which answers the onboarding
+// wizard and its routes (hosted_onboarding.js), `awaitingOnboarding(tenant)`, whether the tenant has
+// no source yet, `sharedSettings(request, tenant, path, {voteToken, formToken, session})`, which answers the shared
 // settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
 // `voteToken()` answers and every write held to `formToken`, the session's form token,
 // `pendingPage(request, tenant, formToken)`, the page a tenant whose deletion is pending shows,
@@ -314,13 +352,15 @@ const OPERATOR_PREFIX = "/hosted/";
 // Whether `path` is a page of the reader site: the settings page, or a path of the site's own shape
 // (hosted_pages.js `isSitePath`). The interest map is none while it is off, so a map an earlier
 // run wrote is unreadable and its path a 404 like any other path no route serves.
-const isPage = (path) => path === SHARED_PAGE || (isSitePath(path) && (INTEREST_MAP_ENABLED || path !== INTEREST_PAGE));
+const isPage = (path) =>
+  path === SHARED_PAGE || path === ONBOARDING_PAGE || (isSitePath(path) && (INTEREST_MAP_ENABLED || path !== INTEREST_PAGE));
 
 // A reader's route on the reader host, or undefined when the path is none. The site is at the
 // root: a page (`isPage`) is the session's tenant's, and every other path is one of the Worker's
 // routes or none.
 async function readerRoute(request, url, env, deps) {
   if (isPage(url.pathname)) return siteRequest(request, url.pathname, deps);
+  if (isOnboardingApi(url.pathname)) return onboardingRequest(request, url.pathname, deps);
   if (isSharedPath(url.pathname)) return sharedRequest(request, url.pathname, deps);
   if (LOGIN_PATHS.has(url.pathname)) return handleLogin(request, deps.login);
   if (ACCOUNT_PATHS.has(url.pathname)) return accountRequest(request, url.pathname, deps);
@@ -372,6 +412,32 @@ async function operatorRoute(request, url, env, deps) {
     if (request.method !== "POST") return json({ error: "backup takes POST" }, 405);
     if (crossSite(request)) return json({ error: "backup is posted from this site or with curl, not from another site" }, 403);
     return json(await deps.backup());
+  }
+
+  // A new reader's invitation, which names no tenant: their first sign-in makes it (ADR-0064). The
+  // invitation is the address's first link, as a tenant's invite mails one. None of the three
+  // reaches a tenant's data, so, like the waitlist's, none is recorded in the audit log.
+  if (url.pathname === "/hosted/invite") {
+    if (request.method !== "POST") return json({ error: "invite takes POST" }, 405);
+    if (crossSite(request)) return json({ error: "invite is posted from this site or with curl, not from another site" }, 403);
+    const answer = await deps.inviteAddress(await bodyEmail(request));
+    if (answer.refused) return json({ error: answer.refused }, answer.status);
+    const mail = await deps.signIn(answer.member.email, { invitation: true });
+    return json({ ...answer.member, mail }, mail.error ? 502 : 200);
+  }
+
+  if (url.pathname === "/hosted/invites") {
+    if (request.method !== "GET") return json({ error: "invites takes GET" }, 405);
+    return json(await deps.pendingInvites());
+  }
+
+  if (url.pathname === "/hosted/invite/revoke") {
+    if (request.method !== "POST") return json({ error: "invite/revoke takes POST" }, 405);
+    if (crossSite(request)) {
+      return json({ error: "invite/revoke is posted from this site or with curl, not from another site" }, 403);
+    }
+    const answer = await deps.revokeInvite(await bodyEmail(request));
+    return answer.refused ? json({ error: answer.refused }, answer.status) : json(answer.revoked);
   }
 
   if (url.pathname === "/hosted/waitlist") {

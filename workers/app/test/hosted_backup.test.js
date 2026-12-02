@@ -18,6 +18,7 @@ import {
 } from "../src/hosted_backup.js";
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
+import { migrateTenant } from "../src/tenant_migrations.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
 const HOOK = "https://discord.com/api/webhooks/1/operator";
@@ -72,12 +73,14 @@ function bindings({ BACKUP = r2(), make } = {}) {
   return bound;
 }
 
-// A tenant registered with `status`, seeded with both schemas, an RSS source and a page.
+// A tenant registered with `status`, seeded with both schemas and woken since, so its object has
+// recorded every step as a deployed tenant's has (ADR-0063), with an RSS source and a page.
 async function tenant(bound, id, { status = "active" } = {}) {
   await tenantRegistry(env).register(id, { status });
   const db = bound.TENANT_DB.getByName(id);
   db.query(SCHEMA_SQL);
   db.query(HOSTED_SCHEMA_SQL);
+  migrateTenant(db.ctx.storage);
   db.query("INSERT INTO sources (name, url, type, config) VALUES (?, ?, 'rss', '{}')", [`${id} news`, `https://${id}.test/feed`]);
   db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, 'text/html', ?)", [
     "/index.html",
@@ -202,6 +205,8 @@ describe("the hosted Worker's daily backup", () => {
     await tenant(bound, "bravo");
     for (const id of ["alpha", "bravo"]) {
       await tenantRegistry(env).setSchedule(id, { times: [`0${BACKUP_HOUR_UTC}:00`, "16:00"], timeZone: "UTC", maxDigestTimes: 2 });
+      // A reader each, as a tenant the tick runs has (ADR-0064).
+      await tenantRegistry(env).invite(id, `reader@${id}.example`);
     }
     const registry = bound.REGISTRY.getByName(REGISTRY_NAME);
     const queuedAtFirstPut = [];

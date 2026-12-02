@@ -243,11 +243,21 @@ class TestTheFrame:
 
         assert panels == STEPS
 
-    def test_the_script_walks_the_same_steps(self) -> None:
-        listed = re.search(r"const STEPS = \[([^\]]+)\];", ONBOARDING_JS)
-        assert listed, "no STEPS in onboarding.js"
+    def test_the_script_walks_the_steps_its_page_lists(self) -> None:
+        """An edition hides a step by leaving it off the list (ADR-0064), so the script reads its
+        steps from the page rather than naming them."""
+        assert (
+            'const STEPS = [...document.querySelectorAll("#o-steps [data-step]")]'
+            ".map((item) => item.dataset.step);" in ONBOARDING_JS
+        )
 
-        assert json.loads(f"[{listed[1]}]") == STEPS
+    def test_a_hidden_step_is_left_off_the_list_and_its_panel_kept_shut(self) -> None:
+        page = render_onboarding_page(hidden_steps=("notify", "model"))
+
+        listed = re.findall(r'<li class="label" data-step="([^"]+)">', page)
+        assert listed == [step for step in STEPS if step not in ("notify", "model")]
+        assert re.findall(r'<section class="step" data-step="([^"]+)" hidden>', page) == STEPS
+        assert 'id="o-progress">Step 1 of 5<' in page
 
     def test_no_step_is_a_placeholder_any_more(self, page: str) -> None:
         assert "data-coming-next" not in page
@@ -438,6 +448,28 @@ class TestItWritesWhatTheSettingsFormWrites:
     @pytest.mark.parametrize("key", sorted(WRITTEN))
     def test_each_written_key_is_saved_by_its_registry_route(self, key: str) -> None:
         assert SETTINGS_FIELDS[key]["route"] == WRITTEN[key]
+
+    def test_the_wizard_sends_the_pages_form_token_with_every_write(self) -> None:
+        """The hosted Worker refuses a settings write without its session's form token
+        (ADR-0060); the local server puts none in the page, so none is sent there."""
+        read = "document.querySelector('meta[name=\"cyris-form-token\"]')?.content"
+        sent = '...(FORM_TOKEN ? {"X-Cyris-Form-Token": FORM_TOKEN} : {})'
+
+        assert f"const FORM_TOKEN = {read};" in ONBOARDING_JS
+        for fn in ("async function post", "async function startRun"):
+            body = re.search(rf"{fn}.*?\n\}}", ONBOARDING_JS, re.S)[0]
+            assert sent in body, fn
+
+    def test_the_schedule_step_offers_the_hours_the_deployment_allows(self) -> None:
+        """A hosted tenant holds one hour unless its operator allows two; a local install two."""
+        offered = "const offeredHours = () => HOURS.slice(0, LIMITS.digest_times_max);"
+        assert offered in ONBOARDING_JS
+        assert (
+            "const neededHours = () => HOURS.slice(0, "
+            "Math.min(LIMITS.digest_times_min, LIMITS.digest_times_max));" in ONBOARDING_JS
+        )
+        save = re.search(r"async function saveSchedule\(\) \{(.*?)\n\}", ONBOARDING_JS, re.S)[1]
+        assert "offeredHours()" in save and "neededHours()" in save
 
     def test_the_hours_are_padded_as_the_settings_form_pads_them(self) -> None:
         padded = 'padStart(2, "0")}:00'

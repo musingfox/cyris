@@ -8,6 +8,7 @@ hosted file would deploy over production's. The seed the hosted Worker writes in
 database must also be settings and sources a run can load, which only cyris can say.
 """
 
+import inspect
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from cyris.adapters.fetch import onboarding_cards
 from cyris.adapters.fetch.newsletter_worker_source import UNMATCHED_HOLD_DAYS
 from cyris.adapters.hosted import OPERATOR_ORIGIN, OPERATOR_TIMEOUT_SECONDS
 from cyris.adapters.hosted_spend import (
@@ -44,6 +46,7 @@ from cyris.config import (
     TENANT_ID,
     validate_setting,
 )
+from cyris.service_layer.degrade import excerpt
 
 pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
@@ -287,6 +290,23 @@ def test_the_registry_stores_only_time_zones_the_container_reads() -> None:
         else:
             with pytest.raises(ValueError):
                 validate_setting("general.timezone", case["zone"])
+
+
+def test_the_hosted_wizards_cards_are_drawn_by_the_local_wizards_numbers() -> None:
+    """The hosted Worker deals the onboarding cards from a tenant's buffer (ADR-0065) by the
+    numbers the local wizard deals them by, and cuts a card's text at `excerpt`'s length."""
+    js = _js("hosted_onboarding.js")
+    numbers = {
+        name: int(value) for name, value in re.findall(r"^export const (\w+) = (\d+);$", js, re.M)
+    }
+    [excerpt_chars] = re.findall(r"^const EXCERPT_CHARS = (\d+);$", js, re.M)
+
+    assert numbers == {
+        "CARDS_PER_SOURCE": onboarding_cards.CARDS_PER_SOURCE,
+        "CARDS_TOTAL": onboarding_cards.CARDS_TOTAL,
+        "BUFFER_DAYS": onboarding_cards.BUFFER_DAYS,
+    }
+    assert int(excerpt_chars) == inspect.signature(excerpt).parameters["length"].default
 
 
 def test_the_gateway_host_and_the_tenant_pattern_are_one_on_both_sides() -> None:

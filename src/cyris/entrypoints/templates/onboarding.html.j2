@@ -75,18 +75,20 @@
     </section>
 
     <div class="page-head">
-      <span class="label" id="o-progress">{{ t("onboarding.progress", step=1, steps=7) }}</span>
+      <span class="label" id="o-progress">{{ t("onboarding.progress", step=1, steps=7 - hidden_steps|length) }}</span>
       <h1 class="display">{{ t("onboarding.title", elements={"em": ("em", {})}) }}</h1>
       <p class="small">{{ t("onboarding.intro") }}</p>
     </div>
 
+    {# The steps the script walks, in order. An edition leaves off a step whose keys are not its
+       reader's (`hidden_steps`): the hosted one, notify and model (ADR-0064). Its panel stays, shut. #}
     <ol class="steps" id="o-steps">
       <li class="label" data-step="language">{{ t("onboarding.step_language") }}</li>
       <li class="label" data-step="schedule">{{ t("onboarding.step_schedule") }}</li>
       <li class="label" data-step="sources">{{ t("onboarding.step_sources") }}</li>
       <li class="label" data-step="votes">{{ t("onboarding.step_votes") }}</li>
-      <li class="label" data-step="notify">{{ t("onboarding.step_notify") }}</li>
-      <li class="label" data-step="model">{{ t("onboarding.step_model") }}</li>
+      {% if "notify" not in hidden_steps %}<li class="label" data-step="notify">{{ t("onboarding.step_notify") }}</li>{% endif %}
+      {% if "model" not in hidden_steps %}<li class="label" data-step="model">{{ t("onboarding.step_model") }}</li>{% endif %}
       <li class="label" data-step="first-issue">{{ t("onboarding.step_first_issue") }}</li>
     </ol>
 

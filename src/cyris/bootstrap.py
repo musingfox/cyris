@@ -531,7 +531,7 @@ def build_promotion_sync(
         # table, which the hosted Worker fills from a signed-in reader's session (ADR-0039).
         if d1 is None or store is None:
             return None
-        return partial(sync_hosted_votes, d1, store, topics)
+        return partial(sync_hosted_votes, d1, store, topics, cfg.sources)
     if not (promote.worker_url and promote.token):
         return None
     store = store if store is not None else build_store(cfg)

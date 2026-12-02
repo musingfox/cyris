@@ -1,7 +1,8 @@
 -- A hosted tenant's tables beyond schema.sql. Only a tenant's own Durable Object gets them, so a
--- self-hosted D1 and a local install's file never hold a table they do not use. Two paths apply
--- this file, as two apply schema.sql: the hosted Worker's seed (workers/app/src/hosted_seed.js)
--- and a hosted container's first load (`bootstrap.load_effective_config`). Every statement is
+-- self-hosted D1 and a local install's file never hold a table they do not use. Three paths apply
+-- this file, as they apply schema.sql: the hosted Worker's seed (workers/app/src/hosted_seed.js),
+-- a hosted container's first load (`bootstrap.load_effective_config`), and the tenant's object as
+-- it wakes (workers/app/src/tenant_migrations.js, ADR-0063). Every statement is
 -- `CREATE ... IF NOT EXISTS` and seeds no row, so applying it again changes nothing. The hosted
 -- Worker's hourly poll applies it too, before it writes the buffer, so a tenant seeded before the
 -- buffer existed gets its table at its next tick.
@@ -53,7 +54,8 @@ CREATE TABLE IF NOT EXISTS newsletters (
 );
 
 -- The tenant's vote queue: each vote a signed-in reader cast on one of the tenant's own articles
--- (workers/app/src/hosted_vote.js), which a hosted run applies at its start and deletes
+-- (workers/app/src/hosted_vote.js), or on a card the onboarding wizard dealt from the RSS buffer
+-- above, which the run stores first (ADR-0065); a hosted run applies it at its start and deletes it
 -- (`sync_hosted_votes`), as `promote-sync` does for the promote Worker's KV queue. `vote` is "up"
 -- or "down"; `ts` is the Worker's clock, never the page's. `url` is not unique: a reader who
 -- changes their mind queues both votes, and the run applies them in order. A row here is a human

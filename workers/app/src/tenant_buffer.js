@@ -10,7 +10,7 @@
 import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.sql";
 import { pollFeeds } from "../../rss/src/buffer.js";
 import { loadFeeds } from "../../rss/src/feeds.js";
-import { POLICY, urlRefusal } from "./hosted_settings_rules.js";
+import { COUNTED_SOURCES, POLICY, urlRefusal } from "./hosted_settings_rules.js";
 
 // D1's prepare/bind/all/first/run/batch over a Durable Object's storage, which is what buffer.js
 // and feeds.js are written against. `changes` is the difference of two `total_changes()`
@@ -51,14 +51,17 @@ export const heldPoll = (ownHosts = []) => ({
 // feeds after the first `max_sources` by name are skipped and named in the log: the cap is held
 // at the save, and a row the container wrote past it buys no more fetches. `fetches` is the feed
 // requests this poll made, one per feed polled: the subrequests the object's invocation spends
-// (a redirect followed is one more, which this does not count).
+// (a redirect followed is one more, which this does not count). `sources` is how many sources the
+// tenant reads from, newsletters included and stopped ones not: none is a tenant waiting for
+// onboarding, which the tick starts no run for.
 export async function pollTenantBuffer(storage, { ownHosts = [] } = {}) {
   const db = d1Handle(storage);
   const listed = await loadFeeds({ DB: db });
+  const sources = storage.sql.exec(COUNTED_SOURCES).one().n;
   const feeds = listed.slice(0, POLICY.max_sources);
   const skipped = listed.slice(POLICY.max_sources).map((feed) => feed.name);
   if (skipped.length) console.warn("rss poll skipped feeds past the source cap", { cap: POLICY.max_sources, skipped });
   storage.sql.exec(HOSTED_SCHEMA_SQL);
   const polled = await pollFeeds(db, feeds, { held: heldPoll(ownHosts) });
-  return { ...polled, fetches: feeds.length, skipped: skipped.length };
+  return { ...polled, fetches: feeds.length, skipped: skipped.length, sources };
 }

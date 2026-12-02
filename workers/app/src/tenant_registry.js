@@ -42,7 +42,7 @@ import {
   normalEmail,
   sameText,
 } from "./hosted_session.js";
-import { randomAddress } from "./inbound_address.js";
+import { BASE32, randomAddress } from "./inbound_address.js";
 import {
   DEFAULT_DAILY_RUN_CAP,
   DEFAULT_MAX_DIGEST_TIMES,
@@ -88,7 +88,10 @@ export const REGISTRY_NAME = "cyris:registry";
 // tenant per address and one address per tenant (ADR-0060); `invites`, each single-use sign-in
 // link, the operator's invitation and every later one alike, keyed by its token's SHA-256 in
 // `code` and never by the token; `sessions`, keyed the same way; and `sign_in_asks`, each link a
-// reader asked for at /login, kept a day so the caps on asking can count it. `vote_key` is the one key that signs a vote
+// reader asked for at /login, kept a day so the caps on asking can count it. `pending_members` is
+// each address the operator invited with no tenant yet (`inviteAddress`): its first sign-in makes
+// its tenant, binds it there in `members` and deletes its row (ADR-0064); until then its links in
+// `invites` name no tenant, and its asks in `sign_in_asks` are kept under NO_TENANT. `vote_key` is the one key that signs a vote
 // token (ADR-0039), made on first use and never read outside this object. `spend_rollup` is each
 // tenant's AI spend per UTC month, which its runs report through SpendGateway (hosted_spend.js),
 // and `tenants.monthly_ai_budget_usd` the allowance a run is checked against as it starts
@@ -141,6 +144,10 @@ CREATE TABLE IF NOT EXISTS members (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_members_tenant ON members(tenant_id);
+CREATE TABLE IF NOT EXISTS pending_members (
+  email TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sign_in_asks (
   email TEXT NOT NULL,
   tenant_id TEXT NOT NULL,
@@ -232,6 +239,32 @@ const stamp = (now) => `${now.toISOString().slice(0, 19)}+00:00`;
 const after = (now, ms) => stamp(new Date(now.getTime() + ms));
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// A new tenant's id: 12 characters of lowercase base32 (inbound_address.js BASE32), 60 random
+// bits, which the first sign-in of an address the operator invited with no tenant takes
+// (ADR-0064). It is a name in the operator's routes, logs and backups, not a credential: no URL a
+// reader sees names a tenant (ADR-0029).
+// grade A: short enough for the operator to type, and 60 bits make a repeat, which the registry
+// refuses anyway, as good as never (ADR-0064).
+export const TENANT_ID_LENGTH = 12;
+
+// How many ids a first sign-in draws before it gives up: each is checked against every id the
+// registry ever held and the reserved ones, and at 60 bits a second draw is already a curiosity.
+// grade A: a bound on a loop that a real registry never repeats (ADR-0064).
+const TENANT_ID_TRIES = 8;
+
+// A fresh tenant id, drawn from `random` alone, as crypto.getRandomValues fills a byte array (a
+// test passes its own): no address, name or time goes into it. Each byte's low five bits pick one
+// character, every character as likely as another since 256 is a multiple of 32. It matches TENANT
+// and starts and ends with a letter or a digit, as `refuseTenantId` asks.
+export function newTenantId(random = (bytes) => crypto.getRandomValues(bytes)) {
+  const bytes = random(new Uint8Array(TENANT_ID_LENGTH));
+  return Array.from(bytes, (byte) => BASE32[byte & 31]).join("");
+}
+
+// What `sign_in_asks.tenant_id` holds for an ask of an address invited with no tenant yet; its
+// first sign-in moves them to the tenant it makes. No tenant id is empty.
+const NO_TENANT = "";
+
 // Why `id` may not be registered, or null. TENANT is the shape of a name the tenant's objects
 // can take; a new tenant must also start and end with a letter or a digit, as a host label
 // does, and take no reserved word (hosted_reserved_ids.json).
@@ -288,12 +321,16 @@ export class TenantRegistry extends DurableObject {
     return auditLog(this.ctx.storage.sql, tenant);
   }
 
-  // The registered tenants in id order, every one or only those with `status`.
-  tenants({ status } = {}) {
+  // The registered tenants in id order, every one or only those with `status`; with `readers`, the
+  // tick's, each also says how many readers it has, its members (ADR-0060).
+  tenants({ status, readers = false } = {}) {
     const sql = this.ctx.storage.sql;
+    const columns = readers
+      ? `${TENANT_COLUMNS}, (SELECT count(*) FROM members m WHERE m.tenant_id = tenants.id) AS readers`
+      : TENANT_COLUMNS;
     const rows = status
-      ? sql.exec(`SELECT ${TENANT_COLUMNS} FROM tenants WHERE status = ? ORDER BY id`, status)
-      : sql.exec(`SELECT ${TENANT_COLUMNS} FROM tenants ORDER BY id`);
+      ? sql.exec(`SELECT ${columns} FROM tenants WHERE status = ? ORDER BY id`, status)
+      : sql.exec(`SELECT ${columns} FROM tenants ORDER BY id`);
     return rows.toArray().map((row) => ({ ...row }));
   }
 
@@ -610,7 +647,8 @@ export class TenantRegistry extends DurableObject {
   // one tenant, and a tenant has one reader (ADR-0060): inviting an address to a second tenant, or
   // a second address to a tenant, is refused, and inviting the reader again keeps the row. To
   // change a tenant's address, the operator revokes the old one first. A deleted tenant takes no
-  // member again.
+  // member again. An address invited alone (`inviteAddress`) is handed to `tenant` and listed as
+  // invited alone no more.
   invite(tenant, rawEmail, { now = new Date() } = {}) {
     const email = normalEmail(rawEmail);
     const row = this.tenant(tenant);
@@ -625,7 +663,98 @@ export class TenantRegistry extends DurableObject {
     const [reader] = held ? [] : sql.exec("SELECT email FROM members WHERE tenant_id = ?", tenant).toArray();
     if (reader) return { refused: `${tenant} already has a reader, ${reader.email}; revoke it first`, status: 409 };
     if (!held) sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", email, tenant, stamp(now));
+    this.#adoptInvited(email, tenant);
     return { member: { ...sql.exec(MEMBER_SQL, email).one() } };
+  }
+
+  // Puts `email` on the invite list with no tenant (ADR-0064): the operator's invitation of a new
+  // reader, whose first sign-in makes their tenant (`redeemSignIn`). Answers `{member}`, `{email,
+  // tenant_id, created_at}`: `tenant_id` null for an address invited this way, which keeps its row
+  // when invited again, or the tenant an address already reads, which it stays a member of. Writes
+  // no tenant, so an address that never signs in leaves none behind. `{refused, status}` for what
+  // is not an address.
+  inviteAddress(rawEmail, { now = new Date() } = {}) {
+    const email = normalEmail(rawEmail);
+    if (!isEmail(email)) return { refused: "the invite needs an email address", status: 400 };
+    const sql = this.ctx.storage.sql;
+    const [member] = sql.exec(MEMBER_SQL, email).toArray();
+    if (member) return { member: { ...member } };
+    sql.exec("INSERT INTO pending_members (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING", email, stamp(now));
+    const { created_at } = sql.exec("SELECT created_at FROM pending_members WHERE email = ?", email).one();
+    return { member: { email, tenant_id: null, created_at } };
+  }
+
+  // The addresses invited with no tenant that have not signed in yet, oldest first.
+  pendingInvites() {
+    return this.ctx.storage.sql
+      .exec("SELECT email, created_at FROM pending_members ORDER BY created_at, email")
+      .toArray()
+      .map((row) => ({ ...row }));
+  }
+
+  // Takes an address invited with no tenant off the list, with every link and ask it holds, so no
+  // link mailed to it opens anything. Answers `{revoked: {email, links}}`, the links it held, or
+  // `{refused, status}`: 404 for an address not invited this way, 409 for one already a tenant's
+  // reader, which the tenant's own revoke takes off.
+  revokeInvite(rawEmail) {
+    const email = normalEmail(rawEmail);
+    const sql = this.ctx.storage.sql;
+    const [member] = sql.exec("SELECT tenant_id FROM members WHERE email = ?", email).toArray();
+    if (member) return { refused: `${email} reads ${member.tenant_id}; revoke it from that tenant`, status: 409 };
+    if (!this.#invitedWithNoTenant(email)) return { refused: `${email} is not invited`, status: 404 };
+    const links = sql.exec("SELECT count(*) AS n FROM invites WHERE email = ? AND tenant_id IS NULL", email).one().n;
+    sql.exec("DELETE FROM invites WHERE email = ? AND tenant_id IS NULL", email);
+    sql.exec("DELETE FROM sign_in_asks WHERE email = ? AND tenant_id = ?", email, NO_TENANT);
+    sql.exec("DELETE FROM pending_members WHERE email = ?", email);
+    return { revoked: { email, links } };
+  }
+
+  // Hands `email`, invited with no tenant, to `tenant`, the one it now reads: its row of
+  // `pending_members` gone, so it is listed as invited alone no more, and its links and asks moved
+  // to that tenant. Nothing for an address that was never invited alone.
+  #adoptInvited(email, tenant) {
+    const sql = this.ctx.storage.sql;
+    sql.exec("DELETE FROM pending_members WHERE email = ?", email);
+    sql.exec("UPDATE invites SET tenant_id = ? WHERE email = ? AND tenant_id IS NULL", tenant, email);
+    sql.exec("UPDATE sign_in_asks SET tenant_id = ? WHERE email = ? AND tenant_id = ?", tenant, email, NO_TENANT);
+  }
+
+  #invitedWithNoTenant(email) {
+    return this.ctx.storage.sql.exec("SELECT 1 AS held FROM pending_members WHERE email = ?", email).toArray().length > 0;
+  }
+
+  // Binds `email`, invited with no tenant, to a tenant of its own, made now: a new id
+  // (`newTenantId`, drawn by `newId`), registered active, the address its one member, and handed
+  // over to it (`#adoptInvited`), all in one transaction. Answers `{tenant, created: true}`;
+  // `{tenant}`, the one it reads, for an address a first link, or the operator, has bound already,
+  // whose row of an address invited alone is cleared too; null for an address no longer invited.
+  #bindInvited(email, now, newId) {
+    const storage = this.ctx.storage;
+    return storage.transactionSync(() => {
+      const sql = storage.sql;
+      const [member] = sql.exec("SELECT tenant_id FROM members WHERE email = ?", email).toArray();
+      if (member) {
+        this.#adoptInvited(email, member.tenant_id);
+        return { tenant: member.tenant_id };
+      }
+      if (!this.#invitedWithNoTenant(email)) return null;
+      const tenant = this.#unheldId(newId);
+      const at = stamp(now);
+      sql.exec(TENANT_INSERT, tenant, ACTIVE, at, at);
+      sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", email, tenant, at);
+      this.#adoptInvited(email, tenant);
+      return { tenant, created: true };
+    });
+  }
+
+  // An id `newId` draws that no tenant ever held, a deleted one's included, and that is not
+  // reserved; throws after TENANT_ID_TRIES draws.
+  #unheldId(newId) {
+    for (let tries = 0; tries < TENANT_ID_TRIES; tries++) {
+      const id = newId();
+      if (!refuseTenantId(id) && !this.tenant(id)) return id;
+    }
+    throw new Error(`no tenant id was free in ${TENANT_ID_TRIES} draws`);
   }
 
   // Takes `email` off `tenant`'s list, and with it every session and sign-in link it holds, so the
@@ -658,13 +787,13 @@ export class TenantRegistry extends DurableObject {
 
   // Records a sign-in link for `email`, keyed by `codeHash`, the SHA-256 of a token only the mail
   // will carry, and answers `{tenant, expires_at}`: the tenant the link opens, from the invite
-  // list. An address on no registered tenant's list gets `{refused}` and writes no row, so a
-  // stranger asking adds nothing here. With `invitation`, the operator's invite route, a listed
+  // list, or null for an address invited with no tenant, whose link makes one (`redeemSignIn`). An
+  // address on no list gets `{refused}` and writes no row, so a stranger asking adds nothing here. With `invitation`, the operator's invite route, a listed
   // address always gets its link. A reader's own ask also gets `{refused}`, and no row, when the
   // address was sent a link less than SIGN_IN_GAP_MS ago, which that link still serves, or when a
   // cap on asking is reached, `capped` naming which: SIGN_IN_ADDRESS_CAP asks for the address in
-  // an hour, or SIGN_IN_TENANT_DAILY_CAP for its tenant in a day. No cap counts another tenant's
-  // asks (ADR-0060). Only an ask that is issued a link writes a `sign_in_asks` row, kept a day, so
+  // an hour, or SIGN_IN_TENANT_DAILY_CAP for its tenant in a day, or for an address invited with no
+  // tenant, for that address in a day. No cap counts another tenant's asks (ADR-0060). Only an ask that is issued a link writes a `sign_in_asks` row, kept a day, so
   // that table holds at most SIGN_IN_TENANT_DAILY_CAP rows a tenant.
   issueSignIn(rawEmail, codeHash, { now = new Date(), invitation = false } = {}) {
     const email = normalEmail(rawEmail);
@@ -673,25 +802,27 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM invites WHERE expires_at <= ?", stamp(now));
     sql.exec("DELETE FROM sign_in_asks WHERE asked_at <= ?", since(SIGN_IN_DAY_MS));
     const [member] = sql.exec(MEMBER_SQL, email).toArray();
-    if (!member) return { refused: "not invited" };
+    const tenant = member ? member.tenant_id : this.#invitedWithNoTenant(email) ? null : undefined;
+    if (tenant === undefined) return { refused: "not invited" };
     if (!invitation) {
-      const refused = this.#refuseAsk(email, member.tenant_id, since);
+      const refused = this.#refuseAsk(email, tenant, since);
       if (refused) return refused;
-      sql.exec("INSERT INTO sign_in_asks (email, tenant_id, asked_at) VALUES (?, ?, ?)", email, member.tenant_id, stamp(now));
+      sql.exec("INSERT INTO sign_in_asks (email, tenant_id, asked_at) VALUES (?, ?, ?)", email, tenant ?? NO_TENANT, stamp(now));
     }
     const expires = after(now, SIGN_IN_TTL_MS);
     sql.exec(
       "INSERT INTO invites (code, email, tenant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
       codeHash,
       email,
-      member.tenant_id,
+      tenant,
       stamp(now),
       expires,
     );
-    return { tenant: member.tenant_id, expires_at: expires };
+    return { tenant, expires_at: expires };
   }
 
-  // Why a reader's ask for `email`, a member of `tenant`, gets no link now, or null.
+  // Why a reader's ask for `email`, a member of `tenant`, or invited with no tenant when `tenant`
+  // is null, gets no link now, or null.
   #refuseAsk(email, tenant, since) {
     const sql = this.ctx.storage.sql;
     const count = (where, ...values) => sql.exec(`SELECT count(*) AS n FROM ${where}`, ...values).one().n;
@@ -701,36 +832,43 @@ export class TenantRegistry extends DurableObject {
     if (count("sign_in_asks WHERE email = ? AND asked_at > ?", email, since(SIGN_IN_HOUR_MS)) >= SIGN_IN_ADDRESS_CAP) {
       return { refused: `${SIGN_IN_ADDRESS_CAP} links were sent to this address in an hour`, capped: "address" };
     }
-    if (count("sign_in_asks WHERE tenant_id = ? AND asked_at > ?", tenant, since(SIGN_IN_DAY_MS)) >= SIGN_IN_TENANT_DAILY_CAP) {
-      return { refused: `${SIGN_IN_TENANT_DAILY_CAP} links were sent to ${tenant}'s reader in a day`, capped: "tenant" };
+    const [scope, ...held] = tenant === null ? ["email = ? AND tenant_id = ?", email, NO_TENANT] : ["tenant_id = ?", tenant];
+    if (count(`sign_in_asks WHERE ${scope} AND asked_at > ?`, ...held, since(SIGN_IN_DAY_MS)) >= SIGN_IN_TENANT_DAILY_CAP) {
+      const reader = tenant === null ? "an invited address" : `${tenant}'s reader`;
+      return { refused: `${SIGN_IN_TENANT_DAILY_CAP} links were sent to ${reader} in a day`, capped: "tenant" };
     }
     return null;
   }
 
   // Spends the sign-in link `codeHash` and opens a session keyed by `sessionHash` for the address
-  // and tenant the link was issued to, never for any the caller names. Answers `{tenant,
-  // expires_at}`, or null for a link that is unknown, used, expired, or whose address has since
-  // left the tenant's list: the caller cannot tell which, and neither can the reader.
-  redeemSignIn(codeHash, sessionHash, { now = new Date() } = {}) {
+  // and tenant the link was issued to, never for any the caller names. A link of an address
+  // invited with no tenant first makes that address's tenant (`#bindInvited`, with an id `newId`
+  // draws), or opens the one an earlier link of it made, so however many links it follows it has
+  // one tenant (ADR-0064). Answers `{tenant, expires_at}`, with `created: true` when this link made
+  // the tenant, or null for a link that is unknown, used, expired, or whose address has since left
+  // the list: the caller cannot tell which, and neither can the reader.
+  redeemSignIn(codeHash, sessionHash, { now = new Date(), newId = newTenantId } = {}) {
     const sql = this.ctx.storage.sql;
     const [link] = sql
       .exec("SELECT email, tenant_id FROM invites WHERE code = ? AND used_at IS NULL AND expires_at > ?", codeHash, stamp(now))
       .toArray();
     if (!link) return null;
     sql.exec("UPDATE invites SET used_at = ? WHERE code = ?", stamp(now), codeHash);
+    const bound = link.tenant_id === null ? this.#bindInvited(link.email, now, newId) : { tenant: link.tenant_id };
+    if (!bound) return null;
     const [member] = sql.exec(MEMBER_SQL, link.email).toArray();
-    if (!member || member.tenant_id !== link.tenant_id) return null;
+    if (!member || member.tenant_id !== bound.tenant) return null;
     sql.exec("DELETE FROM sessions WHERE expires_at <= ?", stamp(now));
     const expires = after(now, SESSION_TTL_MS);
     sql.exec(
       "INSERT INTO sessions (token_hash, tenant_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
       sessionHash,
-      link.tenant_id,
+      bound.tenant,
       link.email,
       stamp(now),
       expires,
     );
-    return { tenant: link.tenant_id, expires_at: expires };
+    return bound.created ? { tenant: bound.tenant, expires_at: expires, created: true } : { tenant: bound.tenant, expires_at: expires };
   }
 
   // The live session keyed by `sessionHash`, `{tenant_id, email, expires_at}`, or null. Read on

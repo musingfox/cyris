@@ -58,10 +58,11 @@ async function tick(bound) {
   await drainAlarms(registryOf(bound));
 }
 
-// A tenant registered and scheduled in the registry, its database seeded with the stub seed's
-// own schedule, 08:00 and 20:00 UTC, which the tick must not read.
+// A tenant registered and scheduled in the registry, with its one reader (ADR-0064), its database
+// seeded with the stub seed's own schedule, 08:00 and 20:00 UTC, which the tick must not read.
 async function tenant(bound, id, times, timeZone, { dailyRunCap } = {}) {
   await tenantRegistry(env).register(id);
+  await tenantRegistry(env).invite(id, `reader@${id}.example`);
   const answer = await tenantRegistry(env).setSchedule(id, { times, timeZone, dailyRunCap, maxDigestTimes: times.length });
   expect(answer.refused).toBeUndefined();
   const db = bound.TENANT_DB.getByName(id);
@@ -72,6 +73,9 @@ async function tenant(bound, id, times, timeZone, { dailyRunCap } = {}) {
   ]) {
     db.query("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)", [key, JSON.stringify(value), stamp(Date.now())]);
   }
+  // One source, as every seeded tenant has, so the tick runs it (ADR-0064); a newsletter one, so its
+  // poll fetches nothing.
+  db.query("INSERT INTO sources (name, url, type, config) VALUES ('Letter', NULL, 'newsletter', '{}')");
 }
 
 const runsOf = (bound, id) => registryOf(bound).runs(id);

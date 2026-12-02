@@ -92,9 +92,10 @@ These hold whatever a step below does; the code named with each is where it is e
 - **Each host serves its own routes, and nothing falls through.** The Worker matches the host
   before the path (`hostRole` in `workers/app/src/hosted_hosts.js`, ADR-0033). The operator host
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
-  (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`), the
-  settings page's JSON and files, `/api/vote`, a mailed account link's `/account/...`, `/help`,
-  `/privacy`, `/terms` and `/waitlist`, and answers
+  (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`,
+  `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
+  `/api/vote`, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
+  `/waitlist`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
@@ -404,7 +405,8 @@ For a tenant the registry holds no schedule for, the seed also sets one in the r
 digest hour in UTC, taken from a hash of the tenant id over every hour but 04:00 to 06:00, the
 backup's and its check's (`spreadHour` in `workers/app/src/hosted_seed.js`). Each tenant always
 gets the same hour, and tenants seeded together get different hours most of the time: `alpha`
-gets 08:00 and `bravo` 00:00. The tick starts that tenant's runs from then on. A tenant that has
+gets 08:00 and `bravo` 00:00. The tick starts that tenant's runs from then on, once it has a
+reader (step 10): a tenant no one can read is polled and runs only when you start it (step 7). A tenant that has
 a schedule keeps it, and the seed writes that schedule into its settings instead.
 
 Each answer names the tenant, how many settings it wrote, its sources, how many tables it has and
@@ -593,7 +595,8 @@ your webhook's alert and in that tenant's Workers Logs. A run the registry recor
 has its reason in `runs`. A `lost` row is a run whose container never reported its stop within
 20 minutes; the row above it is the same issue, queued again.
 
-The hourly tick also queues each active tenant's run at the hour step 5 scheduled. A check
+The hourly tick also queues each active tenant's run at the hour step 5 scheduled, once its
+reader is invited (step 10). A check
 after that hour counts two runs, this step's and the tick's, and each is still that tenant's own.
 To see each tenant woken at its own hour, run `check` after both tenants' hours have passed. In each report, every
 `digest_runs` row's `finished_at` falls a few minutes after one of that tenant's hours, and its
@@ -883,9 +886,45 @@ It answers 502 and names what is missing when the Worker has no `MAIL` binding, 
 code when the send was refused. `E_RECIPIENT_NOT_ALLOWED` there means that no sending domain is
 onboarded yet. Either way the address stays on the list. It answers 409 when the tenant already
 has a reader: to change a reader's address, `revoke` the old one first, which ends its sessions,
-then invite the new one. A tenant invited to before ADR-0060 may still list more than one
+then invite the new one to the same tenant, `scripts/hosted.sh invite alpha new@example.net`. The
+one-argument `invite new@example.net` makes the new address a tenant of its own instead, and leaves
+the old one with no reader: the tick still polls a tenant with no reader but queues none of its
+runs, so it starts no container until a reader is invited to it, and `delete-tenant` removes it
+for good. A tenant invited to before ADR-0060 may still list more than one
 address: run `scripts/hosted.sh members` for each tenant, and revoke every address but its
 reader's.
+
+### A new reader, invited by address alone
+
+A new reader needs no tenant of yours first. Invite their address alone:
+
+```bash
+scripts/hosted.sh invite reader@example.net
+```
+
+This runs `POST /hosted/invite` with the address in a JSON body and mails the same invitation,
+answering as the tenant's invite does, with a `tenant_id` of `null`. It registers no tenant and
+touches no database: the address waits on the invite list, `scripts/hosted.sh invites` lists it,
+and `scripts/hosted.sh revoke-invite reader@example.net` takes it off with every link mailed to it,
+before it signs in. None of the three reaches a tenant's data, so, like the waitlist's routes, none
+is in the audit log.
+
+The reader's first sign-in makes their tenant
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)): an id of
+12 random lowercase base32 characters, drawn from nothing of theirs, registered `active`, with
+their address its one reader. Their tenant is set up before the sign-in sends them on: both
+schemas, every versioned step recorded, the starting settings the seed writes with no source, and
+the seed's one hour, spread by the id, in UTC, until the reader picks theirs. Workers Logs shows `tenant made at its reader's first sign-in` with the id, which
+every tenant route then takes as it takes `alpha`. Every later link of that address, and an
+invitation sent again, opens the same tenant. Each sign-in sets the tenant up again and changes
+nothing it holds, so a setup cut short, which logs `tenant not set up`, is finished at the
+reader's next sign-in. Every reader's sign-in does this, `alpha`'s and `bravo`'s too: a tenant you
+seeded holds all of it already, but one whose reader you invited before step 5's seed gets the
+starting settings and the seed's hour at that reader's first sign-in. If the first sign-in draws no
+free id in eight tries, as good as never at 60 bits, its link is spent and no tenant is made; the
+reader asks for another at `READER_URL/login`. An address that already reads a tenant is mailed a link to that tenant and
+makes none. While the tenant has no source, it waits for onboarding: the tick polls it, logs
+`waiting for onboarding: no source, so no run is queued` and starts no container for it.
 
 Then check each of these, and keep the result:
 
@@ -983,7 +1022,9 @@ The pages also make promises that only you keep; nothing in the code does it for
   one, but the policy says each digest has one reader.
 - **A tenant id is not the reader.** The policy says what stays after a deletion is kept under the
   digest's id and holds no email address, so never derive a tenant id from its reader's name or
-  email address: the id outlives the deletion in the registry's row, runs, spend and audit log.
+  email address: the id outlives the deletion in the registry's row, runs, spend and audit log. An
+  address invited alone gets a random id, so this holds for it by itself; `register` takes the id
+  you type.
 - **A change that affects readers is mailed first.** Before a change to either page that touches a
   reader's rights or obligations, or how their data is collected, processed or used (what is
   collected, who receives it), takes effect, mail it to every reader
@@ -1116,6 +1157,65 @@ To check it on a trial tenant, after a deploy and with an address issued:
 4. Signed in as bravo's reader in another browser, bravo's Inbox lists none of it.
 5. After alpha's next run, the newsletter's confirmation is gone from the list; Gmail's stays up to
    8 days.
+
+### The reader's onboarding
+
+A reader whose tenant has no issue yet is sent from `READER_URL/` to `READER_URL/onboarding`, the
+wizard a local install serves, built per catalog into the committed
+`workers/app/src/shared_settings.build.json` that step 1 deploys, without its Notifications and
+Model steps, whose keys are yours
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). Its steps
+are Language, Schedule, Sources, Votes and First issue. The first two save through the settings
+page's own routes: the output language into the tenant, the time zone and the hours into the
+registry, one hour unless you allowed the tenant two. Sources offers the onboarding catalog's topics
+and then their feeds while the tenant has no source, and saves each pick with the catalog's own tags
+and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
+one by, with no fetch, and named by its host. Votes polls the tenant's feeds now, by the tick's own
+poll, unless each was polled in the last ten minutes, and deals up to twelve of their older articles
+from its buffer; each vote is queued in `hosted_votes`, and the tenant's next run stores the card from
+the buffer and applies the vote as it applies a page's
+([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)). First issue dates the issue as a self-hosted wizard
+does, for one hour a day: today's morning issue once the tenant's hour has begun today, else
+yesterday's. Start queues it in the registry as a run with `origin` `onboarding`, held to the
+tenant's daily cap and allowance, and the page waits for its `digest_runs` row. A reader may start
+one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
+check, cards and votes are refused too, since the settings page adds a feed and the issues take the
+votes. Finish opens
+`/settings?from=onboarding`; without that mark, `/settings` sends a tenant with no source back to
+the wizard. The wizard's writes carry the page's form token, as the settings page's do (ADR-0060).
+
+To check it in a browser, on the trial, after a deploy that built the page:
+
+1. Run `scripts/hosted.sh invite <step 0's external inbox>`, open the invitation's link and press
+   Sign in. The browser lands on `READER_URL/onboarding`, through `/`, and the opening plays: Skip
+   intro, then Show me how.
+2. The step list shows five steps, Language, Schedule, Sources, Votes and First issue, and the
+   progress line reads `Step 1 of 5`.
+3. On Language, choose `繁體中文 (Traditional Chinese)` and your time zone, then Next: the page
+   reloads in Traditional Chinese, on Schedule.
+4. On Schedule, only the morning hour is offered. Change it and press Next: the notice names the
+   hour. As the operator, `POST /hosted/tenants/<id>/query` with
+   `{"sql": "SELECT value FROM settings WHERE key = 'general.digest_schedule'"}` answers that hour,
+   where `<id>` is the id `tenant made at its reader's first sign-in` logged.
+5. On Sources, choose a topic, press Next, check two feeds, then paste a feed's address under the
+   own-feed field and press Add: it is listed under Your feeds, named by its host. Paste
+   `http://localhost/feed`: it is refused with `A feed URL names a public domain, not a local or
+   internal one.` Press Next: the notice says the feeds were added, and the tenant's report lists
+   them in `sources`.
+6. On Votes, the cards are dealt within a few seconds: each names its feed, and the feeds
+   alternate. Mark two cards Interested and one Not interested, and press Next: the notice counts
+   the votes. The tenant's report lists `hosted_votes` with 3 rows; after the first issue's run, 0,
+   and `POST /hosted/tenants/<id>/query` with `{"sql": "SELECT url, state FROM stored_articles
+   WHERE triaged_at IS NOT NULL"}` lists the three cards, two `accepted` and one `rejected`.
+7. On First issue, the plan line says the issue is dated today, or yesterday when the tenant's hour
+   is still to come. Press Start: the page reads `Building…` with the time elapsed. Within about
+   five minutes it says the issue is ready, with a link to `READER_URL/<YYYYMMDD>-1`. The tenant's
+   report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
+   row with `status` `ok`.
+8. Press Finish: `/settings?from=onboarding` opens, Sources lists the picks, and `READER_URL/` now
+   shows the first issue. Open `READER_URL/onboarding` again and press Start: it is refused with
+   `Your first issue is already made. The next one comes at your digest hour.`
+9. In the browser's console, no script, style or fetch of the page was refused by its policy.
 
 ### The reader's settings page
 

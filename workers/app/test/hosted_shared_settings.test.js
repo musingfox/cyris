@@ -17,6 +17,7 @@ import { refusalText, translator } from "../src/hosted_settings.js";
 import { checkSettings } from "../src/hosted_settings_rules.js";
 import { handleSharedSettings, hostedValues, isSharedPath, sharedPagePolicy } from "../src/hosted_shared_settings.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, tokenHash } from "../src/hosted_session.js";
+import { TenantDb } from "../src/tenant_db.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import CASES from "./shared_settings_cases.json" with { type: "json" };
 import RULE_CASES from "./hosted_settings_cases.json" with { type: "json" };
@@ -285,7 +286,7 @@ describe("the shared page's /static/ files", () => {
 
   it("are every file each page loads, and every module those import, as the source holds them", async () => {
     const session = await signIn();
-    const wanted = new Set(Object.values(BUILT.pages).flatMap(({ html }) => named(html)));
+    const wanted = new Set([...Object.values(BUILT.pages), ...Object.values(BUILT.onboarding)].flatMap(({ html }) => named(html)));
     for (const path of Object.keys(BUILT.files).filter((path) => path.endsWith(".js"))) {
       for (const [, name] of BUILT.files[path].body.matchAll(/^\s*import\b[^;]*?\bfrom\s+["'](\.\/[^"']+)["']/gm)) {
         wanted.add(new URL(name, `${ORIGIN}${path}`).pathname);
@@ -318,7 +319,8 @@ describe("the shared page's /static/ files", () => {
     const session = await signIn();
 
     expect((await call("/static/settings.js")).status).toBe(302);
-    expect((await call("/static/onboarding.js", { session })).status).toBe(404);
+    // The labels page is the local edition's alone, so its script is no file the build holds.
+    expect((await call("/static/labels.js", { session })).status).toBe(404);
     expect((await call("/static/../hosted.js", { session })).status).not.toBe(200);
   });
 });
@@ -1319,10 +1321,20 @@ describe("the Sources tab: what a hosted tenant is held to", () => {
     expect((await missing.json()).error).toBe(ZH_HANT["settings_api.source_missing"].text.replace("{$name}", "Nothing"));
   });
 
-  it("answers a tenant never seeded as a deployment with no source table does, and writes nothing", async () => {
+  it("answers a tenant whose setup at sign-in failed as a deployment with no source table does, and writes nothing", async () => {
+    // A reader's sign-in sets their tenant up (ADR-0064); one that fails leaves it with no table,
+    // as a tenant never seeded had, and the reader still signs in.
+    const failing = vi.spyOn(TenantDb.prototype, "provision").mockImplementation(() => {
+      throw new Error("the setup failed");
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     await tenantRegistry(env).register("charlie");
     await tenantRegistry(env).invite("charlie", "cy@example.com");
     const session = await signIn("cy@example.com");
+    const log = logged.mock.calls.flat().map(String).join(" ");
+    failing.mockRestore();
+    logged.mockRestore();
+    expect(log).toContain("tenant not set up");
 
     const list = await (await call("/api/sources", { session })).json();
     const added = await sourceCall(session, "POST", "/api/sources", { name: "Example", url: "https://example.org/feed" });

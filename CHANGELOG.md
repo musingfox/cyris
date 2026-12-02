@@ -16,6 +16,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the operator invites a new reader by address alone:
+  `scripts/hosted.sh invite reader@example.net`. Their first sign-in makes their digest, under an id
+  of 12 random characters that holds nothing of theirs, and sends them through the onboarding wizard
+  a local install has: language, schedule, the feed catalog, votes on a few older articles, and their
+  first issue at once. Notifications and the model stay the operator's, so the wizard leaves those
+  steps out. `scripts/hosted.sh invites` lists the addresses not signed in yet, and
+  `scripts/hosted.sh revoke-invite EMAIL` takes one back. A digest with no source, or no reader,
+  runs no container on its schedule: the tick polls it and waits for its reader to pick a source, or
+  for a reader to be invited to it. To change a reader's address, revoke it and invite the new one
+  with `invite TENANT EMAIL`, which works as before.
+- A hosted tenant's database brings itself up to the release's schema as it wakes, before anything
+  reads it, so a schema change reaches every tenant with nothing for the operator to run.
 - A Cloudflare deployment can put its Pages project, `<project>.pages.dev`, behind Cloudflare
   Access too. Set `CYRIS_ARCHIVE_ACCESS_CLIENT_ID` and `CYRIS_ARCHIVE_ACCESS_CLIENT_SECRET` to an
   Access service token that application admits: the Worker proxies the archive with it, and the

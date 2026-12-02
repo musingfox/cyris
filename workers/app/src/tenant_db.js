@@ -10,12 +10,13 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import { dumpObject, restoreObject } from "./sqlite_dump.js";
-import { SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
-import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE } from "./hosted_settings_rules.js";
+import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
+import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE } from "./hosted_settings_rules.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
 import { queueVote } from "./tenant_votes.js";
 import { reviewsOf } from "./source_review.js";
+import { MIGRATIONS, migrateTenant } from "./tenant_migrations.js";
 
 // The host the container queries; `GATEWAY_ORIGIN` in src/cyris/adapters/store/tenant_gateway.py
 // names the same one, and tests/test_hosted_config.py holds the two together.
@@ -35,10 +36,6 @@ export const TENANT = /^[a-z0-9-]{1,40}$/;
 // grade A: a run makes about 123 queries, measured fast with the container and the objects in one
 // region (ADR-0028).
 export const LOCATION_HINT = "wnam";
-
-// The sources that count toward the policy's `max_sources`: every row but a stopped one.
-const COUNTED_SOURCES =
-  "SELECT count(*) AS n FROM sources WHERE coalesce(json_extract(config, '$.review'), '') != 'declined'";
 
 export const tenantDb = (env, tenant) => env.TENANT_DB.getByName(tenant, { locationHint: LOCATION_HINT });
 
@@ -84,14 +81,49 @@ const ERASED_REFUSAL = "this tenant was deleted";
 
 export class TenantDb extends DurableObject {
   #erased = false;
+  // The error of the step that failed at this object's last migration, or null while its schema is
+  // this build's; `#pending` is set when one is due before the next entry, after a restore.
+  #unmigrated = null;
+  #pending = false;
 
-  // The marker is read before any event is delivered, so an object evicted after its erase still
-  // refuses the first write it is sent.
+  // The schema is brought to this build's first, synchronously, so no event is delivered before
+  // it, whatever reached the object first: a run's query, a poll, a mail, a vote or a settings read
+  // (ADR-0063). An erased object holds no table, so it is not migrated. The marker is read before
+  // any event is delivered too, so an object evicted after its erase still refuses the first write
+  // it is sent.
   constructor(ctx, env) {
     super(ctx, env);
+    this.#migrate();
     void ctx.blockConcurrencyWhile(async () => {
       if (await ctx.storage.get(ERASED)) this.#erased = true;
     });
+  }
+
+  // Both schemas and every pending step (tenant_migrations.js); a step that fails is logged and
+  // kept, and the next entry tries again. `create` gives an object that holds none its schema.
+  #migrate({ create = false } = {}) {
+    this.#pending = false;
+    try {
+      migrateTenant(this.ctx.storage, MIGRATIONS, { create });
+      this.#unmigrated = null;
+    } catch (error) {
+      this.#unmigrated = error;
+      console.error("tenant schema not migrated:", String(error?.message ?? error));
+    }
+  }
+
+  // Every entry that reads or writes the tenant's tables runs only on this build's schema: one due
+  // is run first, and a step that still fails refuses the entry with its reason, so nothing runs on
+  // a shape a step does not expect (ADR-0016). The report's table counts, the backup's export and
+  // the operator's erase read no table's shape and still answer.
+  #unmigratedReason() {
+    if (this.#pending || this.#unmigrated) this.#migrate();
+    return this.#unmigrated;
+  }
+
+  #refuseUnmigrated() {
+    const reason = this.#unmigratedReason();
+    if (reason) throw reason;
   }
 
   // Every entry that could create a table refuses once the object is erased: a mail, a vote, a
@@ -106,6 +138,7 @@ export class TenantDb extends DurableObject {
   // reports; `rowsWritten` would count index writes too (2 for a one-row insert with a key).
   query(sql, params = []) {
     this.#refuseErased();
+    this.#refuseUnmigrated();
     const storage = this.ctx.storage.sql;
     const total = () => storage.exec("SELECT total_changes() AS n").one().n;
     const before = total();
@@ -118,12 +151,15 @@ export class TenantDb extends DurableObject {
   // the hosted Worker's names, are hosts no feed of the tenant's may be fetched from.
   pollRss({ ownHosts = [] } = {}) {
     this.#refuseErased();
+    this.#refuseUnmigrated();
     return pollTenantBuffer(this.ctx.storage, { ownHosts });
   }
 
   // One newsletter the hosted Worker's email() handler took at this tenant's address, into its own
   // queue (tenant_inbound.js); the handler found the tenant in the registry, and the address is
   // not passed here. An erased object refuses it, and the handler drops it as it drops any other.
+  // A step that failed does not hold it back: the queue is a table no step changes (ADR-0063), and
+  // a refused mail is dropped for good, so it is stored and waits for a run that can read it.
   receiveNewsletter(id, record) {
     if (this.#erased) return { refused: ERASED_REFUSAL };
     return storeNewsletter(this.ctx.storage, id, record);
@@ -131,10 +167,32 @@ export class TenantDb extends DurableObject {
 
   // One vote the hosted Worker took from a reader whose session names this tenant, into the
   // tenant's own vote queue (tenant_votes.js); the Worker took the tenant from the session, and
-  // the object checks that the article is its own.
-  recordVote(vote) {
+  // the object checks that the article is its own: stored, or, with `buffered`, the onboarding
+  // votes step's, in its RSS buffer (ADR-0065).
+  recordVote(vote, { buffered = false } = {}) {
     if (this.#erased) return { refused: ERASED_REFUSAL, status: 410 };
-    return queueVote(this.ctx.storage, vote);
+    const unmigrated = this.#unmigratedReason();
+    if (unmigrated) return { refused: unmigrated.message, status: 503 };
+    return queueVote(this.ctx.storage, vote, { buffered });
+  }
+
+  // A tenant's database as its onboarding needs it, set up at its reader's sign-in (ADR-0064): both
+  // schemas with every step recorded, then each of `settings`, [key, value] pairs, the tenant does
+  // not hold yet, in one transaction. A setting it holds is kept and no source is written, so
+  // setting a tenant up again, at any later sign-in, keeps what its reader chose, finishes a setup
+  // cut short, and leaves a tenant with no source waiting for onboarding (ADR-0020). Answers
+  // `{settings}`, how many it added; throws for an erased object or a step that failed.
+  provision(settings, now = new Date()) {
+    this.#refuseErased();
+    this.#migrate({ create: true });
+    if (this.#unmigrated) throw this.#unmigrated;
+    const storage = this.ctx.storage;
+    const total = () => storage.sql.exec("SELECT total_changes() AS n").one().n;
+    const before = total();
+    storage.transactionSync(() => {
+      for (const [key, value] of settings) storage.sql.exec(SETTING_ADD, key, JSON.stringify(value), stamp(now));
+    });
+    return { settings: total() - before };
   }
 
   // The tenant's own settings a reader may see, as values: by default every writable key and the
@@ -142,6 +200,7 @@ export class TenantDb extends DurableObject {
   // (hosted_shared_settings.js), but never a notify target, which the run pins blank
   // whatever a row holds (ADR-0040). Null for a tenant never seeded, which has no `settings` table.
   settings(keys = [...WRITABLE, ...SCHEDULE_COPY]) {
+    this.#refuseUnmigrated();
     const sql = this.ctx.storage.sql;
     if (!hasTable(sql, "settings")) return null;
     const asked = keys.filter((key) => Object.hasOwn(FIELDS, key) && !POLICY.blank_settings.includes(key));
@@ -154,6 +213,7 @@ export class TenantDb extends DurableObject {
   // setting (JSON). The Worker checked each value; this refuses any key the policy does not let a
   // tenant write, so no caller of the object can write the provider or a notify target through it.
   saveSettings(rows, now = new Date()) {
+    this.#refuseUnmigrated();
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "settings")) return { refused: "not_seeded", status: 409 };
     const denied = rows.find(([key]) => !WRITABLE.includes(key));
@@ -171,6 +231,7 @@ export class TenantDb extends DurableObject {
   // of nothing. Health is an annotation: a failed read of it leaves every `health` null and the
   // list still answers. Null for a tenant never seeded.
   sourceList() {
+    this.#refuseUnmigrated();
     const sql = this.ctx.storage.sql;
     if (!hasTable(sql, "sources")) return null;
     const rows = sql.exec("SELECT name, url, type, config FROM sources ORDER BY name").toArray();
@@ -202,6 +263,7 @@ export class TenantDb extends DurableObject {
   // it holds no place under the cap (ADR-0050). A name a newsletter source holds is refused, as the
   // operator's newsletter route refuses an RSS one's.
   saveSource(row, cap) {
+    this.#refuseUnmigrated();
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
     return storage.transactionSync(() => {
@@ -221,6 +283,7 @@ export class TenantDb extends DurableObject {
   // source again (ADR-0050). `{changed}` is how many rows changed, 0 or 1; an RSS source is
   // refused, as it takes no decision.
   setSourceReview(name, review) {
+    this.#refuseUnmigrated();
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
     return storage.transactionSync(() => {
@@ -236,6 +299,7 @@ export class TenantDb extends DurableObject {
   // The review each newsletter source holds, by name: what a page's probe reads to correct the
   // marks it was rendered with. An unseeded tenant holds none.
   sourceReviews() {
+    this.#refuseUnmigrated();
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "sources")) return {};
     const rows = storage.sql.exec("SELECT name, config FROM sources WHERE type = 'newsletter'").toArray();
@@ -255,6 +319,7 @@ export class TenantDb extends DurableObject {
 
   // Removes the source `name`, of either type; `{deleted}` is how many rows went, 0 or 1.
   deleteSource(name) {
+    this.#refuseUnmigrated();
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
     return { deleted: this.query("DELETE FROM sources WHERE name = ?", [name]).changes };
@@ -283,10 +348,14 @@ export class TenantDb extends DurableObject {
   }
 
   // A dump loaded into this object, which must hold no table yet: the operator's restore of an
-  // export into a new tenant id (hosted_backup.js).
+  // export into a new tenant id (hosted_backup.js). A dump an older build wrote is migrated before
+  // the next entry reads it, as a wake would.
   restoreDump(bytes) {
     if (this.#erased) return { refused: "was deleted" };
-    return restoreObject(this.ctx, bytes);
+    return restoreObject(this.ctx, bytes).then((restored) => {
+      this.#pending = true;
+      return restored;
+    });
   }
 
   // Every table and row of the tenant gone, its newsletter and vote queues with them

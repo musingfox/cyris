@@ -189,7 +189,7 @@ if url.endswith(("/deletion", "/delete")):
         json.dump(answer, body)
     sys.stdout.write("200")
     sys.exit(0)
-answered = ("/invite", "/revoke", "/members", "/audit", "/hosted/backup")
+answered = ("/invite", "/invites", "/revoke", "/members", "/audit", "/hosted/backup")
 if url.endswith(answered) or "/restore?" in url or "/register" in url:
     with open(out, "w") as body:
         body.write('{"answered": true}')
@@ -1232,6 +1232,45 @@ def test_invite_and_revoke_send_the_address_in_a_json_body_on_stdin(
     assert "CF-Access-Client-Secret: client-SECRET" in curl["stdin"]
 
 
+@pytest.mark.parametrize(
+    ("args", "method", "route"),
+    [
+        (["invite", 'dee"q@example.com'], "POST", "/hosted/invite"),
+        (["revoke-invite", 'dee"q@example.com'], "POST", "/hosted/invite/revoke"),
+    ],
+)
+def test_an_invite_with_no_tenant_sends_the_address_in_a_json_body_on_stdin(
+    repo: Path, args: list[str], method: str, route: str
+) -> None:
+    """A new reader is invited by address alone; their first sign-in makes their tenant
+    (ADR-0064). The address goes in the body, as a tenant's invite sends it."""
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+
+    done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
+
+    assert done.returncode == 0, done.stderr
+    [curl] = [c for c in calls if c["cmd"] == "curl"]
+    assert curl["args"][-1] == f"{URL}{route}"
+    assert curl["args"][curl["args"].index("-X") + 1] == method
+    assert 'data = "{\\"email\\": \\"dee\\\\\\"q@example.com\\"}"' in curl["stdin"]
+    assert "dee" not in " ".join(curl["args"])
+
+
+def test_invites_lists_the_addresses_invited_with_no_tenant(repo: Path) -> None:
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+
+    done, calls = _run(repo, ["invites"], ["client-id.access", "client-SECRET"])
+    missing = [_run(repo, args, [])[0] for args in (["invite"], ["revoke-invite"])]
+
+    assert done.returncode == 0, done.stderr
+    [curl] = [c for c in calls if c["cmd"] == "curl"]
+    assert curl["args"][-1] == f"{URL}/hosted/invites"
+    assert curl["args"][curl["args"].index("-X") + 1] == "GET"
+    assert [m.returncode for m in missing] == [2, 2]
+    assert "invite EMAIL" in missing[0].stderr and "invite TENANT EMAIL" in missing[0].stderr
+    assert "revoke-invite EMAIL" in missing[1].stderr
+
+
 def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo: Path) -> None:
     (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
@@ -1259,6 +1298,9 @@ def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo:
         ["address", "show"],
         ["newsletter-source", "alpha", "Letter", "letter@news.example"],
         ["invite", "alpha", "reader@example.com"],
+        ["invite", "reader@example.com"],
+        ["invites"],
+        ["revoke-invite", "reader@example.com"],
         ["revoke", "alpha", "reader@example.com"],
         ["members", "alpha"],
         ["audit", "alpha"],
@@ -1351,6 +1393,9 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         "newsletter-source TENANT NAME FROM [HOMEPAGE]",
         "check",
         "invite TENANT EMAIL",
+        "invite EMAIL",
+        "invites",
+        "revoke-invite EMAIL",
         "revoke TENANT EMAIL",
         "members TENANT",
         "audit TENANT",

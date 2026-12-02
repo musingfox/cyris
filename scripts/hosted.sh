@@ -775,14 +775,42 @@ case "${1:-}" in
     exit "$verdict"
     ;;
   invite | revoke)
+    # invite EMAIL: invite a new reader by address alone and mail them their first sign-in link;
+    # their first sign-in makes their tenant, of a random id (ADR-0064).
     # invite TENANT EMAIL: put EMAIL on TENANT's invite list and mail it its first sign-in link.
     # revoke TENANT EMAIL: take EMAIL off the list, which ends its sessions at once (ADR-0033).
-    action=$1 tenant=${2:-} email=${3:-}
-    [[ -n "$tenant" && -n "$email" ]] || { echo "usage: $0 $action TENANT EMAIL" >&2; exit 2; }
+    action=$1
+    if [[ "$action" == invite && $# -eq 2 && "$2" == *@* ]]; then
+      email=$2
+      ask_access
+      make_out invite
+      call invite POST /hosted/invite "$out/invite.json" "$(email_body "$email")" || finish invite
+    else
+      tenant=${2:-} email=${3:-}
+      usage="$action TENANT EMAIL"
+      [[ "$action" == invite ]] && usage="invite EMAIL, or invite TENANT EMAIL"
+      [[ -n "$tenant" && -n "$email" ]] || { echo "usage: $0 $usage" >&2; exit 2; }
+      ask_access
+      make_out "$action"
+      call "$tenant" POST "/hosted/tenants/$tenant/$action" "$out/$tenant.json" "$(email_body "$email")" ||
+        finish "$tenant"
+    fi
+    ;;
+  invites)
+    # invites: the addresses invited by address alone that have not signed in yet.
     ask_access
-    make_out "$action"
-    call "$tenant" POST "/hosted/tenants/$tenant/$action" "$out/$tenant.json" "$(email_body "$email")" ||
-      finish "$tenant"
+    make_out invites
+    call invites GET /hosted/invites "$out/invites.json" || finish invites
+    ;;
+  revoke-invite)
+    # revoke-invite EMAIL: take an address invited by address alone off the list before it signs
+    # in, with every link mailed to it. Once it has signed in, revoke it from its tenant instead.
+    email=${2:-}
+    [[ -n "$email" ]] || { echo "usage: $0 revoke-invite EMAIL" >&2; exit 2; }
+    ask_access
+    make_out revoke-invite
+    call revoke-invite POST /hosted/invite/revoke "$out/revoke-invite.json" "$(email_body "$email")" ||
+      finish revoke-invite
     ;;
   members)
     tenant=${2:-}
@@ -887,7 +915,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|tail|delete" >&2
+    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|revoke-invite EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|tail|delete" >&2
     exit 2
     ;;
 esac

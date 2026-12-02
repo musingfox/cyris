@@ -22,6 +22,7 @@ import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/mess
 import LEGAL from "./hosted_legal.json";
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
+import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
 import { SHARED_PAGE } from "./hosted_shared_settings.js";
 import { returnPath } from "./router.js";
 import {
@@ -59,12 +60,13 @@ const escape = (text) =>
 const MINUTES = String(SIGN_IN_TTL_MS / 60_000);
 
 // Where a sign-in returns to: `next`, when it is a page of the reader site on `origin` (the
-// settings page, or a path of the site's own shape, hosted_pages.js `isSitePath`), else `/`.
+// settings page, the onboarding wizard, or a path of the site's own shape, hosted_pages.js
+// `isSitePath`), else `/`.
 // Another host, `//host`, a full URL and any path no page has fall back, so the sign-in is never
 // an open redirect and a mail carries no path a stranger chose but a page's.
 export function returnTo(next, origin) {
   const { pathname } = new URL(returnPath(next, origin), origin);
-  return pathname === SHARED_PAGE || isSitePath(pathname) ? pathname : "/";
+  return pathname === SHARED_PAGE || pathname === ONBOARDING_PAGE || isSitePath(pathname) ? pathname : "/";
 }
 
 // `next` as a query string, for a page other than `/`.
@@ -93,7 +95,8 @@ export function signInMail({ to, domain, token, next = "/" }) {
 // {invitation})` (the registry's `issueSignIn`) and mails it from `from` through `mail`, the Email
 // Service binding, to return to `next` (`returnTo`). `invitation` is the operator's invite route
 // alone; /login never sets it.
-// Answers `{sent, tenant, expires_at}`, `{refused}` when the registry issued none (an address off
+// Answers `{sent, tenant, expires_at}`, `tenant` null for an address invited with no tenant yet,
+// whose first sign-in makes one (ADR-0064), `{refused}` when the registry issued none (an address off
 // the list, or a reader's ask within the gap or past a cap on asking), or `{error}` when the
 // Worker cannot mail or the mail was refused. The token exists only here and in the mail; an
 // error names the binding's code, never the token or the address.
@@ -104,7 +107,7 @@ export function createSignIn({ issue, mail, from, domain }) {
     const email = normalEmail(rawEmail);
     const token = newToken();
     const issued = await issue(email, await tokenHash(token), { invitation });
-    if (!issued.tenant) {
+    if (issued.refused) {
       // A cap reached is the operator's to see, since it may hold a reader's own link back; the
       // line names the cap, never the address.
       if (issued.capped) console.warn(`sign-in mail held: the ${issued.capped} cap on asking is reached`);

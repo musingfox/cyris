@@ -31,6 +31,7 @@ from fakes import SqliteD1, seeded_sqlite
 
 from cyris.adapters.store.d1 import D1Error, apply_schema
 from cyris.adapters.store.local_d1 import LocalD1Client
+from cyris.entrypoints.triage_server import render_onboarding_page
 
 pytestmark = pytest.mark.integration
 
@@ -2027,13 +2028,15 @@ class TestTheStepsMatchThePage:
         assert {name for name in named if f'id="{name}"' not in template} == set()
 
     def test_every_step_a_next_waits_for_is_one_the_page_opens(self) -> None:
+        """The script walks the steps its page lists (ADR-0064): on a local install, all seven."""
         script = (ROOT / "src/cyris/entrypoints/static/onboarding.js").read_text(encoding="utf-8")
-        page_steps = re.search(r"const STEPS = \[(.*?)\];", script).group(1)
+        page = render_onboarding_page()
         feeds_screen = re.search(r'const FEEDS_SCREEN = "(.*?)";', script).group(1)
 
         waited_for = re.findall(r'await next\("([^"]+)"', self._steps_source())
 
-        language, schedule, sources, *rest = re.findall(r'"([^"]+)"', page_steps)
+        listed = re.findall(r'<li class="label" data-step="([^"]+)">', page)
+        language, schedule, sources, *rest = listed
         assert language == "language"
         assert waited_for == [schedule, sources, feeds_screen, *rest]
 

@@ -8,10 +8,16 @@
 // taken as JSON types only: a number for a number, a boolean for on and off.
 // test/hosted_settings_cases.json is run by this suite and by tests/test_hosted_settings_policy.py.
 
+import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import POLICY from "./hosted_settings_policy.json";
 import { LANES, SCHEDULE_KEY, TIMEZONE_KEY } from "./hosted_seed.js";
 import { HOSTED_TIMES, digestHours } from "./schedule.js";
+
+// The sources that count toward the policy's `max_sources`, and that a tenant reads from: every row
+// but a stopped one (ADR-0050).
+export const COUNTED_SOURCES =
+  "SELECT count(*) AS n FROM sources WHERE coalesce(json_extract(config, '$.review'), '') != 'declined'";
 
 export { POLICY, SCHEDULE_KEY, TIMEZONE_KEY };
 
@@ -139,6 +145,19 @@ export function urlRefusal(raw, ownHosts = []) {
     return { reason: "url_service" };
   }
   return null;
+}
+
+// The onboarding catalog's entry whose feed `url` is, or null: a pick a reader saves from the wizard
+// carries the catalog's own tags and language, which are the project's and not the reader's, as
+// the operator's seed writes them (hosted_seed.js `seedSources`, ADR-0064).
+export function catalogFeed(url) {
+  let href;
+  try {
+    href = new URL(String(url).trim()).href;
+  } catch {
+    return null;
+  }
+  return FEED_CATALOG.feeds.find((feed) => new URL(feed.url).href === href) ?? null;
 }
 
 // As newsletterSource's (hosted_seed.js): what a source's name may be.

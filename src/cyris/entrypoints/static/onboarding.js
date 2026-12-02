@@ -25,8 +25,13 @@ const $ = (id) => document.getElementById(id);
 const listOf = (items, type = "conjunction") =>
   new Intl.ListFormat(document.documentElement.lang, {type}).format(items);
 
-// The seven steps, in order. Each one's hash opens it, so a reload keeps the place.
-const STEPS = ["language", "schedule", "sources", "votes", "notify", "model", "first-issue"];
+// The steps the page lists, in order: the seven, less any an edition leaves off, as the hosted
+// one leaves notify and model (ADR-0064). Each one's hash opens it, so a reload keeps the place.
+const STEPS = [...document.querySelectorAll("#o-steps [data-step]")].map((item) => item.dataset.step);
+
+// The hosted Worker puts its session's form token in the page and refuses a write without it
+// (ADR-0060); the local server puts none in and reads none.
+const FORM_TOKEN = document.querySelector('meta[name="cyris-form-token"]')?.content;
 
 // The settings written through /api/settings/values, by the id of their control.
 // Each key and its route are src/cyris/settings_fields.json's own.
@@ -36,6 +41,12 @@ const PLAIN = {
 };
 // The publish hours, written through /api/settings/schedule as one list.
 const HOURS = ["o-morning", "o-evening"];
+// How many hours the deployment holds, as GET /api/settings' `limits` names them: two on a local
+// install, and one on a hosted tenant unless its operator allows two. The ones past the most are
+// not offered; the ones up to the fewest are needed.
+let LIMITS = {digest_times_min: HOURS.length, digest_times_max: HOURS.length};
+const offeredHours = () => HOURS.slice(0, LIMITS.digest_times_max);
+const neededHours = () => HOURS.slice(0, Math.min(LIMITS.digest_times_min, LIMITS.digest_times_max));
 // The Discord webhook, written through /api/settings/notify.
 const WEBHOOK = "o-discord-webhook";
 // The mail pair, written through /api/settings/email, recipient first.
@@ -539,7 +550,7 @@ async function post(url, body) {
   try {
     res = await fetch(url, {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: {"Content-Type": "application/json", ...(FORM_TOKEN ? {"X-Cyris-Form-Token": FORM_TOKEN} : {})},
       body: JSON.stringify(body),
     });
   } catch (err) {
@@ -584,21 +595,24 @@ async function saveLanguage() {
 }
 
 async function saveSchedule() {
-  if (!changed(HOURS).length) return "";
-  // An empty hour is refused here: padded, it would reach the server as 00:00.
-  const empty = HOURS.filter((id) => $(id).value === "");
+  const offered = offeredHours();
+  if (!changed(offered).length) return "";
+  // An empty hour the deployment needs is refused here: padded, it would reach the server as
+  // 00:00. One it may leave out is not sent.
+  const empty = neededHours().filter((id) => $(id).value === "");
   if (empty.length) {
     mark(empty);
     const which = empty.length > 1 ? "both" : empty[0] === "o-morning" ? "morning" : "evening";
     throw new Error(t("onboarding.hour_needed", {which}));
   }
-  const times = HOURS.map((id) => `${String($(id).value).padStart(2, "0")}:00`);
+  const sent = offered.filter((id) => $(id).value !== "");
+  const times = sent.map((id) => `${String($(id).value).padStart(2, "0")}:00`);
   try {
     const data = await post("/api/settings/schedule", {times});
-    keep(HOURS);
+    keep(offered);
     return t("onboarding.saved_hours", {hours: listOf(data.times), note: data.note});
   } catch (err) {
-    mark(HOURS);
+    mark(sent);
     throw err;
   }
 }
@@ -1512,7 +1526,10 @@ async function startRun(period, date) {
   let res;
   try {
     const query = `period=${encodeURIComponent(period)}&date=${encodeURIComponent(date)}`;
-    res = await fetch(`/run?${query}`, {method: "POST"});
+    res = await fetch(`/run?${query}`, {
+      method: "POST",
+      headers: {...(FORM_TOKEN ? {"X-Cyris-Form-Token": FORM_TOKEN} : {})},
+    });
   } catch (err) {
     throw new Error(t("onboarding.unreachable", {reason: err.message}));
   }
@@ -1761,6 +1778,9 @@ function render(state) {
   const [morning, evening] = values["general.digest_schedule"] || [];
   if (morning) $("o-morning").value = parseInt(morning, 10);
   if (evening) $("o-evening").value = parseInt(evening, 10);
+  // An hour the deployment does not hold is not offered.
+  if (state.limits) LIMITS = state.limits;
+  for (const id of HOURS) $(id).closest(".field").hidden = !offeredHours().includes(id);
   // The stored webhook comes back masked, and a masked URL is not one Discord
   // would confirm, so that field opens empty; the mail pair is shown in full.
   $("o-email-to").value = values["notify.email_to"] ?? "";
