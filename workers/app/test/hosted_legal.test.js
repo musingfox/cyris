@@ -283,12 +283,13 @@ describe("who else receives a reader's data", () => {
   // The provider within a category may change, so neither page names one (product owner, 2026-12-02).
   const NAMES = [/Cloudflare/i, /Anthropic/i, /Discord/i, /Google/i, /Turnstile/i, /Workers Logs/i, /\bR2\b/i, /Claude/i, /Haiku/i];
 
-  it.each(Object.keys(PAGES))("names no provider, product or model on %s, in either language", async (path) => {
+  it.each(Object.keys(PAGES))("names no provider, product or model on %s, in either language or its head", async (path) => {
     const html = await (await call(path)).text();
     const model = new RegExp(POLICY.model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 
-    for (const tag of ["zh-Hant", "en"]) {
-      for (const name of [...NAMES, model]) expect(block(html, tag), `${tag} ${name}`).not.toMatch(name);
+    for (const name of [...NAMES, model]) {
+      for (const tag of ["zh-Hant", "en"]) expect(block(html, tag), `${tag} ${name}`).not.toMatch(name);
+      expect(html, `${path} ${name}`).not.toMatch(name);
     }
   });
 
@@ -324,7 +325,6 @@ describe("who else receives a reader's data", () => {
   // The settings page's Account category says the same (account.stays_outside).
   it("says what services outside cyris received is retained outside our control, in both languages", async () => {
     const html = await (await call("/privacy")).text();
-    // The paragraph under the list of the section "Who else receives it", in each language's block.
     const outside = (tag, heading) =>
       new RegExp(`<section><h2 class="heading">${heading}</h2><ul>[^]*?</ul><p>(.*?)</p></section>`).exec(block(html, tag))?.[1];
 
