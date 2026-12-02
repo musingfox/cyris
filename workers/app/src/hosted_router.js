@@ -47,14 +47,20 @@
 //   GET  /interest                                          the interest map its run wrote (ADR-0048); off for
 //                                                           now: no page, the fixed 404 (hosted_pages.js INTEREST_MAP_ENABLED)
 //   GET  /settings                                          the settings page every edition shares
-//   /api/settings, /api/settings/values, /api/{sources,topics}, /static/...
+//   /api/settings, /api/settings/values, /api/{sources,topics}, /api/account/..., /static/...
 //                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043)
+//   POST /account/cancel                                    the end of a pending deletion (hosted_account.js, ADR-0061)
+//   while the tenant's deletion is pending, every page above is the page that cancels it, and
+//   every JSON route and file is refused
 //   /login, /login/confirm, /logout                         the sign-in (hosted_login.js)
+//   GET /account/confirm, POST /account/{delete,export}     a mailed account link, to anyone holding
+//                                                           one (hosted_account.js, ADR-0061)
 //   GET  /privacy, /terms                                   the privacy policy and terms, to anyone (hosted_legal.js)
 //   POST /waitlist                                          join the hosted waitlist (hosted_waitlist.js)
 //   POST /api/vote   {url, vote}                            a reader's vote, by a vote token (hosted_vote.js)
 //   POST /api/vote   {source, decision}                     a reader's source decision, the same way
 
+import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./hosted_account.js";
 import { hostRole } from "./hosted_hosts.js";
 import { LEGAL_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
@@ -67,7 +73,7 @@ import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
 import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
 import { MONTH } from "./ai_budget.js";
 import { RUN_PERIODS, accessRefusal, dayIn, refuseRunDate } from "./router.js";
-import { ACTIVE, DELETED } from "./tenant_status.js";
+import { ACTIVE, DELETED, PENDING_DELETION } from "./tenant_status.js";
 
 const ACTIONS = [
   "register",
@@ -165,12 +171,15 @@ async function siteRequest(request, path, deps) {
   const { token, sessionHash, session } = await liveSession(request, deps);
   if (!session) return signInFirst(request, token !== null, path);
   const tenant = session.tenant_id;
+  // A tenant whose reader asked for its deletion shows that reader one page, wherever they go,
+  // until the deletion is cancelled or done (ADR-0061).
+  if (session.status === PENDING_DELETION) return deps.pendingPage(request, tenant, await formToken(token));
   // The tenant's settings page is the Worker's own (ADR-0043), not a page its run wrote; a paused
   // tenant may still change its settings. It carries this session's vote token, as a page the run
   // wrote does, so its probe shows a signed-in reader the site bar's links.
   const voteToken = () => deps.voteToken(sessionHash);
   if (path === SHARED_PAGE) {
-    return siteHeaders(await deps.sharedSettings(request, tenant, path, { voteToken, formToken: await formToken(token) }));
+    return siteHeaders(await deps.sharedSettings(request, tenant, path, { voteToken, formToken: await formToken(token), session }));
   }
   // The interest map is a page the tenant's run wrote (ADR-0048), served as its issues are, and a
   // page only while it is on (`isPage`). Until a run has written it, the reader gets the one fixed
@@ -189,7 +198,18 @@ async function siteRequest(request, path, deps) {
 async function sharedRequest(request, path, deps) {
   const { token, session } = await liveSession(request, deps);
   if (!session) return signInFirst(request, token !== null);
-  return deps.sharedSettings(request, session.tenant_id, path, { formToken: await formToken(token) });
+  return deps.sharedSettings(request, session.tenant_id, path, { formToken: await formToken(token), session });
+}
+
+// A mailed account link's page and presses, which take the link and no session, and the pending
+// page's cancel, which takes its session (hosted_account.js).
+async function accountRequest(request, path, deps) {
+  const live = () => liveSession(request, deps);
+  if (path === CANCEL_PATH) {
+    const { token, session } = await live();
+    return handleCancel(request, { session, formToken: token ? await formToken(token) : "", cancel: deps.account.cancel });
+  }
+  return handleAccountLink(request, path, { ...deps.account, session: async () => (await live()).session });
 }
 
 // The address in an operator route's JSON body, `{"email": ...}`: in the body, so it is in no URL
@@ -260,10 +280,13 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // restoreExport does, and `backup()`, today's backup's summary; `deletion(tenant)`, what deleting
 // it would remove, and `deleteTenant(tenant)`, which deletes it and answers what went or
 // `{refused, status}`. For readers:
-// `session(sessionHash)`, the registry's live session or null,
-// `sharedSettings(request, tenant, path, {voteToken, formToken})`, which answers the shared
+// `session(sessionHash)`, the registry's live session or null, its tenant's status with it,
+// `sharedSettings(request, tenant, path, {voteToken, formToken, session})`, which answers the shared
 // settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
 // `voteToken()` answers and every write held to `formToken`, the session's form token,
+// `pendingPage(request, tenant, formToken)`, the page a tenant whose deletion is pending shows,
+// `account`, what hosted_account.js's `handleAccountLink` takes and `cancel(tenant)`, the
+// registry's `cancelDeletion`,
 // `voteToken(sessionHash)`, the token that session's pages vote with, `voteSession(token)`, the
 // live session a vote token names or null, `voteTokenExpired(token)`, whether a refused token is
 // one made here, past its lifetime, for a session still live, `recordVote(tenant, {url, vote})`, which queues the
@@ -299,6 +322,7 @@ async function readerRoute(request, url, env, deps) {
   if (isPage(url.pathname)) return siteRequest(request, url.pathname, deps);
   if (isSharedPath(url.pathname)) return sharedRequest(request, url.pathname, deps);
   if (LOGIN_PATHS.has(url.pathname)) return handleLogin(request, deps.login);
+  if (ACCOUNT_PATHS.has(url.pathname)) return accountRequest(request, url.pathname, deps);
   // The privacy policy and terms take no credential at all: a reader reads them before signing in.
   if (LEGAL_PATHS.has(url.pathname)) return handleLegal(request);
   // The waitlist endpoint accepts cross-origin signups from the marketing site after Turnstile verification.
@@ -396,7 +420,8 @@ async function operatorRoute(request, url, env, deps) {
 
   // What deleting the tenant would remove, then its deletion (ADR-0059): first the registry's rows
   // that let a reader or a mail in, then every table of its own object. Both answer for a tenant
-  // already deleted, so a deletion cut short between the two is finished by asking again.
+  // already deleted, so a deletion cut short between the two is finished by asking again, or by
+  // the next tick (ADR-0061).
   if (action === "deletion") return json(await deps.deletion(tenant));
   if (action === "delete") {
     const answer = await deps.deleteTenant(tenant);

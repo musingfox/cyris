@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant's pages live in its Durable Object, and the hosted Worker serves them as a reader site at its root
 
+> Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): a tenant whose reader asked for its deletion is served one Worker page, the one that cancels it, on every page of its site.
+
 > Rewritten 2026-12-01: the reader site is at the reader host's root, and no URL names a tenant
 > (the owner's decision of 2026-11-23). Until then the Worker served each tenant's site under
 > `/t/<tenant>/`. Where the pages live is unchanged; where and how they are served is

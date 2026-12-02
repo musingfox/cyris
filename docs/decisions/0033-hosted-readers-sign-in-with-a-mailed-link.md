@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted reader signs in with a mailed single-use link, and Access guards only the operator
 
+> Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the reader host also serves `/account/...`, a mailed account link that takes no session, and a reader can end every session of their tenant at once.
+
 > Amended by [ADR-0060](0060-a-hosted-tenant-has-one-reader-and-its-sign-in-shares-nothing-with-another.md)
 > (proposed, 2026-12-02). A tenant's invite list holds one address: another is refused until the
 > operator revokes it. The caps on asking are an address's three an hour and a tenant's ten a day;

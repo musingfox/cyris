@@ -13,7 +13,9 @@ What the file holds, so the Worker serves the page exactly as the local edition 
 
 * `pages`: each catalog's page, with the SHA-256 of each inline script and style, which the
   Worker's policy allows and nothing else inline. Its archive and icon links are the reader
-  site's (`hosted_pages.ReaderSiteLinks`, ADR-0029), the one way it differs from the local page.
+  site's (`hosted_pages.ReaderSiteLinks`, ADR-0029), and it has the Account category, whose
+  words state the commitments of `workers/app/src/hosted_legal.json` (`account_terms`,
+  ADR-0061): the two ways it differs from the local page.
 * `files`: each `/static/` path a page loads, and each module those import, with its type and its
   ETag; and each catalog's browser messages, `/static/i18n/<tag>.json`, as `TriageServer` serves
   them.
@@ -28,6 +30,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import re
 import sys
 from pathlib import Path, PurePosixPath
@@ -45,6 +48,7 @@ from cyris.service_layer.prompts import _language_names
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "workers/app/src/shared_settings.build.json"
+LEGAL = ROOT / "workers/app/src/hosted_legal.json"
 STATIC = "/static/"
 TYPES = {
     ".css": "text/css; charset=utf-8",
@@ -97,12 +101,29 @@ def _module_closure(paths: list[str]) -> list[str]:
     return seen
 
 
+def account_terms(legal_path: Path = LEGAL) -> dict[str, str]:
+    """What the Account category states, from the operator's commitments in `hosted_legal.json`:
+    the grace period, the backups' lifetime, R2's removal after it, the longest a deleted row stays
+    in them (`BACKUP_MOST_DAYS` in workers/app/src/hosted_legal.js, which
+    tests/test_build_shared_settings.py holds to this) and the logs' period."""
+    legal = json.loads(legal_path.read_text(encoding="utf-8"))
+    most = legal["backup_days"] + math.ceil(legal["backup_removal_hours"] / 24)
+    return {
+        "grace_days": str(legal["deletion_grace_days"]),
+        "backup_days": str(legal["backup_days"]),
+        "removal_hours": str(legal["backup_removal_hours"]),
+        "most_days": str(most),
+        "log_days": str(legal["log_days"]),
+    }
+
+
 def build() -> dict:
     pages: dict[str, dict] = {}
     files: dict[str, dict[str, str]] = {}
     loaded: list[str] = []
+    account = account_terms()
     for tag in catalogs():
-        html = render_settings_page(tag, READER_SITE_LINKS)
+        html = render_settings_page(tag, READER_SITE_LINKS, account)
         pages[tag] = {"html": html}
         for name, rule in INLINE.items():
             pages[tag][name] = [_hash(block) for block in rule.findall(html)]

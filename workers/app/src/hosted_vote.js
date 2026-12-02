@@ -15,6 +15,7 @@
 import { PRIVATE_HEADERS, VOTE_PATH } from "./hosted_pages.js";
 import { crossSite } from "./hosted_session.js";
 import { answerDecision, isDecisionBody } from "./source_review.js";
+import { PENDING_DELETION } from "./tenant_status.js";
 
 export const VOTE_HEADER = "X-Cyris-Vote";
 
@@ -24,6 +25,10 @@ export const SESSION_ENDED = "vote_session_ended";
 // ...and the page's own token that has run out while its session lives on, which a reload mends
 // (VOTE_TOKEN_TTL_MS, hosted_session.js).
 export const TOKEN_EXPIRED = "vote_token_expired";
+
+// ...and a session whose tenant's deletion is pending, which takes no vote and no decision until
+// it is cancelled (ADR-0061); a reload shows the page that cancels it.
+export const DELETION_PENDING = "deletion_pending";
 
 // What the page's capability probe reads (_probe_script.html.j2): signed in, so the whole page
 // shows, as for every signed-in reader (the owner's rule, 2026-11-24): the vote buttons, the
@@ -67,6 +72,7 @@ const answer = (body, status = 200) =>
 
 const ended = () => answer({ error: "sign in again to vote", code: SESSION_ENDED }, 401);
 const expired = () => answer({ error: "reload the page to vote", code: TOKEN_EXPIRED }, 401);
+const pending = () => answer({ error: "the account is set to be deleted; reload the page to cancel it", code: DELETION_PENDING }, 409);
 
 // The refusal of a token no live session answers to: a stale page's token is told to reload, any
 // other to sign in.
@@ -126,6 +132,7 @@ export async function handleVote(request, deps) {
   if (probe) {
     const session = await deps.voteSession(token);
     if (!session) return refused(deps, token);
+    if (session.status === PENDING_DELETION) return pending();
     // The review each source holds, so the page corrects the marks it was rendered with; a read
     // that fails leaves them as they are.
     const reviews = await Promise.resolve(deps.sourceReviews(session.tenant_id)).catch(() => null);
@@ -148,6 +155,7 @@ export async function handleVote(request, deps) {
   if (isDecisionBody(body)) {
     const session = await deps.voteSession(token);
     if (!session) return refused(deps, token);
+    if (session.status === PENDING_DELETION) return pending();
     const store = { decide: (name, review) => deps.reviewSource(session.tenant_id, name, review) };
     const [status, decided] = await answerDecision(body, store);
     return answer(decided, status);
@@ -159,6 +167,7 @@ export async function handleVote(request, deps) {
 
   const session = await deps.voteSession(token);
   if (!session) return refused(deps, token);
+  if (session.status === PENDING_DELETION) return pending();
   const queued = await deps.recordVote(session.tenant_id, { url, vote });
   return queued.refused ? answer({ error: queued.refused }, queued.status) : answer({ ok: true });
 }

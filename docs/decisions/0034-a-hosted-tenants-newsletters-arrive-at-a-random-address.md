@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant's newsletters arrive at a random address and are queued in its own Durable Object
 
+> Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): a tenant whose deletion is pending keeps its address but takes no mail: the registry answers it as no tenant's, so it is dropped silently.
+
 > Amended by [ADR-0050](0050-mail-from-an-unknown-sender-becomes-a-source-the-reader-keeps-or-stops.md)
 > (2026-11-26). A run that meets a sender no source names makes a newsletter source for it, marked
 > `new`, and the tenant's reader keeps or stops it from the digest. These claims below no longer

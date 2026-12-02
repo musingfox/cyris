@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A deleted hosted tenant keeps only its operating record
 
+> Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the hourly tick also deletes a tenant, this way, when its reader's own grace period ends.
+
 ## Context and Problem Statement
 
 The privacy policy promises that a reader's data is deleted within `deletion_days` (30,

@@ -153,6 +153,7 @@ describe("the hosted Worker's daily backup", () => {
     await tenant(bound, "alpha");
     await tenant(bound, "gone");
     await tenantRegistry(env).deleteTenant("gone");
+    await tenantRegistry(env).tenantErased("gone");
     bound.TENANT_DB.gets.length = 0;
 
     await worker.scheduled({ scheduledTime: BACKUP_TIME.getTime() });

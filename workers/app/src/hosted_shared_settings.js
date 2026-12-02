@@ -23,15 +23,21 @@
 //   POST /api/sources/<name>/review  {decision: "keep"|"stop"|"restore"}: a newsletter source kept,
 //                                    stopped or restored, from any state (ADR-0050)
 //   GET  /api/topics                 STUB: read-only and empty
+//   POST /api/account/link           {purpose: "delete"|"export"}: a link mailed to the session's
+//                                    address (hosted_account.js, ADR-0061)
+//   POST /api/account/sign-out       every session of the tenant ended, this one with it
 //
 // The router has checked the session (hosted_router.js). The tenant is the session's: no path,
 // body or header names one (ADR-0029). Every write also carries the form token the page was served
-// with, which is bound to that session (hosted_session.js `formToken`, ADR-0060).
+// with, which is bound to that session (hosted_session.js `formToken`, ADR-0060). While the
+// tenant's deletion is pending, every path here is refused: its reader sees only the page that
+// cancels it (ADR-0061).
 
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import BUILT from "./shared_settings.build.json";
+import { LINK_API, SIGN_OUT_API, askAccountLink, signOutAll } from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
@@ -75,6 +81,8 @@ export const isSharedPath = (path) =>
   isSourcePath(path) ||
   isReviewPath(path) ||
   Object.hasOwn(EMPTY_READS, path) ||
+  path === LINK_API ||
+  path === SIGN_OUT_API ||
   path.startsWith(STATIC);
 
 const json = (body, status = 200) =>
@@ -500,16 +508,35 @@ function serveStatic(request, path) {
 // its model gateway adds to a run's calls and no container is handed (hosted_model.js `heldSecrets`);
 // `ownHosts`, this Worker's host names, which no feed may name; `locks`, the policy's
 // (`tenantLocks`) unless a test names others; `voteToken()`, the session's vote token for the
-// page, or none; and `formToken`, the session's form token (hosted_session.js `formToken`), which
-// the page carries and every write must send back: with none, every write is refused.
+// page, or none; `formToken`, the session's form token (hosted_session.js `formToken`), which
+// the page carries and every write must send back: with none, every write is refused; `account`,
+// the session's account writes (hosted_account.js `askAccountLink`, `signOutAll`); and `pending`,
+// whether the tenant's deletion is pending, which refuses every path.
 export async function handleSharedSettings(
   request,
-  { path, db, registryRow, setSchedule, secrets = new Set(), ownHosts = [], locks = tenantLocks(), voteToken = null, formToken = null },
+  {
+    path,
+    db,
+    registryRow,
+    setSchedule,
+    secrets = new Set(),
+    ownHosts = [],
+    locks = tenantLocks(),
+    voteToken = null,
+    formToken = null,
+    account = null,
+    pending = false,
+  },
 ) {
   const method = request.method === "HEAD" ? "GET" : request.method;
+  const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API];
   const allowed =
-    path === VALUES_API || path === SCHEDULE_API || path === VOTE_API ? ["POST"] : path === SOURCES_API ? ["GET", "POST"] : isSourcePath(path) ? ["DELETE"] : isReviewPath(path) ? ["POST"] : ["GET"];
+    posts.includes(path) ? ["POST"] : path === SOURCES_API ? ["GET", "POST"] : isSourcePath(path) ? ["DELETE"] : isReviewPath(path) ? ["POST"] : ["GET"];
   if (!allowed.includes(method)) return json({ ok: false, error: `${path} takes ${allowed.join(" or ")}` }, 405);
+  if (pending) {
+    const t = translator(catalogTag((await db.settings([OUTPUT_LANGUAGE]))?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS)));
+    return json({ ok: false, error: t("account.refused_pending"), reason: "deletion_pending" }, 409);
+  }
   if (path.startsWith(STATIC)) return serveStatic(request, path);
   if (Object.hasOwn(EMPTY_READS, path)) return json(EMPTY_READS[path]);
   const stored = await db.settings(STORED_KEYS);
@@ -529,6 +556,8 @@ export async function handleSharedSettings(
   if (!formToken || !sameText(request.headers.get(FORM_TOKEN_HEADER) ?? "", formToken)) {
     return json({ ok: false, error: refusalText(t, { reason: "form_token" }), reason: "form_token" }, STATUS.form_token);
   }
+  if (path === LINK_API) return askAccountLink(t, request, account);
+  if (path === SIGN_OUT_API) return signOutAll(account);
   if (path === SOURCES_API) {
     const hosts = [...new Set([new URL(request.url).hostname, ...ownHosts].map((host) => host.toLowerCase()))];
     return saveSource(t, request, db, await db.sourceList(), hosts);

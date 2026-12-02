@@ -6,6 +6,8 @@ decision-makers: ""
 
 # One settings page for every edition; an edition locks a key
 
+> Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the hosted page has a seventh category, Account, which no other edition's page has.
+
 > Amended by [ADR-0047](0047-a-route-refuses-a-change-to-a-locked-key.md) (2026-11-24). A write
 > route refuses a write that changes a locked key, not one that names it; `GET /api/settings`
 > answers `limits`; and the shared page opens the keys a tenant writes and the schedule, so the

@@ -51,6 +51,16 @@ export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // read the day it arrives (ADR-0039).
 export const VOTE_TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 
+// What a reader's account link does, and the only thing it does: a link mailed to confirm a
+// deletion cannot download an export, and one mailed for an export cannot confirm a deletion
+// (hosted_account.js, ADR-0061). It is a sign-in link's sibling: the same token, its SHA-256 kept
+// and nothing else, SIGN_IN_TTL_MS to live, spent once, and asked for within SIGN_IN_GAP_MS and
+// SIGN_IN_TENANT_DAILY_CAP, but it opens no session.
+// grade A: each purpose is a branch the code compares (ADR-0061).
+export const ACCOUNT_DELETE = "delete";
+export const ACCOUNT_EXPORT = "export";
+export const ACCOUNT_PURPOSES = [ACCOUNT_DELETE, ACCOUNT_EXPORT];
+
 // 32 random bytes, base64url without padding: 43 characters.
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 

@@ -12,13 +12,16 @@
 // reach the operator through OperatorAlertGateway (hosted_alerts.js), its AI spend reaches the
 // registry through SpendGateway (hosted_spend.js), and its model and embedding calls reach the
 // provider through ModelGateway (hosted_model.js), which adds the Worker's key, so its container
-// holds none (ADR-0055). The tenant list is the operator's registry (tenant_registry.js).
+// holds none (ADR-0055). The tenant list is the operator's registry (tenant_registry.js). A reader
+// exports their data, signs out everywhere and asks for their own deletion, which the tick does
+// once its grace period is up (hosted_account.js, ADR-0061).
 import { env } from "cloudflare:workers";
 import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.sql";
 import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
+import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { createSignIn } from "./hosted_login.js";
@@ -26,6 +29,8 @@ import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
 import { handleHostedRequest } from "./hosted_router.js";
+import { CATALOGS } from "./hosted_settings.js";
+import { catalogTag } from "./hosted_settings_rules.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
 import { createSitePage } from "./hosted_site.js";
 import { addNewsletterSource, seedSchedule, seedTenant, tenantReport, writeSchedule } from "./hosted_seed.js";
@@ -33,7 +38,7 @@ import { registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
 import { answerQuery, tenantDb, tenantRows } from "./tenant_db.js";
 import { tenantRegistry } from "./tenant_registry.js";
-import { ACTIVE } from "./tenant_status.js";
+import { ACTIVE, DELETED, PENDING_DELETION } from "./tenant_status.js";
 
 export { OperatorAlertGateway } from "./hosted_alerts.js";
 export { TenantContainer } from "./hosted_container.js";
@@ -50,6 +55,38 @@ async function copySchedule(tenant) {
   const schedule = registrySchedule(await tenantRegistry(env).tenant(tenant));
   return schedule ? writeSchedule({ db: tenantDb(env, tenant), schedule }) : false;
 }
+
+// Empties a deleted tenant's own object and marks it so in the registry: until the mark is set,
+// the tick erases it again (`finishErase`, ADR-0061). Answers the tables it held.
+async function eraseTenant(tenant) {
+  const { tables } = await tenantDb(env, tenant).erase();
+  await tenantRegistry(env).tenantErased(tenant);
+  return tables;
+}
+
+// The registry first: once it holds the tenant as deleted, no run, poll, mail or reader reaches
+// its object, which is then emptied. R2 is left alone (ADR-0059). The operator's delete route
+// deletes this way; the tick's end of a reader's grace period (ADR-0061) empties the object the
+// same way once the registry has decided and deleted.
+async function deleteTenant(tenant) {
+  const answer = await tenantRegistry(env).deleteTenant(tenant);
+  if (answer.refused) return answer;
+  const tables = await eraseTenant(tenant);
+  return { ...answer, tables, last_export: await lastExport(env, tenant) };
+}
+
+// The catalog `tenant`'s output language reaches, which its account pages and mails are worded
+// in; English for a tenant whose settings cannot be read.
+async function tenantLanguage(tenant) {
+  const stored = await Promise.resolve()
+    .then(() => tenantDb(env, tenant).settings(["digest.output_language"]))
+    .catch(() => null);
+  return catalogTag(stored?.["digest.output_language"], Object.keys(CATALOGS));
+}
+
+// The account mails go through the Email Service binding, from the sign-in's sender, with links
+// on the reader host (hosted_account.js).
+const accountMailer = () => createMailer({ mail: env.MAIL, from: env.CYRIS_HOSTED_MAIL_FROM, domain: env[READER_HOST] });
 
 // One poll of `tenant`'s buffer through `call`, which counts it, and what it did; a failed one is
 // logged and answers its error.
@@ -119,6 +156,17 @@ const hosted = {
       from: env.CYRIS_HOSTED_MAIL_FROM,
       domain: env[READER_HOST],
     });
+    const send = accountMailer();
+    const askLink = createAccountLinks({
+      issue: (tenant, email, purpose, codeHash) => registry().issueAccountLink(tenant, email, purpose, codeHash),
+      send,
+    });
+    // A session's account writes on its settings page: a link mailed to its own address, in its
+    // tenant's catalog, and the end of every session of its tenant.
+    const account = (tenant, session) => ({
+      ask: async (purpose) => askLink(tenant, session.email, purpose, await tenantLanguage(tenant)),
+      signOutAll: () => registry().endTenantSessions(tenant),
+    });
     return handleHostedRequest(request, env, {
       accessKeys: accessKeys(env.CYRIS_ACCESS_TEAM_DOMAIN),
       recordAccess: (access) => registry().recordAccess(access),
@@ -171,11 +219,13 @@ const hosted = {
       page: sitePage,
       // A provider's key is ready on the shared page when the operator set it on this Worker, whose
       // model gateway adds it to a run's calls; no container is handed it (ADR-0055).
-      sharedSettings: (request, tenant, path, { voteToken, formToken } = {}) =>
+      sharedSettings: (request, tenant, path, { voteToken, formToken, session } = {}) =>
         handleSharedSettings(request, {
           path,
           voteToken,
           formToken,
+          account: session ? account(tenant, session) : null,
+          pending: session?.status === PENDING_DELETION,
           db: tenantDb(env, tenant),
           registryRow: () => registry().tenant(tenant),
           setSchedule: readerSchedule(tenant),
@@ -199,13 +249,20 @@ const hosted = {
         tables: await tenantDb(env, tenant).tables(),
         last_export: await lastExport(env, tenant),
       }),
-      // The registry first: once it holds the tenant as deleted, no run, poll, mail or reader
-      // reaches its object, which is then emptied. R2 is left alone (ADR-0059).
-      deleteTenant: async (tenant) => {
-        const answer = await registry().deleteTenant(tenant);
-        if (answer.refused) return answer;
-        const { tables } = await tenantDb(env, tenant).erase();
-        return { ...answer, tables, last_export: await lastExport(env, tenant) };
+      deleteTenant,
+      pendingPage: async (request, tenant, formToken) =>
+        pendingPage({ tag: await tenantLanguage(tenant), row: await registry().tenant(tenant), formToken }),
+      account: {
+        redeem: (codeHash, purpose) => registry().redeemAccountLink(codeHash, purpose),
+        exportDump: (tenant) => tenantDb(env, tenant).exportDump(),
+        language: tenantLanguage,
+        // The mail that the grace period has started goes to the address that confirmed it.
+        deletionStarted: async ({ tenant, email, row }) => {
+          const tag = await tenantLanguage(tenant);
+          return send((domain) => deletionMail({ to: email, tag, domain, row }));
+        },
+        waitUntil: (promise) => ctx.waitUntil(promise),
+        cancel: (tenant) => registry().cancelDeletion(tenant),
       },
       backup: () => backupAll(env),
       waitlist: {
@@ -224,7 +281,9 @@ const hosted = {
   },
 
   // Every message the catch-all rule routes here: stored in the tenant whose address it came to,
-  // or rejected. A paused tenant still takes mail, so pausing loses none; its queue's cap bounds it.
+  // or dropped. A paused tenant still takes mail, so pausing loses none; its queue's cap bounds it.
+  // A tenant whose deletion is pending takes none: the registry answers its address as no
+  // tenant's, so its mail is dropped as an unknown address's is (ADR-0034, ADR-0061).
   async email(message) {
     await receiveInbound(message, {
       tenantFor: (address) => tenantRegistry(env).inboundTenant(address),
@@ -241,7 +300,10 @@ const hosted = {
   // the poll starts, before the run's window closes. A poll that fails is logged, and its
   // tenant's run is still queued on what its buffer holds. Off a digest hour, a tenant whose
   // digest_runs cannot be read gets no catch-up. One tenant's failure is logged and leaves the
-  // others' polls and ticks alone.
+  // others' polls and ticks alone. A tenant whose deletion is pending is neither polled nor
+  // ticked: the tick only reminds its reader as the end nears, and deletes it once it is due
+  // (`settleDeletion`, ADR-0061). A deleted tenant whose object is not yet known emptied is
+  // erased again (`finishErase`).
   async scheduled() {
     const tick = { started: Date.now(), calls: 0, polls: [], queued: 0 };
     const call = (what) => {
@@ -283,8 +345,41 @@ const hosted = {
       }
     });
     console.log("hosted tick", tickMeasure(tick, tenants));
+    await settleDeletions(registry);
   },
 };
+
+// Each deleted tenant whose object is not yet known emptied, its erase again; then each tenant
+// whose deletion is pending, its reminder, or its deletion once it is due.
+async function settleDeletions(registry) {
+  const now = new Date();
+  const deps = {
+    recordAccess: (access) => registry.recordAccess(access),
+    deleteDue: (tenant, access) => registry.deleteDueTenant(tenant, access),
+    erase: eraseTenant,
+    tenant: (tenant) => registry.tenant(tenant),
+    members: (tenant) => registry.members(tenant),
+    language: tenantLanguage,
+    send: accountMailer(),
+    reminded: (tenant) => registry.deletionReminded(tenant),
+  };
+  const unerased = (await registry.tenants({ status: DELETED })).filter((row) => !row.erased_at);
+  await settleEach(unerased, "unfinished erase", (row) => finishErase(row, deps));
+  await settleEach(await registry.tenants({ status: PENDING_DELETION }), "pending deletion", (row) => settleDeletion(row, now, deps));
+}
+
+// `settle(row)` for each of `rows`, one after another, what it did logged as `what`. One tenant's
+// failure is logged and leaves the others alone.
+async function settleEach(rows, what, settle) {
+  for (const row of rows) {
+    try {
+      const settled = await settle(row);
+      if (Object.keys(settled).length > 1) console.log(what, settled);
+    } catch (error) {
+      console.log(`${what} failed`, { tenant: row.id, error: String(error?.message ?? error) });
+    }
+  }
+}
 
 // The handlers above, with the hourly tick followed by the daily backup or, later that day, its
 // check (hosted_backup.js): after the tick, so no poll or queued run waits on it, and even when

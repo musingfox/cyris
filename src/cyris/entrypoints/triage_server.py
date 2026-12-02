@@ -238,6 +238,16 @@ def _topic_refusal(t: Translator, field: str) -> str | None:
 
 # The keys `static/settings.js` formats beyond those listed with the other pages' below.
 SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
+    "account.cancelled",
+    "account.confirm_delete",
+    "account.confirm_from",
+    "account.confirm_until",
+    "account.confirming",
+    "account.delete",
+    "account.downloaded",
+    "account.downloading",
+    "account.sending",
+    "account.signing_out",
     "settings.access_not_set_up",
     "settings.answered_without_reason",
     "settings.checking_embedder",
@@ -411,17 +421,21 @@ BROWSER_MESSAGES_URL = "/static/i18n/{tag}.json"
 
 
 def _render_page(
-    template: str, language: str, links: html_digest.SiteLinks = html_digest.SITE_LINKS
+    template: str,
+    language: str,
+    links: html_digest.SiteLinks = html_digest.SITE_LINKS,
+    account: Mapping[str, str] | None = None,
 ) -> str:
     """Render one of this server's pages, worded in `language`, with the digest pages' site bar.
 
     The pages live outside `static/` so no unrendered copy is served, and the
     environment also reads the digest templates, where the site bar partial is. `links` is where
-    the page links the site's archive and icon (`html_digest.SiteLinks`).
+    the page links the site's archive and icon (`html_digest.SiteLinks`), and `account` the
+    hosted edition's account terms, which only its page has (`render_settings_page`).
     """
     env = html_digest.environment(language, TEMPLATES_DIR)
     url = BROWSER_MESSAGES_URL.format(tag=env.globals["ui_lang"])
-    return env.get_template(template).render(i18n_catalog=url, links=links)
+    return env.get_template(template).render(i18n_catalog=url, links=links, account=account)
 
 
 def _etag_matches(if_none_match: str, etag: str) -> bool:
@@ -431,11 +445,14 @@ def _etag_matches(if_none_match: str, etag: str) -> bool:
 
 
 def render_settings_page(
-    language: str = ENGLISH, links: html_digest.SiteLinks = html_digest.SITE_LINKS
+    language: str = ENGLISH,
+    links: html_digest.SiteLinks = html_digest.SITE_LINKS,
+    account: Mapping[str, str] | None = None,
 ) -> str:
     """The settings page every edition shares; the hosted Worker's is built with the reader
-    site's `links` (scripts/build_shared_settings.py, ADR-0043)."""
-    return _render_page("settings.html.j2", language, links)
+    site's `links` and its `account` terms, which add the Account category
+    (scripts/build_shared_settings.py, ADR-0043, ADR-0061)."""
+    return _render_page("settings.html.j2", language, links, account)
 
 
 def render_labels_page(language: str = ENGLISH) -> str:

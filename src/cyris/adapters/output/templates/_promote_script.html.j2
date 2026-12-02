@@ -19,6 +19,7 @@
     const VOTE_FAILED = {
         signedOut: {{ t("vote.signed_out") | tojson }},
         tokenExpired: {{ t("vote.token_expired") | tojson }},
+        deletionPending: {{ t("vote.deletion_pending") | tojson }},
         accessNotSetUp: {{ t("vote.access_not_set_up") | tojson }},
         notConfigured: {{ t("vote.not_configured") | tojson }},
         refused: (status) => {{ t("vote.refused", status="%STATUS%") | tojson }}.replace('%STATUS%', status),
@@ -75,6 +76,11 @@
             if (body.code === 'vote_session_ended') return VOTE_FAILED.signedOut;
             // The page's token ran out while the session lives on: a reload mends it.
             if (body.code === 'vote_token_expired') return VOTE_FAILED.tokenExpired;
+        }
+        // The hosted Worker's answer while the reader's own deletion is pending (ADR-0061).
+        if (resp.status === 409) {
+            const body = await resp.json().catch(() => ({}));
+            if (body.code === 'deletion_pending') return VOTE_FAILED.deletionPending;
         }
         if (resp.status === 403) return VOTE_FAILED.accessNotSetUp;
         // The app Worker passes the promote Worker's own status through, a 503 included.
