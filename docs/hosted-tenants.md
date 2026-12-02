@@ -775,9 +775,9 @@ been checked against the trial account. Each label is *(label unverified)*.
    domain (`addresses = ["*@<domain>"]`), and the rule belongs to the zone, not to the Worker.
 4. The Worker already knows the domain: `wrangler.hosted.toml`'s `[vars]` set
    `CYRIS_HOSTED_INBOUND_DOMAIN = "readcyris.com"` beside the two hosts, and each reader's Inbox
-   (step 10, *The reader's inbox*) writes their whole address with it. It is grade B and only this
-   Worker reads it; unset, or not a domain, a reader's Inbox shows no address and tells them to
-   write to `contacts.support`. The handler does not check it yet: mail to any domain a rule routes
+   (step 10, *The reader's inbox*) writes their whole address with it. It is grade B, graded in
+   `workers/app/src/router.js`, and only this Worker reads it; unset, or not a domain, a reader's
+   Inbox shows no address and tells them to write to `contacts.support`. The handler does not check it yet: mail to any domain a rule routes
    here still reaches the address's tenant (ADR-0034).
 
 Cloudflare's documentation says a catch-all rule exists only on an apex domain; a subdomain takes

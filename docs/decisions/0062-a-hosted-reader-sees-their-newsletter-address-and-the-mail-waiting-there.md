@@ -84,7 +84,8 @@ read out of it".
   noreferrer"` and `referrerpolicy="no-referrer"`, with the link's host shown beside words the mail
   chose. The settings page's policy, `img-src 'self'`, would refuse a remote image anyway.
 * **The address.** The registry holds an address's local part alone. The domain is a new grade-B,
-  Worker-only setting, `CYRIS_HOSTED_INBOUND_DOMAIN`, which `wrangler.hosted.toml`'s `[vars]` set
+  Worker-only setting, `CYRIS_HOSTED_INBOUND_DOMAIN` (graded in `workers/app/src/router.js`,
+  `HOSTED_INBOUND_DOMAIN`, which the hosted Worker reads it by), which `wrangler.hosted.toml`'s `[vars]` set
   to `readcyris.com` beside the two hosts, as the owner decided on 2026-11-23. Unset, or not a
   domain, the inbox names no address and says to write to support. The email() handler does not
   check the recipient's domain yet; that check is a change of its own.

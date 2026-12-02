@@ -425,11 +425,7 @@ No table here lists the settings; each grade's own home is the list.
   and `scripts/hosted.sh`), are in `HOSTED_B_GRADE_ENV_VARS`, and `wrangler.hosted.toml` sets
   both in its vars beside the custom-domain routes that attach them
   ([ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md)). Neither stands in
-  for the other. A name only the hosted Worker reads carries its `grade B:` note beside that read
-  instead, as `CYRIS_HOSTED_OPERATORS` (`workers/app/src/hosted_operators.js`) and
-  `CYRIS_HOSTED_INBOUND_DOMAIN`, the inbound domain a reader's newsletter address is written on
-  (`workers/app/src/hosted.js`,
-  [ADR-0062](decisions/0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md)).
+  for the other.
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
   `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, and why the line is
   published versus secret:

@@ -504,7 +504,14 @@ def test_the_inbound_domain_is_the_reader_hosts_apex_set_beside_the_hosts() -> N
     assert domain == "readcyris.com"
     assert HOSTED_HOST.fullmatch(domain)
     assert variables[_host_name("READER_HOST")].endswith(f".{domain}")
-    assert "domain: env.CYRIS_HOSTED_INBOUND_DOMAIN" in _js("hosted.js")
+    # One name, graded B where a Worker-only name is (CLAUDE.md, architecture.md §5): router.js,
+    # whose constant the hosted Worker reads it by.
+    router = _js("router.js").splitlines()
+    [at] = [i for i, line in enumerate(router) if '"CYRIS_HOSTED_INBOUND_DOMAIN"' in line]
+    assert router[at].startswith("export const HOSTED_INBOUND_DOMAIN = ")
+    assert any(line.startswith("// grade B:") for line in router[at - 4 : at])
+    assert "domain: env[HOSTED_INBOUND_DOMAIN]" in _js("hosted.js")
+    assert "grade B" not in _js("hosted.js")
     assert "CYRIS_HOSTED_INBOUND_DOMAIN" not in (ROOT / "scripts/hosted.sh").read_text("utf-8")
     assert "INBOUND_DOMAIN" not in _handed()
 
