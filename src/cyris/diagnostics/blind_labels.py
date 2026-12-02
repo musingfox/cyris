@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 from cyris.adapters.store.blind_labels import LabeledRow, PoolRow, SampleRow, Vote
 from cyris.domain.models import ArticleState
-from cyris.domain.similarity import judge
+from cyris.domain.similarity import commonest_length, judge
 from cyris.service_layer.ports import Embedder
 
 # (news, pipeline-rejected), in the fixed order a shortfall is handed round.
@@ -142,14 +142,18 @@ async def preference_scores(
 
     `items` maps URL to title; `votes` are the seeds, which the caller has already
     stripped of every sampled URL so no label scores itself. Titles only, as every
-    measurement in ADR-0006 embedded. An item the embedder answers empty for is
-    left out.
+    measurement in ADR-0006 embedded. An item or vote the embedder answers empty
+    for, or at another length than most items and votes, is left out.
     """
     seed_vectors = await embedder.embed([v.title for v in votes])
     item_vectors = await embedder.embed(list(items.values()))
-    up = {v.url: vec for v, vec in zip(votes, seed_vectors, strict=True) if vec and v.up}
-    down = {v.url: vec for v, vec in zip(votes, seed_vectors, strict=True) if vec and not v.up}
     candidates = {url: vec for url, vec in zip(items, item_vectors, strict=True) if vec}
+    # Over items and votes together, as `judge_by_votes` counts it; a tie goes to the items.
+    length = commonest_length([*candidates.values(), *(vec for vec in seed_vectors if vec)])
+    candidates = {url: vec for url, vec in candidates.items() if len(vec) == length}
+    paired = [(v, vec) for v, vec in zip(votes, seed_vectors, strict=True) if len(vec) == length]
+    up = {v.url: vec for v, vec in paired if vec and v.up}
+    down = {v.url: vec for v, vec in paired if vec and not v.up}
     verdicts = judge(
         candidates,
         list(up.values()),
