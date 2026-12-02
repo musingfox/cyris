@@ -112,6 +112,29 @@ def _raise_for_status(response: httpx.Response, *secrets: str) -> None:
     response.raise_for_status()
 
 
+def _check_rows(
+    provider: str, rows: list[list[float]], start: int, batch_size: int, shape: object = None
+) -> None:
+    """Raise unless every row of one batch's answer has one length, and `shape` when given.
+
+    A row of another length is a malformed answer, not one odd vector: rows are paired to texts
+    by position, so none of the batch's rows can be trusted. The batch is named by its number
+    in the call and the texts it held, and the row by its text's index in the call.
+    """
+    batch = f"batch {start // batch_size + 1} (texts {start}-{start + len(rows) - 1})"
+    for i, row in enumerate(rows):
+        if len(row) != len(rows[0]):
+            raise RuntimeError(
+                f"{provider} answered rows of different lengths in {batch}: "
+                f"text {start + i} has {len(row)}, text {start} has {len(rows[0])}"
+            )
+    if shape is not None and rows and shape != [len(rows), len(rows[0])]:
+        raise RuntimeError(
+            f"{provider} answered rows unlike their shape in {batch}: "
+            f"shape {shape}, but {len(rows)} row(s) of {len(rows[0])}"
+        )
+
+
 class _Usage:
     """`ports.EmbeddingUsage` — see there for what the fields mean and why None."""
 
@@ -169,14 +192,18 @@ class GeminiEmbedder:
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as http:
             for start in range(0, len(unique), self.BATCH_SIZE):
                 batch = unique[start : start + self.BATCH_SIZE]
-                for text, vector in zip(batch, await self._post_batch(http, batch), strict=True):
+                for text, vector in zip(
+                    batch, await self._post_batch(http, batch, start), strict=True
+                ):
                     vectors[text] = normalize(vector)
                 self.usage.embedded += len(batch)
                 if start + self.BATCH_SIZE < len(unique):
                     await asyncio.sleep(self.PAUSE_SECONDS)
         return [vectors[t] for t in texts]
 
-    async def _post_batch(self, http: httpx.AsyncClient, batch: list[str]) -> list[list[float]]:
+    async def _post_batch(
+        self, http: httpx.AsyncClient, batch: list[str], start: int
+    ) -> list[list[float]]:
         # The key rides in a header, never in the query string: httpx logs every
         # request URL at INFO, and `HTTPStatusError` embeds it too, so a `?key=`
         # here would print GEMINI_API_KEY into Workers Logs on every run. The
@@ -201,7 +228,9 @@ class GeminiEmbedder:
                 await asyncio.sleep(wait)
                 continue
             _raise_for_status(response, self._api_key)
-            return [e["values"] for e in response.json()["embeddings"]]
+            rows = [e["values"] for e in response.json()["embeddings"]]
+            _check_rows("Gemini", rows, start, self.BATCH_SIZE)
+            return rows
         raise RuntimeError(f"Embedding API rate-limited after {MAX_RETRIES} retries")
 
 
@@ -250,12 +279,16 @@ class WorkersAIEmbedder:
         async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as http:
             for start in range(0, len(unique), self.BATCH_SIZE):
                 batch = unique[start : start + self.BATCH_SIZE]
-                for text, vector in zip(batch, await self._post_batch(http, batch), strict=True):
+                for text, vector in zip(
+                    batch, await self._post_batch(http, batch, start), strict=True
+                ):
                     vectors[text] = normalize(vector)
                 self.usage.embedded += len(batch)
         return [vectors[t] for t in texts]
 
-    async def _post_batch(self, http: httpx.AsyncClient, batch: list[str]) -> list[list[float]]:
+    async def _post_batch(
+        self, http: httpx.AsyncClient, batch: list[str], start: int
+    ) -> list[list[float]]:
         url = f"{self._root}/ai/run/{self._model}"
         for attempt in range(MAX_RETRIES):
             started = time.monotonic()
@@ -289,5 +322,7 @@ class WorkersAIEmbedder:
                 self.usage.unreported.extend(batch)
             else:
                 self.usage.neurons = (self.usage.neurons or 0.0) + float(meta["neurons"])
+            # Checked after the cost is counted: a malformed answer was still charged.
+            _check_rows("Workers AI", result["data"], start, self.BATCH_SIZE, result.get("shape"))
             return result["data"]
         raise RuntimeError(f"Workers AI rate-limited after {MAX_RETRIES} retries")
