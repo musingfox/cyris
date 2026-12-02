@@ -286,7 +286,7 @@ describe("the shared page's /static/ files", () => {
 
   it("are every file each page loads, and every module those import, as the source holds them", async () => {
     const session = await signIn();
-    const wanted = new Set(Object.values(BUILT.pages).flatMap(({ html }) => named(html)));
+    const wanted = new Set([...Object.values(BUILT.pages), ...Object.values(BUILT.onboarding)].flatMap(({ html }) => named(html)));
     for (const path of Object.keys(BUILT.files).filter((path) => path.endsWith(".js"))) {
       for (const [, name] of BUILT.files[path].body.matchAll(/^\s*import\b[^;]*?\bfrom\s+["'](\.\/[^"']+)["']/gm)) {
         wanted.add(new URL(name, `${ORIGIN}${path}`).pathname);
@@ -319,7 +319,8 @@ describe("the shared page's /static/ files", () => {
     const session = await signIn();
 
     expect((await call("/static/settings.js")).status).toBe(302);
-    expect((await call("/static/onboarding.js", { session })).status).toBe(404);
+    // The labels page is the local edition's alone, so its script is no file the build holds.
+    expect((await call("/static/labels.js", { session })).status).toBe(404);
     expect((await call("/static/../hosted.js", { session })).status).not.toBe(200);
   });
 });

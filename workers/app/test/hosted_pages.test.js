@@ -247,7 +247,6 @@ describe("a hosted tenant's pages", () => {
     const { get } = await hosted();
 
     for (const [path, as] of [
-      ["/", "charlie"],
       ["/20200101-1", "alpha"],
       ["/issues", "charlie"],
     ]) {
@@ -255,6 +254,12 @@ describe("a hosted tenant's pages", () => {
       expect(response.status, path).toBe(404);
       expect(await response.text(), path).not.toMatch(/alpha|charlie/);
     }
+    // A tenant with no issue yet has no latest page: its reader is sent to the onboarding wizard,
+    // whose last step makes the first one (ADR-0064).
+    const latest = await get("/", { as: "charlie" });
+    expect(latest.status).toBe(302);
+    expect(latest.headers.get("Location")).toBe("/onboarding");
+    expect(await latest.text()).toBe("");
   });
 
   it("take each page's type from its name, never from the type its row stores, and serve no other kind of file", async () => {

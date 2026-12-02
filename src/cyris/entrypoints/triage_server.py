@@ -430,17 +430,21 @@ def _render_page(
     language: str,
     links: html_digest.SiteLinks = html_digest.SITE_LINKS,
     account: Mapping[str, str] | None = None,
+    hidden_steps: tuple[str, ...] = (),
 ) -> str:
     """Render one of this server's pages, worded in `language`, with the digest pages' site bar.
 
     The pages live outside `static/` so no unrendered copy is served, and the
     environment also reads the digest templates, where the site bar partial is. `links` is where
-    the page links the site's archive and icon (`html_digest.SiteLinks`), and `account` the
-    hosted edition's account terms, which only its page has (`render_settings_page`).
+    the page links the site's archive and icon (`html_digest.SiteLinks`), `account` the
+    hosted edition's account terms, which only its page has (`render_settings_page`), and
+    `hidden_steps` the wizard's steps an edition leaves out (`render_onboarding_page`).
     """
     env = html_digest.environment(language, TEMPLATES_DIR)
     url = BROWSER_MESSAGES_URL.format(tag=env.globals["ui_lang"])
-    return env.get_template(template).render(i18n_catalog=url, links=links, account=account)
+    return env.get_template(template).render(
+        i18n_catalog=url, links=links, account=account, hidden_steps=hidden_steps
+    )
 
 
 def _etag_matches(if_none_match: str, etag: str) -> bool:
@@ -464,8 +468,16 @@ def render_labels_page(language: str = ENGLISH) -> str:
     return _render_page("labels.html.j2", language)
 
 
-def render_onboarding_page(language: str = ENGLISH) -> str:
-    return _render_page("onboarding.html.j2", language)
+def render_onboarding_page(
+    language: str = ENGLISH,
+    links: html_digest.SiteLinks = html_digest.SITE_LINKS,
+    hidden_steps: tuple[str, ...] = (),
+) -> str:
+    """The onboarding wizard; the hosted Worker's is built with the reader site's `links` and
+    without `hidden_steps`, the steps whose keys its operator holds
+    (scripts/build_shared_settings.py, ADR-0064). A hidden step is left off the step list, which
+    the wizard's script walks, and its panel stays shut."""
+    return _render_page("onboarding.html.j2", language, links, hidden_steps=hidden_steps)
 
 
 # The answers /labels takes; a skip is kept on the sample alone.

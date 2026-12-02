@@ -28,6 +28,7 @@ import { createSignIn } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
+import { awaitingOnboarding, handleOnboarding } from "./hosted_onboarding.js";
 import { handleHostedRequest } from "./hosted_router.js";
 import { CATALOGS } from "./hosted_settings.js";
 import { COUNTED_SOURCES, catalogTag } from "./hosted_settings_rules.js";
@@ -260,6 +261,19 @@ const hosted = {
           secrets: new Set(heldSecrets(env)),
           ownHosts: ownHosts(env),
         }),
+      // The onboarding wizard and its routes, over the session's tenant (ADR-0064).
+      onboarding: (request, tenant, path, { voteToken, formToken, session } = {}) =>
+        handleOnboarding(request, {
+          path,
+          db: tenantDb(env, tenant),
+          registryRow: () => registry().tenant(tenant),
+          queueRun: (issue) => registry().queueRun(tenant, issue),
+          voteToken,
+          formToken,
+          pending: session?.status === PENDING_DELETION,
+          ownHosts: ownHosts(env),
+        }),
+      awaitingOnboarding: async (tenant) => awaitingOnboarding(await tenantDb(env, tenant).sourceList()),
       invite: (tenant, email) => registry().invite(tenant, email),
       inviteAddress: (email) => registry().inviteAddress(email),
       pendingInvites: () => registry().pendingInvites(),

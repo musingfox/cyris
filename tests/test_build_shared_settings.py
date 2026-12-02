@@ -23,7 +23,13 @@ import pytest
 from aiohttp.test_utils import make_mocked_request
 
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
-from cyris.entrypoints.triage_server import STATIC_DIR, TriageServer, render_settings_page
+from cyris.config import SETTINGS_FIELDS
+from cyris.entrypoints.triage_server import (
+    STATIC_DIR,
+    TriageServer,
+    render_onboarding_page,
+    render_settings_page,
+)
 from cyris.i18n import catalogs
 
 pytestmark = pytest.mark.integration
@@ -60,6 +66,52 @@ def test_every_catalog_has_the_page_triageserver_renders_in_it(built) -> None:
     for tag, page in built["pages"].items():
         account = build_script.account_terms()
         assert page["html"] == render_settings_page(tag, READER_SITE_LINKS, account)
+
+
+# The wizard's steps on the hosted edition: the local wizard's, but the two whose keys the
+# operator holds (ADR-0064).
+HOSTED_STEPS = ["language", "schedule", "sources", "votes", "first-issue"]
+
+
+def _steps(html: str) -> list[str]:
+    return re.findall(r'<li class="label" data-step="([^"]+)">', html)
+
+
+def test_every_catalog_has_the_wizard_triageserver_renders_without_the_operators_steps(
+    built,
+) -> None:
+    """The hosted wizard is the local one, with the reader site's links (ADR-0064)."""
+    assert set(built["onboarding"]) == set(catalogs())
+    for tag, page in built["onboarding"].items():
+        hidden = build_script.ONBOARDING_HIDDEN_STEPS
+        assert page["html"] == render_onboarding_page(tag, READER_SITE_LINKS, hidden)
+        assert _steps(page["html"]) == HOSTED_STEPS
+        local = [*HOSTED_STEPS[:4], "notify", "model", HOSTED_STEPS[4]]
+        assert _steps(render_onboarding_page(tag)) == local
+
+
+def test_the_hidden_steps_write_only_what_the_operator_holds() -> None:
+    """The notifications step writes only the notify targets a hosted run pins blank, and the
+    model step's own choice is the policy's provider and model, which no tenant writes."""
+    policy = json.loads((ROOT / "workers/app/src/hosted_settings_policy.json").read_text("utf-8"))
+    routes = {key: field["route"] for key, field in SETTINGS_FIELDS.items()}
+    notify = {key for key, route in routes.items() if route in ("notify", "email")}
+    model = {key for key, route in routes.items() if route == "llm"}
+
+    assert build_script.ONBOARDING_HIDDEN_STEPS == ("notify", "model")
+    assert notify and notify <= set(policy["blank_settings"])
+    assert model and not (notify | model) & set(policy["writable_settings"])
+
+
+def test_the_hosted_wizard_leads_to_the_reader_sites_pages(built) -> None:
+    """Served at `/onboarding` on the reader host: its archive is `/issues`, and its way out the
+    settings page with the wizard's exit mark."""
+    for page in built["onboarding"].values():
+        settings, index, brand, icon = _links(page["html"])
+        assert urljoin("/onboarding", settings) == "/settings?from=onboarding"
+        assert urljoin("/onboarding", index) == urljoin("/onboarding", brand) == "/issues"
+        assert urljoin("/onboarding", icon) == "/favicon.svg"
+        assert 'href="/settings?from=onboarding"' in page["html"]
 
 
 def _categories(html: str) -> list[str]:
@@ -152,7 +204,7 @@ def test_the_local_pages_links_lead_within_the_site_it_is_served_in() -> None:
 
 
 def test_each_page_names_the_hash_of_each_inline_block_and_no_other(built) -> None:
-    for page in built["pages"].values():
+    for page in [*built["pages"].values(), *built["onboarding"].values()]:
         scripts = re.findall(r"<script>(.*?)</script>", page["html"], re.DOTALL)
         styles = re.findall(r"<style>(.*?)</style>", page["html"], re.DOTALL)
         assert scripts and styles
@@ -168,14 +220,16 @@ async def test_each_file_is_what_triageserver_serves_at_its_path(built) -> None:
 def test_the_files_are_what_the_pages_load_and_what_their_modules_import(built) -> None:
     loaded = {
         path
-        for page in built["pages"].values()
+        for page in [*built["pages"].values(), *built["onboarding"].values()]
         for path in re.findall(r'(?:src|href)="(/static/[^"]+)"', page["html"])
     }
     catalog_files = {f"/static/i18n/{tag}.json" for tag in catalogs()}
 
     assert loaded <= set(built["files"])
     assert catalog_files <= set(built["files"])
-    assert {"/static/i18n.js", "/static/vendor/messageformat.js"} <= set(built["files"])
+    assert {"/static/i18n.js", "/static/vendor/messageformat.js", "/static/onboarding.js"} <= set(
+        built["files"]
+    )
     assert all(path.startswith("/static/") for path in built["files"])
 
 

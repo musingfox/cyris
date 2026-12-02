@@ -62,7 +62,7 @@ export const dayIn = (timeZone, now) =>
   new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
     .format(now);
 
-const dayBefore = (day) => {
+export const dayBefore = (day) => {
   const date = new Date(`${day}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() - 1);
   return date.toISOString().slice(0, 10);

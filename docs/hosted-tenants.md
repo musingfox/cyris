@@ -1157,6 +1157,55 @@ To check it on a trial tenant, after a deploy and with an address issued:
 5. After alpha's next run, the newsletter's confirmation is gone from the list; Gmail's stays up to
    8 days.
 
+### The reader's onboarding
+
+A reader whose tenant has no issue yet is sent from `READER_URL/` to `READER_URL/onboarding`, the
+wizard a local install serves, built per catalog into the committed
+`workers/app/src/shared_settings.build.json` that step 1 deploys, without its Notifications and
+Model steps, whose keys are yours
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). Its steps
+are Language, Schedule, Sources, Votes and First issue. The first two save through the settings
+page's own routes: the output language into the tenant, the time zone and the hours into the
+registry, one hour unless you allowed the tenant two. Sources offers the onboarding catalog's topics
+and then their feeds while the tenant has no source, and saves each pick with the catalog's own tags
+and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
+one by, with no fetch, and named by its host. First issue dates the issue as a self-hosted wizard
+does, for one hour a day: today's morning issue once the tenant's hour has begun today, else
+yesterday's. Start queues it in the registry as a run with `origin` `onboarding`, held to the
+tenant's daily cap and allowance, and the page waits for its `digest_runs` row. A reader may start
+one only while the tenant has no issue; after it, its runs are the tick's. Finish opens
+`/settings?from=onboarding`; without that mark, `/settings` sends a tenant with no source back to
+the wizard. The wizard's writes carry the page's form token, as the settings page's do (ADR-0060).
+
+To check it in a browser, on the trial, after a deploy that built the page:
+
+1. Run `scripts/hosted.sh invite <step 0's external inbox>`, open the invitation's link and press
+   Sign in. The browser lands on `READER_URL/onboarding`, through `/`, and the opening plays: Skip
+   intro, then Show me how.
+2. The step list shows five steps, Language, Schedule, Sources, Votes and First issue, and the
+   progress line reads `Step 1 of 5`.
+3. On Language, choose `繁體中文 (Traditional Chinese)` and your time zone, then Next: the page
+   reloads in Traditional Chinese, on Schedule.
+4. On Schedule, only the morning hour is offered. Change it and press Next: the notice names the
+   hour. As the operator, `POST /hosted/tenants/<id>/query` with
+   `{"sql": "SELECT value FROM settings WHERE key = 'general.digest_schedule'"}` answers that hour,
+   where `<id>` is the id `tenant made at its reader's first sign-in` logged.
+5. On Sources, choose a topic, press Next, check two feeds, then paste a feed's address under the
+   own-feed field and press Add: it is listed under Your feeds, named by its host. Paste
+   `http://localhost/feed`: it is refused with `A feed URL names a public domain, not a local or
+   internal one.` Press Next: the notice says the feeds were added, and the tenant's report lists
+   them in `sources`.
+6. Skip Votes for now.
+7. On First issue, the plan line says the issue is dated today, or yesterday when the tenant's hour
+   is still to come. Press Start: the page reads `Building…` with the time elapsed. Within about
+   five minutes it says the issue is ready, with a link to `READER_URL/<YYYYMMDD>-1`. The tenant's
+   report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
+   row with `status` `ok`.
+8. Press Finish: `/settings?from=onboarding` opens, Sources lists the picks, and `READER_URL/` now
+   shows the first issue. Open `READER_URL/onboarding` again and press Start: it is refused with
+   `Your first issue is already made. The next one comes at your digest hour.`
+9. In the browser's console, no script, style or fetch of the page was refused by its policy.
+
 ### The reader's settings page
 
 A signed-in reader's pages show a Settings link to `READER_URL/settings`, which serves the

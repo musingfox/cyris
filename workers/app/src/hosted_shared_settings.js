@@ -17,7 +17,8 @@
 //                                    seeds saved, the embedder as it is held (the page's one form for the four)
 //   POST /api/settings/schedule      {times: [...]}: the hours, through the registry
 //   GET  /api/sources                the tenant's sources, RSS and newsletter, each with its feed's health
-//   POST /api/sources                {name, url, lane}: one RSS source added or rewritten
+//   POST /api/sources                {name, url, lane}: one RSS source added or rewritten; a feed of the
+//                                    onboarding catalog may also carry the catalog's tags and language
 //   DELETE /api/sources/<name>       an RSS source removed, a newsletter source stopped: its row kept,
 //                                    declined, so its sender makes none; a name that is none is refused 404
 //   POST /api/sources/<name>/review  {decision: "keep"|"stop"|"restore"}: a newsletter source kept,
@@ -44,7 +45,7 @@ import { healthJson } from "./hosted_feed_health.js";
 import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogTag, checkSettings, rssSource } from "./hosted_settings_rules.js";
+import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource } from "./hosted_settings_rules.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { NEWSLETTER, SOURCE_DECISIONS, isDecision } from "./source_review.js";
 import { DEFAULT_MAX_DIGEST_TIMES, checkSchedule, registrySchedule } from "./run_queue.js";
@@ -370,13 +371,16 @@ const unset = (value) => value === undefined || value === null || value === "" |
 // The first field of a source's body a hosted tenant may not set, or null. A tenant sets a name,
 // a URL and a lane, and its source is an RSS feed; the page sends every field of a source, so a
 // field that holds nothing, or what the source already holds (its tags and homepage, which only
-// the operator sets, sent back by a rewrite), is no setting.
-function lockedSourceField(body, held) {
+// the operator sets, sent back by a rewrite), is no setting, and neither are the tags and language
+// the onboarding catalog gives `listed`, its entry for the body's feed, which the wizard sends with
+// a pick (ADR-0064).
+function lockedSourceField(body, held, listed) {
   for (const [field, value] of Object.entries(body)) {
     // A review is the reader's decision, which only a decision changes (ADR-0050): ignored here.
     if (field === "name" || field === "url" || field === "lane" || field === "review" || unset(value)) continue;
     if (field === "type" && value === "rss") continue;
     if ((field === "tags" || field === "homepage") && JSON.stringify(value) === JSON.stringify(held?.config?.[field])) continue;
+    if ((field === "tags" || field === "language") && listed && JSON.stringify(value) === JSON.stringify(listed[field])) continue;
     return field;
   }
   return null;
@@ -394,10 +398,13 @@ async function saveSource(t, request, db, listed, ownHosts) {
   const body = read.body;
   if (body === null || typeof body !== "object" || Array.isArray(body)) return refused(refusalText(t, { reason: "body" }));
   const name = typeof body.name === "string" ? body.name.trim() : "";
-  const locked = lockedSourceField(body, listed.find((source) => source.name === name));
+  const entry = catalogFeed(body.url);
+  const locked = lockedSourceField(body, listed.find((source) => source.name === name), entry);
   if (locked !== null) return refused(t("settings_api.source_field_locked", { field: locked }), locked);
   const made = rssSource(body, ownHosts);
   if (made.refused) return refused(refusalText(t, made.refused), sourceFieldOf(made.refused.reason));
+  // A catalog feed is saved with the catalog's tags and language under the lane the body names.
+  if (entry) made.row.config = { ...(entry.tags ? { tags: entry.tags } : {}), ...(entry.language ? { language: entry.language } : {}), ...made.row.config };
   const saved = await db.saveSource(made.row, POLICY.max_sources);
   if (saved.refused) {
     const refusal = { reason: saved.refused, name: made.row.name, max: String(POLICY.max_sources) };

@@ -713,7 +713,8 @@ tenant**: the tenant is the one the session names (ADR-0029). A path of a page's
 site's, and every other path is one of the Worker's routes or the 404:
 
 ```
-/                          the session's tenant's latest issue; with no session, 302 to /login
+/                          the session's tenant's latest issue; with none yet, 302 to /onboarding;
+                           with no session, 302 to /login
 /issues                    its archive (stored as /index.html)
 /<YYYYMMDD>-<n>            one issue: n is the period's fixed number, morning 1, evening 2
 /<YYYYMMDD>-<n>-raw        its raw page; rows stay /<YYYY-MM-DD>-<period>[-raw].html
@@ -722,7 +723,11 @@ site's, and every other path is one of the Worker's routes or the 404:
                            the shared settings page and its JSON and files (ADR-0043); the
                            hosted page's Inbox and Account categories are its alone: the
                            tenant's newsletter address and waiting mail (ADR-0062), the account
-                           (ADR-0061)
+                           (ADR-0061); /settings
+                           sends a tenant with no source to /onboarding
+/onboarding · /api/onboarding/* · POST /run?period=&date=
+                           the shared onboarding wizard, without notify and model, its JSON, and
+                           its start of the first issue, queued in the registry (ADR-0064)
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)
