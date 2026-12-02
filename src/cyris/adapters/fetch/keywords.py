@@ -168,6 +168,24 @@ def canonical_host(hostname: str) -> str:
     return _vocabulary()["host_aliases"].get(hostname, hostname)
 
 
+# A publication's name becomes a hostname label, so it may hold nothing else.
+_LABEL = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", re.IGNORECASE)
+
+
+def publication_page(hostname: str, path: str) -> tuple[str, str] | None:
+    """The publication-subdomain host and path a platform's path-named page stands for, if any."""
+    parts = path.split("/")
+    for rule in _vocabulary()["publication_paths"]:
+        if (
+            hostname == rule["host"]
+            and len(parts) > 2
+            and parts[1] == rule["prefix"]
+            and _LABEL.match(parts[2])
+        ):
+            return rule["to"].format(parts[2].lower()), "/" + "/".join(parts[3:])
+    return None
+
+
 def _shape_matches(shape: str, path: str) -> bool:
     want = [part for part in shape.split("/") if part]
     have = [part for part in path.split("/") if part]

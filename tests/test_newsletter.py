@@ -685,6 +685,74 @@ class TestAPlatformIssue:
         assert art.url == "https://www.patreon.com/fictional-studio/posts/invented-title-100000001"
 
 
+# An invented Substack issue from a publication on its own domain: its mail links the post on
+# that domain, and on Substack's app host under /pub/<publication>/, once with a reader token.
+SUBSTACK_CUSTOM_DOMAIN_ISSUE_HTML = (
+    "<html><body>"
+    '<a href="https://letters.alice.example/p/invented-post">Invented post</a>'
+    "<p>A placeholder paragraph standing in for the post.</p>"
+    '<a href="https://open.substack.com/pub/alice/p/invented-post'
+    '?redirect=app-store-no-desktop&amp;inbox=true">Read in the app</a>'
+    '<a href="https://open.substack.com/pub/alice/p/invented-post'
+    '?action=restack-comment&amp;r=abc&amp;token=SECRET">Restack</a>'
+    '<a href="https://substack.com/app-link/post?publication_id=1&amp;token=SECRET">Like</a>'
+    '<a href="https://substack.com/@alice">Alice</a>'
+    "</body></html>"
+)
+
+
+class TestASubstackIssue:
+    def test_a_publication_on_its_own_domain_gets_its_substack_post_link(self, source_summarize):
+        art = newsletter_article(
+            _make_parsed(
+                text_content="",
+                html_content=SUBSTACK_CUSTOM_DOMAIN_ISSUE_HTML,
+                from_email="alice@substack.com",
+            ),
+            source_summarize,
+        )
+
+        assert art is not None
+        assert art.url == "https://alice.substack.com/p/invented-post"
+
+    def test_the_app_host_copy_is_the_same_page_as_the_subdomain_post(self):
+        candidates = harvest_url_candidates(
+            text_content="https://alice.substack.com/p/invented-post\n"
+            "https://open.substack.com/pub/alice/p/invented-post?redirect=app-store-no-desktop\n"
+        )
+
+        assert (
+            select_primary_content_url(candidates, from_domain="substack.com")
+            == "https://alice.substack.com/p/invented-post"
+        )
+
+    def test_a_token_on_the_app_host_copy_never_reaches_the_link(self):
+        candidates = harvest_url_candidates(
+            text_content="https://open.substack.com/pub/alice/p/invented-post"
+            "?action=restack-comment&r=abc&token=SECRET\n"
+        )
+
+        assert candidates == ["https://alice.substack.com/p/invented-post"]
+
+    def test_a_hosted_issue_takes_the_same_link(self, source_summarize):
+        art = newsletter_article(
+            _make_parsed(
+                text_content="",
+                html_content=SUBSTACK_CUSTOM_DOMAIN_ISSUE_HTML,
+                from_email="alice@substack.com",
+            ),
+            source_summarize,
+            recipient_links=False,
+        )
+
+        assert art is not None
+        assert art.url == "https://alice.substack.com/p/invented-post"
+
+    def test_a_path_that_names_no_publication_is_left_as_it_is(self):
+        url = "https://open.substack.com/pub/not%20a%20name/p/x"
+        assert harvest_url_candidates(text_content=url) == [url]
+
+
 class TestSenderDomain:
     @pytest.mark.parametrize(
         ("header", "expected"),

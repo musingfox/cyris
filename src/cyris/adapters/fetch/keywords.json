@@ -64,6 +64,8 @@
   "_comment_host_aliases": "Hosts that serve the same page as another host, so one issue linking both is still one page. Keys and values are exact hostnames: an alias is a known fact about one sender, never inferred from a shared parent domain (alice.substack.com and bob.substack.com are different publications).",
   "host_aliases": { "open.patreon.com": "www.patreon.com" },
   "_comment_platform_posts": "What a post URL looks like on a large publishing platform, so every other link on that platform's host (legal footer, account settings, comment thread, creator home) is not a candidate for an issue's canonical link. A rule per platform, never per newsletter: a sender on its own domain gets no entry and is judged by structure alone. `host` covers subdomains; each shape is matched segment by segment, `*` standing for exactly one segment.",
+  "_comment_publication_paths": "A platform host that serves a publication's page under a path naming it, the same page as on the publication's own subdomain: open.substack.com/pub/alice/p/x is alice.substack.com/p/x. A Substack publication on its own domain links its post on that domain and on this host, never on its subdomain, so this host is the only copy on the sender's mail domain. `host` is exact; `prefix` is the path segment before the publication's name; `to` takes the name in place of {}. The copy's query is the app's (an action, the reader's token) and never part of the page, so it is dropped.",
+  "publication_paths": [{ "host": "open.substack.com", "prefix": "pub", "to": "{}.substack.com" }],
   "platform_post_paths": [
     { "host": "patreon.com", "shapes": ["/posts/*", "/*/posts/*"] },
     { "host": "substack.com", "shapes": ["/p/*"] }

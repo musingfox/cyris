@@ -5,8 +5,10 @@ No network, no per-link expansion, fetch is sync.
 
 An issue's 原文 link is chosen structurally, by `select_primary_content_url`:
 
-- Normalize the candidates (`harvest_url_candidates`), dropping the per-recipient
-  `tracking_params`.
+- Normalize the candidates (`harvest_url_candidates`), dropping the `tracking_params` and
+  moving a platform's path-named copy of a post to the publication's subdomain
+  (`publication_paths`): a Substack publication on its own domain has no other copy on the
+  sender's mail domain.
 - Keep content URLs on the sender's own host: the source's `homepage` host exactly, or a
   `host_aliases` alias of it, else the From address's domain and its subdomains. Never the most
   frequent host.
@@ -50,6 +52,7 @@ from cyris.adapters.fetch.keywords import (
     canonical_host,
     fits_platform_post_shape,
     is_view_url_host,
+    publication_page,
     view_in_browser_re,
 )
 from cyris.domain.models import Article, SourceConfig
@@ -95,7 +98,26 @@ def _normalize_candidate(url: str) -> str:
     # URLs were never escaped. Running it anyway expands Python's semicolon-less
     # legacy entities — &section=, &times=, &copy= — and mangles the query string.
     unwrapped = unwrap_tracking_redirect(url)
-    return strip_tracking_params(unwrapped, extra_params=NEWSLETTER_TRACKING_PARAMS)
+    return _on_publication_host(
+        strip_tracking_params(unwrapped, extra_params=NEWSLETTER_TRACKING_PARAMS)
+    )
+
+
+def _on_publication_host(url: str) -> str:
+    """The same page on the publication's own subdomain (`publication_paths` in keywords.json).
+
+    The copy's query and fragment are the platform app's, an action or the reader's token, so the
+    page keeps neither: its variants are then one bare page, and no token rides along.
+    """
+    try:
+        parts = urlsplit(url)
+        page = publication_page((parts.hostname or "").lower(), parts.path)
+    except ValueError:
+        return url
+    if page is None:
+        return url
+    host, path = page
+    return urlunsplit((parts.scheme, host, path, "", ""))
 
 
 def harvest_url_candidates(html_content: str = "", text_content: str = "") -> list[str]:
