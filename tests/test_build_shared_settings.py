@@ -4,8 +4,8 @@
 `/static/` files the page loads and the two parts of `GET /api/settings` only the Python side
 answers. Each is held here to what a bare TriageServer serves for the same path, so the hosted
 page is the local page, byte for byte, but for its links to the reader site (`ReaderSiteLinks`,
-ADR-0029) and its Account category (ADR-0061). The built file is committed, and held here to what
-the script builds now. What the Worker does with the file is
+ADR-0029) and its Inbox and Account categories (ADR-0062, ADR-0061). The built file is
+committed, and held here to what the script builds now. What the Worker does with the file is
 `workers/app/test/hosted_shared_settings.test.js`'s.
 """
 
@@ -67,16 +67,34 @@ def _categories(html: str) -> list[str]:
     return re.findall(r'data-tab="([^"]+)"', nav)
 
 
-def test_only_the_hosted_page_has_the_account_category(built) -> None:
-    """A local or cloud deployment has no account; the hosted page's is the seventh (ADR-0061)."""
+def test_only_the_hosted_page_has_the_inbox_and_account_categories(built) -> None:
+    """A local or cloud deployment has no inbox and no account: the hosted page's Inbox follows
+    Sources (ADR-0062), and its Account is the last (ADR-0061)."""
     for tag, page in built["pages"].items():
-        assert _categories(page["html"])[-1] == "account"
-        assert 'data-tab="account"' not in render_settings_page(tag)
-        assert _categories(render_settings_page(tag)) == _categories(page["html"])[:-1]
+        local = _categories(render_settings_page(tag))
+        assert "inbox" not in local and "account" not in local
+        sources = local.index("sources") + 1
+        assert _categories(page["html"]) == [*local[:sources], "inbox", *local[sources:], "account"]
+        assert 'data-tab="inbox"' not in render_settings_page(tag)
+        assert 'id="mail-tpl"' not in render_settings_page(tag)
+
+
+def test_every_slot_the_inbox_script_fills_is_in_the_hosted_pages_mail_template(built) -> None:
+    """`static/inbox.js` fills a mail's card from the page's `#mail-tpl` by its `data-` slots,
+    which workers/app/test/inbox_card.test.js stands in for: each is in every hosted page."""
+    script = (STATIC_DIR / "inbox.js").read_text("utf-8")
+    slots = set(re.findall(r'"\[(data-[a-z-]+)\]"', script))
+
+    assert slots
+    for page in built["pages"].values():
+        template = re.search(r'<template id="mail-tpl">(.*?)</template>', page["html"], re.DOTALL)
+        assert template, "no mail template"
+        assert {slot for slot in slots if f" {slot}" not in template[1]} == set()
 
 
 def test_the_account_terms_are_the_operators_commitments(tmp_path) -> None:
-    """The grace period and the backups' stay the category states are hosted_legal.json's."""
+    """The grace period and the backups' stay the Account category states, and the newsletter
+    hold and the support address the Inbox category states, are hosted_legal.json's."""
     legal = json.loads(build_script.LEGAL.read_text("utf-8"))
     changed = tmp_path / "hosted_legal.json"
     other = {**legal, "deletion_grace_days": 21, "backup_removal_hours": 25}
@@ -88,6 +106,8 @@ def test_the_account_terms_are_the_operators_commitments(tmp_path) -> None:
         "removal_hours": str(legal["backup_removal_hours"]),
         "most_days": str(legal["backup_days"] + 1),
         "log_days": str(legal["log_days"]),
+        "hold_days": str(legal["newsletter_hold_days"]),
+        "support": legal["contacts"]["support"],
     }
     assert build_script.account_terms(changed)["grace_days"] == "21"
     assert build_script.account_terms(changed)["most_days"] == str(legal["backup_days"] + 2)

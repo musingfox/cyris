@@ -52,6 +52,10 @@
     .editor-foot { display: flex; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; margin-top: var(--s-5); }
     table.src .target { font-family: var(--font-mono); font-size: calc(14px * var(--type-scale)); color: var(--text-dim); word-break: break-all; }
     .account-panel { margin-bottom: var(--s-8); max-width: var(--measure); }
+    .inbox-address { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+    .inbox-mail { max-width: var(--measure); margin-top: var(--s-5); }
+    .inbox-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .inbox-host { font-family: var(--font-mono); color: var(--text-dim); overflow-wrap: anywhere; }
     a.inline { color: var(--text); }
     @media (max-width: 720px) {
       .page { padding-top: var(--s-8); }
@@ -83,6 +87,9 @@
         <a class="label" href="#pipeline" data-tab="pipeline">{{ t("settings.tab_pipeline") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#notifications" data-tab="notifications">{{ t("settings.tab_notifications") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#sources" data-tab="sources">{{ t("settings.tab_sources") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
+        {%- if account %}
+        <a class="label" href="#inbox" data-tab="inbox">{{ t("settings.tab_inbox") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
+        {%- endif %}
         <a class="label" href="#tracking" data-tab="tracking">{{ t("settings.tab_tracking") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         {%- if account %}
         <a class="label" href="#account" data-tab="account">{{ t("settings.tab_account") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
@@ -313,6 +320,42 @@
           </div>
         </div>
 
+        {#- The hosted edition's inbox (ADR-0062): the tenant's newsletter address and the mail
+            waiting at it, which only the hosted Worker holds; its words state hosted_legal.json's
+            hold and support address, passed with `account`. -#}
+        {% if account %}
+        <section class="tab" data-tab="inbox" hidden>
+          <div class="tab-head">
+            <h2 class="heading">{{ t("settings.tab_inbox") }}</h2>
+            <p class="small">{{ t("inbox.intro") }}</p>
+            <p class="small" id="inbox-loading">{{ t("inbox.loading") }}</p>
+            <div class="notice" id="inbox-notice" role="status" hidden></div>
+          </div>
+          <div class="form">
+            <div class="field">
+              <span class="label">{{ t("inbox.address_label") }}</span>
+              <p class="small">{{ t("inbox.address_help") }}</p>
+              <div class="actions-line" id="inbox-address-line" hidden>
+                <code class="inbox-address" id="inbox-address"></code>
+                <button class="btn secondary" type="button" id="inbox-copy">{{ t("inbox.copy") }}</button>
+                <div class="notice" id="inbox-copy-result" role="status" hidden></div>
+              </div>
+              <p class="small" id="inbox-no-address" hidden>{{ t("inbox.no_address", support=account.support) }}</p>
+            </div>
+            <div class="field">
+              <span class="label">{{ t("inbox.waiting_label") }}</span>
+              <p class="small">{{ t("inbox.waiting_help", days=account.hold_days) }}</p>
+              <div class="actions-line">
+                <button class="btn secondary" type="button" id="inbox-refresh">{{ t("inbox.refresh") }}</button>
+              </div>
+              <p class="small" id="inbox-empty" hidden>{{ t("inbox.empty") }}</p>
+              <div id="inbox-mail"></div>
+            </div>
+            <p class="small">{{ t("inbox.see_help", elements={"a": ("a", {"class": "inline", "href": "/help"})}) }}</p>
+          </div>
+        </section>
+        {% endif %}
+
         <div class="tab" data-tab="tracking" hidden>
           <div class="tab-head">
             <h2 class="heading">{{ t("settings.tab_tracking") }}</h2>
@@ -434,6 +477,20 @@
       </div>
     </div>
   </main>
+
+  {%- if account %}
+  <template id="mail-tpl">
+    <div class="panel inbox-mail">
+      <div class="panel-head"><span class="label" data-subject></span></div>
+      <div class="panel-body">
+        <p class="small" data-from></p>
+        <div class="block" data-codes-block hidden><span class="label">{{ t("inbox.codes") }}</span><ul class="small account-list" data-codes></ul></div>
+        <div class="block" data-links-block hidden><span class="label">{{ t("inbox.links") }}</span><ul class="small account-list" data-links></ul></div>
+        <div class="block"><span class="label">{{ t("inbox.text") }}</span><p class="small inbox-text" data-text></p><p class="small" data-cut hidden>{{ t("inbox.cut") }}</p></div>
+      </div>
+    </div>
+  </template>
+  {%- endif %}
 
   <template id="editor-tpl">
     <tr class="editor"><td colspan="5"><div class="editor-body">

@@ -20,7 +20,7 @@
 import EN from "../../../src/cyris/locales/en.json";
 import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/messageformat.js";
 import LEGAL from "./hosted_legal.json";
-import { PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
+import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
 import { SHARED_PAGE } from "./hosted_shared_settings.js";
 import { returnPath } from "./router.js";
@@ -158,9 +158,11 @@ async function pagePolicy() {
   ].join("; ");
 }
 
-// Every sign-in page links the privacy policy and terms, which a reader may read before signing in.
+// Every sign-in page links the help page, the privacy policy and terms, which a reader may read
+// before signing in.
 const legalLinks = () =>
-  `<p class="legal"><a href="${PRIVACY_PATH}">${escape(t("sign_in.privacy"))}</a> · ` +
+  `<p class="legal"><a href="${HELP_PATH}">${escape(t("sign_in.help"))}</a> · ` +
+  `<a href="${PRIVACY_PATH}">${escape(t("sign_in.privacy"))}</a> · ` +
   `<a href="${TERMS_PATH}">${escape(t("sign_in.terms"))}</a></p>`;
 
 // Every response is `Referrer-Policy: no-referrer` (PRIVATE_HEADERS), under which a browser posts

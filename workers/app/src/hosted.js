@@ -34,6 +34,7 @@ import { catalogTag } from "./hosted_settings_rules.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
 import { createSitePage } from "./hosted_site.js";
 import { addNewsletterSource, seedSchedule, seedTenant, tenantReport, writeSchedule } from "./hosted_seed.js";
+import { HOSTED_INBOUND_DOMAIN } from "./router.js";
 import { registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
 import { answerQuery, tenantDb, tenantRows } from "./tenant_db.js";
@@ -225,6 +226,9 @@ const hosted = {
           voteToken,
           formToken,
           account: session ? account(tenant, session) : null,
+          // The inbound domain the reader's inbox writes the address with (router.js grades it);
+          // unset, the inbox names no address (ADR-0062).
+          inbox: { address: () => registry().inboundAddress(tenant), domain: env[HOSTED_INBOUND_DOMAIN] },
           pending: session?.status === PENDING_DELETION,
           db: tenantDb(env, tenant),
           registryRow: () => registry().tenant(tenant),

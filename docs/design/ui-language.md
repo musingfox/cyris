@@ -315,6 +315,7 @@ Settings (/settings): on the site bar, appears only when authorized
 Sign in (/login): on the site bar in Settings' place, and only when Access redirects the probe; every other probe outcome hides it, the Worker's own 403 and a failed probe included
 Labels (/labels): reached by its URL alone, behind the same sign-in as Settings; not on the site bar
 Account confirm (/account/confirm): reached by a mailed account link alone, with no sign-in; not on the site bar
+Help (/help), Privacy (/privacy), Terms (/terms): the hosted Worker's document pages, with no sign-in; linked from each other's site bar, every sign-in page, and Help from the settings page's Inbox
 ```
 
 - Every page has the site bar at the top; digest and raw also have the issue bar. Navigation does not go
@@ -573,8 +574,9 @@ these differences, which keep it blind:
 the Worker's `PROTECTED` only matches a path exactly equal to `/settings` (`workers/app/src/router.js:10`).
 
 The categories' hashes and their order are `SETTINGS_HASHES` in `tests/test_ui_spec.py`; the table lists
-them in that order and says what each holds. Account is the hosted page's alone, the seventh (owner,
-2026-12-02): a local or cloud deployment has no account, so its page has the first six.
+them in that order and says what each holds. Inbox and Account are the hosted page's alone, Inbox after
+Sources and Account the last (owner, 2026-12-02; ADR-0062): a local or cloud deployment has no
+newsletter address and no account, so its page has the other six.
 
 | Category | Contents |
 |---|---|
@@ -583,6 +585,7 @@ them in that order and says what each holds. Account is the hosted page's alone,
 | Pipeline | The hours to look back, the article limit per pass, the score threshold for grouping the Top story, how many characters each of the three steps reads, the reasoning effort (a select: Default / Low / Medium / High) |
 | Notifications | Discord webhook, with a stored value shown masked; a danger `Turn off` uses the destructive confirm, and after it the field is cleared and `Notifications are off.` is shown; then Email to and Email from, shown in full, where an empty Email to means no mail and Save sends a test message before storing the pair |
 | Sources | A type filter (All / RSS / Newsletter) and `Add source`; table columns are name, type, lane, feed or sender, and tags; an RSS source that `cyris doctor` would warn about (the feed health thresholds in `src/cyris/feed_health_rules.json`) shows one line under its name, in the small role coloured `--warn` because a failing feed is an error (§1), saying why, such as `3 failures in a row · HTTP 503` or `no article in 30 days`, and a healthy one shows nothing; a source cyris made carries a `New source` pill after its name, and a stopped one a `Stopped` label; clicking a row, or pressing Enter or Space on it, expands it for editing in place, with focus on the Name field, and `Cancel` puts focus back on the row, or on `Add source` for a new one; a save, retire, stop or restore that fails puts focus back on its button, a retire that lands puts it on `Add source`, and a stop or a restore that lands puts it on the source's row; the form shows only the fields that type needs; `Retire` uses the destructive confirm, and retires the last source like any other: a table with none is a deployment waiting for onboarding; on a newsletter source it reads `Stop` (`Confirm stop` when armed) and keeps the row, marked `Stopped`, and a stopped row's editor shows a primary `Restore` in its place |
+| Inbox | The hosted edition's alone (ADR-0062). Two fields and a line. `Newsletter address`: help saying to subscribe or forward with it and to keep it private, then the address in `--font-mono` and `--text`, breaking anywhere, with a secondary `Copy` and a notice beside it; with no address, one small line saying to write to the support address instead. `Waiting mail`: help saying what is listed and that the next issue reads it, so a confirmation is done before then, and how long Gmail's confirmation stays; a secondary `Refresh`; then one **panel** per mail, newest first, `--s-5` apart and no wider than `--measure`: the subject in the head (`(no subject)` when it has none), then in the body `From <sender> · <arrival>` in the small role, the **block**s `Codes in this mail` and `Links in this mail`, each an **account list** shown only when it holds something, and `Text`, the mail's text in the small role keeping its line breaks, with a small line under it when the text was cut. A link opens in a new tab, its words in `--text` with its host beside them in `--font-mono` and `--text-dim`, so words a sender chose cannot pass for another site. Nothing of a mail is rendered as markup: no HTML, image or style of it reaches the page. `No mail is waiting.` when there is none. Until the answer arrives, `Loading your inbox…` follows the description; a failure is an error notice at the top of the category. The last line links `/help` |
 | Tracking | `Add topic` and a table of tracked topics: name, description, threshold and embedding model; a row, its editor, `Cancel`, focus and the locked editor behave as a source's do; the editor holds the name (read-only once saved), the description (multi-line input), the threshold (a number from 0 to 1, with no default) and the embedding model, which a new topic fills with the model the next run embeds with; a topic set for another model shows one line under its name, in the small role coloured `--warn` because the run skips it, saying so; `Remove` uses the destructive confirm. No topic is a valid answer: the table says `No topics yet.` and the category never takes the `--warn` dot |
 | Account | The hosted edition's alone (ADR-0061). Three fields, each a label, one or two sentences of help and a button: `Export data` and `Sign out of all devices` are secondary buttons, `Delete account` a danger one. Export mails a confirmation link, and a notice beside the button says so; signing out ends every session of the tenant at once, this one with it, with no confirm, and goes to `/login`. `Delete account` changes nothing: it opens, in place of its button, a panel saying what happens next, what is deleted and what is kept (**account list**), with a danger `Send confirmation mail`, which changes nothing either and so takes no destructive confirm, and a secondary `Cancel` that closes it. A mailed link opens a panel at the top of the category, `--s-8` above the fields and no wider than `--measure`: a deletion's says what pauses and the days, in the tenant's zone, until which it can be cancelled and from which the data is deleted, with a danger `Delete account` that takes the destructive confirm and a secondary `Don't delete`; an export's says what the file holds, with a primary `Download export` that works once. A link that is spent, past its time or of the other purpose closes its panel, and an error notice at the top of the category says so; a cancelled deletion lands here with an `--accent` notice saying what came back |
 
@@ -882,17 +885,17 @@ fonts every page loads. Each has the site bar with one link, the brand unlinked,
 
 ### document
 
-A page that is only text to read: the hosted Worker's privacy policy and terms (`/privacy`, `/terms`,
-`workers/app/src/hosted_legal.js`), which anyone may read before signing in. It is a reading surface on the
-archive's width (`.page`, 960px), and loads nothing but itself: no script, no web font (the font stacks fall
+A page that is only text to read: the hosted Worker's help page, privacy policy and terms (`/help`,
+`/privacy`, `/terms`, `workers/app/src/hosted_legal.js`), which anyone may read before signing in. It is a
+reading surface on the archive's width (`.page`, 960px), and loads nothing but itself: no script, no web font (the font stacks fall
 back to the system's), no image.
 
-- **Site bar:** the brand links to `/login`; on the right, `Privacy` · `Terms` · `Sign in`, the current page
-  marked as §4 *site bar* marks it.
+- **Site bar:** the brand links to `/login`; on the right, `Help` · `Privacy` · `Terms` · `Sign in`, the
+  current page marked as §4 *site bar* marks it.
 - **Page head:** the display title in the authoritative language, then the title's translation in the
   heading role, a small line with the date the text last changed in both languages, a notice (§4) saying in
   both that the authoritative text prevails, and one link per language version in the label role, which jumps
-  to that block.
+  to that block. The help page is no legal text, so its head has no date line and no notice (ADR-0062).
 - **Blocks:** one `<article class="doc">` per language, the authoritative one first, each carrying its own
   `lang` (§1 principle 7) while the page's `<html lang>` stays `en`. Each opens with a section marker (§4)
   naming its language and the title in the heading role, then the text in the body role, stopped at

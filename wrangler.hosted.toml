@@ -48,6 +48,10 @@ custom_domain = true
 [vars]
 CYRIS_STORE_HOSTED_READER_HOST = "app.readcyris.com"
 CYRIS_STORE_HOSTED_OPERATOR_HOST = "ops.readcyris.com"
+# The domain readers' newsletter addresses are on, `<random>@readcyris.com`, which an apex catch-all
+# routes to this Worker (the owner, 2026-11-23): a reader's inbox writes their address with it
+# (ADR-0062). The email() handler does not check it yet.
+CYRIS_HOSTED_INBOUND_DOMAIN = "readcyris.com"
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]

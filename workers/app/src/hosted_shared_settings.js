@@ -26,6 +26,8 @@
 //   POST /api/account/link           {purpose: "delete"|"export"}: a link mailed to the session's
 //                                    address (hosted_account.js, ADR-0061)
 //   POST /api/account/sign-out       every session of the tenant ended, this one with it
+//   GET  /api/inbox                  the tenant's newsletter address and the mail waiting at it
+//                                    (hosted_inbox.js, ADR-0062)
 //
 // The router has checked the session (hosted_router.js). The tenant is the session's: no path,
 // body or header names one (ADR-0029). Every write also carries the form token the page was served
@@ -39,6 +41,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import BUILT from "./shared_settings.build.json";
 import { LINK_API, SIGN_OUT_API, askAccountLink, signOutAll } from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
+import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
 import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogTag, checkSettings, rssSource } from "./hosted_settings_rules.js";
@@ -83,6 +86,7 @@ export const isSharedPath = (path) =>
   Object.hasOwn(EMPTY_READS, path) ||
   path === LINK_API ||
   path === SIGN_OUT_API ||
+  path === INBOX_API ||
   path.startsWith(STATIC);
 
 const json = (body, status = 200) =>
@@ -510,8 +514,9 @@ function serveStatic(request, path) {
 // (`tenantLocks`) unless a test names others; `voteToken()`, the session's vote token for the
 // page, or none; `formToken`, the session's form token (hosted_session.js `formToken`), which
 // the page carries and every write must send back: with none, every write is refused; `account`,
-// the session's account writes (hosted_account.js `askAccountLink`, `signOutAll`); and `pending`,
-// whether the tenant's deletion is pending, which refuses every path.
+// the session's account writes (hosted_account.js `askAccountLink`, `signOutAll`); `inbox`, what
+// hosted_inbox.js `inboxAnswer` takes but the tenant's mail, which is read from `db`; and
+// `pending`, whether the tenant's deletion is pending, which refuses every path.
 export async function handleSharedSettings(
   request,
   {
@@ -525,6 +530,7 @@ export async function handleSharedSettings(
     voteToken = null,
     formToken = null,
     account = null,
+    inbox = null,
     pending = false,
   },
 ) {
@@ -539,6 +545,10 @@ export async function handleSharedSettings(
   }
   if (path.startsWith(STATIC)) return serveStatic(request, path);
   if (Object.hasOwn(EMPTY_READS, path)) return json(EMPTY_READS[path]);
+  if (path === INBOX_API) {
+    if (!inbox) return json({ error: "not found" }, 404);
+    return json(await inboxAnswer({ ...inbox, mail: (limit) => db.inbox(limit) }));
+  }
   const stored = await db.settings(STORED_KEYS);
   const tag = catalogTag(stored?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS));
   if (path === SHARED_PAGE) return servePage(request, tag, voteToken && request.method === "GET" ? await voteToken() : null, formToken);
