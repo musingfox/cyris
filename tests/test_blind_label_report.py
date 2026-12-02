@@ -146,3 +146,39 @@ async def test_preference_is_the_nearest_upvote_minus_the_nearest_downvote() -> 
         - sum(x * y for x, y in zip(a, down, strict=True))
     )
     assert embedder.payloads == [["liked", "disliked"], ["near liked", "near disliked"]]
+
+
+class WideEmbedder(FakeEmbedder):
+    """Embeds a text starting with "wide" one dimension longer than the rest."""
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.payloads.append(list(texts))
+        return [
+            normalize([1.0, 0.0, 1.0]) if t.startswith("wide") else normalize(VECTORS[t])
+            for t in texts
+        ]
+
+
+async def test_a_vote_and_an_item_embedded_to_another_length_are_both_left_out() -> None:
+    items = {"a": "near liked", "b": "near disliked", "w": "wide item"}
+    votes = [
+        Vote("u", "liked", up=True),
+        Vote("d", "disliked", up=False),
+        Vote("x", "wide liked", up=True),
+    ]
+
+    scores = await preference_scores(WideEmbedder(), items, votes)
+
+    assert set(scores) == {"a", "b"}
+    assert scores["a"] > 0 > scores["b"]
+
+
+async def test_an_odd_item_first_of_two_does_not_set_the_length() -> None:
+    """A tie among the items is settled by the votes, which share the good length."""
+    items = {"w": "wide item", "a": "near liked"}
+    votes = [Vote("u", "liked", up=True), Vote("d", "disliked", up=False)]
+
+    scores = await preference_scores(WideEmbedder(), items, votes)
+
+    assert set(scores) == {"a"}
+    assert scores["a"] > 0

@@ -429,3 +429,142 @@ async def test_an_embedder_answering_a_different_count_degrades(call, delta):
 
     assert not report.ran
     assert report.skipped_reason.startswith("embedding failed")
+
+
+class LongerEmbedder(FakeEmbedder):
+    """Embeds a title starting with W one dimension longer than the rest.
+
+    Every vector judge_by_votes compares comes from one embedder in one run, so a vector of
+    another length is the provider's answer, not a stored seed of another model.
+    """
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        vectors = await super().embed(texts)
+        return [
+            normalize([*v, 1.0]) if t.startswith("W") else v
+            for t, v in zip(texts, vectors, strict=True)
+        ]
+
+
+@pytest.mark.parametrize("state", [R, A], ids=["downvote", "upvote"])
+async def test_a_seed_of_another_length_is_left_out_and_counted(state, caplog):
+    store = FakeStore(
+        [
+            article("w", "Wide seed", state, triaged=True),
+            article("d", "Lottery draw", R, triaged=True),
+            article("u", "Tariff up", A, triaged=True),
+        ]
+    )
+
+    with caplog.at_level("WARNING", logger="cyris.service_layer.vote_similarity"):
+        report = await judge_by_votes(
+            store,
+            LongerEmbedder(),
+            [article("c1", "Lottery again"), article("c2", "Tariff again")],
+            max_seeds=5,
+        )
+
+    assert report.ran, report.skipped_reason
+    assert "w" not in report.up_seed_vectors | report.down_seed_vectors
+    assert "w" not in report.seed_titles
+    assert (report.upvote_seeds, report.downvote_seeds) == (1, 1)
+    assert (report.mismatched_seeds, report.mismatched_candidates) == (1, 0)
+    assert report.mismatched_lengths == [4]
+    assert report.mismatched_urls == {"w": 4}
+    assert report.verdicts["c1"].nearest_down_url == "d"
+    assert (
+        "left out 1 seed(s) and 0 candidate(s) not of length 3, which most vectors share: w (4)"
+    ) in caplog.text
+
+
+async def test_a_candidate_of_another_length_than_the_others_is_not_judged():
+    store = FakeStore([article("d", "Lottery draw", R, triaged=True)])
+    candidates = [article("c1", "Lottery again"), article("c2", "Tariff b"), article("w", "Wide")]
+
+    report = await judge_by_votes(store, LongerEmbedder(), candidates, max_seeds=5)
+
+    assert set(report.verdicts) == set(report.candidate_vectors) == {"c1", "c2"}
+    assert (report.mismatched_seeds, report.mismatched_candidates) == (0, 1)
+    assert report.mismatched_urls == {"w": 4}
+    assert report.suppressed_urls == []
+
+
+async def test_an_odd_candidate_first_of_two_does_not_set_the_length():
+    """A tie among the candidates is settled by the seeds, which share the good length."""
+    store = FakeStore(
+        [article("d", "Lottery draw", R, triaged=True), article("u", "Tariff up", A, triaged=True)]
+    )
+    candidates = [article("w", "Wide first"), article("c1", "Lottery again")]
+
+    report = await judge_by_votes(store, LongerEmbedder(), candidates, max_seeds=5)
+
+    assert report.ran, report.skipped_reason
+    assert set(report.verdicts) == {"c1"}
+    assert (report.upvote_seeds, report.downvote_seeds) == (1, 1)
+    assert (report.mismatched_seeds, report.mismatched_candidates) == (0, 1)
+    assert report.mismatched_lengths == [4]
+
+
+async def test_odd_candidates_in_the_majority_of_a_few_are_still_the_ones_left_out():
+    store = FakeStore(
+        [
+            article("d", "Lottery draw", R, triaged=True),
+            article("d2", "Lottery result", R, triaged=True),
+            article("u", "Tariff up", A, triaged=True),
+        ]
+    )
+    candidates = [article("w1", "Wide a"), article("w2", "Wide b"), article("c1", "Lottery again")]
+
+    report = await judge_by_votes(store, LongerEmbedder(), candidates, max_seeds=5)
+
+    assert report.ran, report.skipped_reason
+    assert set(report.verdicts) == {"c1"}
+    assert (report.mismatched_seeds, report.mismatched_candidates) == (0, 2)
+    assert report.mismatched_urls == {"w1": 4, "w2": 4}
+
+
+async def test_a_seed_and_a_candidate_both_odd_in_one_run_are_both_left_out():
+    store = FakeStore(
+        [
+            article("w", "Wide seed", R, triaged=True),
+            article("d", "Lottery draw", R, triaged=True),
+            article("u", "Tariff up", A, triaged=True),
+        ]
+    )
+    candidates = [article("c1", "Lottery again"), article("c2", "Tariff b"), article("wc", "Wide")]
+
+    report = await judge_by_votes(store, LongerEmbedder(), candidates, max_seeds=5)
+
+    assert report.ran, report.skipped_reason
+    assert set(report.verdicts) == {"c1", "c2"}
+    assert (report.upvote_seeds, report.downvote_seeds) == (1, 1)
+    assert (report.mismatched_seeds, report.mismatched_candidates) == (1, 1)
+    assert report.mismatched_urls == {"w": 4, "wc": 4}
+
+
+async def test_the_left_out_urls_named_are_capped():
+    store = FakeStore(
+        [article(f"w{i}", f"Wide seed {i}", R, triaged=True) for i in range(7)]
+        + [article("d", "Lottery draw", R, triaged=True)]
+    )
+    candidates = [article(f"c{i}", f"Lottery {i}") for i in range(9)]
+
+    report = await judge_by_votes(store, LongerEmbedder(), candidates, max_seeds=20)
+
+    assert report.mismatched_seeds == 7
+    assert len(report.mismatched_urls) == 5
+
+
+async def test_no_seed_of_the_common_length_skips_the_pass():
+    """One seed against one candidate is a tie, which the candidates' length wins."""
+    store = FakeStore([article("w", "Wide seed", R, triaged=True)])
+
+    report = await judge_by_votes(
+        store, LongerEmbedder(), [article("c1", "Lottery again")], max_seeds=5
+    )
+
+    assert not report.ran
+    assert report.skipped_reason == "no seed embedded to the length most vectors share"
+    assert report.verdicts == {}
+    assert report.mismatched_seeds == 1
+    assert report.mismatched_urls == {"w": 4}

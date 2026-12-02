@@ -741,3 +741,73 @@ async def test_a_cost_metric_other_than_input_tokens_is_not_counted_as_them(patc
     await embedder.embed(["a"])
 
     assert embedder.usage.input_tokens == 0
+
+
+def _rows_by_text(rows: dict[str, list[float]], *, shape: list[int] | None = None):
+    """A handler answering each text its row in `rows`, else [1, 0], in either provider's shape.
+
+    `shape`, when given, replaces the Workers AI answer's own.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        texts = (
+            [r["content"]["parts"][0]["text"] for r in body["requests"]]
+            if "requests" in body
+            else body["text"]
+        )
+        vectors = [rows.get(t, [1.0, 0.0]) for t in texts]
+        if "requests" in body:
+            return httpx.Response(200, json={"embeddings": [{"values": v} for v in vectors]})
+        answer = workers_response(vectors)
+        if shape is not None:
+            answer["result"]["shape"] = shape
+        return httpx.Response(200, json=answer)
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    "embedder",
+    [GeminiEmbedder("k"), WorkersAIEmbedder("tok", "acct")],
+    ids=["gemini", "workers_ai"],
+)
+async def test_an_answer_whose_rows_disagree_in_length_fails_its_whole_batch(
+    patched_client, embedder
+):
+    patched_client(_rows_by_text({"odd": [1.0, 0.0, 0.0]}))
+
+    with pytest.raises(RuntimeError, match=r"batch 1 \(texts 0-2\).*text 1 has 3, text 0 has 2"):
+        await embedder.embed(["first", "odd", "third"])
+
+    assert embedder.usage.embedded == 0
+
+
+@pytest.mark.parametrize(
+    "embedder",
+    [GeminiEmbedder("k"), WorkersAIEmbedder("tok", "acct")],
+    ids=["gemini", "workers_ai"],
+)
+async def test_the_disagreeing_row_is_named_by_its_index_in_the_call(
+    patched_client, backoff_sleeps, embedder
+):
+    texts = [f"title {n}" for n in range(embedder.BATCH_SIZE + 2)]
+    patched_client(_rows_by_text({texts[-1]: [1.0, 0.0, 0.0]}))
+
+    with pytest.raises(RuntimeError) as raised:
+        await embedder.embed(texts)
+
+    first = embedder.BATCH_SIZE
+    assert f"batch 2 (texts {first}-{first + 1})" in str(raised.value)
+    assert f"text {first + 1} has 3, text {first} has 2" in str(raised.value)
+    assert embedder.usage.embedded == embedder.BATCH_SIZE
+
+
+async def test_a_workers_ai_answer_whose_rows_do_not_match_its_shape_fails(patched_client):
+    patched_client(_rows_by_text({}, shape=[2, 1024]))
+    embedder = WorkersAIEmbedder("tok", "acct")
+
+    with pytest.raises(RuntimeError, match=r"batch 1 \(texts 0-1\).*shape \[2, 1024\]"):
+        await embedder.embed(["one", "two"])
+
+    assert embedder.usage.embedded == 0
