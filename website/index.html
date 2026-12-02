@@ -253,6 +253,11 @@ html[lang="zh-Hant"] em { font-style: normal; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.waitlist { margin-top: 2.5rem; max-width: 34rem; }
+.waitlist-row { display: flex; gap: .5rem; flex-wrap: wrap; margin: .75rem 0; }
+.waitlist-row input { flex: 1 1 16rem; padding: .7rem .9rem; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; }
+.waitlist-status { min-height: 1.5em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -440,12 +445,53 @@ html[lang="zh-Hant"] em { font-style: normal; }
             <a class="btn primary" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener" data-zh="產生你的第一份摘要 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Get your first digest <span aria-hidden="true">↗</span></a>
             <a class="btn secondary" href="https://github.com/musingfox/cyris/releases/latest" target="_blank" rel="noopener" data-zh="最新版本 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Latest release <span aria-hidden="true">↗</span></a>
         </div>
+        <form id="waitlist-form" class="waitlist" novalidate>
+            <h3 data-zh="加入託管版候補名單">Join the hosted waitlist</h3>
+            <p data-zh="開放封測時，我們會寄信到這個地址邀請你。">We will email this address when the hosted beta has a seat for you.</p>
+            <label for="waitlist-email" class="sr-only" data-zh="電子郵件">Email</label>
+            <div class="waitlist-row">
+                <input id="waitlist-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
+                <button class="btn primary" type="submit" data-zh="加入">Join</button>
+            </div>
+            <div class="cf-turnstile" data-sitekey="0x4AAAAAAGcuSfSUbj3T9svE" data-action="waitlist"></div>
+            <p class="waitlist-status" role="status" aria-live="polite"></p>
+        </form>
     </div>
 </section>
 
 </main>
 <div class="wrap"><footer><span data-zh="Cyris · 開放原始碼，可自行託管">Cyris · Open source, self-hosted</span><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></footer></div>
 
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+<script>
+(() => {
+    const form = document.getElementById('waitlist-form');
+    const status = form.querySelector('.waitlist-status');
+    const say = (en, zh) => { status.textContent = document.documentElement.lang === 'zh-Hant' ? zh : en; };
+    const messages = {
+        invalid_email: ['Enter a valid email address.', '請輸入有效的電子郵件地址。'],
+        missing_verification: ['Please finish the check above.', '請先完成上方的驗證。'],
+        verification_failed: ['The check failed. Please try again.', '驗證沒有通過，請再試一次。'],
+        rate_limited: ['Too many tries. Please try again later.', '嘗試太多次，請稍後再試。']
+    };
+    form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const token = form.querySelector('[name="cf-turnstile-response"]')?.value || '';
+        say('Sending…', '送出中…');
+        try {
+            const response = await fetch('https://app.readcyris.com/waitlist', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: form.email.value, language: document.documentElement.lang === 'zh-Hant' ? 'zh-Hant' : 'en', 'cf-turnstile-response': token })
+            });
+            const body = await response.json().catch(() => ({}));
+            if (response.ok) { form.reset(); say('You are on the list. Thank you.', '已加入候補名單，謝謝。'); }
+            else { const m = messages[body.code]; m ? say(m[0], m[1]) : say('Something went wrong. Please try again later.', '發生錯誤，請稍後再試。'); }
+        } catch { say('Something went wrong. Please try again later.', '發生錯誤，請稍後再試。'); }
+        if (window.turnstile) window.turnstile.reset();
+    });
+})();
+</script>
 <script>
 (() => {
     const root = document.documentElement;
