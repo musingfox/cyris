@@ -57,11 +57,12 @@ def _worker_bound(value: datetime) -> str:
     return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def _articles_from_rows(rows: list[dict], sources: dict[str, SourceConfig]) -> list[Article]:
+def articles_from_rows(rows: list[dict], sources: dict[str, SourceConfig]) -> list[Article]:
     """Map the Worker's rows onto Articles, skipping a malformed row.
 
     A row whose URL is no http(s) address is skipped too: the buffer takes none now, but one
-    written before it refused them may still be in its window.
+    written before it refused them may still be in its window. A hosted run's vote sync maps a
+    buffered card an onboarding vote names the same way (`adapters/hosted_votes.py`).
 
     Blocking: `fetch_articles` runs it in a worker thread.
     """
@@ -105,7 +106,7 @@ async def _articles_from_window(
         )
     # `plain_text` parses each entry and a read holds up to WORKER_ROW_CEILING
     # rows: build the whole batch off the event loop in one hop.
-    return await asyncio.to_thread(_articles_from_rows, rows, sources)
+    return await asyncio.to_thread(articles_from_rows, rows, sources)
 
 
 class CloudflareRssSource:

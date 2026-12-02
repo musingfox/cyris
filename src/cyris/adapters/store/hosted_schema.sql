@@ -54,7 +54,8 @@ CREATE TABLE IF NOT EXISTS newsletters (
 );
 
 -- The tenant's vote queue: each vote a signed-in reader cast on one of the tenant's own articles
--- (workers/app/src/hosted_vote.js), which a hosted run applies at its start and deletes
+-- (workers/app/src/hosted_vote.js), or on a card the onboarding wizard dealt from the RSS buffer
+-- above, which the run stores first (ADR-0065); a hosted run applies it at its start and deletes it
 -- (`sync_hosted_votes`), as `promote-sync` does for the promote Worker's KV queue. `vote` is "up"
 -- or "down"; `ts` is the Worker's clock, never the page's. `url` is not unique: a reader who
 -- changes their mind queues both votes, and the run applies them in order. A row here is a human

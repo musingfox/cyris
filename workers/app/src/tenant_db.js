@@ -167,12 +167,13 @@ export class TenantDb extends DurableObject {
 
   // One vote the hosted Worker took from a reader whose session names this tenant, into the
   // tenant's own vote queue (tenant_votes.js); the Worker took the tenant from the session, and
-  // the object checks that the article is its own.
-  recordVote(vote) {
+  // the object checks that the article is its own: stored, or, with `buffered`, the onboarding
+  // votes step's, in its RSS buffer (ADR-0065).
+  recordVote(vote, { buffered = false } = {}) {
     if (this.#erased) return { refused: ERASED_REFUSAL, status: 410 };
     const unmigrated = this.#unmigratedReason();
     if (unmigrated) return { refused: unmigrated.message, status: 503 };
-    return queueVote(this.ctx.storage, vote);
+    return queueVote(this.ctx.storage, vote, { buffered });
   }
 
   // A tenant's database as its onboarding needs it, set up at its reader's sign-in (ADR-0064): both

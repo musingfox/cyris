@@ -6,6 +6,12 @@ decision-makers: ""
 
 # A hosted vote is queued by the Worker from a page token, and applied by the tenant's run
 
+> Superseded in part by [ADR-0065](0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)
+> (2026-12-02). A vote from the onboarding wizard's votes step may name an article only the
+> tenant's RSS buffer holds, which the run stores before it applies the vote, so *The article must
+> be the tenant's* no longer means stored for that step. A page's vote is held to
+> `stored_articles` as below, and the rest of this ADR still stands.
+
 > Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): a vote or a source decision for a tenant whose deletion is pending is refused 409, `deletion_pending`.
 
 > Amended by [ADR-0048](0048-a-hosted-tenants-interest-map-is-a-page-its-run-writes.md)

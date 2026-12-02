@@ -3,6 +3,8 @@
 // applies it with the write rule `promote-sync` uses (src/cyris/adapters/hosted_votes.py). The
 // Worker queues and never writes `triaged_at` or a topic vote itself: those have one writer, the
 // run's. docs/decisions/0039-a-hosted-vote-is-queued-by-the-worker-and-applied-by-the-run.md
+// The onboarding wizard's votes are on cards the tenant's RSS buffer holds, which the run stores
+// before it applies them (docs/decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md).
 // No workerd-only imports: vitest runs this under Node.
 
 import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.sql";
@@ -14,18 +16,21 @@ import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.s
 export const MAX_QUEUED_VOTES = 2000;
 
 // Queues one vote on `url` for the tenant whose object `storage` is, and answers `{queued: true}`,
-// `{refused, status: 404}` when the tenant stores no such article, or `{refused, status: 429}`
+// `{refused, status: 404}` when the tenant holds no such article, or `{refused, status: 429}`
 // when the queue is full. The URL must be one of the tenant's own `stored_articles`: a vote on
 // a URL the run never stored would stamp nothing, and the table is the tenant's alone, so no
-// other tenant's article is ever found. The hosted schema is applied first, as storeNewsletter
-// does, so a tenant whose object has not had it yet gets the table. One synchronous turn of the
-// object, so the check and the insert commit together.
-export function queueVote(storage, { url, vote }, { now = new Date() } = {}) {
+// other tenant's article is ever found. With `buffered`, the onboarding votes step's, it may
+// instead be one of its own RSS buffer's `articles`, a card the wizard dealt, which the run stores
+// from the buffer before it applies the vote (ADR-0065); a page's vote is never on one. The hosted
+// schema is applied first, as storeNewsletter does, so a tenant whose object has not had it yet
+// gets the table. One synchronous turn of the object, so the check and the insert commit together.
+export function queueVote(storage, { url, vote }, { now = new Date(), buffered = false } = {}) {
   const sql = storage.sql;
   sql.exec(HOSTED_SCHEMA_SQL);
+  const held = (table) => sql.exec(`SELECT 1 AS held FROM ${table} WHERE url = ?`, url).toArray().length > 0;
   let stored;
   try {
-    stored = sql.exec("SELECT 1 AS held FROM stored_articles WHERE url = ?", url).toArray().length > 0;
+    stored = held("stored_articles") || (buffered && held("articles"));
   } catch (error) {
     // A tenant not seeded yet has no articles table, so no article to vote on.
     if (!/no such table/.test(String(error?.message ?? error))) throw error;

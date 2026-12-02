@@ -1169,7 +1169,11 @@ page's own routes: the output language into the tenant, the time zone and the ho
 registry, one hour unless you allowed the tenant two. Sources offers the onboarding catalog's topics
 and then their feeds while the tenant has no source, and saves each pick with the catalog's own tags
 and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
-one by, with no fetch, and named by its host. First issue dates the issue as a self-hosted wizard
+one by, with no fetch, and named by its host. Votes polls the tenant's feeds now, by the tick's own
+poll, unless each was polled in the last ten minutes, and deals up to twelve of their older articles
+from its buffer; each vote is queued in `hosted_votes`, and the tenant's next run stores the card from
+the buffer and applies the vote as it applies a page's
+([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)). First issue dates the issue as a self-hosted wizard
 does, for one hour a day: today's morning issue once the tenant's hour has begun today, else
 yesterday's. Start queues it in the registry as a run with `origin` `onboarding`, held to the
 tenant's daily cap and allowance, and the page waits for its `digest_runs` row. A reader may start
@@ -1195,7 +1199,11 @@ To check it in a browser, on the trial, after a deploy that built the page:
    `http://localhost/feed`: it is refused with `A feed URL names a public domain, not a local or
    internal one.` Press Next: the notice says the feeds were added, and the tenant's report lists
    them in `sources`.
-6. Skip Votes for now.
+6. On Votes, the cards are dealt within a few seconds: each names its feed, and the feeds
+   alternate. Mark two cards Interested and one Not interested, and press Next: the notice counts
+   the votes. The tenant's report lists `hosted_votes` with 3 rows; after the first issue's run, 0,
+   and `POST /hosted/tenants/<id>/query` with `{"sql": "SELECT url, state FROM stored_articles
+   WHERE triaged_at IS NOT NULL"}` lists the three cards, two `accepted` and one `rejected`.
 7. On First issue, the plan line says the issue is dated today, or yesterday when the tenant's hour
    is still to come. Press Start: the page reads `Building…` with the time elapsed. Within about
    five minutes it says the issue is ready, with a link to `READER_URL/<YYYYMMDD>-1`. The tenant's
