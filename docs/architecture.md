@@ -268,6 +268,15 @@ channel; a transient error is only recorded. The split is decided by the excepti
 by its message. The reason for the warning: on 2026-11-04 the Gemini key went invalid and downvotes
 did nothing for 8 days unnoticed.
 
+No vector is stored: each run embeds its seeds' and its candidates' titles with one embedder and
+one model, so a vector of another length than the rest is a malformed answer from the provider. The
+adapter refuses a batch whose rows disagree in length, or with the answer's `shape`, as an
+embedding failure, so no vector of that batch is used. A length that differs between batches is
+left out, not compared: the length is the one most of the run's vectors share, seeds and candidates
+together, and the pass judges with the rest. The run summary's `vote_similarity_length_mismatch`
+counts what it left out, with the lengths and the first few URLs; with no seed left the pass is
+skipped. On 2026-12-02 one such vector ended a hosted run.
+
 After the holds a run reads each **teaser's page** (`Deps.lengthen_articles`,
 `adapters/fetch/article_page.py`) for this run only; the page's text is never stored. Which
 addresses it refuses, and why it resolves no name:
