@@ -29,12 +29,13 @@ function holds(sql, { table, column, present }) {
 export const holdsTenantSchema = (sql) => hasTable(sql, "schema_migrations");
 
 // Applies both schemas and every pending step of `steps` to the tenant whose object `storage` is,
-// and answers the ids it recorded, in order; null for an object that holds no tenant's schema.
-// Throws `migration <id> failed: <reason>` for a step that failed. Every call is synchronous, so no
-// other event of the object runs between its reads and its writes.
-export function migrateTenant(storage, steps = MIGRATIONS) {
+// and answers the ids it recorded, in order; null for an object that holds no tenant's schema,
+// unless `create`, a new tenant's setup, gives it one. Throws `migration <id> failed: <reason>` for
+// a step that failed. Every call is synchronous, so no other event of the object runs between its
+// reads and its writes.
+export function migrateTenant(storage, steps = MIGRATIONS, { create = false } = {}) {
   const sql = storage.sql;
-  if (!holdsTenantSchema(sql)) return null;
+  if (!create && !holdsTenantSchema(sql)) return null;
   sql.exec(SCHEMA_SQL);
   sql.exec(HOSTED_SCHEMA_SQL);
   const applied = new Set(sql.exec("SELECT id FROM schema_migrations").toArray().map((row) => row.id));

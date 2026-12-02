@@ -118,10 +118,12 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
     for (const key of Object.keys(env)) delete env[key];
   });
 
-  // Registered, and scheduled at 08:00 and 20:00 UTC unless `scheduled` is false.
-  const register = async (tenant, status, { scheduled = true } = {}) => {
+  // Registered, scheduled at 08:00 and 20:00 UTC unless `scheduled` is false, and with its one
+  // reader invited unless `reader` is false.
+  const register = async (tenant, status, { scheduled = true, reader = true } = {}) => {
     await tenantRegistry(env).register(tenant, { status });
     if (scheduled) await tenantRegistry(env).setSchedule(tenant, { times: ["08:00", "20:00"], timeZone: "UTC", maxDigestTimes: 2 });
+    if (reader) await tenantRegistry(env).invite(tenant, `reader@${tenant}.example`);
   };
   const serve = (feeds) => {
     const server = feedServer(feeds);
@@ -245,6 +247,76 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
 
     expect(urls(bound.TENANT_DB, "alpha")).toEqual(["https://north.test/one"]);
     expect(bound.starts).toEqual([]);
+  });
+
+  it("queues no run for a scheduled tenant with no source, which waits for onboarding, and still runs one with sources", async () => {
+    await register("alpha");
+    await register("waiting");
+    seeded(bound.TENANT_DB, "alpha", ["north"]);
+    seeded(bound.TENANT_DB, "waiting", []);
+    serve({});
+
+    await tick(bound);
+
+    expect(bound.starts.map((start) => start.tenant)).toEqual(["alpha"]);
+    expect(logs).toContainEqual(["waiting for onboarding: no source, so no run is queued", { tenant: "waiting" }]);
+    expect(logs.filter(([line]) => line === "rss poll").map(([, detail]) => detail.tenant).sort()).toEqual(["alpha", "waiting"]);
+  });
+
+  it("queues no run for a tenant whose poll failed when it has no source, or its sources cannot be read either", async () => {
+    await register("alpha");
+    await register("waiting");
+    await register("unreadable");
+    seeded(bound.TENANT_DB, "alpha", ["north"]);
+    seeded(bound.TENANT_DB, "waiting", []);
+    seeded(bound.TENANT_DB, "unreadable", ["east"]);
+    for (const tenant of ["alpha", "waiting", "unreadable"]) {
+      bound.TENANT_DB.getByName(tenant).pollRss = async () => {
+        throw new Error("the object was reset");
+      };
+    }
+    bound.TENANT_DB.getByName("unreadable").query = () => {
+      throw new Error("the object was reset");
+    };
+    serve({});
+
+    await tick(bound);
+
+    // alpha's sources are read once its poll fails, and its run starts on its buffer as before.
+    expect(bound.starts.map((start) => start.tenant)).toEqual(["alpha"]);
+    expect(logs).toContainEqual(["waiting for onboarding: no source, so no run is queued", { tenant: "waiting" }]);
+    expect(logs).toContainEqual(["sources not read after a failed poll; nothing queued", { tenant: "unreadable" }]);
+  });
+
+  it("polls a tenant with no reader and queues none of its runs, as once its reader is revoked, and runs it again once one is invited", async () => {
+    await register("alpha");
+    await register("orphan");
+    seeded(bound.TENANT_DB, "alpha", ["north"]);
+    seeded(bound.TENANT_DB, "orphan", ["south"]);
+    await tenantRegistry(env).revoke("orphan", "reader@orphan.example");
+    serve({});
+
+    await tick(bound);
+
+    expect(bound.starts.map((start) => start.tenant)).toEqual(["alpha"]);
+    expect(urls(bound.TENANT_DB, "orphan")).toEqual(["https://south.test/one"]);
+    expect(logs).toContainEqual(["no reader: polled, no run queued", { tenant: "orphan" }]);
+
+    await tenantRegistry(env).invite("orphan", "new@orphan.example");
+    vi.setSystemTime(new Date(DIGEST_HOUR.getTime() + 12 * HOUR));
+    await tick(bound);
+    expect(bound.starts.map((start) => start.tenant)).toContain("orphan");
+  });
+
+  it("counts a tenant with newsletter sources alone as one that has sources", async () => {
+    await register("letters");
+    const db = seeded(bound.TENANT_DB, "letters", []);
+    db.query("INSERT INTO sources (name, url, type, config) VALUES ('Letter', NULL, 'newsletter', ?)", [JSON.stringify({ lane: "read", email_match: "from:letter@news.example" })]);
+    serve({});
+
+    await tick(bound);
+
+    expect(bound.starts.map((start) => start.tenant)).toEqual(["letters"]);
   });
 
   it("gives a tenant seeded before the buffer existed its table at the next tick", async () => {

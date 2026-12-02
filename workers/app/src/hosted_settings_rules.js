@@ -13,6 +13,11 @@ import POLICY from "./hosted_settings_policy.json";
 import { LANES, SCHEDULE_KEY, TIMEZONE_KEY } from "./hosted_seed.js";
 import { HOSTED_TIMES, digestHours } from "./schedule.js";
 
+// The sources that count toward the policy's `max_sources`, and that a tenant reads from: every row
+// but a stopped one (ADR-0050).
+export const COUNTED_SOURCES =
+  "SELECT count(*) AS n FROM sources WHERE coalesce(json_extract(config, '$.review'), '') != 'declined'";
+
 export { POLICY, SCHEDULE_KEY, TIMEZONE_KEY };
 
 // A refusal: the catalog key's tail (`hosted_settings.refused_<reason>`) and what it names.

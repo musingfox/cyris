@@ -30,10 +30,10 @@ import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
 import { handleHostedRequest } from "./hosted_router.js";
 import { CATALOGS } from "./hosted_settings.js";
-import { catalogTag } from "./hosted_settings_rules.js";
+import { COUNTED_SOURCES, catalogTag } from "./hosted_settings_rules.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
 import { createSitePage } from "./hosted_site.js";
-import { addNewsletterSource, seedSchedule, seedTenant, tenantReport, writeSchedule } from "./hosted_seed.js";
+import { addNewsletterSource, seedSchedule, seedTenant, startSettings, tenantReport, writeSchedule } from "./hosted_seed.js";
 import { HOSTED_INBOUND_DOMAIN } from "./router.js";
 import { registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
@@ -49,7 +49,7 @@ export { TenantDb, TenantDbGateway } from "./tenant_db.js";
 export { TenantRegistry } from "./tenant_registry.js";
 
 // The UTC hours a seeded tenant's default digest hour is spread over: all but the backup's.
-const HOURS_A_RUN_MAY_START = Array.from({ length: 24 }, (_, hour) => hour).filter((hour) => !backupHours().includes(hour));
+export const HOURS_A_RUN_MAY_START = Array.from({ length: 24 }, (_, hour) => hour).filter((hour) => !backupHours().includes(hour));
 
 // The registry's schedule copied into the tenant's own settings (hosted_seed.js), when it has one.
 async function copySchedule(tenant) {
@@ -83,6 +83,30 @@ async function tenantLanguage(tenant) {
     .then(() => tenantDb(env, tenant).settings(["digest.output_language"]))
     .catch(() => null);
   return catalogTag(stored?.["digest.output_language"], Object.keys(CATALOGS));
+}
+
+// The settings a new tenant starts with, [key, value] pairs (hosted_seed.js `startSettings`).
+const START_SETTINGS = Object.entries(startSettings(STARTING_VALUES, SEED));
+
+// A reader's tenant, set up at each sign-in as its onboarding needs it: both schemas, its steps
+// recorded and its starting settings, each written only where the tenant holds none, and, when the
+// registry holds no schedule for it, the seed's one hour spread by its id, in UTC (`seedSchedule`,
+// ADR-0042), so onboarding's zone and hours each have the other to keep. A tenant the first sign-in
+// made gets them once; any later sign-in, or one of the operator's seeded tenants, keeps what it has
+// (TenantDb.provision, ADR-0064). The tick queues no run for it while it has no source. A setup that
+// fails is logged, and the reader's next sign-in tries again; the sign-in itself still goes through.
+async function setUpTenant({ tenant, created }) {
+  if (created) console.log("tenant made at its reader's first sign-in", { tenant });
+  try {
+    await tenantDb(env, tenant).provision(START_SETTINGS);
+    if (!registrySchedule(await tenantRegistry(env).tenant(tenant))) {
+      const answer = await tenantRegistry(env).setSchedule(tenant, seedSchedule(SEED, tenant, HOURS_A_RUN_MAY_START));
+      if (answer.refused) throw new Error(answer.refused);
+    }
+    await copySchedule(tenant);
+  } catch (error) {
+    console.error("tenant not set up:", { tenant, error: String(error?.message ?? error) });
+  }
 }
 
 // The account mails go through the Email Service binding, from the sign-in's sender, with links
@@ -237,6 +261,9 @@ const hosted = {
           ownHosts: ownHosts(env),
         }),
       invite: (tenant, email) => registry().invite(tenant, email),
+      inviteAddress: (email) => registry().inviteAddress(email),
+      pendingInvites: () => registry().pendingInvites(),
+      revokeInvite: (email) => registry().revokeInvite(email),
       revoke: (tenant, email) => registry().revoke(tenant, email),
       members: (tenant) => registry().members(tenant),
       signIn,
@@ -278,7 +305,13 @@ const hosted = {
       login: {
         signIn,
         waitUntil: (promise) => ctx.waitUntil(promise),
-        redeem: (codeHash, sessionHash) => registry().redeemSignIn(codeHash, sessionHash),
+        // The link's tenant, made now for an address invited with no tenant, is set up before the
+        // reader is sent on to it.
+        redeem: async (codeHash, sessionHash) => {
+          const redeemed = await registry().redeemSignIn(codeHash, sessionHash);
+          if (redeemed) await setUpTenant(redeemed);
+          return redeemed;
+        },
         endSession: (sessionHash) => registry().endSession(sessionHash),
       },
     });
@@ -299,10 +332,12 @@ const hosted = {
   // the registry's schedule whether this is a digest hour, or the tenant's own digest_runs
   // whether a digest hour has none to catch up, and queues that issue's run in the registry,
   // which starts it as a container is free (run_queue.js); a tenant of any other status is
-  // neither polled nor ticked, and one with no schedule in the registry is polled only. The poll
+  // neither polled nor ticked, and one with no schedule in the registry, no source or no reader is
+  // polled only. The poll
   // comes first so that a run this tick queues reads this hour's entries: they are stamped when
   // the poll starts, before the run's window closes. A poll that fails is logged, and its
-  // tenant's run is still queued on what its buffer holds. Off a digest hour, a tenant whose
+  // tenant's run is still queued on what its buffer holds, once a read of its sources finds some.
+  // Off a digest hour, a tenant whose
   // digest_runs cannot be read gets no catch-up. One tenant's failure is logged and leaves the
   // others' polls and ticks alone. A tenant whose deletion is pending is neither polled nor
   // ticked: the tick only reminds its reader as the end nears, and deletes it once it is due
@@ -315,18 +350,40 @@ const hosted = {
       return what;
     };
     const registry = tenantRegistry(env);
-    const rows = await call(registry.tenants({ status: ACTIVE }));
+    const rows = await call(registry.tenants({ status: ACTIVE, readers: true }));
     const tenants = rows.map((row) => row.id);
     const ticks = await Promise.allSettled(
       rows.map(async (row) => {
         const tenant = row.id;
-        tick.polls.push(await pollTenant(tenant, call));
+        const polled = await pollTenant(tenant, call);
+        tick.polls.push(polled);
+        const waiting = () => console.log("waiting for onboarding: no source, so no run is queued", { tenant });
+        // A tenant with no source is waiting for onboarding (ADR-0020): a run would fetch nothing,
+        // so none is started for it (ADR-0064).
+        if (polled.sources === 0) return waiting();
+        // A tenant with no reader, such as one whose reader the operator revoked, makes a digest no
+        // one can read: it is polled, and its runs wait until a reader is invited to it (ADR-0064).
+        if (!row.readers) {
+          console.log("no reader: polled, no run queued", { tenant });
+          return;
+        }
         const schedule = registrySchedule(row);
         if (!schedule) {
           console.log("no schedule in the registry; nothing queued", { tenant });
           return;
         }
         const read = tenantRows(env, tenant);
+        // A poll that failed says nothing of the tenant's sources, so they are read on their own: a
+        // tenant with some still runs on what its buffer holds, and one with none, or whose sources
+        // cannot be read either, gets no run, as a failed read starts none (ADR-0054).
+        if (polled.error) {
+          const counted = await call(read(COUNTED_SOURCES, [], "sources"));
+          if (!counted) {
+            console.log("sources not read after a failed poll; nothing queued", { tenant });
+            return;
+          }
+          if (counted[0].n === 0) return waiting();
+        }
         const plan = await planTick({
           env,
           schedule,

@@ -691,7 +691,10 @@ Access secrets (*Where a Preview's settings live*, §5;
 `cyris-hosted` (`workers/app/src/hosted.js`), its own file and not an environment of
 `wrangler.toml`, so no workflow reaches it; `tests/test_hosted_config.py` holds the two apart. Each
 tenant has a SQLite Durable Object for its tables and one for its run container (ADR-0028), and the
-operator's registry is one more (§4, ADR-0030). **The registry, never a tenant's own `settings`, is
+operator's registry is one more (§4, ADR-0030). A reader's tenant is made at their first sign-in,
+from an address the operator invited with no tenant: a random id, its database set up for
+onboarding, and no run while it has no source
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). **The registry, never a tenant's own `settings`, is
 the truth for who is active and when each tenant runs**, because a tenant's run container can
 rewrite its own `settings` (ADR-0032). Every hosted run waits in the registry's run queue, which
 names its period and date when it is queued (ADR-0032). The Worker answers on two custom domains and

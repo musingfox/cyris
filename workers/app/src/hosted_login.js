@@ -93,7 +93,8 @@ export function signInMail({ to, domain, token, next = "/" }) {
 // {invitation})` (the registry's `issueSignIn`) and mails it from `from` through `mail`, the Email
 // Service binding, to return to `next` (`returnTo`). `invitation` is the operator's invite route
 // alone; /login never sets it.
-// Answers `{sent, tenant, expires_at}`, `{refused}` when the registry issued none (an address off
+// Answers `{sent, tenant, expires_at}`, `tenant` null for an address invited with no tenant yet,
+// whose first sign-in makes one (ADR-0064), `{refused}` when the registry issued none (an address off
 // the list, or a reader's ask within the gap or past a cap on asking), or `{error}` when the
 // Worker cannot mail or the mail was refused. The token exists only here and in the mail; an
 // error names the binding's code, never the token or the address.
@@ -104,7 +105,7 @@ export function createSignIn({ issue, mail, from, domain }) {
     const email = normalEmail(rawEmail);
     const token = newToken();
     const issued = await issue(email, await tokenHash(token), { invitation });
-    if (!issued.tenant) {
+    if (issued.refused) {
       // A cap reached is the operator's to see, since it may hold a reader's own link back; the
       // line names the cap, never the address.
       if (issued.capped) console.warn(`sign-in mail held: the ${issued.capped} cap on asking is reached`);

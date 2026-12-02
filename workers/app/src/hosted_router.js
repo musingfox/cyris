@@ -17,6 +17,9 @@
 //   POST /hosted/backup                                     today's backup, now (hosted_backup.js)
 //   GET  /hosted/waitlist                                   hosted waitlist entries in signup order
 //   POST /hosted/waitlist/remove {"email": E}               remove an address from the waitlist
+//   POST /hosted/invite {"email": E}                        invite E with no tenant: its first sign-in makes one
+//   GET  /hosted/invites                                    the addresses invited so that have not signed in yet
+//   POST /hosted/invite/revoke {"email": E}                 take such an address off the list, with its links
 //   POST /hosted/tenants/<tenant>/register[?status=S]       register a tenant, or set its status
 //   POST /hosted/tenants/<tenant>/schedule?times=T&timezone=Z[&daily_run_cap=N][&max_digest_times=M]
 //                                                           the tenant's digest hours, run cap and most hours
@@ -277,7 +280,9 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // answers a page of the reader site from that tenant's object, `invite(tenant, email)` and
 // `revoke(tenant, email)`, which answer the registry's `{member}`, `{revoked}` or
 // `{refused, status}`, `members(tenant)`, and `signIn(email, {invitation})` (hosted_login.js's
-// createSignIn); `restore(tenant, {date, from})`, which answers what hosted_backup.js's
+// createSignIn); `inviteAddress(email)`, which answers the registry's `{member}` with a null
+// `tenant_id` for an address invited with no tenant, or `{refused, status}`, `pendingInvites()` and
+// `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `restore(tenant, {date, from})`, which answers what hosted_backup.js's
 // restoreExport does, and `backup()`, today's backup's summary; `deletion(tenant)`, what deleting
 // it would remove, and `deleteTenant(tenant)`, which deletes it and answers what went or
 // `{refused, status}`. For readers:
@@ -372,6 +377,32 @@ async function operatorRoute(request, url, env, deps) {
     if (request.method !== "POST") return json({ error: "backup takes POST" }, 405);
     if (crossSite(request)) return json({ error: "backup is posted from this site or with curl, not from another site" }, 403);
     return json(await deps.backup());
+  }
+
+  // A new reader's invitation, which names no tenant: their first sign-in makes it (ADR-0064). The
+  // invitation is the address's first link, as a tenant's invite mails one. None of the three
+  // reaches a tenant's data, so, like the waitlist's, none is recorded in the audit log.
+  if (url.pathname === "/hosted/invite") {
+    if (request.method !== "POST") return json({ error: "invite takes POST" }, 405);
+    if (crossSite(request)) return json({ error: "invite is posted from this site or with curl, not from another site" }, 403);
+    const answer = await deps.inviteAddress(await bodyEmail(request));
+    if (answer.refused) return json({ error: answer.refused }, answer.status);
+    const mail = await deps.signIn(answer.member.email, { invitation: true });
+    return json({ ...answer.member, mail }, mail.error ? 502 : 200);
+  }
+
+  if (url.pathname === "/hosted/invites") {
+    if (request.method !== "GET") return json({ error: "invites takes GET" }, 405);
+    return json(await deps.pendingInvites());
+  }
+
+  if (url.pathname === "/hosted/invite/revoke") {
+    if (request.method !== "POST") return json({ error: "invite/revoke takes POST" }, 405);
+    if (crossSite(request)) {
+      return json({ error: "invite/revoke is posted from this site or with curl, not from another site" }, 403);
+    }
+    const answer = await deps.revokeInvite(await bodyEmail(request));
+    return answer.refused ? json({ error: answer.refused }, answer.status) : json(answer.revoked);
   }
 
   if (url.pathname === "/hosted/waitlist") {

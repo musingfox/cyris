@@ -16,8 +16,9 @@ export const ADDRESS_BYTES = 16;
 
 // RFC 4648 base32 in lower case: no "+" for a subscription form to refuse or strip, no
 // look-alike case for a reader to mistype, and only characters every mail system takes in a
-// local part.
-const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
+// local part. A new tenant's id is drawn from it too (tenant_registry.js `newTenantId`).
+export const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
+const ALPHABET = BASE32;
 
 // An address's shape: 128 bits are 26 base32 characters, the last carrying 3 bits.
 // grade A: 16 random bytes in lowercase base32 are 26 characters; base32 in one case has no + for a

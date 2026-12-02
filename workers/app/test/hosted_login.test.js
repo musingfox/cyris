@@ -8,7 +8,9 @@ import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { createSignIn, returnTo, signInMail } from "../src/hosted_login.js";
 import { SITE_POLICY, votePolicy } from "../src/hosted_pages.js";
-import { seedTenant } from "../src/hosted_seed.js";
+import { seedSchedule, seedTenant, startSettings } from "../src/hosted_seed.js";
+import { HOURS_A_RUN_MAY_START } from "../src/hosted.js";
+import { MIGRATIONS } from "../src/tenant_migrations.js";
 import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
@@ -364,6 +366,129 @@ describe("signing in to a hosted tenant", () => {
   });
 });
 
+// The operator's invitation of a reader with no tenant yet, whose first sign-in makes it (ADR-0064).
+describe("an address the operator invites with no tenant", () => {
+  const SEEDED = ["alpha", "bravo", "charlie"];
+  const registered = async () => (await tenantRegistry(env).tenants()).map((row) => row.id);
+  const madeTenants = async () => (await registered()).filter((id) => !SEEDED.includes(id));
+  const inviteDee = () => call("/hosted/invite", { method: "POST", operator: true, body: { email: "Dee@Example.com" } });
+  const open = (mail) => call("/login/confirm", { method: "POST", form: { token: linkToken(mail) } });
+  const settingKeys = (db) => db.query("SELECT key FROM settings ORDER BY key").rows.map((row) => row.key);
+
+  it("mails its first link and makes no tenant and no database until it is opened", async () => {
+    const invited = await inviteDee();
+
+    expect(invited.status).toBe(200);
+    expect(await invited.json()).toMatchObject({ email: "dee@example.com", tenant_id: null, mail: { sent: true, tenant: null } });
+    expect(bound.MAIL.sent.at(-1).to).toBe("dee@example.com");
+    expect(await registered()).toEqual(SEEDED);
+    expect(bound.TENANT_DB.gets).toEqual([]);
+    expect(await (await call("/hosted/invites", { operator: true })).json()).toEqual([{ email: "dee@example.com", created_at: "2026-11-20T06:00:00+00:00" }]);
+  });
+
+  it("makes one tenant of a random id at the first sign-in, its database set up for onboarding, with no source and the seed's hour", async () => {
+    await inviteDee();
+
+    const opened = await open(bound.MAIL.sent.at(-1));
+
+    expect(opened.status).toBe(303);
+    expect(opened.headers.get("Location")).toBe("/");
+    const [made] = await madeTenants();
+    expect(made).toMatch(/^[a-z2-7]{12}$/);
+    expect(made).not.toContain("dee");
+    expect(rows("sessions").find((row) => row.email === "dee@example.com").tenant_id).toBe(made);
+    // The seed's one hour, spread by the id, in UTC, as the operator's seed gives a tenant
+    // (ADR-0042); the reader changes it in onboarding.
+    const { times } = seedSchedule(SEED, made, HOURS_A_RUN_MAY_START);
+    expect(await tenantRegistry(env).tenant(made)).toMatchObject({ status: "active", digest_times: JSON.stringify(times), timezone: "UTC" });
+    expect([...new Set(bound.TENANT_DB.gets.map((get) => get.name))]).toEqual([made]);
+    const db = bound.TENANT_DB.getByName(made);
+    expect(db.query("SELECT id FROM schema_migrations ORDER BY rowid").rows.map((row) => row.id)).toEqual(MIGRATIONS.map((step) => step.id));
+    expect(Object.keys(db.tables())).toEqual(expect.arrayContaining(["settings", "sources", "hosted_pages", "articles", "hosted_votes", "newsletters"]));
+    // The starting settings, and the registry's schedule copied in, as the seed copies it.
+    expect(settingKeys(db)).toEqual([...Object.keys(startSettings(STARTING_VALUES, SEED)), "general.digest_schedule", "general.timezone"].sort());
+    expect(db.settings(["general.digest_schedule", "general.timezone"])).toEqual({ "general.digest_schedule": times, "general.timezone": "UTC" });
+    expect(db.settings(["digest.output_language"])).toEqual({ "digest.output_language": "en" });
+    expect(db.query("SELECT count(*) AS n FROM sources").rows[0].n).toBe(0);
+  });
+
+  it("opens that one tenant at every later sign-in, keeping what its reader set, and makes no second database", async () => {
+    await inviteDee();
+    await open(bound.MAIL.sent.at(-1));
+    const [made] = await madeTenants();
+    const db = bound.TENANT_DB.getByName(made);
+    db.query("UPDATE settings SET value = ? WHERE key = 'digest.output_language'", [JSON.stringify("zh-Hant")]);
+    await tenantRegistry(env).setSchedule(made, { times: ["06:00"], timeZone: "Asia/Taipei" });
+    const objects = [...bound.TENANT_DB.objects.keys()];
+
+    vi.setSystemTime(new Date(Date.now() + SIGN_IN_GAP_MS + 1000));
+    const again = await signIn("dee@example.com");
+    const reinvited = await inviteDee();
+    const third = await open(bound.MAIL.sent.at(-1));
+
+    expect(again.confirmed.status).toBe(303);
+    expect(third.status).toBe(303);
+    expect(await reinvited.json()).toMatchObject({ email: "dee@example.com", tenant_id: made });
+    expect(await madeTenants()).toEqual([made]);
+    expect([...bound.TENANT_DB.objects.keys()]).toEqual(objects);
+    expect(rows("sessions").filter((row) => row.email === "dee@example.com").map((row) => row.tenant_id)).toEqual([made, made, made]);
+    expect(db.settings(["digest.output_language"])).toEqual({ "digest.output_language": "zh-Hant" });
+    expect(await tenantRegistry(env).tenant(made)).toMatchObject({ digest_times: '["06:00"]', timezone: "Asia/Taipei" });
+  });
+
+  it("is taken back with its links before it signs in, so none of them opens anything", async () => {
+    await inviteDee();
+    const mail = bound.MAIL.sent.at(-1);
+
+    const revoked = await call("/hosted/invite/revoke", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+
+    expect(revoked.status).toBe(200);
+    expect(await revoked.json()).toEqual({ email: "dee@example.com", links: 1 });
+    expect((await open(mail)).status).toBe(400);
+    expect(await madeTenants()).toEqual([]);
+    expect(await (await call("/hosted/invites", { operator: true })).json()).toEqual([]);
+    const again = await call("/hosted/invite/revoke", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    expect(again.status).toBe(404);
+    const reader = await call("/hosted/invite/revoke", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+    expect(reader.status).toBe(409);
+  });
+
+  it("mails an address that already reads a tenant a link to that tenant, and makes none", async () => {
+    const invited = await call("/hosted/invite", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+
+    expect(await invited.json()).toMatchObject({ email: "ana@example.com", tenant_id: "alpha", mail: { sent: true, tenant: "alpha" } });
+    await open(bound.MAIL.sent.at(-1));
+    expect(await madeTenants()).toEqual([]);
+  });
+
+  it("refuses an invite with no address, one posted from another site, and each route by any other method", async () => {
+    const noAddress = await call("/hosted/invite", { method: "POST", operator: true, body: {} });
+    const forged = await call("/hosted/invite", {
+      method: "POST",
+      operator: true,
+      text: JSON.stringify({ email: "dee@example.com" }),
+      headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
+    });
+    const forgedRevoke = await call("/hosted/invite/revoke", {
+      method: "POST",
+      operator: true,
+      text: JSON.stringify({ email: "ana@example.com" }),
+      headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
+    });
+
+    expect(noAddress.status).toBe(400);
+    expect(forged.status).toBe(403);
+    expect(forgedRevoke.status).toBe(403);
+    expect((await call("/hosted/invite", { operator: true })).status).toBe(405);
+    expect((await call("/hosted/invites", { method: "POST", operator: true })).status).toBe(405);
+    expect((await call("/hosted/invite/revoke", { operator: true })).status).toBe(405);
+    expect(rows("pending_members")).toEqual([]);
+    expect(bound.MAIL.sent).toEqual([]);
+    // The reader host serves none of them, and the operator host none without Access.
+    expect((await call("/hosted/invite", { method: "POST", body: { email: "dee@example.com" } })).status).toBe(403);
+  });
+});
+
 describe("returning to the page that sent the reader to sign in", () => {
   // Every `next` that names no page of this site: another host, written every way a browser
   // reads as one, and this host's own non-page paths.
@@ -630,6 +755,8 @@ describe("the operator's routes and a tenant session", () => {
   it("refuse a tenant session the query route into its own tenant, and every route the other cards added", async () => {
     const { session } = await signIn("ana@example.com");
     bound.TENANT_DB.gets.length = 0;
+    // The sign-in set alpha up, the seed's hour among it (ADR-0064); no route below changes it.
+    const before = await tenantRegistry(env).tenant("alpha");
     const query = { sql: "SELECT key, value FROM settings", params: [] };
 
     const own = await call("/hosted/tenants/alpha/query", { method: "POST", session, body: query });
@@ -650,7 +777,7 @@ describe("the operator's routes and a tenant session", () => {
     }
     expect(bound.TENANT_DB.gets).toEqual([]);
     expect(rows("inbound_addresses")).toEqual([]);
-    expect(await tenantRegistry(env).tenant("alpha")).toMatchObject({ digest_times: null, timezone: null });
+    expect(await tenantRegistry(env).tenant("alpha")).toEqual(before);
 
     // The same query with the operator's Access sign-in is answered, so the 403 was the credential's.
     const operator = await call("/hosted/tenants/alpha/query", { method: "POST", operator: true, body: query });

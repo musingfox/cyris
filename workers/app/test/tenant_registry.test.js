@@ -14,7 +14,7 @@ import {
   SIGN_IN_TENANT_DAILY_CAP,
   SIGN_IN_TTL_MS,
 } from "../src/hosted_session.js";
-import { REGISTRY_NAME, REGISTRY_SCHEMA, TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
+import { REGISTRY_NAME, REGISTRY_SCHEMA, TENANT_ID_LENGTH, TenantRegistry, newTenantId, refuseTenantId, tenantRegistry } from "../src/tenant_registry.js";
 import { TENANT_STATUSES } from "../src/tenant_status.js";
 import { DEFAULT_DAILY_RUN_CAP, DEFAULT_MAX_DIGEST_TIMES } from "../src/run_queue.js";
 import { SCHEMA_SQL, alarmStorage, drainAlarms, namespace, registryNamespace, registryObject, sqlStorage } from "./sql_storage.js";
@@ -267,6 +267,170 @@ describe("the registry's sign-in", () => {
 
 // The registry's schema as main (62eefb3d) created it, before the hosted beta's cards: a deployed
 // registry may hold exactly these tables and rows when the combined Worker first starts it.
+// The operator's invitation of an address that has no tenant yet, and the first sign-in that makes
+// one (ADR-0064).
+describe("an address invited with no tenant", () => {
+  const rows = (registry, table) => registry.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray();
+  // Ids handed out in turn, in place of random ones.
+  const ids = (...list) => () => list.shift();
+
+  function invited(email = "ana@example.com") {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    registry.invite("alpha", "al@example.com", { now: AT });
+    expect(registry.inviteAddress(email, { now: AT })).toEqual({ member: { email: normalized(email), tenant_id: null, created_at: STAMP } });
+    return registry;
+  }
+  const normalized = (email) => email.trim().toLowerCase();
+
+  it("puts the address on the list with no tenant, and registers none", () => {
+    const registry = invited("  Ana@Example.COM ");
+
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha"]);
+    expect(registry.pendingInvites()).toEqual([{ email: "ana@example.com", created_at: STAMP }]);
+    expect(registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true })).toEqual({
+      tenant: null,
+      expires_at: "2026-11-18T06:15:00+00:00",
+    });
+    expect(rows(registry, "invites").find((row) => row.code === "h-ana")).toMatchObject({ email: "ana@example.com", tenant_id: null });
+    expect(registry.inviteAddress("not an address")).toMatchObject({ status: 400 });
+  });
+
+  it("registers one active tenant at the first sign-in, binds the address to it and opens its session", () => {
+    const registry = invited();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
+
+    const opened = registry.redeemSignIn("h-ana", "s-ana", { now: later(1000), newId: ids("k7q2mxw4ab3c") });
+
+    expect(opened).toEqual({ tenant: "k7q2mxw4ab3c", expires_at: "2026-12-02T06:00:01+00:00", created: true });
+    expect(registry.tenant("k7q2mxw4ab3c")).toMatchObject({ status: "active", digest_times: null, timezone: null });
+    expect(registry.members("k7q2mxw4ab3c", { now: later(1000) })).toEqual([{ email: "ana@example.com", created_at: "2026-11-18T06:00:01+00:00", sessions: 1 }]);
+    expect(registry.session("s-ana", { now: later(1000) })).toMatchObject({ tenant_id: "k7q2mxw4ab3c", email: "ana@example.com" });
+    expect(registry.pendingInvites()).toEqual([]);
+    expect(rows(registry, "invites").map((row) => row.tenant_id)).toEqual(["k7q2mxw4ab3c"]);
+  });
+
+  it("opens the tenant the first link made from every later link of the address, and makes no other", () => {
+    const registry = invited();
+    registry.issueSignIn("ana@example.com", "h-1", { now: AT, invitation: true });
+    registry.issueSignIn("ana@example.com", "h-2", { now: AT, invitation: true });
+
+    const first = registry.redeemSignIn("h-1", "s-1", { now: later(1000), newId: ids("k7q2mxw4ab3c") });
+    const second = registry.redeemSignIn("h-2", "s-2", { now: later(2000), newId: ids("zzzzzzzzzzzz") });
+    registry.issueSignIn("ana@example.com", "h-3", { now: later(SIGN_IN_GAP_MS + 3000) });
+    const third = registry.redeemSignIn("h-3", "s-3", { now: later(SIGN_IN_GAP_MS + 4000), newId: ids("yyyyyyyyyyyy") });
+
+    expect([first.tenant, second.tenant, third.tenant]).toEqual(["k7q2mxw4ab3c", "k7q2mxw4ab3c", "k7q2mxw4ab3c"]);
+    expect([first.created, second.created, third.created]).toEqual([true, undefined, undefined]);
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha", "k7q2mxw4ab3c"]);
+  });
+
+  it("takes no id a tenant ever held, a deleted one's included, and none that is reserved", () => {
+    const registry = invited();
+    registry.register("aaaaaaaaaaaa", { now: AT });
+    registry.register("bbbbbbbbbbbb", { now: AT });
+    registry.deleteTenant("bbbbbbbbbbbb", { now: AT });
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
+
+    const opened = registry.redeemSignIn("h-ana", "s-ana", { now: AT, newId: ids("aaaaaaaaaaaa", "bbbbbbbbbbbb", "settings", "cccccccccccc") });
+
+    expect(opened.tenant).toBe("cccccccccccc");
+  });
+
+  it("mints an id from random bytes alone, the same for any address, never the reader's name or address", () => {
+    const bytes = Uint8Array.from({ length: TENANT_ID_LENGTH }, (_, i) => i * 37);
+    const fixed = (into) => into.set(bytes.subarray(0, into.length)) ?? into;
+    const expected = newTenantId(fixed);
+
+    for (const email of ["ana.lopez@example.com", "bea@cyris.example"]) {
+      const registry = invited(email);
+      registry.issueSignIn(email, `h-${email}`, { now: AT, invitation: true });
+      vi.spyOn(crypto, "getRandomValues").mockImplementation(fixed);
+      const { tenant } = registry.redeemSignIn(`h-${email}`, `s-${email}`, { now: AT });
+      vi.restoreAllMocks();
+      expect(tenant).toBe(expected);
+      for (const part of email.split(/[@.]/)) expect(tenant).not.toContain(part);
+    }
+  });
+
+  it("mints 12 lowercase base32 characters, an id a tenant may take, different each time", () => {
+    const minted = Array.from({ length: 500 }, () => newTenantId());
+
+    expect(TENANT_ID_LENGTH).toBe(12);
+    for (const id of minted) {
+      expect(id).toMatch(/^[a-z2-7]{12}$/);
+      expect(id).toMatch(TENANT);
+      expect(refuseTenantId(id)).toBeNull();
+    }
+    expect(new Set(minted).size).toBe(minted.length);
+  });
+
+  it("answers an address that already reads a tenant as that tenant's member, and keeps an invited one's row", () => {
+    const registry = invited();
+
+    expect(registry.inviteAddress("al@example.com", { now: later(1000) })).toEqual({
+      member: { email: "al@example.com", tenant_id: "alpha", created_at: STAMP },
+    });
+    expect(registry.inviteAddress("ana@example.com", { now: later(1000) })).toEqual({
+      member: { email: "ana@example.com", tenant_id: null, created_at: STAMP },
+    });
+    expect(registry.invite("alpha", "ana@example.com")).toMatchObject({ status: 409 });
+  });
+
+  it("lets a reader the operator invited ask for a link at /login, under the gap and the caps on its own address", () => {
+    const registry = invited();
+
+    expect(registry.issueSignIn("ana@example.com", "h-1", { now: AT })).toMatchObject({ tenant: null });
+    expect(registry.issueSignIn("ana@example.com", "h-2", { now: later(1000) }).refused).toMatch(/less than a minute/);
+    for (let i = 1; i < SIGN_IN_ADDRESS_CAP; i++) {
+      expect(registry.issueSignIn("ana@example.com", `h-a${i}`, { now: later(i * (SIGN_IN_GAP_MS + 1000)) }).tenant).toBeNull();
+    }
+    expect(registry.issueSignIn("ana@example.com", "h-over", { now: later(SIGN_IN_ADDRESS_CAP * (SIGN_IN_GAP_MS + 1000)) })).toMatchObject({ capped: "address" });
+    // Another invited address is held by none of ana's asks.
+    registry.inviteAddress("cy@example.com", { now: AT });
+    expect(registry.issueSignIn("cy@example.com", "h-cy", { now: later(1000) })).toMatchObject({ tenant: null });
+  });
+
+  it("leaves no address invited alone once the operator invites it to a tenant, and its links open that tenant", () => {
+    const registry = invited();
+    registry.register("charlie", { now: AT });
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
+
+    expect(registry.invite("charlie", "ana@example.com", { now: later(1000) }).member).toMatchObject({ tenant_id: "charlie" });
+
+    expect(registry.pendingInvites()).toEqual([]);
+    expect(rows(registry, "pending_members")).toEqual([]);
+    expect(registry.revokeInvite("ana@example.com")).toMatchObject({ status: 409 });
+    expect(registry.redeemSignIn("h-ana", "s-ana", { now: later(2000), newId: ids("zzzzzzzzzzzz") })).toMatchObject({ tenant: "charlie" });
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha", "charlie"]);
+  });
+
+  it("clears an invited address's row once a link finds it already reads a tenant", () => {
+    const registry = invited();
+    registry.register("charlie", { now: AT });
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
+    // A member row the address gained some other way, its row of an address invited alone left behind.
+    registry.ctx.storage.sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES ('ana@example.com', 'charlie', ?)", STAMP);
+
+    expect(registry.redeemSignIn("h-ana", "s-ana", { now: later(1000), newId: ids("zzzzzzzzzzzz") })).toMatchObject({ tenant: "charlie" });
+
+    expect(registry.pendingInvites()).toEqual([]);
+    expect(rows(registry, "invites").map((row) => row.tenant_id)).toEqual(["charlie"]);
+  });
+
+  it("takes an invited address off the list with its links, so none of them opens anything", () => {
+    const registry = invited();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
+
+    expect(registry.revokeInvite("ana@example.com")).toEqual({ revoked: { email: "ana@example.com", links: 1 } });
+    expect(registry.redeemSignIn("h-ana", "s-ana", { now: AT })).toBeNull();
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha"]);
+    expect(registry.issueSignIn("ana@example.com", "h-again", { now: AT })).toEqual({ refused: "not invited" });
+    expect(registry.revokeInvite("ana@example.com")).toMatchObject({ status: 404 });
+    expect(registry.revokeInvite("al@example.com")).toEqual({ refused: "al@example.com reads alpha; revoke it from that tenant", status: 409 });
+  });
+});
+
 const MAIN_REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (id TEXT PRIMARY KEY, status TEXT NOT NULL, digest_times TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS invites (code TEXT PRIMARY KEY, email TEXT NOT NULL, tenant_id TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT);
@@ -345,7 +509,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "inbound_addresses", "invites", "members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "inbound_addresses", "invites", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
@@ -710,6 +874,9 @@ function scheduled(TENANT_DB, tenant) {
   ]) {
     db.query("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)", [key, JSON.stringify(value), STAMP]);
   }
+  // One source, as every seeded tenant has, so the tick runs it (ADR-0064); a newsletter one, so its
+  // poll fetches nothing.
+  db.query("INSERT INTO sources (name, url, type, config) VALUES ('Letter', NULL, 'newsletter', '{}')");
 }
 
 describe("the hosted Worker's hourly tick", () => {
@@ -732,6 +899,8 @@ describe("the hosted Worker's hourly tick", () => {
     await registry.register("echo");
     for (const tenant of ["alpha", "bravo", "delta", "echo"]) {
       await registry.setSchedule(tenant, { times: ["08:00", "20:00"], timeZone: "UTC", maxDigestTimes: 2 });
+      // Each with its reader, as a tenant the tick runs has (ADR-0064).
+      await registry.invite(tenant, `reader@${tenant}.example`);
     }
     await registry.deleteTenant("echo");
     await registry.tenantErased("echo");

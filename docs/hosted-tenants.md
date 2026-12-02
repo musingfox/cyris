@@ -404,7 +404,8 @@ For a tenant the registry holds no schedule for, the seed also sets one in the r
 digest hour in UTC, taken from a hash of the tenant id over every hour but 04:00 to 06:00, the
 backup's and its check's (`spreadHour` in `workers/app/src/hosted_seed.js`). Each tenant always
 gets the same hour, and tenants seeded together get different hours most of the time: `alpha`
-gets 08:00 and `bravo` 00:00. The tick starts that tenant's runs from then on. A tenant that has
+gets 08:00 and `bravo` 00:00. The tick starts that tenant's runs from then on, once it has a
+reader (step 10): a tenant no one can read is polled and runs only when you start it (step 7). A tenant that has
 a schedule keeps it, and the seed writes that schedule into its settings instead.
 
 Each answer names the tenant, how many settings it wrote, its sources, how many tables it has and
@@ -593,7 +594,8 @@ your webhook's alert and in that tenant's Workers Logs. A run the registry recor
 has its reason in `runs`. A `lost` row is a run whose container never reported its stop within
 20 minutes; the row above it is the same issue, queued again.
 
-The hourly tick also queues each active tenant's run at the hour step 5 scheduled. A check
+The hourly tick also queues each active tenant's run at the hour step 5 scheduled, once its
+reader is invited (step 10). A check
 after that hour counts two runs, this step's and the tick's, and each is still that tenant's own.
 To see each tenant woken at its own hour, run `check` after both tenants' hours have passed. In each report, every
 `digest_runs` row's `finished_at` falls a few minutes after one of that tenant's hours, and its
@@ -883,9 +885,45 @@ It answers 502 and names what is missing when the Worker has no `MAIL` binding, 
 code when the send was refused. `E_RECIPIENT_NOT_ALLOWED` there means that no sending domain is
 onboarded yet. Either way the address stays on the list. It answers 409 when the tenant already
 has a reader: to change a reader's address, `revoke` the old one first, which ends its sessions,
-then invite the new one. A tenant invited to before ADR-0060 may still list more than one
+then invite the new one to the same tenant, `scripts/hosted.sh invite alpha new@example.net`. The
+one-argument `invite new@example.net` makes the new address a tenant of its own instead, and leaves
+the old one with no reader: the tick still polls a tenant with no reader but queues none of its
+runs, so it starts no container until a reader is invited to it, and `delete-tenant` removes it
+for good. A tenant invited to before ADR-0060 may still list more than one
 address: run `scripts/hosted.sh members` for each tenant, and revoke every address but its
 reader's.
+
+### A new reader, invited by address alone
+
+A new reader needs no tenant of yours first. Invite their address alone:
+
+```bash
+scripts/hosted.sh invite reader@example.net
+```
+
+This runs `POST /hosted/invite` with the address in a JSON body and mails the same invitation,
+answering as the tenant's invite does, with a `tenant_id` of `null`. It registers no tenant and
+touches no database: the address waits on the invite list, `scripts/hosted.sh invites` lists it,
+and `scripts/hosted.sh revoke-invite reader@example.net` takes it off with every link mailed to it,
+before it signs in. None of the three reaches a tenant's data, so, like the waitlist's routes, none
+is in the audit log.
+
+The reader's first sign-in makes their tenant
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)): an id of
+12 random lowercase base32 characters, drawn from nothing of theirs, registered `active`, with
+their address its one reader. Their tenant is set up before the sign-in sends them on: both
+schemas, every versioned step recorded, the starting settings the seed writes with no source, and
+the seed's one hour, spread by the id, in UTC, until the reader picks theirs. Workers Logs shows `tenant made at its reader's first sign-in` with the id, which
+every tenant route then takes as it takes `alpha`. Every later link of that address, and an
+invitation sent again, opens the same tenant. Each sign-in sets the tenant up again and changes
+nothing it holds, so a setup cut short, which logs `tenant not set up`, is finished at the
+reader's next sign-in. Every reader's sign-in does this, `alpha`'s and `bravo`'s too: a tenant you
+seeded holds all of it already, but one whose reader you invited before step 5's seed gets the
+starting settings and the seed's hour at that reader's first sign-in. If the first sign-in draws no
+free id in eight tries, as good as never at 60 bits, its link is spent and no tenant is made; the
+reader asks for another at `READER_URL/login`. An address that already reads a tenant is mailed a link to that tenant and
+makes none. While the tenant has no source, it waits for onboarding: the tick polls it, logs
+`waiting for onboarding: no source, so no run is queued` and starts no container for it.
 
 Then check each of these, and keep the result:
 
@@ -983,7 +1021,9 @@ The pages also make promises that only you keep; nothing in the code does it for
   one, but the policy says each digest has one reader.
 - **A tenant id is not the reader.** The policy says what stays after a deletion is kept under the
   digest's id and holds no email address, so never derive a tenant id from its reader's name or
-  email address: the id outlives the deletion in the registry's row, runs, spend and audit log.
+  email address: the id outlives the deletion in the registry's row, runs, spend and audit log. An
+  address invited alone gets a random id, so this holds for it by itself; `register` takes the id
+  you type.
 - **A change that affects readers is mailed first.** Before a change to either page that touches a
   reader's rights or obligations, or how their data is collected, processed or used (what is
   collected, who receives it), takes effect, mail it to every reader

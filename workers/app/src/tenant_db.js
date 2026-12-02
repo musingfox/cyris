@@ -10,13 +10,13 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import { dumpObject, restoreObject } from "./sqlite_dump.js";
-import { SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
-import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE } from "./hosted_settings_rules.js";
+import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
+import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE } from "./hosted_settings_rules.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
 import { queueVote } from "./tenant_votes.js";
 import { reviewsOf } from "./source_review.js";
-import { migrateTenant } from "./tenant_migrations.js";
+import { MIGRATIONS, migrateTenant } from "./tenant_migrations.js";
 
 // The host the container queries; `GATEWAY_ORIGIN` in src/cyris/adapters/store/tenant_gateway.py
 // names the same one, and tests/test_hosted_config.py holds the two together.
@@ -36,10 +36,6 @@ export const TENANT = /^[a-z0-9-]{1,40}$/;
 // grade A: a run makes about 123 queries, measured fast with the container and the objects in one
 // region (ADR-0028).
 export const LOCATION_HINT = "wnam";
-
-// The sources that count toward the policy's `max_sources`: every row but a stopped one.
-const COUNTED_SOURCES =
-  "SELECT count(*) AS n FROM sources WHERE coalesce(json_extract(config, '$.review'), '') != 'declined'";
 
 export const tenantDb = (env, tenant) => env.TENANT_DB.getByName(tenant, { locationHint: LOCATION_HINT });
 
@@ -104,11 +100,11 @@ export class TenantDb extends DurableObject {
   }
 
   // Both schemas and every pending step (tenant_migrations.js); a step that fails is logged and
-  // kept, and the next entry tries again.
-  #migrate() {
+  // kept, and the next entry tries again. `create` gives an object that holds none its schema.
+  #migrate({ create = false } = {}) {
     this.#pending = false;
     try {
-      migrateTenant(this.ctx.storage);
+      migrateTenant(this.ctx.storage, MIGRATIONS, { create });
       this.#unmigrated = null;
     } catch (error) {
       this.#unmigrated = error;
@@ -177,6 +173,25 @@ export class TenantDb extends DurableObject {
     const unmigrated = this.#unmigratedReason();
     if (unmigrated) return { refused: unmigrated.message, status: 503 };
     return queueVote(this.ctx.storage, vote);
+  }
+
+  // A tenant's database as its onboarding needs it, set up at its reader's sign-in (ADR-0064): both
+  // schemas with every step recorded, then each of `settings`, [key, value] pairs, the tenant does
+  // not hold yet, in one transaction. A setting it holds is kept and no source is written, so
+  // setting a tenant up again, at any later sign-in, keeps what its reader chose, finishes a setup
+  // cut short, and leaves a tenant with no source waiting for onboarding (ADR-0020). Answers
+  // `{settings}`, how many it added; throws for an erased object or a step that failed.
+  provision(settings, now = new Date()) {
+    this.#refuseErased();
+    this.#migrate({ create: true });
+    if (this.#unmigrated) throw this.#unmigrated;
+    const storage = this.ctx.storage;
+    const total = () => storage.sql.exec("SELECT total_changes() AS n").one().n;
+    const before = total();
+    storage.transactionSync(() => {
+      for (const [key, value] of settings) storage.sql.exec(SETTING_ADD, key, JSON.stringify(value), stamp(now));
+    });
+    return { settings: total() - before };
   }
 
   // The tenant's own settings a reader may see, as values: by default every writable key and the

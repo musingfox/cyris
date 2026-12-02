@@ -1,5 +1,7 @@
-// The operator's seed of one hosted tenant, and the report that shows what its database holds.
-// STUB: per-tenant onboarding replaces the seed. The route seeds only a tenant the operator's
+// The operator's seed of one hosted tenant, the settings a tenant its reader's first sign-in made
+// starts with (ADR-0064), and the report that shows what its database holds. The seed writes the
+// operator's own tenants, `alpha` and `bravo`, sources included; a new reader's tenant gets no
+// source and picks its own in onboarding (ADR-0020). The route seeds only a tenant the operator's
 // registry holds (hosted_router.js). Both run on a TenantDb stub's `query` and `tables`, so a
 // test hands them an object over local SQLite. No workerd-only imports: vitest runs this under Node.
 
@@ -8,6 +10,10 @@ import { latestPage, sha256Hex } from "./hosted_pages.js";
 export const SETTING_UPSERT =
   "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) " +
   "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at";
+// A setting written only when the tenant holds none of that key: a new tenant's start, which a
+// later sign-in writes again without undoing what its reader chose.
+export const SETTING_ADD =
+  "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO NOTHING";
 export const SOURCE_UPSERT =
   "INSERT INTO sources (name, url, type, config) VALUES (?, ?, ?, ?) " +
   "ON CONFLICT(name) DO UPDATE SET url = excluded.url, type = excluded.type, config = excluded.config";
@@ -23,6 +29,16 @@ export const seedSettings = (startingValues, seed, schedule) => ({
   [SCHEDULE_KEY]: schedule.times,
   [TIMEZONE_KEY]: schedule.timeZone,
 });
+
+// The settings a tenant its reader's first sign-in made starts with (ADR-0064): every starting
+// value, then the seed's own over them (the policy's provider and model, the output language and
+// blank notify targets), but not the schedule's hours and zone, the registry's, which the reader
+// picks in onboarding. Until then the tick polls the tenant and queues no run (ADR-0032), so a
+// tenant whose reader never finished onboarding starts no container.
+export function startSettings(startingValues, seed) {
+  const { [SCHEDULE_KEY]: _times, [TIMEZONE_KEY]: _zone, ...settings } = { ...startingValues, ...seed.settings };
+  return settings;
+}
 
 // A new tenant's digest hour, so that tenants seeded together are not all due in one hour and
 // queued behind each other (ADR-0042). The rule: the 32-bit FNV-1a hash of the tenant id, taken
