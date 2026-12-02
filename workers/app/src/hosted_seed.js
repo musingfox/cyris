@@ -67,8 +67,9 @@ export const stamp = (now) => `${now.toISOString().slice(0, 19)}+00:00`;
 // Writes the schema and the hosted tables (hosted_schema.sql: the tenant's pages), then the
 // settings, with `schedule`'s hours and zone, and the sources, into a tenant's database, and says
 // what it wrote. Every write is an
-// upsert, so seeding again puts these values back and leaves any other row alone. The
-// container's first run applies the schema's versioned steps.
+// upsert, so seeding again puts these values back and leaves any other row alone. The tenant's
+// object records the schema's versioned steps as it next wakes (tenant_migrations.js, ADR-0063);
+// on the fresh schema this writes, none of them changes anything.
 export async function seedTenant({
   db,
   tenant,

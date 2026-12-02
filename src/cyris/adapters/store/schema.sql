@@ -13,7 +13,7 @@
 -- construction — every statement is CREATE ... IF NOT EXISTS and none seed a row
 -- — so do not add anything here that would not survive being re-run hourly.
 -- That covers first creation only. A database that already exists is changed by a
--- versioned step in adapters/store/migrations.py (ADR-0016), never by an edit here:
+-- versioned step in adapters/store/migrations.json (ADR-0016), never by an edit here:
 -- an ADD COLUMN written here would reach a fresh deployment and never an existing one.
 -- See docs/architecture.md §6, *A first boot creates its own tables*.
 --
@@ -324,7 +324,7 @@ CREATE TABLE IF NOT EXISTS suppressions (
 );
 CREATE INDEX IF NOT EXISTS idx_suppressions_until ON suppressions(until);
 
--- Which versioned steps (adapters/store/migrations.py) this database has recorded.
+-- Which versioned steps (adapters/store/migrations.json) this database has recorded.
 -- One row per step id, written once the step has run or its precondition shows it
 -- is not needed; an id here that the code does not know is left alone.
 CREATE TABLE IF NOT EXISTS schema_migrations (

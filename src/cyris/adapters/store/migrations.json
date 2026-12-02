@@ -1,0 +1,28 @@
+{
+  "_comment": "The versioned steps that change a database an earlier schema.sql built (ADR-0016), in the order they run. Two runtimes read this one list: migrations.py, which a run, a ui container and the CLI apply on every boot, and workers/app/src/tenant_migrations.js, which a hosted tenant's Durable Object applies as it wakes (ADR-0063). `requires` is a column the table must have (`present`) or lack before the step's SQL runs; when it does not hold, the step is recorded and its SQL skipped. A step's statements run as one script, so order them so an interrupted run is finished by the next one: data rewrites first, the rename of the column `requires` reads last. Append a step; never edit or reorder one a database may have recorded.",
+  "steps": [
+    {
+      "id": "0001_tier_to_lane",
+      "statements": [
+        "UPDATE sources SET config = json_set(json_remove(config, '$.tier'), '$.lane', CASE json_extract(config, '$.tier') WHEN 'filter' THEN 'skim' WHEN 'summarize' THEN 'read' WHEN 'fan' THEN 'follow' ELSE json_extract(config, '$.tier') END) WHERE CASE WHEN json_valid(config) THEN json_type(config, '$.tier') END IS NOT NULL",
+        "UPDATE stored_articles SET source_tier = CASE source_tier WHEN 'filter' THEN 'skim' WHEN 'summarize' THEN 'read' WHEN 'fan' THEN 'follow' ELSE source_tier END WHERE source_tier IN ('filter', 'summarize', 'fan')",
+        "ALTER TABLE stored_articles RENAME COLUMN source_tier TO source_lane"
+      ],
+      "requires": { "table": "stored_articles", "column": "source_tier", "present": true }
+    },
+    {
+      "id": "0002_stored_articles_image_url",
+      "statements": ["ALTER TABLE stored_articles ADD COLUMN image_url TEXT"],
+      "requires": { "table": "stored_articles", "column": "image_url", "present": false }
+    },
+    {
+      "_comment": "The area skeleton is gone (ADR-0046): a source's `area_id` key first, then the two tables. Every statement is a no-op on a database that never had them, so the step needs no precondition, and one cut short is finished by the next boot.",
+      "id": "0003_drop_areas",
+      "statements": [
+        "UPDATE sources SET config = json_remove(config, '$.area_id') WHERE CASE WHEN json_valid(config) THEN json_type(config, '$.area_id') END IS NOT NULL",
+        "DROP TABLE IF EXISTS area_birth_threshold",
+        "DROP TABLE IF EXISTS areas"
+      ]
+    }
+  ]
+}

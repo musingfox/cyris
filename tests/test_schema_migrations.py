@@ -10,7 +10,13 @@ from legacy_schema import old_db as _old_db
 from legacy_schema import recorded as _recorded
 
 from cyris.adapters.store.d1 import SCHEMA_PATH, D1Error, apply_schema
-from cyris.adapters.store.migrations import LANE_STEP, MIGRATIONS, Requires, Step
+from cyris.adapters.store.migrations import (
+    LANE_STEP,
+    MIGRATIONS,
+    MIGRATIONS_PATH,
+    Requires,
+    Step,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -398,6 +404,21 @@ def test_a_database_that_already_has_the_column_skips_the_step_and_records_it() 
 
 def test_the_schema_script_does_not_declare_the_added_column() -> None:
     assert "detail" not in SCHEMA_PATH.read_text(encoding="utf-8")
+
+
+def test_the_steps_are_the_one_list_a_hosted_tenants_object_also_runs() -> None:
+    """A hosted tenant's Durable Object runs the same steps as it wakes (ADR-0063), read from
+    the same file, so the two runtimes cannot hold two lists."""
+    listed = json.loads(MIGRATIONS_PATH.read_text(encoding="utf-8"))["steps"]
+
+    assert [
+        (
+            step.id,
+            list(step.statements),
+            step.requires and vars(step.requires),
+        )
+        for step in MIGRATIONS
+    ] == [(entry["id"], entry["statements"], entry.get("requires")) for entry in listed]
 
 
 def test_the_schema_script_does_not_index_the_added_column() -> None:

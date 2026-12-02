@@ -149,7 +149,7 @@ def chunk_rows(rows: list[Any], params_per_row: int) -> list[list[Any]]:
 
 def apply_schema(client: D1Queryable, steps: Sequence[Step] | None = None) -> None:
     """Create this build's tables on a database that does not have them yet, then run
-    the steps in migrations.py that are not recorded there.
+    the steps in migrations.json that are not recorded there.
 
     A clean Cloudflare account's D1 is empty and nothing else ever builds these
     tables, so the first boot has to. Every statement is `CREATE ... IF NOT

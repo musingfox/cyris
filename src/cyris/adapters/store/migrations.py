@@ -1,15 +1,17 @@
 """Versioned steps that change a database built by an earlier schema.
 
 `schema.sql` creates tables on a fresh database and cannot change one that exists.
-Each step here runs once per database, in order, and is recorded in
-`schema_migrations` by id. The steps run after `schema.sql` on every boot, so a
+Each step in `migrations.json` runs once per database, in order, and is recorded
+in `schema_migrations` by id. The steps run after `schema.sql` on every boot, so a
 step may assume the table shapes `schema.sql` declares.
 """
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -33,42 +35,29 @@ class Step:
     requires: Requires | None = None
 
 
-LANE_STEP = Step(
-    "0001_tier_to_lane",
-    (
-        "UPDATE sources SET config = json_set(json_remove(config, '$.tier'), '$.lane', "
-        "CASE json_extract(config, '$.tier') "
-        "WHEN 'filter' THEN 'skim' WHEN 'summarize' THEN 'read' WHEN 'fan' THEN 'follow' "
-        "ELSE json_extract(config, '$.tier') END) "
-        "WHERE CASE WHEN json_valid(config) THEN json_type(config, '$.tier') END IS NOT NULL",
-        "UPDATE stored_articles SET source_tier = CASE source_tier "
-        "WHEN 'filter' THEN 'skim' WHEN 'summarize' THEN 'read' WHEN 'fan' THEN 'follow' "
-        "ELSE source_tier END WHERE source_tier IN ('filter', 'summarize', 'fan')",
-        "ALTER TABLE stored_articles RENAME COLUMN source_tier TO source_lane",
-    ),
-    Requires("stored_articles", "source_tier", present=True),
-)
+# The steps, in the order they run: one list, which a hosted tenant's Durable Object also
+# runs as it wakes (workers/app/src/tenant_migrations.js, ADR-0063), so it is data both read.
+MIGRATIONS_PATH = Path(__file__).with_name("migrations.json")
 
-IMAGE_URL_STEP = Step(
-    "0002_stored_articles_image_url",
-    ("ALTER TABLE stored_articles ADD COLUMN image_url TEXT",),
-    Requires("stored_articles", "image_url", present=False),
-)
 
-# The area skeleton is gone (ADR-0046): a source's `area_id` key first, then the two tables.
-# Every statement is a no-op on a database that never had them, so the step needs no
-# precondition, and one cut short is finished by the next boot.
-DROP_AREAS_STEP = Step(
-    "0003_drop_areas",
-    (
-        "UPDATE sources SET config = json_remove(config, '$.area_id') "
-        "WHERE CASE WHEN json_valid(config) THEN json_type(config, '$.area_id') END IS NOT NULL",
-        "DROP TABLE IF EXISTS area_birth_threshold",
-        "DROP TABLE IF EXISTS areas",
-    ),
-)
+def _step(entry: dict[str, Any]) -> Step:
+    requires = entry.get("requires")
+    return Step(
+        entry["id"],
+        tuple(entry["statements"]),
+        Requires(**requires) if requires is not None else None,
+    )
 
-MIGRATIONS: tuple[Step, ...] = (LANE_STEP, IMAGE_URL_STEP, DROP_AREAS_STEP)
+
+MIGRATIONS: tuple[Step, ...] = tuple(
+    _step(entry) for entry in json.loads(MIGRATIONS_PATH.read_text(encoding="utf-8"))["steps"]
+)
+_BY_ID = {step.id: step for step in MIGRATIONS}
+
+LANE_STEP = _BY_ID["0001_tier_to_lane"]
+IMAGE_URL_STEP = _BY_ID["0002_stored_articles_image_url"]
+# The area skeleton is gone (ADR-0046); migrations.json says why the step needs no precondition.
+DROP_AREAS_STEP = _BY_ID["0003_drop_areas"]
 
 
 def _holds(client: D1Queryable, requires: Requires) -> bool:

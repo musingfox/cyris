@@ -20,10 +20,14 @@ _LEGACY_MARKER = "# legacy-tier"
 # Code files that keep the old words, each with the reason it may. Python files can also keep
 # a single line with the _LEGACY_MARKER comment. Markdown is not scanned at all.
 _ALLOWED: tuple[tuple[str, str], ...] = (
-    ("src/cyris/adapters/store/migrations.py", "the migration that renames tier to lane"),
+    ("src/cyris/adapters/store/migrations.json", "the migration that renames tier to lane"),
     ("tests/legacy_schema.py", "the schema before the rename, frozen for migration tests"),
     ("tests/test_legacy_tier.py", "tests the legacy spellings still load"),
     ("tests/test_schema_migrations.py", "migration tests seed the old column and keys"),
+    (
+        "workers/app/test/tenant_migrations.test.js",
+        "a hosted tenant's migration tests seed the old column and keys",
+    ),
     ("tests/test_no_tier_vocabulary.py", "this guard; its patterns are the words it looks for"),
 )
 

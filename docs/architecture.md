@@ -338,7 +338,7 @@ A hosted run whose tenant's AI allowance is spent or 0 is not: the issue stores 
 (`DigestContent.ai_paused`) and says the allowance did it, on every re-render too.
 
 ## 4. Data residency
-<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -354,8 +354,10 @@ home nobody added.
   ([ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md)).
 - `src/cyris/adapters/store/hosted_schema.sql`: the tables only a hosted tenant's object holds,
   its pages, RSS buffer, votes and newsletter queue.
-- `src/cyris/adapters/store/migrations.py`: the versioned steps that change a table that already
-  exists (§6).
+- `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
+  exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
+  (`workers/app/src/tenant_migrations.js`,
+  [ADR-0063](decisions/0063-a-hosted-tenants-database-is-migrated-as-its-object-wakes.md)).
 
 The RSS buffer's table is created by `workers/rss` itself, and the hosted operator's registry has
 its own schema, `REGISTRY_SCHEMA` in `workers/app/src/tenant_registry.js`
@@ -661,8 +663,11 @@ Whether a digest counts as published is `_page_is_live`, or for a publishing rer
 **A first boot creates its own tables, and a versioned step changes the ones that already exist.**
 Every statement in `schema.sql` is `CREATE ... IF NOT EXISTS`, so a new table reaches an existing
 deployment on its next boot and a column does not: a column reaches it only as a step in
-`adapters/store/migrations.py`. **`schema.sql` must not index a column a step adds**, since it runs
-first ([ADR-0016](decisions/0016-version-table-schema-migrations.md) gives the rules). A first boot
+`adapters/store/migrations.json`. **`schema.sql` must not index a column a step adds**, since it runs
+first ([ADR-0016](decisions/0016-version-table-schema-migrations.md) gives the rules). A hosted
+tenant's object applies the same steps as it wakes, before any entry reads it, so the hosted
+Worker never meets an older shape than its own
+([ADR-0063](decisions/0063-a-hosted-tenants-database-is-migrated-as-its-object-wakes.md)). A first boot
 then stops every run, naming what is missing, until the settings and a source are in the store
 (§5).
 
