@@ -2,7 +2,7 @@
 // host serves the readers, at its root: a tenant's site takes a tenant session and never an
 // Access JWT, and serves the tenant that session names, which no URL does (ADR-0029); the sign-in
 // takes neither; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
-// ADR-0039); /privacy and /terms take no credential (hosted_legal.js); every other path there, a
+// ADR-0039); /help, /privacy and /terms take no credential (hosted_legal.js); every other path there, a
 // /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
 // routes alone, each of which still takes the Access JWT, by router.js's own check (ADR-0015), of
 // an identity `CYRIS_HOSTED_OPERATORS` names (ADR-0037), and never reads a session; every other
@@ -55,14 +55,15 @@
 //   /login, /login/confirm, /logout                         the sign-in (hosted_login.js)
 //   GET /account/confirm, POST /account/{delete,export}     a mailed account link, to anyone holding
 //                                                           one (hosted_account.js, ADR-0061)
-//   GET  /privacy, /terms                                   the privacy policy and terms, to anyone (hosted_legal.js)
+//   GET  /help, /privacy, /terms                            the help page, privacy policy and terms, to anyone
+//                                                           (hosted_legal.js)
 //   POST /waitlist                                          join the hosted waitlist (hosted_waitlist.js)
 //   POST /api/vote   {url, vote}                            a reader's vote, by a vote token (hosted_vote.js)
 //   POST /api/vote   {source, decision}                     a reader's source decision, the same way
 
 import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./hosted_account.js";
 import { hostRole } from "./hosted_hosts.js";
-import { LEGAL_PATHS, handleLegal } from "./hosted_legal.js";
+import { DOCUMENT_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
 import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
@@ -323,8 +324,9 @@ async function readerRoute(request, url, env, deps) {
   if (isSharedPath(url.pathname)) return sharedRequest(request, url.pathname, deps);
   if (LOGIN_PATHS.has(url.pathname)) return handleLogin(request, deps.login);
   if (ACCOUNT_PATHS.has(url.pathname)) return accountRequest(request, url.pathname, deps);
-  // The privacy policy and terms take no credential at all: a reader reads them before signing in.
-  if (LEGAL_PATHS.has(url.pathname)) return handleLegal(request);
+  // The help page, privacy policy and terms take no credential at all: a reader reads them before
+  // signing in.
+  if (DOCUMENT_PATHS.has(url.pathname)) return handleLegal(request);
   // The waitlist endpoint accepts cross-origin signups from the marketing site after Turnstile verification.
   if (url.pathname === WAITLIST_PATH) return handleWaitlist(request, env, deps.waitlist);
   // The vote route takes a vote token, which a page served to a session carries; no Access JWT, no

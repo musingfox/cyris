@@ -1,11 +1,12 @@
-// The hosted service's privacy policy and terms of service, readable by anyone, signed in or not.
-// Every fact the pages state must stay true of the code and configuration: a change to what the
-// hosted Worker stores, where, or who receives it changes these pages in the same commit. A number
-// the Worker holds is read from where the Worker holds it, and the rest from hosted_legal.json.
-// A recipient is named by its category, never by its provider, product or model: the provider
-// within a category may change (product owner, 2026-12-02).
+// The hosted service's privacy policy and terms of service, and its help page, readable by anyone,
+// signed in or not. Every fact the pages state must stay true of the code and configuration: a
+// change to what the hosted Worker stores, where, or who receives it changes these pages in the same
+// commit. A number the Worker holds is read from where the Worker holds it, and the rest from
+// hosted_legal.json. A recipient is named by its category, never by its provider, product or model:
+// the provider within a category may change (product owner, 2026-12-02).
 // No workerd-only imports: vitest runs this under Node.
 //
+//   GET /help       how to add each kind of source, votes, publish times, whom to write to (ADR-0062)
 //   GET /privacy    the privacy policy
 //   GET /terms      the terms of service
 //
@@ -14,6 +15,8 @@
 // own `lang`, and says on both that the Chinese prevails. No language is chosen for the reader:
 // the page is read before any sign-in, so there is no tenant's language to follow, and a page
 // picked by Accept-Language would show some readers a translation without the text it defers to.
+// The help page is laid out the same way, for the same reader before any sign-in, but is no legal
+// text: it names no authoritative language and no date of change.
 // Every string is a key of src/cyris/locales/en.json with its zh-Hant entry (ADR-0027).
 
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
@@ -22,10 +25,13 @@ import LEGAL from "./hosted_legal.json";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
+import { POLICY } from "./hosted_settings_rules.js";
 
+export const HELP_PATH = "/help";
 export const PRIVACY_PATH = "/privacy";
 export const TERMS_PATH = "/terms";
-export const LEGAL_PATHS = new Set([PRIVACY_PATH, TERMS_PATH]);
+// Every page this module serves; the legal ones are the two whose text is a commitment.
+export const DOCUMENT_PATHS = new Set([HELP_PATH, PRIVACY_PATH, TERMS_PATH]);
 
 // The authoritative language first, then its translation.
 const AUTHORITATIVE = "zh-Hant";
@@ -157,17 +163,54 @@ function termsBody(t) {
   );
 }
 
-// Each page: its path, its title and description, and its body, by catalog.
+// The help page: what a reader does to give their digest each kind of source, with the numbers the
+// Worker holds (the hosted policy's source cap, the hold of mail no source takes), then votes,
+// publish times and the support address.
+function helpBody(t) {
+  return (
+    paragraph(t("help.intro")) +
+    section(
+      t("help.newsletter_heading"),
+      paragraph(t("help.newsletter_address")) +
+        paragraph(t("help.newsletter_subscribe")) +
+        paragraph(t("help.newsletter_confirm")) +
+        paragraph(t("help.newsletter_source")),
+    ) +
+    section(
+      t("help.gmail_heading"),
+      paragraph(t("help.gmail_intro")) +
+        paragraph(t("help.gmail_add")) +
+        paragraph(t("help.gmail_code")) +
+        paragraph(t("help.gmail_held", { days: String(LEGAL.newsletter_hold_days) })) +
+        paragraph(t("help.gmail_filter")),
+    ) +
+    section(t("help.rss_heading"), paragraph(t("help.rss", { max: String(POLICY.max_sources) }))) +
+    section(t("help.votes_heading"), paragraph(t("help.votes"))) +
+    section(t("help.schedule_heading"), paragraph(t("help.schedule"))) +
+    section(t("help.contact_heading"), paragraph(t("help.contact", { support: LEGAL.contacts.support })))
+  );
+}
+
+// Each page: its path, its title and description, its body, by catalog, and whether it is a legal
+// text, whose head names the date it last changed and the language that prevails.
 const PAGES = {
+  [HELP_PATH]: {
+    title: (t) => t("help.title"),
+    description: (t) => t("help.description"),
+    body: helpBody,
+    legal: false,
+  },
   [PRIVACY_PATH]: {
     title: (t) => t("privacy.title"),
     description: (t) => t("privacy.description"),
     body: privacyBody,
+    legal: true,
   },
   [TERMS_PATH]: {
     title: (t) => t("terms.title"),
     description: (t) => t("terms.description"),
     body: termsBody,
+    legal: true,
   },
 };
 
@@ -241,6 +284,7 @@ export async function legalPolicy() {
 // The site bar's words and the page head's lines, by catalog.
 const labels = (t) => ({
   nav: t("legal.nav"),
+  help: t("legal.help"),
   privacy: t("legal.privacy"),
   terms: t("legal.terms"),
   signIn: t("legal.sign_in"),
@@ -269,6 +313,7 @@ function render(path) {
     '<header class="site-bar"><div class="site-bar-inner">' +
     '<a class="brand" href="/login"><span class="brand-mark"></span><span class="brand-name">CYRIS</span></a>' +
     `<nav class="site-nav" aria-label="${escape(words.nav)}">` +
+    nav(HELP_PATH, words.help) +
     nav(PRIVACY_PATH, words.privacy) +
     nav(TERMS_PATH, words.terms) +
     nav("/login", words.signIn) +
@@ -276,10 +321,12 @@ function render(path) {
     '<main class="page"><div class="page-head">' +
     `<h1 class="display" lang="${AUTHORITATIVE}">${escape(page.title(original))}</h1>` +
     `<p class="heading" lang="${TRANSLATION}">${escape(page.title(translation))}</p>` +
-    `<p class="small"><span lang="${AUTHORITATIVE}">${escape(originalHead.updated)}</span> · ` +
-    `<span lang="${TRANSLATION}">${escape(translationHead.updated)}</span></p>` +
-    `<div class="notice"><p lang="${AUTHORITATIVE}">${escape(originalHead.prevails)}</p>` +
-    `<p lang="${TRANSLATION}">${escape(translationHead.prevails)}</p></div>` +
+    (page.legal
+      ? `<p class="small"><span lang="${AUTHORITATIVE}">${escape(originalHead.updated)}</span> · ` +
+        `<span lang="${TRANSLATION}">${escape(translationHead.updated)}</span></p>` +
+        `<div class="notice"><p lang="${AUTHORITATIVE}">${escape(originalHead.prevails)}</p>` +
+        `<p lang="${TRANSLATION}">${escape(translationHead.prevails)}</p></div>`
+      : "") +
     `<nav class="versions" aria-label="${escape(words.versions)}">` +
     [AUTHORITATIVE, TRANSLATION].map((tag) => `<a class="label" href="#${tag}" lang="${tag}">${escape(LANGUAGES[tag])}</a>`).join("") +
     "</nav></div>" +
@@ -289,7 +336,7 @@ function render(path) {
   );
 }
 
-// Answers GET or HEAD on one of LEGAL_PATHS with its page, and any other method with 405. No
+// Answers GET or HEAD on one of DOCUMENT_PATHS with its page, and any other method with 405. No
 // session is read: the pages are the same for everyone. The router adds nothing a page needs;
 // the private headers are set here as well, so the page carries them whoever serves it.
 export async function handleLegal(request) {
