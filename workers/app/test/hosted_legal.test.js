@@ -230,7 +230,7 @@ describe("what the privacy policy states", () => {
       "the daily backups",
       "the service's logs",
       "what services outside cyris received, including but not limited to language models, embedding models and message notifications, whose retention is outside our control",
-      "the run records, AI spend, schedule and failed-run alerts",
+      "the run records, AI spend and schedule kept under your digest's id",
       "the record of each access by the operator's tools",
     ]) {
       expect(english).toContain(escape(left));
@@ -239,11 +239,14 @@ describe("what the privacy policy states", () => {
       "每日備份",
       "服務日誌",
       "送到 cyris 以外服務的資訊，包含但不限於語言模型、embedding 模型與訊息通知收到的內容，其留存不在我們的管理範圍內",
-      "執行紀錄、AI 費用、排程與執行失敗警示",
+      "以精選摘要代號記錄的執行紀錄、AI 費用與排程，",
       "營運者工具每次存取的紀錄",
     ]) {
       expect(chinese).toContain(left);
     }
+    // A failed run's alert is a message in the operator's channel, not a row the registry keeps.
+    expect(english).not.toContain("failed-run alerts");
+    expect(chinese).not.toContain("執行失敗警示");
   });
 
   it("answers a request within the periods of the Act's Article 13", async () => {
