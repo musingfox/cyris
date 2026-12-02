@@ -168,7 +168,10 @@ differently.
 
 **A hosted tenant buffers in its own Durable Object**, polled by the hosted Worker by
 `workers/rss`'s own rules, because one shared buffer would hand each tenant's run every tenant's
-rows ([ADR-0031](decisions/0031-a-hosted-tenants-rss-is-polled-by-the-hosted-worker.md)).
+rows ([ADR-0031](decisions/0031-a-hosted-tenants-rss-is-polled-by-the-hosted-worker.md)). The
+hosted onboarding wizard deals its vote cards from that buffer, after the same poll, and its votes
+are queued on them; the run stores a voted card from the buffer before it applies the vote
+([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)).
 
 **A local install buffers in its own store.** Without the Worker, `cyris ingest`
 (`service_layer/ingest.py`) polls through `RssSource` every hour and saves what it gets, with no

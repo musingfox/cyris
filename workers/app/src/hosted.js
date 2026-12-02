@@ -5,7 +5,9 @@
 //
 // It serves the operator's routes behind Access, each tenant's pages to that tenant's signed-in
 // readers, and the sign-in that mails them a link (hosted_router.js, hosted_site.js,
-// hosted_login.js, ADR-0033), and runs the hourly tick for every tenant: each tenant's RSS poll
+// hosted_login.js, ADR-0033), whose first use by an address invited with no tenant makes that
+// reader's tenant and sends them through the onboarding wizard (hosted_onboarding.js, ADR-0064),
+// and runs the hourly tick for every tenant: each tenant's RSS poll
 // into its own buffer (tenant_buffer.js), then its run, queued in the registry, when one is due
 // by the registry's schedule (run_queue.js). Its email() handler takes each tenant's newsletters
 // at the tenant's random address into the tenant's own object (hosted_inbound.js). A run's alerts

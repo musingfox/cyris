@@ -92,9 +92,10 @@ These hold whatever a step below does; the code named with each is where it is e
 - **Each host serves its own routes, and nothing falls through.** The Worker matches the host
   before the path (`hostRole` in `workers/app/src/hosted_hosts.js`, ADR-0033). The operator host
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
-  (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`), the
-  settings page's JSON and files, `/api/vote`, a mailed account link's `/account/...`, `/help`,
-  `/privacy`, `/terms` and `/waitlist`, and answers
+  (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`,
+  `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
+  `/api/vote`, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
+  `/waitlist`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
@@ -1177,7 +1178,9 @@ the buffer and applies the vote as it applies a page's
 does, for one hour a day: today's morning issue once the tenant's hour has begun today, else
 yesterday's. Start queues it in the registry as a run with `origin` `onboarding`, held to the
 tenant's daily cap and allowance, and the page waits for its `digest_runs` row. A reader may start
-one only while the tenant has no issue; after it, its runs are the tick's. Finish opens
+one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
+check, cards and votes are refused too, since the settings page adds a feed and the issues take the
+votes. Finish opens
 `/settings?from=onboarding`; without that mark, `/settings` sends a tenant with no source back to
 the wizard. The wizard's writes carry the page's form token, as the settings page's do (ADR-0060).
 

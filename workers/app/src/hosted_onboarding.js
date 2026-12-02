@@ -76,9 +76,11 @@ export const BUFFER_DAYS = 8;
 // grade A: a bound on the feed requests a reader's presses make, well under the tick's hour.
 export const CARDS_POLL_GAP_MS = 10 * 60_000;
 // A card's text, from the start of its content: `excerpt`'s length in
-// src/cyris/service_layer/degrade.py, and how much of a row the draw reads for it.
+// src/cyris/service_layer/degrade.py.
 // grade A: the self-hosted card's excerpt length.
 const EXCERPT_CHARS = 200;
+// How much of each drawn row's content the draw reads, markup included, to cut the excerpt from.
+// grade A: a bound on what a deal reads out of the object, twenty times the excerpt it keeps.
 const CONTENT_READ_CHARS = 4000;
 // A card's two answers, as the self-hosted wizard's (`VOTES` in triage_server.py).
 const VOTES = ["up", "down"];
