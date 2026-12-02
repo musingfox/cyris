@@ -342,6 +342,7 @@ describe("a reader's deletion", () => {
     for (const [method, path, body] of [
       ["GET", "/api/settings"],
       ["GET", "/static/settings.js"],
+      ["GET", "/api/inbox"],
       ["POST", "/api/settings/values", { values: { "digest.style_prompt": "x" } }],
       ["POST", "/api/account/link", { purpose: "export" }],
     ]) {

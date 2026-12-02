@@ -225,6 +225,10 @@ const hosted = {
           voteToken,
           formToken,
           account: session ? account(tenant, session) : null,
+          // grade B: Worker-only; the domain the operator's Email Routing sends each tenant's address
+          // to this Worker on, which its reader's inbox writes the address with; unset, the inbox
+          // names no address (ADR-0034, ADR-0062).
+          inbox: { address: () => registry().inboundAddress(tenant), domain: env.CYRIS_HOSTED_INBOUND_DOMAIN },
           pending: session?.status === PENDING_DELETION,
           db: tenantDb(env, tenant),
           registryRow: () => registry().tenant(tenant),

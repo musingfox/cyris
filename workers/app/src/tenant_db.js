@@ -242,6 +242,17 @@ export class TenantDb extends DurableObject {
     return reviewsOf(rows.map(({ name, config }) => ({ name, config: stored(config) ?? {} })));
   }
 
+  // The newest `limit` messages of the tenant's newsletter queue, the mail no run has read yet,
+  // for its reader's inbox (hosted_inbox.js). A tenant whose queue has had no mail, or an erased
+  // one, holds none.
+  inbox(limit) {
+    const sql = this.ctx.storage.sql;
+    if (!hasTable(sql, "newsletters")) return [];
+    return sql
+      .exec("SELECT sender, subject, text, html, received_at FROM newsletters ORDER BY received_at DESC, id LIMIT ?", limit)
+      .toArray();
+  }
+
   // Removes the source `name`, of either type; `{deleted}` is how many rows went, 0 or 1.
   deleteSource(name) {
     const storage = this.ctx.storage;
