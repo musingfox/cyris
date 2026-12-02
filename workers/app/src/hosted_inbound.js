@@ -6,10 +6,10 @@
 // (workers/newsletter/src/record.js, imported, not copied).
 //
 // The recipient's domain is not checked. Only a rule on a zone of the operator's own account can
-// route mail here, the address alone carries the 128 bits that make it unguessable, and which
-// inbound domain the service uses is not decided yet (ADR-0034). `CYRIS_HOSTED_INBOUND_DOMAIN`
-// names it only for a reader's inbox to write the address with (hosted_inbox.js, ADR-0062); the
-// change that decides the domain checks it here.
+// route mail here, and the address alone carries the 128 bits that make it unguessable. The domain
+// is `readcyris.com` (the owner, 2026-11-23), `CYRIS_HOSTED_INBOUND_DOMAIN`, which only a reader's
+// inbox reads yet, to write the address with (hosted_inbox.js, ADR-0062); checking it here is a
+// change of its own.
 // docs/decisions/0034-a-hosted-tenants-newsletters-arrive-at-a-random-address.md.
 // No workerd-only imports: vitest runs this under Node.
 

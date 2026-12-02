@@ -494,6 +494,21 @@ def test_each_host_is_one_name_from_the_hosted_file_to_the_worker_and_cyris(
     assert f"put_secret {name}" not in (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
 
 
+def test_the_inbound_domain_is_the_reader_hosts_apex_set_beside_the_hosts() -> None:
+    """Readers' newsletter addresses are `<random>@readcyris.com`, on an apex catch-all routed to
+    cyris-hosted (the owner, 2026-11-23; ADR-0062): the hosted file sets the domain the inbox writes
+    them with, the Worker reads it, and no secret or run container carries it."""
+    variables = _toml("wrangler.hosted.toml")["vars"]
+    domain = variables["CYRIS_HOSTED_INBOUND_DOMAIN"]
+
+    assert domain == "readcyris.com"
+    assert HOSTED_HOST.fullmatch(domain)
+    assert variables[_host_name("READER_HOST")].endswith(f".{domain}")
+    assert "domain: env.CYRIS_HOSTED_INBOUND_DOMAIN" in _js("hosted.js")
+    assert "CYRIS_HOSTED_INBOUND_DOMAIN" not in (ROOT / "scripts/hosted.sh").read_text("utf-8")
+    assert "INBOUND_DOMAIN" not in _handed()
+
+
 def test_the_two_hosts_are_two_hostnames_and_the_container_is_handed_only_the_readers() -> None:
     reader, operator = (
         _toml("wrangler.hosted.toml")["vars"][_host_name(c)]

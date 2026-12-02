@@ -33,7 +33,8 @@ whole address when it holds only its local part, and where the help page lives.
 * The settings page is one page every edition shares
   ([ADR-0043](0043-one-settings-page-an-edition-locks-a-key.md)), and the reader's account already
   lives there ([ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md)).
-* Which inbound domain the service uses is still the owner's open choice (ADR-0034).
+* The owner decided on 2026-11-23 that readers' addresses are `<random>@readcyris.com`, on a
+  catch-all of the apex routed to `cyris-hosted`, which settles the domain ADR-0034 left open.
 
 ## Considered Options
 
@@ -83,11 +84,10 @@ read out of it".
   noreferrer"` and `referrerpolicy="no-referrer"`, with the link's host shown beside words the mail
   chose. The settings page's policy, `img-src 'self'`, would refuse a remote image anyway.
 * **The address.** The registry holds an address's local part alone. The domain is a new grade-B,
-  Worker-only setting, `CYRIS_HOSTED_INBOUND_DOMAIN` (graded beside its read in
-  `workers/app/src/hosted.js`), which the operator sets once they have chosen the inbound domain.
-  Unset, or not a domain, the inbox names no address and says to write to support. The email()
-  handler still does not check the recipient's domain: ADR-0034's change that chooses the domain
-  adds that check, and this record does not choose it.
+  Worker-only setting, `CYRIS_HOSTED_INBOUND_DOMAIN`, which `wrangler.hosted.toml`'s `[vars]` set
+  to `readcyris.com` beside the two hosts, as the owner decided on 2026-11-23. Unset, or not a
+  domain, the inbox names no address and says to write to support. The email() handler does not
+  check the recipient's domain yet; that check is a change of its own.
 * **The help page.** `/help` is a public page of `workers/app/src/hosted_legal.js`, beside `/privacy`
   and `/terms` and laid out as they are, both languages on one URL, no script; it is no legal text,
   so it names no authoritative language and no date. It tells a reader how to subscribe with the
@@ -109,7 +109,8 @@ read out of it".
   both say to confirm before the next issue.
 * Bad, because a mail with neither a text part nor readable HTML shows only its links, and a code
   shorter than 6 digits or written with separators is not read out; it is still in the text.
-* Bad, because until the operator sets `CYRIS_HOSTED_INBOUND_DOMAIN` the reader sees no address.
+* Bad, because until the operator issues a tenant an address (`scripts/hosted.sh address rotate`)
+  its reader sees none, only the line to write to support.
 * Neutral, because the operator's report still lists the queue without its bodies.
 
 ### Confirmation
@@ -161,5 +162,5 @@ read out of it".
 ## More Information
 
 * ADR-0034 carries a banner pointing here.
-* `docs/hosted-tenants.md` §9 names `CYRIS_HOSTED_INBOUND_DOMAIN` as the operator's step and §10
+* `docs/hosted-tenants.md` §9.1 routes the `readcyris.com` catch-all to the Worker, and §10
   the checks of the inbox and `/help` on the trial deployment.

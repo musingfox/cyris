@@ -752,36 +752,39 @@ with 200 messages waiting. No sender can tell from the answer whether an address
 tenant's run reads its own queue, ingests what a newsletter source matches, and deletes it. A
 message no source matches waits 8 days for its source to be added (9.3).
 
-### 9.1 Route an inbound domain to the Worker (dashboard)
+### 9.1 Route the inbound domain to the Worker (dashboard)
 
-Email Routing needs a zone on the trial account: it cannot run on `*.workers.dev`. A catch-all
-takes every address of its domain, so use a domain, or a subdomain, that receives nothing else.
+The owner decided on 2026-11-23 that readers' newsletter addresses are `<random>@readcyris.com`:
+a catch-all on the apex `readcyris.com` sends every address of it to `cyris-hosted`
+([ADR-0062](decisions/0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md)).
+The apex's literal rules for `privacy@`, `support@` and `security@` (step 0) stay: Email Routing
+applies the catch-all only to an address no other rule names, so keep those three rules on, and
+add a literal rule before giving the apex any other address of its own. Email Routing needs the
+zone on the trial account: it cannot run on `*.workers.dev`.
 
 The facts below come from Cloudflare's Email Routing pages as they read on 2026-11-14 (*Email
 Routing addresses*, sections *Catch-all rule* and *Configure rules with Wrangler*). They have not
 been checked against the trial account. Each label is *(label unverified)*.
 
-1. Email > Email Routing *(label unverified)* on the zone: turn Email Routing on, and add the MX
-   and TXT records it proposes.
+1. Email > Email Routing *(label unverified)* on the `readcyris.com` zone: turn Email Routing on,
+   and add the MX and TXT records it proposes, if the three contact rules have not already.
 2. Routing rules > Catch-all address *(label unverified)*: set the action to Send to a Worker
    *(label unverified)*, choose `cyris-hosted`, and turn the rule on. Deploy the Worker first
    (step 1), since the rule names a deployed Worker.
 3. Leave `wrangler.hosted.toml`'s routes alone. Wrangler can write a catch-all only on an apex
    domain (`addresses = ["*@<domain>"]`), and the rule belongs to the zone, not to the Worker.
-4. Tell the Worker the domain, so each reader's Inbox (step 10, *The reader's inbox*) shows their
-   whole address: add `CYRIS_HOSTED_INBOUND_DOMAIN = "<the inbound domain>"` to
-   `wrangler.hosted.toml`'s `[vars]`, beside the two hosts, and deploy (step 1). It is grade B and
-   only this Worker reads it (`workers/app/src/hosted.js`); unset, or not a domain, a reader's Inbox
-   shows no address and tells them to write to `contacts.support`. The handler does not check it:
-   mail to any domain your rule routes here still reaches the address's tenant (ADR-0034).
+4. The Worker already knows the domain: `wrangler.hosted.toml`'s `[vars]` set
+   `CYRIS_HOSTED_INBOUND_DOMAIN = "readcyris.com"` beside the two hosts, and each reader's Inbox
+   (step 10, *The reader's inbox*) writes their whole address with it. It is grade B and only this
+   Worker reads it; unset, or not a domain, a reader's Inbox shows no address and tells them to
+   write to `contacts.support`. The handler does not check it yet: mail to any domain a rule routes
+   here still reaches the address's tenant (ADR-0034).
 
-Cloudflare's documentation says a catch-all rule exists only on an apex domain. A subdomain takes
+Cloudflare's documentation says a catch-all rule exists only on an apex domain; a subdomain takes
 literal rules only, one per address, and a domain holds at most 200 rules
 ([subdomains](https://developers.cloudflare.com/email-service/configuration/subdomains/),
-[limits](https://developers.cloudflare.com/email-service/platform/limits/)). Which of the two
-the service uses, a dedicated apex domain with this catch-all or a subdomain with a literal rule
-per address made over the API, is the product owner's open choice (ADR-0034). Until it is made,
-set this up on an apex domain kept for the trial.
+[limits](https://developers.cloudflare.com/email-service/platform/limits/)). That is why the
+addresses are on the apex.
 
 ### 9.2 Give each tenant an address
 
@@ -1094,7 +1097,8 @@ the settings page's notice.
 
 The settings page's Inbox category, on the hosted page alone
 ([ADR-0062](decisions/0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md)),
-shows the reader their tenant's newsletter address, `<address>@CYRIS_HOSTED_INBOUND_DOMAIN` (9.1),
+shows the reader their tenant's newsletter address, `<address>@readcyris.com`
+(`CYRIS_HOSTED_INBOUND_DOMAIN`, 9.1),
 and the newest 20 messages its queue holds that no run has read yet: sender, subject, arrival, the
 codes and http(s) links in it, and its text, never its HTML. A message leaves the list when a run
 reads it, or after `newsletter_hold_days` (8) when no run takes it, as the privacy policy says
@@ -1102,7 +1106,7 @@ reads it, or after `newsletter_hold_days` (8) when no run takes it, as the priva
 unset, it says to write to `contacts.support`: give the tenant an address with
 `scripts/hosted.sh address rotate`, which revokes any old one.
 
-To check it on a trial tenant, after a deploy with the domain set and an address issued:
+To check it on a trial tenant, after a deploy and with an address issued:
 
 1. Signed in as alpha's reader, open `READER_URL/settings#inbox`: the address is alpha's, as
    `scripts/hosted.sh address` shows it, and Copy copies it.
