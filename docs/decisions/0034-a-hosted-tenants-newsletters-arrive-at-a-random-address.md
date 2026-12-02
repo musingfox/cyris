@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant's newsletters arrive at a random address and are queued in its own Durable Object
 
+> Amended by [ADR-0062](0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md) (proposed, 2026-12-02): the tenant's reader sees its address, written on the grade-B `CYRIS_HOSTED_INBOUND_DOMAIN`, and the mail waiting in its queue, as text with its links and codes, on their settings page; the handler still does not check the domain.
+
 > Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): a tenant whose deletion is pending keeps its address but takes no mail: the registry answers it as no tenant's, so it is dropped silently.
 
 > Amended by [ADR-0050](0050-mail-from-an-unknown-sender-becomes-a-source-the-reader-keeps-or-stops.md)

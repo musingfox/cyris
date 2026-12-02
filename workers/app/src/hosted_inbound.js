@@ -7,8 +7,9 @@
 //
 // The recipient's domain is not checked. Only a rule on a zone of the operator's own account can
 // route mail here, the address alone carries the 128 bits that make it unguessable, and which
-// inbound domain the service uses is not decided yet (ADR-0034); the change that decides it adds
-// the domain as a setting and checks it here.
+// inbound domain the service uses is not decided yet (ADR-0034). `CYRIS_HOSTED_INBOUND_DOMAIN`
+// names it only for a reader's inbox to write the address with (hosted_inbox.js, ADR-0062); the
+// change that decides the domain checks it here.
 // docs/decisions/0034-a-hosted-tenants-newsletters-arrive-at-a-random-address.md.
 // No workerd-only imports: vitest runs this under Node.
 

@@ -425,7 +425,11 @@ No table here lists the settings; each grade's own home is the list.
   and `scripts/hosted.sh`), are in `HOSTED_B_GRADE_ENV_VARS`, and `wrangler.hosted.toml` sets
   both in its vars beside the custom-domain routes that attach them
   ([ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md)). Neither stands in
-  for the other.
+  for the other. A name only the hosted Worker reads carries its `grade B:` note beside that read
+  instead, as `CYRIS_HOSTED_OPERATORS` (`workers/app/src/hosted_operators.js`) and
+  `CYRIS_HOSTED_INBOUND_DOMAIN`, the inbound domain a reader's newsletter address is written on
+  (`workers/app/src/hosted.js`,
+  [ADR-0062](decisions/0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md)).
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
   `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, and why the line is
   published versus secret:
@@ -699,7 +703,8 @@ credential, and none opens another: the operator's routes take the Access JWT of
 one reader a tenant has, and a settings write also the form token its page was served with
 (ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); a mailed account
 link's page and press take the link alone, which confirms an export or a deletion for the tenant
-it was mailed for (ADR-0061); and the privacy policy, the terms and the waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
+it was mailed for (ADR-0061); and the help page, the privacy policy, the terms and the waitlist
+signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
 
@@ -709,15 +714,17 @@ site's, and every other path is one of the Worker's routes or the 404:
 /<YYYYMMDD>-<n>            one issue: n is the period's fixed number, morning 1, evening 2
 /<YYYYMMDD>-<n>-raw        its raw page; rows stay /<YYYY-MM-DD>-<period>[-raw].html
 /favicon.svg               the site's icon
-/settings · /api/settings* · /api/sources* · /api/topics · /api/account/* · /static/*
+/settings · /api/settings* · /api/sources* · /api/topics · /api/account/* · /api/inbox · /static/*
                            the shared settings page and its JSON and files (ADR-0043); the
-                           hosted page's Account category is its alone (ADR-0061)
+                           hosted page's Inbox and Account categories are its alone: the
+                           tenant's newsletter address and waiting mail (ADR-0062), the account
+                           (ADR-0061)
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it
-/login* · /logout · /privacy · /terms · POST /waitlist
-                           the sign-in, the legal pages and the waitlist
+/login* · /logout · /help · /privacy · /terms · POST /waitlist
+                           the sign-in, the help and legal pages and the waitlist
 ```
 
 A page asked for with no session sends the reader to `/login?next=<page>`, and the sign-in returns

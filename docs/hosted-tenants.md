@@ -93,8 +93,8 @@ These hold whatever a step below does; the code named with each is where it is e
   before the path (`hostRole` in `workers/app/src/hosted_hosts.js`, ADR-0033). The operator host
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
   (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`), the
-  settings page's JSON and files, `/api/vote`, a mailed account link's `/account/...`, `/privacy`,
-  `/terms` and `/waitlist`, and answers
+  settings page's JSON and files, `/api/vote`, a mailed account link's `/account/...`, `/help`,
+  `/privacy`, `/terms` and `/waitlist`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
@@ -766,8 +766,14 @@ been checked against the trial account. Each label is *(label unverified)*.
 2. Routing rules > Catch-all address *(label unverified)*: set the action to Send to a Worker
    *(label unverified)*, choose `cyris-hosted`, and turn the rule on. Deploy the Worker first
    (step 1), since the rule names a deployed Worker.
-3. Leave `wrangler.hosted.toml` alone. Wrangler can write a catch-all only on an apex domain
-   (`addresses = ["*@<domain>"]`), and the rule belongs to the zone, not to the Worker.
+3. Leave `wrangler.hosted.toml`'s routes alone. Wrangler can write a catch-all only on an apex
+   domain (`addresses = ["*@<domain>"]`), and the rule belongs to the zone, not to the Worker.
+4. Tell the Worker the domain, so each reader's Inbox (step 10, *The reader's inbox*) shows their
+   whole address: add `CYRIS_HOSTED_INBOUND_DOMAIN = "<the inbound domain>"` to
+   `wrangler.hosted.toml`'s `[vars]`, beside the two hosts, and deploy (step 1). It is grade B and
+   only this Worker reads it (`workers/app/src/hosted.js`); unset, or not a domain, a reader's Inbox
+   shows no address and tells them to write to `contacts.support`. The handler does not check it:
+   mail to any domain your rule routes here still reaches the address's tenant (ADR-0034).
 
 Cloudflare's documentation says a catch-all rule exists only on an apex domain. A subdomain takes
 literal rules only, one per address, and a domain holds at most 200 rules
@@ -814,7 +820,8 @@ keep the addresses where you keep the service token.
    each tenant's report as it reads it (and keeps no copy, step 8), and each report's
    `newsletters` lists that tenant's queued messages by sender, subject and when they arrived.
    It never shows the body. Alpha's and bravo's each list the message once, and neither lists
-   the one sent to the made-up address.
+   the one sent to the made-up address. Each tenant's reader sees the same message, its text,
+   links and codes included, under Inbox on their settings page (step 10), and no other tenant's.
 5. Run `scripts/hosted.sh run morning` (step 7), which queues each tenant's run, and once both
    runs are done (each report's `runs` shows it) run `scripts/hosted.sh check` again. Each
    tenant's report lists `Test Letter` under `stored_articles`, its run's fetch of the message,
@@ -839,9 +846,10 @@ require a pass, so measure it once:
    `POST /hosted/tenants/alpha/register?status=paused` with the service token's two headers.
 2. In Gmail, Settings > Forwarding and POP/IMAP > Add a forwarding address *(label unverified)*:
    enter alpha's address. Gmail sends a confirmation to it.
-3. Run `scripts/hosted.sh check`. Alpha's report lists the confirmation from
-   `forwarding-noreply@google.com`, and its subject carries the confirmation code. Enter that
-   code in Gmail.
+3. Signed in as alpha's reader, open Inbox on `READER_URL/settings#inbox`: the confirmation from
+   `forwarding-noreply@google.com` is listed with its code under *Codes in this mail*. Enter that
+   code in Gmail. (`scripts/hosted.sh check` also lists it in alpha's report, the code in its
+   subject.)
 4. Create a filter for one newsletter you receive, with the action Forward it to *(label
    unverified)* alpha's address.
 5. Run `scripts/hosted.sh tail`, and wait for the next issue of that newsletter, or have its
@@ -852,9 +860,8 @@ require a pass, so measure it once:
 6. Record the `dmarc` verdict, the newsletter's sending domain and the date in ADR-0034's *More
    Information*, in a docs commit. Then resume alpha with `?status=active`.
 
-The handler logs the verdicts and does not act on them yet. Nothing a tenant can see shows its
-address, and Gmail's confirmation reaches a tenant only through you. Both wait for a later
-card: the tenant's settings page (step 10) adds and removes RSS sources only.
+The handler logs the verdicts and does not act on them yet. A reader does steps 2 to 4 alone, with
+the address and the code their Inbox shows (step 10, *The reader's inbox*); `/help` tells them how.
 
 ## 10. Invite a reader and check the sign-in
 
@@ -908,6 +915,9 @@ Then check each of these, and keep the result:
 7. In a private window, with no session, `READER_URL/privacy` and `READER_URL/terms` open: the
    privacy policy and terms, the Traditional Chinese text first and the English after it. The
    sign-in page links both, and the invitation ends with both links on `READER_URL`.
+   `READER_URL/help` opens the same way: how to subscribe to a newsletter, forward from Gmail, add a
+   feed, vote, when issues come out, and `contacts.support`. The sign-in page and the three pages'
+   site bar link it.
 8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access
    sign-in, and set no cookie: the operator host serves no reader's page.
 9. Sign out, then open an older issue's URL, `READER_URL/<YYYYMMDD>-<n>`: it goes to
@@ -1079,6 +1089,29 @@ first line is `{"format": "cyris-sqlite-dump", "version": 1}`. Press Delete acco
 confirmation mail, open that link in a signed-in browser (it lands on the settings page's panel),
 press Delete account twice, and see every page show the pending page; press Cancel deletion and see
 the settings page's notice.
+
+### The reader's inbox
+
+The settings page's Inbox category, on the hosted page alone
+([ADR-0062](decisions/0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md)),
+shows the reader their tenant's newsletter address, `<address>@CYRIS_HOSTED_INBOUND_DOMAIN` (9.1),
+and the newest 20 messages its queue holds that no run has read yet: sender, subject, arrival, the
+codes and http(s) links in it, and its text, never its HTML. A message leaves the list when a run
+reads it, or after `newsletter_hold_days` (8) when no run takes it, as the privacy policy says
+(`privacy.kept_newsletters`); nothing more is kept. With no address issued (9.2), or the domain
+unset, it says to write to `contacts.support`: give the tenant an address with
+`scripts/hosted.sh address rotate`, which revokes any old one.
+
+To check it on a trial tenant, after a deploy with the domain set and an address issued:
+
+1. Signed in as alpha's reader, open `READER_URL/settings#inbox`: the address is alpha's, as
+   `scripts/hosted.sh address` shows it, and Copy copies it.
+2. Subscribe to a real newsletter with that address. Its confirmation is listed within minutes,
+   after Refresh; open its confirmation link from the card, and the newsletter's site confirms.
+3. Do 9.4's Gmail steps as the reader: the code Gmail sends is listed under *Codes in this mail*.
+4. Signed in as bravo's reader in another browser, bravo's Inbox lists none of it.
+5. After alpha's next run, the newsletter's confirmation is gone from the list; Gmail's stays up to
+   8 days.
 
 ### The reader's settings page
 
