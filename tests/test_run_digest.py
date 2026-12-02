@@ -3299,6 +3299,39 @@ async def test_a_skipped_similarity_pass_records_nothing(tmp_path: Path) -> None
     assert calls == []
 
 
+class _WideSeedEmbedder(_TitleEmbedder):
+    """Embeds the downvote's title one dimension longer than every other title."""
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        from cyris.domain.similarity import normalize
+
+        vectors = await super().embed(texts)
+        return [
+            normalize([*v, 1.0]) if t == "Disliked before" else v
+            for t, v in zip(texts, vectors, strict=True)
+        ]
+
+
+async def test_a_seed_of_another_length_than_the_candidates_does_not_fail_the_run(
+    tmp_path: Path,
+) -> None:
+    deps, contents, recorded = _voting_deps(tmp_path, None)
+    deps = replace(deps, embedder=_WideSeedEmbedder())
+
+    report = await run_digest(deps, RunOptions())
+
+    [summary] = recorded
+    assert report.status == summary["status"] == "ok"
+    assert summary["vote_similarity_judged"] == 2
+    assert summary["vote_similarity_length_mismatch"] == {
+        "seeds": 1,
+        "candidates": 0,
+        "lengths": [4],
+        "urls": {_DISLIKED: 4},
+    }
+    assert "Notify Path" in str(contents[0].model_dump())
+
+
 class _FailingEmbedder(_TitleEmbedder):
     def __init__(self, failure: Exception) -> None:
         super().__init__()
