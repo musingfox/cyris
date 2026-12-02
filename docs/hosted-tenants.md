@@ -954,7 +954,8 @@ the buttons appear; look in the browser's console for a blocked request if they 
 English a translation. What they say is what this deployment does, each recipient named by its
 category and never by its provider, product or model: what it keeps of a reader, that the cloud host
 keeps it, that a language model receives the articles' text for the summaries, that an embedding model
-receives article titles once a reader turns on vote similarity, that a failed run's alert reaches you
+receives article titles at each run while a reader has vote similarity on and whenever you run
+`vote-sim`, `topic-sim` or `embed-compare` with `--tenant`, that a failed run's alert reaches you
 through a message notification service, that what services outside cyris received is retained outside
 your control, that you may look at a tenant only for support, an incident or abuse, and that an export
 lives `backup_days` days in the cloud host's storage. The categories are this deployment's Cloudflare,

@@ -301,15 +301,21 @@ describe("who else receives a reader's data", () => {
     expect(chinese).toContain("透過訊息通知服務送給營運者。");
   });
 
-  // vote_similarity.judge_by_votes embeds titles alone, and only while the reader's switch is on.
-  it("says the embedding model receives titles, not text, and only once the reader turns it on", async () => {
+  // Every embedder call embeds titles: a run's vote_similarity.judge_by_votes while the reader's
+  // switch is on, and the operator's `cyris --tenant <id> vote-sim|topic-sim|embed-compare`
+  // (ADR-0036), which embed the tenant's stored titles whatever the switch says.
+  it("says embedding models receive titles, not text, at a run with the switch on and at the operator's check", async () => {
     const html = await (await call("/privacy")).text();
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
-    expect(english).toContain("An embedding model is used only if you turn on Vote similarity on your settings page; it is off until you do.");
-    expect(english).toContain("the titles of the run&#39;s candidate articles and of articles you have voted on, but not their text");
-    expect(chinese).toContain("只有在您於設定頁開啟「投票相似度」時，才會使用 embedding 模型");
-    expect(chinese).toContain("候選文章的標題，以及您投過票的文章的標題送到 embedding 模型，但不送出文章內文");
+    expect(english).toContain("Embedding models receive titles of your digest&#39;s articles, not their text.");
+    expect(english).toContain("Each run while Vote similarity is on (it is off by default)");
+    expect(english).toContain("A similarity check the operator runs on your digest also sends titles of its articles.");
+    expect(english).not.toContain("only if you turn on Vote similarity");
+    expect(chinese).toContain("embedding 模型會收到您精選摘要中文章的標題，但不會收到內文。");
+    expect(chinese).toContain("開啟「投票相似度」時（預設為關閉）");
+    expect(chinese).toContain("營運者對您的精選摘要做相似度檢查時，也會送出其中文章的標題。");
+    expect(chinese).not.toContain("只有在您於設定頁開啟「投票相似度」時");
   });
 
   // The settings page's Account category says the same (account.stays_outside).
