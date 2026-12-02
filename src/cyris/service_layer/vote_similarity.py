@@ -12,7 +12,7 @@ import logging
 from dataclasses import dataclass, field
 
 from cyris.domain.models import ArticleState, StoredArticle
-from cyris.domain.similarity import SimilarityVerdict, judge, nearest_k
+from cyris.domain.similarity import SimilarityVerdict, commonest_length, judge, nearest_k
 from cyris.service_layer.ports import (
     ArticleRepository,
     Embedder,
@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 # URLs per topic lookup: a page of the store's URL batch, so each costs one D1 query.
 _TOPIC_PAGE = 90
+
+# Left-out vectors named by URL in the warning and the run summary; the counts cover the rest.
+# grade A: enough to find the titles that drew a malformed answer, few enough for one log line.
+_NAMED_MISMATCHES = 5
 
 
 @dataclass
@@ -48,6 +52,15 @@ class VoteSimilarityReport:
     # key): the run warns the reader's channels. Any other failure only sets
     # `skipped_reason`.
     rejection: EmbeddingRejectedError | None = None
+    # Seeds and candidates left out because the embedder answered them at another length
+    # than most of this run's vectors: `cosine` cannot compare two lengths. One embedder
+    # and one model answer every vector, so any such length is a malformed answer, and
+    # these say which titles drew it, the first `_NAMED_MISMATCHES` by URL with the
+    # length each had.
+    mismatched_seeds: int = 0
+    mismatched_candidates: int = 0
+    mismatched_lengths: list[int] = field(default_factory=list)
+    mismatched_urls: dict[str, int] = field(default_factory=dict)
 
     def nearest_titles(self, url: str, k: int) -> tuple[list[str], list[str]]:
         """Titles of the `k` upvotes and `k` downvotes closest to a judged candidate."""
@@ -127,7 +140,8 @@ async def judge_by_votes(
     """Compare candidates against upvoted and downvoted articles.
 
     Degrades to an empty report rather than raising: a digest must still go out
-    if the embedding API is down.
+    if the embedding API is down. A seed or candidate embedded to another length
+    than most of the run's vectors is left out, counted and named on the report.
     """
     if not candidates:
         return VoteSimilarityReport(skipped_reason="no candidates")
@@ -181,9 +195,49 @@ async def judge_by_votes(
     # Paired before the empty vectors drop out, so each URL stays with its own vector.
     up_seeds = {a.url: v for a, v in zip(up, seed_vectors[: len(up)], strict=True) if v}
     down_seeds = {a.url: v for a, v in zip(down, seed_vectors[len(up) :], strict=True) if v}
+    by_url = {a.url: v for a, v in zip(candidates, candidate_vectors, strict=True) if v}
+
+    # No vector is stored: one embedder answered all of these, this run, so they should
+    # share one length. One that does not cannot be compared with the rest, and is left
+    # out and counted rather than failing the run (hosted trial, 2026-12-02). The adapters
+    # refuse a batch whose rows disagree, so what reaches here differs between batches or
+    # between the two calls. The length is the one most vectors share, seeds and candidates
+    # together, so a small window whose odd vector comes first does not set it; a tie goes
+    # to the candidates.
+    length = commonest_length([*by_url.values(), *up_seeds.values(), *down_seeds.values()])
+    odd = {
+        url: len(v)
+        for url, v in [*up_seeds.items(), *down_seeds.items(), *by_url.items()]
+        if len(v) != length
+    }
+    mismatched_seeds = sum(url in up_seeds or url in down_seeds for url in odd)
+    mismatched_candidates = sum(url in by_url for url in odd)
+    other_lengths = sorted(set(odd.values()))
+    named = dict(list(odd.items())[:_NAMED_MISMATCHES])
+    if odd:
+        by_url = {url: v for url, v in by_url.items() if url not in odd}
+        up_seeds = {url: v for url, v in up_seeds.items() if url not in odd}
+        down_seeds = {url: v for url, v in down_seeds.items() if url not in odd}
+        logger.warning(
+            "Vote similarity left out %d seed(s) and %d candidate(s) not of length %d, "
+            "which most vectors share: %s%s",
+            mismatched_seeds,
+            mismatched_candidates,
+            length,
+            ", ".join(f"{url} ({n})" for url, n in named.items()),
+            ", ..." if len(odd) > len(named) else "",
+        )
+        if not up_seeds and not down_seeds:
+            return VoteSimilarityReport(
+                skipped_reason="no seed embedded to the length most vectors share",
+                topic_dedup_skipped=dedup_skipped,
+                mismatched_seeds=mismatched_seeds,
+                mismatched_candidates=mismatched_candidates,
+                mismatched_lengths=other_lengths,
+                mismatched_urls=named,
+            )
     up_vectors = list(up_seeds.values())
     down_vectors = list(down_seeds.values())
-    by_url = {a.url: v for a, v in zip(candidates, candidate_vectors, strict=True) if v}
 
     verdicts = judge(
         by_url,
@@ -210,4 +264,8 @@ async def judge_by_votes(
         down_seed_vectors=down_seeds,
         seed_titles={a.url: a.title for a in up + down if a.url in up_seeds or a.url in down_seeds},
         topic_dedup_skipped=dedup_skipped,
+        mismatched_seeds=mismatched_seeds,
+        mismatched_candidates=mismatched_candidates,
+        mismatched_lengths=other_lengths,
+        mismatched_urls=named,
     )

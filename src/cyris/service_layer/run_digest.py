@@ -675,6 +675,13 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
                     logger.error("Failed to record vote similarity: %s", e)
                     summary["vote_similarity_record_error"] = str(e)
 
+        if similarity.mismatched_seeds or similarity.mismatched_candidates:
+            summary["vote_similarity_length_mismatch"] = {
+                "seeds": similarity.mismatched_seeds,
+                "candidates": similarity.mismatched_candidates,
+                "lengths": similarity.mismatched_lengths,
+                "urls": similarity.mismatched_urls,
+            }
         if similarity.topic_dedup_skipped:
             summary["vote_similarity_topic_dedup_skipped"] = similarity.topic_dedup_skipped
         if not similarity.ran:

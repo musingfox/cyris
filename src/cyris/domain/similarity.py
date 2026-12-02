@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 # A candidate is an outlier when its robust z-score against the window's down
@@ -55,6 +57,19 @@ def normalize(vector: list[float]) -> list[float]:
 def cosine(a: list[float], b: list[float]) -> float:
     """Cosine similarity of two already-normalized vectors."""
     return math.fsum(x * y for x, y in zip(a, b, strict=True))
+
+
+def commonest_length(vectors: Iterable[list[float]]) -> int | None:
+    """The length most of `vectors` share, the first seen on a tie; None for none.
+
+    One embedder answers every vector a pass compares, so they should all share it. One of
+    another length cannot be compared with them, since `cosine` refuses it, so a caller
+    keeps only the vectors of this length. A caller counts every vector it will compare,
+    seeds and candidates together: over a few candidates alone, an odd one seen first
+    would set the length. It passes first the side that should win a tie.
+    """
+    counts = Counter(len(v) for v in vectors)
+    return counts.most_common(1)[0][0] if counts else None
 
 
 def max_similarity(candidate: list[float], seeds: list[list[float]]) -> float:
@@ -119,6 +134,9 @@ def judge(
     upvote. An article close to both is not suppressed: the upvote is the more
     specific signal, and a reader who liked something very like it should not lose it
     to a rejection of a broader neighbourhood.
+
+    Every vector must share one length: `cosine` raises on two that differ. The caller
+    leaves out a vector of another length (`commonest_length`).
 
     Args:
         candidates: url -> normalized embedding.
