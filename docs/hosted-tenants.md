@@ -951,10 +951,15 @@ the buttons appear; look in the browser's console for a blocked request if they 
 
 `/privacy` and `/terms` are the Worker's own pages, read by anyone before signing in
 (`workers/app/src/hosted_legal.js`). The Traditional Chinese text is the authoritative one, and the
-English a translation. What they say is what this deployment does: what it keeps of a reader, that it
-is kept on Cloudflare, that Anthropic receives the articles' text for the summaries, that a failed run's
-alert reaches your Discord webhook, that you may look at a tenant only for support, an incident or
-abuse, and that an export lives `backup_days` days in R2. So a change to any of those changes the pages: the
+English a translation. What they say is what this deployment does, each recipient named by its
+category and never by its provider, product or model: what it keeps of a reader, that the cloud host
+keeps it, that a language model receives the articles' text for the summaries, that an embedding model
+receives article titles at each run while a reader has vote similarity on and whenever you run
+`vote-sim`, `topic-sim` or `embed-compare` with `--tenant`, that a failed run's alert reaches you
+through a message notification service, that what services outside cyris received is retained outside
+your control, that you may look at a tenant only for support, an incident or abuse, and that an export
+lives `backup_days` days in the cloud host's storage. The categories are this deployment's Cloudflare,
+Anthropic, Workers AI and Discord webhook. So a change to any of those changes the pages: the
 wording is in the UI catalogs (`privacy.*`, `terms.*`, `legal.*`, each with its zh-Hant entry), and the
 contacts, the date, the retention periods and your deadlines are in `workers/app/src/hosted_legal.json`.
 Change its `updated` with the text.
@@ -994,9 +999,13 @@ The pages also make promises that only you keep; nothing in the code does it for
   fetching a public source once for everyone who follows it (`privacy.use_followed`). Nothing in the
   code keeps one yet. Whatever does must never link it to a reader's email address, a digest's
   newsletter address or a tenant id; a use beyond those two is a change to the policy.
-- **No other provider without notice.** Before you add a second backup destination or a second model provider's,
-  change the policy and mail the readers as above: the policy names only Cloudflare, Anthropic and
-  Discord.
+- **No new category or provider without notice.** The policy names a category, not a provider: the
+  cloud host, a language model, an embedding model, message notifications. Before you add a category,
+  such as a backup destination off the cloud host, or change the provider behind one, such as another
+  model provider or notification service, change the policy if its words no longer hold and mail the
+  readers at least `notice_days` (7) days ahead, as above. Whether a change of provider within a
+  category needs that mail is still to be decided, with models a reader chooses and keys of their own;
+  until it is, mail it.
 
 A reader exports their data and asks for their deletion themselves, under Account on their settings
 page (*The reader's account*, below). A reader may still write to the privacy address. Answer only a

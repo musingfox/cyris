@@ -2,6 +2,8 @@
 // Every fact the pages state must stay true of the code and configuration: a change to what the
 // hosted Worker stores, where, or who receives it changes these pages in the same commit. A number
 // the Worker holds is read from where the Worker holds it, and the rest from hosted_legal.json.
+// A recipient is named by its category, never by its provider, product or model: the provider
+// within a category may change (product owner, 2026-12-02).
 // No workerd-only imports: vitest runs this under Node.
 //
 //   GET /privacy    the privacy policy
@@ -20,7 +22,6 @@ import LEGAL from "./hosted_legal.json";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
-import { POLICY } from "./hosted_settings_rules.js";
 
 export const PRIVACY_PATH = "/privacy";
 export const TERMS_PATH = "/terms";
@@ -97,10 +98,11 @@ function privacyBody(t) {
       t("privacy.recipients_heading"),
       list([
         t("privacy.recipient_cloudflare"),
-        t("privacy.recipient_anthropic", { model: POLICY.model }),
+        t("privacy.recipient_anthropic"),
+        t("privacy.recipient_embedding"),
         t("privacy.recipient_discord"),
         t("privacy.recipient_browser"),
-      ]),
+      ]) + paragraph(t("privacy.recipient_outside")),
     ) +
     section(t("privacy.cookies_heading"), paragraph(t("privacy.cookies", { cookie: SESSION_COOKIE, days: sessionDays }))) +
     section(t("privacy.operator_heading"), paragraph(t("privacy.operator", { days: String(AUDIT_KEPT_DAYS) }))) +
