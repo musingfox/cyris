@@ -58,7 +58,7 @@
        page (minmax(0, 1fr)), not the implicit auto column, which grows to the longest URL's
        min-content; a link then wraps inside the panel. Only the Inbox's grids are set. */
     .inbox-tab .form, .inbox-tab .field, .inbox-mail .panel-body, .inbox-mail .block, .inbox-mail .account-list { grid-template-columns: minmax(0, 1fr); }
-    .inbox-mail .account-list li { overflow-wrap: anywhere; }
+    .inbox-mail .account-list li, .inbox-mail [data-confirm] { overflow-wrap: anywhere; }
     .inbox-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .inbox-host { font-family: var(--font-mono); color: var(--text-dim); overflow-wrap: anywhere; }
     a.inline { color: var(--text); }

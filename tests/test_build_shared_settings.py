@@ -300,7 +300,8 @@ def test_a_long_url_in_a_mail_wraps_inside_the_inbox_panel(built) -> None:
         )
         assert grids + " { grid-template-columns: minmax(0, 1fr); }" in css
         assert 'class="tab inbox-tab" data-tab="inbox"' in page["html"]
-        assert re.search(r"\.inbox-mail \.account-list li\s*\{[^}]*overflow-wrap:\s*anywhere", css)
+        wraps = r"\.inbox-mail \.account-list li, \.inbox-mail \[data-confirm\]"
+        assert re.search(wraps + r"\s*\{[^}]*overflow-wrap:\s*anywhere", css)
     style = (STATIC_DIR / "style.css").read_text("utf-8")
     assert re.search(r"\.panel-body\s*\{[^}]*display:\s*grid;[^}]*\}", style)
     assert "minmax" not in re.search(r"\.panel-body\s*\{[^}]*\}", style)[0]
