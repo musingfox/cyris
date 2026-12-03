@@ -965,7 +965,10 @@ Then check each of these, and keep the result:
    tenant's language; it opens a mail to `contacts.support` whose subject and body are the
    `feedback.*` keys of `src/cyris/locales/en.json`, laid out by `feedbackTemplate` in
    `workers/app/src/hosted_feedback.js`, with the reader's own address and the page's address
-   filled. On `/help`, `/privacy` and `/terms` the same link has the account address blank.
+   filled. On `/help`, `/privacy` and `/terms` the site bar, its Feedback link and the mail it opens
+   are in the signed-in tenant's language with the reader's address filled; in a private window with
+   no session they follow the browser's `Accept-Language` (`zh-TW` gives Traditional Chinese, any other
+   or none gives English) and leave the address blank. The pages' bilingual body is unchanged.
 8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access
    sign-in, and set no cookie: the operator host serves no reader's page.
 9. Sign out, then open an older issue's URL, `READER_URL/<YYYYMMDD>-<n>`: it goes to

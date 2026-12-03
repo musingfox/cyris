@@ -228,17 +228,130 @@ describe("the feedback link on the signed-in pages", () => {
 });
 
 describe("the feedback link on /help, /privacy and /terms", () => {
-  it("is in the site bar of each, in the chrome's English, with the address left blank to fill", async () => {
-    for (const path of ["/help", "/privacy", "/terms"]) {
-      const html = await (await call(path)).text();
-      const nav = /<nav class="site-nav"[^>]*>(.*?)<\/nav>/s.exec(html)[1];
-      const [link] = linksIn(nav);
+  // The site bar's words, in `tag`'s catalog, in the bar's order, and its Feedback mail, decoded.
+  const catalogWord = (tag, key) => (tag === "en" ? EN[key] : ZH_HANT[key].text);
+  const barOf = (html) => {
+    const nav = /<nav class="site-nav" aria-label="([^"]*)">(.*?)<\/nav>/s.exec(html);
+    return {
+      label: nav[1],
+      words: [...nav[2].matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((match) => match[1]),
+      feedback: linksIn(nav[2])[0],
+      lang: /^<!doctype html><html lang="([^"]*)">/.exec(html)[1],
+    };
+  };
+  const wordsOf = (tag) => ["legal.help", "legal.privacy", "legal.terms", "site.feedback", "legal.sign_in"].map((key) => catalogWord(tag, key));
 
-      expect(link.text, path).toBe("Feedback");
+  it("is in the site bar of each, in English for a reader with no session or language, with the address left blank to fill", async () => {
+    for (const path of ["/help", "/privacy", "/terms"]) {
+      const bar = barOf(await (await call(path)).text());
+      const link = bar.feedback;
+
+      expect(bar.lang, path).toBe("en");
+      expect(bar.label, path).toBe(EN["legal.nav"]);
+      expect(bar.words, path).toEqual(wordsOf("en"));
       expect(link.address, path).toBe(SUPPORT);
+      expect(link.subject, path).toBe(EN["feedback.subject"]);
       expect(link.body.split("\r\n")[0], path).toBe("Account email: ");
       expect(link.body, path).toContain(`Page: ${ORIGIN}${path}\r\n`);
     }
+  });
+
+  it.each(["/help", "/privacy", "/terms"])("words %s's bar and mail in the signed-in tenant's language, with the member's address", async (path) => {
+    const session = await signIn("bea@example.com");
+
+    const response = await call(path, { session, headers: { "Accept-Language": "en" } });
+    const bar = barOf(await response.text());
+
+    expect(bar.lang).toBe("zh-Hant");
+    expect(bar.label).toBe(ZH_HANT["legal.nav"].text);
+    expect(bar.words).toEqual(wordsOf("zh-Hant"));
+    expect(bar.words[3]).toBe("回饋");
+    expect(bar.feedback.address).toBe(SUPPORT);
+    expect(bar.feedback.subject).toBe("Cyris 回饋");
+    expect(bar.feedback.body.split("\r\n")).toEqual([
+      "帳號信箱：bea@example.com",
+      "",
+      "遇到的問題：",
+      "",
+      "",
+      `頁面：${ORIGIN}${path}`,
+      "",
+      "發生時間：",
+      "",
+    ]);
+  });
+
+  it("follows the tenant, not the header, for an English tenant whose browser asks for Chinese", async () => {
+    const session = await signIn("ana@example.com");
+
+    const bar = barOf(await (await call("/privacy", { session, headers: { "Accept-Language": "zh-TW" } })).text());
+
+    expect(bar.words).toEqual(wordsOf("en"));
+    expect(bar.feedback.subject).toBe(EN["feedback.subject"]);
+    expect(bar.feedback.body.split("\r\n")[0]).toBe("Account email: ana@example.com");
+  });
+
+  it.each([
+    ["zh-TW", "zh-Hant"],
+    ["zh-HK,en;q=0.5", "zh-Hant"],
+    ["zh-CN, zh-TW;q=0.5", "zh-Hant"],
+    ["en", "en"],
+    ["en-GB,en;q=0.8", "en"],
+    ["fr, ja;q=0.5", "en"],
+    ["zh-TW;q=0, en;q=0.1", "en"],
+    ["*", "en"],
+    ["", "en"],
+    ["not a tag!!", "en"],
+  ])("words the bar and mail of a reader with no session by Accept-Language %j in %s", async (accept, tag) => {
+    const bar = barOf(await (await call("/terms", { headers: { "Accept-Language": accept } })).text());
+
+    expect(bar.lang).toBe(tag);
+    expect(bar.words).toEqual(wordsOf(tag));
+    expect(bar.feedback.subject).toBe(tag === "en" ? EN["feedback.subject"] : ZH_HANT["feedback.subject"].text);
+    expect(bar.feedback.body.split("\r\n")[0]).toBe(tag === "en" ? "Account email: " : "帳號信箱：");
+  });
+
+  it("takes a cookie that opens nothing for no session: the header's language, no cookie set or cleared", async () => {
+    const response = await call("/help", { session: "x".repeat(43), headers: { "Accept-Language": "zh-TW" } });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(barOf(await response.text()).words).toEqual(wordsOf("zh-Hant"));
+  });
+
+  it("fills the member's address into the help page's own Feedback link too, in the block's language", async () => {
+    const session = await signIn("bea@example.com");
+
+    const html = await (await call("/help", { session })).text();
+    const blocks = Object.fromEntries(
+      ["zh-Hant", "en"].map((tag) => [tag, new RegExp(`<article class="doc" id="${tag}" lang="${tag}">(.*?)</article>`, "s").exec(html)[1]]),
+    );
+
+    expect(linksIn(blocks.en)[0].body.split("\r\n")[0]).toBe("Account email: bea@example.com");
+    expect(linksIn(blocks["zh-Hant"])[0].body.split("\r\n")[0]).toBe("帳號信箱：bea@example.com");
+  });
+
+  it.each(["GET", "HEAD"])("is kept out of every cache and varies by the cookie and Accept-Language, whoever reads it (%s)", async (method) => {
+    const session = await signIn("bea@example.com");
+
+    for (const request of [{}, { session }, { headers: { "Accept-Language": "zh-TW" } }]) {
+      for (const path of ["/help", "/privacy", "/terms"]) {
+        const response = await call(path, { method, ...request });
+        expect(response.headers.get("Cache-Control"), path).toBe("no-store");
+        expect(response.headers.get("Vary"), path).toBe("Cookie, Accept-Language");
+      }
+    }
+  });
+
+  it("gives each reader their own page when two read one URL in a row", async () => {
+    const session = await signIn("bea@example.com");
+
+    const first = barOf(await (await call("/help", { session })).text());
+    const second = barOf(await (await call("/help", { headers: { "Accept-Language": "en" } })).text());
+    const third = barOf(await (await call("/help")).text());
+
+    expect([first.lang, second.lang, third.lang]).toEqual(["zh-Hant", "en", "en"]);
+    expect(second.feedback.body).not.toContain("bea@example.com");
   });
 
   it("has a short section on /help with the link in each language's own block", async () => {

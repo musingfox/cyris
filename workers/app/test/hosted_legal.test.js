@@ -12,7 +12,8 @@ import { SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
 // The hosted Worker's entry, hosted.js, over a real registry: the pages must answer before any
-// sign-in, so no session, Access JWT or mail binding is given.
+// sign-in, so no session, Access JWT or mail binding is given. (Chrome language by session or
+// Accept-Language: hosted_feedback.test.js.)
 // The hosted Worker's reader host, and its operator host, which serves only the operator's routes.
 const DOMAIN = "app.cyris.example";
 const OPERATOR_DOMAIN = "ops.cyris.example";

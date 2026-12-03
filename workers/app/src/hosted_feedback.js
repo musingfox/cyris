@@ -1,8 +1,9 @@
 // The hosted edition's feedback link: a `mailto:` to the operator's support address, in the site bar
 // of every page a reader sees (the owner, 2026-12-04), and on the help page. Its subject and body
 // are a template in the reader's UI language, the catalog the tenant's output language reaches,
-// with the signed-in member's address and the page the link is on filled in; a page that does not
-// know the reader leaves the address blank for them to fill. Every value is percent-encoded
+// with the signed-in member's address and the page the link is on filled in; a document page read
+// with no session leaves the address blank for them to fill, and words the template by the
+// request's Accept-Language (hosted_legal.js). Every value is percent-encoded
 // (RFC 6068), line breaks as %0D%0A.
 // Hosted only: the address is hosted_legal.json's `support`, which no self-hosted page names, and
 // the link is added here, by the hosted Worker, to the pages it serves, never by the template the

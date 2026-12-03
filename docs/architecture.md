@@ -745,7 +745,8 @@ POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it
 /login* · /logout · /help · /privacy · /terms · POST /waitlist
-                           the sign-in, the help and legal pages and the waitlist
+                           the sign-in, the help and legal pages (their site bar in the
+                           session's or `Accept-Language`'s language) and the waitlist
 ```
 
 A page asked for with no session sends the reader to `/login?next=<page>`, and the sign-in returns

@@ -13,11 +13,15 @@
 //
 // Traditional Chinese is the authoritative text and English a translation (product owner,
 // 2026-11-24). Each page shows both on the one URL, the Chinese first, each block tagged with its
-// own `lang`, and says on both that the Chinese prevails. No language is chosen for the reader:
-// the page is read before any sign-in, so there is no tenant's language to follow, and a page
-// picked by Accept-Language would show some readers a translation without the text it defers to.
-// The help page is laid out the same way, for the same reader before any sign-in, but is no legal
-// text: it names no authoritative language and no date of change.
+// own `lang`, and says on both that the Chinese prevails. No language is chosen for the body: the
+// page is read before any sign-in, and a body picked by Accept-Language would show some readers a
+// translation without the text it defers to. The help page is laid out the same way, but is no
+// legal text: it names no authoritative language and no date of change.
+// The page's chrome, its site bar and the Feedback mail the bar opens, follows the reader (product
+// owner, 2026-12-04): the language of the session's tenant when the request carries a live one,
+// which the router reads (hosted_router.js) and hands in as `reader`, else the catalog the
+// `Accept-Language` header reaches (ADR-0027), else English. The answer therefore varies by cookie
+// and header, and is never stored by a cache.
 // Every string is a key of src/cyris/locales/en.json with its zh-Hant entry (ADR-0027).
 
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
@@ -26,8 +30,8 @@ import { feedbackHref, pageAddress } from "./hosted_feedback.js";
 import LEGAL from "./hosted_legal.json";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
-import { translator } from "./hosted_settings.js";
-import { POLICY } from "./hosted_settings_rules.js";
+import { CATALOGS, translator } from "./hosted_settings.js";
+import { POLICY, acceptedCatalogTag } from "./hosted_settings_rules.js";
 
 export const HELP_PATH = "/help";
 export const PRIVACY_PATH = "/privacy";
@@ -38,9 +42,6 @@ export const DOCUMENT_PATHS = new Set([HELP_PATH, PRIVACY_PATH, TERMS_PATH]);
 // The authoritative language first, then its translation.
 const AUTHORITATIVE = "zh-Hant";
 const TRANSLATION = "en";
-// The page's chrome is English, and each block names its own language (ui-language.md §1.7).
-const CHROME = "en";
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 // The longest a deleted row stays in the backups: an export's lifetime, and the time R2 may take
 // to remove it once expired, in whole days. The account pages and mails state it too
@@ -168,7 +169,8 @@ function termsBody(t) {
 // The help page: what a reader does to give their digest each kind of source, with the numbers the
 // Worker holds (the hosted policy's source cap, the hold of mail no source takes), then votes,
 // publish times and the support address, and a feedback link in the block's own language, which
-// reads no session, so it leaves the reader's address for them to fill (hosted_feedback.js).
+// holds the member's address when the reader is signed in and leaves it for them to fill when not
+// (hosted_feedback.js).
 function helpBody(t, here) {
   return (
     paragraph(t("help.intro")) +
@@ -194,7 +196,7 @@ function helpBody(t, here) {
     section(
       t("help.feedback_heading"),
       paragraph(t("help.feedback")) +
-        `<p><a class="inline" href="${escape(feedbackHref(t, { url: here.url }))}">${escape(t("site.feedback"))}</a></p>`,
+        `<p><a class="inline" href="${escape(feedbackHref(t, here))}">${escape(t("site.feedback"))}</a></p>`,
     )
   );
 }
@@ -301,21 +303,23 @@ const labels = (t) => ({
 });
 const headLines = (t) => ({ updated: t("legal.updated", { date: LEGAL.updated }), prevails: t("legal.prevails") });
 
-function render(path, address) {
+// `chromeTag`, the catalog the chrome is worded from, the member's `email` for the Feedback mail ("" for
+// a reader with no session), and `address`, the page's own.
+function render(path, { chromeTag, email, address }) {
   const page = PAGES[path];
-  const chrome = translator(CHROME);
+  const chrome = translator(chromeTag);
   const words = labels(chrome);
   const [original, translation] = [translator(AUTHORITATIVE), translator(TRANSLATION)];
   const [originalHead, translationHead] = [headLines(original), headLines(translation)];
   const nav = (href, text) =>
     `<a class="label" href="${href}"${href === path ? ' aria-current="page"' : ""}>${escape(text)}</a>`;
-  const here = { url: address };
+  const here = { url: address, email };
   const version = (tag, t) =>
     `<article class="doc" id="${tag}" lang="${tag}">` +
-    `<p class="label section-marker" lang="${CHROME}">${escape(LANGUAGES[tag])}</p>` +
+    `<p class="label section-marker" lang="${TRANSLATION}">${escape(LANGUAGES[tag])}</p>` +
     `<h2 class="heading">${escape(page.title(t))}</h2>${page.body(t, here)}</article>`;
   return (
-    `<!doctype html><html lang="${CHROME}"><head><meta charset="utf-8">` +
+    `<!doctype html><html lang="${chromeTag}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="color-scheme" content="dark">' +
     `<meta name="description" content="${escape(page.description(chrome))}">` +
@@ -347,10 +351,15 @@ function render(path, address) {
   );
 }
 
-// Answers GET or HEAD on one of DOCUMENT_PATHS with its page, and any other method with 405. No
-// session is read: the pages are the same for everyone. The router adds nothing a page needs;
-// the private headers are set here as well, so the page carries them whoever serves it.
-export async function handleLegal(request) {
+// Answers GET or HEAD on one of DOCUMENT_PATHS with its page, and any other method with 405.
+// `reader` is `{tag, email}` of a live session, which the router read, `tag` being the catalog its
+// tenant's language reaches; with none the chrome is worded from the `Accept-Language` header. The
+// pages are no one's but this reader's to see: `no-store` keeps every cache from holding one, and
+// `Vary` names what it was chosen by, for a cache that ignores that. The router adds nothing a
+// page needs; the private headers are set here as well, so the page carries them whoever serves it.
+const VARY = "Cookie, Accept-Language";
+
+export async function handleLegal(request, reader = null) {
   const path = new URL(request.url).pathname;
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(JSON.stringify({ error: `${path} takes GET or HEAD` }), {
@@ -358,11 +367,14 @@ export async function handleLegal(request) {
       headers: { "Content-Type": "application/json", Allow: "GET, HEAD", "Cache-Control": "no-store", ...PRIVATE_HEADERS },
     });
   }
-  return new Response(request.method === "HEAD" ? null : render(path, pageAddress(request.url)), {
+  const chromeTag = reader?.tag ?? acceptedCatalogTag(request.headers.get("Accept-Language"), Object.keys(CATALOGS));
+  const page = render(path, { chromeTag, email: reader?.email ?? "", address: pageAddress(request.url) });
+  return new Response(request.method === "HEAD" ? null : page, {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
+      Vary: VARY,
       "Content-Security-Policy": await legalPolicy(),
       ...PRIVATE_HEADERS,
     },

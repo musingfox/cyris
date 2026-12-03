@@ -51,7 +51,8 @@ page added later.
 6. **No hardcoded values.** Colours, spacing, font sizes, radii and durations all come from tokens; a
    literal outside the tokens is allowed only as one of the exceptions §2 lists.
 7. **The chrome is English; content names its own language.** A screen reader picks its voice from
-   `lang` (WCAG 3.1.1, 3.1.2). Every page's `<html lang>` is `en`, the language of its labels. A block of
+   `lang` (WCAG 3.1.1, 3.1.2). Every page's `<html lang>` is `en`, the language of its labels, except the hosted
+   document pages (§6 *document*), whose labels follow the reader and whose `<html lang>` is the tag of that catalog. A block of
    digest text, which the model writes in `[digest] output_language`, carries that tag as its `lang`, and
    an English control inside it (a vote group, a topic dialog's count and `Close`) carries `lang="en"`. A pebble's title,
    which is the summarizer's translation of the article's headline or, when it gave none, the
@@ -899,7 +900,7 @@ and a body in the reader's UI language, the catalog the tenant's output language
 `feedback.*` keys in `src/cyris/locales/en.json`, in the order `feedbackTemplate` in
 `workers/app/src/hosted_feedback.js` lays them out. The account address is filled with the signed-in
 member's, and the page's address with the page the link was on, with no query or fragment; a page
-that reads no session, the document pages, leaves the account address blank. Every value is
+that knows no member, a document page read with no session, leaves the account address blank. Every value is
 percent-encoded (RFC 6068), line breaks as `%0D%0A`.
 
 ### document
@@ -910,8 +911,12 @@ reading surface on the archive's width (`.page`, 960px), and loads nothing but i
 back to the system's), no image.
 
 - **Site bar:** the brand links to `/login`; on the right, `Help` · `Privacy` · `Terms` · `Feedback` · `Sign in`, the
-  current page marked as §4 *site bar* marks it. `Feedback` is in the chrome's English and leaves the account
-  address blank, since these pages read no session (§6 *feedback*).
+  current page marked as §4 *site bar* marks it. Every label, `Feedback` and the mail it opens included, is worded
+  in the reader's language (owner, 2026-12-04): the catalog the language of the session's tenant reaches when the
+  request has a live session, else the one the `Accept-Language` header reaches (ADR-0027), else English. A signed-in
+  reader's mail holds their account address; with no session it is left blank (§6 *feedback*). The page is sent
+  `Cache-Control: no-store` and `Vary: Cookie, Accept-Language`, since the same URL answers each reader in their own
+  language. The page's `<html lang>` is that catalog's tag.
 - **Page head:** the display title in the authoritative language, then the title's translation in the
   heading role, a small line with the date the text last changed in both languages, a notice (§4) saying in
   both that the authoritative text prevails, and one link per language version in the label role, which jumps
@@ -922,8 +927,9 @@ back to the system's), no image.
   `--measure`, with section titles in the heading role in `--text` and lists indented `--s-6`. A second block
   starts after `--s-16`, a 1px `--border` and `--s-12`. Inline links are `--text`, underlined, and turn
   `--accent` on hover; each contact address is a `mailto:` link.
-- Both languages are on the one page because the reader is not signed in, so there is no tenant language to
-  follow, and the authoritative text must be in view wherever its translation is (owner, 2026-11-24).
+- Both languages are on the one body because the reader may not be signed in, so there may be no tenant language to
+  follow, and the authoritative text must be in view wherever its translation is (owner, 2026-11-24). Only the
+  site bar and the head's labels follow the reader.
 
 ### email
 

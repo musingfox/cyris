@@ -2,7 +2,8 @@
 // host serves the readers, at its root: a tenant's site takes a tenant session and never an
 // Access JWT, and serves the tenant that session names, which no URL does (ADR-0029); the sign-in
 // takes neither; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
-// ADR-0039); /help, /privacy and /terms take no credential (hosted_legal.js); every page a signed-in
+// ADR-0039); /help, /privacy and /terms need no credential, and word their site bar from a live session's
+// tenant when they get one, else from Accept-Language (hosted_legal.js); every page a signed-in
 // reader gets carries the feedback link in its site bar (hosted_feedback.js); every other path there, a
 // /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
 // routes alone, each of which still takes the Access JWT, by router.js's own check (ADR-0015), of
@@ -176,6 +177,14 @@ async function liveSession(request, deps) {
   return { token, sessionHash, session };
 }
 
+// A document page (hosted_legal.js): to anyone, in the language of the session's tenant when the
+// request has a live one.
+async function documentRequest(request, deps) {
+  const { session } = await liveSession(request, deps);
+  const reader = session ? { tag: await deps.account.language(session.tenant_id), email: session.email } : null;
+  return handleLegal(request, reader);
+}
+
 // A page of the reader site, at `path`: served only to a live session, from the tenant the
 // registry bound that session to; nothing in the request names a tenant.
 async function siteRequest(request, path, deps) {
@@ -329,6 +338,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
 // `voteToken()` answers and every write held to `formToken`, the session's form token,
 // `pendingPage(request, tenant, formToken)`, the page a tenant whose deletion is pending shows,
+// `account.language(tenant)`, the catalog tag the tenant's language reaches, which also words the document
+// pages' site bar for a signed-in reader,
 // `feedback(response, {tenant, email, url})`, that page with the feedback link in its site bar
 // (hosted_feedback.js), in the catalog the tenant's language reaches,
 // `account`, what hosted_account.js's `handleAccountLink` takes and `cancel(tenant)`, the
@@ -371,9 +382,11 @@ async function readerRoute(request, url, env, deps) {
   if (isSharedPath(url.pathname)) return sharedRequest(request, url.pathname, deps);
   if (LOGIN_PATHS.has(url.pathname)) return handleLogin(request, deps.login);
   if (ACCOUNT_PATHS.has(url.pathname)) return accountRequest(request, url.pathname, deps);
-  // The help page, privacy policy and terms take no credential at all: a reader reads them before
-  // signing in.
-  if (DOCUMENT_PATHS.has(url.pathname)) return handleLegal(request);
+  // The help page, privacy policy and terms need no credential: a reader reads them before signing
+  // in. A live session, if the request carries one, only words the site bar and its Feedback mail in
+  // its tenant's language, with its member's address; a cookie that opens nothing is as none, and is
+  // neither refused nor cleared.
+  if (DOCUMENT_PATHS.has(url.pathname)) return documentRequest(request, deps);
   // The waitlist endpoint accepts cross-origin signups from the marketing site after Turnstile verification.
   if (url.pathname === WAITLIST_PATH) return handleWaitlist(request, env, deps.waitlist);
   // The vote route takes a vote token, which a page served to a session carries; no Access JWT, no

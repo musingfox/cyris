@@ -97,18 +97,42 @@ export function checkSettings(body) {
   return { rows, schedule };
 }
 
-// The UI catalog a tenant's `digest.output_language` is worded from: the catalog of the same
-// language and script, else English, as `i18n.resolve` matches a tag in the container.
-export function catalogTag(language, catalogs) {
+// The catalog of `catalogs` that `language` reaches, the one of the same language and script as
+// `i18n.match` matches a tag in the container, or null when none does or `language` is no tag.
+function matchedCatalog(language, catalogs) {
   let wanted;
   try {
     wanted = new Intl.Locale(String(language)).maximize();
   } catch {
-    return "en";
+    return null;
   }
   for (const tag of catalogs) {
     const offered = new Intl.Locale(tag).maximize();
     if (offered.language === wanted.language && offered.script === wanted.script) return tag;
+  }
+  return null;
+}
+
+// The UI catalog a tenant's `digest.output_language` is worded from: the catalog of the same
+// language and script, else English, as `i18n.resolve` matches a tag in the container.
+export const catalogTag = (language, catalogs) => matchedCatalog(language, catalogs) ?? "en";
+
+// The first catalog an `Accept-Language` header's tags reach, by `q`, as `i18n.accept_language`
+// does in the container (RFC 9110 section 12.5.4, ADR-0027): highest `q` first, equal weights in
+// the order sent, `*` and `q=0` no request for any one language; English when none does.
+export function acceptedCatalogTag(header, catalogs) {
+  const weighted = [];
+  for (const part of String(header ?? "").split(",")) {
+    const [tag, ...params] = part.trim().split(";");
+    const q = params.map((param) => param.trim().split("=")).find(([name]) => name.trim().toLowerCase() === "q");
+    const weight = q === undefined ? 1 : Number(q[1]);
+    const valid = Number.isFinite(weight) && weight >= 0 && weight <= 1;
+    if (tag.trim() && tag.trim() !== "*" && valid && weight > 0) weighted.push({ weight, tag: tag.trim() });
+  }
+  // Array.prototype.sort is stable, so equal weights stay in the order sent.
+  for (const { tag } of weighted.sort((a, b) => b.weight - a.weight)) {
+    const found = matchedCatalog(tag, catalogs);
+    if (found !== null) return found;
   }
   return "en";
 }
