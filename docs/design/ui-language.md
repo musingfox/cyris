@@ -132,7 +132,7 @@ theme, and the mail (§6 *email*) by default. The palette's values are the `ligh
   `--accent` so the `--bg` label still passes 4.5:1. The dark hover is not a token; it is the colour
   exception for the primary button's hover background in `COLOUR_EXCEPTIONS`.
 - **The logo sits on a plate in light.** `--iris` is 1.08:1 on the light `--bg`, so in light theme the
-  landing page's iris, in the site bar and in the hero, sits on the same dark rounded plate as
+  landing page's iris, in the site bar, the hero and the guided diagram, sits on the same dark rounded plate as
   `website/assets/favicon.svg`: `--iris-plate`, `rx` 24 of the mark's 128. Dark theme has no plate
   (owner, 2026-11-06).
 - The landing page's palette became the only one on 2026-10-02. The mail's former palette put its
@@ -161,7 +161,7 @@ original baseline was judged too large, and the multiplier's three steps are for
 |---|---|---|
 | display | Geist 500, clamp(46px, 7vw, 84px), line height 1, letter spacing −0.02em, `em` upright in `--accent` | Page titles (archive, raw, interest, labels, onboarding, settings) |
 | issue title | Geist 500, clamp(56px, 8.75vw, 119px), line height .92, letter spacing −0.03em | The digest masthead title |
-| tagline | Instrument Serif 400 (the landing page alone loads it), clamp(26px, 2.6vw, 36px), line height 1.2, letter spacing −0.01em | The landing page's hero `h1`, which is the tagline under the logo and not a title. It stays larger than the page's `h2`s (§4 *guided diagram*) (owner, 2026-11-06) |
+| hero line | Geist 600, larger than any other text on the landing page, with tight line height and negative letter spacing; `em` keeps the face and is marked by `--accent` alone. The values are `.hero h1` in `website/index.html` | The landing page's hero `h1`, the line under the logo. It stays larger than every `h2` on the page (§4 *landing page*) (owner, 2026-12-02 for the emphasis, 2026-12-03 approving the page) |
 | heading | Geist 600, 24px, line height 1.3, letter spacing −0.015em | Panel titles, settings category titles |
 | title | Geist 600, 18–19px, line height 1.3 | List items, source names; triage card title 26px |
 | body | Geist 400, 18px, line height 1.65, `--text-dim` | Descriptions, summaries |
@@ -207,7 +207,8 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 | **destructive confirm** | No `window.confirm`. On the first press, the danger button turns into `Confirm …` in place and takes an `--warn-tint` background; only a second press within 3 seconds acts, otherwise it reverts |
 | **section marker** | The label role, preceded by a 24px × 1px `--accent` line, spaced `--s-3` |
 | **footer** | `--s-16` above it, then a 1px `--border` and `--s-5` above its text, the same on archive, digest and raw; Geist Mono 12px uppercase, letter spacing 0.08em, `--text-dim`. It holds generation info, never site navigation. Its one link is the word `Cyris`, pointing to the project's site, so a page that reaches someone who has never heard of cyris says where it came from; the link takes the footer's colour. The mail (§6 *email*) is the one exception: it has no site bar, so its footer also carries the `Archive` · `Settings` links |
-| **guided diagram** | Landing-page explanation, not an app mockup. One drawing stays pinned while an ordered list of sentences scrolls past it, one step each: sources, lanes, layers, reading a layer at a time, votes and delivery. On a phone the drawing is pinned under the site bar and the sentences scroll beneath it. The step whose sentence has reached the reading line is the active one: activating it plays that step's part of the drawing, and scrolling back reverses it. Script drives this from the scroll position. Text carries the full meaning without the drawings. The drawing is decorative (`aria-hidden`, non-focusable), and it has no fake controls. It may animate (§4 *Interaction*). Illustrative squares and generic text fragments are allowed; it shows no dates, counts or fictional articles. Line art uses `--text-dim`, and `--accent` marks what the step is about. Each sentence is Instrument Serif 400, clamp(28px, 2.7vw, 38px), line height 1.2, letter spacing −0.01em, `em` in `--accent`. Headings stay below the tagline (§3): the `h2` naming the steps is in the label role, and the `h2` opening the section after them is the same face at clamp(24px, 2.4vw, 32px). With no script, or under reduced motion, every part of the drawing shows where the story leaves it. `website/index.html` is its reference implementation (owner, 2026-11-06) |
+| **guided diagram** | The landing page's story, not an app mockup. One canvas drawing stays pinned while six chapters' sentences take turns above it, each with a button in a dock: what comes in, the lanes, the issue in three layers, delivery to the reader, the reader's votes going back, and the digest evolving. The drawing is streams of light: what comes in is noise, many jittery streams crossing on their way into the logo; what leaves it is calm, parallel lanes that keep flowing like water under the issue's items, which ride on it. The chapter being read is at full strength and the rest recedes to context, eased with the scroll, never out of sight. Its words are only the names the chapter's text does not give beside it (the sources, the lanes, the layers, the delivery arrow, the votes), each kept clear of every line and item. The votes are a dashed, routed line from the reader back to the logo, and the logo answers them: a wave when they first arrive, a beat for each, a ring that stays. It draws only what the pipeline does, with no dates, counts or fictional articles. The text carries the whole story without it: the drawing is `aria-hidden` and has no fake controls. In light it is ink on paper, with the logo on its dark plate (§2). Motion runs on elapsed time and is never rounded to whole pixels. With no script the sentences stand one after another; under reduced motion the drawing follows them, still, at the story's last frame, every part at one moderate level. `website/index.html` is its reference implementation and holds its values (owner, 2026-12-02 and 2026-12-03) |
+| **landing page** | `website/index.html`. Dark, with a light preview that is its own page rather than the dark one inverted: paper and a lighter card step, parted by hairlines, the dark lime carrying text and actions (§2 *Light palette*). English or Traditional Chinese, every string with its `data-zh`. In order: the hero (the logo, the hero line, one sentence, two actions), the guided diagram, *Ways to use it* (three cards, each a drawing, a name, one plain sentence and its link, then one primary and one secondary button of equal size) and the hosted waitlist (a heading, one sentence, the email field, the verification widget, the button and the privacy link). It is a product page: no technical detail unless a line would be false without it. It departs from the app's components on purpose: its cards and panels are rounded, and in dark they cast a soft shadow; its buttons are the app's in colour and pressed state (owner, 2026-12-03) |
 
 ### Interaction
 
@@ -216,11 +217,11 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 - **Transitions:** only `color`, `background-color`, `border-color` and `opacity` change, plus `filter` on
   the story image alone, over `--t-fast`,
   and `transition: all` is never written. The digest's hover focus is the one exception: it also moves
-  `filter`, `transform` and `box-shadow`, on its own timings (§2). The landing page's opening, guided
-  diagram, scroll arrow and editions illustrations are a second exception, for that page only: they move
-  `transform` (the opening's logo, tagline and arrow, the arrow's nudge, the illustrations' scale), move
-  the diagram's squares by script and draw on a canvas, with the `opacity`, `filter`, `color`,
-  `border-color` and SVG stroke motion that goes with them, on their own timings (owner, 2026-11-06). The
+  `filter`, `transform` and `box-shadow`, on its own timings (§2). The landing page is a second
+  exception, for that page only: its hero glow drifts, its scroll cue nudges, its chapter sentences
+  slide in, and on hover its logo turns and its arrows nudge (`transform`, `opacity`, `filter`), and
+  its guided diagram draws on a canvas, all on their own timings, which `website/index.html` holds
+  (owner, 2026-12-03). The
   digest and settings rules do not change, and neither does the reduced motion rule below. The digest's
   topic dialog is a third exception (owner, 2026-11-12): its zoom out of a sand card and back moves the
   dialog's `transform` (a translate and a non-uniform scale) and `opacity`, and its `::backdrop`'s
@@ -235,8 +236,9 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
   by a hover change `fill`, and edges `stroke`, over `--t-fast`. Nothing on the map moves: positions are the layout's and stay put. Under reduced motion none of it runs: no
   entrance, no breath, and nothing recedes, as the digest's hover focus recedes nothing. Transform is
   used only for the triage card's drag and fly-out, on raw and on labels, for the
-  digest's hover focus and topic dialog, and for the landing page's opening, scroll arrow and editions illustrations.
-- **Hover** neither moves nor scales, except in the digest's hover focus (owner, 2026-11-02). The
+  digest's hover focus and topic dialog, and on the landing page.
+- **Hover** neither moves nor scales, except in the digest's hover focus (owner, 2026-11-02) and on
+  the landing page (above). The
   pressed state only lowers opacity, to the button's .7 (§4). A disabled button neither hovers nor
   presses.
 - **Hover focus:** on the digest, and only under `@media (hover: hover) and (pointer: fine)`, a reader
