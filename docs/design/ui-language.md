@@ -176,7 +176,7 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 
 | Component | Spec |
 |---|---|
-| **site bar** | Full width, sticky, height `--bar-h`, 1px `--border` at the bottom. On the left, the brand square (12px `--accent`, pulse animation) plus `CYRIS`; on the right, links in the label role, `Archive` · `Settings`, spaced `--s-5`. The current page is `--text` with a 1px `--accent` underline. `Settings` reuses the `/api/vote` probe and is hidden when not authorized. An answer with `"votes":false` opens Settings and `Archive` and leaves the vote buttons and `.gated` controls closed; the Worker's answer has no `votes` field and opens them all. `Sign in` shows in its place only on an Access redirect, linking to `/login?next=` plus this page, so signing in returns here; every other probe outcome hides it, the app Worker's own 403 and a failed probe included. `Sign out`, linking to `/logout`, shows last only on the hosted Worker's answer (`"settings_link":true`), so a hosted reader signs out from any page; a cloud or local page never shows it (owner, 2026-11-24). On /settings the brand link and `Archive` show only once the probe answers authorized, which keeps them off a page that has no archive beside it; a local `cyris triage-ui` answers `{"authorized":true}` on its SQLite file and `{"authorized":true,"votes":false}` on D1, so they show there either way, and its archive address says what to do when no page exists yet. The Archive link has its own class, `.archive-link`, so that answer opens it while `.gated` stays closed. At phone width the word `CYRIS` is hidden |
+| **site bar** | Full width, sticky, height `--bar-h`, 1px `--border` at the bottom. On the left, the brand square (12px `--accent`, pulse animation) plus `CYRIS`; on the right, links in the label role, `Archive` · `Settings`, spaced `--s-5`. The current page is `--text` with a 1px `--accent` underline. `Settings` reuses the `/api/vote` probe and is hidden when not authorized. An answer with `"votes":false` opens Settings and `Archive` and leaves the vote buttons and `.gated` controls closed; the Worker's answer has no `votes` field and opens them all. `Sign in` shows in its place only on an Access redirect, linking to `/login?next=` plus this page, so signing in returns here; every other probe outcome hides it, the app Worker's own 403 and a failed probe included. `Feedback` (`回饋`) is the hosted edition's alone and is not in the template the editions share: the hosted Worker puts it into the site bar of every page it serves a signed-in reader, the digest, raw and archive pages, the settings page, the wizard and the pending page, just before `Sign out`, so it sits in the same place on all of them, and a self-hosted page has none, since its address would be the hosted operator's (owner, 2026-12-04; §6 *feedback*). `Sign out`, linking to `/logout`, shows last only on the hosted Worker's answer (`"settings_link":true`), so a hosted reader signs out from any page; a cloud or local page never shows it (owner, 2026-11-24). On /settings the brand link and `Archive` show only once the probe answers authorized, which keeps them off a page that has no archive beside it; a local `cyris triage-ui` answers `{"authorized":true}` on its SQLite file and `{"authorized":true,"votes":false}` on D1, so they show there either way, and its archive address says what to do when no page exists yet. The Archive link has its own class, `.archive-link`, so that answer opens it while `.gated` stays closed. At phone width the word `CYRIS` is hidden |
 | **interest graph** | Only on the interest page (§6 *interest*), drawn as a star chart (owner, 2026-11-30). Each tag is a small star, `.graph-node`, that always shows its vote polarity: its fill is `--accent` for net up and `--text-dim` for net down, at half strength mixed with `--text-faint` when no hold is on it. Brightness, the tag's largest share of suppression time left, adds the other half on top, so a lit star is suppressed now and a dimmer one has less time left. A tied tag is a hollow ring in `--text-dim`. A tag suppressed now also has an `--accent` halo under its star, wider and stronger the more time is left, that breathes on the brand square's pulse (§1 principles 2 and 5). Its label is in `--font-mono` and `--text-dim`, smaller than the label role so the stars stay the brightest marks, centred under the star and cut with an ellipsis past a fixed width, the whole tag staying in its panel and the table; it carries `lang=""`. The layout keeps every label clear of every other label and star and inside the frame (§6 *interest*). Edges between tags that co-occur are `--border-strong` hairlines, finer than a border so the stars lead. The drawing sits on the `--grid` squares with a `--border-strong` tick at each corner. Pointing at a star lights it, its neighbours' labels in `--text` and its edges in `--accent`, rings it in `--accent`, recedes everything else, and opens a square `--surface` panel with a `--border` edge on the side away from its neighbours, so it covers as few of them as it can: the tag whole in `--text`, then its polarity and votes and its time left in `--text-dim`, in the label role's case, letter spacing and `tabular-nums` but smaller than the role, to fit beside a star (§4 *Interaction*). The sizes are the star chart's own, in `interest.html.j2` and `interest_map.js`; the stars' fills are the component partial's. The page's table gives the same counts, polarity and days left in words, and is the text equivalent of the map |
 | **reading progress** | Only on the digest. A 3px strip fixed along the bottom edge of the site bar, inside its box, so it covers none of its links and nothing the bar does not already cover; it takes no pointer events and is hidden from assistive technology. It spans the site bar's inner column, at most 1240px with `--s-4` inside each end as `.site-bar-inner` has, so it starts under the brand and ends under the last link rather than at the window's edges; the digest probe's `progress-in-column-*` checks hold it at 1440 and 2000px. One segment per layer of the issue (§6 *digest*), as wide as that layer's share of the issue's items (a Tracking hit is not an item, so it adds no width), divided by a 1px `--bg` hairline, so the strip reads as one line with small dividers rather than a broken one, as `--s-1` gaps made it until 2026-10-29; each is `--border-strong`. An issue with no layer, only the masthead and Tracking, still draws the strip, as one segment that is that page's whole (owner, 2026-10-31). A layer before the one shown is filled `--accent`, a layer after it is empty, and the one shown fills as far as the bottom of the window has passed through it. Widths come from item counts, not heights, because only one layer is laid out at a time. It moves only with the scroll and the layer switch, with no transition. Without script it is not drawn |
 | **layer dock** | Only on the digest, and only with script: a bar fixed along the bottom of the window, full width, `--bg-elev` with a 1px `--border` on top, its content in the site bar's inner column, height `--s-12`. The page takes the same height as bottom padding, so the dock never covers the last item or a vote. On the left, a back control `↑ Stories` naming the previous layer (a small secondary button, hidden on the first layer), then the layer shown and its count in the label role, `Topics · 20`, which is how a reader mid-layer knows where they are. On the right, `Skip to 14 at a glance ↓`, a small secondary button naming the next layer and its count, hidden on the last. Skip and back switch layers as a pull does (§4 *Interaction*, *Layers*). On a phone the `Skip to` words are hidden and the button keeps the layer and count |
@@ -318,6 +318,7 @@ Sign in (/login): on the site bar in Settings' place, and only when Access redir
 Labels (/labels): reached by its URL alone, behind the same sign-in as Settings; not on the site bar
 Account confirm (/account/confirm): reached by a mailed account link alone, with no sign-in; not on the site bar
 Help (/help), Privacy (/privacy), Terms (/terms): the hosted Worker's document pages, with no sign-in; linked from each other's site bar, every sign-in page, and Help from the settings page's Inbox
+Feedback (a `mailto:` to the support address): the hosted edition's alone, on the site bar of every hosted page, just before `Sign out`, and in a section of `/help` (§6 *feedback*)
 ```
 
 - Every page has the site bar at the top; digest and raw also have the issue bar. Navigation does not go
@@ -330,7 +331,7 @@ Help (/help), Privacy (/privacy), Terms (/terms): the hosted Worker's document p
 - The interest map (`/interest`) is a container page behind sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, as `/settings` is, with no copy on `pages.dev`, and off for now (§6 *interest*). While it is on, the archive links it in a line under its page head that shows only to a signed-in reader (`.gated`, which the probe reveals unless the answer says `"votes":false`, as a `cyris triage-ui` on D1 does; on its SQLite file it takes votes and reveals the line, ADR-0044).
 - There is no previous or next issue. The use case is reading each day's issue on that day.
 - On the hosted Worker, while a reader's deletion is pending, every page of the site is the pending
-  page (§6 *account*), whose site bar holds `Sign out` alone: there is nowhere else to go until the
+  page (§6 *account*), whose site bar holds `Feedback` and `Sign out` alone: there is nowhere else to go until the
   deletion is cancelled.
 - A back link must point to a path that exists. `/triage` is a 404 in production.
 
@@ -878,12 +879,28 @@ fonts every page loads. Each has the site bar with one link, the brand unlinked,
   hours, which the tick decides; a field `Paused` with an **account list** of what is paused; a field `Cancel
   deletion` whose help says what a cancel gives back, then a primary `Cancel deletion` (a form, so it
   works with no script) and a secondary `Sign out`; and one small line on how long the backups keep
-  the data, linking the privacy policy. The site bar's one link is `Sign out`.
+  the data, linking the privacy policy. The site bar's links are `Feedback` and `Sign out`.
 - **Link:** what a mailed account link opens in a browser with no session, in the catalog the link
   names. The title is `Your account`; the panel is the one the settings page shows for that link,
   with the grace period as a count of days, since the tenant and its zone are known only once the
   press is sent, and the answer then names the day. A page opened without a link says to open it
   again or ask for a new one. The site bar's one link is `Sign in`.
+
+### feedback
+
+The hosted edition's reader feedback entry (owner, 2026-12-04), added by the hosted Worker
+(`workers/app/src/hosted_feedback.js`) and not by the templates the editions share, so a self-hosted
+page has none. It is a link in the label role, `Feedback` / `回饋`, in the site bar of every page the
+Worker serves a signed-in reader (§4 *site bar*), just before `Sign out`, and in a short `Send feedback`
+section of `/help`, after Contact, in each language's own block.
+
+The link is `mailto:` the support address (`contacts.support` in `hosted_legal.json`), with a subject
+and a body in the reader's UI language, the catalog the tenant's output language reaches
+(`feedback.*` keys). The body asks, one line each with a blank line between: `Account email:`, filled
+with the signed-in member's address; `What went wrong:`, for the reader to fill; `Page:`, filled with
+the address of the page the link was on, with no query or fragment; and `When it happened:`. A page
+that reads no session, the document pages, leaves the account address blank. Every value is
+percent-encoded (RFC 6068), line breaks as `%0D%0A`.
 
 ### document
 
@@ -892,8 +909,9 @@ A page that is only text to read: the hosted Worker's help page, privacy policy 
 reading surface on the archive's width (`.page`, 960px), and loads nothing but itself: no script, no web font (the font stacks fall
 back to the system's), no image.
 
-- **Site bar:** the brand links to `/login`; on the right, `Help` · `Privacy` · `Terms` · `Sign in`, the
-  current page marked as §4 *site bar* marks it.
+- **Site bar:** the brand links to `/login`; on the right, `Help` · `Privacy` · `Terms` · `Feedback` · `Sign in`, the
+  current page marked as §4 *site bar* marks it. `Feedback` is in the chrome's English and leaves the account
+  address blank, since these pages read no session (§6 *feedback*).
 - **Page head:** the display title in the authoritative language, then the title's translation in the
   heading role, a small line with the date the text last changed in both languages, a notice (§4) saying in
   both that the authoritative text prevails, and one link per language version in the label role, which jumps

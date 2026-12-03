@@ -16,6 +16,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, every page a signed-in reader sees has a `Feedback` (`回饋`) link in its
+  site bar, before `Sign out`: the issue, its raw page, the archive, Settings, the onboarding
+  wizard and the page of a pending deletion; `/help`, `/privacy` and `/terms` have it too, and
+  `/help` a short `Send feedback` section. It opens a mail to the support address
+  (`contacts.support` in `workers/app/src/hosted_legal.json`) in the reader's own language, with the
+  account address and the page's address filled in and lines for the problem and when it happened.
+  A self-hosted install has no such link.
 - On a hosted deployment, the operator invites a new reader by address alone:
   `scripts/hosted.sh invite reader@example.net`. Their first sign-in makes their digest, under an id
   of 12 random characters that holds nothing of theirs, and sends them through the onboarding wizard

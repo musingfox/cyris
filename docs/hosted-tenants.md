@@ -942,7 +942,7 @@ Then check each of these, and keep the result:
    page with no `/t/` and no tenant in its address:
    - on the latest issue at `/`: the issue bar's Digest (`/<YYYYMMDD>-<n>`, where `n` is 1 for a
      morning issue and 2 for an evening one) and All articles (`/<YYYYMMDD>-<n>-raw`), the brand
-     and Archive (`/issues`), Settings (`/settings`), Sign out (`/logout`), and the tab's icon
+     and Archive (`/issues`), Settings (`/settings`), Feedback (a `mailto:` link, below), Sign out (`/logout`), and the tab's icon
      (`/favicon.svg`);
    - on the raw page: Digest back to its issue, and the same site bar;
    - on the archive at `/issues`: each row's Digest and All articles, and the headline card's;
@@ -958,8 +958,14 @@ Then check each of these, and keep the result:
    privacy policy and terms, the Traditional Chinese text first and the English after it. The
    sign-in page links both, and the invitation ends with both links on `READER_URL`.
    `READER_URL/help` opens the same way: how to subscribe to a newsletter, forward from Gmail, add a
-   feed, vote, when issues come out, and `contacts.support`. The sign-in page and the three pages'
-   site bar link it.
+   feed, vote, when issues come out, `contacts.support`, and a `Send feedback` section. The sign-in
+   page and the three pages' site bar link it.
+   Every page of a signed-in reader, an issue, its raw page, the archive, Settings, the wizard and
+   the page of a pending deletion, has `Feedback` (`回饋` for a Traditional Chinese tenant) in its site
+   bar before `Sign out`; it opens a mail to `contacts.support` with the subject `Cyris feedback`
+   and a body asking for the account address (filled with the reader's own), the problem, the page's
+   address (filled) and when it happened. On `/help`, `/privacy` and `/terms` the same link has the
+   account address blank.
 8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access
    sign-in, and set no cookie: the operator host serves no reader's page.
 9. Sign out, then open an older issue's URL, `READER_URL/<YYYYMMDD>-<n>`: it goes to
@@ -1240,7 +1246,7 @@ its month as `embedding_usd`; saving it calls no embedder
 ([ADR-0049](decisions/0049-a-hosted-tenants-embedding-runs-on-the-operators-workers-ai.md)). A save applies from
 the tenant's next run, and the hours and zone from the next tick, since they go to the registry as
 your schedule route's do; a save names no run cap or maximum, so yours are kept. Tracking is empty
-and read-only. Its site bar shows Archive, Settings and Sign out to a signed-in reader, as the
+and read-only. Its site bar shows Archive, Settings, Feedback and Sign out to a signed-in reader, as the
 digest, raw and archive pages' does; Sign out ends the reader's session at `/logout`.
 
 To check it on a trial tenant, after a deploy that built the page:
@@ -1248,7 +1254,7 @@ To check it on a trial tenant, after a deploy that built the page:
 1. Sign in as alpha's reader (above), then open Settings from one of alpha's pages, or
    `READER_URL/settings`. The page opens on Model, in the language of alpha's output
    language, and its site bar shows Archive, which opens alpha's archive, Settings, marked as the
-   page you are on, and Sign out. Sign out opens `/logout`; press its button and the same address
+   page you are on, Feedback and Sign out. Sign out opens `/logout`; press its button and the same address
    sends you to the sign-in.
 2. Under Provider, `anthropic` is the one choice, selected and disabled; Model reads
    `claude-haiku-5-5` and is disabled. Each has the line `Set by the service's operator.` under its
