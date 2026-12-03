@@ -1,3 +1,7 @@
 {
-  "confirm_link": ["vf-", "confirm", "verif", "確認", "驗證"]
+  "gmail_forwarding": {
+    "sender": "forwarding-noreply@google.com",
+    "host": "google.com",
+    "path_hint": "vf-"
+  }
 }

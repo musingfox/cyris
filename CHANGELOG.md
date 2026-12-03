@@ -20,7 +20,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   subscribe with your own email (newsletter sites refuse a `readcyris.com` address), add the
   newsletter address under Gmail's Forwarding and POP/IMAP, open the verification message's
   confirmation link or enter its code, then forward only newsletters with a filter. Gmail's
-  verification message that holds a link and no code now shows that link first in the Inbox, and
+  forwarding verification message that holds a link and no code now shows that link first in the Inbox, and
   `/help` no longer says to subscribe with the newsletter address.
 - On a hosted deployment, every page a signed-in reader sees has a `Feedback` (`回饋`) link in its
   site bar, before `Sign out`: the issue, its raw page, the archive, Settings, the onboarding

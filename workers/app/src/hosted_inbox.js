@@ -35,15 +35,21 @@ export const MAIL_READ = 200_000;
 // A confirmation code as mailers send one: 6 to 10 digits standing alone, so a year, a time or
 // a date's parts are none. Read from the subject and the text with every link taken out.
 const CODE = /(?<![\p{L}\p{N}])\p{Nd}{6,10}(?![\p{L}\p{N}])/gu;
-// The stops a CJK sentence ends with and a URL never holds unescaped: a full stop, comma,
-// enumeration comma, semicolon, colon, exclamation and question mark, an ellipsis, and a closing
-// bracket or quote. Chinese and Japanese put no space after one, so a link written in the text ends
-// at the first of them, and not only at the last character.
-const FULLWIDTH_STOPS = "。，、；：！？．…）」』】》〉］｝";
+// The marks a CJK sentence ends with and a URL never holds unescaped: a full stop, comma,
+// enumeration comma, semicolon, exclamation and question mark. Chinese and Japanese put no space
+// after one, so a link written in the text ends at the first of them, and not only at the last
+// character. The colon `：` is none of them: it ends no link, and only a trailing one is trimmed.
+const FULLWIDTH_STOPS = "。，、；！？";
+// Full-width brackets and quotes, which end a link as the ASCII ones do (the class below holds
+// `()[]{}` and both quotes), so the same text cuts at the same place in either width.
+const FULLWIDTH_BRACKETS = "（）［］｛｝「」『』【】《》〈〉";
 // A link written out in a mail's text, up to the first space, bracket or full-width stop; its
 // trailing ASCII punctuation is the sentence's (`trimStops`).
-const TEXT_LINK = new RegExp(`https?://[^\\s<>"'()[\\]{}${FULLWIDTH_STOPS}]+`, "gi");
-const STOPS = ".,;:!?";
+const TEXT_LINK = new RegExp(`https?://[^\\s<>"'()[\\]{}${FULLWIDTH_STOPS}${FULLWIDTH_BRACKETS}]+`, "gi");
+// A link and whatever is written against it without a space, which is the cut-off tail of a URL
+// when a stop or bracket ended the match; none of it is read for a code.
+const LINK_TOKEN = /https?:\/\/\S+/gi;
+const STOPS = ".,;:!?：";
 // The blocks of an HTML part that hold no text a reader sees: dropped up to their closing tag.
 const HIDDEN = new Set(["head", "script", "style", "template", "noscript"]);
 // The tags that end a line, by name, `/` first for a closing one.
@@ -179,17 +185,32 @@ function linksOf(anchors, text) {
   return [...links.values()].slice(0, LINKS_SHOWN);
 }
 
-// The link a mail most likely asks its reader to open to confirm something: the first whose URL or
-// words hold one of the hints (hosted_inbox_hints.json), or null. A Gmail verification message in
-// some languages holds a link and no code, and this is what the page puts first for it.
-function confirmLink(links) {
-  const hints = HINTS.confirm_link.map((hint) => hint.toLowerCase());
-  return links.find((link) => hints.some((hint) => `${link.url} ${link.text}`.toLowerCase().includes(hint))) ?? null;
+// Gmail's forwarding verification, whose sender, link host and link path are data
+// (hosted_inbox_hints.json): the one mail whose link the Inbox puts first, under its own label.
+const GMAIL = HINTS.gmail_forwarding;
+
+// The confirmation link of Gmail's forwarding verification, or null. Only a mail from Gmail's
+// verification sender, and only an https link on Gmail's own domain with the verification path,
+// so a stranger's "Verify your account" link or a newsletter's own confirm link is never put under
+// the page's label. A message in some languages may hold this link and no code.
+function confirmLink(sender, links) {
+  if (String(sender ?? "").trim().toLowerCase() !== GMAIL.sender) return null;
+  return (
+    links.find((link) => {
+      const url = new URL(link.url);
+      const host = url.hostname.toLowerCase();
+      return (
+        url.protocol === "https:" &&
+        (host === GMAIL.host || host.endsWith(`.${GMAIL.host}`)) &&
+        url.pathname.toLowerCase().includes(GMAIL.path_hint)
+      );
+    }) ?? null
+  );
 }
 
 function codesOf(...texts) {
   const codes = new Set();
-  for (const text of texts) for (const [code] of text.replace(TEXT_LINK, " ").matchAll(CODE)) codes.add(code);
+  for (const text of texts) for (const [code] of text.replace(LINK_TOKEN, " ").matchAll(CODE)) codes.add(code);
   return [...codes].slice(0, CODES_SHOWN);
 }
 
@@ -209,7 +230,7 @@ export function mailView({ sender, subject, text, html, received_at }) {
     cut: whole.length > TEXT_SHOWN || String((plain ? text : html) ?? "").length > MAIL_READ,
     links,
     codes: codesOf(String(subject ?? "").slice(0, MAIL_READ), whole),
-    confirm: confirmLink(links),
+    confirm: confirmLink(sender, links),
   };
 }
 

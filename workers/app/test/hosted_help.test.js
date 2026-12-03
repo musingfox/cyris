@@ -119,9 +119,12 @@ describe("/help", () => {
     expect(EN["help.newsletter_subscribe"]).not.toContain("instead of your own");
     expect(english).not.toContain("subscribe with that address");
     expect(Object.keys(EN)).not.toContain("help.newsletter_confirm");
-    // Both languages say the message holds a confirmation link, and a code when it holds one.
-    expect(EN["help.gmail_code"]).toMatch(/confirmation link.*confirmation code/);
-    expect(ZH_HANT["help.gmail_code"].text).toMatch(/確認連結.*確認碼/);
+    // Both languages say to open the confirmation link, and to enter a code only if the message shows one.
+    expect(EN["help.gmail_code"]).toMatch(/confirmation link, or enter its code in Gmail if the message shows one/);
+    expect(ZH_HANT["help.gmail_code"].text).toMatch(/確認連結；信裡若有確認碼/);
+    for (const text of [EN["help.gmail_code"], EN["inbox.guide_verify"], ZH_HANT["help.gmail_code"].text, ZH_HANT["inbox.guide_verify"].text]) {
+      expect(text).not.toMatch(/some languages|部分語言/);
+    }
     expect(english).toContain(escape(EN["help.gmail_filter"]));
     // The Chinese keeps Gmail's menu names in English, in quotes, where it is not certain of Gmail's own.
     for (const name of ["Settings", "See all settings", "Forwarding and POP/IMAP", "Add a forwarding address", "Create filter", "Forward it"]) {

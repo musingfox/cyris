@@ -79,10 +79,15 @@ read out of it".
   HTML part and the URLs written in the text, http(s) only, each once, at most `LINKS_SHOWN` (20);
   and the runs of 6 to 10 digits standing alone in the subject or the text with its links taken out,
   at most `CODES_SHOWN` (5), so a Gmail code in a subject such as `(#123456789)` is read and a year
-  is not. `confirm` is the first link whose URL or words hold a hint of `hosted_inbox_hints.json`
-  (2026-12-04): a Gmail verification message in some languages, zh-Hant among them, holds a
-  confirmation link and no code, so the page shows that link first when the mail has no code. A
-  link written in the text ends at its first full-width stop (a CJK sentence puts none after it).
+  is not. `confirm` is Gmail's forwarding verification link and nothing else (2026-12-04): the first link
+  of a mail whose sender is Gmail's verification sender, an https link on `google.com` or a
+  subdomain of it whose path holds `vf-`; the sender, host and path hint are data in
+  `hosted_inbox_hints.json`. Any other mail has `confirm: null`, so a stranger's "Verify your
+  account" link or a newsletter's own confirm link is never put under the page's "Confirmation
+  link" label. A verification message that holds a link and no code (zh-Hant) then shows that link
+  first when the mail has no code. A link written in the text ends at its first full-width stop
+  (`。，、；！？`) or full-width bracket, as an ASCII bracket ends it, and a code is never read from
+  what is written against a link, so the digits of a cut-off URL are none.
   The page (`src/cyris/entrypoints/static/inbox.js`) sets each value with `textContent` and a
   link's `href` only after checking again that it is http(s), opened in a new tab with `rel="noopener
   noreferrer"` and `referrerpolicy="no-referrer"`, with the link's host shown beside words the mail

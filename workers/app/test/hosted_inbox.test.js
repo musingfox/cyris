@@ -114,7 +114,7 @@ describe("GET /api/inbox", () => {
         cut: false,
         links: [{ url: "https://news.example/confirm?t=alpha1", text: "" }],
         codes: [],
-        confirm: { url: "https://news.example/confirm?t=alpha1", text: "" },
+        confirm: null,
       },
     ]);
     const bravo = await inbox(ben);
@@ -224,37 +224,96 @@ describe("a waiting mail as the inbox shows it", () => {
         text: [
           "請開啟 https://mail.example/vf-184973?answer=184973。",
           "或 https://mail.example/b，再回來；https://mail.example/c！https://mail.example/d？",
-          "（https://mail.example/e）「https://mail.example/f」 https://mail.example/g、 https://mail.example/h…",
-          "ASCII too: https://mail.example/i.",
+          "https://mail.example/g、 ASCII too: https://mail.example/i.",
         ].join("\n"),
       }),
     );
 
     expect(view.links.map((link) => link.url)).toEqual(
-      ["vf-184973?answer=184973", "b", "c", "d", "e", "f", "g", "h", "i"].map((path) => `https://mail.example/${path}`),
+      ["vf-184973?answer=184973", "b", "c", "d", "g", "i"].map((path) => `https://mail.example/${path}`),
     );
   });
 
-  it("names a confirmation link of a mail, the one a Gmail message in a language with no code holds", () => {
+  it("ends a link at a full-width bracket as at an ASCII one, and keeps a CJK path and a colon", () => {
     const view = mailView(
       row({
-        subject: "Gmail 轉寄確認",
-        text: "請按下列連結確認：https://mail-settings.example/mail/vf-%5BANGjdJ%5D-abc。\n說明 https://support.example/help",
+        text: [
+          "（https://mail.example/e）「https://mail.example/f」 (https://mail.example/h) https://mail.example/j（k）",
+          "維基 https://zh.example/wiki/臺灣歷史。 與 https://zh.example/wiki/臺灣（消歧義） 還有 https://mail.example/m：說明",
+          "網址 https://mail.example/n：",
+        ].join("\n"),
       }),
     );
 
+    expect(view.links.map((link) => link.url)).toEqual([
+      "https://mail.example/e",
+      "https://mail.example/f",
+      "https://mail.example/h",
+      "https://mail.example/j",
+      new URL("https://zh.example/wiki/臺灣歷史").href,
+      new URL("https://zh.example/wiki/臺灣").href,
+      new URL("https://mail.example/m：說明").href,
+      "https://mail.example/n",
+    ]);
+  });
+
+  it("reads no code from the digits left against a link a stop or bracket cut short", () => {
+    const view = mailView(
+      row({
+        text: "https://zh.example/wiki/臺灣（2024123456） https://zh.example/a。987654321 and a code 556677.",
+      }),
+    );
+
+    expect(view.codes).toEqual(["556677"]);
+  });
+});
+
+describe("the confirmation link a mail is given", () => {
+  const row = (fields) => ({ sender: "forwarding-noreply@google.com", subject: "", text: "", html: "", received_at: "2026-12-02T06:00:00.000Z", ...fields });
+  const VF = "https://mail-settings.google.com/mail/vf-%5BANGjdJ%5D-abc";
+
+  it("is Gmail's forwarding verification link: its sender, a google.com host and the vf- path", () => {
+    const view = mailView(row({ text: `Open ${VF}。\nSee https://support.google.com/mail/answer/10957 to verify.` }));
+
     expect(view.codes).toEqual([]);
-    expect(view.confirm).toEqual({ url: "https://mail-settings.example/mail/vf-%5BANGjdJ%5D-abc", text: "" });
+    expect(view.confirm).toEqual({ url: VF, text: "" });
     expect(view.links).toHaveLength(2);
   });
 
-  it("names a confirmation link by its words when its URL says nothing, and none for a mail with no such link", () => {
-    const named = mailView(row({ html: '<a href="https://x.example/a?t=9">Verify your email</a><a href="https://x.example/b">Home</a>' }));
-    const none = mailView(row({ text: "Hello https://x.example/home" }));
+  it("skips an earlier google.com help link that mentions verify, and takes the vf- link", () => {
+    const html = `<a href="https://support.google.com/mail/answer/verify">Verify forwarding</a><a href="${VF}">Confirm</a>`;
 
-    expect(named.confirm).toEqual({ url: "https://x.example/a?t=9", text: "Verify your email" });
-    expect(none.confirm).toBeNull();
+    expect(mailView(row({ html })).confirm).toEqual({ url: VF, text: "Confirm" });
   });
+
+  it("takes the sender in any case, and a subdomain of google.com alone", () => {
+    expect(mailView(row({ sender: " Forwarding-NoReply@Google.com ", text: VF })).confirm?.url).toBe(VF);
+    expect(mailView(row({ text: "https://notgoogle.com/mail/vf-1 https://google.com.evil.example/mail/vf-2" })).confirm).toBeNull();
+    expect(mailView(row({ text: "https://google.com/mail/vf-1" })).confirm?.url).toBe("https://google.com/mail/vf-1");
+  });
+
+  it("is none for Gmail's sender with a link off google.com, or one that is not https or not vf-", () => {
+    const text = "https://evil.example/mail/vf-1 http://mail-settings.google.com/mail/vf-2 https://mail-settings.google.com/mail/help";
+
+    expect(mailView(row({ text })).confirm).toBeNull();
+  });
+
+  it("is none for a stranger's mail, whatever its link says: a Verify link, a vf- link on google.com", () => {
+    const html = `<a href="https://evil.example">Verify your account</a><a href="${VF}">Confirm</a>`;
+
+    expect(mailView(row({ sender: "attacker@evil.example", html })).confirm).toBeNull();
+    expect(mailView(row({ sender: "attacker@evil.example", subject: "Gmail forwarding", text: VF })).confirm).toBeNull();
+  });
+
+  it("is none for a forwarded newsletter with an unsubscribe or confirm link", () => {
+    const text = "Read on. https://news.example/unsubscribe/confirm?t=1 https://news.example/verify https://news.example/mail/vf-1";
+
+    expect(mailView(row({ sender: "letter@news.example", text })).confirm).toBeNull();
+  });
+});
+
+describe("a waiting mail as the inbox shows it, continued", () => {
+  const row = (fields) => ({ sender: "letter@news.example", subject: "", text: "", html: "", received_at: "2026-12-02T06:00:00.000Z", ...fields });
 
   it("is cut past its length, and holds at most so many links and codes", () => {
     const links = Array.from({ length: LINKS_SHOWN + 3 }, (_, n) => `https://news.example/${n}`);

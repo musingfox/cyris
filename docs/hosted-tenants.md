@@ -1152,7 +1152,7 @@ The settings page's Inbox category, on the hosted page alone
 shows the reader their tenant's newsletter address, `<address>@readcyris.com`
 (`CYRIS_HOSTED_INBOUND_DOMAIN`, 9.1),
 and the newest 20 messages its queue holds that no run has read yet: sender, subject, arrival, the
-codes, the confirmation link when it holds no code, and the http(s) links in it, and its text, never its HTML. A message leaves the list when a run
+codes, Gmail's forwarding confirmation link when the mail is Gmail's verification and holds no code, and the http(s) links in it, and its text, never its HTML. A message leaves the list when a run
 reads it, or after `newsletter_hold_days` (8) when no run takes it, as the privacy policy says
 (`privacy.kept_newsletters`); nothing more is kept. With no address issued (9.2), or the domain
 unset, it says to write to `contacts.support`: give the tenant an address with
@@ -1165,7 +1165,7 @@ To check it on a trial tenant, after a deploy and with an address issued:
 2. Read the Inbox's *Forward newsletters from Gmail* steps and do them as the reader: subscribe to
    a real newsletter with their own email (some sites, Substack and TLDR among them, refuse a
    `readcyris.com` address), then do 9.4's Gmail steps. Gmail's verification message is listed
-   within minutes, after Refresh: under *Confirmation link* when it holds no code (the link opens
+   within minutes, after Refresh: under *Confirmation link* (Gmail's verification alone) when it holds no code (the link opens
    Gmail's confirmation), under *Codes in this mail* when it holds one.
 3. Add a long unbroken URL to a mail (a forwarded newsletter with one will do): the panel stays
    within its column and the URL wraps.
