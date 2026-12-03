@@ -961,11 +961,11 @@ Then check each of these, and keep the result:
    feed, vote, when issues come out, `contacts.support`, and a `Send feedback` section. The sign-in
    page and the three pages' site bar link it.
    Every page of a signed-in reader, an issue, its raw page, the archive, Settings, the wizard and
-   the page of a pending deletion, has `Feedback` (`回饋` for a Traditional Chinese tenant) in its site
-   bar before `Sign out`; it opens a mail to `contacts.support` with the subject `Cyris feedback`
-   and a body asking for the account address (filled with the reader's own), the problem, the page's
-   address (filled) and when it happened. On `/help`, `/privacy` and `/terms` the same link has the
-   account address blank.
+   the page of a pending deletion, has the `site.feedback` link in its site bar before `Sign out`, in the
+   tenant's language; it opens a mail to `contacts.support` whose subject and body are the
+   `feedback.*` keys of `src/cyris/locales/en.json`, laid out by `feedbackTemplate` in
+   `workers/app/src/hosted_feedback.js`, with the reader's own address and the page's address
+   filled. On `/help`, `/privacy` and `/terms` the same link has the account address blank.
 8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access
    sign-in, and set no cookie: the operator host serves no reader's page.
 9. Sign out, then open an older issue's URL, `READER_URL/<YYYYMMDD>-<n>`: it goes to

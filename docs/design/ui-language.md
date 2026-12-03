@@ -890,15 +890,15 @@ fonts every page loads. Each has the site bar with one link, the brand unlinked,
 
 The hosted edition's reader feedback entry (owner, 2026-12-04), added by the hosted Worker
 (`workers/app/src/hosted_feedback.js`) and not by the templates the editions share, so a self-hosted
-page has none. It is a link in the label role, `Feedback` / `回饋`, in the site bar of every page the
+page has none. It is a link in the label role, worded `site.feedback`, in the site bar of every page the
 Worker serves a signed-in reader (§4 *site bar*), just before `Sign out`, and in a short `Send feedback`
 section of `/help`, after Contact, in each language's own block.
 
 The link is `mailto:` the support address (`contacts.support` in `hosted_legal.json`), with a subject
-and a body in the reader's UI language, the catalog the tenant's output language reaches
-(`feedback.*` keys). The body asks, one line each with a blank line between: `Account email:`, filled
-with the signed-in member's address; `What went wrong:`, for the reader to fill; `Page:`, filled with
-the address of the page the link was on, with no query or fragment; and `When it happened:`. A page
+and a body in the reader's UI language, the catalog the tenant's output language reaches: the
+`feedback.*` keys in `src/cyris/locales/en.json`, in the order `feedbackTemplate` in
+`workers/app/src/hosted_feedback.js` lays them out. The account address is filled with the signed-in
+member's, and the page's address with the page the link was on, with no query or fragment; a page
 that reads no session, the document pages, leaves the account address blank. Every value is
 percent-encoded (RFC 6068), line breaks as `%0D%0A`.
 
