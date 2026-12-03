@@ -54,6 +54,11 @@
     .account-panel { margin-bottom: var(--s-8); max-width: var(--measure); }
     .inbox-address { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
     .inbox-mail { max-width: var(--measure); margin-top: var(--s-5); }
+    /* Each grid from the Inbox form down to a mail's lists takes one column that may shrink to the
+       page (minmax(0, 1fr)), not the implicit auto column, which grows to the longest URL's
+       min-content; a link then wraps inside the panel. Only the Inbox's grids are set. */
+    .inbox-tab .form, .inbox-tab .field, .inbox-mail .panel-body, .inbox-mail .block, .inbox-mail .account-list { grid-template-columns: minmax(0, 1fr); }
+    .inbox-mail .account-list li { overflow-wrap: anywhere; }
     .inbox-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .inbox-host { font-family: var(--font-mono); color: var(--text-dim); overflow-wrap: anywhere; }
     a.inline { color: var(--text); }
@@ -324,7 +329,7 @@
             waiting at it, which only the hosted Worker holds; its words state hosted_legal.json's
             hold and support address, passed with `account`. -#}
         {% if account %}
-        <section class="tab" data-tab="inbox" hidden>
+        <section class="tab inbox-tab" data-tab="inbox" hidden>
           <div class="tab-head">
             <h2 class="heading">{{ t("settings.tab_inbox") }}</h2>
             <p class="small">{{ t("inbox.intro") }}</p>

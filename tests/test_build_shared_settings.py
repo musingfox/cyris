@@ -284,3 +284,19 @@ def test_run_as_a_command_it_answers_with_argparses_usage() -> None:
 
     assert done.returncode == 0, done.stderr
     assert done.stdout.startswith("usage:")
+
+
+def test_a_long_url_in_a_mail_wraps_inside_the_inbox_panel(built) -> None:
+    """The Inbox's grids take `minmax(0, 1fr)`, not the implicit auto column, which grows to the
+    longest URL's min-content and pushes the panel past its column; the mail's list items wrap
+    anywhere. Only the Inbox's grids are set: the shared `.panel-body`, `.block` and
+    `.account-list` rules stay as the other panels have them."""
+    for page in built["pages"].values():
+        css = re.search(r"<style>(.*?)</style>", page["html"], re.DOTALL)[1]
+        grids = ".inbox-tab .form, .inbox-tab .field, .inbox-mail .panel-body, .inbox-mail .block, .inbox-mail .account-list"
+        assert grids + " { grid-template-columns: minmax(0, 1fr); }" in css
+        assert 'class="tab inbox-tab" data-tab="inbox"' in page["html"]
+        assert re.search(r"\.inbox-mail \.account-list li\s*\{[^}]*overflow-wrap:\s*anywhere", css)
+    style = (STATIC_DIR / "style.css").read_text("utf-8")
+    assert re.search(r"\.panel-body\s*\{[^}]*display:\s*grid;[^}]*\}", style)
+    assert "minmax" not in re.search(r"\.panel-body\s*\{[^}]*\}", style)[0]
