@@ -103,7 +103,7 @@ describe("/help", () => {
     const headings = [...english.matchAll(/<h2 class="heading">(.*?)<\/h2>/g)].map((match) => match[1]);
 
     expect(headings.slice(1)).toEqual(
-      ["newsletter", "gmail", "rss", "votes", "schedule", "contact"].map((topic) => escape(EN[`help.${topic}_heading`])),
+      ["newsletter", "gmail", "rss", "votes", "schedule", "contact", "feedback"].map((topic) => escape(EN[`help.${topic}_heading`])),
     );
     expect(english).toContain(`<a href="mailto:${LEGAL.contacts.support}">${LEGAL.contacts.support}</a>`);
     // The numbers it states are the ones the Worker holds.
@@ -121,11 +121,17 @@ describe("/help", () => {
 });
 
 describe("the way to /help", () => {
-  it.each(["/help", "/privacy", "/terms"])("is the first link of %s's site bar, beside the legal pages and the sign-in", async (path) => {
+  it.each(["/help", "/privacy", "/terms"])("is the first link of %s's site bar, beside the legal pages, the feedback link and the sign-in", async (path) => {
     const html = await (await call(path)).text();
     const nav = /<nav class="site-nav"[^>]*>(.*?)<\/nav>/s.exec(html)[1];
 
-    expect([...nav.matchAll(/href="([^"]+)"/g)].map((match) => match[1])).toEqual(["/help", "/privacy", "/terms", "/login"]);
+    expect([...nav.matchAll(/href="([^"]+)"/g)].map((match) => match[1])).toEqual([
+      "/help",
+      "/privacy",
+      "/terms",
+      expect.stringMatching(/^mailto:support@readcyris\.com\?/),
+      "/login",
+    ]);
     expect(nav).toContain(`<a class="label" href="${path}" aria-current="page">`);
   });
 

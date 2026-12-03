@@ -13,7 +13,7 @@ import { returnTo } from "../src/hosted_login.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
-import { FakeHTMLRewriter } from "./html_rewriter.js";
+import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
 // The onboarding wizard on the hosted Worker (ADR-0064): an address the operator invited with no
@@ -104,7 +104,7 @@ async function newReader(email = "dee@example.com") {
 const json = async (response) => ({ status: response.status, body: await response.json() });
 const FORM_META = /<meta name="cyris-form-token" content="([0-9a-f]{64})">\n/;
 const TOKEN_META = /<meta name="cyris-vote-token" content="([^"]+)">\n<\/head>/;
-const untokened = (html) => html.replace(FORM_META, "").replace(TOKEN_META, "</head>");
+const untokened = (html) => withoutFeedback(html).replace(FORM_META, "").replace(TOKEN_META, "</head>");
 // The catalog's entry as the wizard posts it to /api/sources: less the list's own topics.
 const pick = (name) => {
   const { topics: _topics, ...source } = FEED_CATALOG.feeds.find((feed) => feed.name === name);

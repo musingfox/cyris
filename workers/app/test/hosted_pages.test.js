@@ -122,6 +122,8 @@ async function hosted({ scales = {} } = {}) {
     // session is delta's.
     tenant: async (tenant) => (["alpha", "bravo", "charlie"].includes(tenant) ? { id: tenant, status: "active" } : null),
     session: async (hash) => SESSION_TENANTS.get(hash) ?? null,
+    // The feedback link is hosted_feedback.js's, whose own tests hold it; these pages pass as they are.
+    feedback: async (response) => response,
     page: (request, tenant, rest) => {
       reads.push(tenant);
       return serveTenantPage(request, {

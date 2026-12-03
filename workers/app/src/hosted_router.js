@@ -2,7 +2,8 @@
 // host serves the readers, at its root: a tenant's site takes a tenant session and never an
 // Access JWT, and serves the tenant that session names, which no URL does (ADR-0029); the sign-in
 // takes neither; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
-// ADR-0039); /help, /privacy and /terms take no credential (hosted_legal.js); every other path there, a
+// ADR-0039); /help, /privacy and /terms take no credential (hosted_legal.js); every page a signed-in
+// reader gets carries the feedback link in its site bar (hosted_feedback.js); every other path there, a
 // /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
 // routes alone, each of which still takes the Access JWT, by router.js's own check (ADR-0015), of
 // an identity `CYRIS_HOSTED_OPERATORS` names (ADR-0037), and never reads a session; every other
@@ -181,16 +182,20 @@ async function siteRequest(request, path, deps) {
   const { token, sessionHash, session } = await liveSession(request, deps);
   if (!session) return signInFirst(request, token !== null, path);
   const tenant = session.tenant_id;
+  // Every page a signed-in reader gets carries the feedback link in its site bar, addressed from
+  // this session's member and this page (hosted_feedback.js); a redirect or a refusal, no page,
+  // goes out as it is.
+  const feedback = async (response) => deps.feedback(response, { tenant, email: session.email, url: request.url });
   // A tenant whose reader asked for its deletion shows that reader one page, wherever they go,
   // until the deletion is cancelled or done (ADR-0061).
-  if (session.status === PENDING_DELETION) return deps.pendingPage(request, tenant, await formToken(token));
+  if (session.status === PENDING_DELETION) return feedback(await deps.pendingPage(request, tenant, await formToken(token)));
   // The tenant's settings page is the Worker's own (ADR-0043), not a page its run wrote; a paused
   // tenant may still change its settings. It carries this session's vote token, as a page the run
   // wrote does, so its probe shows a signed-in reader the site bar's links.
   const voteToken = () => deps.voteToken(sessionHash);
   // The onboarding wizard is the Worker's own page too (ADR-0064), served as the settings page is.
   if (path === ONBOARDING_PAGE) {
-    return siteHeaders(await deps.onboarding(request, tenant, path, { voteToken, formToken: await formToken(token), session }));
+    return siteHeaders(await feedback(await deps.onboarding(request, tenant, path, { voteToken, formToken: await formToken(token), session })));
   }
   // A tenant with no source waits for onboarding, so its settings page sends it there, unless the
   // wizard's own Finish sent the reader here (ADR-0020).
@@ -198,21 +203,21 @@ async function siteRequest(request, path, deps) {
     return toOnboarding();
   }
   if (path === SHARED_PAGE) {
-    return siteHeaders(await deps.sharedSettings(request, tenant, path, { voteToken, formToken: await formToken(token), session }));
+    return siteHeaders(await feedback(await deps.sharedSettings(request, tenant, path, { voteToken, formToken: await formToken(token), session })));
   }
   // The interest map is a page the tenant's run wrote (ADR-0048), served as its issues are, and a
   // page only while it is on (`isPage`). Until a run has written it, the reader gets the one fixed
   // 404.
   if (path === INTEREST_PAGE) {
     const map = await deps.page(request, tenant, path, voteToken);
-    return siteHeaders(map.status === 404 ? json(NOT_FOUND, 404) : map);
+    return siteHeaders(map.status === 404 ? json(NOT_FOUND, 404) : await feedback(map));
   }
   // A paused tenant's pages stay readable; only its runs stop. The page carries a vote token for
   // this session, made only if the page is one that is served. A tenant with no issue yet has no
   // latest page: its reader is sent to the wizard, whose last step makes the first (ADR-0064).
   const page = await deps.page(request, tenant, path, voteToken);
   if (path === "/" && page.status === 404) return toOnboarding();
-  return siteHeaders(page);
+  return siteHeaders(await feedback(page));
 }
 
 // The reader sent to the onboarding wizard.
@@ -324,6 +329,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
 // `voteToken()` answers and every write held to `formToken`, the session's form token,
 // `pendingPage(request, tenant, formToken)`, the page a tenant whose deletion is pending shows,
+// `feedback(response, {tenant, email, url})`, that page with the feedback link in its site bar
+// (hosted_feedback.js), in the catalog the tenant's language reaches,
 // `account`, what hosted_account.js's `handleAccountLink` takes and `cancel(tenant)`, the
 // registry's `cancelDeletion`,
 // `voteToken(sessionHash)`, the token that session's pages vote with, `voteSession(token)`, the

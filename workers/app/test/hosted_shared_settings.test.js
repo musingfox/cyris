@@ -21,7 +21,7 @@ import { TenantDb } from "../src/tenant_db.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import CASES from "./shared_settings_cases.json" with { type: "json" };
 import RULE_CASES from "./hosted_settings_cases.json" with { type: "json" };
-import { FakeHTMLRewriter } from "./html_rewriter.js";
+import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
 // The shared settings page on the hosted Worker (ADR-0043): built from settings.html.j2, served
@@ -60,6 +60,9 @@ beforeEach(async () => {
     CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
   });
   ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
+  // A page served to a session carries its vote token and the feedback link, which workerd's
+  // HTMLRewriter puts in <head> and the site bar.
+  vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
   const registry = tenantRegistry(env);
   for (const tenant of ["alpha", "bravo"]) {
     await registry.register(tenant);
@@ -123,7 +126,7 @@ const sha256 = (text) => `sha256-${createHash("sha256").update(text, "utf8").dig
 // the build's.
 const TOKEN_META = /<meta name="cyris-vote-token" content="([^"]+)">\n<\/head>/;
 const FORM_META = /<meta name="cyris-form-token" content="([0-9a-f]{64})">\n/;
-const untokened = (html) => html.replace(FORM_META, "").replace(TOKEN_META, "</head>");
+const untokened = (html) => withoutFeedback(html).replace(FORM_META, "").replace(TOKEN_META, "</head>");
 
 describe("GET /settings", () => {
   it("is the page TriageServer renders, built per catalog, in the tenant's", async () => {
@@ -247,8 +250,6 @@ describe("GET /settings", () => {
   // The two links of the site bar the run writes into a tenant's digest pages
   // (tests/test_html_digest.py holds the run's pages to them): Settings, and the archive.
   it("is where a digest page's Settings link leads, beside the archive its Archive link leads to", async () => {
-    // A page served to a session carries its vote token, which workerd's HTMLRewriter puts in <head>.
-    vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
     const session = await signIn();
     const db = dbOf("alpha");
     const bar = '<a class="label" href="/issues">Archive</a><a class="label settings-link" href="/settings">Settings</a>';

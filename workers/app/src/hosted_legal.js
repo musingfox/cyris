@@ -6,7 +6,8 @@
 // the provider within a category may change (product owner, 2026-12-02).
 // No workerd-only imports: vitest runs this under Node.
 //
-//   GET /help       how to add each kind of source, votes, publish times, whom to write to (ADR-0062)
+//   GET /help       how to add each kind of source, votes, publish times, whom to write to, and the
+//                   feedback link (ADR-0062, hosted_feedback.js)
 //   GET /privacy    the privacy policy
 //   GET /terms      the terms of service
 //
@@ -21,6 +22,7 @@
 
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
 import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
+import { feedbackHref, pageAddress } from "./hosted_feedback.js";
 import LEGAL from "./hosted_legal.json";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
@@ -165,8 +167,9 @@ function termsBody(t) {
 
 // The help page: what a reader does to give their digest each kind of source, with the numbers the
 // Worker holds (the hosted policy's source cap, the hold of mail no source takes), then votes,
-// publish times and the support address.
-function helpBody(t) {
+// publish times and the support address, and a feedback link in the block's own language, which
+// reads no session, so it leaves the reader's address for them to fill (hosted_feedback.js).
+function helpBody(t, here) {
   return (
     paragraph(t("help.intro")) +
     section(
@@ -187,7 +190,12 @@ function helpBody(t) {
     section(t("help.rss_heading"), paragraph(t("help.rss", { max: String(POLICY.max_sources) }))) +
     section(t("help.votes_heading"), paragraph(t("help.votes"))) +
     section(t("help.schedule_heading"), paragraph(t("help.schedule"))) +
-    section(t("help.contact_heading"), paragraph(t("help.contact", { support: LEGAL.contacts.support })))
+    section(t("help.contact_heading"), paragraph(t("help.contact", { support: LEGAL.contacts.support }))) +
+    section(
+      t("help.feedback_heading"),
+      paragraph(t("help.feedback")) +
+        `<p><a class="inline" href="${escape(feedbackHref(t, { url: here.url }))}">${escape(t("site.feedback"))}</a></p>`,
+    )
   );
 }
 
@@ -285,6 +293,7 @@ export async function legalPolicy() {
 const labels = (t) => ({
   nav: t("legal.nav"),
   help: t("legal.help"),
+  feedback: t("site.feedback"),
   privacy: t("legal.privacy"),
   terms: t("legal.terms"),
   signIn: t("legal.sign_in"),
@@ -292,7 +301,7 @@ const labels = (t) => ({
 });
 const headLines = (t) => ({ updated: t("legal.updated", { date: LEGAL.updated }), prevails: t("legal.prevails") });
 
-function render(path) {
+function render(path, address) {
   const page = PAGES[path];
   const chrome = translator(CHROME);
   const words = labels(chrome);
@@ -300,10 +309,11 @@ function render(path) {
   const [originalHead, translationHead] = [headLines(original), headLines(translation)];
   const nav = (href, text) =>
     `<a class="label" href="${href}"${href === path ? ' aria-current="page"' : ""}>${escape(text)}</a>`;
+  const here = { url: address };
   const version = (tag, t) =>
     `<article class="doc" id="${tag}" lang="${tag}">` +
     `<p class="label section-marker" lang="${CHROME}">${escape(LANGUAGES[tag])}</p>` +
-    `<h2 class="heading">${escape(page.title(t))}</h2>${page.body(t)}</article>`;
+    `<h2 class="heading">${escape(page.title(t))}</h2>${page.body(t, here)}</article>`;
   return (
     `<!doctype html><html lang="${CHROME}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -316,6 +326,7 @@ function render(path) {
     nav(HELP_PATH, words.help) +
     nav(PRIVACY_PATH, words.privacy) +
     nav(TERMS_PATH, words.terms) +
+    `<a class="label feedback-link" href="${escape(feedbackHref(chrome, here))}">${escape(words.feedback)}</a>` +
     nav("/login", words.signIn) +
     "</nav></div></header>" +
     '<main class="page"><div class="page-head">' +
@@ -347,7 +358,7 @@ export async function handleLegal(request) {
       headers: { "Content-Type": "application/json", Allow: "GET, HEAD", "Cache-Control": "no-store", ...PRIVATE_HEADERS },
     });
   }
-  return new Response(request.method === "HEAD" ? null : render(path), {
+  return new Response(request.method === "HEAD" ? null : render(path, pageAddress(request.url)), {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",

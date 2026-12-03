@@ -24,6 +24,7 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
 import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
+import { injectFeedback } from "./hosted_feedback.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { createSignIn } from "./hosted_login.js";
@@ -297,6 +298,9 @@ const hosted = {
         last_export: await lastExport(env, tenant),
       }),
       deleteTenant,
+      // The feedback link in the site bar of a page a signed-in reader gets, in the catalog the
+      // tenant's own language reaches (hosted_feedback.js).
+      feedback: async (response, { tenant, email, url }) => injectFeedback(response, { tag: await tenantLanguage(tenant), email, url }),
       pendingPage: async (request, tenant, formToken) =>
         pendingPage({ tag: await tenantLanguage(tenant), row: await registry().tenant(tenant), formToken }),
       account: {

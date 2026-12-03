@@ -1,0 +1,303 @@
+// The hosted edition's feedback link (hosted_feedback.js): a mailto to the support address in the
+// site bar of every page a signed-in reader gets, and on /help, whose subject and body are a
+// template in the reader's UI language with their address and the page filled in.
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { env } from "cloudflare:workers";
+import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type: "json" };
+import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
+import ZH_HANT from "../../../src/cyris/locales/zh-Hant.json" with { type: "json" };
+import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
+import SEED from "../src/hosted_seed.json" with { type: "json" };
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
+import worker from "../src/hosted.js";
+import { feedbackHref, feedbackLink, feedbackTemplate, injectFeedback, pageAddress } from "../src/hosted_feedback.js";
+import { seedTenant } from "../src/hosted_seed.js";
+import { translator } from "../src/hosted_settings.js";
+import { SESSION_COOKIE } from "../src/hosted_session.js";
+import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
+import { FakeHTMLRewriter } from "./html_rewriter.js";
+import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
+
+const DOMAIN = "app.cyris.example";
+const ORIGIN = `https://${DOMAIN}`;
+const SUPPORT = LEGAL.contacts.support;
+const AT = new Date("2026-12-04T06:00:00Z");
+const HTML = "text/html; charset=utf-8";
+
+let bound;
+let ctx;
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(AT);
+  vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
+  const MAIL = {
+    sent: [],
+    async send(message) {
+      this.sent.push(message);
+      return { messageId: `m${this.sent.length}` };
+    },
+  };
+  bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), MAIL };
+  Object.assign(env, bound, {
+    CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
+    CYRIS_ACCESS_AUD: "AUD-FEEDBACK",
+    CYRIS_HOSTED_OPERATORS: "operator-token.access",
+    CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
+    CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example",
+    CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
+  });
+  ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
+  const registry = tenantRegistry(env);
+  // alpha reads English, bravo Traditional Chinese; each has a source, so neither waits for the wizard.
+  for (const [tenant, email] of [["alpha", "ana@example.com"], ["bravo", "bea@example.com"]]) {
+    await registry.register(tenant);
+    await seedTenant({
+      db: bound.TENANT_DB.getByName(tenant),
+      tenant,
+      schemaSql: SCHEMA_SQL,
+      hostedSchemaSql: HOSTED_SCHEMA_SQL,
+      startingValues: STARTING_VALUES,
+      seed: SEED,
+      catalog: FEED_CATALOG,
+      schedule: { times: ["08:00"], timeZone: "UTC" },
+    });
+    await registry.invite(tenant, email);
+    const db = bound.TENANT_DB.getByName(tenant);
+    await db.query("INSERT INTO sources (name, url, type, config) VALUES (?, 'https://feed.example/rss', 'rss', '{}')", [`Feed ${tenant}`]);
+    await db.query("INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES ('2026-12-03', 'morning', '{}', 1, '2026-12-03T08:05:00+00:00')", []);
+    for (const [path, body] of [
+      ["/2026-12-03-morning.html", "digest"],
+      ["/2026-12-03-morning-raw.html", "raw"],
+      ["/index.html", "archive"],
+    ]) {
+      await db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, ?, '')", [path, page(body), HTML]);
+    }
+  }
+  await bound.TENANT_DB.getByName("bravo").saveSettings([["digest.output_language", "zh-Hant"]]);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  for (const key of Object.keys(env)) delete env[key];
+});
+
+// A page as a run writes it: the shared site bar, with its sign-in and sign-out links.
+const page = (name) =>
+  `<!doctype html><html><head><title>${name}</title></head><body><header class="site-bar"><nav class="site-nav">` +
+  '<a class="label" href="/issues">Archive</a><a class="label settings-link" href="/settings">Settings</a>' +
+  '<a class="label signin-link" href="/login" hidden>Sign in</a><a class="label signout-link" href="/logout" hidden>Sign out</a>' +
+  "</nav></header>" + `<main>${name}</main></body></html>`;
+
+async function call(path, { method = "GET", session, headers = {}, body, raw } = {}) {
+  const sent = new Headers(headers);
+  if (session) sent.set("Cookie", `${SESSION_COOKIE}=${session}`);
+  const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: sent, body: raw ?? body }), env, ctx);
+  await Promise.all(ctx.pending.splice(0));
+  return response;
+}
+
+async function signIn(email) {
+  const form = { Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" };
+  await call("/login", { method: "POST", headers: form, raw: new URLSearchParams({ email }).toString() });
+  const token = /\/login\/confirm#([A-Za-z0-9_-]{43})/.exec(bound.MAIL.sent.at(-1).text)[1];
+  const confirmed = await call("/login/confirm", { method: "POST", headers: form, raw: new URLSearchParams({ token }).toString() });
+  return new RegExp(`^${SESSION_COOKIE}=([^;]*)`).exec(confirmed.headers.get("Set-Cookie"))[1];
+}
+
+// The feedback links in a page's markup, decoded: their href's mailto address, subject and body,
+// as a mail client reads them.
+const FEEDBACK = /<a class="(?:label feedback-link|inline)" href="(mailto:[^"]*)">([^<]*)<\/a>/g;
+function linksIn(html) {
+  return [...html.matchAll(FEEDBACK)].map(([, href, text]) => ({ ...decoded(href.replaceAll("&amp;", "&")), text }));
+}
+function decoded(href) {
+  const url = new URL(href);
+  return {
+    address: decodeURIComponent(url.pathname),
+    subject: url.searchParams.get("subject"),
+    // `URLSearchParams` would read a `+` as a space: RFC 6068 has none, so decode the raw query.
+    body: decodeURIComponent(/[?&]body=([^&]*)/.exec(url.search)[1]),
+  };
+}
+
+describe("the feedback link on the signed-in pages", () => {
+  const PAGES = [
+    ["the latest issue", "/"],
+    ["an issue", "/20261203-1"],
+    ["its raw page", "/20261203-1-raw"],
+    ["the archive", "/issues"],
+    ["the settings page", "/settings"],
+  ];
+
+  it.each(PAGES)("is in the site bar of %s, before Sign out, with the member and the page filled in", async (_name, path) => {
+    const session = await signIn("ana@example.com");
+
+    const response = await call(path, { session });
+    const html = await response.text();
+    const [link, ...others] = linksIn(html);
+
+    expect(response.status).toBe(200);
+    expect(others).toEqual([]);
+    expect(link.text).toBe("Feedback");
+    expect(link.address).toBe(SUPPORT);
+    expect(link.subject).toBe(EN["feedback.subject"]);
+    expect(link.body.split("\r\n")).toEqual([
+      "Account email: ana@example.com",
+      "",
+      "What went wrong:",
+      "",
+      "",
+      `Page: ${ORIGIN}${path}`,
+      "",
+      "When it happened:",
+      "",
+    ]);
+    expect(html.indexOf("feedback-link")).toBeGreaterThan(html.indexOf("settings-link"));
+    expect(html.indexOf("feedback-link")).toBeLessThan(html.indexOf("signout-link"));
+  });
+
+  it("is on the onboarding wizard of a reader with no source, the page the wizard is on", async () => {
+    await tenantRegistry(env).inviteAddress("dee@example.com");
+    const session = await signIn("dee@example.com");
+
+    const html = await (await call("/onboarding", { session })).text();
+
+    expect(linksIn(html).map(({ address, body }) => [address, body.split("\r\n")[0], body.split("\r\n")[5]])).toEqual([
+      [SUPPORT, "Account email: dee@example.com", `Page: ${ORIGIN}/onboarding`],
+    ]);
+  });
+
+  it("is on the pending-deletion page, which every page of the site becomes", async () => {
+    const session = await signIn("ana@example.com");
+    bound.REGISTRY.getByName(REGISTRY_NAME).ctx.storage.sql.exec(
+      "UPDATE tenants SET status = 'pending_deletion', status_before_deletion = 'active', " +
+        "deletion_requested_at = '2026-12-04T06:00:00+00:00', deletion_due_at = '2026-12-18T06:00:00+00:00' WHERE id = 'alpha'",
+    );
+
+    const html = await (await call("/issues", { session })).text();
+
+    expect(html).toContain("Account paused");
+    expect(linksIn(html).map(({ address, body }) => [address, body.split("\r\n")[0], body.split("\r\n")[5]])).toEqual([
+      [SUPPORT, "Account email: ana@example.com", `Page: ${ORIGIN}/issues`],
+    ]);
+  });
+
+  it("is worded and addressed in the catalog the tenant's language reaches, the zh-Hant one with `{text, source}` entries", async () => {
+    const session = await signIn("bea@example.com");
+
+    const html = await (await call("/issues", { session })).text();
+    const [link] = linksIn(html);
+
+    expect(link.text).toBe("回饋");
+    expect(link.text).toBe(ZH_HANT["site.feedback"].text);
+    expect(link.address).toBe(SUPPORT);
+    expect(link.subject).toBe("Cyris 回饋");
+    expect(link.body.split("\r\n")).toEqual([
+      "帳號信箱：bea@example.com",
+      "",
+      "遇到的問題：",
+      "",
+      "",
+      `頁面：${ORIGIN}/issues`,
+      "",
+      "發生時間：",
+      "",
+    ]);
+  });
+
+  it("names the page by its address alone, never its query or fragment, and no other tenant's reader", async () => {
+    const session = await signIn("ana@example.com");
+
+    const [link] = linksIn(await (await call("/settings?from=onboarding", { session })).text());
+
+    expect(link.body).toContain(`Page: ${ORIGIN}/settings\r\n`);
+    expect(link.body).not.toContain("from=onboarding");
+    expect(link.body).not.toContain("bea@example.com");
+  });
+
+  it("is added to no page without a session, and to no redirect or refusal", async () => {
+    const session = await signIn("ana@example.com");
+
+    expect((await call("/issues")).headers.get("Location")).toBe("/login?next=%2Fissues");
+    const missing = await call("/20261203-2", { session });
+    expect(missing.status).toBe(404);
+    expect(linksIn(await missing.text())).toEqual([]);
+  });
+});
+
+describe("the feedback link on /help, /privacy and /terms", () => {
+  it("is in the site bar of each, in the chrome's English, with the address left blank to fill", async () => {
+    for (const path of ["/help", "/privacy", "/terms"]) {
+      const html = await (await call(path)).text();
+      const nav = /<nav class="site-nav"[^>]*>(.*?)<\/nav>/s.exec(html)[1];
+      const [link] = linksIn(nav);
+
+      expect(link.text, path).toBe("Feedback");
+      expect(link.address, path).toBe(SUPPORT);
+      expect(link.body.split("\r\n")[0], path).toBe("Account email: ");
+      expect(link.body, path).toContain(`Page: ${ORIGIN}${path}\r\n`);
+    }
+  });
+
+  it("has a short section on /help with the link in each language's own block", async () => {
+    const html = await (await call("/help")).text();
+    const blocks = Object.fromEntries(
+      ["zh-Hant", "en"].map((tag) => [tag, new RegExp(`<article class="doc" id="${tag}" lang="${tag}">(.*?)</article>`, "s").exec(html)[1]]),
+    );
+
+    for (const [tag, text] of [["zh-Hant", "回饋"], ["en", "Feedback"]]) {
+      const [link, ...others] = linksIn(blocks[tag]);
+      expect(others).toEqual([]);
+      expect(link.text).toBe(text);
+      expect(link.address).toBe(SUPPORT);
+      expect(link.subject).toBe(tag === "en" ? "Cyris feedback" : "Cyris 回饋");
+      expect(link.body.split("\r\n")[0]).toBe(tag === "en" ? "Account email: " : "帳號信箱：");
+    }
+    expect(blocks.en).toContain(EN["help.feedback"]);
+    expect(blocks["zh-Hant"]).toContain(ZH_HANT["help.feedback"].text);
+  });
+});
+
+describe("the mailto's encoding", () => {
+  const t = translator("en");
+  // RFC 6068: a header value holds no raw `&`, `?`, `#`, `=`, `+`, space, `%` or non-ASCII.
+  const AWKWARD = "a&b?c#d e=f+g%h 例え@例.example";
+
+  it("percent-encodes a value with &, ?, #, spaces and non-ASCII, so it decodes to itself and ends no field", () => {
+    const href = feedbackHref(t, { email: AWKWARD, url: `https://app.example/p?x=1&y=2#frag ${AWKWARD}` });
+    const [, query] = href.split("?");
+
+    expect(href.startsWith(`mailto:${SUPPORT}?subject=`)).toBe(true);
+    // One `?`, one `&` between the two fields, no `#`, space or non-ASCII anywhere in the URL.
+    expect(href.match(/\?/g)).toHaveLength(1);
+    expect(query.match(/&/g)).toHaveLength(1);
+    expect(href).not.toMatch(/[#\s]|[^\x21-\x7e]/);
+    expect(href).toMatch(/%26b%3Fc%23d%20e%3Df%2Bg%25h%20%E4%BE%8B%E3%81%88%40%E4%BE%8B\.example/);
+    expect(href).toContain("%0D%0A");
+    expect(href).not.toMatch(/[\r\n]/);
+
+    const { body } = decoded(href);
+    expect(body.split("\r\n")[0]).toBe(`Account email: ${AWKWARD}`);
+    expect(body).toContain(`Page: https://app.example/p?x=1&y=2#frag ${AWKWARD}\r\n`);
+  });
+
+  it("decodes, whatever the page's markup does to it, to the template the catalog holds", () => {
+    const html = feedbackLink("en", { email: AWKWARD, url: "https://app.example/p" });
+    const [link] = linksIn(html);
+
+    expect(link.body).toBe(feedbackTemplate(t, { email: AWKWARD, url: "https://app.example/p" }).body);
+    expect(html).not.toMatch(/&(?!amp;)/);
+  });
+
+  it("names the page by origin and path", () => {
+    expect(pageAddress("https://app.example/20261203-1?token=x#y")).toBe("https://app.example/20261203-1");
+  });
+
+  it("leaves a response that is no HTML page as it is", () => {
+    const json = new Response("{}", { headers: { "Content-Type": "application/json" } });
+
+    expect(injectFeedback(json, { tag: "en", email: "", url: "https://app.example/x" })).toBe(json);
+  });
+});
