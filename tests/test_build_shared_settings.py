@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 import pytest
+from markupsafe import escape
 from aiohttp.test_utils import make_mocked_request
 
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
@@ -300,3 +301,15 @@ def test_a_long_url_in_a_mail_wraps_inside_the_inbox_panel(built) -> None:
     style = (STATIC_DIR / "style.css").read_text("utf-8")
     assert re.search(r"\.panel-body\s*\{[^}]*display:\s*grid;[^}]*\}", style)
     assert "minmax" not in re.search(r"\.panel-body\s*\{[^}]*\}", style)[0]
+
+
+def test_the_hosted_inbox_teaches_forwarding_from_gmail_in_both_languages(built) -> None:
+    """The Inbox category states the whole flow (ADR-0062): subscribe with your own email, add the
+    address under Gmail's Forwarding and POP/IMAP, open the verification message's link or enter its
+    code, then forward only newsletters with a filter. The local page, which has no Inbox, has none."""
+    keys = ["guide_label", "guide_subscribe", "guide_add", "guide_verify", "guide_filter", "confirm"]
+    for tag, page in built["pages"].items():
+        for key in keys:
+            assert str(escape(catalogs()[tag].texts[f"inbox.{key}"])) in page["html"], (tag, key)
+        assert "Forwarding and POP/IMAP" in page["html"]
+        assert "Forwarding and POP/IMAP" not in render_settings_page(tag)

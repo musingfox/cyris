@@ -348,6 +348,15 @@
               <p class="small" id="inbox-no-address" hidden>{{ t("inbox.no_address", support=account.support) }}</p>
             </div>
             <div class="field">
+              <span class="label">{{ t("inbox.guide_label") }}</span>
+              <ol class="small account-list">
+                <li>{{ t("inbox.guide_subscribe") }}</li>
+                <li>{{ t("inbox.guide_add") }}</li>
+                <li>{{ t("inbox.guide_verify") }}</li>
+                <li>{{ t("inbox.guide_filter") }}</li>
+              </ol>
+            </div>
+            <div class="field">
               <span class="label">{{ t("inbox.waiting_label") }}</span>
               <p class="small">{{ t("inbox.waiting_help", days=account.hold_days) }}</p>
               <div class="actions-line">
@@ -489,6 +498,7 @@
       <div class="panel-head"><span class="label" data-subject></span></div>
       <div class="panel-body">
         <p class="small" data-from></p>
+        <div class="block" data-confirm-block hidden><span class="label">{{ t("inbox.confirm") }}</span><p class="small" data-confirm></p></div>
         <div class="block" data-codes-block hidden><span class="label">{{ t("inbox.codes") }}</span><ul class="small account-list" data-codes></ul></div>
         <div class="block" data-links-block hidden><span class="label">{{ t("inbox.links") }}</span><ul class="small account-list" data-links></ul></div>
         <div class="block"><span class="label">{{ t("inbox.text") }}</span><p class="small inbox-text" data-text></p><p class="small" data-cut hidden>{{ t("inbox.cut") }}</p></div>

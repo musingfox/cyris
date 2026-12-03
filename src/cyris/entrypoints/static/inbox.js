@@ -36,12 +36,11 @@ export function mailCard(doc, template, mail, words) {
   }
   slot("[data-codes-block]").hidden = mail.codes.length === 0;
 
-  const links = slot("[data-links]");
-  let linked = 0;
-  for (const link of mail.links) {
+  // A link as a list item or a line: its words, or the URL, and beside the words the host, so the
+  // reader sees where it leads before they open it. Null when it is no http(s) URL.
+  const linked = (link) => {
     const href = webLink(link.url);
-    if (!href) continue;
-    const item = doc.createElement("li");
+    if (!href) return null;
     const anchor = doc.createElement("a");
     anchor.setAttribute("class", "inline");
     anchor.setAttribute("href", href);
@@ -49,18 +48,31 @@ export function mailCard(doc, template, mail, words) {
     anchor.setAttribute("rel", "noopener noreferrer");
     anchor.setAttribute("referrerpolicy", "no-referrer");
     anchor.textContent = link.text || href;
-    item.append(anchor);
-    // A link's own words may say anything: its host goes beside them, so the reader sees where
-    // it leads before they open it.
+    const parts = [anchor];
     if (link.text) {
       const host = doc.createElement("span");
       host.setAttribute("class", "inbox-host");
       host.textContent = new URL(href).host;
-      item.append(" ", host);
+      parts.push(" ", host);
     }
+    return parts;
+  };
+
+  // A mail with no code to enter has its confirmation link first, ahead of the rest of its links.
+  const confirm = mail.codes.length === 0 && mail.confirm ? linked(mail.confirm) : null;
+  if (confirm) slot("[data-confirm]").append(...confirm);
+  slot("[data-confirm-block]").hidden = !confirm;
+
+  const links = slot("[data-links]");
+  let shown = 0;
+  for (const link of mail.links) {
+    const parts = linked(link);
+    if (!parts) continue;
+    const item = doc.createElement("li");
+    item.append(...parts);
     links.append(item);
-    linked += 1;
+    shown += 1;
   }
-  slot("[data-links-block]").hidden = linked === 0;
+  slot("[data-links-block]").hidden = shown === 0;
   return card;
 }

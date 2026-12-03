@@ -71,7 +71,7 @@ read out of it".
   registry's `inboundAddress` and `TenantDb.inbox`, the tenant's own object. While the tenant's
   deletion is pending it is refused 409, as every settings route is (ADR-0061).
 * **The body.** The Worker answers each message as `{sender, subject, received_at, text, cut, links,
-  codes}`, read from the first `MAIL_READ` (200,000) characters of each part, so a sender's
+  codes, confirm}`, read from the first `MAIL_READ` (200,000) characters of each part, so a sender's
   unclosed tag, comment or quote costs one pass: the HTML part is scanned once, front to back, with
   `indexOf`, and no pattern backtracks over an unbounded run. The text is the text part, or the HTML
   part's text with its `head`, `script`, `style`, `template` and `noscript` blocks, its comments and
@@ -79,7 +79,11 @@ read out of it".
   HTML part and the URLs written in the text, http(s) only, each once, at most `LINKS_SHOWN` (20);
   and the runs of 6 to 10 digits standing alone in the subject or the text with its links taken out,
   at most `CODES_SHOWN` (5), so a Gmail code in a subject such as `(#123456789)` is read and a year
-  is not. The page (`src/cyris/entrypoints/static/inbox.js`) sets each value with `textContent` and a
+  is not. `confirm` is the first link whose URL or words hold a hint of `hosted_inbox_hints.json`
+  (2026-12-04): a Gmail verification message in some languages, zh-Hant among them, holds a
+  confirmation link and no code, so the page shows that link first when the mail has no code. A
+  link written in the text ends at its first full-width stop (a CJK sentence puts none after it).
+  The page (`src/cyris/entrypoints/static/inbox.js`) sets each value with `textContent` and a
   link's `href` only after checking again that it is http(s), opened in a new tab with `rel="noopener
   noreferrer"` and `referrerpolicy="no-referrer"`, with the link's host shown beside words the mail
   chose. The settings page's policy, `img-src 'self'`, would refuse a remote image anyway.
@@ -91,9 +95,9 @@ read out of it".
   check the recipient's domain yet; that check is a change of its own.
 * **The help page.** `/help` is a public page of `workers/app/src/hosted_legal.js`, beside `/privacy`
   and `/terms` and laid out as they are, both languages on one URL, no script; it is no legal text,
-  so it names no authoritative language and no date. It tells a reader how to subscribe with the
-  address and confirm from Inbox, how to set up a Gmail forward and filter with the code read from
-  Inbox, how to add a feed, how votes work, when issues come out, and to write to support. The
+  so it names no authoritative language and no date. It tells a reader (as amended 2026-12-04, since newsletter platforms refuse a `readcyris.com`
+  address) to subscribe with their own email, how to set up a Gmail forward and filter with the
+  confirmation link or code read from Inbox, which the Inbox category states too, how to add a feed, how votes work, when issues come out, and to write to support. The
   three pages' site bar starts with Help, and every sign-in page links it.
 
 ### Consequences

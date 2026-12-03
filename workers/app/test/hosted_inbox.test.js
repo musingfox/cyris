@@ -114,6 +114,7 @@ describe("GET /api/inbox", () => {
         cut: false,
         links: [{ url: "https://news.example/confirm?t=alpha1", text: "" }],
         codes: [],
+        confirm: { url: "https://news.example/confirm?t=alpha1", text: "" },
       },
     ]);
     const bravo = await inbox(ben);
@@ -232,6 +233,27 @@ describe("a waiting mail as the inbox shows it", () => {
     expect(view.links.map((link) => link.url)).toEqual(
       ["vf-184973?answer=184973", "b", "c", "d", "e", "f", "g", "h", "i"].map((path) => `https://mail.example/${path}`),
     );
+  });
+
+  it("names a confirmation link of a mail, the one a Gmail message in a language with no code holds", () => {
+    const view = mailView(
+      row({
+        subject: "Gmail 轉寄確認",
+        text: "請按下列連結確認：https://mail-settings.example/mail/vf-%5BANGjdJ%5D-abc。\n說明 https://support.example/help",
+      }),
+    );
+
+    expect(view.codes).toEqual([]);
+    expect(view.confirm).toEqual({ url: "https://mail-settings.example/mail/vf-%5BANGjdJ%5D-abc", text: "" });
+    expect(view.links).toHaveLength(2);
+  });
+
+  it("names a confirmation link by its words when its URL says nothing, and none for a mail with no such link", () => {
+    const named = mailView(row({ html: '<a href="https://x.example/a?t=9">Verify your email</a><a href="https://x.example/b">Home</a>' }));
+    const none = mailView(row({ text: "Hello https://x.example/home" }));
+
+    expect(named.confirm).toEqual({ url: "https://x.example/a?t=9", text: "Verify your email" });
+    expect(none.confirm).toBeNull();
   });
 
   it("is cut past its length, and holds at most so many links and codes", () => {

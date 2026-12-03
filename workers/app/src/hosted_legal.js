@@ -185,7 +185,6 @@ function helpBody(t, here) {
       t("help.newsletter_heading"),
       paragraph(t("help.newsletter_address")) +
         paragraph(t("help.newsletter_subscribe")) +
-        paragraph(t("help.newsletter_confirm")) +
         paragraph(t("help.newsletter_source")),
     ) +
     section(

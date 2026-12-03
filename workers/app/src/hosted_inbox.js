@@ -4,13 +4,15 @@
 // docs/decisions/0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md.
 // No workerd-only imports: vitest runs this under Node.
 //
-//   GET /api/inbox    {address, messages: [{sender, subject, received_at, text, cut, links, codes}]}
+//   GET /api/inbox    {address, messages: [{sender, subject, received_at, text, cut, links, codes, confirm}]}
 //
 // The router has checked the session, and the tenant is the session's (hosted_shared_settings.js):
 // nothing in the request names one. Nothing of a mail's markup reaches the page: its HTML is read
 // here for its text and its links, and the page sets each as text, and each link as an http(s)
 // href it checks again (src/cyris/entrypoints/static/inbox.js). Nothing is kept beyond what the
 // queue already holds, for as long as it holds it (privacy.kept_newsletters).
+
+import HINTS from "./hosted_inbox_hints.json" with { type: "json" };
 
 export const INBOX_API = "/api/inbox";
 
@@ -177,6 +179,14 @@ function linksOf(anchors, text) {
   return [...links.values()].slice(0, LINKS_SHOWN);
 }
 
+// The link a mail most likely asks its reader to open to confirm something: the first whose URL or
+// words hold one of the hints (hosted_inbox_hints.json), or null. A Gmail verification message in
+// some languages holds a link and no code, and this is what the page puts first for it.
+function confirmLink(links) {
+  const hints = HINTS.confirm_link.map((hint) => hint.toLowerCase());
+  return links.find((link) => hints.some((hint) => `${link.url} ${link.text}`.toLowerCase().includes(hint))) ?? null;
+}
+
 function codesOf(...texts) {
   const codes = new Set();
   for (const text of texts) for (const [code] of text.replace(TEXT_LINK, " ").matchAll(CODE)) codes.add(code);
@@ -190,14 +200,16 @@ export function mailView({ sender, subject, text, html, received_at }) {
   const read = readHtml(html ?? "");
   const plain = tidy(String(text ?? "").slice(0, MAIL_READ));
   const whole = plain || read.text;
+  const links = linksOf(read.anchors, whole);
   return {
     sender,
     subject,
     received_at,
     text: whole.slice(0, TEXT_SHOWN),
     cut: whole.length > TEXT_SHOWN || String((plain ? text : html) ?? "").length > MAIL_READ,
-    links: linksOf(read.anchors, whole),
+    links,
     codes: codesOf(String(subject ?? "").slice(0, MAIL_READ), whole),
+    confirm: confirmLink(links),
   };
 }
 

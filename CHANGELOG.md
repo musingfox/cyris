@@ -16,6 +16,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, Settings > Inbox and `/help` teach forwarding newsletters from Gmail:
+  subscribe with your own email (newsletter sites refuse a `readcyris.com` address), add the
+  newsletter address under Gmail's Forwarding and POP/IMAP, open the verification message's
+  confirmation link or enter its code, then forward only newsletters with a filter. Gmail's
+  verification message that holds a link and no code now shows that link first in the Inbox, and
+  `/help` no longer says to subscribe with the newsletter address.
 - On a hosted deployment, every page a signed-in reader sees has a `Feedback` (`回饋`) link in its
   site bar, before `Sign out`: the issue, its raw page, the archive, Settings, the onboarding
   wizard and the page of a pending deletion; `/help`, `/privacy` and `/terms` have it too, and
@@ -278,6 +284,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- On a hosted deployment's Inbox, a long unbreakable URL in a mail no longer stretches the mail's
+  panel past its column, and a link written in a mail's text ends at a Chinese or Japanese
+  sentence's full stop, comma or closing bracket instead of taking it into the link.
 - Scoring no longer drops articles whose feed id is long. The prompt now names
   each article by its position in the batch, as filtering already did, and the
   reply is matched back by position. Before, Claude Haiku shortened Daring

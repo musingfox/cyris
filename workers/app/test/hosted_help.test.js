@@ -111,6 +111,24 @@ describe("/help", () => {
     expect(english).toContain(escape(EN["help.gmail_held"]).replace("{$days}", String(LEGAL.newsletter_hold_days)));
   });
 
+  it("teaches subscribing with the reader's own email and forwarding from Gmail, not subscribing with the digest's address", async () => {
+    const html = await (await call("/help")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(EN["help.newsletter_subscribe"]).toContain("with your own email");
+    expect(EN["help.newsletter_subscribe"]).not.toContain("instead of your own");
+    expect(english).not.toContain("subscribe with that address");
+    expect(Object.keys(EN)).not.toContain("help.newsletter_confirm");
+    // Both languages say the message holds a confirmation link, and a code when it holds one.
+    expect(EN["help.gmail_code"]).toMatch(/confirmation link.*confirmation code/);
+    expect(ZH_HANT["help.gmail_code"].text).toMatch(/確認連結.*確認碼/);
+    expect(english).toContain(escape(EN["help.gmail_filter"]));
+    // The Chinese keeps Gmail's menu names in English, in quotes, where it is not certain of Gmail's own.
+    for (const name of ["Settings", "See all settings", "Forwarding and POP/IMAP", "Add a forwarding address", "Create filter", "Forward it"]) {
+      expect(chinese).toContain(`「${name}」`);
+    }
+  });
+
   it("is help, not a legal text: it claims no authoritative language and no date of change", async () => {
     const html = await (await call("/help")).text();
 

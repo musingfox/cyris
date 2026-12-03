@@ -76,6 +76,7 @@ const template = {
       { class: "panel" },
       el("span", { "data-subject": "" }),
       el("p", { "data-from": "" }),
+      el("div", { "data-confirm-block": "", hidden: "" }, el("p", { "data-confirm": "" })),
       el("div", { "data-codes-block": "", hidden: "" }, el("ul", { "data-codes": "" })),
       el("div", { "data-links-block": "", hidden: "" }, el("ul", { "data-links": "" })),
       el("p", { "data-text": "" }),
@@ -107,6 +108,29 @@ describe("a mail's card on the Inbox", () => {
     expect(card.querySelector("[data-cut]").hidden).toBe(true);
     expect(card.querySelector("[data-links-block]").hidden).toBe(true);
     expect(card.querySelector("[data-codes-block]").hidden).toBe(true);
+    expect(card.querySelector("[data-confirm-block]").hidden).toBe(true);
+  });
+
+  it("puts the confirmation link first when the mail has no code, and leaves it in the list too", () => {
+    const confirm = { url: "https://mail.example/mail/vf-AbC123-xyz", text: "" };
+    const other = { url: "https://news.example/help", text: "Help" };
+    const card = mailCard(doc, template, mail({ links: [other, confirm], confirm }), words);
+    const first = card.querySelector("[data-confirm]").querySelectorAll("a");
+
+    expect(card.querySelector("[data-confirm-block]").hidden).toBe(false);
+    expect(first.map((a) => a.getAttribute("href"))).toEqual([confirm.url]);
+    expect(first[0].getAttribute("rel")).toBe("noopener noreferrer");
+    expect(card.querySelector("[data-links]").querySelectorAll("a")).toHaveLength(2);
+  });
+
+  it("leaves the confirmation block shut when the mail holds a code, or the link is no http(s) URL", () => {
+    const confirm = { url: "https://mail.example/mail/vf-1", text: "" };
+    const withCode = mailCard(doc, template, mail({ links: [confirm], confirm, codes: ["123456"] }), words);
+    const unsafe = mailCard(doc, template, mail({ confirm: { url: "javascript:alert(1)", text: "Confirm" } }), words);
+
+    expect(withCode.querySelector("[data-confirm-block]").hidden).toBe(true);
+    expect(unsafe.querySelector("[data-confirm-block]").hidden).toBe(true);
+    expect(unsafe.querySelector("[data-confirm]").querySelectorAll("a")).toEqual([]);
   });
 
   it("links only an http(s) URL, opened apart from the page and sending it no referrer", () => {

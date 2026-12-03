@@ -867,7 +867,7 @@ require a pass, so measure it once:
    Information*, in a docs commit. Then resume alpha with `?status=active`.
 
 The handler logs the verdicts and does not act on them yet. A reader does steps 2 to 4 alone, with
-the address and the code their Inbox shows (step 10, *The reader's inbox*); `/help` tells them how.
+the address, and the link or code, their Inbox shows (step 10, *The reader's inbox*); `/help` tells them how.
 
 ## 10. Invite a reader and check the sign-in
 
@@ -1152,7 +1152,7 @@ The settings page's Inbox category, on the hosted page alone
 shows the reader their tenant's newsletter address, `<address>@readcyris.com`
 (`CYRIS_HOSTED_INBOUND_DOMAIN`, 9.1),
 and the newest 20 messages its queue holds that no run has read yet: sender, subject, arrival, the
-codes and http(s) links in it, and its text, never its HTML. A message leaves the list when a run
+codes, the confirmation link when it holds no code, and the http(s) links in it, and its text, never its HTML. A message leaves the list when a run
 reads it, or after `newsletter_hold_days` (8) when no run takes it, as the privacy policy says
 (`privacy.kept_newsletters`); nothing more is kept. With no address issued (9.2), or the domain
 unset, it says to write to `contacts.support`: give the tenant an address with
@@ -1162,12 +1162,16 @@ To check it on a trial tenant, after a deploy and with an address issued:
 
 1. Signed in as alpha's reader, open `READER_URL/settings#inbox`: the address is alpha's, as
    `scripts/hosted.sh address` shows it, and Copy copies it.
-2. Subscribe to a real newsletter with that address. Its confirmation is listed within minutes,
-   after Refresh; open its confirmation link from the card, and the newsletter's site confirms.
-3. Do 9.4's Gmail steps as the reader: the code Gmail sends is listed under *Codes in this mail*.
+2. Read the Inbox's *Forward newsletters from Gmail* steps and do them as the reader: subscribe to
+   a real newsletter with their own email (some sites, Substack and TLDR among them, refuse a
+   `readcyris.com` address), then do 9.4's Gmail steps. Gmail's verification message is listed
+   within minutes, after Refresh: under *Confirmation link* when it holds no code (the link opens
+   Gmail's confirmation), under *Codes in this mail* when it holds one.
+3. Add a long unbroken URL to a mail (a forwarded newsletter with one will do): the panel stays
+   within its column and the URL wraps.
 4. Signed in as bravo's reader in another browser, bravo's Inbox lists none of it.
-5. After alpha's next run, the newsletter's confirmation is gone from the list; Gmail's stays up to
-   8 days.
+5. After alpha's next run, the forwarded newsletter is gone from the list; Gmail's verification
+   message stays up to 8 days.
 
 ### The reader's onboarding
 
