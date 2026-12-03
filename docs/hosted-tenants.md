@@ -967,7 +967,8 @@ Then check each of these, and keep the result:
    `workers/app/src/hosted_feedback.js`, with the reader's own address, the page's address and the time
    it was served (in the tenant's time zone, else UTC, the zone named) filled, and the description of the
    problem last. On `/help`, `/privacy` and `/terms` the site bar, its Feedback link and the mail it opens
-   are in the signed-in tenant's language with the reader's address filled; in a private window with
+   are in the signed-in tenant's language with the reader's address filled, and the bar holds Help, Privacy,
+   Terms, Archive, Settings, Feedback and Sign out, with no Sign in; in a private window with
    no session they follow the browser's `Accept-Language` (`zh-TW` gives Traditional Chinese, any other
    or none gives English) and leave the address blank. The pages' bilingual body is unchanged.
 8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access

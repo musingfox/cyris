@@ -22,13 +22,16 @@
 // which the router reads (hosted_router.js) and hands in as `reader`, else the catalog the
 // `Accept-Language` header reaches (ADR-0027), else English. The answer therefore varies by cookie
 // and header, and is never stored by a cache.
+// The site bar's links are decided by that session alone (product owner, 2026-12-04): a signed-in reader
+// gets Archive, Settings, Feedback and Sign out, the settings page's links, after Help, Privacy and
+// Terms, and no Sign in; a reader with none gets Help, Privacy, Terms, Feedback and Sign in.
 // Every string is a key of src/cyris/locales/en.json with its zh-Hant entry (ADR-0027).
 
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
 import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
 import { feedbackHref, feedbackWhen, pageAddress } from "./hosted_feedback.js";
 import LEGAL from "./hosted_legal.json";
-import { PRIVATE_HEADERS } from "./hosted_pages.js";
+import { ARCHIVE_PAGE, PRIVATE_HEADERS } from "./hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
 import { CATALOGS, translator } from "./hosted_settings.js";
 import { POLICY, acceptedCatalogTag } from "./hosted_settings_rules.js";
@@ -36,6 +39,10 @@ import { POLICY, acceptedCatalogTag } from "./hosted_settings_rules.js";
 export const HELP_PATH = "/help";
 export const PRIVACY_PATH = "/privacy";
 export const TERMS_PATH = "/terms";
+// The settings page and the sign-out the signed-in bar links, as the settings page's own bar has them
+// (SHARED_PAGE in hosted_shared_settings.js, which imports this module's graph, so not imported here).
+const SETTINGS_PATH = "/settings";
+const SIGN_OUT_PATH = "/logout";
 // Every page this module serves; the legal ones are the two whose text is a commitment.
 export const DOCUMENT_PATHS = new Set([HELP_PATH, PRIVACY_PATH, TERMS_PATH]);
 
@@ -270,7 +277,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 .doc a{color:var(--text);overflow-wrap:anywhere;transition:color var(--t-fast)}
 .doc a:hover{color:var(--accent)}
 :focus-visible{outline:1px solid var(--accent);outline-offset:2px}
-@media (max-width:720px){.site-nav{gap:var(--s-3)}.brand-name{display:none}.page{padding-top:var(--s-8)}.site-nav .label{letter-spacing:.08em}.doc dl{grid-template-columns:1fr}}
+@media (max-width:720px){.site-nav{gap:var(--s-3);min-width:0;align-self:stretch;align-items:center;overflow-x:auto;scrollbar-width:none}.site-nav a{flex:none;white-space:nowrap}.brand-name{display:none}.page{padding-top:var(--s-8)}.site-nav .label{letter-spacing:.08em}.doc dl{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none !important;animation:none !important}}
 `;
 
@@ -299,13 +306,17 @@ const labels = (t) => ({
   privacy: t("legal.privacy"),
   terms: t("legal.terms"),
   signIn: t("legal.sign_in"),
+  archive: t("site.archive"),
+  settings: t("site.settings"),
+  signOut: t("site.sign_out"),
   versions: t("legal.versions"),
 });
 const headLines = (t) => ({ updated: t("legal.updated", { date: LEGAL.updated }), prevails: t("legal.prevails") });
 
-// `chromeTag`, the catalog the chrome is worded from, the member's `email` for the Feedback mail ("" for
-// a reader with no session), `address`, the page's own, and `when`, the time it was served for the Feedback mail.
-function render(path, { chromeTag, email, address, when }) {
+// `chromeTag`, the catalog the chrome is worded from, `signedIn`, whether the request had a live session,
+// the member's `email` for the Feedback mail ("" for a reader with no session), `address`, the page's own,
+// and `when`, the time it was served for the Feedback mail.
+function render(path, { chromeTag, signedIn, email, address, when }) {
   const page = PAGES[path];
   const chrome = translator(chromeTag);
   const words = labels(chrome);
@@ -325,13 +336,18 @@ function render(path, { chromeTag, email, address, when }) {
     `<meta name="description" content="${escape(page.description(chrome))}">` +
     `<title>${escape(`${page.title(original)} · ${page.title(translation)}`)}</title><style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +
-    '<a class="brand" href="/login"><span class="brand-mark"></span><span class="brand-name">CYRIS</span></a>' +
+    `<a class="brand" href="${signedIn ? ARCHIVE_PAGE : "/login"}"><span class="brand-mark"></span><span class="brand-name">CYRIS</span></a>` +
     `<nav class="site-nav" aria-label="${escape(words.nav)}">` +
     nav(HELP_PATH, words.help) +
     nav(PRIVACY_PATH, words.privacy) +
     nav(TERMS_PATH, words.terms) +
+    // A signed-in reader gets the settings page's links in its order, Archive, Settings, Feedback, Sign out,
+    // after the document links; an anonymous one, Feedback and Sign in. The page runs no script, so none is hidden.
+    (signedIn ? nav(ARCHIVE_PAGE, words.archive) + nav(SETTINGS_PATH, words.settings) : "") +
     `<a class="label feedback-link" href="${escape(feedbackHref(chrome, here))}">${escape(words.feedback)}</a>` +
-    nav("/login", words.signIn) +
+    (signedIn
+      ? `<a class="label signout-link" href="${SIGN_OUT_PATH}">${escape(words.signOut)}</a>`
+      : nav("/login", words.signIn)) +
     "</nav></div></header>" +
     '<main class="page"><div class="page-head">' +
     `<h1 class="display" lang="${AUTHORITATIVE}">${escape(page.title(original))}</h1>` +
@@ -371,7 +387,7 @@ export async function handleLegal(request, reader = null, now = () => new Date()
   }
   const chromeTag = reader?.tag ?? acceptedCatalogTag(request.headers.get("Accept-Language"), Object.keys(CATALOGS));
   const when = feedbackWhen(chromeTag, now(), reader?.timeZone);
-  const page = render(path, { chromeTag, email: reader?.email ?? "", address: pageAddress(request.url), when });
+  const page = render(path, { chromeTag, signedIn: reader !== null, email: reader?.email ?? "", address: pageAddress(request.url), when });
   return new Response(request.method === "HEAD" ? null : page, {
     status: 200,
     headers: {

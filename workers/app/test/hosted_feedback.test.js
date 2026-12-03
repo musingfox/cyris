@@ -253,7 +253,13 @@ describe("the feedback link on /help, /privacy and /terms", () => {
       lang: /^<!doctype html><html lang="([^"]*)">/.exec(html)[1],
     };
   };
-  const wordsOf = (tag) => ["legal.help", "legal.privacy", "legal.terms", "site.feedback", "legal.sign_in"].map((key) => catalogWord(tag, key));
+  // The bar's words: the anonymous reader's end with Sign in; the signed-in reader's, after the document
+  // links, are the settings page's: Archive, Settings, Feedback, Sign out.
+  const DOCUMENT_KEYS = ["legal.help", "legal.privacy", "legal.terms"];
+  const wordsOf = (tag, signedIn = false) =>
+    [...DOCUMENT_KEYS, ...(signedIn ? ["site.archive", "site.settings", "site.feedback", "site.sign_out"] : ["site.feedback", "legal.sign_in"])].map(
+      (key) => catalogWord(tag, key),
+    );
 
   it("is in the site bar of each, in English for a reader with no session or language, with the address left blank to fill", async () => {
     for (const path of ["/help", "/privacy", "/terms"]) {
@@ -279,8 +285,8 @@ describe("the feedback link on /help, /privacy and /terms", () => {
 
     expect(bar.lang).toBe("zh-Hant");
     expect(bar.label).toBe(ZH_HANT["legal.nav"].text);
-    expect(bar.words).toEqual(wordsOf("zh-Hant"));
-    expect(bar.words[3]).toBe("回饋");
+    expect(bar.words).toEqual(wordsOf("zh-Hant", true));
+    expect(bar.words[5]).toBe("回饋");
     expect(bar.feedback.address).toBe(SUPPORT);
     expect(bar.feedback.subject).toBe("Cyris 回饋");
     expect(linesOf(bar.feedback.body)).toEqual([
@@ -301,7 +307,7 @@ describe("the feedback link on /help, /privacy and /terms", () => {
 
     const bar = barOf(await (await call("/privacy", { session, headers: { "Accept-Language": "zh-TW" } })).text());
 
-    expect(bar.words).toEqual(wordsOf("en"));
+    expect(bar.words).toEqual(wordsOf("en", true));
     expect(bar.feedback.subject).toBe(EN["feedback.subject"]);
     expect(bar.feedback.body.split("\r\n")[0]).toBe("Account email: ana@example.com");
   });
@@ -367,6 +373,43 @@ describe("the feedback link on /help, /privacy and /terms", () => {
 
     expect([first.lang, second.lang, third.lang]).toEqual(["zh-Hant", "en", "en"]);
     expect(second.feedback.body).not.toContain("bea@example.com");
+  });
+
+  // The nav's links as [class, href, text], to compare with the settings page's bar.
+  const linkRows = (html) => {
+    const nav = /<nav class="site-nav"[^>]*>(.*?)<\/nav>/s.exec(html)[1];
+    return [...nav.matchAll(/<a class="([^"]*?)"(?: href="([^"]*)")?[^>]*>([^<]*)<\/a>/g)].map(([, classes, href, text]) => [classes, href, text]);
+  };
+
+  it.each(["/help", "/privacy", "/terms"])("gives a signed-in reader of %s the settings bar's links, Sign out among them and no Sign in", async (path) => {
+    const session = await signIn("bea@example.com");
+
+    const signed = await (await call(path, { session })).text();
+    const rows = linkRows(signed);
+    const settings = linkRows(await (await call("/settings", { session })).text());
+    const words = wordsOf("zh-Hant", true);
+
+    // After Help, Privacy and Terms: Archive, Settings, Feedback and Sign out, in the settings bar's order.
+    expect(rows.map(([, , text]) => text)).toEqual(words);
+    expect(rows.slice(3).map(([, href]) => href)).toEqual(["/issues", "/settings", expect.stringMatching(/^mailto:/), "/logout"]);
+    // Feedback and Sign out carry the classes the settings page's bar gives them.
+    expect(rows.slice(5).map(([classes]) => classes)).toEqual(["label feedback-link", "label signout-link"]);
+    expect(settings.map(([classes]) => classes)).toEqual(expect.arrayContaining(["label feedback-link", "label signout-link"]));
+    // Nothing is hidden, and no Sign in link is there.
+    expect(signed).not.toContain(" hidden");
+    expect(signed).not.toContain('href="/login"');
+    expect(rows.map(([, , text]) => text)).not.toContain(catalogWord("zh-Hant", "legal.sign_in"));
+  });
+
+  it.each(["/help", "/privacy", "/terms"])("keeps Sign in and no Sign out on %s for a reader with no session", async (path) => {
+    const html = await (await call(path)).text();
+    const texts = linkRows(html).map(([, , text]) => text);
+
+    expect(texts).toContain(EN["legal.sign_in"]);
+    expect(texts).not.toContain(EN["site.sign_out"]);
+    expect(html).not.toContain("signout-link");
+    expect(html).not.toContain('href="/issues"');
+    expect(html).not.toContain('href="/settings"');
   });
 
   it("has a short section on /help with the link in each language's own block", async () => {

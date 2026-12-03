@@ -913,8 +913,13 @@ A page that is only text to read: the hosted Worker's help page, privacy policy 
 reading surface on the archive's width (`.page`, 960px), and loads nothing but itself: no script, no web font (the font stacks fall
 back to the system's), no image.
 
-- **Site bar:** the brand links to `/login`; on the right, `Help` · `Privacy` · `Terms` · `Feedback` · `Sign in`, the
-  current page marked as §4 *site bar* marks it. Every label, `Feedback` and the mail it opens included, is worded
+- **Site bar:** decided by sign-in state alone (owner, 2026-12-04). A reader with no session gets the brand linking
+  to `/login` and, on the right, `Help` · `Privacy` · `Terms` · `Feedback` · `Sign in`. A reader with a live session
+  gets the brand linking to the archive and `Help` · `Privacy` · `Terms` · `Archive` · `Settings` · `Feedback` ·
+  `Sign out`: the settings page's links in its order, with the document links kept in front, since the settings
+  page has none and these pages link each other. `Sign out` is `a.signout-link` to `/logout`, as on every page; the
+  page runs no script, so none of the links is hidden and no `Sign in` shows. The current page is marked as §4
+  *site bar* marks it. At phone width the links scroll sideways inside the bar rather than overflow it. Every label, `Feedback` and the mail it opens included, is worded
   in the reader's language (owner, 2026-12-04): the catalog the language of the session's tenant reaches when the
   request has a live session, else the one the `Accept-Language` header reaches (ADR-0027), else English. A signed-in
   reader's mail holds their account address; with no session it is left blank (§6 *feedback*). The page is sent

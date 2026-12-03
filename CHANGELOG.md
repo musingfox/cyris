@@ -25,6 +25,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   account address, the page's address and the time the page was served filled in (in the tenant's
   time zone, else UTC, with the zone named), and room under them to describe what went wrong.
   A self-hosted install has no such link.
+- On a hosted deployment, `/help`, `/privacy` and `/terms` show a signed-in reader the full site bar:
+  Archive, Settings, Feedback and Sign out after the document links, and no Sign in. A reader with no
+  session sees the bar as before.
 - On a hosted deployment, the operator invites a new reader by address alone:
   `scripts/hosted.sh invite reader@example.net`. Their first sign-in makes their digest, under an id
   of 12 random characters that holds nothing of theirs, and sends them through the onboarding wizard

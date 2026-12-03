@@ -183,7 +183,7 @@ const now = (deps) => (deps.now ? deps.now() : new Date());
 // A document page (hosted_legal.js): to anyone, in the language of the session's tenant when the
 // request has a live one. Only a GET or HEAD reads the session; any other method is refused with
 // no lookup. A lookup that fails is no session: the page is the anonymous one, never a 500, since
-// the page needs no credential and the language is a courtesy.
+// the page needs no credential and the language and the signed-in site bar are a courtesy.
 async function documentRequest(request, deps) {
   if (request.method !== "GET" && request.method !== "HEAD") return handleLegal(request);
   let reader = null;
