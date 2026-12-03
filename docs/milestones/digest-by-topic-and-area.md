@@ -124,6 +124,6 @@ depends: [value-by-clicks-and-rank]
 ## Suggested skills
 
 - `adr:adr`：兩個候選。Lr 引入 schema 遷移機制，推翻「第一次開機建表、之後沒有任何東西演化它」，明確值得；L2 替 2026-10-02 的一卡一文規則加一個例外（確認過的同主題新聞掛在卡片底下），先過三條件測試再決定要不要獨立一份。
-- `cf:cf`：N1 與 N5 的形狀已由 MVP 定下，L4 連同 L1 可以當實作的種子；MVP 的 prompt 和分批邏輯沒有保留，實作時重寫。
-- `cf:cf`：Lb filter 分批的範圍最小、沒有前置，是第一個可以開工的實作；L1 其次。
-- `spiral:spiral`：N9 換不換模型，等 Lm 的表出來再收斂一層，不要在表出來前討論。
+- `method:method`：N1 與 N5 的形狀已由 MVP 定下，L4 連同 L1 可以當實作的種子；MVP 的 prompt 和分批邏輯沒有保留，實作時重寫。
+- `method:method`：Lb filter 分批的範圍最小、沒有前置，是第一個可以開工的實作；L1 其次。
+- `method:method`（收斂模式）：N9 換不換模型，等 Lm 的表出來再收斂一層，不要在表出來前討論。

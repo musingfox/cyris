@@ -108,6 +108,6 @@ depends: [clef-preference-order]
 
 ## Suggested skills
 
-- `spiral:spiral`：Q2 到 Q7 還沒有答案，Q7 現在擋著 S6b，適合再收斂一層。
+- `method:method`（收斂模式）：Q2 到 Q7 還沒有答案，Q7 現在擋著 S6b，適合再收斂一層。
 - `adr:adr`：S2 取代 ADR-0013、S6「刪除判決退場」、S7 的位置偏差修正，都要先判斷值不值得寫 ADR；「單位是主題」的翻案已在那邊列為明確候選。
-- `cf:cf`：S1 和 S2 的範圍已經夠清楚，可以各自當成實作的種子；cf 自己跑 research、plan 和審核關卡。
+- `method:method`：S1 和 S2 的範圍已經夠清楚，可以各自當成實作的種子；由它拆分、派工與審核。

@@ -69,5 +69,5 @@ Clef 第一次碰生產選文只做一件事：在 digest 現有的投票排序�
 
 ## Suggested skills
 
-- `cf:cf`：這份里程碑是實作的種子，cf 自己跑 research、plan 和審核關卡，把「刻意留給實作時決定的事」定成契約。
+- `method:method`：這份里程碑是實作的種子，由它自己拆分契約、派工與審核，把「刻意留給實作時決定的事」定成契約。
 - `adr:adr`：如果實作時決定讓 Clef 走 `ports.py` 的 Protocol，或把判斷條件改成讀者可編輯的設定，先用它判斷值不值得寫 ADR。
