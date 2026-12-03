@@ -178,10 +178,18 @@ async function liveSession(request, deps) {
 }
 
 // A document page (hosted_legal.js): to anyone, in the language of the session's tenant when the
-// request has a live one.
+// request has a live one. Only a GET or HEAD reads the session; any other method is refused with
+// no lookup. A lookup that fails is no session: the page is the anonymous one, never a 500, since
+// the page needs no credential and the language is a courtesy.
 async function documentRequest(request, deps) {
-  const { session } = await liveSession(request, deps);
-  const reader = session ? { tag: await deps.account.language(session.tenant_id), email: session.email } : null;
+  if (request.method !== "GET" && request.method !== "HEAD") return handleLegal(request);
+  let reader = null;
+  try {
+    const { session } = await liveSession(request, deps);
+    if (session) reader = { tag: await deps.account.language(session.tenant_id), email: session.email };
+  } catch (error) {
+    console.log("document page read without its session", { error: String(error?.message ?? error) });
+  }
   return handleLegal(request, reader);
 }
 

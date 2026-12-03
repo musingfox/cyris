@@ -13,6 +13,7 @@ import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
 import { DISPATCH_EVERY_MS, MAX_START_ATTEMPTS, RUN_LEASE_MS } from "../src/run_queue.js";
 import { DB_HOST } from "../src/tenant_db.js";
+import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace } from "./sql_storage.js";
 
@@ -1094,6 +1095,58 @@ describe("the hosted Worker's two hosts", () => {
     }
     const legal = await handleHostedRequest(await operator("GET", "/privacy", { host: APP, signedIn: false }), ENV, deps);
     expect(legal.status).toBe(200);
+  });
+
+  it("serve /help, /privacy and /terms as to no session when the session lookup fails, and look up nothing for a refused method", async () => {
+    const cookie = { Cookie: `${SESSION_COOKIE}=${"x".repeat(43)}` };
+    const calls = [];
+    const deps = {
+      session: async () => {
+        calls.push("session");
+        throw new Error("registry unavailable");
+      },
+      account: {
+        language: async () => {
+          calls.push("language");
+          return "zh-Hant";
+        },
+      },
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    for (const path of ["/help", "/privacy", "/terms"]) {
+      for (const method of ["GET", "HEAD"]) {
+        calls.length = 0;
+        const page = await handleHostedRequest(await operator(method, path, { host: APP, signedIn: false, headers: cookie }), ENV, deps);
+        expect(page.status, `${method} ${path}`).toBe(200);
+        expect(page.headers.get("Cache-Control")).toBe("no-store");
+        expect(calls).toEqual(["session"]);
+        if (method === "GET") expect(await page.text()).toMatch(/^<!doctype html><html lang="en">/);
+      }
+      calls.length = 0;
+      const refused = await handleHostedRequest(await operator("POST", path, { host: APP, signedIn: false, headers: cookie }), ENV, deps);
+      expect(refused.status, path).toBe(405);
+      expect(calls, path).toEqual([]);
+    }
+    log.mockRestore();
+  });
+
+  it("serve a document page as to no session when the live session's tenant language cannot be read", async () => {
+    const deps = {
+      session: async () => ({ tenant_id: "alpha", email: "ana@example.com", status: "active" }),
+      account: { language: async () => { throw new Error("tenant unavailable"); } },
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const page = await handleHostedRequest(
+      await operator("GET", "/help", { host: APP, signedIn: false, headers: { Cookie: `${SESSION_COOKIE}=${"x".repeat(43)}` } }),
+      ENV,
+      deps,
+    );
+
+    expect(page.status).toBe(200);
+    expect(await page.text()).not.toContain("ana@example.com");
+    log.mockRestore();
   });
 
   it("answer 404 on the reader host for a path no reader route matches, and never fall through to the operator's", async () => {
