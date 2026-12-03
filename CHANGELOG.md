@@ -22,7 +22,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `/help` a short `Send feedback` section. On those three pages the site bar and the mail follow the
   reader's language: the signed-in tenant's, else the browser's `Accept-Language`, else English. It opens a mail to the support address
   (`contacts.support` in `workers/app/src/hosted_legal.json`) in the reader's own language, with the
-  account address and the page's address filled in and lines for the problem and when it happened.
+  account address, the page's address and the time the page was served filled in (in the tenant's
+  time zone, else UTC, with the zone named), and room under them to describe what went wrong.
   A self-hosted install has no such link.
 - On a hosted deployment, the operator invites a new reader by address alone:
   `scripts/hosted.sh invite reader@example.net`. Their first sign-in makes their digest, under an id

@@ -899,9 +899,12 @@ The link is `mailto:` the support address (`contacts.support` in `hosted_legal.j
 and a body in the reader's UI language, the catalog the tenant's output language reaches: the
 `feedback.*` keys in `src/cyris/locales/en.json`, in the order `feedbackTemplate` in
 `workers/app/src/hosted_feedback.js` lays them out. The account address is filled with the signed-in
-member's, and the page's address with the page the link was on, with no query or fragment; a page
-that knows no member, a document page read with no session, leaves the account address blank. Every value is
-percent-encoded (RFC 6068), line breaks as `%0D%0A`.
+member's, the page's address with the page the link was on, with no query or fragment, and the time with
+the moment the Worker served the page, written by `feedbackWhen` in the reader's language in the tenant's
+schedule time zone when the page knows it, else UTC, with the zone's name beside it; the description of the
+problem comes last, with room under it to write. A page that knows no member, a document page read with no
+session, leaves the account address blank and writes the time in UTC. Every value is percent-encoded
+(RFC 6068), line breaks as `%0D%0A`.
 
 ### document
 

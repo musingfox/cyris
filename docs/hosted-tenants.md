@@ -964,8 +964,9 @@ Then check each of these, and keep the result:
    the page of a pending deletion, has the `site.feedback` link in its site bar before `Sign out`, in the
    tenant's language; it opens a mail to `contacts.support` whose subject and body are the
    `feedback.*` keys of `src/cyris/locales/en.json`, laid out by `feedbackTemplate` in
-   `workers/app/src/hosted_feedback.js`, with the reader's own address and the page's address
-   filled. On `/help`, `/privacy` and `/terms` the site bar, its Feedback link and the mail it opens
+   `workers/app/src/hosted_feedback.js`, with the reader's own address, the page's address and the time
+   it was served (in the tenant's time zone, else UTC, the zone named) filled, and the description of the
+   problem last. On `/help`, `/privacy` and `/terms` the site bar, its Feedback link and the mail it opens
    are in the signed-in tenant's language with the reader's address filled; in a private window with
    no session they follow the browser's `Accept-Language` (`zh-TW` gives Traditional Chinese, any other
    or none gives English) and leave the address blank. The pages' bilingual body is unchanged.
