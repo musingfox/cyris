@@ -26,7 +26,7 @@
 
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
 import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
-import { feedbackHref, pageAddress } from "./hosted_feedback.js";
+import { feedbackHref, feedbackWhen, pageAddress } from "./hosted_feedback.js";
 import LEGAL from "./hosted_legal.json";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
@@ -304,8 +304,8 @@ const labels = (t) => ({
 const headLines = (t) => ({ updated: t("legal.updated", { date: LEGAL.updated }), prevails: t("legal.prevails") });
 
 // `chromeTag`, the catalog the chrome is worded from, the member's `email` for the Feedback mail ("" for
-// a reader with no session), and `address`, the page's own.
-function render(path, { chromeTag, email, address }) {
+// a reader with no session), `address`, the page's own, and `when`, the time it was served for the Feedback mail.
+function render(path, { chromeTag, email, address, when }) {
   const page = PAGES[path];
   const chrome = translator(chromeTag);
   const words = labels(chrome);
@@ -313,7 +313,7 @@ function render(path, { chromeTag, email, address }) {
   const [originalHead, translationHead] = [headLines(original), headLines(translation)];
   const nav = (href, text) =>
     `<a class="label" href="${href}"${href === path ? ' aria-current="page"' : ""}>${escape(text)}</a>`;
-  const here = { url: address, email };
+  const here = { url: address, email, when };
   const version = (tag, t) =>
     `<article class="doc" id="${tag}" lang="${tag}">` +
     `<p class="label section-marker" lang="${TRANSLATION}">${escape(LANGUAGES[tag])}</p>` +
@@ -352,14 +352,16 @@ function render(path, { chromeTag, email, address }) {
 }
 
 // Answers GET or HEAD on one of DOCUMENT_PATHS with its page, and any other method with 405.
-// `reader` is `{tag, email}` of a live session, which the router read, `tag` being the catalog its
-// tenant's language reaches; with none the chrome is worded from the `Accept-Language` header. The
+// `reader` is `{tag, email, timeZone}` of a live session, which the router read, `tag` being the
+// catalog its tenant's language reaches and `timeZone` the tenant's schedule zone, or none; with no
+// reader the chrome is worded from the `Accept-Language` header and the time is UTC. `now` is the
+// clock the Feedback mail's time is read from, injected so a test fixes it. The
 // pages are no one's but this reader's to see: `no-store` keeps every cache from holding one, and
 // `Vary` names what it was chosen by, for a cache that ignores that. The router adds nothing a
 // page needs; the private headers are set here as well, so the page carries them whoever serves it.
 const VARY = "Cookie, Accept-Language";
 
-export async function handleLegal(request, reader = null) {
+export async function handleLegal(request, reader = null, now = () => new Date()) {
   const path = new URL(request.url).pathname;
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(JSON.stringify({ error: `${path} takes GET or HEAD` }), {
@@ -368,7 +370,8 @@ export async function handleLegal(request, reader = null) {
     });
   }
   const chromeTag = reader?.tag ?? acceptedCatalogTag(request.headers.get("Accept-Language"), Object.keys(CATALOGS));
-  const page = render(path, { chromeTag, email: reader?.email ?? "", address: pageAddress(request.url) });
+  const when = feedbackWhen(chromeTag, now(), reader?.timeZone);
+  const page = render(path, { chromeTag, email: reader?.email ?? "", address: pageAddress(request.url), when });
   return new Response(request.method === "HEAD" ? null : page, {
     status: 200,
     headers: {

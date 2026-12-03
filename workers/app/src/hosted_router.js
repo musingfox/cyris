@@ -177,6 +177,9 @@ async function liveSession(request, deps) {
   return { token, sessionHash, session };
 }
 
+// The clock a page's time is read from: the deps' `now`, which a test injects, else the real one.
+const now = (deps) => (deps.now ? deps.now() : new Date());
+
 // A document page (hosted_legal.js): to anyone, in the language of the session's tenant when the
 // request has a live one. Only a GET or HEAD reads the session; any other method is refused with
 // no lookup. A lookup that fails is no session: the page is the anonymous one, never a 500, since
@@ -186,11 +189,17 @@ async function documentRequest(request, deps) {
   let reader = null;
   try {
     const { session } = await liveSession(request, deps);
-    if (session) reader = { tag: await deps.account.language(session.tenant_id), email: session.email };
+    if (session) {
+      reader = {
+        tag: await deps.account.language(session.tenant_id),
+        email: session.email,
+        timeZone: await deps.timeZone(session.tenant_id),
+      };
+    }
   } catch (error) {
     console.log("document page read without its session", { error: String(error?.message ?? error) });
   }
-  return handleLegal(request, reader);
+  return handleLegal(request, reader, () => now(deps));
 }
 
 // A page of the reader site, at `path`: served only to a live session, from the tenant the
@@ -202,7 +211,8 @@ async function siteRequest(request, path, deps) {
   // Every page a signed-in reader gets carries the feedback link in its site bar, addressed from
   // this session's member and this page (hosted_feedback.js); a redirect or a refusal, no page,
   // goes out as it is.
-  const feedback = async (response) => deps.feedback(response, { tenant, email: session.email, url: request.url });
+  const feedback = async (response) =>
+    deps.feedback(response, { tenant, email: session.email, url: request.url, at: now(deps) });
   // A tenant whose reader asked for its deletion shows that reader one page, wherever they go,
   // until the deletion is cancelled or done (ADR-0061).
   if (session.status === PENDING_DELETION) return feedback(await deps.pendingPage(request, tenant, await formToken(token)));
@@ -348,8 +358,11 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `pendingPage(request, tenant, formToken)`, the page a tenant whose deletion is pending shows,
 // `account.language(tenant)`, the catalog tag the tenant's language reaches, which also words the document
 // pages' site bar for a signed-in reader,
-// `feedback(response, {tenant, email, url})`, that page with the feedback link in its site bar
-// (hosted_feedback.js), in the catalog the tenant's language reaches,
+// `timeZone(tenant)`, the IANA zone of the tenant's schedule or null, which the Feedback mail's time is
+// written in, `now()`, the clock that time is read from (the real one when absent),
+// `feedback(response, {tenant, email, url, at, timeZone})`, that page with the feedback link in its
+// site bar (hosted_feedback.js), in the catalog the tenant's language reaches, `at` being the time
+// the page was served, and `timeZone` being the tenant's zone for it, or none,
 // `account`, what hosted_account.js's `handleAccountLink` takes and `cancel(tenant)`, the
 // registry's `cancelDeletion`,
 // `voteToken(sessionHash)`, the token that session's pages vote with, `voteSession(token)`, the
@@ -604,7 +617,7 @@ async function operatorRoute(request, url, env, deps) {
     const refused = await refuseRunDate(date, { runTimeZone: () => timeZone, now: deps.now });
     if (refused) return json({ error: refused[1] }, refused[0]);
   }
-  const issue = { period, date: date ?? dayIn(timeZone, deps.now ? deps.now() : new Date()), origin: "operator" };
+  const issue = { period, date: date ?? dayIn(timeZone, now(deps)), origin: "operator" };
   const answer = await deps.queueRun(tenant, issue);
   if (answer.refused) return json({ error: answer.refused, run: answer.run }, REFUSED_RUN[answer.code] ?? 409);
   return json(answer, 202);

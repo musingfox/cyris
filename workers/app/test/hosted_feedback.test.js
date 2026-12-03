@@ -10,7 +10,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { feedbackHref, feedbackLink, feedbackTemplate, injectFeedback, pageAddress } from "../src/hosted_feedback.js";
+import { feedbackHref, feedbackLink, feedbackTemplate, feedbackWhen, injectFeedback, pageAddress } from "../src/hosted_feedback.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { translator } from "../src/hosted_settings.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
@@ -122,6 +122,20 @@ function decoded(href) {
   };
 }
 
+// ICU may put a narrow no-break space before AM/PM: compare with plain spaces.
+const plain = (text) => text.replace(/[^\S\r\n]/g, " ");
+
+// The template's lines of a decoded body, with the time's spacing made plain.
+const linesOf = (body) => plain(body).split("\r\n");
+
+// The time the pages are served at, AT (06:00 UTC), as the template words it: in UTC for a tenant
+// with no zone and a reader with no session, and in Asia/Taipei (UTC+8, 14:00) for a tenant whose
+// schedule names it.
+const WHEN = {
+  en: { UTC: "Dec 4, 2026, 6:00 AM UTC", "Asia/Taipei": "Dec 4, 2026, 2:00 PM Asia/Taipei" },
+  "zh-Hant": { UTC: "2026年12月4日 清晨6:00 UTC", "Asia/Taipei": "2026年12月4日 下午2:00 Asia/Taipei" },
+};
+
 describe("the feedback link on the signed-in pages", () => {
   const PAGES = [
     ["the latest issue", "/"],
@@ -143,15 +157,15 @@ describe("the feedback link on the signed-in pages", () => {
     expect(link.text).toBe("Feedback");
     expect(link.address).toBe(SUPPORT);
     expect(link.subject).toBe(EN["feedback.subject"]);
-    expect(link.body.split("\r\n")).toEqual([
+    expect(linesOf(link.body)).toEqual([
       "Account email: ana@example.com",
-      "",
-      "What went wrong:",
-      "",
       "",
       `Page: ${ORIGIN}${path}`,
       "",
-      "When it happened:",
+      `When it happened: ${WHEN.en.UTC}`,
+      "",
+      "What went wrong:",
+      "",
       "",
     ]);
     expect(html.indexOf("feedback-link")).toBeGreaterThan(html.indexOf("settings-link"));
@@ -164,7 +178,7 @@ describe("the feedback link on the signed-in pages", () => {
 
     const html = await (await call("/onboarding", { session })).text();
 
-    expect(linksIn(html).map(({ address, body }) => [address, body.split("\r\n")[0], body.split("\r\n")[5]])).toEqual([
+    expect(linksIn(html).map(({ address, body }) => [address, body.split("\r\n")[0], body.split("\r\n")[2]])).toEqual([
       [SUPPORT, "Account email: dee@example.com", `Page: ${ORIGIN}/onboarding`],
     ]);
   });
@@ -179,7 +193,7 @@ describe("the feedback link on the signed-in pages", () => {
     const html = await (await call("/issues", { session })).text();
 
     expect(html).toContain("Account paused");
-    expect(linksIn(html).map(({ address, body }) => [address, body.split("\r\n")[0], body.split("\r\n")[5]])).toEqual([
+    expect(linksIn(html).map(({ address, body }) => [address, body.split("\r\n")[0], body.split("\r\n")[2]])).toEqual([
       [SUPPORT, "Account email: ana@example.com", `Page: ${ORIGIN}/issues`],
     ]);
   });
@@ -194,15 +208,15 @@ describe("the feedback link on the signed-in pages", () => {
     expect(link.text).toBe(ZH_HANT["site.feedback"].text);
     expect(link.address).toBe(SUPPORT);
     expect(link.subject).toBe("Cyris 回饋");
-    expect(link.body.split("\r\n")).toEqual([
+    expect(linesOf(link.body)).toEqual([
       "帳號信箱：bea@example.com",
-      "",
-      "遇到的問題：",
-      "",
       "",
       `頁面：${ORIGIN}/issues`,
       "",
-      "發生時間：",
+      `發生時間：${WHEN["zh-Hant"].UTC}`,
+      "",
+      "遇到的問題：",
+      "",
       "",
     ]);
   });
@@ -253,6 +267,7 @@ describe("the feedback link on /help, /privacy and /terms", () => {
       expect(link.subject, path).toBe(EN["feedback.subject"]);
       expect(link.body.split("\r\n")[0], path).toBe("Account email: ");
       expect(link.body, path).toContain(`Page: ${ORIGIN}${path}\r\n`);
+      expect(linesOf(link.body)[4], path).toBe(`When it happened: ${WHEN.en.UTC}`);
     }
   });
 
@@ -268,15 +283,15 @@ describe("the feedback link on /help, /privacy and /terms", () => {
     expect(bar.words[3]).toBe("回饋");
     expect(bar.feedback.address).toBe(SUPPORT);
     expect(bar.feedback.subject).toBe("Cyris 回饋");
-    expect(bar.feedback.body.split("\r\n")).toEqual([
+    expect(linesOf(bar.feedback.body)).toEqual([
       "帳號信箱：bea@example.com",
-      "",
-      "遇到的問題：",
-      "",
       "",
       `頁面：${ORIGIN}${path}`,
       "",
-      "發生時間：",
+      `發生時間：${WHEN["zh-Hant"].UTC}`,
+      "",
+      "遇到的問題：",
+      "",
       "",
     ]);
   });
@@ -379,7 +394,7 @@ describe("the mailto's encoding", () => {
   const AWKWARD = "a&b?c#d e=f+g%h 例え@例.example";
 
   it("percent-encodes a value with &, ?, #, spaces and non-ASCII, so it decodes to itself and ends no field", () => {
-    const href = feedbackHref(t, { email: AWKWARD, url: `https://app.example/p?x=1&y=2#frag ${AWKWARD}` });
+    const href = feedbackHref(t, { email: AWKWARD, url: `https://app.example/p?x=1&y=2#frag ${AWKWARD}`, when: AWKWARD });
     const [, query] = href.split("?");
 
     expect(href.startsWith(`mailto:${SUPPORT}?subject=`)).toBe(true);
@@ -394,13 +409,15 @@ describe("the mailto's encoding", () => {
     const { body } = decoded(href);
     expect(body.split("\r\n")[0]).toBe(`Account email: ${AWKWARD}`);
     expect(body).toContain(`Page: https://app.example/p?x=1&y=2#frag ${AWKWARD}\r\n`);
+    expect(body).toContain(`When it happened: ${AWKWARD}\r\n`);
   });
 
   it("decodes, whatever the page's markup does to it, to the template the catalog holds", () => {
-    const html = feedbackLink("en", { email: AWKWARD, url: "https://app.example/p" });
+    const when = feedbackWhen("en", AT, "Asia/Taipei");
+    const html = feedbackLink("en", { email: AWKWARD, url: "https://app.example/p", when });
     const [link] = linksIn(html);
 
-    expect(link.body).toBe(feedbackTemplate(t, { email: AWKWARD, url: "https://app.example/p" }).body);
+    expect(link.body).toBe(feedbackTemplate(t, { email: AWKWARD, url: "https://app.example/p", when }).body);
     expect(html).not.toMatch(/&(?!amp;)/);
   });
 
@@ -411,6 +428,89 @@ describe("the mailto's encoding", () => {
   it("leaves a response that is no HTML page as it is", () => {
     const json = new Response("{}", { headers: { "Content-Type": "application/json" } });
 
-    expect(injectFeedback(json, { tag: "en", email: "", url: "https://app.example/x" })).toBe(json);
+    expect(injectFeedback(json, { tag: "en", email: "", url: "https://app.example/x", at: AT })).toBe(json);
+  });
+});
+
+describe("the time the template names", () => {
+  // The clock is the one given, never the real one: `AT` is passed in, and the pages' tests above
+  // fix the Worker's by faking Date.
+  it.each([
+    ["en", "UTC", WHEN.en.UTC],
+    ["en", "Asia/Taipei", WHEN.en["Asia/Taipei"]],
+    ["zh-Hant", "UTC", WHEN["zh-Hant"].UTC],
+    ["zh-Hant", "Asia/Taipei", WHEN["zh-Hant"]["Asia/Taipei"]],
+  ])("is written in %s for the zone %s, with the zone named", (tag, zone, expected) => {
+    expect(plain(feedbackWhen(tag, AT, zone))).toBe(expected);
+  });
+
+  it.each([[undefined], [null], [""], ["Mars/Olympus"]])("is UTC, named, for the zone %j", (zone) => {
+    expect(plain(feedbackWhen("en", AT, zone))).toBe(WHEN.en.UTC);
+  });
+
+  it("moves the date with the zone, so a time past midnight in the tenant's zone is the next day there", () => {
+    const late = new Date("2026-12-04T17:07:00Z");
+
+    expect(plain(feedbackWhen("en", late, "Asia/Taipei"))).toBe("Dec 5, 2026, 1:07 AM Asia/Taipei");
+    expect(plain(feedbackWhen("en", late, "UTC"))).toBe("Dec 4, 2026, 5:07 PM UTC");
+  });
+
+  it("fills the template's third line, with the problem's request last", () => {
+    const { body } = feedbackTemplate(translator("en"), { email: "a@b.example", url: "https://x.example/p", when: "NOW" });
+
+    expect(body.split("\r\n")).toEqual([
+      "Account email: a@b.example",
+      "",
+      "Page: https://x.example/p",
+      "",
+      "When it happened: NOW",
+      "",
+      "What went wrong:",
+      "",
+      "",
+    ]);
+  });
+});
+
+describe("the time and zone on the pages", () => {
+  const timeOf = (html) => linesOf(linksIn(html)[0].body)[4];
+
+  it("is in the tenant's schedule zone on a signed-in page, in the tenant's language", async () => {
+    tenantRegistry(env).setSchedule("alpha", { times: ["08:00"], timeZone: "Asia/Taipei" });
+    tenantRegistry(env).setSchedule("bravo", { times: ["08:00"], timeZone: "Asia/Taipei" });
+
+    const english = await (await call("/issues", { session: await signIn("ana@example.com") })).text();
+    const chinese = await (await call("/issues", { session: await signIn("bea@example.com") })).text();
+
+    expect(timeOf(english)).toBe(`When it happened: ${WHEN.en["Asia/Taipei"]}`);
+    expect(timeOf(chinese)).toBe(`發生時間：${WHEN["zh-Hant"]["Asia/Taipei"]}`);
+  });
+
+  it("is in the tenant's zone on /help, /privacy and /terms for a signed-in reader, UTC for an anonymous one", async () => {
+    tenantRegistry(env).setSchedule("alpha", { times: ["08:00"], timeZone: "Asia/Taipei" });
+    const session = await signIn("ana@example.com");
+
+    for (const path of ["/help", "/privacy", "/terms"]) {
+      const signedIn = (await (await call(path, { session })).text()).match(FEEDBACK);
+      const anonymous = await (await call(path)).text();
+
+      expect(plain(decoded(signedIn[0].match(/href="([^"]*)"/)[1].replaceAll("&amp;", "&")).body), path).toContain(
+        `When it happened: ${WHEN.en["Asia/Taipei"]}`,
+      );
+      expect(timeOf(anonymous), path).toBe(`When it happened: ${WHEN.en.UTC}`);
+    }
+    // The /help body's links (the bar's and one in each language's block) all name the zone.
+    const help = linksIn(await (await call("/help", { session })).text());
+    expect(help).toHaveLength(3);
+    for (const { body } of help) expect(body).toMatch(/ Asia\/Taipei\r\n/);
+  });
+
+  it("is UTC for a tenant whose registry holds no zone, and follows the clock it is given", async () => {
+    const session = await signIn("ana@example.com");
+
+    vi.setSystemTime(new Date("2026-12-04T17:07:00Z"));
+    const html = await (await call("/issues", { session })).text();
+
+    expect(timeOf(html)).toBe("When it happened: Dec 4, 2026, 5:07 PM UTC");
   });
 });

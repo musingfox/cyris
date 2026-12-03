@@ -89,6 +89,15 @@ async function tenantLanguage(tenant) {
   return catalogTag(stored?.["digest.output_language"], Object.keys(CATALOGS));
 }
 
+// The IANA zone of `tenant`'s schedule, which the feedback mail's time is written in, or null for a
+// tenant with none or a registry that cannot be read (the mail then says UTC).
+async function tenantTimeZone(tenant) {
+  const row = await Promise.resolve()
+    .then(() => tenantRegistry(env).tenant(tenant))
+    .catch(() => null);
+  return row?.timezone || null;
+}
+
 // The settings a new tenant starts with, [key, value] pairs (hosted_seed.js `startSettings`).
 const START_SETTINGS = Object.entries(startSettings(STARTING_VALUES, SEED));
 
@@ -299,8 +308,11 @@ const hosted = {
       }),
       deleteTenant,
       // The feedback link in the site bar of a page a signed-in reader gets, in the catalog the
-      // tenant's own language reaches (hosted_feedback.js).
-      feedback: async (response, { tenant, email, url }) => injectFeedback(response, { tag: await tenantLanguage(tenant), email, url }),
+      // tenant's own language reaches, and the time it was served in the tenant's time zone
+      // (hosted_feedback.js).
+      timeZone: tenantTimeZone,
+      feedback: async (response, { tenant, email, url, at }) =>
+        injectFeedback(response, { tag: await tenantLanguage(tenant), email, url, at, timeZone: await tenantTimeZone(tenant) }),
       pendingPage: async (request, tenant, formToken) =>
         pendingPage({ tag: await tenantLanguage(tenant), row: await registry().tenant(tenant), formToken }),
       account: {

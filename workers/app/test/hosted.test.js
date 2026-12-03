@@ -969,7 +969,8 @@ async function operator(method, path, { signedIn = true, claims, host = OPS, hea
 function recordingDeps() {
   const calls = [];
   const deps = new Proxy(
-    { accessKeys: ACCESS_KEYS },
+    // The clock is a fixed one: the Proxy would answer an unnamed `now` with an async function.
+    { accessKeys: ACCESS_KEYS, now: () => new Date("2026-11-18T06:00:00Z") },
     {
       get: (target, name) =>
         name in target
