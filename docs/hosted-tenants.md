@@ -1323,7 +1323,7 @@ To enable the waitlist:
 1. Point the landing page's waitlist form at the reader host, `https://app.readcyris.com/waitlist`.
    A form that still posts to `https://readcyris.com/waitlist` gets 404 since the Worker serves two
    hosts (ADR-0033).
-2. Create a Cloudflare Turnstile widget (Managed mode) covering `cyris.musingfox.com` (and `localhost` / `127.0.0.1` only if testing locally on a separate dev config).
+2. Create a Cloudflare Turnstile widget (Managed mode) covering `readcyris.com` (and `localhost` / `127.0.0.1` only if testing locally on a separate dev config).
 3. Paste the public sitekey into `data-sitekey="..."` on `#waitlist-form` in `website/index.html`, then deploy the site with `bun run deploy:website`.
 4. Set the Worker secret and allowed origins on `cyris-hosted`:
 
@@ -1331,7 +1331,7 @@ To enable the waitlist:
    scripts/hosted.sh waitlist-secrets
    ```
 
-   Enter `CYRIS_WAITLIST_TURNSTILE_SECRET` (the widget's secret) and `CYRIS_WAITLIST_ORIGINS` (e.g. `https://cyris.musingfox.com`). Do not include `localhost` or `127.0.0.1` in production `CYRIS_WAITLIST_ORIGINS`.
+   Enter `CYRIS_WAITLIST_TURNSTILE_SECRET` (the widget's secret) and `CYRIS_WAITLIST_ORIGINS` (e.g. `https://readcyris.com`). Do not include `localhost` or `127.0.0.1` in production `CYRIS_WAITLIST_ORIGINS`.
 5. Read signups in FIFO order or remove an address (when invited or on a deletion request):
 
    ```bash

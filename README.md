@@ -2,7 +2,7 @@
 
 **Only what matters should reach your brain.**
 
-[Website](https://cyris.musingfox.com/)
+[Website](https://readcyris.com/)
 
 Cyris reads your RSS feeds and newsletters and hands you one digest of the articles worth
 reading, short enough to finish. You pick every token that reaches your model's context

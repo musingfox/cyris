@@ -621,7 +621,7 @@ case "${1:-}" in
     ask_account
     confirm_account "set the waitlist secrets of"
     ask TURNSTILE_SECRET "CYRIS_WAITLIST_TURNSTILE_SECRET, the Turnstile widget secret for the waitlist form" secret
-    ask WAITLIST_ORIGINS "CYRIS_WAITLIST_ORIGINS, comma-separated allowed origins (e.g. https://cyris.musingfox.com)"
+    ask WAITLIST_ORIGINS "CYRIS_WAITLIST_ORIGINS, comma-separated allowed origins (e.g. https://readcyris.com)"
     put_secret CYRIS_WAITLIST_TURNSTILE_SECRET "$TURNSTILE_SECRET"
     put_secret CYRIS_WAITLIST_ORIGINS "$WAITLIST_ORIGINS"
     ;;

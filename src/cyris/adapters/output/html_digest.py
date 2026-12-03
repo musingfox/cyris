@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # grade A: the upstream project, not this deployment: a fork's pages still credit it, so
 # no setting changes it.
-PROJECT_URL = "https://cyris.musingfox.com/"
+PROJECT_URL = "https://readcyris.com/"
 # Whether a reader can reach the interest map at all: the `ui` container's `/interest`, the
 # archive's Interest link, and the page a hosted tenant's run writes. Off, a run takes down the
 # page an earlier hosted run wrote; the renderer and its scripts stay, to be turned back on.

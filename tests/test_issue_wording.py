@@ -237,7 +237,7 @@ def test_the_digest_pages_footer_links_the_project_inside_its_sentence(tmp_path)
     html = _digest("zh-Hant", tmp_path)
 
     assert (
-        '由 <a href="https://cyris.musingfox.com/">Cyris</a> 產生 · 1,500 個 token · 3 次 API 呼叫'
+        '由 <a href="https://readcyris.com/">Cyris</a> 產生 · 1,500 個 token · 3 次 API 呼叫'
         in html
     )
 
@@ -513,7 +513,7 @@ def test_the_html_mail_is_worded_in_its_issues_language(language) -> None:
         issue_name(t, "2026-01-02", STARTED),
     ]:
         assert _shows(html, text), text
-    link = {"link": ("a", {"href": "https://cyris.musingfox.com/"})}
+    link = {"link": ("a", {"href": "https://readcyris.com/"})}
     assert t("mail.stats", sources=5, received=20, included=10, elements={"b": ("b", {})}) in html
     assert t("mail.generated_by_cost", tokens=1500, calls=3, cost="0.0105", elements=link) in html
     sites = {
