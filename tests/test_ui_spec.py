@@ -537,14 +537,14 @@ def test_a_pressed_button_only_lowers_its_opacity(source: str) -> None:
 
 
 def test_every_website_button_lowers_its_opacity_when_pressed() -> None:
-    # Nothing on the landing page is ever disabled, so its pressed rule needs no guard.
+    # The waitlist's button is disabled while it sends, so `.btn` carries the app's guard; the
+    # story's chapter buttons (`.dock-btn`) are pressed as every other button is.
     pressed = {
         key: d for key, d in parse_style_block(WEBSITE.read_text()).items() if ":active" in key
     }
     assert pressed == {
-        ".btn:active, .language-toggle:active, .theme-toggle:active, .icon-link:active": {
-            "opacity: .7"
-        }
+        ".btn:where(:not(:disabled)):active, .language-toggle:active, .theme-toggle:active,"
+        " .icon-link:active, .dock-btn:active": {"opacity: .7"}
     }
 
 
@@ -1782,21 +1782,26 @@ def test_the_landing_h1_is_larger_than_every_h2(lang: str) -> None:
     rules = parse_style_block(WEBSITE.read_text())
 
     def size(key: str, viewport: int) -> float:
+        # A Chinese rule that sets no font keeps the English rule's size.
         override = rules.get(ZH + key) if lang == "zh-Hant" else None
+        if override and not any(d.startswith("font") for d in override):
+            override = None
         return _font_px(override or rules[key], viewport)
 
-    # The page's every h2, by the rule that sizes it, so an h2 added later has to be named here.
+    # The page's every h2, by the rule that sizes it, so an h2 added later has to be named here:
+    # the story's first chapter tag, then the two sections' headings.
     headings = _SecondLevelHeadings()
     headings.feed(WEBSITE.read_text())
-    assert headings.classes == ["eyebrow", "say"]
+    assert headings.classes == ["chapter-tag", "section-heading", "section-heading"]
     for viewport in (320, 360, 390, 720, 960, 1200, 1440, 1920):
         h1 = size(".hero h1", viewport)
-        for h2 in (".eyebrow", "#editions h2"):
+        for h2 in (".chapter-tag", ".section-heading"):
             assert h1 > size(h2, viewport), f"{lang} at {viewport}px: h1 {h1} vs {h2}"
-    assert size(".hero h1", 1920) == 36
+    # The hero line's role in ui-language.md §3 (owner, 2026-12-03: the approved landing page).
+    assert size(".hero h1", 1920) == 84
     hero = rules[".hero h1"]
-    assert "letter-spacing: -.01em" in hero
-    assert [d for d in hero if d.startswith("font:") and ")/1.2 " in d]
+    assert "letter-spacing: -.038em" in hero
+    assert [d for d in hero if d.startswith("font:") and ")/1.03 " in d]
 
 
 def test_the_landing_page_stops_motion_on_request() -> None:
@@ -1809,7 +1814,7 @@ def _skip_unless_ci(reason: str) -> None:
     pytest.skip(reason)
 
 
-# Script drives the opening and the drawing, and no stylesheet rule reaches either, so
+# Script drives the story's drawing, and no stylesheet rule reaches it, so
 # the page runs in Chromium, as the page probes run theirs, with reduced motion
 # emulated. Every frame and timer callback the page runs is counted, so a loop shows
 # however it is scheduled.
@@ -1852,10 +1857,13 @@ const moving = async () => {
   }
   return 0;
 };
-const drawn = () => evaluate(`document.getElementById('pipeline').classList.contains('on7')`);
+const drawn = () => evaluate(`document.getElementById('flow-canvas').dataset.frame === 'end'`);
 await call('Page.enable');
 await call('Network.enable');
-await call('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] });
+// The waitlist's verification widget is a third party's script, with timers of its own
+// that are not the page's motion.
+await call('Network.setBlockedURLs', { urls: [
+  '*fonts.googleapis.com*', '*fonts.gstatic.com*', '*challenges.cloudflare.com*'] });
 await call('Emulation.setDeviceMetricsOverride',
   { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 await call('Page.addScriptToEvaluateOnNewDocument', { source: job.count });
@@ -1863,13 +1871,24 @@ const seen = {};
 await open(true);
 seen.fromLoad = { ran: await ran(job.window), drawn: await drawn() };
 await open(false);
-const opening = await moving();
+// At the top the story's drawing is already close enough to the view to run.
+const top = await moving();
 await reduce(true);
 await sleep(job.settle);
-seen.duringOpening = { before: opening, ran: await ran(job.window) };
+seen.atTop = { before: top, ran: await ran(job.window) };
 await open(false);
-// The page's end sends the drawing to its last step, and a scroll settles the opening.
-await evaluate('scrollTo(0, document.documentElement.scrollHeight)');
+// Into the story's last chapter, where the drawing is pinned in view and keeps flowing. Past the
+// story the page stops drawing once the drawing has settled, so there would be nothing to stop;
+// `instant`, because the page asks for smooth scrolling and that would make the timing vary.
+await evaluate(`(() => {
+  const track = document.getElementById('story-track');
+  const stage = document.getElementById('story-stage');
+  const root = document.documentElement;
+  const bar = parseFloat(getComputedStyle(root).getPropertyValue('--bar-h')) || 60;
+  const span = track.offsetHeight - stage.offsetHeight;
+  const top = track.getBoundingClientRect().top + scrollY - bar + 0.95 * span;
+  scrollTo({ top, behavior: 'instant' });
+})()`);
 await sleep(job.skip);
 const drawing = await moving();
 await reduce(true);
@@ -1896,7 +1915,7 @@ def landing_motion() -> dict[str, dict]:
         "window": 1000,
         "poll": 20,
         "deadline": 5000,
-        # Past the 280ms the opening takes to settle after a scroll.
+        # Past the scroll's own frame, with the drawing moving in the last chapter.
         "skip": 400,
     }
     # The driver's connection, up to where it reads its own job.
@@ -1919,11 +1938,11 @@ def test_under_reduced_motion_the_landing_page_runs_no_loop_and_shows_the_end(
     assert landing_motion["fromLoad"] == {"ran": 0, "drawn": True}
 
 
-def test_reduced_motion_turned_on_during_the_opening_stops_it(
+def test_reduced_motion_turned_on_at_the_top_stops_it(
     landing_motion: dict[str, dict],
 ) -> None:
-    seen = landing_motion["duringOpening"]
-    assert seen["before"] > 0, "the opening was not moving, so stopping it shows nothing"
+    seen = landing_motion["atTop"]
+    assert seen["before"] > 0, "nothing was moving at the top, so stopping it shows nothing"
     assert seen["ran"] == 0
 
 
@@ -1980,11 +1999,27 @@ NEEDS_NOTHING = {
         ),
     ],
 )
-def test_an_edition_card_states_each_limit_in_both_languages(
+def test_an_edition_card_that_names_newsletters_or_voting_states_that_limit(
     card: str, limit: str, en: list[str], zh: list[str], denied: bool
 ) -> None:
+    """A card that names newsletters or voting states that limit, in both languages.
+
+    The cards' limit text left when the owner ruled the landing page a product page with no
+    technical details (2026-12-03), so no card names either today; this holds the first that does.
+    """
     body = re.search(r'<p data-zh="([^"]*)">(.*?)</p>', _edition_cards()[card], re.DOTALL)
-    for language, text, words in (("en", body[2], en), ("zh", body[1], zh)):
+    assert body, f"the {card} card has no sentence"
+    texts = {"en": body[2].strip(), "zh": body[1].strip()}
+    assert all(texts.values()), f"the {card} card's sentence is empty in a language: {texts}"
+    # Both languages name the capability or neither does, so the limit is held in both or none.
+    named = {
+        language: bool(re.search(words[0], texts[language], re.IGNORECASE))
+        for language, words in (("en", en), ("zh", zh))
+    }
+    assert named["en"] == named["zh"], f"the {card} card names {limit} in one language only"
+    for language, text, words in (("en", texts["en"], en), ("zh", texts["zh"], zh)):
+        if not named[language]:
+            continue
         sentences = [
             sentence
             for sentence in re.split(SENTENCE_ENDS[language], text)
@@ -1999,24 +2034,21 @@ def test_an_edition_card_states_each_limit_in_both_languages(
         assert stated, f"{language}: {sentences} no longer state the {limit} limit"
 
 
-async def test_the_local_server_takes_votes_as_its_card_says() -> None:
+async def test_the_local_server_authorizes_votes() -> None:
     """`cyris triage-ui` hands its server a SQLite store; only that is read here (ADR-0044)."""
+    # The local card no longer speaks of votes (owner, 2026-12-03), so no card claim is checked.
     app = TriageServer(article_store=object(), store_is_local=True)._app
     app.freeze()
     request = make_mocked_request("GET", "/api/vote", headers={"Host": "127.0.0.1"}, app=app)
     probe = await app._handle(request)
     assert json.loads(probe.text) == {"authorized": True}
-    body = re.search(r'<p data-zh="([^"]*)">(.*?)</p>', _edition_cards()["local"], re.DOTALL)
-    for language, text in (("en", body[2]), ("zh", body[1])):
-        for sentence in re.split(SENTENCE_ENDS[language], text):
-            if re.search(r"\bvot|投票", sentence, re.IGNORECASE):
-                assert not re.search(DENIALS[language], sentence, re.IGNORECASE), sentence
 
 
 @pytest.mark.parametrize(
     "retired",
     [
-        # A vote moves no published issue while topics last one issue (domain/topics.py).
+        # Votes order items within a layer (domain/layers.py); "reorder" reads as reshuffling
+        # the whole issue.
         "reorder",
         "調整之後各期的排序",
         "data-pre",

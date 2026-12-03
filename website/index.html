@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#07070a">
 <title>Cyris: Put your attention on what really matters.</title>
-<meta name="description" content="First things first: one digest from the feeds and newsletters you subscribe to, with the full list beside it.">
+<meta name="description" content="First things first: one digest from the feeds and newsletters you subscribe to.">
 <link rel="canonical" href="https://cyris.musingfox.com/">
 <meta property="og:title" content="Cyris: Put your attention on what really matters.">
-<meta property="og:description" content="First things first: one digest from the feeds and newsletters you subscribe to, with the full list beside it.">
+<meta property="og:description" content="First things first: one digest from the feeds and newsletters you subscribe to.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://cyris.musingfox.com/">
 <meta property="og:image" content="https://cyris.musingfox.com/assets/social.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Cyris: Put your attention on what really matters.">
-<meta name="twitter:description" content="First things first: one digest from the feeds and newsletters you subscribe to, with the full list beside it.">
+<meta name="twitter:description" content="First things first: one digest from the feeds and newsletters you subscribe to.">
 <meta name="twitter:image" content="https://cyris.musingfox.com/assets/social.png">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
 <style>
 :root {
     color-scheme: dark;
@@ -37,7 +37,6 @@
     --type-scale: 1; --r-control: 6px; --r-tag: 999px; --t-fast: 150ms ease-out;
     --t-opening-overload: 3.6s; --t-opening-calm: 2.9s;
     --bar-h: 60px; --measure: 640px; --measure-wide: 760px;
-    /* The logo mark, the same in both themes (ui-language.md §2), so it is not var(--accent). */
     --iris: #c6ff3d; --iris-plate: #07070a;
 }
 :root[data-theme="light"] {
@@ -48,217 +47,265 @@
     --accent: #436600; --accent-dim: #5f7c20; --accent-hover: #365400; --accent-tint: rgba(67,102,0,.08);
     --warn: #b52d59; --warn-tint: rgba(181,45,89,.1); --grid: rgba(67,102,0,.06);
 }
-:root[data-theme="light"] nav { background: var(--bg); }
-:root[data-theme="light"] .btn.primary:hover { background: var(--accent-hover); }
 /* The iris is 1.08:1 on the light --bg, so in light it sits on favicon.svg's plate. */
 .plate { display: none; fill: var(--iris-plate); }
 :root[data-theme="light"] .plate { display: block; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { scroll-padding-top: var(--bar-h); }
-body { margin: 0; background: var(--bg); color: var(--text); font: calc(18px * var(--type-scale))/1.65 var(--font-sans); overflow-x: clip; overflow-wrap: break-word; }
+html { scroll-padding-top: var(--bar-h); scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font: calc(18px * var(--type-scale))/1.65 var(--font-sans); overflow-x: clip; overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-underline-offset: 4px; }
-button { font: inherit; color: inherit; }
+button, input { font: inherit; color: inherit; }
 a:focus-visible, button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 h1, h2, h3, h4, p, figure { margin: 0; }
-h1, h2, h3 { line-height: 1.3; }
-img { max-width: 100%; }
+h1, h2, h3 { line-height: 1.15; }
 code { font-family: var(--font-mono); font-size: .9em; }
-.wrap { width: min(1120px, calc(100% - 32px)); margin-inline: auto; }
-.skip { position: fixed; top: var(--s-3); left: var(--s-3); z-index: 30; padding: var(--s-2) var(--s-4); opacity: 0; pointer-events: none; background: var(--accent); color: var(--bg); }
+.wrap { width: min(1140px, calc(100% - 32px)); margin-inline: auto; }
+.skip { position: fixed; top: var(--s-3); left: var(--s-3); z-index: 30; padding: var(--s-2) var(--s-4); opacity: 0; pointer-events: none; background: var(--accent); color: var(--bg); font: 500 calc(12px * var(--type-scale))/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; border-radius: var(--r-tag); }
 .skip:focus { opacity: 1; pointer-events: auto; }
-.eyebrow { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
-.fig-cap, .nav-links a { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
-.fig-cap { color: var(--text-dim); letter-spacing: .08em; }
+.nav-links a { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
 
-/* nav */
-nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: rgba(7,7,10,.88); border-bottom: 1px solid var(--border); }
+/* ---------- Apple keynote frosted nav ---------- */
+nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: rgba(7,7,10,.88); backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%); border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent); }
+.nav-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--warn) 65%, var(--accent))); transform-origin: left; transform: scaleX(0); pointer-events: none; }
 .nav-inner, .nav-links, .brand { display: flex; align-items: center; }
 .nav-inner { height: 100%; justify-content: space-between; gap: var(--s-4); }
-.brand { gap: var(--s-3); text-decoration: none; font: 500 calc(12px * var(--type-scale))/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
-.brand-mark { width: 16px; height: 16px; display: block; flex: 0 0 auto; fill: var(--iris); }
+.brand { gap: var(--s-3); text-decoration: none; font: 600 calc(14px * var(--type-scale))/1 var(--font-sans); letter-spacing: -.01em; }
+.brand-mark { width: 20px; height: 20px; display: block; flex: 0 0 auto; fill: var(--iris); transition: transform .5s cubic-bezier(.2,.7,.2,1); }
+.brand:hover .brand-mark { transform: rotate(30deg); }
 .nav-links { gap: var(--s-5); }
-.nav-links a { color: var(--text-dim); text-decoration: none; }
-.nav-links a:hover { color: var(--text); }
-.language-toggle, .theme-toggle, .icon-link, .btn { height: 44px; padding: 0 var(--s-5); border: 1px solid var(--border-strong); border-radius: var(--r-control); background: var(--surface-2); cursor: pointer; }
-.language-toggle, .theme-toggle { font: 500 calc(12px * var(--type-scale))/1 var(--font-mono); }
-.theme-toggle, .icon-link { width: 44px; padding: 0; display: inline-grid; place-items: center; }
+.nav-links a { position: relative; padding: var(--s-1) 0; color: var(--text-dim); text-decoration: none; font-family: var(--font-sans); font-size: calc(13px * var(--type-scale)); font-weight: 500; letter-spacing: 0; text-transform: none; transition: color var(--t-fast); }
+.nav-links a:hover, .nav-links a.current { color: var(--text); }
+.nav-links a:not(.icon-link)::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 1.5px; background: var(--accent); border-radius: var(--r-tag); transform: scaleX(0); transition: transform var(--t-fast); }
+.nav-links a.current::after { transform: scaleX(1); }
+.language-toggle, .theme-toggle, .icon-link, .btn { height: 42px; padding: 0 var(--s-5); border: 1px solid var(--border-strong); border-radius: var(--r-tag); background: color-mix(in srgb, var(--surface-2) 75%, transparent); cursor: pointer; transition: color var(--t-fast), border-color var(--t-fast), background-color var(--t-fast), box-shadow var(--t-fast); }
+.language-toggle, .theme-toggle { font: 500 calc(12px * var(--type-scale))/1 var(--font-sans); }
+.theme-toggle, .icon-link { width: 42px; padding: 0; display: inline-grid; place-items: center; }
 .nav-links .icon-link { color: var(--text); }
-.icon-link svg { width: 18px; height: 18px; fill: currentColor; }
-.theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.icon-link svg { width: 17px; height: 17px; fill: currentColor; }
+.theme-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .theme-toggle .icon-moon, .theme-toggle[data-theme="light"] .icon-sun { display: none; }
 .theme-toggle[data-theme="light"] .icon-moon { display: block; }
 .language-toggle:hover, .theme-toggle:hover, .icon-link:hover { color: var(--text); border-color: var(--accent); }
-.btn:active, .language-toggle:active, .theme-toggle:active, .icon-link:active { opacity: .7; }
+.btn:where(:not(:disabled)):active, .language-toggle:active, .theme-toggle:active, .icon-link:active, .dock-btn:active { opacity: .7; }
 
-
-/* ---------- hero: the opening ---------- */
-/* Fragments drift out of focus; the iris arrives from depth into focus, and focus clears outward from it as each
-   fragment aligns to a quiet grid above and below the mark and tagline. With no script, or under reduced motion,
-   the grid in HTML below is what shows; with motion it stays in the layout, hidden, as the canvas's slots. */
-.hero { position: relative; overflow: hidden; height: calc(100svh - var(--bar-h)); min-height: 560px; max-height: 1000px;
-  --cols: 3; --rows: 4; --mark-top: 38%; --iris-size: 64px; --clear-top: 24px; --clear-bottom: 167px; --clear-cue: 150px; --ink-calm: .16; }
-.hero > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; pointer-events: none; transition: opacity .28s ease-out; }
-.hero.skipping > canvas { opacity: 0; }
-/* The grid keeps a band clear behind the mark and the tagline: half its fragments sit above it, half below. */
-.still { position: absolute; left: 0; right: 0; display: grid; align-content: space-between; column-gap: var(--s-6);
-  grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(var(--rows), auto); }
-.still.top { top: 28px; bottom: calc(100% - var(--mark-top) + var(--clear-top)); }
-/* The lower band shares a short hero with the tagline and the arrow, so it keeps the rows that fit, filled row by row:
-   the rows past them have no height, and the fragments in them are hidden. */
-.still.bottom { top: calc(var(--mark-top) + var(--clear-bottom)); height: calc(100% - var(--mark-top) - var(--clear-bottom) - var(--clear-cue)); overflow: hidden;
-  grid-auto-flow: row; grid-template-rows: repeat(auto-fit, calc(30.2px * var(--type-scale))); grid-auto-rows: 0; }
-.still p { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font: 500 calc(13px * var(--type-scale))/1.3 var(--font-sans); color: var(--text); opacity: var(--ink-calm); }
-.still small { display: block; font: 500 calc(9.5px * var(--type-scale))/1.4 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim); }
-/* a greeked line: a fragment that reads as text without saying anything */
-.still .bar { display: block; width: var(--w); max-width: 100%; height: .42em; margin: .42em 0 .46em; border-radius: 999px; background: currentColor; }
-.hero.live .still { visibility: hidden; }
-.mark { position: absolute; left: 0; right: 0; top: var(--mark-top); z-index: 2; display: flex; justify-content: center; pointer-events: none; }
-.fly { position: relative; display: inline-flex; align-items: center; gap: var(--s-6); will-change: transform, opacity, filter; }
-.iris-box { display: block; }
-.iris { width: var(--iris-size); height: var(--iris-size); display: block; fill: var(--iris); overflow: visible; }
-.word { font: 500 calc(44px * var(--type-scale))/1 var(--font-mono); letter-spacing: .18em; color: var(--text); text-shadow: 0 0 18px var(--bg), 0 0 6px var(--bg); }
-.hero > .centre { position: absolute; left: 16px; right: 16px; top: calc(var(--mark-top) + var(--iris-size) + var(--s-8)); z-index: 2; text-align: center; }
-.hero h1 { margin-inline: auto; font: 400 calc(clamp(26px, 2.6vw, 36px) * var(--type-scale))/1.2 var(--font-serif); letter-spacing: -.01em; max-width: 20em; text-wrap: balance; text-shadow: 0 0 18px var(--bg), 0 0 6px var(--bg); }
-/* The arrow sits 40px above the fold, and fades away once the page has moved. */
-.scroll-cue { position: absolute; left: 50%; bottom: 40px; z-index: 3; transform: translateX(-50%); display: grid; place-items: center; width: 48px; height: 72px; border-radius: var(--r-control); transition: opacity .3s ease-out; }
+/* ---------- Act 1: Apple Flagship Cover ---------- */
+.hero { position: relative; overflow: hidden; min-height: calc(100svh - var(--bar-h)); display: grid; place-items: center; padding: var(--s-16) var(--s-4); text-align: center; }
+.hero-aurora { position: absolute; inset: -15% -10%; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(46% 38% at 50% 34%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 70%),
+    radial-gradient(38% 32% at 62% 58%, color-mix(in srgb, var(--warn) 10%, transparent), transparent 72%),
+    radial-gradient(40% 32% at 38% 60%, color-mix(in srgb, var(--accent-dim) 11%, transparent), transparent 72%);
+  filter: blur(44px); animation: keynoteGlow 14s ease-in-out infinite alternate; }
+@keyframes keynoteGlow {
+  0% { transform: translate3d(0, 0, 0) scale(1); opacity: .88; }
+  100% { transform: translate3d(0, -18px, 0) scale(1.06); opacity: 1; }
+}
+.hero-inner { position: relative; z-index: 2; max-width: 920px; display: grid; justify-items: center; gap: var(--s-6); }
+.hero-mark { display: inline-flex; align-items: center; gap: var(--s-3); padding: 6px var(--s-4); border: 1px solid color-mix(in srgb, var(--border-strong) 80%, transparent); border-radius: var(--r-tag); background: color-mix(in srgb, var(--bg-elev) 75%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.hero-iris { width: 28px; height: 28px; fill: var(--iris); filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 45%, transparent)); }
+.hero-word { font: 600 calc(13px * var(--type-scale))/1 var(--font-mono); letter-spacing: .18em; text-transform: uppercase; color: var(--text); }
+.hero h1 { font: 600 calc(clamp(44px, 6.4vw, 84px) * var(--type-scale))/1.03 var(--font-sans); letter-spacing: -.038em; text-wrap: balance;
+  background: linear-gradient(180deg, var(--text) 35%, color-mix(in srgb, var(--text) 62%, var(--accent)) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* Emphasis in a heading stays in the heading's own face, weight and slant, and is marked by colour
+   alone: the serif italic read as a second typeface (owner, 2026-12-02). */
+.hero h1 em, .say em, .section-heading em { font: inherit; font-style: normal; letter-spacing: inherit; color: var(--accent); }
+.hero h1 em { -webkit-text-fill-color: var(--accent); }
+html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
+.hero-sub { max-width: 34em; color: var(--text-dim); font-size: calc(clamp(18px, 1.8vw, 22px) * var(--type-scale)); line-height: 1.5; text-wrap: balance; }
+.hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); margin-top: var(--s-2); }
+.hero-actions a span { display: inline-block; transition: transform var(--t-fast); }
+.hero-actions a:hover span { transform: translateX(3px); }
+.scroll-cue { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 2; display: inline-flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; font: 500 calc(11px * var(--type-scale))/1.2 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-dim); transition: opacity .3s ease-out, color var(--t-fast); }
+.scroll-cue:hover { color: var(--accent); }
 .scroll-cue.away { opacity: 0; pointer-events: none; }
-.scroll-cue svg { display: block; width: 24px; height: 64px; overflow: visible; animation: nudge 2.4s ease-in-out infinite; }
-@keyframes nudge { 50% { transform: translateY(6px); } }
-.hero[data-phase="open"] :is(h1, .scroll-cue) { visibility: hidden; }
-.hero[data-phase="calm"] h1 { animation: say 1s cubic-bezier(.2,.7,.2,1) both; }
-.hero[data-phase="calm"] .cue-in { display: block; animation: say 1s cubic-bezier(.2,.7,.2,1) both .6s; }
-@keyframes say { from { opacity: 0; transform: translateY(8px); } }
+.scroll-cue svg { width: 18px; height: 28px; animation: nudge 2.4s ease-in-out infinite; }
+@keyframes nudge { 50% { transform: translateY(5px); } }
 
-/* ---------- sections ---------- */
-section { padding: var(--s-16) 0; border-top: 1px solid var(--border); }
+/* ---------- Act 2: Full-Bleed Centered Fluid Theater ---------- */
+.story { position: relative; border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.story-track { position: relative; height: 560svh; }
+.story-stage { position: sticky; top: var(--bar-h); height: calc(100svh - var(--bar-h)); width: 100%; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(75% 65% at 50% 50%, color-mix(in srgb, var(--surface) 45%, var(--bg)), var(--bg)); }
+.story-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+/* The sentences sit at the top of the stage and the drawing takes the room below the tallest of
+   them (`layoutFlow` measures it), so no sentence covers the part of the drawing it describes. */
+.story-overlay { position: relative; z-index: 2; width: min(920px, calc(100% - 32px)); height: 100%; pointer-events: none; }
+.story-chapter { position: absolute; top: 0; inset-inline: 0; display: grid; justify-items: center; text-align: center; gap: var(--s-4); padding: var(--s-8) var(--s-4) 0;
+  opacity: 0; transform: translateY(24px); transition: opacity .5s cubic-bezier(.2,.7,.2,1), transform .6s cubic-bezier(.2,.7,.2,1); }
+.story-chapter.past { opacity: 0; transform: translateY(-24px); }
+.story-chapter.active { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.chapter-tag { font: 500 calc(12px * var(--type-scale))/1.4 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.say { font: 600 calc(clamp(24px, 3.2vw, 42px) * var(--type-scale))/1.14 var(--font-sans); letter-spacing: -.028em; max-width: 17em; text-wrap: balance;
+  text-shadow: 0 2px 24px color-mix(in srgb, var(--bg) 90%, transparent); }
+html[lang="zh-Hant"] .say { line-height: 1.24; letter-spacing: -.015em; }
+.fluid-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); width: min(860px, 100%); margin-top: var(--s-1); text-align: left; }
+.fluid-pill { padding: var(--s-3) var(--s-4); border-radius: calc(var(--r-control) * 2.5); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent); background: color-mix(in srgb, var(--bg-elev) 76%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+.fluid-pill dt { display: inline-block; padding: 2px var(--s-2); border-radius: var(--r-tag); background: var(--accent-tint); border: 1px solid var(--accent-dim); color: var(--accent); font: 500 calc(12px * var(--type-scale))/1.4 var(--font-mono); }
+.fluid-pill dd { margin: var(--s-1) 0 0; font-size: calc(14px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
+.flow-dock { position: absolute; left: 50%; bottom: var(--s-5); transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: var(--s-1); padding: 5px; border-radius: var(--r-tag); border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent); background: color-mix(in srgb, var(--bg-elev) 78%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); max-width: calc(100% - 24px); overflow-x: auto; }
+.dock-btn { padding: 7px 14px; border: 0; border-radius: var(--r-tag); background: transparent; color: var(--text-dim); font: 500 calc(12px * var(--type-scale))/1.2 var(--font-mono); cursor: pointer; white-space: nowrap; transition: color var(--t-fast), background-color var(--t-fast); }
+.dock-btn:hover { color: var(--text); }
+.dock-btn[aria-current="step"] { background: var(--accent); color: var(--bg); }
 
-/* ---------- the guided story: steps 2 to 7 move one drawing; step 8 is the editions ---------- */
-.story { padding-bottom: 0; }
-.story-grid { display: grid; grid-template-columns: minmax(0, min(520px, 50%)) minmax(0, 1fr); gap: clamp(var(--s-8), 5vw, var(--s-16)); margin-top: var(--s-6); }
-.pipeline { position: sticky; top: calc(var(--bar-h) + var(--s-6)); align-self: start; border: 1px solid var(--border); background: var(--bg-elev); padding: var(--s-4); }
-.pipeline svg { display: block; aspect-ratio: 360 / 474; height: min(calc(100svh - var(--bar-h) - 128px), 640px); width: auto; max-width: 100%; margin-inline: auto; overflow: visible; }
-.dg { fill: none; stroke: var(--text-dim); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
-.dg text { fill: var(--text); stroke: none; font: 500 calc(13px * var(--type-scale)) var(--font-sans); }
-.dg text.mono { font: 500 calc(9px * var(--type-scale)) var(--font-mono); letter-spacing: .1em; fill: var(--text-dim); text-transform: uppercase; }
-.dg .box { fill: var(--surface); stroke: var(--border-strong); }
-.dg .pill { fill: var(--surface-2); stroke: var(--border-strong); }
-.dg .frame { fill: var(--bg); stroke: var(--accent-dim); }
-.dg .band { stroke: var(--border-strong); }
-.dg .band.b1 { fill: var(--accent-tint); }
-.dg .band.b2 { fill: var(--surface); }
-.dg .band.b3 { fill: var(--surface-2); }
-.dg .tray { fill: none; stroke: var(--border-strong); stroke-dasharray: 4 4; }
-.dg .edge { stroke: var(--text-faint); }
-.dg .loop { stroke: var(--accent); stroke-dasharray: 3 5; }
-.dg .loop-head, .dg .parcel { fill: var(--accent); stroke: none; }
-.dg .vote { font: 700 calc(8px * var(--type-scale)) var(--font-mono); fill: var(--accent); }
-.dg .ghost { fill: none; stroke: var(--text-faint); stroke-dasharray: 2 2; stroke-width: 1; }
-.dg .d-line { fill: var(--text-dim); }
-.dg .d-head { fill: var(--text); }
-.dg .d-img { fill: var(--accent-dim); opacity: .55; }
-.dg .d-card { fill: var(--bg-elev); stroke: var(--border-strong); stroke-width: .75; }
-.dg text.note { font: 500 calc(8.5px * var(--type-scale)) var(--font-sans); fill: var(--text-dim); }
-.dg .glow { fill: var(--accent-tint); stroke: var(--accent); stroke-width: 1.5; opacity: 0; pointer-events: none; }
-.dg .cursor { fill: none; stroke: var(--accent); stroke-width: 1.5; opacity: 0; }
-.dg .g { transition: opacity .6s ease-out; }
-.dg .g .edge { stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset .9s ease-out .15s; }
-.dg .sq { stroke: none; fill: var(--text-faint); }
-.dg .sq[data-l="d"], .dg .sq[data-l="w"] { fill: var(--accent); }
-.dg .sq[data-l="s"] { fill: var(--accent-dim); }
-.dg .sq[data-l="f"] { fill: var(--text-dim); }
-.dg .sq[data-l="x"] { fill: var(--border-strong); }
-.dg .sq.wait { fill: var(--text-faint); }
-/* JS arms the drawing; without JS nothing is armed: every part lit, every square where the story leaves it. */
-.pipeline.armed .g { opacity: .18; }
-.pipeline.armed .g .edge { stroke-dashoffset: 1; }
-.pipeline.armed.on2 .g2, .pipeline.armed.on3 .g3, .pipeline.armed.on4 .g4,
-.pipeline.armed.on6 .g6, .pipeline.armed.on7 .g7 { opacity: 1; }
-.pipeline.armed.on2 .g2 .edge, .pipeline.armed.on3 .g3 .edge, .pipeline.armed.on4 .g4 .edge,
-.pipeline.armed.on6 .g6 .edge, .pipeline.armed.on7 .g7 .edge { stroke-dashoffset: 0; }
-.pipeline.armed.on6 .loop { animation: march 1.6s linear infinite; }
-@keyframes march { to { stroke-dashoffset: -16; } }
-
-.steps { list-style: none; margin: 0; padding: 0 0 18svh; }
-.steps > li { min-height: 72svh; display: flex; flex-direction: column; justify-content: center; padding-left: var(--s-6); border-left: 1px solid var(--border); transition: border-color .4s; }
-.steps > li.active { border-left-color: var(--accent); }
-.say { margin-top: var(--s-3); font: 400 calc(clamp(28px, 2.7vw, 38px) * var(--type-scale))/1.2 var(--font-serif); letter-spacing: -.01em; text-wrap: pretty; max-width: 18em; }
-.say em { color: var(--accent); }
-.lanes { margin: var(--s-6) 0 0; display: grid; gap: var(--s-3); max-width: 30em; }
-.lanes div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--s-4); align-items: baseline; }
-.lanes dt { font: 500 calc(13px * var(--type-scale))/1.5 var(--font-mono); color: var(--accent); }
-.layers div { grid-template-columns: 88px minmax(0, 1fr); }
-.lanes dd { margin: 0; font-size: calc(16px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
-.guided .steps .say { color: var(--text-dim); transition: color .4s; }
-.guided .steps li.active .say { color: var(--text); }
-
-
-/* ---------- step 8: editions ---------- */
-/* Below the tagline, so the h1 stays the largest heading (ui-language.md §4 guided diagram). */
-#editions h2 { max-width: 22em; font-size: calc(clamp(24px, 2.4vw, 32px) * var(--type-scale)); }
-.editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: var(--s-5); margin-top: var(--s-12); list-style: none; padding: 0; }
+/* ---------- Act 3: Ways to use it ---------- */
+section.band-section { padding: calc(var(--s-20) * 1.25) 0; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.section-kicker { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.section-heading { margin-top: var(--s-3); max-width: 18em; font: 600 calc(clamp(30px, 3.6vw, 48px) * var(--type-scale))/1.12 var(--font-sans); letter-spacing: -.03em; text-wrap: balance; }
+html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015em; }
+.editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--s-5); margin-top: var(--s-12); list-style: none; padding: 0; }
 .editions > li { display: flex; }
-.edition { flex: 1; display: flex; flex-direction: column; padding: var(--s-6); background: var(--bg-elev); border: 1px solid var(--border); text-decoration: none; transition: border-color var(--t-fast); }
-.edition:hover { border-color: var(--accent); }
-.edition svg { display: block; width: 100%; max-width: 220px; height: auto; margin: 0 auto var(--s-6); }
+.edition { position: relative; overflow: hidden; flex: 1; display: flex; flex-direction: column; padding: var(--s-8); background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface)); border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent); border-radius: calc(var(--r-control) * 4); text-decoration: none;
+  box-shadow: 0 24px 70px -30px rgba(0,0,0,.55);
+  transition: border-color var(--t-fast), background-color var(--t-fast), box-shadow var(--t-fast); }
+.edition::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(360px circle at 50% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%); opacity: 0; transition: opacity var(--t-fast); }
+.edition:hover { border-color: var(--accent); background: var(--surface); box-shadow: 0 30px 80px -28px rgba(0,0,0,.55), 0 0 34px -18px color-mix(in srgb, var(--accent) 28%, transparent); }
+.edition:hover::after { opacity: 1; }
+.edition svg { display: block; width: 100%; height: auto; margin: 0 0 var(--s-6); padding: var(--s-4); background: var(--surface); border-radius: calc(var(--r-control) * 2.5); border: 1px solid var(--border); }
 .edition .ill { fill: none; stroke: var(--text-dim); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .edition .ill-a { fill: var(--accent); stroke: none; }
-.edition .ill-s { fill: var(--surface); }
-.edition .inner { transition: opacity .6s cubic-bezier(.2,.7,.2,1), transform .6s cubic-bezier(.2,.7,.2,1); transform-origin: center; transform-box: fill-box; }
-.wait .edition .inner { opacity: .2; transform: scale(.9); }
-.editions > li:nth-child(2) .inner { transition-delay: .2s; }
-.editions > li:nth-child(3) .inner { transition-delay: .4s; }
-.edition h3 { font: 600 calc(19px * var(--type-scale))/1.3 var(--font-sans); }
-.edition .where { margin-top: var(--s-1); }
-.edition p { margin-top: var(--s-3); color: var(--text-dim); font-size: calc(15px * var(--type-scale)); line-height: 1.55; }
-.edition .go { margin-top: auto; padding-top: var(--s-5); font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
-.edition.soon { border-style: dashed; background: transparent; }
-.edition.soon h3, .edition.soon p { color: var(--text-dim); }
-.edition.soon .ill { stroke: var(--text-faint); }
-.edition.soon .ill-a { fill: var(--text-faint); }
-.edition.soon .go { color: var(--text-dim); }
-.edition h3:has(.badge) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-2); }
-.badge { display: inline-block; padding: 2px var(--s-2); border: 1px solid var(--warn); border-radius: var(--r-tag); color: var(--warn); font: 500 calc(11px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; vertical-align: middle; }
-
-/* ---------- the closing row ---------- */
-.ctas { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-top: var(--s-8); }
-.btn { display: inline-flex; align-items: center; justify-content: space-between; gap: var(--s-2); text-decoration: none; font: 500 calc(12px * var(--type-scale))/1 var(--font-mono); letter-spacing: .1em; text-transform: uppercase; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.edition .ill-as { stroke: var(--accent); }
+.edition .ill-s { fill: var(--bg-elev); }
+.edition .ill-dash { stroke-dasharray: 3 4; }
+.edition h3 { font: 600 calc(20px * var(--type-scale))/1.3 var(--font-sans); letter-spacing: -.01em; }
+.edition p { margin-top: var(--s-3); color: var(--text-dim); font-size: calc(15px * var(--type-scale)); line-height: 1.6; }
+.edition .go { margin-top: auto; padding-top: var(--s-6); font: 500 calc(13px * var(--type-scale))/1.5 var(--font-sans); color: var(--accent); }
+.edition .go span { display: inline-block; transition: transform var(--t-fast); }
+.edition:hover .go span { transform: translate(2px, -2px); }
+.edition.soon { border-color: color-mix(in srgb, var(--warn) 45%, var(--border-strong)); background: linear-gradient(180deg, color-mix(in srgb, var(--warn) 6%, var(--bg-elev)), var(--bg-elev)); }
+.edition.soon:hover { border-color: var(--accent); background: var(--surface); }
+.edition.soon .ill-a { fill: var(--warn); }
+.edition.soon .ill-as { stroke: var(--warn); }
+.edition.soon:hover .ill { stroke: var(--accent); }
+.edition.soon:hover .ill-a { fill: var(--accent); }
+.edition.soon:hover .ill-as { stroke: var(--accent); }
+.edition.soon .go { color: var(--warn); }
+.edition.soon:hover .go { color: var(--accent); }
+.edition.soon:hover .go span { transform: translateY(3px); }
+.editions-foot { margin: var(--s-12) auto 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s-3); width: fit-content; }
+/* The pair is one shape: the same height, padding, weight and arrow, and equal widths (the wider label
+   sets both), so the primary differs from the secondary by colour alone (owner, 2026-12-03). */
+.editions-foot .btn.primary, .editions-foot .btn.secondary { font-weight: 600; box-shadow: none; }
+.editions-foot .btn span { display: inline-block; width: 1em; text-align: center; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); text-decoration: none; font: 500 calc(13px * var(--type-scale))/1 var(--font-sans); height: 46px; padding: 0 var(--s-6); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; box-shadow: 0 0 28px -8px color-mix(in srgb, var(--accent) 50%, transparent); }
 .btn.primary:hover { background: #d4ff66; }
 .btn.secondary { background: var(--surface-2); border-color: var(--border-strong); color: var(--text-dim); }
 .btn.secondary:where(:not(:disabled)):hover { color: var(--text); }
+.btn:disabled { opacity: .4; cursor: default; box-shadow: none; }
+.btn.primary:disabled:hover { background: var(--accent); }
+:root[data-theme="light"] .btn.primary:disabled:hover { background: var(--accent); }
+
+/* ---------- Act 4: Waitlist ---------- */
+.waitlist-stage { position: relative; overflow: hidden; border: 1px solid color-mix(in srgb, var(--border-strong) 80%, transparent); border-radius: calc(var(--r-control) * 4.5); background: var(--bg-elev);
+  box-shadow: 0 32px 96px -28px rgba(0,0,0,.55), 0 0 48px -24px color-mix(in srgb, var(--accent) 20%, transparent);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); --mx: 50%; --my: 0%; }
+.waitlist-glow { position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(560px circle at var(--mx) var(--my), color-mix(in srgb, var(--accent) 9%, transparent), color-mix(in srgb, var(--warn) 4%, transparent) 48%, transparent 72%);
+  opacity: 0; transition: opacity var(--t-fast); }
+@media (hover: hover) and (pointer: fine) { .waitlist-stage:hover .waitlist-glow { opacity: 1; } }
+.waitlist-copy { position: relative; z-index: 2; padding: var(--s-12) var(--s-8); display: flex; flex-direction: column; justify-content: center; border-right: 1px solid var(--border); overflow: hidden; }
+#waitlist h2 { margin-top: 0; max-width: 15em; }
+.waitlist-lead { margin-top: var(--s-4); max-width: var(--measure); color: var(--text-dim); font-size: calc(16px * var(--type-scale)); line-height: 1.6; }
+.waitlist-card { position: relative; z-index: 2; background: color-mix(in srgb, var(--surface) 90%, var(--bg)); display: flex; flex-direction: column; }
+.waitlist-form { padding: var(--s-8); display: grid; gap: var(--s-5); flex: 1; align-content: center; }
+.field { display: grid; gap: var(--s-2); }
+.field label { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim); }
+.input-wrap { display: flex; align-items: center; background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: calc(var(--r-control) * 1.5); transition: border-color var(--t-fast), background-color var(--t-fast); }
+.input-wrap:focus-within { border-color: var(--accent); background: var(--bg); }
+.input-wrap:has([aria-invalid="true"]) { border-color: var(--warn); }
+.input-prefix { padding: 0 var(--s-2) 0 var(--s-4); font: 500 calc(15px * var(--type-scale))/1 var(--font-mono); color: var(--text-dim); user-select: none; }
+.input-wrap:focus-within .input-prefix { color: var(--accent); }
+.input { width: 100%; height: 48px; padding: 0 var(--s-4); background: var(--bg-elev); color: var(--text); border: 1px solid var(--border-strong); border-radius: calc(var(--r-control) * 1.5); font: 400 calc(16px * var(--type-scale))/1.5 var(--font-sans); transition: border-color var(--t-fast), background-color var(--t-fast); }
+.input-wrap .input { border: 0; background: transparent; padding-left: var(--s-1); }
+.input-wrap .input:focus { outline: none; }
+.input::placeholder { color: var(--text-dim); opacity: 1; }
+.input:focus { outline: none; border-color: var(--accent); background: var(--bg); }
+.input-wrap .input:focus { background: transparent; }
+.input[aria-invalid="true"] { border-color: var(--warn); }
+.input:disabled { opacity: .4; cursor: not-allowed; }
+.waitlist-turnstile:empty { display: none; }
+.waitlist-actions { display: grid; gap: var(--s-3); }
+.waitlist-submit { width: 100%; height: 48px; }
+.waitlist-status { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-left: 2px solid var(--border-strong); border-radius: var(--r-control); background: var(--bg-elev); font-size: calc(14px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
+.waitlist-status svg { width: 16px; height: 16px; margin-top: 2px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.waitlist-status.success { border-left-color: var(--accent); background: var(--accent-tint); color: var(--text); }
+.waitlist-status.success svg { stroke: var(--accent); }
+.waitlist-status.error { border-left-color: var(--warn); background: var(--warn-tint); color: var(--text); }
+.waitlist-status.error svg { stroke: var(--warn); }
+.waitlist-legal { font-size: calc(14px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
+.waitlist-legal a { color: var(--text); }
+.waitlist-legal a:hover { color: var(--accent); }
 
 /* ---------- footer ---------- */
-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s-5); padding: var(--s-6) 0; border-top: 1px solid var(--border); color: var(--text-dim); font: calc(13px * var(--type-scale))/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
-footer a { text-decoration: none; }
+footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-5); padding: var(--s-8) 0; border-top: 1px solid var(--border); color: var(--text-dim); font: calc(13px * var(--type-scale))/1.5 var(--font-sans); }
+.footer-brand { display: inline-flex; align-items: center; gap: var(--s-3); }
+.footer-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-5); }
+footer a { text-decoration: none; transition: color var(--t-fast); }
+footer a:hover { color: var(--accent); }
+
+/* ---------- light ---------- */
+/* Light is its own page, not the dark one inverted (owner, 2026-12-02): paper (--bg) with cards a
+   step lighter (--bg-elev) and wells a step darker (--surface), parted by hairlines rather than the
+   dark page's shadows and glows (ui-language.md §1 principle 2). The dark lime carries text and
+   actions; the iris keeps #c6ff3d on its dark plate; the hero's light comes from the --grid squares
+   and a lime wash, with no pink. */
+:root[data-theme="light"] nav { background: color-mix(in srgb, var(--bg) 86%, transparent); border-bottom-color: var(--border); }
+:root[data-theme="light"] .hero { background: radial-gradient(70% 60% at 50% 38%, var(--bg-elev), var(--bg) 78%); }
+:root[data-theme="light"] .hero::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 48px 48px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 48px 48px;
+  -webkit-mask-image: radial-gradient(60% 55% at 50% 42%, var(--text), transparent); mask-image: radial-gradient(60% 55% at 50% 42%, var(--text), transparent); }
+:root[data-theme="light"] .hero-aurora { background: radial-gradient(40% 32% at 50% 36%, var(--accent-tint), transparent 72%); filter: blur(28px); }
+:root[data-theme="light"] .hero-mark { background: var(--bg-elev); border-color: var(--border-strong); }
+:root[data-theme="light"] .hero-iris { filter: none; }
+:root[data-theme="light"] .hero h1 { background: none; color: var(--text); }
+:root[data-theme="light"] .say { text-shadow: none; }
+:root[data-theme="light"] .story-stage { background: radial-gradient(75% 65% at 50% 50%, var(--bg-elev), var(--bg)); }
+:root[data-theme="light"] .fluid-pill, :root[data-theme="light"] .flow-dock { background: color-mix(in srgb, var(--bg-elev) 92%, transparent); border-color: var(--border-strong); }
+:root[data-theme="light"] .edition { background: var(--bg-elev); border-color: var(--border-strong); box-shadow: none; }
+:root[data-theme="light"] .edition::after { display: none; }
+:root[data-theme="light"] .edition:hover { background: var(--bg-elev); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-theme="light"] .edition svg { background: var(--surface); border-color: var(--border); }
+:root[data-theme="light"] .edition.soon { background: var(--bg-elev); border-color: color-mix(in srgb, var(--warn) 40%, var(--border-strong)); }
+:root[data-theme="light"] .btn.primary { box-shadow: none; }
+:root[data-theme="light"] .btn.primary:hover { background: var(--accent-hover); }
+:root[data-theme="light"] .btn.secondary { background: var(--bg-elev); }
+:root[data-theme="light"] .waitlist-stage { box-shadow: none; border-color: var(--border-strong); }
+:root[data-theme="light"] .waitlist-card { background: var(--surface); }
+:root[data-theme="light"] .waitlist-glow { background: radial-gradient(560px circle at var(--mx) var(--my), var(--accent-tint), transparent 70%); }
 
 @media (max-width: 720px) {
     .nav-links > a:not(.icon-link) { display: none; }
-    section { padding: var(--s-12) 0; }
-    .editions { grid-template-columns: minmax(0, 1fr); }
-    .hero { min-height: 600px; --cols: 2; --rows: 6; --iris-size: 44px; --clear-top: 20px; --clear-bottom: 154px; --clear-cue: 136px; }
-    .still.top { top: 20px; }
-    .word { font-size: calc(30px * var(--type-scale)); }
-    .fly { gap: var(--s-4); }
-    .hero > .centre { top: calc(var(--mark-top) + var(--iris-size) + var(--s-6)); }
-    /* The drawing stays pinned under the bar; each step's sentence scrolls up beneath it. */
-    .story-grid { grid-template-columns: minmax(0, 1fr); gap: 0; margin-top: var(--s-3); }
-    .pipeline { top: var(--bar-h); z-index: 2; padding: var(--s-2) 0; border-width: 0 0 1px; }
-    .pipeline svg { height: min(48svh, 460px); }
-    .steps > li { min-height: 58svh; justify-content: flex-end; padding: var(--s-6) 0 var(--s-8) var(--s-4); }
-    .say { font-size: calc(26px * var(--type-scale)); }
+    .fluid-pills { grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
+    .fluid-pill { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-2) var(--s-3); }
+    .fluid-pill dt { flex: 0 0 auto; }
+    .fluid-pill dd { margin: 0; font-size: calc(13px * var(--type-scale)); line-height: 1.4; }
+    .story-track { height: 480svh; }
+    .story-chapter { padding: var(--s-5) 0 0; gap: var(--s-3); }
+    .waitlist-stage { grid-template-columns: minmax(0, 1fr); }
+    .editions-foot { grid-auto-flow: row; width: 100%; }
+    .waitlist-copy { padding: var(--s-6) var(--s-5); border-right: 0; border-bottom: 1px solid var(--border); }
+    .waitlist-form { padding: var(--s-6) var(--s-5); }
 }
-html[lang="zh-Hant"] { --font-serif: 'Songti TC','Noto Serif CJK TC',Georgia,serif; }
-html[lang="zh-Hant"] em { font-style: normal; }
+/* Without script, or under reduced motion, every sentence is in the page one after another, and the
+   drawing (script only) follows them, still, at the state the story ends in. */
+:root:not(.js) .story-track { height: auto; }
+:root:not(.js) .story-stage { position: relative; top: 0; height: auto; display: flex; flex-direction: column; align-items: center; padding: var(--s-12) 0; }
+:root:not(.js) .story-stage canvas, :root:not(.js) .flow-dock { display: none; }
+:root:not(.js) .story-overlay { display: grid; gap: var(--s-8); height: auto; }
+:root:not(.js) .story-chapter { position: relative; padding-top: 0; opacity: 1; transform: none; pointer-events: auto; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    .story-track { height: auto; }
+    .story-stage { position: relative; top: 0; height: auto; display: flex; flex-direction: column; align-items: center; padding: var(--s-12) 0; }
+    .story-stage canvas { position: relative; inset: auto; order: 2; width: min(1140px, calc(100% - 32px)); height: clamp(300px, 46vw, 460px); margin-top: var(--s-8); }
+    .story-overlay { display: grid; gap: var(--s-8); height: auto; }
+    .story-chapter { position: relative; padding-top: 0; opacity: 1 !important; transform: none !important; pointer-events: auto !important; }
+    .flow-dock { display: none; }
 }
-.waitlist { margin-top: 2.5rem; max-width: 34rem; }
-.waitlist-row { display: flex; gap: .5rem; flex-wrap: wrap; margin: .75rem 0; }
-.waitlist-row input { flex: 1 1 16rem; padding: .7rem .9rem; font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 6px; }
-.waitlist-status { min-height: 1.5em; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>
+<script>document.documentElement.classList.add('js');</script>
 </head>
 <body>
 <a class="skip" href="#main" data-zh="跳至內容">Skip to content</a>
@@ -267,231 +314,202 @@ html[lang="zh-Hant"] em { font-style: normal; }
         <a class="brand" href="#top" aria-label="Cyris home" data-zh-label="Cyris 首頁"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span>Cyris</span></a>
         <div class="nav-links">
             <a href="#story" data-zh="運作方式">How it works</a>
-            <a href="#editions" data-zh="使用形態">Editions</a>
+            <a href="#ways" data-zh="使用方式">Ways to use it</a>
+            <a href="#waitlist" data-zh="候補名單">Waitlist</a>
             <button class="language-toggle" type="button" aria-label="Switch to Traditional Chinese" hidden>繁體中文</button>
             <button class="theme-toggle" type="button" aria-label="Preview light theme" title="Preview light theme" hidden><svg class="icon-sun" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg><svg class="icon-moon" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"></path></svg></button>
             <a class="icon-link" href="https://github.com/musingfox/cyris" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" focusable="false" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
         </div>
     </div>
+    <div class="nav-progress" id="nav-progress" aria-hidden="true"></div>
 </nav>
 
 <main id="main">
-<!-- The opening: with no script, or under reduced motion, the end state below is what
-     shows; with motion, the canvas plays the opening and the grid below stays in the layout as its slots. -->
-<header class="hero" id="top" data-phase="end">
-    <canvas id="canvas" aria-hidden="true"></canvas>
-    <div class="still top wrap" aria-hidden="true"><p><small>RSS</small>New post</p><p><small>Newsletter</small>Roundup</p><p><small>Blog</small><span class="bar" style="--w:50%"></span></p><p><small>電子報</small>精選</p><p><small>RSS</small>In case you missed it</p><p><small>Podcast</small><span class="bar" style="--w:38%"></span></p><p><small>Blog</small>Release notes</p><p><small>部落格</small>最新文章</p><p><small>RSS</small><span class="bar" style="--w:58%"></span></p><p><small>Newsletter</small>Read later</p><p><small>RSS</small>深度報導</p><p><small>電子報</small><span class="bar" style="--w:30%"></span></p></div>
-    <div class="still bottom wrap" aria-hidden="true"><p><small>Podcast</small>Podcast episode</p><p><small>RSS</small>快訊</p><p><small>Blog</small><span class="bar" style="--w:62%"></span></p><p><small>部落格</small>評論</p><p><small>部落格</small><span class="bar" style="--w:42%"></span></p><p><small>Blog</small>Long read</p><p><small>Newsletter</small><span class="bar" style="--w:46%"></span></p><p><small>RSS</small>Thread</p><p><small>Newsletter</small>Opinion</p><p><small>Blog</small>Notes from my reading</p><p><small>電子報</small>稍後閱讀</p><p><small>RSS</small><span class="bar" style="--w:34%"></span></p></div>
-    <div class="mark" aria-hidden="true">
-        <div class="fly" id="fly"><span class="iris-box" id="irisbox"><svg class="iris" id="iris" viewBox="0 0 128 128" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg></span><span class="word" id="word">CYRIS</span></div>
+<header class="hero" id="top">
+    <div class="hero-aurora" aria-hidden="true"></div>
+    <div class="hero-inner">
+        <div class="hero-mark" aria-hidden="true">
+            <svg class="hero-iris" viewBox="0 0 128 128" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>
+            <span class="hero-word">CYRIS</span>
+        </div>
+        <h1 data-zh="把注意力放在&lt;em&gt;真正重要&lt;/em&gt;的事情">Put your attention on what <em>really</em> matters.</h1>
+        <p class="hero-sub" data-zh="要事第一：一份摘要，來自你訂閱的 RSS 與電子報。">First things first: one digest from the feeds and newsletters you subscribe to.</p>
+        <div class="hero-actions">
+            <a class="btn primary" href="#waitlist" data-zh="加入託管版候補名單 &lt;span aria-hidden=&quot;true&quot;&gt;→&lt;/span&gt;">Join hosted waitlist <span aria-hidden="true">→</span></a>
+            <a class="btn secondary" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener" data-zh="本機自架部署 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Self-host locally <span aria-hidden="true">↗</span></a>
+        </div>
     </div>
-    <div class="centre">
-        <h1 data-zh="把注意力放在真正重要的事情">Put your attention on what really matters.</h1>
-    </div>
-    <a class="scroll-cue" href="#story" aria-label="How it works" data-zh-label="運作方式">
-        <span class="cue-in"><svg viewBox="0 0 24 64" aria-hidden="true" focusable="false">
-            <defs><linearGradient id="cue-fade" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="64"><stop offset="0" style="stop-color:var(--accent);stop-opacity:0"/><stop offset="1" style="stop-color:var(--accent);stop-opacity:1"/></linearGradient></defs>
-            <path d="M12 2V60M1 48l11 12 11-12" style="fill:none;stroke:url(#cue-fade);stroke-width:2.75;stroke-linecap:round;stroke-linejoin:round"/>
-        </svg></span>
+    <a class="scroll-cue" href="#story" aria-label="Scroll to see how it works" data-zh-label="向下瀏覽運作方式">
+        <span data-zh="探索運作流程">How it flows</span>
+        <svg viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v18M5 16l7 7 7-7"/></svg>
     </a>
 </header>
 
 <section class="story" id="story" aria-labelledby="story-title">
-    <div class="wrap">
-        <h2 class="eyebrow" id="story-title" data-zh="運作方式">How it works</h2>
-        <div class="story-grid">
-            <figure class="pipeline" id="pipeline" aria-hidden="true">
-                <!-- One drawing for every width. Decorative: each step's sentence carries its meaning. -->
-                <svg class="dg" viewBox="0 0 360 474" focusable="false">
-                    <g class="g g2">
-                        <text class="mono" x="20" y="14" data-zh="來源">Sources</text>
-                        <text class="mono" x="340" y="14" text-anchor="end" data-zh="收到的文章">Received</text>
-                        <rect class="box" x="20" y="22" width="150" height="34" rx="4"/>
-                        <text x="95" y="44" text-anchor="middle" data-zh="RSS 訂閱">RSS feeds</text>
-                        <rect class="box" x="190" y="22" width="150" height="34" rx="4"/>
-                        <text x="265" y="44" text-anchor="middle" data-zh="電子報">Newsletters</text>
-                    </g>
-                    <g class="g g3">
-                        <path class="edge" pathLength="1" d="M180 104C180 112 70 110 70 118"/>
-                        <path class="edge" pathLength="1" d="M180 104V118"/>
-                        <path class="edge" pathLength="1" d="M180 104C180 112 290 110 290 118"/>
-                        <rect class="pill" x="20" y="118" width="100" height="90" rx="6"/>
-                        <text x="32" y="138">read</text><text class="note" id="read-note" x="64" y="138" data-zh="整理重點">summarized</text>
-                        <rect class="pill" x="130" y="118" width="100" height="90" rx="6"/>
-                        <text x="142" y="138">follow</text><text class="note" x="186" y="138" data-zh="原文">as written</text>
-                        <rect class="pill" x="240" y="118" width="100" height="90" rx="6"/>
-                        <text x="252" y="138">skim</text><text class="note" x="284" y="138" data-zh="篩選">filtered</text>
-                    </g>
-                    <rect class="glow" id="read-glow" x="20" y="118" width="100" height="90" rx="6"/>
-                    <g class="g g4">
-                        <path class="edge" pathLength="1" d="M70 208C70 218 126 214 126 224"/>
-                        <path class="edge" pathLength="1" d="M180 208C180 218 126 214 126 224"/>
-                        <path class="edge" pathLength="1" d="M262 208C262 218 226 214 226 224"/>
-                        <path class="edge" pathLength="1" d="M300 208V224"/>
-                        <rect class="frame" x="20" y="224" width="212" height="186" rx="5"/>
-                        <text class="mono" x="30" y="241" data-zh="摘要">Digest</text>
-                        <rect class="band b1" data-band="0" x="30" y="248" width="192" height="54" rx="3"/>
-                        <text data-band="0" x="40" y="262">Stories</text>
-                        <rect class="band b2" data-band="1" x="30" y="308" width="192" height="60" rx="3"/>
-                        <text data-band="1" x="40" y="322">Topics</text>
-                        <rect class="band b3" data-band="2" x="30" y="374" width="192" height="30" rx="3"/>
-                        <text data-band="2" x="40" y="393">Headlines</text>
-                        <rect class="tray" data-band="3" x="248" y="224" width="92" height="80" rx="4"/>
-                        <text class="mono" data-band="3" x="256" y="239" data-zh="完整清單">Full list</text>
-                    </g>
-                    <rect class="cursor" id="cursor" x="30" y="248" width="192" height="54" rx="3"/>
-                    <g class="g g6">
-                        <text class="mono" x="294" y="378" text-anchor="middle" style="fill:var(--accent)" data-zh="↑ ↓ 投票">↑ ↓ votes</text>
-                        <path class="loop" d="M232 386H352V163H346"/>
-                        <path class="loop-head" d="M341 163l8-5v10z"/>
-                    </g>
-                    <g id="skipped"><rect class="ghost" x="262" y="160" width="9" height="9"/><text class="mono" x="277" y="168" data-zh="略過">skipped</text></g>
-                    <g class="g g7">
-                        <path class="edge" pathLength="1" d="M126 410C126 420 95 420 95 430"/>
-                        <path class="edge" pathLength="1" d="M126 410C126 420 265 420 265 430"/>
-                        <rect class="box" x="20" y="430" width="150" height="34" rx="4"/>
-                        <text x="34" y="452" data-zh="&lt;tspan style=&quot;fill:var(--accent);font-family:var(--font-mono)&quot;&gt;@&lt;/tspan&gt;  信箱"><tspan style="fill:var(--accent);font-family:var(--font-mono)">@</tspan>  Email</text>
-                        <rect class="box" x="190" y="430" width="150" height="34" rx="4"/>
-                        <text x="204" y="452"><tspan style="fill:var(--accent);font-family:var(--font-mono)">#</tspan>  Discord</text>
-                    </g>
-                    <rect class="parcel" x="150" y="442" width="10" height="10"/>
-                    <rect class="parcel" x="320" y="442" width="10" height="10"/>
-                    <g data-band="0"><g class="deco" data-sq="3"><rect class="d-line" x="51" y="289" width="58" height="2" rx="1"/><rect class="d-line" x="51" y="293" width="40" height="2" rx="1" opacity=".6"/></g><g class="deco" data-sq="58"><rect class="d-line" x="139" y="269" width="58" height="2" rx="1"/><rect class="d-line" x="139" y="273" width="40" height="2" rx="1" opacity=".6"/></g><g class="deco" data-sq="83"><rect class="d-line" x="139" y="279" width="58" height="2" rx="1"/><rect class="d-line" x="139" y="283" width="40" height="2" rx="1" opacity=".6"/></g><g class="deco" data-sq="113"><rect class="d-line" x="51" y="269" width="58" height="2" rx="1"/><rect class="d-line" x="51" y="273" width="40" height="2" rx="1" opacity=".6"/></g><g class="deco" data-sq="115"><rect class="d-line" x="51" y="279" width="58" height="2" rx="1"/><rect class="d-line" x="51" y="283" width="40" height="2" rx="1" opacity=".6"/></g></g><g data-band="1"><g class="deco" data-sq="0"><rect class="d-card" x="40" y="327" width="31" height="17" rx="1.5"/><rect class="d-img" x="42" y="329" width="8" height="7" rx="1"/><rect class="d-head" x="52" y="330" width="16" height="2" rx="1"/><rect class="d-line" x="52" y="334" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="10"><rect class="d-card" x="75" y="327" width="31" height="17" rx="1.5"/><rect class="d-img" x="77" y="329" width="8" height="7" rx="1"/><rect class="d-head" x="87" y="330" width="16" height="2" rx="1"/><rect class="d-line" x="87" y="334" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="19"><rect class="d-card" x="110" y="327" width="31" height="17" rx="1.5"/><rect class="d-img" x="112" y="329" width="8" height="7" rx="1"/><rect class="d-head" x="122" y="330" width="16" height="2" rx="1"/><rect class="d-line" x="122" y="334" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="31"><rect class="d-card" x="145" y="327" width="31" height="17" rx="1.5"/><rect class="d-img" x="147" y="329" width="8" height="7" rx="1"/><rect class="d-head" x="157" y="330" width="16" height="2" rx="1"/><rect class="d-line" x="157" y="334" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="34"><rect class="d-card" x="180" y="327" width="31" height="17" rx="1.5"/><rect class="d-img" x="182" y="329" width="8" height="7" rx="1"/><rect class="d-head" x="192" y="330" width="16" height="2" rx="1"/><rect class="d-line" x="192" y="334" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="45"><rect class="d-card" x="40" y="347" width="31" height="17" rx="1.5"/><rect class="d-img" x="42" y="349" width="8" height="7" rx="1"/><rect class="d-head" x="52" y="350" width="16" height="2" rx="1"/><rect class="d-line" x="52" y="354" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="74"><rect class="d-card" x="75" y="347" width="31" height="17" rx="1.5"/><rect class="d-img" x="77" y="349" width="8" height="7" rx="1"/><rect class="d-head" x="87" y="350" width="16" height="2" rx="1"/><rect class="d-line" x="87" y="354" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="81"><rect class="d-card" x="110" y="347" width="31" height="17" rx="1.5"/><rect class="d-img" x="112" y="349" width="8" height="7" rx="1"/><rect class="d-head" x="122" y="350" width="16" height="2" rx="1"/><rect class="d-line" x="122" y="354" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="85"><rect class="d-card" x="145" y="347" width="31" height="17" rx="1.5"/><rect class="d-img" x="147" y="349" width="8" height="7" rx="1"/><rect class="d-head" x="157" y="350" width="16" height="2" rx="1"/><rect class="d-line" x="157" y="354" width="11" height="1.5" rx=".75"/></g><g class="deco" data-sq="87"><rect class="d-card" x="180" y="347" width="31" height="17" rx="1.5"/><rect class="d-img" x="182" y="349" width="8" height="7" rx="1"/><rect class="d-head" x="192" y="350" width="16" height="2" rx="1"/><rect class="d-line" x="192" y="354" width="11" height="1.5" rx=".75"/></g></g><g class="dots" data-geo='{"src": [176, 52], "grid": {"x": 20, "y": 68, "pitch": 9, "cols": 36, "size": 7}, "readQ": {"x": 32, "y": 150, "pitch": 10, "cols": 7, "size": 7}, "followQ": {"x": 142, "y": 150, "pitch": 10, "cols": 7, "size": 7}, "skimQ": {"x": 248, "y": 144, "pitch": 7, "cols": 13, "size": 5}, "via": {"d": [126, 226], "s": [226, 226], "x": [300, 216]}, "bands": [[30, 248, 192, 54], [30, 308, 192, 60], [30, 374, 192, 30]], "parcelFrom": [121, 396]}'><rect class="sq" data-l="s" x="42" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="45" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="48" y="339" width="2" height="2"/><rect class="sq" data-l="w" x="40" y="288" width="8" height="8"/><rect class="sq" data-l="s" x="51" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="54" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="57" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="60" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="63" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="66" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="77" y="339" width="2" height="2"/><rect class="sq" data-l="x" x="256" y="248" width="6" height="6"/><rect class="sq" data-l="s" x="80" y="339" width="2" height="2"/><rect class="sq" data-l="x" x="264" y="248" width="6" height="6"/><rect class="sq" data-l="s" x="83" y="339" width="2" height="2"/><rect class="sq" data-l="f" x="139" y="388.9" width="23" height="1.6"/><rect class="sq" data-l="f" x="139" y="379.0" width="23" height="1.6"/><rect class="sq" data-l="s" x="86" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="89" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="112" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="115" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="118" y="339" width="2" height="2"/><rect class="sq" data-l="x" x="272" y="248" width="6" height="6"/><rect class="sq" data-l="x" x="280" y="248" width="6" height="6"/><rect class="sq" data-l="s" x="121" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="124" y="339" width="2" height="2"/><rect class="sq" data-l="x" x="288" y="248" width="6" height="6"/><rect class="sq" data-l="s" x="127" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="130" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="133" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="136" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="147" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="150" y="339" width="2" height="2"/><rect class="sq" data-l="x" x="296" y="248" width="6" height="6"/><rect class="sq" data-l="s" x="182" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="185" y="339" width="2" height="2"/><rect class="sq" data-l="x" x="304" y="248" width="6" height="6"/><rect class="sq" data-l="s" x="188" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="191" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="194" y="339" width="2" height="2"/><rect class="sq" data-l="x" x="312" y="248" width="6" height="6"/><rect class="sq" data-l="f" x="166" y="379.0" width="23" height="1.6"/><rect class="sq" data-l="s" x="197" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="200" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="203" y="339" width="2" height="2"/><rect class="sq" data-l="s" x="42" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="45" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="48" y="359" width="2" height="2"/><rect class="sq" data-l="x" x="320" y="248" width="6" height="6"/><rect class="sq" data-l="s" x="51" y="359" width="2" height="2"/><rect class="sq" data-l="x" x="328" y="248" width="6" height="6"/><rect class="sq" data-l="x" x="256" y="256" width="6" height="6"/><rect class="sq" data-l="f" x="193" y="379.0" width="23" height="1.6"/><rect class="sq" data-l="x" x="264" y="256" width="6" height="6"/><rect class="sq" data-l="f" x="112" y="382.3" width="23" height="1.6"/><rect class="sq" data-l="f" x="139" y="382.3" width="23" height="1.6"/><rect class="sq down" data-l="f" style="opacity:.4" x="166" y="382.3" width="23" height="1.6"/><rect class="sq" data-l="f" x="193" y="382.3" width="23" height="1.6"/><rect class="sq" data-l="w" x="128" y="268" width="8" height="8"/><rect class="sq" data-l="x" x="272" y="256" width="6" height="6"/><rect class="sq" data-l="f" x="112" y="385.6" width="23" height="1.6"/><rect class="sq" data-l="x" x="280" y="256" width="6" height="6"/><rect class="sq" data-l="f" x="139" y="385.6" width="23" height="1.6"/><rect class="sq" data-l="x" x="288" y="256" width="6" height="6"/><rect class="sq" data-l="x" x="296" y="256" width="6" height="6"/><rect class="sq" data-l="f" x="166" y="385.6" width="23" height="1.6"/><rect class="sq" data-l="f" x="193" y="385.6" width="23" height="1.6"/><rect class="sq" data-l="x" x="304" y="256" width="6" height="6"/><rect class="sq" data-l="x" x="312" y="256" width="6" height="6"/><rect class="sq" data-l="x" x="320" y="256" width="6" height="6"/><rect class="sq" data-l="f" x="112" y="388.9" width="23" height="1.6"/><rect class="sq" data-l="x" x="328" y="256" width="6" height="6"/><rect class="sq" data-l="s" x="54" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="57" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="77" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="80" y="359" width="2" height="2"/><rect class="sq" data-l="x" x="256" y="264" width="6" height="6"/><rect class="sq" data-l="x" x="264" y="264" width="6" height="6"/><rect class="sq" data-l="s" x="83" y="359" width="2" height="2"/><rect class="sq" data-l="x" x="272" y="264" width="6" height="6"/><rect class="sq" data-l="x" x="280" y="264" width="6" height="6"/><rect class="sq" data-l="s" x="112" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="115" y="359" width="2" height="2"/><rect class="sq" data-l="w" x="128" y="278" width="8" height="8"/><rect class="sq up" data-l="f" x="112" y="379.0" width="23" height="1.6"/><rect class="sq" data-l="s" x="147" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="150" y="359" width="2" height="2"/><rect class="sq" data-l="s" x="182" y="359" width="2" height="2"/><rect class="sq" data-l="f" x="166" y="388.9" width="23" height="1.6"/><rect class="sq" data-l="x" x="288" y="264" width="6" height="6"/><rect class="sq" data-l="f" x="193" y="388.9" width="23" height="1.6"/><rect class="sq" data-l="f" x="112" y="392.2" width="23" height="1.6"/><rect class="sq" data-l="x" x="296" y="264" width="6" height="6"/><rect class="sq" data-l="x" x="304" y="264" width="6" height="6"/><rect class="sq" data-l="f" x="139" y="392.2" width="23" height="1.6"/><rect class="sq" data-l="f" x="166" y="392.2" width="23" height="1.6"/><rect class="sq" data-l="f" x="193" y="392.2" width="23" height="1.6"/><rect class="sq" data-l="x" x="312" y="264" width="6" height="6"/><rect class="sq" data-l="x" x="320" y="264" width="6" height="6"/><rect class="sq" data-l="f" x="112" y="395.5" width="23" height="1.6"/><rect class="sq" data-l="f" x="139" y="395.5" width="23" height="1.6"/><rect class="sq" data-l="f" x="166" y="395.5" width="23" height="1.6"/><rect class="sq" data-l="f" x="193" y="395.5" width="23" height="1.6"/><rect class="sq" data-l="x" x="328" y="264" width="6" height="6"/><rect class="sq" data-l="x" x="256" y="272" width="6" height="6"/><rect class="sq" data-l="x" x="264" y="272" width="6" height="6"/><rect class="sq" data-l="f" x="112" y="398.8" width="23" height="1.6"/><rect class="sq" data-l="f" x="139" y="398.8" width="23" height="1.6"/><rect class="sq" data-l="x" x="272" y="272" width="6" height="6"/><rect class="sq" data-l="f" x="166" y="398.8" width="23" height="1.6"/><rect class="sq" data-l="x" x="280" y="272" width="6" height="6"/><rect class="sq" data-l="x" x="288" y="272" width="6" height="6"/><rect class="sq" data-l="f" x="193" y="398.8" width="23" height="1.6"/><rect class="sq" data-l="d" x="40" y="268" width="8" height="8"/><rect class="sq" data-l="x" x="296" y="272" width="6" height="6"/><rect class="sq" data-l="d" x="40" y="278" width="8" height="8"/><rect class="sq" data-l="x" x="304" y="272" width="6" height="6"/><rect class="sq" data-l="s" x="185" y="359" width="2" height="2"/></g><text class="vote" id="vote-up" x="110.5" y="381.4" text-anchor="end">↑</text><text class="vote" id="vote-down" x="164.5" y="384.7" text-anchor="end">↓</text>
-                </svg>
-            </figure>
-            <ol class="steps" id="steps">
-                <li id="step-2">
-                    <p class="say" data-zh="Cyris 讀完&lt;em&gt;你訂閱的&lt;/em&gt; RSS 與電子報，把它們寫成一份摘要。">Cyris reads the feeds and newsletters <em>you subscribe to</em> and writes one digest from them.</p>
-                </li>
-                <li>
-                    <p class="say" data-zh="你替每個來源選一條 lane，&lt;em&gt;lane 決定&lt;/em&gt; Cyris 怎麼處理它的文章。">You give each source a lane, and <em>the lane decides</em> what Cyris does with its articles.</p>
-                    <dl class="lanes">
-                        <div><dt>read</dt><dd data-zh="每篇文章都會整理重點並評分。">Each article is summarized and scored.</dd></div>
-                        <div><dt>follow</dt><dd data-zh="文章不評分，也不經 LLM 篩選。">Articles are not scored and not filtered by the LLM.</dd></div>
-                        <div><dt>skim</dt><dd data-zh="文章會經過篩選，同一主題的新聞會歸在一起。">Articles are filtered, and news on one topic is grouped together.</dd></div>
+    <div class="story-track" id="story-track">
+        <div class="story-stage" id="story-stage">
+            <canvas id="flow-canvas" aria-hidden="true"></canvas>
+            <div class="story-overlay">
+                <article class="story-chapter active" data-step="0">
+                    <h2 class="chapter-tag" id="story-title" data-zh="運作方式 · 01 匯入">How it works · 01 In</h2>
+                    <p class="say" data-zh="你訂閱的 RSS 與電子報，&lt;em&gt;全都匯入 Cyris&lt;/em&gt;。">The feeds and newsletters you subscribe to <em>all flow into Cyris</em>.</p>
+                </article>
+                <article class="story-chapter" data-step="1">
+                    <span class="chapter-tag" data-zh="02 · 分流">02 · Lanes</span>
+                    <p class="say" data-zh="Cyris 依&lt;em&gt;你替每個來源選的 lane&lt;/em&gt; 把文章分流。">Cyris splits the articles <em>by the lane you gave each source</em>.</p>
+                    <dl class="fluid-pills">
+                        <div class="fluid-pill"><dt>read</dt><dd data-zh="LLM 為每篇評分並整理重點。">The LLM scores and summarizes each article.</dd></div>
+                        <div class="fluid-pill"><dt>follow</dt><dd data-zh="直接通過，不評分。">Passed through, never scored.</dd></div>
+                        <div class="fluid-pill"><dt>skim</dt><dd data-zh="只取標題，篩選留下的歸入主題。">Headlines only; the ones the filter keeps get a topic.</dd></div>
                     </dl>
-                </li>
-                <li>
-                    <p class="say" data-zh="你選的 lane &lt;em&gt;決定每篇文章落在哪一層&lt;/em&gt;。">The lanes you chose <em>set each article's layer</em>.</p>
-                    <dl class="lanes layers">
-                        <div><dt>Stories</dt><dd data-zh="每篇 read 或 follow 的文章各占一列，附上圖片、重點或摘錄，以及來源。">Each read or follow article gets its own row, with its image, its summary or excerpt, and its source.</dd></div>
-                        <div><dt>Topics</dt><dd data-zh="同一個新聞主題有兩篇以上文章時，會合成一張卡片，附上一段摘錄和每一篇的連結，其中有圖時也會附圖。">A news topic with two or more articles becomes one card with a short excerpt, a link to each of them and an image if one of them has it.</dd></div>
-                        <div><dt>Headlines</dt><dd data-zh="只有一篇文章的主題或篩選後的標題，都會收成一行。篩選掉的文章仍留在完整清單上。">A topic with only one article, or a filtered headline, becomes a single line. What the filter leaves out stays on the full list.</dd></div>
+                </article>
+                <article class="story-chapter" data-step="2">
+                    <span class="chapter-tag" data-zh="03 · 組成摘要">03 · One digest</span>
+                    <p class="say" data-zh="這些內容組成&lt;em&gt;一份分成三層的摘要&lt;/em&gt;。">The pieces come together as <em>one digest in three layers</em>.</p>
+                    <dl class="fluid-pills">
+                        <div class="fluid-pill"><dt data-zh="報導">Stories</dt><dd data-zh="每篇 read 或 follow 文章一列，附重點或摘錄。">A row per read or follow article, with its summary or excerpt.</dd></div>
+                        <div class="fluid-pill"><dt data-zh="主題">Topics</dt><dd data-zh="同一新聞主題的兩篇以上文章，合成一張卡片。">Two or more articles on one news topic, as one card.</dd></div>
+                        <div class="fluid-pill"><dt data-zh="速覽">Glance</dt><dd data-zh="只有一篇的主題，收成一行標題。">A topic with one article, as a single headline.</dd></div>
                     </dl>
-                </li>
-                <li>
-                    <p class="say" data-zh="你&lt;em&gt;一次讀一層&lt;/em&gt;：先讀 Stories，再讀 Topics，最後是 Headlines。">You read it <em>one layer at a time</em>: Stories first, then Topics, then Headlines.</p>
-                </li>
-                <li>
-                    <p class="say" data-zh="你投下的&lt;em&gt;贊成與反對票&lt;/em&gt;能讓之後的摘要略過與你否決的文章相近的內容。">Your <em>up and down votes</em> can let later issues skip articles like the ones you turned down.</p>
-                </li>
-                <li>
-                    <p class="say" data-zh="摘要會&lt;em&gt;寄到你的信箱&lt;/em&gt;，或以 Discord 訊息送達。">It arrives <em>by email</em>, or as a Discord message.</p>
-                </li>
-            </ol>
+                </article>
+                <article class="story-chapter" data-step="3">
+                    <span class="chapter-tag" data-zh="04 · 閱讀">04 · Reading</span>
+                    <p class="say" data-zh="摘要送到你手上，你&lt;em&gt;一次讀一層&lt;/em&gt;。">It is delivered to you, and you read it <em>one layer at a time</em>.</p>
+                </article>
+                <article class="story-chapter" data-step="4">
+                    <span class="chapter-tag" data-zh="05 · 投票">05 · Votes</span>
+                    <p class="say" data-zh="你在摘要上投下的&lt;em&gt;贊成與反對票&lt;/em&gt;，會回到 Cyris。">The <em>up and down votes</em> you cast on an issue go back to Cyris.</p>
+                </article>
+                <article class="story-chapter" data-step="5">
+                    <span class="chapter-tag" data-zh="06 · 演進">06 · Evolves</span>
+                    <p class="say" data-zh="摘要&lt;em&gt;隨著你的投票演進&lt;/em&gt;：項目在同一層內移動，有些主題也可能移到速覽。">The digest <em>evolves with your votes</em>: items move within their layer, and some topics can move down to Glance.</p>
+                </article>
+            </div>
+            <div class="flow-dock" role="navigation" aria-label="Pipeline chapters" data-zh-label="流程章節切換">
+                <button type="button" class="dock-btn" data-jump="0" aria-current="step" data-zh="01 匯入">01 In</button>
+                <button type="button" class="dock-btn" data-jump="1" data-zh="02 分流">02 Lanes</button>
+                <button type="button" class="dock-btn" data-jump="2" data-zh="03 摘要">03 Digest</button>
+                <button type="button" class="dock-btn" data-jump="3" data-zh="04 閱讀">04 Read</button>
+                <button type="button" class="dock-btn" data-jump="4" data-zh="05 投票">05 Votes</button>
+                <button type="button" class="dock-btn" data-jump="5" data-zh="06 演進">06 Evolves</button>
+            </div>
         </div>
     </div>
 </section>
 
-<section id="editions" aria-labelledby="editions-title">
+<section class="band-section" id="ways" aria-labelledby="ways-title">
+    <!-- The page before this one called the section #editions; links to it still land here. -->
+    <span id="editions"></span>
     <div class="wrap">
-        <h2 class="say" id="editions-title" data-zh="&lt;em&gt;照你的方式&lt;/em&gt;執行：在自己的電腦上、在自己的 Cloudflare 帳號，或使用即將推出的託管版。">Run it <em>your way</em>: on your computer, in your own Cloudflare account, or hosted, which is coming soon.</h2>
+        <p class="section-kicker" data-zh="使用方式">Ways to use it</p>
+        <h2 class="section-heading" id="ways-title" data-zh="&lt;em&gt;照你的方式&lt;/em&gt;使用。">Use it <em>your way</em>.</h2>
         <ul class="editions" id="edition-list">
             <li>
                 <a class="edition" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener">
-                    <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false"><g class="inner">
-                        <rect class="ill ill-s" x="46" y="12" width="128" height="80" rx="5"/>
-                        <path class="ill" d="M26 100h168l-10 10H36z"/>
-                        <rect class="ill-a" x="102" y="34" width="16" height="16"/>
-                        <path class="ill" d="M84 64h52M92 74h36"/>
-                    </g></svg>
+                    <!-- Your computer: your feeds come in on the hour and the laptop's own screen serves the issue, its three layers. -->
+                    <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false">
+                        <rect class="ill ill-s" x="22" y="12" width="122" height="78" rx="5"/>
+                        <path class="ill" d="M8 98h158l-9 10H17z"/>
+                        <path class="ill ill-as" d="M32 25l5 4-5 4M41 33h10"/>
+                        <rect class="ill-a" x="32" y="42" width="102" height="9" rx="1.5"/>
+                        <rect class="ill" x="32" y="57" width="48" height="13" rx="1.5"/>
+                        <rect class="ill" x="86" y="57" width="48" height="13" rx="1.5"/>
+                        <path class="ill" d="M32 78h76"/>
+                        <path class="ill ill-dash" d="M182 51h-30"/>
+                        <circle class="ill-a" cx="186" cy="41" r="2.4"/>
+                        <path class="ill" d="M186 33a8 8 0 0 1 8 8M186 26a15 15 0 0 1 15 15"/>
+                        <circle class="ill" cx="191" cy="83" r="12"/>
+                        <path class="ill" d="M191 76v7l5 3"/>
+                    </svg>
                     <h3 data-zh="在你的電腦上">On your computer</h3>
-                    <p class="fig-cap where" data-zh="docker compose 或 uv">docker compose or uv</p>
-                    <p data-zh="在你自己的機器上執行，每小時自動抓取 RSS。免費，LLM 金鑰的用量另計。在它提供的摘要頁上就能投票，和雲端版一樣。只透過電子郵件發送的電子報需要電子報 Worker 和你自己的網域；有 RSS 的電子報則和一般 RSS 訂閱一樣。">Runs on your own machine and fetches your RSS feeds every hour by itself. Free, apart from your LLM key's usage. You vote on the issue pages it serves you, as in the cloud edition. Email-only newsletters need the newsletter Worker and your own domain; newsletters with an RSS feed work as normal feeds.</p>
+                    <p data-zh="在你自己的電腦上執行，搭配你選用的 AI 服務。">Runs on your own computer, with the AI service you choose.</p>
                     <span class="go" data-zh="本機安裝指南 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Local setup guide <span aria-hidden="true">↗</span></span>
                 </a>
             </li>
             <li>
                 <a class="edition" href="https://github.com/musingfox/cyris/blob/main/docs/install-cloudflare.md" target="_blank" rel="noopener">
-                    <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false"><g class="inner">
+                    <!-- Your Cloudflare account: your sign-in, the container and its schedule all live in your cloud; the issue goes out from there. -->
+                    <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false">
                         <path class="ill ill-s" d="M64 100h96a26 26 0 0 0 4-51.7A38 38 0 0 0 90 40a30 30 0 0 0-26 60z"/>
-                        <rect class="ill-a" x="104" y="60" width="16" height="16"/>
-                        <path class="ill" d="M112 100v12M96 112h32"/>
-                    </g></svg>
-                    <h3 data-zh="你的 Cloudflare 帳號 &lt;span class=&quot;badge&quot;&gt;需付費方案&lt;/span&gt;">Your Cloudflare account <span class="badge">Paid plan</span></h3>
-                    <p class="fig-cap where" data-zh="部署到你自己的帳號">deployed to your own account</p>
-                    <p data-zh="按排程產生並發布每期摘要，不必開著電腦。它的容器需要 Workers 付費方案。要在摘要頁上投票，還需要選用的投票 Worker 並登入。">Makes and publishes each issue on schedule, without your computer. Its container needs the Workers Paid plan. Voting on an issue page also needs the optional vote Worker and a sign-in.</p>
+                        <circle class="ill" cx="64" cy="64" r="6"/>
+                        <path class="ill" d="M53 84a11 11 0 0 1 22 0"/>
+                        <rect class="ill" x="88" y="52" width="38" height="34" rx="2"/>
+                        <path class="ill" d="M97 57v24M107 57v24M117 57v24"/>
+                        <rect class="ill" x="138" y="54" width="30" height="30" rx="2"/>
+                        <path class="ill" d="M138 63h30M146 50v7M160 50v7"/>
+                        <path class="ill ill-as" d="M146 73l4 4 8-8"/>
+                        <path class="ill ill-dash" d="M112 100v12"/>
+                        <path class="ill ill-as" d="M106 108l6 6 6-6"/>
+                    </svg>
+                    <h3 data-zh="你的 Cloudflare 帳號">Your Cloudflare account</h3>
+                    <p data-zh="在你自己的 Cloudflare 付費方案上執行，電腦不必開著。">Runs on your own paid Cloudflare plan, so your computer can stay off.</p>
                     <span class="go" data-zh="雲端安裝指南 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Cloud setup guide <span aria-hidden="true">↗</span></span>
                 </a>
             </li>
             <li>
-                <a class="edition soon" href="https://github.com/musingfox/cyris" target="_blank" rel="noopener" aria-label="Hosted, coming soon: Cyris on GitHub" data-zh-label="託管版即將推出：GitHub 上的 Cyris">
-                    <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false"><g class="inner">
-                        <rect class="ill ill-s" x="60" y="18" width="100" height="22" rx="3"/>
-                        <rect class="ill ill-s" x="60" y="48" width="100" height="22" rx="3"/>
-                        <rect class="ill ill-s" x="60" y="78" width="100" height="22" rx="3"/>
-                        <circle class="ill" cx="74" cy="29" r="2"/><circle class="ill" cx="74" cy="59" r="2"/><circle class="ill" cx="74" cy="89" r="2"/>
-                        <circle class="ill ill-s" cx="160" cy="98" r="16"/>
-                        <path class="ill" d="M152 98l6 6 10-12"/>
-                    </g></svg>
-                    <h3 data-zh="託管版 &lt;span class=&quot;badge&quot;&gt;即將推出&lt;/span&gt;">Hosted <span class="badge">Coming soon</span></h3>
-                    <p class="fig-cap where" data-zh="尚未開放">not available yet</p>
-                    <p data-zh="同一套流程，直接替你執行。">The same pipeline, run for you.</p>
-                    <span class="go" data-zh="GitHub 上的 Cyris &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Cyris on GitHub <span aria-hidden="true">↗</span></span>
+                <a class="edition soon" href="#waitlist" aria-label="Hosted, join the waitlist" data-zh-label="託管版：加入候補名單">
+                    <!-- Run for you: the servers are someone else's to keep running; the issue simply arrives on your phone. -->
+                    <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false">
+                        <rect class="ill ill-s" x="16" y="20" width="62" height="20" rx="3"/>
+                        <rect class="ill ill-s" x="16" y="46" width="62" height="20" rx="3"/>
+                        <rect class="ill ill-s" x="16" y="72" width="62" height="20" rx="3"/>
+                        <circle class="ill-a" cx="27" cy="30" r="2.4"/><circle class="ill-a" cx="27" cy="56" r="2.4"/><circle class="ill-a" cx="27" cy="82" r="2.4"/>
+                        <path class="ill" d="M38 30h30M38 56h30M38 82h30"/>
+                        <path class="ill ill-dash" d="M86 56h20M138 56h18"/>
+                        <rect class="ill ill-s" x="108" y="45" width="28" height="22" rx="2"/>
+                        <path class="ill" d="M108 47l14 11 14-11"/>
+                        <rect class="ill ill-s" x="160" y="12" width="44" height="96" rx="8"/>
+                        <path class="ill" d="M176 19h12"/>
+                        <rect class="ill-a" x="167" y="30" width="30" height="8" rx="1.5"/>
+                        <rect class="ill" x="167" y="44" width="13" height="13" rx="1.5"/>
+                        <rect class="ill" x="184" y="44" width="13" height="13" rx="1.5"/>
+                        <path class="ill" d="M167 66h26M167 74h20"/>
+                    </svg>
+                    <h3 data-zh="託管版">Hosted</h3>
+                    <p data-zh="同一份摘要，直接替你執行。即將推出。">The same digest, run for you. Coming soon.</p>
+                    <span class="go" data-zh="加入候補名單 &lt;span aria-hidden=&quot;true&quot;&gt;↓&lt;/span&gt;">Join the waitlist <span aria-hidden="true">↓</span></span>
                 </a>
             </li>
         </ul>
-        <div class="ctas">
+        <div class="editions-foot">
             <a class="btn primary" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener" data-zh="產生你的第一份摘要 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Get your first digest <span aria-hidden="true">↗</span></a>
             <a class="btn secondary" href="https://github.com/musingfox/cyris/releases/latest" target="_blank" rel="noopener" data-zh="最新版本 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Latest release <span aria-hidden="true">↗</span></a>
         </div>
-        <form id="waitlist-form" class="waitlist" novalidate>
-            <h3 data-zh="加入託管版候補名單">Join the hosted waitlist</h3>
-            <p data-zh="開放封測時，我們會寄信到這個地址邀請你。">We will email this address when the hosted beta has a seat for you.</p>
-            <label for="waitlist-email" class="sr-only" data-zh="電子郵件">Email</label>
-            <div class="waitlist-row">
-                <input id="waitlist-email" name="email" type="email" autocomplete="email" required placeholder="you@example.com">
-                <button class="btn primary" type="submit" data-zh="加入">Join</button>
-            </div>
-            <div class="cf-turnstile" data-sitekey="0x4AAAAAAGcuSfSUbj3T9svE" data-action="waitlist"></div>
-            <p class="waitlist-status" role="status" aria-live="polite"></p>
-        </form>
     </div>
 </section>
 
+<section class="band-section" id="waitlist" aria-labelledby="waitlist-title">
+    <div class="wrap">
+        <div class="waitlist-stage" id="waitlist-stage">
+            <div class="waitlist-glow" aria-hidden="true"></div>
+            <div class="waitlist-copy">
+                <h2 class="section-heading" id="waitlist-title" data-zh="加入託管版的&lt;em&gt;候補名單&lt;/em&gt;。">Join the <em>waitlist</em> for hosted.</h2>
+                <p class="waitlist-lead" data-zh="開放時，我們會寄信通知你。">We'll email you when it opens.</p>
+            </div>
+            <div class="waitlist-card">
+                <form class="waitlist-form" id="waitlist-form" novalidate data-endpoint="https://app.readcyris.com/waitlist" data-sitekey="0x4AAAAAAGcuSfSUbj3T9svE">
+                    <div class="field">
+                        <label for="waitlist-email" data-zh="電子郵件地址">Email address</label>
+                        <div class="input-wrap">
+                            <span class="input-prefix" aria-hidden="true">@</span>
+                            <input class="input" id="waitlist-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required placeholder="you@example.com" data-zh-placeholder="you@example.com">
+                        </div>
+                    </div>
+                    <div class="waitlist-turnstile" id="waitlist-turnstile"></div>
+                    <div class="waitlist-actions">
+                        <button class="btn primary waitlist-submit" id="waitlist-submit" type="submit"><span id="waitlist-submit-label">Join the waitlist</span><span class="arrow" aria-hidden="true">→</span></button>
+                        <p class="waitlist-status" id="waitlist-status" role="status" aria-live="polite" hidden><svg id="waitlist-status-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 4.8v.4"/></svg><span id="waitlist-status-text"></span></p>
+                    </div>
+                    <p class="waitlist-legal"><a href="https://app.readcyris.com/privacy" target="_blank" rel="noopener" data-zh="隱私權政策">Privacy policy</a></p>
+                </form>
+            </div>
+        </div>
+    </div>
+</section>
 </main>
-<div class="wrap"><footer><span data-zh="Cyris · 開放原始碼，可自行託管">Cyris · Open source, self-hosted</span><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></footer></div>
 
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
-<script>
-(() => {
-    const form = document.getElementById('waitlist-form');
-    const status = form.querySelector('.waitlist-status');
-    const say = (en, zh) => { status.textContent = document.documentElement.lang === 'zh-Hant' ? zh : en; };
-    const messages = {
-        invalid_email: ['Enter a valid email address.', '請輸入有效的電子郵件地址。'],
-        missing_verification: ['Please finish the check above.', '請先完成上方的驗證。'],
-        verification_failed: ['The check failed. Please try again.', '驗證沒有通過，請再試一次。'],
-        rate_limited: ['Too many tries. Please try again later.', '嘗試太多次，請稍後再試。']
-    };
-    form.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const token = form.querySelector('[name="cf-turnstile-response"]')?.value || '';
-        say('Sending…', '送出中…');
-        try {
-            const response = await fetch('https://app.readcyris.com/waitlist', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ email: form.email.value, language: document.documentElement.lang === 'zh-Hant' ? 'zh-Hant' : 'en', 'cf-turnstile-response': token })
-            });
-            const body = await response.json().catch(() => ({}));
-            if (response.ok) { form.reset(); say('You are on the list. Thank you.', '已加入候補名單，謝謝。'); }
-            else { const m = messages[body.code]; m ? say(m[0], m[1]) : say('Something went wrong. Please try again later.', '發生錯誤，請稍後再試。'); }
-        } catch { say('Something went wrong. Please try again later.', '發生錯誤，請稍後再試。'); }
-        if (window.turnstile) window.turnstile.reset();
-    });
-})();
-</script>
+<div class="wrap"><footer><span class="footer-brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span data-zh="Cyris · 開放原始碼，可自行託管">Cyris · Open source, self-hosted</span></span><span class="footer-links"><a href="#story" data-zh="運作方式">How it works</a><a href="#ways" data-zh="使用方式">Ways to use it</a><a href="#waitlist" data-zh="候補名單">Waitlist</a><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></span></footer></div>
+
 <script>
 (() => {
     const root = document.documentElement;
@@ -499,46 +517,53 @@ html[lang="zh-Hant"] em { font-style: normal; }
     const clamp = (x) => Math.max(0, Math.min(1, x));
     const ease = (x) => x * x * (3 - 2 * x);
     const token = (name) => getComputedStyle(root).getPropertyValue(name).trim();
+    const hexRgb = (hex) => {
+        const clean = hex.replace('#', '');
+        const full = clean.length === 3 ? [...clean].map((c) => c + c).join('') : clean;
+        const n = parseInt(full, 16);
+        return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [198, 255, 61];
+    };
+    const rgbaStr = (rgb, alpha) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(alpha).toFixed(3)})`;
 
-    // ---- theme and language ----
     const toggle = document.querySelector('.theme-toggle');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     const languageToggle = document.querySelector('.language-toggle');
-    const translatable = [...document.querySelectorAll('[data-zh]')].map((element) => ({
-        element, en: element.innerHTML, zh: element.getAttribute('data-zh') || ''
-    }));
-    const labelled = [...document.querySelectorAll('[data-zh-label]')].map((element) => ({
-        element, en: element.getAttribute('aria-label') || '', zh: element.getAttribute('data-zh-label') || ''
-    }));
-    const described = [...document.querySelectorAll('[data-zh-alt]')].map((element) => ({
-        element, en: element.getAttribute('alt') || '', zh: element.getAttribute('data-zh-alt') || ''
-    }));
+    const translatable = [...document.querySelectorAll('[data-zh]')].map((el) => ({ el, en: el.innerHTML, zh: el.getAttribute('data-zh') || '' }));
+    const labelled = [...document.querySelectorAll('[data-zh-label]')].map((el) => ({ el, en: el.getAttribute('aria-label') || '', zh: el.getAttribute('data-zh-label') || '' }));
+    const placeholders = [...document.querySelectorAll('[data-zh-placeholder]')].map((el) => ({ el, en: el.getAttribute('placeholder') || '', zh: el.getAttribute('data-zh-placeholder') || '' }));
+
     const copy = {
         en: {
             title: 'Cyris: Put your attention on what really matters.',
-            description: 'First things first: one digest from the feeds and newsletters you subscribe to, with the full list beside it.',
+            description: 'First things first: one digest from the feeds and newsletters you subscribe to.',
             ogTitle: 'Cyris: Put your attention on what really matters.',
-            ogDescription: 'First things first: one digest from the feeds and newsletters you subscribe to, with the full list beside it.',
+            ogDescription: 'First things first: one digest from the feeds and newsletters you subscribe to.',
             twitterTitle: 'Cyris: Put your attention on what really matters.',
-            twitterDescription: 'First things first: one digest from the feeds and newsletters you subscribe to, with the full list beside it.',
+            twitterDescription: 'First things first: one digest from the feeds and newsletters you subscribe to.',
             language: '繁體中文',
             languageLabel: 'Switch to Traditional Chinese',
             lightTheme: 'Preview light theme',
-            darkTheme: 'Preview dark theme'
+            darkTheme: 'Preview dark theme',
+            flow: { rss: 'RSS feeds', newsletters: 'Newsletters', read: 'read', follow: 'follow', skim: 'skim', stories: 'Stories', topics: 'Topics', glance: 'Glance', toYou: 'to you', votes: '↑↓ votes' },
+            waitlist: { submit: 'Join the waitlist', submitting: 'Sending…', success: "You're on the list. We'll email you when it opens.", invalidEmail: 'Enter a valid email address.', missingVerification: 'Please complete the check above.', verificationFailed: "The check didn't pass. Please try again.", rateLimited: 'Too many tries. Please try again later.', full: 'The waitlist is full right now.', unavailable: "The waitlist isn't open yet.", refused: "Can't send right now. Please try again later.", failed: 'Something went wrong. Please try again later.' }
         },
         'zh-Hant': {
             title: 'Cyris：把注意力放在真正重要的事情',
-            description: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報，完整清單就在旁邊。',
+            description: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報。',
             ogTitle: 'Cyris：把注意力放在真正重要的事情',
-            ogDescription: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報，完整清單就在旁邊。',
+            ogDescription: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報。',
             twitterTitle: 'Cyris：把注意力放在真正重要的事情',
-            twitterDescription: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報，完整清單就在旁邊。',
+            twitterDescription: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報。',
             language: 'English',
             languageLabel: '切換至英文',
             lightTheme: '預覽淺色主題',
-            darkTheme: '預覽深色主題'
+            darkTheme: '預覽深色主題',
+            flow: { rss: 'RSS 訂閱', newsletters: '電子報', read: 'read', follow: 'follow', skim: 'skim', stories: '報導', topics: '主題', glance: '速覽', toYou: '送到你手上', votes: '↑↓ 投票' },
+            waitlist: { submit: '加入候補名單', submitting: '送出中…', success: '你已在名單上，開放時我們會寄信通知你。', invalidEmail: '請輸入有效的電子郵件地址。', missingVerification: '請先完成上方的驗證。', verificationFailed: '驗證沒有通過，請再試一次。', rateLimited: '嘗試太多次，請稍後再試。', full: '目前候補名單已滿。', unavailable: '候補名單尚未開放。', refused: '目前無法送出，請稍後再試。', failed: '發生錯誤，請稍後再試。' }
         }
     };
+
+    let onTheme = () => {}, onLanguage = () => {};
     const setMeta = (selector, value, property) => {
         const element = document.querySelector(selector);
         if (element) element.setAttribute(property, value);
@@ -555,9 +580,9 @@ html[lang="zh-Hant"] em { font-style: normal; }
     const setLanguage = (lang) => {
         const language = lang === 'zh-Hant' ? 'zh-Hant' : 'en';
         root.lang = language;
-        translatable.forEach(({ element, en, zh }) => { element.innerHTML = language === 'zh-Hant' ? zh : en; });
-        labelled.forEach(({ element, en, zh }) => { element.setAttribute('aria-label', language === 'zh-Hant' ? zh : en); });
-        described.forEach(({ element, en, zh }) => { element.setAttribute('alt', language === 'zh-Hant' ? zh : en); });
+        translatable.forEach(({ el, en, zh }) => { el.innerHTML = language === 'zh-Hant' ? zh : en; });
+        labelled.forEach(({ el, en, zh }) => { el.setAttribute('aria-label', language === 'zh-Hant' ? zh : en); });
+        placeholders.forEach(({ el, en, zh }) => { el.setAttribute('placeholder', language === 'zh-Hant' ? zh : en); });
         document.title = copy[language].title;
         setMeta('meta[name="description"]', copy[language].description, 'content');
         setMeta('meta[property="og:title"]', copy[language].ogTitle, 'content');
@@ -568,312 +593,706 @@ html[lang="zh-Hant"] em { font-style: normal; }
         languageToggle.setAttribute('aria-label', copy[language].languageLabel);
         languageToggle.title = copy[language].languageLabel;
         setThemeLabel();
+        onLanguage();
     };
     root.dataset.theme = 'dark';
     setLanguage('en');
-    // The toggles only work with script, so only script shows them.
     toggle.hidden = false;
     languageToggle.hidden = false;
-    let onTheme = () => {};
-
-    // ---- the opening: fragments come into focus around the iris ----
-    // Fragments arrive one by one until 2.3s; the iris flies in 2.4-4.8s on a slow ease-out; from 4.0s focus
-    // spreads out from it, and each fragment it reaches aligns to its slot in the grid; the tagline comes at
-    // 6.2s; by END everything has come to rest. The grid's slots are the HTML end state's own fragments.
-    const hero = document.getElementById('top');
-    if (!REDUCED.matches) {
-        const FLY_AT = 2.4, FLY = 2.4, ORDER_AT = 4.0, WAVE = 1.8, MOVE = 2.5, CALM_AT = 6.2, END = 8.4;
-        // the calm levers: drift at most DRIFT px/s, ink at most INK_HI
-        const DRIFT = 18, INK_HI = 0.42, INK_LO = 0.28, INK_CALM = 0.16, FADE_IN = 0.9, BLUR = 4.5;
-        const out3 = (x) => 1 - Math.pow(1 - x, 3);
-        const lerp = (a, b, x) => a + (b - a) * x;
-        const canvas = document.getElementById('canvas'), cx = canvas.getContext('2d');
-        // Where the canvas has no filter, an out-of-focus fragment is drawn as a few faint offset copies,
-        // so it still reads soft instead of turning sharp.
-        const CAN_BLUR = 'filter' in CanvasRenderingContext2D.prototype;
-        const fly = document.getElementById('fly'), iris = document.getElementById('iris'), box = document.getElementById('irisbox'), word = document.getElementById('word');
-        const SANS = token('--font-sans'), MONO = token('--font-mono');
-        const cells = [...hero.querySelectorAll('.still p')];
-        let seed = 7;
-        const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-        let W = 0, H = 0, C = {}, L = null, t = 0, last = 0, raf = 0, done = false;
-        const colours = () => { C = {text: token('--text'), dim: token('--text-dim')}; };
-        const items = cells.map((p, i) => {
-            const dir = rnd() * Math.PI * 2, v = DRIFT * (0.45 + 0.55 * rnd());
-            const bar = p.querySelector('.bar');
-            return {i, label: p.querySelector('small').textContent, text: bar ? null : p.lastChild.textContent, bar: bar ? parseFloat(bar.style.getPropertyValue('--w')) / 100 : 0,
-                born: 0.1 + i * 0.09, ux: rnd(), uy: rnd(), vx: Math.cos(dir) * v, vy: Math.sin(dir) * v,
-                rot: (rnd() - 0.5) * 0.36, sz: 0.8 + 0.4 * rnd(), bright: rnd() < 0.35};
-        });
-        function cut(text, f, maxW) {
-            cx.font = `500 ${f}px ${SANS}`;
-            if (cx.measureText(text).width <= maxW) return text;
-            const ch = [...text];
-            while (ch.length > 2 && cx.measureText(ch.join('') + '…').width > maxW) ch.pop();
-            return ch.join('') + '…';
-        }
-        function mess(it, tt) {
-            return {x: it.mx + it.vx * tt, y: it.my + it.vy * tt, f: 14 * it.sz * (L.narrow ? 0.9 : 1), rot: it.rot, ink: it.bright ? INK_HI : INK_LO};
-        }
-        // where everything ends: the logo's centre, and each fragment's slot in the grid
-        function layout() {
-            const r = canvas.getBoundingClientRect();
-            W = r.width; H = r.height;
-            const dpr = Math.min(2, devicePixelRatio || 1);
-            canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-            const narrow = W <= 720, fs = narrow ? 12 : 13;
-            const hr = hero.getBoundingClientRect(), mr = fly.parentElement.getBoundingClientRect();
-            const lx = mr.left - hr.left + fly.offsetLeft + box.offsetLeft + box.offsetWidth / 2;
-            const ly = mr.top - hr.top + fly.offsetTop + box.offsetTop + box.offsetHeight / 2;
-            fly.style.transformOrigin = `${box.offsetLeft + box.offsetWidth / 2}px 50%`;
-            L = {lx, ly, fs, narrow, rmax: Math.hypot(Math.max(lx, W - lx), Math.max(ly, H - ly))};
-            const slots = cells.map((p) => { const b = p.getBoundingClientRect(); return {x: b.left - hr.left, y: b.bottom - hr.top - fs * 0.34, w: b.width, open: b.height >= 1}; });
-            const colW = slots[0].w;
-            items.forEach((it) => {
-                it.gone = !slots[it.i].open;
-                it.mx = W * (0.02 + 0.76 * it.ux); it.my = H * (0.08 + 0.8 * it.uy);
-                if (it.text) { it.shown = cut(it.text, fs, colW); cx.font = `500 ${fs}px ${SANS}`; it.w = cx.measureText(it.shown).width; }
-                else it.w = colW * it.bar;
-            });
-            // each fragment takes the slot nearest where it was when the order began: columns by x, rows by y
-            const centre = (it) => { const m = mess(it, ORDER_AT); return [m.x + it.w / 2, m.y]; };
-            const open = slots.filter((s) => s.open);
-            const columns = [...new Set(open.map((s) => Math.round(s.x)))].sort((a, b) => a - b)
-                .map((x) => open.filter((s) => Math.round(s.x) === x).sort((a, b) => a.y - b.y));
-            const byX = items.filter((it) => !it.gone).sort((p, q) => centre(p)[0] - centre(q)[0]);
-            let k = 0;
-            columns.forEach((col) => byX.slice(k, k += col.length).sort((p, q) => centre(p)[1] - centre(q)[1]).forEach((it, row) => { it.ox = col[row].x; it.oy = col[row].y; }));
-            items.forEach((it) => {
-                // the time focus reaches this fragment: when a wave growing from the logo meets it
-                const [x, y] = centre(it);
-                const d = Math.hypot(x - lx, y - ly) / L.rmax;
-                it.reach = ORDER_AT + WAVE * (1 - Math.cbrt(1 - Math.min(0.999, d)));
-            });
-        }
-        // how far a fragment has come from drifting to its slot, 0..1; the move eases in and out, so it starts
-        // from the drift without a jolt and peaks at three quarters of an ease-out's speed
-        function state(it) {
-            const m = mess(it, Math.min(t, END));
-            const u = ease(clamp((t - it.reach) / MOVE));
-            const fade = clamp((t - it.born) / FADE_IN);
-            // a fragment with no slot on this hero fades where it drifts, gone by END
-            if (it.gone) return {x: m.x, y: m.y, f: m.f, rot: m.rot, a: m.ink * (1 - u) * fade, blur: BLUR};
-            return {x: lerp(m.x, it.ox, u), y: lerp(m.y, it.oy, u), f: lerp(m.f, L.fs, u), rot: lerp(m.rot, 0, u), a: lerp(m.ink, INK_CALM, u) * fade, blur: BLUR * (1 - u)};
-        }
-        function glyphs(it, s) {
-            cx.font = `500 ${s.f}px ${SANS}`; cx.fillStyle = C.text;
-            if (it.text) cx.fillText(it.shown, 0, 0);
-            else { cx.globalAlpha *= 0.8; cx.beginPath(); const bar = [0, -s.f * 0.58, it.w * s.f / L.fs, s.f * 0.36]; if (cx.roundRect) cx.roundRect(...bar, s.f * 0.18); else cx.rect(...bar); cx.fill(); cx.globalAlpha /= 0.8; }
-            cx.globalAlpha *= 0.75; cx.fillStyle = C.dim;
-            cx.font = `500 ${s.f * 0.72}px ${MONO}`;
-            cx.fillText(it.label.toUpperCase(), 0, -s.f * 1.15);
-        }
-        const GHOSTS = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
-        function draw() {
-            // Reduced motion turned on mid-page has left the end state in HTML; nothing draws over it.
-            if (!hero.classList.contains('live')) return;
-            const dpr = canvas.width / W;
-            cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            cx.clearRect(0, 0, W, H);
-            cx.textAlign = 'left'; cx.textBaseline = 'alphabetic';
-            for (const it of items) {
-                const s = state(it);
-                if (s.a <= 0.005) continue;
-                cx.save();
-                cx.translate(s.x, s.y); cx.rotate(s.rot);
-                if (s.blur > 0.05 && CAN_BLUR) cx.filter = `blur(${s.blur.toFixed(2)}px)`;
-                if (s.blur > 0.05 && !CAN_BLUR) {
-                    const o = s.blur * 0.75;
-                    for (const [gx, gy] of GHOSTS) { cx.save(); cx.translate(gx * o, gy * o); cx.globalAlpha = s.a * 0.1; glyphs(it, s); cx.restore(); }
-                } else { cx.globalAlpha = s.a; glyphs(it, s); }
-                cx.restore();
-            }
-            // the logo flies in from depth on a slow ease-out, coming into focus as it lands
-            const f = out3(clamp((t - FLY_AT) / FLY));
-            fly.style.transform = f >= 1 ? 'none' : `scale(${lerp(0.4, 1, f)})`;
-            fly.style.filter = f >= 1 ? 'none' : `blur(${(8 * (1 - f)).toFixed(2)}px)`;
-            iris.style.opacity = clamp((t - FLY_AT) / 0.8).toFixed(3);
-            word.style.opacity = clamp((t - (FLY_AT + FLY - 0.6)) / 1).toFixed(3);
-            hero.dataset.phase = t >= CALM_AT ? 'calm' : 'open';
-        }
-        function frame(ts) {
-            const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0;
-            last = ts; t += dt;
-            draw();
-            if (t >= END) { finishUp(); return; }
-            raf = requestAnimationFrame(frame);
-        }
-        // The listeners go first: nothing that goes wrong in the last draw can leave the page unable to scroll.
-        function finishUp() { inputs.forEach(([type, opt]) => removeEventListener(type, endEarly, opt)); cancelAnimationFrame(raf); done = true; raf = 0; t = END; draw(); }
-        // The first scroll, wheel, swipe or scrolling key during the opening settles it instead of moving the page;
-        // the canvas dips out for a moment so the end state arrives without a cut, and later input scrolls as usual.
-        // A key pressed on a focused link or button is that control's own, so it acts as usual and settles nothing.
-        const KEYS = [' ', 'ArrowDown', 'PageDown', 'End', 'Down', 'Spacebar'];
-        const inputs = [['wheel', {passive: false}], ['touchmove', {passive: false}], ['keydown', {}], ['scroll', {passive: true}]];
-        let skipping = false;
-        function endEarly(e) {
-            if (e.type === 'keydown' && (!KEYS.includes(e.key) || e.target.closest('a, button'))) return;
-            if (done) return;
-            // Every wheel, swipe or key until the settle ends is held too, so a stream of them cannot move the page.
-            if (e.cancelable && e.type !== 'scroll') e.preventDefault();
-            if (skipping) return;
-            skipping = true;
-            hero.classList.add('skipping');
-            setTimeout(() => { finishUp(); hero.classList.remove('skipping'); }, 280);
-        }
-        inputs.forEach(([type, opt]) => addEventListener(type, endEarly, opt));
-        hero.classList.add('live');
-        hero.dataset.phase = 'open';
-        colours(); layout(); draw();
-        raf = requestAnimationFrame(frame);
-        const relayout = () => { layout(); if (done) draw(); };
-        new ResizeObserver(relayout).observe(canvas);
-        if (document.fonts) document.fonts.ready.then(relayout);
-        onTheme = () => { colours(); if (done) draw(); };
-        // Turning reduced motion on mid-page: stop at the end state in HTML.
-        REDUCED.addEventListener('change', () => { if (REDUCED.matches) { finishUp(); hero.classList.remove('live'); hero.dataset.phase = 'end'; canvas.style.display = 'none'; } });
-    }
     toggle.addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light'; setThemeLabel(); onTheme(); });
+    languageToggle.addEventListener('click', () => { setLanguage(root.lang === 'zh-Hant' ? 'en' : 'zh-Hant'); });
 
-    // ---- the story: the step under the reading line is the active one ----
-    // Steps 2 to 7 drive one clock, P from 0 to 6: step k plays P from k-2 to k-1. Activating a step
-    // runs the clock to its end at one pace, forwards or back, so scrolling back reverses it.
-    // Each square's resting place is baked into the markup, so with no script every step's result shows.
-    const fig = document.getElementById('pipeline');
-    const svg = fig.querySelector('svg');
-    const o = JSON.parse(svg.querySelector('.dots').dataset.geo);
-    const slot = (g, k) => [g.x + (k % g.cols) * g.pitch, g.y + Math.floor(k / g.cols) * g.pitch];
-    const seg = (a, b, t) => a + (b - a) * t;
-    const BAND = {d: 0, w: 0, s: 1, f: 2, x: 3};
-    let nRead = 0, nFollow = 0, nSkim = 0, nx = 0, nk = 0;
-    const sq = [...svg.querySelectorAll('.sq')].map((el, i) => {
-        const l = el.dataset.l;
-        const q = {el, i, l, fx: +el.getAttribute('x'), fy: +el.getAttribute('y'), fw: +el.getAttribute('width'), fh: +el.getAttribute('height'),
-            up: el.classList.contains('up'), down: el.classList.contains('down')};
-        [q.gx, q.gy] = slot(o.grid, i);
-        const lane = l === 'd' ? o.readQ : l === 'w' ? o.followQ : o.skimQ;
-        [q.qx, q.qy] = slot(lane, l === 'd' ? nRead++ : l === 'w' ? nFollow++ : nSkim++);
-        q.qs = lane.size;
-        q.rank = l === 'x' ? nx++ : nk++;
-        return q;
-    });
-    const N = sq.length;
-    const bandEls = [...svg.querySelectorAll('[data-band]')];
-    const cursor = document.getElementById('cursor');
-    const skipped = document.getElementById('skipped');
-    const readGlow = document.getElementById('read-glow'), readNote = document.getElementById('read-note');
-    const votes = [['vote-up', (q) => q.up], ['vote-down', (q) => q.down]].map(([id, f]) => ({el: document.getElementById(id), q: sq.find(f)}));
-    const parcels = [...svg.querySelectorAll('.parcel')].map((el) => ({el, x: +el.getAttribute('x'), y: +el.getAttribute('y')}));
-    const put = (el, x, y, w, h = w) => {
-        el.setAttribute('x', x.toFixed(1)); el.setAttribute('y', y.toFixed(1));
-        if (w !== undefined) { el.setAttribute('width', w.toFixed(2)); el.setAttribute('height', h.toFixed(2)); }
+    // ---- Guided diagram: feeds into Cyris, lanes, one digest in three layers, votes back ----
+    // It draws only what the pipeline does (docs/architecture.md §3.2, domain/layers.py,
+    // service_layer/vote_similarity.py): a source's lane sets what happens to its articles, the lane
+    // and the topic's size set the layer, and votes move an item within its layer. Votes also hold back
+    // articles close to one voted down, so a news topic can be left with a single article, which
+    // layer_by_lane puts in Glance: chapter 06 shows one Topics card moving down to Glance.
+    // Everything is a stream of light (owner, 2026-12-02): what comes in is noise, many jittery streams
+    // crossing each other; what leaves Cyris is calm water in parallel lanes that keeps flowing under
+    // the issue's items, which ride on it (owner, 2026-12-03). Votes flowing back change the mark itself.
+    // Illustrative shapes only: no counts, scores, titles or dates.
+    const track = document.getElementById('story-track');
+    const stage = document.getElementById('story-stage');
+    const flowCanvas = document.getElementById('flow-canvas');
+    const fx = flowCanvas.getContext('2d');
+    const chapters = [...document.querySelectorAll('.story-chapter')];
+    const dockBtns = [...document.querySelectorAll('.dock-btn')];
+    const flowDock = document.querySelector('.flow-dock');
+    const MONO_FONT = token('--font-mono');
+    // Where the story leaves the drawing: the still frame reduced motion shows.
+    const END = 5.95;
+    let FW = 0, FH = 0, FC = {}, box = { x: 0, y: 0, w: 1, h: 1 };
+    const readColours = () => {
+        FC = { accent: hexRgb(token('--accent')), warn: hexRgb(token('--warn')), text: hexRgb(token('--text')), dim: hexRgb(token('--text-dim')), faint: hexRgb(token('--text-faint')), line: hexRgb(token('--border-strong')), card: hexRgb(token('--bg-elev')), iris: hexRgb(token('--iris')), plate: hexRgb(token('--iris-plate')), light: root.dataset.theme === 'light' };
     };
-    // a Stories row's lines and a Topics card's frame appear as the square they belong to lands
-    const decos = [...svg.querySelectorAll('.deco')].map((el) => ({el, q: sq[+el.dataset.sq]}));
-    // step 5: a frame reads down the layers, resting on each in turn; the others dim while it reads
-    const readAt = (f) => f < .15 ? 0 : f < .4 ? ease((f - .15) / .25) : f < .6 ? 1 : f < .85 ? 1 + ease((f - .6) / .25) : 2;
-    function show(P) {
-        [2, 3, 4, 6, 7].forEach((k) => fig.classList.toggle(`on${k}`, P > (k === 6 ? 4 : k === 7 ? 5 : k - 2) + 0.02));
-        const reading = clamp((P - 3) / 0.12) * (1 - clamp((P - 4.02) / 0.25));
-        const c = readAt(clamp(P - 3));
-        const dim = (b) => 1 - reading * 0.65 * (b > 2 ? 1 : 1 - clamp(1 - Math.abs(c - b)));
-        bandEls.forEach((el) => { el.style.opacity = dim(+el.dataset.band).toFixed(2); });
-        const b0 = o.bands[Math.floor(c)], b1 = o.bands[Math.ceil(c)], cf = c - Math.floor(c);
-        put(cursor, seg(b0[0], b1[0], cf), seg(b0[1], b1[1], cf));
-        cursor.setAttribute('height', seg(b0[3], b1[3], cf).toFixed(1));
-        cursor.style.opacity = reading.toFixed(2);
-        const voted = ease(clamp((P - 4.2) / 0.6));
-        const pulse = Math.sin(Math.PI * clamp((P - 1.4) / 0.45));
-        readGlow.style.opacity = (pulse * 0.9).toFixed(2);
-        readNote.style.opacity = (0.3 + 0.7 * clamp((P - 1.5) / 0.3)).toFixed(2);
-        for (const q of sq) {
-            // step 2: out of the sources into the received grid
-            const t0 = clamp((P - 0.5 * q.i / N) / 0.45), e0 = ease(t0);
-            let x = seg(o.src[0], q.gx, e0), y = seg(o.src[1], q.gy, e0), s = o.grid.size, h = null, a = t0 > 0 ? 0.25 + 0.75 * e0 : 0, wait = true;
-            const t2 = clamp((P - 2 - 0.5 * (q.l === 'x' ? q.rank / nx : q.rank / nk)) / 0.5);
-            // step 3: into the lane of its source
-            // read and follow articles reach their lanes first, so the read lane's pulse has its squares to work on
-            const t1 = q.l === 'd' || q.l === 'w' ? clamp((P - 1) / 0.35) : clamp((P - 1 - 0.5 * q.i / N) / 0.5);
-            if (t1 > 0) { const e = ease(t1); x = seg(q.gx, q.qx, e); y = seg(q.gy, q.qy, e); s = seg(o.grid.size, q.qs, e); }
-            // read articles are summarized and scored in their lane: they swell once and come out lit; follow ones pass untouched
-            if (q.l === 'd' && t2 <= 0) { const b = 3 * pulse; x -= b / 2; y -= b / 2; s += b; if (P > 1.6) wait = false; }
-            // step 4: out of the lane into its layer, or down to the full list
-            if (t2 > 0) {
-                const v = o.via[q.l === 'd' || q.l === 'w' ? 'd' : q.l === 'x' ? 'x' : 's'];
-                if (t2 < 0.4) { const e = ease(t2 / 0.4); x = seg(q.qx, v[0], e); y = seg(q.qy, v[1], e); }
-                else { const e = ease((t2 - 0.4) / 0.6); x = seg(v[0], q.fx, e); y = seg(v[1], q.fy, e); }
-                // landing, the square takes its layer's shape: a thumbnail, a citation, or a stretched line
-                const k = ease(clamp((t2 - 0.4) / 0.6)); h = seg(q.qs, q.fh, k); s = seg(q.qs, q.fw, k); wait = t2 < 0.9;
-            }
-            // step 6: the down-voted Headline dims
-            if (q.down) a *= 1 - 0.6 * voted;
-            a *= dim(BAND[q.l]);
-            put(q.el, x, y, s, h ?? s);
-            q.el.style.opacity = a.toFixed(2);
-            q.el.classList.toggle('wait', wait);
-            q.x = x; q.y = y; q.t2 = t2;
+    // The drawing's box: under the tallest sentence and above the dock while the stage is pinned, the
+    // whole canvas when the canvas follows the sentences (reduced motion).
+    const layoutFlow = () => {
+        let top = FH * 0.04, bottom = FH * 0.96;
+        if (!REDUCED.matches) {
+            top = Math.max(0, ...chapters.map((ch) => ch.offsetTop + ch.offsetHeight)) + 12;
+            bottom = FH - (flowDock ? flowDock.offsetHeight + 32 : 24);
         }
-        const glyph = ease(clamp((P - 4.02) / 0.2));
-        votes.forEach(({el, q}) => { el.setAttribute('x', (q.x - 1.5).toFixed(1)); el.setAttribute('y', (q.y + 2.4).toFixed(1)); el.style.opacity = glyph.toFixed(2); });
-        decos.forEach(({el, q}) => { el.style.opacity = ease(clamp((q.t2 - 0.75) / 0.25)).toFixed(2); });
-        skipped.style.opacity = ease(clamp((P - 4.55) / 0.35)).toFixed(2);
-        // step 7: the issue leaves the digest for each channel
-        parcels.forEach((p, j) => {
-            const t = clamp((P - 5.15 - j * 0.2) / 0.55), e = ease(t);
-            put(p.el, seg(o.parcelFrom[0], p.x, e), seg(o.parcelFrom[1], p.y, e));
-            p.el.style.opacity = t > 0 ? '1' : '0';
+        const w = Math.min(FW - Math.max(24, FW * 0.06), 1140);
+        const h = Math.max(96, Math.min(bottom - top, w * 0.68));
+        box = { x: (FW - w) / 2, y: top + Math.max(0, (bottom - top - h) / 2), w, h };
+    };
+    const resizeFlow = () => {
+        const r = flowCanvas.getBoundingClientRect();
+        FW = Math.max(1, r.width); FH = Math.max(1, r.height);
+        const dpr = Math.min(2, devicePixelRatio || 1);
+        flowCanvas.width = Math.round(FW * dpr); flowCanvas.height = Math.round(FH * dpr);
+        layoutFlow();
+    };
+    const X = (n) => box.x + n * box.w;
+    const Y = (n) => box.y + n * box.h;
+    const cubicPt = (c, t) => {
+        const u = 1 - t;
+        return [0, 1].map((k) => u * u * u * c[0][k] + 3 * u * u * t * c[1][k] + 3 * u * t * t * c[2][k] + t * t * t * c[3][k]);
+    };
+
+    // The layout, in fractions of the box.
+    const CYRIS = [0.27, 0.48];
+    const LANE_Y = { read: 0.25, follow: 0.45, skim: 0.68 };
+    const LANE_END = 0.50;
+    const CARD = { x0: 0.57, x1: 0.83, y0: 0.13, y1: 0.85 };
+    const STORY_Y = [0.215, 0.285, 0.355], STORY_H = 0.06;
+    // Each row of Stories is one read or follow article.
+    const STORY_LANE = ['read', 'read', 'follow'];
+    const TOPIC_Y = [0.505, 0.575], TOPIC_H = 0.055;
+    // The third Glance slot is where the Topics card that moves down in chapter 06 ends.
+    const GLANCE_Y = [0.715, 0.76, 0.805], GLANCE_H = 0.03;
+    // Each layer's name sits in the gap above its water.
+    const LAYER_LABEL_Y = [0.175, 0.465, 0.68];
+    // The water: each strand leaves Cyris in its lane and runs on under one layer of the issue, read and
+    // follow under Stories, skim under Topics and Glance.
+    const WATER = [
+        ...[0.22, 0.257, 0.294, 0.331, 0.368, 0.405].map((y, i) => ({ lane: i < 3 ? 'read' : 'follow', y, layer: 0 })),
+        ...[0.515, 0.57, 0.625].map((y) => ({ lane: 'skim', y, layer: 1 })),
+        ...[0.73, 0.775, 0.82].map((y) => ({ lane: 'skim', y, layer: 2 })),
+    ];
+    const PERSON = [0.95, 0.50];
+    // The lanes leave Cyris level and bend to their heights only past the mark's edge, so the room under the
+    // mark, where its name is, stays clear at any size; they run straight from `laneRun()` on.
+    const irisR = () => Math.min(box.w * 0.05, box.h * 0.12);
+    const laneBend = () => Math.max(0.045, (irisR() + 12) / box.w);
+    const laneRun = () => Math.max(0.10, laneBend() + 0.04);
+    const lanePath = (lane) => [[CYRIS[0], CYRIS[1]], [CYRIS[0] + laneBend(), CYRIS[1]], [CYRIS[0] + laneBend() + 0.01, LANE_Y[lane]], [CYRIS[0] + laneRun(), LANE_Y[lane]]];
+    // Votes go back from the reader into Cyris along a routed path (owner, 2026-12-03): out from the side
+    // of the reader's head, up just outside them (so the room above the reader stays clear for the
+    // channels' names), along over the issue at VOTE_TOP and straight down into Cyris, each turn a small
+    // radius. `pr` is the reader's size (personSize); `voteRiser(pr)` is the x of the run up. Their name
+    // sits beside the run down, at VOTE_LABEL_Y.
+    const VOTE_TOP = 0.04, VOTE_LABEL_Y = 0.13;
+    const voteRiser = (pr) => X(PERSON[0]) + pr * 3;
+    const voteRoute = (pr) => {
+        const rad = Math.min(16, box.w * 0.02, box.h * 0.04, pr * 1.6);
+        const xs = X(PERSON[0]) + pr * 1.3, ys = Y(PERSON[1]) - pr * 1.2, xr = voteRiser(pr), top = Y(VOTE_TOP), x1 = X(CYRIS[0]), y1 = Y(CYRIS[1] - 0.17);
+        const turn = (cx, cy, a0, a1) => Array.from({ length: 9 }, (_, i) => { const a = a0 + (a1 - a0) * i / 8; return [cx + rad * Math.cos(a), cy + rad * Math.sin(a)]; });
+        return evenly([[xs, ys], ...turn(xr - rad, ys - rad, Math.PI / 2, 0), ...turn(xr - rad, top + rad, 0, -Math.PI / 2), ...turn(x1 + rad, top + rad, -Math.PI / 2, -Math.PI), [x1, y1]]);
+    };
+    // The votes are one dashed line (owner, 2026-12-03): up dashes and down dashes in turn, VOTE_DASH px
+    // long, one of each every VOTE_PERIOD px, moving towards Cyris at VOTE_PACE px a second, by elapsed
+    // time and never rounded. Cyris beats once as each dash arrives.
+    const VOTE_DASH = 12, VOTE_PERIOD = 96, VOTE_PACE = 40, VOTE_BEAT = 0.35;
+    // How much each part of the drawing stands out in each chapter, 01 to 06 (owner, 2026-12-03): the
+    // chapter being read is at full strength and the rest recedes to context, never out of sight. The
+    // issue comes back in 06, where it is what changes. Reduced motion tells the whole story in one
+    // frame, so there every part but the logo sits at STILL_LEVEL.
+    const EMPHASIS = {
+        noise: [1, 0.55, 0.3, 0.3, 0.3, 0.3],
+        lanes: [1, 1, 0.35, 0.3, 0.3, 0.3],
+        issue: [1, 1, 1, 0.4, 0.3, 1],
+        delivery: [1, 1, 1, 1, 0.35, 0.35],
+        votes: [1, 1, 1, 1, 1, 0.5],
+        logo: [1, 1, 0.6, 0.5, 1, 1],
+    };
+    const STILL_LEVEL = 0.85;
+
+    // The inflow: each stream is one source's articles on their way in, on its own path, wobbling at
+    // its own rates, so together they are noise. Fixed per stream, so a still frame is always the same.
+    const hash = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+    const NOISE = Array.from({ length: 40 }, (_, i) => ({
+        x0: -0.01 + hash(i, 1) * 0.04, y0: 0.12 + 0.76 * hash(i, 2), c1: (hash(i, 3) - 0.5) * 0.6, c2: (hash(i, 4) - 0.5) * 0.1,
+        f1: 1.2 + hash(i, 5) * 2.6, f2: 4 + hash(i, 6) * 5, w1: 0.9 + hash(i, 7) * 1.8, w2: 5 + hash(i, 8) * 9,
+        ph: hash(i, 9) * Math.PI * 2, amp: 0.025 + hash(i, 10) * 0.055, width: 0.6 + hash(i, 11) * 1.4, tone: hash(i, 12), speed: 0.22 + hash(i, 13) * 0.4
+    }));
+    const noisePts = (n, ft) => {
+        const base = [[n.x0, n.y0], [0.10, clamp(n.y0 + n.c1)], [0.17, CYRIS[1] + n.c2], [CYRIS[0], CYRIS[1]]];
+        return Array.from({ length: 81 }, (_, i) => {
+            const s = i / 80, p = cubicPt(base, s), env = Math.pow(1 - s, 0.9);
+            const d = n.amp * env * (0.6 * Math.sin(Math.PI * 2 * n.f1 * s + n.w1 * ft + n.ph) + 0.4 * Math.sin(Math.PI * 2 * n.f2 * s - n.w2 * ft + 2 * n.ph) + 0.15 * Math.sin(Math.PI * 2 * 9 * s + 21 * ft + 3 * n.ph));
+            return [X(p[0]), Y(p[1] + d)];
         });
+    };
+
+    // Polylines in pixels.
+    const bezPts = (c, n = 32) => Array.from({ length: n + 1 }, (_, i) => { const p = cubicPt(c, i / n); return [X(p[0]), Y(p[1])]; });
+    const linePts = (a, b, n = 16) => Array.from({ length: n + 1 }, (_, i) => [X(a[0] + (b[0] - a[0]) * i / n), Y(a[1] + (b[1] - a[1]) * i / n)]);
+    const join = (...parts) => parts.reduce((all, p) => all.concat(all.length ? p.slice(1) : p), []);
+    // The part of a polyline between two fractional point indices, with its ends interpolated, so whatever
+    // travels along a stream moves by sub-pixel amounts every frame instead of jumping a point at a time.
+    const at = (pts, f) => {
+        const i = Math.max(0, Math.min(pts.length - 2, Math.floor(f))), t = f - i;
+        return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+    };
+    const span = (pts, a, b) => {
+        a = Math.max(0, a); b = Math.min(pts.length - 1, b);
+        if (b - a <= 0) return [];
+        const out = [at(pts, a)];
+        for (let i = Math.floor(a) + 1; i < b; i++) out.push(pts[i]);
+        out.push(at(pts, b));
+        return out;
+    };
+    // The same, by fractions of the whole polyline.
+    const part = (pts, a, b) => span(pts, a * (pts.length - 1), b * (pts.length - 1));
+    const shift = (pts, d) => pts.map((p, i) => {
+        const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+        const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, k = d(i / (pts.length - 1));
+        return [p[0] - dy / l * k, p[1] + dx / l * k];
+    });
+    // A stream: a soft wide halo, a narrower glow and a bright core. On dark they add up as light; on
+    // light they are ink, and the halo stays faint so the paper shows through. `ramp`, when given, is
+    // [x, strength] stops along x (the stream's strength changing along it, down to nothing where it
+    // thins out), drawn as one gradient stroke per layer; `lite` leaves out the wide halo, for the short
+    // lengths that ride on a stream that already has one.
+    const GLOW = { dark: [[6, 0.05], [2.6, 0.13], [1, 0.62]], light: [[4.5, 0.05], [2, 0.12], [1, 0.9]] };
+    const rampAt = (ramp, x) => {
+        if (x <= ramp[0][0]) return ramp[0][1];
+        for (let i = 1; i < ramp.length; i++) if (x <= ramp[i][0]) return ramp[i - 1][1] + (ramp[i][1] - ramp[i - 1][1]) * (x - ramp[i - 1][0]) / ((ramp[i][0] - ramp[i - 1][0]) || 1);
+        return ramp[ramp.length - 1][1];
+    };
+    function stream(pts, rgb, alpha, width, ramp, lite) {
+        if (alpha <= 0.01 || pts.length < 2) return;
+        fx.beginPath();
+        fx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) fx.lineTo(pts[i][0], pts[i][1]);
+        fx.lineCap = 'round'; fx.lineJoin = 'round';
+        const paint = (c, a) => {
+            if (!ramp) return rgbaStr(c, a);
+            const x0 = ramp[0][0], x1 = ramp[ramp.length - 1][0], g = fx.createLinearGradient(x0, 0, x1, 0);
+            for (const [x, k] of ramp) g.addColorStop(clamp((x - x0) / ((x1 - x0) || 1)), rgbaStr(c, a * k));
+            return g;
+        };
+        const layers = GLOW[FC.light ? 'light' : 'dark'];
+        for (let k = lite ? 1 : 0; k < layers.length; k++) {
+            fx.strokeStyle = paint(rgb, alpha * layers[k][1]); fx.lineWidth = Math.max(0.6, width * layers[k][0]); fx.stroke();
+        }
+        if (!FC.light) { fx.strokeStyle = paint(FC.text, alpha * 0.45); fx.lineWidth = Math.max(0.5, width * 0.35); fx.stroke(); }
     }
-    let P = 0, T = 0, raf = 0, lastTs = 0;
-    function run(ts) {
-        const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0;
-        lastTs = ts;
-        // one step in 1.6s; a longer jump is covered in at most 2s
-        const d = T - P, v = Math.max(1 / 1.6, Math.abs(d) / 2) * dt;
-        P = Math.abs(d) <= v ? T : P + Math.sign(d) * v;
-        show(P);
-        if (P === T) { raf = 0; lastTs = 0; } else raf = requestAnimationFrame(run);
+    // Brighter lengths that travel along a stream: what shows it flowing.
+    function pulses(pts, rgb, alpha, width, ft, speed, count, len = 0.16) {
+        for (let k = 0; k < count; k++) {
+            const head = ((ft * speed + k / count) % 1) * (1 + len);
+            stream(part(pts, head - len, head), rgb, alpha, width * 1.5, null, true);
+        }
     }
-    function aim(target) {
-        T = target;
-        if (REDUCED.matches) { if (raf) cancelAnimationFrame(raf); raf = 0; P = T; show(P); return; }
-        if (!raf) raf = requestAnimationFrame(run);
+    // A polyline again, with its points a fixed step apart, so whatever travels along it keeps one pace.
+    const STEP = 5;
+    const evenly = (pts) => {
+        const out = [pts[0]];
+        let carry = 0;
+        for (let i = 1; i < pts.length; i++) {
+            const [ax, ay] = pts[i - 1], [bx, by] = pts[i], seg = Math.hypot(bx - ax, by - ay);
+            let d = STEP - carry;
+            for (; d <= seg; d += STEP) out.push([ax + (bx - ax) * d / seg, ay + (by - ay) * d / seg]);
+            carry = seg - (d - STEP);
+        }
+        out.push(pts[pts.length - 1]);
+        return out;
+    };
+    // Glints: brighter lengths a fixed distance apart that ride downstream at a steady pace, without end,
+    // so the stream always reads as moving water. Their place is elapsed time times the pace, in
+    // fractional points (STEP px each), never rounded: rounding to whole points made them jump 5px about
+    // eleven times a second, which read as a low frame rate (owner, 2026-12-03). `tone(x)` is the
+    // stream's strength where a glint's head is.
+    const GLINT_GAP = 26, GLINT_LEN = 9, GLINT_PACE = 11;
+    function glints(pts, n, rgb, alpha, width, ft, phase, tone = () => 1) {
+        for (let h = (ft * GLINT_PACE + phase * GLINT_GAP) % GLINT_GAP; h - GLINT_LEN < n; h += GLINT_GAP) {
+            const head = pts[Math.min(pts.length - 1, Math.floor(Math.min(n, h)))];
+            stream(span(pts, h - GLINT_LEN, Math.min(n, h)), rgb, alpha * tone(head[0]), width * 1.5, null, true);
+        }
+    }
+    let waterCache = { key: '', strands: [] };
+    const waterStrands = (gap) => {
+        const key = [box.x, box.y, box.w, box.h, gap].join();
+        if (waterCache.key === key) return waterCache.strands;
+        const strands = WATER.map((w, i) => {
+            const same = WATER.filter((o) => o.lane === w.lane), k = same.indexOf(w) - (same.length - 1) / 2;
+            const lane = evenly(shift(join(bezPts(lanePath(w.lane), 28), linePts([CYRIS[0] + laneRun(), LANE_Y[w.lane]], [LANE_END, LANE_Y[w.lane]], 12)), (s) => k * gap * ease(clamp(s / 0.4))));
+            const ly = LANE_Y[w.lane] + k * gap / box.h;
+            const tail = evenly(join(bezPts([[LANE_END, ly], [LANE_END + 0.035, ly], [CARD.x0 - 0.035, w.y], [CARD.x0, w.y]], 20), linePts([CARD.x0, w.y], [CARD.x1 - 0.005, w.y], 24)));
+            return { ...w, pts: lane.concat(tail.slice(1)), laneEnd: lane.length - 1, ripple: hash(['read', 'follow', 'skim'].indexOf(w.lane), 22), phase: hash(i, 21) };
+        });
+        waterCache = { key, strands };
+        return strands;
+    };
+    // Calm water: a slow ripple runs along the strand, the same for every strand of a lane so they stay
+    // parallel, and glints ride it; it thins out at the issue's right edge rather than stopping. `ramp`
+    // is its strength along x, to which the thinning out is added.
+    function water(st, rgb, alpha, width, upto, ft, ramp) {
+        const last = st.pts.length - 1, n = Math.min(last, upto);
+        if (n < 1 || alpha <= 0.01) return;
+        const amp = Math.min(1.8, box.h * 0.004), ph = st.ripple * 6.28 - ft * 2.4;
+        const pts = st.pts.map((p, i) => [p[0], p[1] + clamp(i / 30) * amp * Math.sin(i * 0.35 + ph)]);
+        const fadeFrom = last - 18, full = [...ramp, [pts[fadeFrom][0], ramp[ramp.length - 1][1]], [pts[last][0], 0]];
+        stream(span(pts, 0, n), rgb, alpha * 0.7, width, full);
+        glints(pts, n, rgb, alpha, width, ft, st.phase, (x) => rampAt(full, x));
     }
 
-    const storyEl = document.getElementById('story');
-    const editions = document.getElementById('edition-list');
-    const stepEls = [hero, ...document.querySelectorAll('#steps > li'), document.getElementById('editions')];
-    const narrow = matchMedia('(max-width: 720px)');
-    let active = 0;
-    function locate() {
-        // the reading line sits below the pinned drawing on narrow screens
-        const line = innerHeight * (narrow.matches ? 0.72 : 0.55);
-        let k = 1;
-        // a step starts when its sentence reaches the line, by which time the drawing is pinned
-        stepEls.forEach((el, i) => { if (i && el.querySelector('.say').getBoundingClientRect().top <= line) k = i + 1; });
-        // on a tall screen the page can end before the editions' heading reaches the line, so the whole list in view, or the page's end, starts them too
-        if (editions.getBoundingClientRect().bottom <= innerHeight || scrollY + innerHeight >= root.scrollHeight - 1) k = stepEls.length;
-        if (k === active) return;
-        active = k;
-        stepEls.forEach((el, i) => el.classList.toggle('active', i + 1 === k));
-        follow();
+    const pxFont = () => Math.max(10, Math.min(12, box.w * 0.012));
+    function label(text, nx, ny, rgb, alpha, align = 'left') {
+        if (alpha <= 0.03) return;
+        fx.font = `500 ${pxFont()}px ${MONO_FONT}`;
+        fx.textAlign = align; fx.textBaseline = 'middle';
+        fx.fillStyle = rgbaStr(rgb, alpha);
+        fx.fillText(text.toUpperCase(), X(nx), Y(ny));
     }
-    // under reduced motion nothing moves, so at every step the drawing shows where it ends
-    function follow() {
-        aim(REDUCED.matches ? 6 : active === 1 ? 0 : Math.min(6, active - 1));
-        editions.classList.toggle('wait', !REDUCED.matches && active < stepEls.length);
+    function rect(x0, y0, x1, y1, fill, line, alpha) {
+        if (alpha <= 0.01) return;
+        const x = X(x0), y = Y(y0), w = X(x1) - x, h = Y(y1) - y;
+        if (fill) { fx.fillStyle = rgbaStr(fill, alpha); fx.fillRect(x, y, w, h); }
+        if (line) { fx.strokeStyle = rgbaStr(line, alpha); fx.lineWidth = 1; fx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
     }
-    REDUCED.addEventListener('change', follow);
-    // The sentences change height with the language, so the active step is found again.
-    languageToggle.addEventListener('click', () => { setLanguage(root.lang === 'zh-Hant' ? 'en' : 'zh-Hant'); locate(); });
-    fig.classList.add('armed');
-    storyEl.classList.add('guided');
-    const cue = hero.querySelector('.scroll-cue');
+    const IRIS_PETAL = new Path2D('M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z');
+    // The mark is #c6ff3d in both themes; in light it sits on favicon.svg's dark plate (ui-language.md §2).
+    // `adapt` is how far the votes have changed it: its centre opens and a ring of accent settles round
+    // it, and stays. `beat` is a vote arriving now: the glow swells and the ring pushes out, then eases back.
+    function iris(spin, glow, adapt, beat, arrival) {
+        const r = irisR();
+        const cx = X(CYRIS[0]), cy = Y(CYRIS[1]);
+        const pool = fx.createRadialGradient(cx, cy, 0, cx, cy, r * 2.6);
+        pool.addColorStop(0, rgbaStr(FC.accent, FC.light ? 0.06 + 0.06 * glow + 0.06 * adapt + 0.12 * beat : 0.10 + 0.14 * glow + 0.08 * adapt + 0.22 * beat));
+        pool.addColorStop(1, rgbaStr(FC.accent, 0));
+        fx.fillStyle = pool;
+        fx.beginPath(); fx.arc(cx, cy, r * 2.6, 0, Math.PI * 2); fx.fill();
+        const half = FC.light ? r * 64 / 54 : r;
+        // `open` leaves a gap at the bottom of a ring, where the mark's name is.
+        const ring = (radius, alpha, width, open = 0) => {
+            if (alpha <= 0.01) return;
+            fx.strokeStyle = rgbaStr(FC.accent, alpha); fx.lineWidth = width;
+            fx.beginPath(); fx.arc(cx, cy, radius, Math.PI / 2 + open, Math.PI * 2.5 - open); fx.stroke();
+        };
+        // The first votes to arrive send one wave out from the mark, open where it passes the name.
+        if (arrival > 0 && arrival < 1) ring(half * (1.2 + 1.4 * arrival), 0.8 * (1 - arrival), 2, Math.PI * 0.25);
+        ring(half * (1.22 + 0.18 * beat), 0.6 * adapt + 0.3 * beat, 1.5 + beat);
+        if (FC.light) {
+            const c = half * 24 / 64;
+            fx.fillStyle = rgbaStr(FC.plate, 1);
+            fx.beginPath();
+            fx.moveTo(cx - half + c, cy - half);
+            fx.arcTo(cx + half, cy - half, cx + half, cy + half, c); fx.arcTo(cx + half, cy + half, cx - half, cy + half, c);
+            fx.arcTo(cx - half, cy + half, cx - half, cy - half, c); fx.arcTo(cx - half, cy - half, cx + half, cy - half, c);
+            fx.closePath(); fx.fill();
+        }
+        const s = (r / 54) * (1 + 0.05 * beat);
+        fx.save();
+        fx.translate(cx, cy); fx.rotate(spin); fx.scale(s, s); fx.translate(-64, -64);
+        fx.fillStyle = rgbaStr(FC.iris, 1);
+        for (let k = 0; k < 3; k++) {
+            fx.fill(IRIS_PETAL);
+            fx.translate(64, 64); fx.rotate(Math.PI * 2 / 3); fx.translate(-64, -64);
+        }
+        fx.beginPath(); fx.arc(64, 64, 12 + 5 * adapt, 0, Math.PI * 2); fx.fill();
+        fx.restore();
+        return half;
+    }
+    function voteMark(x, y, up, alpha) {
+        if (alpha <= 0.02) return;
+        const s = Math.max(4, Math.min(7, box.w * 0.007));
+        fx.fillStyle = rgbaStr(up ? FC.accent : FC.warn, alpha);
+        fx.beginPath();
+        if (up) { fx.moveTo(x, y - s); fx.lineTo(x + s, y + s * 0.7); fx.lineTo(x - s, y + s * 0.7); }
+        else { fx.moveTo(x, y + s); fx.lineTo(x + s, y - s * 0.7); fx.lineTo(x - s, y - s * 0.7); }
+        fx.closePath(); fx.fill();
+    }
+    // One of the issue's items, floating on its layer's water: an opaque card with a hairline edge.
+    function float(x, y, w, h, alpha) {
+        fx.fillStyle = rgbaStr(FC.card, alpha * 0.96); fx.fillRect(x, y, w, h);
+        fx.strokeStyle = rgbaStr(FC.line, alpha); fx.lineWidth = 1; fx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    }
+    function bar(x, y, w, rgb, alpha, thick = 2) { fx.fillStyle = rgbaStr(rgb, alpha); fx.fillRect(x, y - thick / 2, w, thick); }
+    // The reader at the end of delivery, in the page's line style: a head and shoulders.
+    const personSize = () => Math.max(5, Math.min(box.w * 0.016, box.h * 0.035));
+    function person(alpha) {
+        if (alpha <= 0.02) return;
+        const r = personSize(), x = X(PERSON[0]), y = Y(PERSON[1]);
+        fx.strokeStyle = rgbaStr(FC.text, alpha); fx.lineWidth = 1.5; fx.lineCap = 'round';
+        fx.beginPath(); fx.arc(x, y - r * 1.2, r, 0, Math.PI * 2); fx.stroke();
+        fx.beginPath(); fx.arc(x, y + r * 2.4, r * 2, Math.PI * 1.08, Math.PI * 1.92); fx.stroke();
+    }
+
+    function drawFlow(P, ft) {
+        if (!FW || !FH) return;
+        const dpr = flowCanvas.width / FW;
+        fx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        fx.globalCompositeOperation = 'source-over';
+        fx.globalAlpha = 1;
+        fx.clearRect(0, 0, FW, FH);
+        const L = copy[root.lang === 'zh-Hant' ? 'zh-Hant' : 'en'].flow;
+        // Whether this is the story's last frame, which reduced motion holds (tests/test_ui_spec.py reads it).
+        flowCanvas.dataset.frame = P >= END ? 'end' : 'story';
+        // A small box (a phone) draws less of the inflow.
+        const roomy = box.w >= 560 && box.h >= 280;
+        const glowMode = FC.light ? 'source-over' : 'lighter';
+        const gap = Math.max(3.5, Math.min(6, box.h * 0.011));
+        const font = pxFont();
+
+        // One weight per chapter: 01 in, 02 lanes, 03 digest, 04 reading, 05 votes, 06 evolving.
+        const aLanes = ease(clamp((P - 0.75) / 0.5));
+        const aDigest = ease(clamp((P - 1.75) / 0.5));
+        const aDeliver = ease(clamp((P - 2.85) / 0.4));
+        const reading = clamp((P - 3) / 0.15) * (1 - clamp((P - 3.85) / 0.15));
+        const focus = clamp((P - 3.1) / 0.7) * 2;
+        const aVotes = ease(clamp((P - 3.85) / 0.5));
+        // The votes reach Cyris once their streams are drawn all the way; Cyris then keeps the change.
+        const arrival = clamp((P - 4.35) / 0.6);
+        const adapt = ease(arrival);
+        const aNext = ease(clamp((P - 4.85) / 0.6));
+        // After the Stories rows have moved, one Topics card moves down into Glance.
+        const aDrop = ease(clamp((P - 5.2) / 0.5));
+        // How much each part stands out (EMPHASIS), eased across each chapter boundary as the reader
+        // scrolls. Reduced motion shows the whole story at once, every part at STILL_LEVEL.
+        const level = (part) => {
+            if (REDUCED.matches) return part === 'logo' ? 1 : STILL_LEVEL;
+            const t = EMPHASIS[part];
+            let v = t[0];
+            for (let k = 1; k < t.length; k++) v += (t[k] - t[k - 1]) * ease(clamp((P - k + 0.25) / 0.5));
+            return v;
+        };
+        const lNoise = level('noise'), lLanes = level('lanes'), lIssue = level('issue'), lDeliver = level('delivery'), lVotes = level('votes'), lLogo = level('logo');
+        // Text recedes less than strokes, so a receded label still reads as context.
+        const ink = (v) => 0.45 + 0.55 * v;
+        // While the reader reads (04) the layer being read comes forward out of the receded issue.
+        const layerLevel = (i) => Math.min(1, lIssue + reading * 0.5 * (1 - clamp(Math.abs(focus - i))));
+        const laneRgb = { read: FC.accent, follow: FC.text, skim: FC.dim };
+        const bob = (i) => Math.sin(ft * 1.3 + i * 1.7) * Math.min(2, box.h * 0.004);
+        // As the digest evolves, an upvoted item rises within Stories; it never leaves the layer.
+        const storyY = (i) => STORY_Y[0] + (STORY_Y[1] - STORY_Y[0]) * ([1, 2, 0][i] * aNext + i * (1 - aNext));
+
+        // 03: the issue's frame, under the water that runs through it.
+        rect(CARD.x0, CARD.y0, CARD.x1, CARD.y1, FC.card, FC.line, aDigest * (FC.light ? 1 : 0.9) * (0.5 + 0.5 * lIssue));
+
+        fx.globalCompositeOperation = glowMode;
+
+        // 01: the inflow, as noise.
+        NOISE.slice(0, roomy ? 32 : 20).forEach((n) => {
+            const pts = noisePts(n, ft);
+            const rgb = n.tone < 0.5 ? FC.dim : n.tone < 0.82 ? FC.text : FC.faint;
+            const a = (0.22 + 0.26 * n.tone) * (0.75 + 0.25 * Math.sin(ft * (5 + 6 * n.tone) + n.ph)) * lNoise;
+            stream(pts, rgb, a, n.width);
+            pulses(pts, rgb, a * 0.9, n.width, ft, n.speed, 1, 0.12);
+        });
+
+        // 02 and 03: calm water out of Cyris, parted into the three lanes, then on under the issue's
+        // layers. Along a strand its strength goes from the lanes' level to its layer's.
+        for (const st of waterStrands(gap)) {
+            const upto = st.laneEnd * aLanes + (st.pts.length - 1 - st.laneEnd) * aDigest;
+            const a = aLanes * (st.lane === 'read' ? 0.95 : 0.8);
+            const li = aDigest > 0.01 ? layerLevel(st.layer) : lLanes;
+            water(st, laneRgb[st.lane], a, 1.3, upto, ft, [[X(LANE_END), lLanes], [X(CARD.x0), li]]);
+        }
+
+        // 04: the issue reaches the reader: one arrow from the issue to them.
+        const pr = personSize();
+        const toYou = evenly([[X(CARD.x1) + 4, Y(PERSON[1])], [X(PERSON[0]) - pr * 2.6, Y(PERSON[1])]]);
+        if (aDeliver > 0.01) {
+            const n = (toYou.length - 1) * aDeliver;
+            stream(span(toYou, 0, n), FC.accent, aDeliver * 0.6 * lDeliver, 1.3);
+            glints(toYou, n, FC.accent, aDeliver * lDeliver, 1.3, ft, 0);
+        }
+
+        // 05: the reader's votes go back into Cyris as one dashed line along a routed path, up and down
+        // votes in turn. Under reduced motion ft stays 0, so the dashes stand still.
+        let beat = 0;
+        const route = voteRoute(pr);
+        if (aVotes > 0.01) {
+            const pts = part(route, 0, aVotes), run = ft * VOTE_PACE;
+            [[FC.accent, 0], [FC.warn, VOTE_PERIOD / 2]].forEach(([rgb, lag]) => {
+                fx.setLineDash([VOTE_DASH, VOTE_PERIOD - VOTE_DASH]);
+                fx.lineDashOffset = lag - run;
+                stream(pts, rgb, aVotes * lVotes, 1.6, null, true);
+                fx.setLineDash([]); fx.lineDashOffset = 0;
+            });
+            // Each dash that reaches Cyris makes it beat once.
+            if (aVotes > 0.98) {
+                let length = 0;
+                for (let i = 1; i < route.length; i++) length += Math.hypot(route[i][0] - route[i - 1][0], route[i][1] - route[i - 1][1]);
+                for (const lag of [0, VOTE_PERIOD / 2]) {
+                    const since = ((((run - lag + VOTE_DASH - length) % VOTE_PERIOD) + VOTE_PERIOD) % VOTE_PERIOD) / VOTE_PACE;
+                    beat = Math.max(beat, clamp(1 - since / VOTE_BEAT));
+                }
+            }
+            beat *= adapt;
+        }
+
+        fx.globalCompositeOperation = 'source-over';
+
+        // 03: the issue's items ride on the water. A Stories row is a title and its summary or excerpt;
+        // a Topics card two or more articles merged into one; a Glance row a single headline. A vote's
+        // mark stays as strong as the votes while they are the chapter.
+        if (aDigest > 0.01) {
+            const x0 = X(CARD.x0 + 0.04);
+            for (let i = 0; i < 3; i++) {
+                const y = Y(storyY(i)) + bob(i), h = STORY_H * box.h, w = X(CARD.x1 - 0.06) - x0, la = aDigest * layerLevel(0);
+                float(x0, y, w, h, la);
+                bar(x0 + 8, y + h * 0.36, w * 0.72, laneRgb[STORY_LANE[i]], la * 0.85);
+                bar(x0 + 8, y + h * 0.66, w * 0.5, FC.dim, la * 0.6, 1.5);
+                if (i === 2) voteMark(x0 + w - 12, y + h / 2, true, aVotes * Math.max(lVotes, layerLevel(0)));
+            }
+            // A Topics card at `t` of the way to its Glance slot: it shrinks to a row, its merge mark gives way
+            // to a single line, and it swings right on the way down, clear of the Glance name.
+            fx.font = `500 ${font}px ${MONO_FONT}`;
+            const swing = Math.max(0, X(CARD.x0 + 0.015) + fx.measureText(L.glance.toUpperCase()).width + 8 - x0);
+            const topic = (k, t) => {
+                const h = (TOPIC_H + (GLANCE_H - TOPIC_H) * t) * box.h, w0 = X(CARD.x1 - 0.08) - x0, w1 = X(CARD.x1 - 0.13) - x0;
+                const x = x0 + swing * Math.sin(Math.PI * t), w = w0 + (w1 - w0) * t;
+                const y = Y(TOPIC_Y[k] + (GLANCE_Y[2] - TOPIC_Y[k]) * t) + bob(k + 3);
+                const la = aDigest * (layerLevel(1) + (layerLevel(2) - layerLevel(1)) * t);
+                float(x, y, w, h, la);
+                fx.strokeStyle = rgbaStr(FC.text, la * 0.8 * (1 - t)); fx.lineWidth = 1.5;
+                fx.beginPath(); fx.moveTo(x + 8, y + h * 0.3); fx.lineTo(x + 18, y + h * 0.5); fx.lineTo(x + 8, y + h * 0.7); fx.moveTo(x + 18, y + h * 0.5); fx.lineTo(x + 24, y + h * 0.5); fx.stroke();
+                bar(x + 28, y + h * 0.5, w * 0.55, FC.text, la * 0.7 * (1 - t));
+                bar(x + 8, y + h * 0.5, w * 0.7, FC.dim, la * 0.8 * t, 1.5);
+                if (k === 1) voteMark(x + w - 12, y + h / 2, false, aVotes * Math.max(lVotes, layerLevel(1)) * (1 - t));
+            };
+            topic(0, 0);
+            GLANCE_Y.slice(0, 2).forEach((gy, k) => {
+                const y = Y(gy) + bob(k + 5), h = GLANCE_H * box.h, w = X(CARD.x1 - 0.10 - k * 0.05) - x0, la = aDigest * layerLevel(2);
+                float(x0, y, w, h, la);
+                bar(x0 + 8, y + h * 0.5, w * 0.7, FC.dim, la * 0.8, 1.5);
+            });
+            // 06: the second Topics card, left with one article, moves down into Glance.
+            topic(1, aDrop);
+        }
+
+        // The drawing names only what the story needs and the chapters' text does not say beside it: the
+        // sources, the lanes, the layers, the channels and the votes (owner, 2026-12-03). Each name sits
+        // clear of what it names: a lane's above its bundle, a layer's in the gap above its water, the
+        // channels' above and below their streams, the votes' beside the run that comes down into Cyris.
+        label(L.rss, 0, 0, FC.dim, 0.95 * ink(lNoise));
+        label(L.newsletters, 0, 1, FC.dim, 0.95 * ink(lNoise));
+        // A lane's name goes above its bundle, on the straight run, ending before the lanes turn into the
+        // issue. A name too long for that goes below, where nothing is in the way once the skim lane has
+        // bent down, so it can start sooner.
+        fx.font = `500 ${font}px ${MONO_FONT}`;
+        for (const lane of ['read', 'follow', 'skim']) {
+            const clear = (((WATER.filter((w) => w.lane === lane).length - 1) / 2) * gap + 8 + font / 2) / box.h, w = fx.measureText(L[lane].toUpperCase()).width;
+            const run = CYRIS[0] + laneRun() + 2 / box.w, x = Math.max(run, Math.min(CYRIS[0] + laneRun() + 10 / box.w, LANE_END - (w + 4) / box.w));
+            const below = X(x) + w > X(LANE_END) - 4;
+            label(L[lane], below ? CYRIS[0] + laneBend() + 0.01 + 8 / box.w : x, LANE_Y[lane] + (below ? clear : -clear), laneRgb[lane], aLanes * ink(lLanes));
+        }
+        if (aDigest > 0.01) {
+            label(L.stories, CARD.x0 + 0.015, LAYER_LABEL_Y[0], FC.accent, aDigest * ink(layerLevel(0)));
+            label(L.topics, CARD.x0 + 0.015, LAYER_LABEL_Y[1], FC.text, aDigest * ink(layerLevel(1)));
+            label(L.glance, CARD.x0 + 0.015, LAYER_LABEL_Y[2], FC.dim, aDigest * ink(layerLevel(2)));
+        }
+        // The arrow's name sits below the reader's shoulders, centred between the issue and the reader but
+        // kept 6px off the issue's edge and inside the box.
+        fx.font = `500 ${font}px ${MONO_FONT}`;
+        {
+            const w = fx.measureText(L.toYou.toUpperCase()).width;
+            const cx = Math.min(Math.max(X((CARD.x1 + PERSON[0]) / 2), X(CARD.x1) + 6 + w / 2), X(1) - w / 2);
+            label(L.toYou, (cx - box.x) / box.w, PERSON[1] + (pr * 2.4 + 8 + font / 2) / box.h, FC.text, aDeliver * ink(lDeliver), 'center');
+        }
+        person(aDeliver * lDeliver);
+        // The delivery arrow's head, at the reader.
+        if (aDeliver > 0.98) {
+            const [ex, ey] = toYou[toYou.length - 1], s = Math.max(4, Math.min(7, box.w * 0.007));
+            fx.strokeStyle = rgbaStr(FC.accent, 0.9 * lDeliver); fx.lineWidth = 1.6; fx.lineCap = 'round';
+            fx.beginPath(); fx.moveTo(ex - s * 0.9, ey - s); fx.lineTo(ex + s * 0.3, ey); fx.lineTo(ex - s * 0.9, ey + s); fx.stroke();
+        }
+        label(L.votes, CYRIS[0] + (gap * 0.9 + 12) / box.w, VOTE_LABEL_Y, FC.text, aVotes * ink(lVotes));
+
+        fx.globalAlpha = lLogo;
+        const half = iris(ft * 0.25, aLanes, adapt, beat, arrival);
+        fx.globalAlpha = 1;
+        // Where the votes go in: an arrowhead at the end of their path, on top of the glow.
+        if (aVotes > 0.98) {
+            const [ex, ey] = route[route.length - 1], s = Math.max(4, Math.min(7, box.w * 0.007));
+            fx.strokeStyle = rgbaStr(FC.text, 0.9 * lVotes); fx.lineWidth = 1.6; fx.lineCap = 'round';
+            fx.beginPath(); fx.moveTo(ex - s, ey - s * 0.9); fx.lineTo(ex, ey + s * 0.3); fx.lineTo(ex + s, ey - s * 0.9); fx.stroke();
+        }
+        fx.font = `600 ${font}px ${MONO_FONT}`;
+        fx.textAlign = 'center'; fx.textBaseline = 'top';
+        fx.fillStyle = rgbaStr(FC.text, ink(lLogo));
+        fx.fillText('CYRIS', X(CYRIS[0]), Y(CYRIS[1]) + half * 1.35 + 14);
+    }
+
+    let P = 0, T = 0, flowTime = 0, flowRaf = 0, flowLast = 0, flowVisible = false, activeStep = 0;
+    const navAnchors = [...document.querySelectorAll('.nav-links a[href^="#"]')].map((a) => ({ a, target: document.querySelector(a.getAttribute('href')) })).filter((x) => x.target);
+    const navProgress = document.getElementById('nav-progress');
+    const cue = document.querySelector('.scroll-cue');
+
+    function setActiveChapter(stepIdx) {
+        if (stepIdx === activeStep && chapters[stepIdx]?.classList.contains('active')) return;
+        activeStep = stepIdx;
+        chapters.forEach((ch, idx) => {
+            ch.classList.toggle('active', idx === stepIdx);
+            ch.classList.toggle('past', idx < stepIdx);
+        });
+        dockBtns.forEach((btn, idx) => btn.setAttribute('aria-current', idx === stepIdx ? 'step' : 'false'));
+    }
+
+    function updateScroll() {
+        const max = Math.max(1, root.scrollHeight - innerHeight);
+        if (navProgress) navProgress.style.transform = `scaleX(${clamp(scrollY / max).toFixed(4)})`;
+        if (cue) cue.classList.toggle('away', scrollY > 40);
+        const line = innerHeight * 0.4;
+        let current = null;
+        navAnchors.forEach(({ target }) => { if (target.getBoundingClientRect().top <= line) current = target; });
+        navAnchors.forEach(({ a, target }) => a.classList.toggle('current', target === current));
+
+        if (REDUCED.matches) return;
+        const barH = parseFloat(getComputedStyle(root).getPropertyValue('--bar-h')) || 60;
+        const maxTrack = Math.max(1, track.offsetHeight - stage.offsetHeight);
+        const u = clamp((barH - track.getBoundingClientRect().top) / maxTrack);
+        T = u * END;
+        setActiveChapter(Math.min(5, Math.floor(u * 6)));
+        if (!flowRaf && (flowVisible || Math.abs(T - P) > 0.002)) {
+            flowLast = 0;
+            flowRaf = requestAnimationFrame(flowStep);
+        }
+    }
+
+    function flowStep(ts) {
+        if (REDUCED.matches) { flowRaf = 0; flowLast = 0; P = END; T = END; drawFlow(P, 0); return; }
+        const dt = flowLast ? Math.min(0.05, (ts - flowLast) / 1000) : 0.016;
+        flowLast = ts;
+        flowTime += dt;
+        P += (T - P) * Math.min(1, dt * 8);
+        drawFlow(P, flowTime);
+        if (flowVisible || Math.abs(T - P) > 0.002) flowRaf = requestAnimationFrame(flowStep);
+        else { flowRaf = 0; flowLast = 0; }
+    }
+
+    dockBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const idx = +btn.dataset.jump;
+            const barH = parseFloat(getComputedStyle(root).getPropertyValue('--bar-h')) || 60;
+            const maxTrack = Math.max(1, track.offsetHeight - stage.offsetHeight);
+            const targetTop = track.getBoundingClientRect().top + scrollY - barH + ((idx + 0.5) / 6) * maxTrack;
+            window.scrollTo({ top: targetTop, behavior: REDUCED.matches ? 'auto' : 'smooth' });
+        });
+    });
+
+    if ('IntersectionObserver' in window) {
+        new IntersectionObserver((entries) => {
+            flowVisible = entries.some((e) => e.isIntersecting);
+            if (flowVisible && !REDUCED.matches && !flowRaf) { flowLast = 0; flowRaf = requestAnimationFrame(flowStep); }
+        }, { rootMargin: '140px 0px' }).observe(track);
+    }
+    new ResizeObserver(() => { resizeFlow(); drawFlow(REDUCED.matches ? END : P, flowTime); }).observe(flowCanvas);
+    // The sentences' height, and so the drawing's box, changes once the webfonts arrive.
+    document.fonts?.ready.then(() => { layoutFlow(); if (!flowRaf) drawFlow(REDUCED.matches ? END : P, flowTime); });
+
+    // ---- Waitlist ----
+    // Posts {email, language, cf-turnstile-response} as JSON to the hosted Worker's /waitlist
+    // (workers/app/src/hosted_waitlist.js), which answers {ok: true} or {code}; each code it can
+    // send is shown in the reader's language.
+    const waitlistSection = document.getElementById('waitlist');
+    const waitlistStage = document.getElementById('waitlist-stage');
+    const waitlistForm = document.getElementById('waitlist-form');
+    const waitlistEmail = document.getElementById('waitlist-email');
+    const waitlistTurnstile = document.getElementById('waitlist-turnstile');
+    const waitlistSubmit = document.getElementById('waitlist-submit');
+    const waitlistSubmitLabel = document.getElementById('waitlist-submit-label');
+    const waitlistStatus = document.getElementById('waitlist-status');
+    const waitlistStatusIcon = document.getElementById('waitlist-status-icon');
+    const waitlistStatusText = document.getElementById('waitlist-status-text');
+    const waitlistEndpoint = (waitlistForm.dataset.endpoint || '').trim();
+    const waitlistSitekey = (waitlistForm.dataset.sitekey || '').trim();
+    const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const ERROR_BY_CODE = { invalid_email: 'invalidEmail', missing_verification: 'missingVerification', verification_failed: 'verificationFailed', rate_limited: 'rateLimited', waitlist_full: 'full', waitlist_not_configured: 'unavailable', origin_refused: 'refused', invalid_body: 'failed', body_too_large: 'failed' };
+    const STATUS_ICONS = { info: '<circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 4.8v.4"/>', success: '<circle cx="8" cy="8" r="6.5"/><path d="M5.2 8.2 7.1 10.1 10.9 6.1"/>', error: '<circle cx="8" cy="8" r="6.5"/><path d="M8 4.7v4.1M8 11.2v.4"/>' };
+    let waitlistState = { key: waitlistSitekey ? '' : 'unavailable', kind: 'info', submitting: false };
+    let turnstileLoaded = false, turnstileWidgetId;
+    const renderWaitlistState = () => {
+        const lang = root.lang === 'zh-Hant' ? 'zh-Hant' : 'en';
+        const strings = copy[lang].waitlist;
+        waitlistSubmitLabel.textContent = waitlistState.submitting ? strings.submitting : strings.submit;
+        waitlistSubmit.disabled = !waitlistSitekey || waitlistState.submitting;
+        if (!waitlistState.key) { waitlistStatus.hidden = true; waitlistStatusText.textContent = ''; waitlistStatus.classList.remove('error', 'success'); return; }
+        waitlistStatus.hidden = false;
+        waitlistStatus.classList.toggle('error', waitlistState.kind === 'error');
+        waitlistStatus.classList.toggle('success', waitlistState.kind === 'success');
+        waitlistStatusIcon.innerHTML = STATUS_ICONS[waitlistState.kind] || STATUS_ICONS.info;
+        waitlistStatusText.textContent = strings[waitlistState.key] || strings.failed;
+    };
+    const setWaitlistStatus = (key, kind) => { waitlistState = { ...waitlistState, key, kind }; renderWaitlistState(); };
+    const mountTurnstile = () => {
+        if (!waitlistSitekey || !window.turnstile) return;
+        if (turnstileWidgetId !== undefined) { window.turnstile.remove(turnstileWidgetId); turnstileWidgetId = undefined; }
+        turnstileWidgetId = window.turnstile.render(waitlistTurnstile, { sitekey: waitlistSitekey, action: 'waitlist', theme: root.dataset.theme === 'light' ? 'light' : 'dark', language: root.lang === 'zh-Hant' ? 'zh-tw' : 'en' });
+    };
+    const loadTurnstile = () => {
+        if (!waitlistSitekey || turnstileLoaded) return;
+        turnstileLoaded = true;
+        window.onCyrisWaitlistTurnstile = mountTurnstile;
+        const s = document.createElement('script');
+        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onCyrisWaitlistTurnstile&render=explicit';
+        s.async = true; s.defer = true; document.head.appendChild(s);
+    };
+    if (waitlistSitekey) {
+        waitlistForm.addEventListener('focusin', loadTurnstile, { once: true });
+        if ('IntersectionObserver' in window) {
+            const obs = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) { obs.disconnect(); loadTurnstile(); } }, { rootMargin: '200px 0px' });
+            obs.observe(waitlistSection);
+        } else loadTurnstile();
+    }
+    if (!REDUCED.matches && matchMedia('(hover: hover) and (pointer: fine)').matches) {
+        waitlistStage.addEventListener('pointermove', (e) => {
+            const rect = waitlistStage.getBoundingClientRect();
+            waitlistStage.style.setProperty('--mx', `${(e.clientX - rect.left).toFixed(1)}px`);
+            waitlistStage.style.setProperty('--my', `${(e.clientY - rect.top).toFixed(1)}px`);
+        }, { passive: true });
+    }
+    waitlistEmail.addEventListener('input', () => waitlistEmail.removeAttribute('aria-invalid'));
+    waitlistForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!waitlistSitekey || waitlistState.submitting) return;
+        const email = waitlistEmail.value.trim();
+        if (!email || email.length > 254 || !EMAIL_PATTERN.test(email)) { waitlistEmail.setAttribute('aria-invalid', 'true'); setWaitlistStatus('invalidEmail', 'error'); waitlistEmail.focus(); return; }
+        const token = turnstileWidgetId !== undefined && window.turnstile ? window.turnstile.getResponse(turnstileWidgetId) || '' : '';
+        if (!token) { setWaitlistStatus('missingVerification', 'error'); return; }
+        waitlistState = { key: '', kind: 'info', submitting: true }; renderWaitlistState();
+        try {
+            const res = await fetch(waitlistEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, language: root.lang === 'zh-Hant' ? 'zh-Hant' : 'en', 'cf-turnstile-response': token }) });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.ok !== true) {
+                if (data.code === 'invalid_email') waitlistEmail.setAttribute('aria-invalid', 'true');
+                setWaitlistStatus(ERROR_BY_CODE[data.code] || (res.status === 429 ? 'rateLimited' : 'failed'), 'error');
+                return;
+            }
+            waitlistForm.reset();
+            waitlistEmail.removeAttribute('aria-invalid');
+            setWaitlistStatus('success', 'success');
+        } catch { setWaitlistStatus('failed', 'error'); }
+        finally {
+            waitlistState.submitting = false; renderWaitlistState();
+            if (turnstileWidgetId !== undefined && window.turnstile) window.turnstile.reset(turnstileWidgetId);
+        }
+    });
+
+    onTheme = () => { readColours(); if (!flowRaf) drawFlow(REDUCED.matches ? END : P, flowTime); mountTurnstile(); };
+    onLanguage = () => { renderWaitlistState(); layoutFlow(); if (!flowRaf) drawFlow(REDUCED.matches ? END : P, flowTime); mountTurnstile(); };
+    REDUCED.addEventListener('change', () => {
+        if (REDUCED.matches) { if (flowRaf) cancelAnimationFrame(flowRaf); flowRaf = 0; P = END; T = END; drawFlow(END, 0); }
+        else updateScroll();
+    });
     let queued = false;
-    addEventListener('scroll', () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; locate(); cue.classList.toggle('away', scrollY > 40); }); } }, {passive: true});
-    addEventListener('resize', locate);
-    show(0);
-    locate();
+    addEventListener('scroll', () => {
+        if (REDUCED.matches) { updateScroll(); return; }
+        if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; updateScroll(); }); }
+    }, { passive: true });
+    addEventListener('resize', updateScroll);
+
+    renderWaitlistState();
+    readColours();
+    resizeFlow();
+    if (REDUCED.matches) { P = END; T = END; drawFlow(END, 0); }
+    else { setActiveChapter(0); updateScroll(); drawFlow(P, flowTime); }
 })();
 </script>
 </body>
