@@ -20,8 +20,8 @@ from pathlib import Path
 from urllib.parse import urljoin
 
 import pytest
-from markupsafe import escape
 from aiohttp.test_utils import make_mocked_request
+from markupsafe import escape
 
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.config import SETTINGS_FIELDS
@@ -294,7 +294,10 @@ def test_a_long_url_in_a_mail_wraps_inside_the_inbox_panel(built) -> None:
     `.account-list` rules stay as the other panels have them."""
     for page in built["pages"].values():
         css = re.search(r"<style>(.*?)</style>", page["html"], re.DOTALL)[1]
-        grids = ".inbox-tab .form, .inbox-tab .field, .inbox-mail .panel-body, .inbox-mail .block, .inbox-mail .account-list"
+        grids = (
+            ".inbox-tab .form, .inbox-tab .field, .inbox-mail .panel-body,"
+            " .inbox-mail .block, .inbox-mail .account-list"
+        )
         assert grids + " { grid-template-columns: minmax(0, 1fr); }" in css
         assert 'class="tab inbox-tab" data-tab="inbox"' in page["html"]
         assert re.search(r"\.inbox-mail \.account-list li\s*\{[^}]*overflow-wrap:\s*anywhere", css)
@@ -306,8 +309,16 @@ def test_a_long_url_in_a_mail_wraps_inside_the_inbox_panel(built) -> None:
 def test_the_hosted_inbox_teaches_forwarding_from_gmail_in_both_languages(built) -> None:
     """The Inbox category states the whole flow (ADR-0062): subscribe with your own email, add the
     address under Gmail's Forwarding and POP/IMAP, open the verification message's link or enter its
-    code, then forward only newsletters with a filter. The local page, which has no Inbox, has none."""
-    keys = ["guide_label", "guide_subscribe", "guide_add", "guide_verify", "guide_filter", "confirm"]
+    code, then forward only newsletters with a filter. The local page, which has no Inbox, has
+    none."""
+    keys = [
+        "guide_label",
+        "guide_subscribe",
+        "guide_add",
+        "guide_verify",
+        "guide_filter",
+        "confirm",
+    ]
     for tag, page in built["pages"].items():
         for key in keys:
             assert str(escape(catalogs()[tag].texts[f"inbox.{key}"])) in page["html"], (tag, key)
