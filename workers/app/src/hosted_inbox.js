@@ -33,9 +33,14 @@ export const MAIL_READ = 200_000;
 // A confirmation code as mailers send one: 6 to 10 digits standing alone, so a year, a time or
 // a date's parts are none. Read from the subject and the text with every link taken out.
 const CODE = /(?<![\p{L}\p{N}])\p{Nd}{6,10}(?![\p{L}\p{N}])/gu;
-// A link written out in a mail's text, up to the first space or bracket; its trailing
-// punctuation is the sentence's (`trimStops`).
-const TEXT_LINK = /https?:\/\/[^\s<>"'()[\]{}]+/gi;
+// The stops a CJK sentence ends with and a URL never holds unescaped: a full stop, comma,
+// enumeration comma, semicolon, colon, exclamation and question mark, an ellipsis, and a closing
+// bracket or quote. Chinese and Japanese put no space after one, so a link written in the text ends
+// at the first of them, and not only at the last character.
+const FULLWIDTH_STOPS = "。，、；：！？．…）」』】》〉］｝";
+// A link written out in a mail's text, up to the first space, bracket or full-width stop; its
+// trailing ASCII punctuation is the sentence's (`trimStops`).
+const TEXT_LINK = new RegExp(`https?://[^\\s<>"'()[\\]{}${FULLWIDTH_STOPS}]+`, "gi");
 const STOPS = ".,;:!?";
 // The blocks of an HTML part that hold no text a reader sees: dropped up to their closing tag.
 const HIDDEN = new Set(["head", "script", "style", "template", "noscript"]);

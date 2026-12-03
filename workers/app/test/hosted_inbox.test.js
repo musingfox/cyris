@@ -217,6 +217,23 @@ describe("a waiting mail as the inbox shows it", () => {
     expect(view.codes).toEqual(["123456789", "556677"]);
   });
 
+  it("leaves a sentence's full-width stop out of a link written in the text", () => {
+    const view = mailView(
+      row({
+        text: [
+          "請開啟 https://mail.example/vf-184973?answer=184973。",
+          "或 https://mail.example/b，再回來；https://mail.example/c！https://mail.example/d？",
+          "（https://mail.example/e）「https://mail.example/f」 https://mail.example/g、 https://mail.example/h…",
+          "ASCII too: https://mail.example/i.",
+        ].join("\n"),
+      }),
+    );
+
+    expect(view.links.map((link) => link.url)).toEqual(
+      ["vf-184973?answer=184973", "b", "c", "d", "e", "f", "g", "h", "i"].map((path) => `https://mail.example/${path}`),
+    );
+  });
+
   it("is cut past its length, and holds at most so many links and codes", () => {
     const links = Array.from({ length: LINKS_SHOWN + 3 }, (_, n) => `https://news.example/${n}`);
     const codes = Array.from({ length: CODES_SHOWN + 3 }, (_, n) => String(100000 + n));
