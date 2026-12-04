@@ -1,13 +1,41 @@
 #!/usr/bin/env bash
+# The gate. With no argument it runs all of it, which is what CI, the release, the hosted deploy and
+# `just check` run. `deps`, `lint` and `fix` run one part, for the justfile and pre-commit.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-bun install --frozen-lockfile
-(cd workers/rss && bun install --frozen-lockfile)
-# The hosted Worker's email() handler parses with postal-mime, the newsletter Worker's dependency.
-(cd workers/newsletter && bun install --frozen-lockfile)
-uv run ruff check src/ tests/ scripts/
-uv run ruff format --check src/ tests/ scripts/
-uv run pytest
-# Advisory only: names a docs/architecture.md section whose covered paths changed while it did not.
-# It prints and never fails, and `|| true` keeps even a crash from changing this script's status.
-uv run python scripts/docs_path_reminder.py || true
+ruff_paths=(src/ tests/ scripts/)
+
+deps() {
+  bun install --frozen-lockfile
+  (cd workers/rss && bun install --frozen-lockfile)
+  # The hosted Worker's email() handler parses with postal-mime, the newsletter Worker's dependency.
+  (cd workers/newsletter && bun install --frozen-lockfile)
+  uv sync --locked --dev
+}
+
+lint() {
+  uv run --locked ruff check "${ruff_paths[@]}"
+  uv run --locked ruff format --check "${ruff_paths[@]}"
+}
+
+case "${1:-gate}" in
+  deps) deps ;;
+  lint) lint ;;
+  fix)
+    uv run --locked ruff check --fix "${ruff_paths[@]}"
+    uv run --locked ruff format "${ruff_paths[@]}"
+    ;;
+  gate)
+    deps
+    lint
+    # -rs names every skipped test: outside CI a missing tool skips, and a bare count hides which.
+    uv run --locked pytest -n auto --dist worksteal -rs
+    # Advisory only: names a docs/architecture.md section whose covered paths changed while it did
+    # not. It prints and never fails, and `|| true` keeps even a crash from changing the status.
+    uv run --locked python scripts/docs_path_reminder.py || true
+    ;;
+  *)
+    echo "usage: scripts/check.sh [deps|lint|fix]" >&2
+    exit 2
+    ;;
+esac
