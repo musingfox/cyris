@@ -40,6 +40,8 @@ without its `bun install`, or an entrypoint test without `dash`. A local green r
 without them has not run those tests; the gate's summary names each skip. The end-to-end
 suite fails without `uvx`; it does not skip.
 
+The gate runs pytest in parallel; `just test` runs it in one process.
+
 While you work, run a subset:
 
 ```sh
