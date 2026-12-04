@@ -44,6 +44,7 @@ NAMES = {
     "run",
     "token",
     "API",
+    "AI",
     "LLM",
     "HTTP",
     "RSS",
@@ -237,8 +238,8 @@ def test_the_digest_pages_footer_links_the_project_inside_its_sentence(tmp_path)
     html = _digest("zh-Hant", tmp_path)
 
     assert (
-        '由 <a href="https://readcyris.com/">Cyris</a> 產生 · 1,500 個 token · 3 次 API 呼叫'
-        in html
+        '由 <a href="https://readcyris.com/">Cyris</a> 產生 · 標題與摘要由 AI 模型撰寫，'
+        "可能有誤 · 1,500 個 token · 3 次 API 呼叫" in html
     )
 
 
