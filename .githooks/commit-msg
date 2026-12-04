@@ -9,8 +9,8 @@ set -euo pipefail
 COMMIT_MSG_FILE="$1"
 COMMIT_MSG=$(head -1 "$COMMIT_MSG_FILE")
 
-# Skip merge commits
-if echo "$COMMIT_MSG" | grep -qE '^Merge '; then
+# Skip the subjects git writes for merges and reverts
+if echo "$COMMIT_MSG" | grep -qE '^(Merge|Revert) '; then
   exit 0
 fi
 

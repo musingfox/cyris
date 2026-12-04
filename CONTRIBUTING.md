@@ -8,63 +8,54 @@ This guide is for people who want to change cyris. Coding agents read
 You need:
 
 - Python 3.12 or newer and [uv](https://github.com/astral-sh/uv).
+- [just](https://github.com/casey/just), which runs the recipes below.
 - [bun](https://bun.sh), which installs the JavaScript packages at the repo root and in
   `workers/rss/`.
 - Node.js on `PATH`, which runs the Worker test suites.
 - `uvx` on `PATH`. The end-to-end suite starts mitmproxy through it, and the first run
   downloads mitmproxy, so that run needs network access.
 
-Install the Python dependencies:
+Install the dependencies and enable the git hooks:
 
 ```sh
-uv sync --dev
+just setup
 ```
 
-`scripts/check.sh` runs both `bun install`s itself. To run cyris on your machine, follow
+To run cyris on your machine, follow
 [docs/install-local.md](docs/install-local.md).
 
 ## The gate
 
 ```sh
-scripts/check.sh
+just check
 ```
 
-It runs everything CI runs, plus ruff over `scripts/`. In order, it runs
-`bun install --frozen-lockfile` at the root and in `workers/rss/`, then `ruff check` and
-`ruff format --check` over `src/`, `tests/` and `scripts/`, then `uv run pytest`. Pytest
-also drives both Worker JavaScript suites and the end-to-end suite, which runs
-`cyris run` against fakes behind a local mitmproxy.
+It runs `scripts/check.sh`, which is also what CI, the release and the hosted deploy run.
+No git hook runs it, so run it yourself before you push. The script lists its steps. Pytest also drives both Worker JavaScript
+suites and the end-to-end suite, which runs `cyris run` against fakes behind a local
+mitmproxy.
 
 Outside CI, a test whose tool is missing skips instead of failing: a Worker suite
 without its `bun install`, or an entrypoint test without `dash`. A local green run
-without them has not run those tests. The end-to-end suite fails without `uvx`; it does
-not skip.
+without them has not run those tests; the gate's summary names each skip. The end-to-end
+suite fails without `uvx`; it does not skip.
 
 While you work, run a subset:
 
 ```sh
+# Lint and format checks, then fix what ruff can fix
+just lint
+just fix
+
 # One level: unit, integration or e2e
-uv run pytest -m unit
+just test -m unit
 
 # Unit tests, leaving out the guard files
-uv run pytest -m "unit and not guard"
+just test -m "unit and not guard"
 
-# The end-to-end suite
-uv run pytest -m e2e
-
-# One file
-uv run pytest tests/test_config.py
-
-# One test
-uv run pytest tests/test_config.py::TestLoadConfig::test_load_example_configs -v
-
-# Lint and format checks, over what the gate checks
-uv run ruff check src/ tests/ scripts/
-uv run ruff format --check src/ tests/ scripts/
-
-# Fix what ruff can fix
-uv run ruff check --fix src/ tests/ scripts/
-uv run ruff format src/ tests/ scripts/
+# One file, or one test
+just test tests/test_config.py
+just test tests/test_config.py::TestLoadConfig::test_load_example_configs -v
 ```
 
 ## Tests
@@ -81,32 +72,21 @@ Commit subjects follow [Conventional Commits](https://www.conventionalcommits.or
 a breaking change. The allowed types are `feat`, `fix`, `docs`, `style`, `refactor`,
 `perf`, `test`, `build`, `ci`, `chore` and `revert`. A subject is at most 72 characters.
 
-Two hooks in `.githooks/` check commits, but git does not run them until you enable
-them in your clone:
+`just setup` enables the hooks in `.githooks/`:
 
-```sh
-git config core.hooksPath .githooks
-```
-
-- `commit-msg` rejects a subject that breaks the rules above. It lets merge commits and
-  `fixup!` or `squash!` commits through.
+- `commit-msg` rejects a subject that breaks the rules above. It lets merge, revert,
+  `fixup!` and `squash!` subjects through.
 - `pre-commit` fails the commit when a staged file looks like a secret (it uses gitleaks
   when installed), is a private-key file, a `.env` file or a file named as a secret or
   credential, is larger than 500 KB, holds a merge-conflict marker or a no-commit marker
   (`NO_COMMIT_MARKERS` in the hook lists them), is a broken symlink, or is invalid JSON,
   YAML or TOML. It only warns about trailing whitespace, a missing final newline, mixed
-  line endings, and a `pyproject.toml` staged without its lock file. Then it runs `ruff
-  check` and `ruff format --check` over `src/` and `tests/`, and the full `uv run
-  pytest`, so each commit takes as long as the suite.
-
+  line endings, and a `pyproject.toml` staged without its lock file. Then it runs
+  `scripts/check.sh lint`.
 ## Pull requests and CI
 
-`.github/workflows/ci.yml` runs on every pull request and on every push to `main`. On
-Ubuntu it installs uv and bun, runs both `bun install`s and `uv sync --dev`, then
-`ruff check` and `ruff format --check` over `src/` and `tests/`, then `uv run pytest`,
-which there includes the Worker suites and the end-to-end suite. In CI a test whose tool
-is missing fails instead of skipping. Run `scripts/check.sh` before you push, since it
-covers all of this.
+`.github/workflows/ci.yml` runs `scripts/check.sh` on every pull request and on every
+push to `main`. In CI a test whose tool is missing fails instead of skipping.
 
 ## Before you change code
 
