@@ -168,6 +168,58 @@ def test_an_article_from_the_other_tenants_source_fails_the_tenant_that_stored_i
     ]
 
 
+def test_an_article_from_a_source_the_tenant_removed_passes_with_a_note(
+    tmp_path: Path, capsys
+) -> None:
+    removed = _report(
+        "bravo",
+        BRAVO["sources"],
+        stored_articles=[
+            {"source_name": "Quanta Magazine", "articles": 2},
+            {"source_name": "Daring Fireball", "articles": 1},
+        ],
+    )
+
+    assert check.problems(removed, [ALPHA]) == []
+    assert check.main(_files(tmp_path, ALPHA, removed)) == 0
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("PASS alpha")
+    assert out[1].startswith("PASS bravo")
+    assert out[2:] == ["NOTE bravo: articles from sources it no longer has: Daring Fireball"]
+
+
+def test_a_removed_source_is_only_noted_when_a_single_report_is_given(
+    tmp_path: Path, capsys
+) -> None:
+    stray = _report(
+        "alpha", ALPHA["sources"], stored_articles=[{"source_name": "Aeon", "articles": 1}]
+    )
+
+    assert check.main(_files(tmp_path, stray)) == 0
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("PASS alpha")
+    assert out[1:] == ["NOTE alpha: articles from sources it no longer has: Aeon"]
+
+
+def test_a_leak_fails_in_main_and_names_the_source(tmp_path: Path, capsys) -> None:
+    leaked = _report(
+        "alpha",
+        ALPHA["sources"],
+        stored_articles=[
+            {"source_name": "Aeon", "articles": 1},
+            {"source_name": "Daring Fireball", "articles": 1},
+        ],
+    )
+
+    assert check.main(_files(tmp_path, leaked, BRAVO)) == 1
+
+    out = capsys.readouterr().out
+    assert "FAIL alpha: articles from sources it was never given: Aeon" in out
+    assert "NOTE alpha: articles from sources it no longer has: Daring Fireball" in out
+
+
 @pytest.mark.parametrize(
     ("overrides", "problem"),
     [

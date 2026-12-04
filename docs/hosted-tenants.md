@@ -577,7 +577,10 @@ exits 1 when any tenant fails. A tenant passes when all of these hold:
 
 - its database holds at least one finished, non-dry `ok` run;
 - its database holds at least one issue;
-- every article it stored came from one of its own sources;
+- none of its stored articles came from a current source of the other tenant. Articles from a
+  source no tenant has now, such as one the tenant added and removed, do not fail it: the script
+  prints `NOTE <tenant>: articles from sources it no longer has: ...` and the verdict stays
+  `PASS`. A leak from a source the other tenant has since removed is not caught;
 - it shares no source with the other tenant;
 - its latest page answered 200;
 - the page's `cyris-issue` receipt names the issue the tenant saved last;

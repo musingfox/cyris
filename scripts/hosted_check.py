@@ -8,9 +8,20 @@ Worker serves that tenant's readers at `/` on its reader host, as the operator's
 `GET /hosted/tenants/<tenant>/page` answers it; `scripts/hosted.sh check` fetches both from the
 operator host and writes the page only when it answered 200. This script makes no request itself.
 A tenant passes when its database holds at least one finished, non-dry `ok` run and at least one
-issue, every article it stored came from one of its own sources, and its page is its own newest
-issue. The seed gives no two tenants a source in common, so an article another
-tenant's run fetched would show up here as a source this tenant was never given.
+issue, none of its stored articles came from a current source of another tenant in the same
+invocation, and its page is its own newest issue. The seed gives no two tenants a source in
+common, so an article another tenant's run fetched would show up here as one of that tenant's
+sources.
+
+The source rule compares against the other reports' current sources, not only the tenant's own,
+because a tenant may add a source and later remove it, and its stored articles keep that source's
+name. Articles from a source that no report currently lists are not a failure: the tenant gets
+one `NOTE` line naming them ("articles from sources it no longer has") and keeps its verdict.
+With a single report there is no other tenant to compare with, so every source the tenant no
+longer has is a note, never a failure. The blind spot: an article leaked from a source that
+another tenant has since removed looks like a removed source of the tenant that holds it, so it
+is only noted. Run the check with every tenant's report, and soon after the first runs, to keep
+it narrow.
 
 The page is the tenant's when its receipt (`<meta name="cyris-issue">`) names the issue the
 tenant saved last, and its SHA-256 is the one the tenant's own database reports for that page
@@ -34,6 +45,19 @@ RECEIPT = re.compile(rb'<meta name="cyris-issue" content="([^"]*)">')
 TYPE_SIZE = re.compile(rb"<style>html:root\{--type-scale:[0-9.]+\}</style>")
 
 
+def stored_elsewhere(report: dict, others: list[dict]) -> tuple[list[str], list[str]]:
+    """The stored articles' sources that are not the tenant's own: (another tenant's, no one's).
+
+    The first are a leak; the second are sources the tenant once had, noted but not failed.
+    """
+    own = set(report.get("sources", []))
+    theirs = {name for other in others for name in other.get("sources", [])}
+    stored = {row.get("source_name") for row in report.get("stored_articles", [])} - own
+    leaked = sorted(str(name) for name in stored & theirs)
+    gone = sorted(str(name) for name in stored - theirs)
+    return leaked, gone
+
+
 def problems(report: dict, others: list[dict]) -> list[str]:
     """What keeps `report`'s tenant from passing; empty when it passes."""
     found: list[str] = []
@@ -46,8 +70,7 @@ def problems(report: dict, others: list[dict]) -> list[str]:
         found.append(f"no finished ok run (runs: {statuses})")
     if not report.get("digests"):
         found.append("no issue in digests")
-    stored = {row.get("source_name") for row in report.get("stored_articles", [])}
-    if foreign := sorted(str(name) for name in stored - own):
+    if foreign := stored_elsewhere(report, others)[0]:
         found.append(f"articles from sources it was never given: {', '.join(foreign)}")
     for other in others:
         if shared := sorted(own & set(other.get("sources", []))):
@@ -99,6 +122,8 @@ def main(paths: list[str]) -> int:
                 f"PASS {tenant}: {runs} run(s), {issues} issue(s), only its own sources, "
                 "and its latest page is its own newest issue"
             )
+        if gone := stored_elsewhere(report, others)[1]:
+            print(f"NOTE {tenant}: articles from sources it no longer has: {', '.join(gone)}")
     return 1 if failed else 0
 
 
