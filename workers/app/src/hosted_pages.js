@@ -15,6 +15,7 @@
 //   /interest                  the interest map the tenant's last run drew (ADR-0048); off for
 //                              now, which the router answers as no page (INTEREST_MAP_ENABLED)
 
+import LEGAL from "./hosted_legal.json";
 import { sized } from "./router.js";
 
 // An issue's reader URL, and its raw page's: the date without dashes, the period's number.
@@ -28,25 +29,18 @@ export const ISSUE_ROUTE = /^\/(\d{4})(\d{2})(\d{2})-(\d)(-raw)?$/;
 // grade A: the reader URL's shape, the owner's (2026-11-23, ADR-0029).
 export const ISSUE_PERIODS = { 1: "morning", 2: "evening" };
 
-// How many UTC days of issues a tenant's export carries the pages of: the dump's own date and the
-// days before it, this many in all. An older issue's page and raw page are left out of the
-// export; its `digests` row is not, and a restored tenant's next run renders both again from it
-// with that run's templates (run_digest.py `_republish_missing`). The pages were 42% of a heavy
-// tenant's dump uncompressed and grew with every issue toward the most a dump may be
-// (sqlite_dump.js MAX_DUMP_BYTES).
-// grade A: a restored tenant's last two weeks of issues come back as they were, and the export
-// stops growing with every page (owner, 2026-12-04, ADR-0066).
-export const EXPORTED_ISSUE_DAYS = 14;
-
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// The stored pages of every issue dated before the EXPORTED_ISSUE_DAYS UTC days ending on `now`'s
-// date, as the `{where, params}` a dump of `hosted_pages` leaves out (sqlite_dump.js `leaveOut`):
-// each issue's page and its raw page, by the date its file name starts with (`storedPath`). The
-// archive, the icon, the interest map and any page of another shape are kept, whatever their age,
-// and so is an issue dated after `now`, in a time zone ahead of UTC.
+// The stored pages of every issue dated before the `exported_issue_days` UTC days ending on `now`'s
+// date, that date and the days before it (hosted_legal.json, ADR-0066), as the `{where, params}` a
+// dump of `hosted_pages` leaves out (sqlite_dump.js `leaveOut`): each issue's page and its raw
+// page, by the date its file name starts with (`storedPath`). Its `digests` row is not left out,
+// and a restored tenant's first run renders both pages again from it with that run's templates
+// (run_digest.py `_republish_missing`). The archive, the icon, the interest map and any page of
+// another shape are kept, whatever their age, and so is an issue dated after `now`, in a time zone
+// ahead of UTC.
 export function oldIssuePages(now) {
-  const first = new Date(now.getTime() - (EXPORTED_ISSUE_DAYS - 1) * DAY_MS).toISOString().slice(0, 10);
+  const first = new Date(now.getTime() - (LEGAL.exported_issue_days - 1) * DAY_MS).toISOString().slice(0, 10);
   const endings = Object.values(ISSUE_PERIODS).flatMap((period) => [`-${period}.html`, `-${period}-raw.html`]);
   return {
     where:

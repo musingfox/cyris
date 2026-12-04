@@ -11,6 +11,7 @@ import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.s
 import { pollFeeds } from "../../rss/src/buffer.js";
 import { loadFeeds } from "../../rss/src/feeds.js";
 import { COUNTED_SOURCES, POLICY, urlRefusal } from "./hosted_settings_rules.js";
+import LEGAL from "./hosted_legal.json";
 
 // D1's prepare/bind/all/first/run/batch over a Durable Object's storage, which is what buffer.js
 // and feeds.js are written against. `changes` is the difference of two `total_changes()`
@@ -36,23 +37,15 @@ export function d1Handle(storage) {
   };
 }
 
-// grade A: matches the 30-day operator backup retention, so a tenant's archived text is not kept
-// live past the oldest copy the operator could restore it from. Counted from `first_seen_at`.
-export const CONTENT_KEPT_DAYS = 30;
-
-// grade A: a bound on the rows one poll rewrites, so the first pass over a tenant's years of archive
-// holds its object for a few hundred small updates, not all of them at once. At one poll an hour
-// this clears 12,000 rows a day, far more than a tenant's feeds add, so a backlog drains in days.
-export const CONTENT_CLEAR_BATCH = 500;
-
 // The archive's content, emptied for a row nobody acted on: `stored_articles.content` of a row whose
 // `triaged_at` is NULL (no human decision, so nothing a person chose is altered) and whose
-// `first_seen_at`, the time its run stored it (schema.sql), is over CONTENT_KEPT_DAYS ago. Every
+// `first_seen_at`, the time its run stored it (schema.sql), is over `content_kept_days` ago. Every
 // other column stays, the title and url a vote's similarity reads among them. `content` is NOT NULL,
 // so it becomes ''. Rows already empty are left out of the match, so a batch is spent only on rows
-// that change; the oldest go first. Answers how many rows it emptied.
+// that change; the oldest go first, at most `content_clear_batch` a poll. Both numbers, and why
+// each is what it is, are hosted_legal.json's (ADR-0066). Answers how many rows it emptied.
 export function clearArchivedContent(storage, { now = Date.now() } = {}) {
-  const cutoff = new Date(now - CONTENT_KEPT_DAYS * 86400_000).toISOString();
+  const cutoff = new Date(now - LEGAL.content_kept_days * 86400_000).toISOString();
   const sql = storage.sql;
   const before = sql.exec("SELECT total_changes() AS n").one().n;
   sql
@@ -62,7 +55,7 @@ export function clearArchivedContent(storage, { now = Date.now() } = {}) {
          WHERE triaged_at IS NULL AND first_seen_at < ? AND content != ''
          ORDER BY first_seen_at LIMIT ?)`,
       cutoff,
-      CONTENT_CLEAR_BATCH,
+      LEGAL.content_clear_batch,
     )
     .toArray();
   return sql.exec("SELECT total_changes() AS n").one().n - before;

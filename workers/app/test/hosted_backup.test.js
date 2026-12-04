@@ -388,13 +388,21 @@ describe("the operator's restore of one export", () => {
     expect(answer).toMatchObject({ tenant: "alpha-restored", from: "alpha", date: DAY, key: `${DAY}/alpha.jsonl.gz` });
     expect(answer.restored.sources).toBe(1);
     expect(answer.issue_pages_left_out).toBe(0);
+    expect(answer.buffer_rows_left_out).toBe(0);
     expect(tableRows(bound.TENANT_DB.getByName("alpha-restored"))).toEqual(tableRows(alpha));
     // Registering it is the operator's next, separate step.
     expect(await tenantRegistry(env).tenant("alpha-restored")).toBeNull();
   });
 
-  it("restores an export without its older issues' pages, says how many it left out, and keeps every issue", async () => {
+  it("restores an export without its older issues' pages or its buffer's rows, says how many, and keeps every issue", async () => {
     const alpha = await tenant(bound, "alpha");
+    for (const i of [1, 2, 3]) {
+      alpha.query("INSERT INTO articles (url, title, content, published_at, source_name, fetched_at) VALUES (?, '', '', ?, 'alpha news', ?)", [
+        `https://alpha.test/${i}`,
+        STAMP,
+        STAMP,
+      ]);
+    }
     // The backup's day is DAY, so its window starts 13 days before it: 2026-11-09.
     const issues = [["2026-11-01", "morning"], ["2026-11-08", "evening"], ["2026-11-09", "morning"], [DAY, "morning"]];
     for (const [date, period] of issues) {
@@ -412,7 +420,10 @@ describe("the operator's restore of one export", () => {
     const answer = await restoreExport(env, { date: DAY, from: "alpha", into: "alpha-restored" });
 
     expect(answer.issue_pages_left_out).toBe(4);
+    expect(answer.buffer_rows_left_out).toBe(3);
     const restored = bound.TENANT_DB.getByName("alpha-restored");
+    // The buffer's table is there, empty, for the next poll to fill.
+    expect(restored.tables().articles).toBe(0);
     expect(restored.query("SELECT path FROM hosted_pages ORDER BY path").rows.map((row) => row.path)).toEqual([
       "/2026-11-09-morning-raw.html",
       "/2026-11-09-morning.html",
@@ -422,8 +433,8 @@ describe("the operator's restore of one export", () => {
     ]);
     // Every issue's content is restored, the left-out pages' too, for the next run to render again.
     expect(tableRows(restored).digests).toEqual(tableRows(alpha).digests);
-    const { hosted_pages: _pages, ...rest } = tableRows(restored);
-    const { hosted_pages: _all, ...source } = tableRows(alpha);
+    const { hosted_pages: _pages, articles: _empty, ...rest } = tableRows(restored);
+    const { hosted_pages: _all, articles: _buffered, ...source } = tableRows(alpha);
     expect(rest).toEqual(source);
   });
 

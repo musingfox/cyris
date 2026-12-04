@@ -13,12 +13,12 @@ decision-makers: ""
 > alerts for R2 and for an export, and the restore still stand.
 >
 > Superseded in part by
-> [ADR-0066](0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md)
-> (2026-12-04). A tenant's export leaves out the pages of its issues older than 14 days, and its
-> end line counts them in `left_out`, so the same data dumps to the same bytes only on the same UTC
-> date. The second copy is a daily pull to the operator's own machine, 7 daily and 4 weekly copies,
-> not yet built. R2 keeps 30 days. The rest of the format, the schedule, the check, the alerts and
-> the restore still stand.
+> [ADR-0066](0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)
+> (2026-12-04). A tenant's export leaves out the pages of its issues older than 14 days and every
+> row of its RSS buffer, and its end line counts them in `left_out`, so the same data dumps to the
+> same bytes only on the same UTC date. The second copy is a daily pull to the operator's own
+> machine, not yet built. R2 keeps 30 days. The rest of the format, the schedule, the check, the
+> alerts and the restore still stand.
 
 ## Context and Problem Statement
 

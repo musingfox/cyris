@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import worker from "../src/hosted.js";
-import { CONTENT_CLEAR_BATCH } from "../src/tenant_buffer.js";
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
@@ -387,7 +387,7 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
     it("clears at most one batch a poll, oldest first, and finishes the rest at the next", async () => {
       await register("alpha");
       const db = seeded(bound.TENANT_DB, "alpha", ["north"]);
-      const batch = CONTENT_CLEAR_BATCH;
+      const batch = LEGAL.content_clear_batch;
       for (let i = 0; i < batch + 2; i++) archive(db, `https://north.test/old-${String(i).padStart(4, "0")}`, { age: 60 * DAY - i * HOUR });
       serve({});
       const left = () => db.query("SELECT count(*) AS n FROM stored_articles WHERE content != ''").rows[0].n;
@@ -403,6 +403,30 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
       vi.setSystemTime(new Date(now + HOUR));
       await tick(bound);
       expect(left()).toBe(0);
+    });
+
+    it("takes its age and its batch from content_kept_days and content_clear_batch in hosted_legal.json", async () => {
+      await register("alpha");
+      const db = seeded(bound.TENANT_DB, "alpha", ["north"]);
+      for (const age of [12, 11, 9]) archive(db, `https://north.test/${age}-days`, { age: age * DAY });
+      serve({});
+      const { content_kept_days: days, content_clear_batch: batch } = LEGAL;
+      const cleared = () => db.query("SELECT url FROM stored_articles WHERE content = '' ORDER BY url").rows.map((row) => row.url);
+
+      try {
+        LEGAL.content_kept_days = 10;
+        LEGAL.content_clear_batch = 1;
+        await tick(bound);
+        // One row a poll, the oldest first, and never one younger than ten days.
+        expect(cleared()).toEqual(["https://north.test/12-days"]);
+        vi.setSystemTime(new Date(now + HOUR));
+        await tick(bound);
+        vi.setSystemTime(new Date(now + 2 * HOUR));
+        await tick(bound);
+        expect(cleared()).toEqual(["https://north.test/11-days", "https://north.test/12-days"]);
+      } finally {
+        Object.assign(LEGAL, { content_kept_days: days, content_clear_batch: batch });
+      }
     });
   });
 

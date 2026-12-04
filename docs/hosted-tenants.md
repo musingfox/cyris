@@ -468,7 +468,10 @@ scripts/hosted.sh poll
 
 This runs `POST /hosted/tenants/<tenant>/poll` for each tenant. Each answer is that one poll:
 `feeds`, `fetches` (the feed requests it made), `entries`, `fresh` (the entries dated inside the
-8-day window), `written` (the new rows), and `failures`, one line per feed that failed. A tenant
+8-day window), `written` (the new rows), `failures`, one line per feed that failed, and
+`contentCleared`. That last one counts the archived articles whose text the poll emptied: those no
+reader triaged, first seen over `content_kept_days` (30) days ago, at most `content_clear_batch`
+(500) a poll. Both numbers are keys of `workers/app/src/hosted_legal.json` (ADR-0066). A tenant
 whose poll failed answers 502 with the reason. A paused tenant answers 409.
 
 To measure one real tick, run `scripts/hosted.sh tail` and wait for the top of an hour.
@@ -479,7 +482,7 @@ unverified*):
   `failed_polls`, `feeds`, `feed_fetches` (the feed requests the tenants' polls made),
   `max_tenant_fetches` (the most any one tenant's poll made), `written`, `queued` (the runs it
   queued), `object_calls` (the Durable Object calls the tick made itself) and `wall_ms`;
-- one `rss poll` line per tenant, with its own counts;
+- one `rss poll` line per tenant, with its own counts, `content_cleared` among them;
 - the CPU time and wall time of each invocation, which Workers Logs puts in the invocation log.
   That covers the scheduled invocation and each tenant's `TenantDb` invocation, where the
   fetching and parsing happen. `wrangler tail` may show the same, *unverified*.
@@ -1123,7 +1126,8 @@ The settings page's Account category, on the hosted page alone
 - **Export data** mails the reader a link, from `CYRIS_HOSTED_MAIL_FROM` with its reply to
   `contacts.support`, good for 15 minutes and once. Opened in any browser, signed in or not, and
   pressed, it downloads the tenant's database as the daily backup exports it: every issue's
-  content, and the pages of the last 14 days' issues only (ADR-0066).
+  content, the pages of the last 14 days' issues only, and none of the RSS buffer's rows
+  (ADR-0066).
 - **Sign out of all devices** ends every session of the tenant at once.
 - **Delete account** mails a link the same way. Once pressed, the tenant is `pending_deletion` for
   `deletion_grace_days` (14) days (*What the Worker refuses*), the reader is mailed the day it is due
@@ -1366,11 +1370,10 @@ then the registry.
 Each export goes to the R2 bucket `cyris-hosted-backup`
 ([ADR-0041](decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md),
 [ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md),
-[ADR-0066](decisions/0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md)).
+[ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
 That bucket is in the Cloudflare account, so no copy outlives the account itself. The owner has
-decided on a second copy: a daily pull of each day's exports to the operator's own machine, keeping
-7 daily and 4 weekly copies. That pull is not built yet, and the privacy policy has to say so
-before it runs (ADR-0066):
+decided on a second copy, a daily pull of each day's exports to the operator's own machine. That
+pull is not built yet, and the privacy policy has to say so before it runs (ADR-0066):
 
 ```
 <YYYY-MM-DD>/<tenant>.jsonl.gz
@@ -1378,18 +1381,27 @@ before it runs (ADR-0066):
 ```
 
 Each file is a gzip of JSON lines, every table of that database with its rows, indexes, triggers
-and views, but for one thing. A tenant's export leaves out the pages of its issues older than 14
-days (`EXPORTED_ISSUE_DAYS`): each issue page and raw page dated before the 14 UTC days that end on
-the export's date. It keeps every other page, such as the archive and the icon, and every issue's
-`digests` row. Its last line counts the pages left out (`left_out`). The pages a restore leaves
-missing are rebuilt by the tenant's first run (11.3).
+and views, with two exceptions in a tenant's export:
+
+- It leaves out the pages of its issues older than `exported_issue_days` (14): each issue page and
+  raw page dated before the 14 UTC days that end on the export's date. It keeps every other page,
+  such as the archive and the icon, and every issue's `digests` row. A restore's missing pages are
+  rebuilt by the tenant's first run (11.3).
+- It leaves out every row of the RSS buffer, `articles`, and keeps the table. The tenant's next
+  poll refills it from its feeds, and what a run took from it is already in `stored_articles`.
+
+Its last line counts the rows left out, by table (`left_out`). `exported_issue_days`, and
+`backup_days` below, are keys of `workers/app/src/hosted_legal.json`, which holds the export and
+archive retention numbers: change one there and redeploy (ADR-0066). The RSS buffer's 8 days and
+the session and audit periods are still constants in code.
 
 Each step that fails is posted to the operator's webhook with the tenant (or
 `_registry`) in front and the step in the headline: the export or the R2 write. The next
 tenant's export goes on. A backup whose R2 writes all succeed posts nothing. A tenant whose
 export is over 32 MiB compressed fails its export with an alert every day until the dump streams
-(ADR-0041). The window slows a heavy tenant's growth but does not stop it: at the rates measured on
-2026-12-04, `bravo` reaches that limit about 2027-02-25 and `alpha` about 2027-03-22 (ADR-0066).
+(ADR-0041). The window, the buffer left out and the content clearing slow a heavy tenant's growth but do
+not stop it; ADR-0066 estimates the limit is reached between mid-2027 and 2028, to be replaced
+by per-table sizes measured from a real export.
 
 A backup that never ran, because its tick was skipped, or that was cut off by the cron's
 15-minute limit, sends none of those alerts. So the tick two hours later, at 06:00 UTC
@@ -1456,14 +1468,15 @@ id the registry already holds, of any status, a deleted one's included, or whose
 holds a table. It refuses with 400 an
 id no tenant may take, and with 404 a day with no export; in each case it writes nothing. The
 answer lists each table with the rows it restored in `restored`. Its `issue_pages_left_out` counts
-the pages of older issues the export left out (11). The restore is one transaction, so a restore
+the pages of older issues the export left out, and `buffer_rows_left_out` the RSS buffer's rows
+(11). The restore is one transaction, so a restore
 that fails leaves the new id empty, and running it again is safe. Registering the id paused lets
 the operator's routes read it while no tick polls or runs it.
 
 To check the drill, run `scripts/hosted.sh check` right after 11.2's `backup`, before the next
 hour's tick polls `alpha` again. Its report for `alpha` lists `tables`, each with its row count.
-The restore's `restored` must list the same tables with the same counts. The one exception is
-`hosted_pages`, which is short by exactly `issue_pages_left_out`. To compare rows rather
+The restore's `restored` must list the same tables with the same counts, with two exceptions.
+`hosted_pages` is short by exactly `issue_pages_left_out`, and `articles`, the buffer, is 0. To compare rows rather
 than counts, `cyris --tenant alpha-restored` (step 8, *Reading or changing one tenant from the
 CLI*) reads the registered, paused id the way `cyris --tenant alpha` reads `alpha`. To replace a lost tenant, revoke its reader from the old id and invite them to the new one (step 10), and
 resume it with `register alpha-restored active`. Give it a schedule (step 5) and a newsletter

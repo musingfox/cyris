@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EXPORTED_ISSUE_DAYS } from "../src/hosted_pages.js";
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import { DUMP_FORMAT, DUMP_VERSION, MAX_DUMP_BYTES, PAGE_ROWS, dumpLimit, dumpObject } from "../src/sqlite_dump.js";
 import { isTenantTable, quotedName } from "../src/tenant_db.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, registryObject, tenantDb } from "./sql_storage.js";
@@ -148,11 +148,12 @@ describe("a hosted database's dump", () => {
     vi.useRealTimers();
   });
 
+  // The dump itself, with nothing left out: what a tenant's export leaves out is its own tests'.
   it("restores into an empty object with every table's rows and every schema entry as they were", async () => {
     const source = seededTenant();
     const target = tenantDb();
 
-    const answer = await target.db.restoreDump(await source.db.exportDump());
+    const answer = await target.db.restoreDump(await dumpObject(source.db.ctx));
 
     expect(contents(target.sql)).toEqual(contents(source.sql));
     expect(answer.restored.articles).toBe(2 * PAGE_ROWS + 6);
@@ -165,12 +166,14 @@ describe("a hosted database's dump", () => {
 
   it("is the same bytes for the same data, its restored copy's included", async () => {
     const source = seededTenant();
-    const first = await source.db.exportDump();
+    const first = await dumpObject(source.db.ctx);
     const target = tenantDb();
     await target.db.restoreDump(first);
 
-    expect(await source.db.exportDump()).toEqual(first);
-    expect(await target.db.exportDump()).toEqual(first);
+    expect(await dumpObject(source.db.ctx)).toEqual(first);
+    expect(await dumpObject(target.db.ctx)).toEqual(first);
+    // A tenant's export, which leaves rows out, is the same bytes on the same day too.
+    expect(await source.db.exportDump()).toEqual(await source.db.exportDump());
   });
 
   it("is JSON lines: a header, each table and its rows, the schema, then an end line that counts them", async () => {
@@ -353,8 +356,8 @@ describe("a hosted database's dump", () => {
     db.query(HOSTED_SCHEMA_SQL);
     const now = new Date("2026-12-04T04:00:00Z");
     const dayBefore = (days) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const first = dayBefore(EXPORTED_ISSUE_DAYS - 1);
-    const older = dayBefore(EXPORTED_ISSUE_DAYS);
+    const first = dayBefore(LEGAL.exported_issue_days - 1);
+    const older = dayBefore(LEGAL.exported_issue_days);
     const pages = {
       kept: [
         "/index.html",
@@ -383,8 +386,8 @@ describe("a hosted database's dump", () => {
     const target = tenantDb();
     const answer = await target.db.restoreDump(bytes);
 
-    expect(end.left_out).toEqual({ hosted_pages: pages.left.length });
-    expect(answer.left_out).toEqual({ hosted_pages: pages.left.length });
+    expect(end.left_out).toEqual({ articles: 0, hosted_pages: pages.left.length });
+    expect(answer.left_out).toEqual({ articles: 0, hosted_pages: pages.left.length });
     expect(answer.restored.hosted_pages).toBe(pages.kept.length);
     const paths = target.db.query("SELECT path FROM hosted_pages ORDER BY path").rows.map((row) => row.path);
     expect(paths).toEqual([...pages.kept].sort());
@@ -393,7 +396,7 @@ describe("a hosted database's dump", () => {
     expect(db.query("SELECT count(*) AS n FROM hosted_pages").rows).toEqual([{ n: pages.kept.length + pages.left.length }]);
     // A day later the window has moved on by one day, and the same tenant's export says so.
     const later = await db.exportDump({ now: new Date(now.getTime() + 24 * 60 * 60 * 1000) });
-    expect(JSON.parse((await gunzip(later)).trim().split("\n").at(-1)).end.left_out).toEqual({ hosted_pages: pages.left.length + 2 });
+    expect(JSON.parse((await gunzip(later)).trim().split("\n").at(-1)).end.left_out.hosted_pages).toBe(pages.left.length + 2);
   });
 
   it("of a tenant dates its window by the clock when it is given no day", async () => {
@@ -404,9 +407,54 @@ describe("a hosted database's dump", () => {
     const end = async () => JSON.parse((await gunzip(await db.exportDump())).trim().split("\n").at(-1)).end;
 
     vi.setSystemTime(new Date("2026-11-21T23:59:59Z"));
-    expect((await end()).left_out).toEqual({ hosted_pages: 0 });
+    expect((await end()).left_out).toEqual({ articles: 0, hosted_pages: 0 });
     vi.setSystemTime(new Date("2026-11-22T00:00:00Z"));
-    expect((await end()).left_out).toEqual({ hosted_pages: 1 });
+    expect((await end()).left_out).toEqual({ articles: 0, hosted_pages: 1 });
+  });
+
+  it("of a tenant takes its window from exported_issue_days in hosted_legal.json", async () => {
+    const { db } = tenantDb();
+    db.query(HOSTED_SCHEMA_SQL);
+    for (const date of ["2026-11-19", "2026-11-20"]) {
+      db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, 'p', 'text/html', ?)", [`/${date}-morning.html`, STAMP]);
+    }
+    const kept = LEGAL.exported_issue_days;
+    const leftOut = async () => JSON.parse((await gunzip(await db.exportDump())).trim().split("\n").at(-1)).end.left_out.hosted_pages;
+
+    try {
+      // STAMP is 2026-11-22: three days are the 20th to the 22nd, and four reach back to the 19th.
+      LEGAL.exported_issue_days = 3;
+      expect(await leftOut()).toBe(1);
+      LEGAL.exported_issue_days = 4;
+      expect(await leftOut()).toBe(0);
+    } finally {
+      LEGAL.exported_issue_days = kept;
+    }
+  });
+
+  it("of a tenant carries its RSS buffer's table and none of its rows, and loads with that table empty", async () => {
+    const source = seededTenant();
+    const buffered = source.db.query("SELECT count(*) AS n FROM articles").rows[0].n;
+
+    const bytes = await source.db.exportDump();
+    const end = JSON.parse((await gunzip(bytes)).trim().split("\n").at(-1)).end;
+    const target = tenantDb();
+    const answer = await target.db.restoreDump(bytes);
+
+    expect(buffered).toBe(2 * PAGE_ROWS + 6);
+    expect(end.left_out).toEqual({ articles: buffered, hosted_pages: 0 });
+    expect(answer.left_out).toEqual({ articles: buffered, hosted_pages: 0 });
+    expect(answer.restored.articles).toBe(0);
+    // Every other table, and every schema entry, the buffer's own index, view and trigger among
+    // them, comes back as it was.
+    const { tables: sourceTables, schema } = contents(source.sql);
+    const { tables: targetTables, schema: targetSchema } = contents(target.sql);
+    expect(targetSchema).toEqual(schema);
+    expect(targetTables.articles).toEqual([]);
+    expect({ ...targetTables, articles: [] }).toEqual({ ...sourceTables, articles: [] });
+    // The next poll's rows go into the restored table, and its trigger fires on them.
+    target.db.query("INSERT INTO articles (url, published_at, source_name, fetched_at) VALUES ('https://a.test/polled', ?, 'A', ?)", [STAMP, STAMP]);
+    expect(target.db.query("SELECT url FROM audit").rows).toEqual([{ url: "https://a.test/polled" }]);
   });
 
   it("writes nothing when its end line counts rows left out of no table it carries, or no count", async () => {

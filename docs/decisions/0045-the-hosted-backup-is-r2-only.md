@@ -7,10 +7,10 @@ decision-makers: "the owner"
 # The hosted backup is R2 only, and its second copy is left to an evaluation
 
 > Superseded in part by
-> [ADR-0066](0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md)
+> [ADR-0066](0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)
 > (2026-12-04). The second copy this record left open is decided: a daily pull to the operator's
-> own machine, keeping 7 daily and 4 weekly copies, not yet built. Until it runs, R2 is still the
-> only copy. The removal of B2 and its alerts still stands.
+> own machine, not yet built. Until it runs, R2 is still the only copy. The removal of B2 and its
+> alerts still stands.
 
 ## Context and Problem Statement
 

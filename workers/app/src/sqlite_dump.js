@@ -2,8 +2,8 @@
 // names, and its restore into an empty one: what the hosted Worker's daily backup exports for
 // each tenant database and the registry (hosted_backup.js). Why this format and these bounds:
 // docs/decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md; why a tenant's
-// export leaves its older issues' pages out:
-// docs/decisions/0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md.
+// export leaves its older issues' pages and its RSS buffer's rows out:
+// docs/decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md.
 //
 // The dump is gzip-compressed JSON lines. The first line is the header, `{"format", "version"}`.
 // Each table follows in name order: one `{"table", "sql", "columns"}` line, then one line per
@@ -12,9 +12,10 @@
 // trailer, `{"end": {"tables", "rows"}}`, without which a dump is taken as cut short. A dump told
 // to leave some rows of a table out (`leaveOut`) counts them in the trailer's `left_out`, by table,
 // and `rows` counts only the rows it carries: a tenant's export leaves out the pages of its older
-// issues (ADR-0066). A value is JSON as it is, except a BLOB, `{"blob": base64}`, and a REAL with
-// no fraction, `{"real": n}`, which JSON would otherwise read back as an INTEGER. Nothing in it is
-// a clock or a random draw, so the same data, left out the same way, dumps to the same bytes.
+// issues and the rows of its RSS buffer (ADR-0066). A value is JSON as it is, except a BLOB,
+// `{"blob": base64}`, and a REAL with no fraction, `{"real": n}`, which JSON would otherwise read
+// back as an INTEGER. Nothing in it is a clock or a random draw, so the same data, left out the
+// same way, dumps to the same bytes.
 
 import { isTenantTable, quotedName } from "./tenant_db.js";
 

@@ -730,3 +730,29 @@ def test_the_lifecycle_script_has_no_period_of_its_own() -> None:
 
 def test_the_privacy_policys_newsletter_hold_is_the_runs() -> None:
     assert LEGAL["newsletter_hold_days"] == UNMATCHED_HOLD_DAYS
+
+
+# The hosted Worker's retention numbers that no page states are hosted_legal.json's too (ADR-0066):
+# the module that applies each reads it there, so an edit of the file and a redeploy change it.
+# Each module's vitest suite changes the value it reads and sees the change take effect.
+RETENTION_READERS = {
+    "exported_issue_days": "hosted_pages.js",
+    "content_kept_days": "tenant_buffer.js",
+    "content_clear_batch": "tenant_buffer.js",
+}
+
+
+@pytest.mark.parametrize(("key", "module"), RETENTION_READERS.items())
+def test_each_retention_number_is_read_from_hosted_legal_json(key: str, module: str) -> None:
+    source = (SRC / module).read_text("utf-8")
+
+    assert type(LEGAL[key]) is int and LEGAL[key] > 0
+    assert 'import LEGAL from "./hosted_legal.json";' in source
+    assert f"LEGAL.{key}" in source
+
+
+def test_no_worker_module_keeps_a_retention_number_as_a_constant_of_its_own() -> None:
+    names = ("EXPORTED_ISSUE_DAYS", "CONTENT_KEPT_DAYS", "CONTENT_CLEAR_BATCH")
+    for path in sorted(SRC.glob("*.js")):
+        held = [name for name in names if name in path.read_text("utf-8")]
+        assert held == [], path.name

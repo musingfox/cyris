@@ -387,8 +387,9 @@ store and the RSS buffer share one database on purpose, with different lifecycle
 
 A hosted tenant's `stored_articles` keeps a row for good but not its text: the hourly poll that
 prunes the buffer also empties `content` (to `''`, the column is `NOT NULL`) of every row whose
-`triaged_at` is NULL and whose `first_seen_at` is over `CONTENT_KEPT_DAYS` (30) days old, at most
-`CONTENT_CLEAR_BATCH` rows a poll (`clearArchivedContent`, `workers/app/src/tenant_buffer.js`). A
+`triaged_at` is NULL and whose `first_seen_at` is over `content_kept_days` (30) days old, at most
+`content_clear_batch` (500) rows a poll (`clearArchivedContent`, `workers/app/src/tenant_buffer.js`;
+both numbers are `workers/app/src/hosted_legal.json`'s, ADR-0066). A
 row a human acted on keeps its content, and every other column, the title and url among them, is
 kept. A run reads at most `digest_window_hours` (7 days) back, so it never meets an emptied row.
 A self-hosted D1 or a local install does not do this: nothing there prunes content.
@@ -400,12 +401,13 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
 - **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
   registry, the only copy of a hosted tenant's data that outlives its object
   ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). A tenant's export carries the
-  rendered pages of its last 14 days of issues only, and every `digests` row. A restored tenant's
-  first run renders the older pages again from those rows
-  ([ADR-0066](decisions/0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md)).
-  How long it is kept, 30 days, is the bucket's lifecycle rule, which
-  `scripts/r2_backup_lifecycle.sh` sets. A daily pull of it to the operator's own machine, keeping
-  7 daily and 4 weekly copies, is decided in ADR-0066 but not built, so it is not a home yet.
+  rendered pages of its last `exported_issue_days` (14) of issues only, every `digests` row, and
+  its RSS buffer's table with none of its rows. A restored tenant's first run renders the older
+  pages again from those rows, and its next poll refills the buffer
+  ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
+  How long it is kept, `backup_days` (30), is the bucket's lifecycle rule, which
+  `scripts/r2_backup_lifecycle.sh` sets. A daily pull of it to the operator's own machine is decided
+  in ADR-0066 but not built, so it is not a home yet.
 - **A hosted run object's storage** (`TenantContainer`, `workers/app/src/hosted_container.js`):
   the keys recording how a start's run ended, not its SQL (ADR-0032, ADR-0035).
 - **A lock file** beside a local install's SQLite file: the digest-run lock (§3.2), whose state is
@@ -445,7 +447,12 @@ What each of these choices costs to host is `docs/hosting-and-cost.md`.
 No table here lists the settings; each grade's own home is the list.
 
 - **A**: a constant in code with a `# grade A: <reason>` comment above it (`// grade A:` in a
-  Worker). A tuned constant without one is not graded.
+  Worker). A tuned constant without one is not graded. The hosted Worker's export and archive
+  retention numbers (`backup_days`, `exported_issue_days`, `content_kept_days`,
+  `content_clear_batch`) are the exception: they are keys of `workers/app/src/hosted_legal.json`, each with its reason in the
+  file's `_comment`, beside the periods the privacy policy states. Changing one is an edit of that
+  file and a redeploy, and no module holds a constant of its own for one
+  ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
 - **B**: `B_GRADE_ENV_VARS`, `LOCAL_B_GRADE_ENV_VARS` and `HOSTED_B_GRADE_ENV_VARS` in
   `src/cyris/config.py`; a name only a Worker reads carries `// grade B:` beside it
   (`workers/app/src/router.js`). A name both read is graded once, in the Python list: the hosted

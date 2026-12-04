@@ -74,6 +74,11 @@ const stored = (value) => {
 // the writable keys; the registry's is what the tick reads.
 const SCHEDULE_COPY = [SCHEDULE_KEY, TIMEZONE_KEY];
 
+// The tenant's RSS buffer (hosted_schema.sql, tenant_buffer.js), whose rows no export carries, and
+// the condition that names every row of a table (sqlite_dump.js `leaveOut`).
+const BUFFER_TABLE = "articles";
+const EVERY_ROW = { where: "1", params: [] };
+
 // The key erase() leaves in the object's own key-value storage once deleteAll() has emptied it,
 // which no table holds and no dump carries; and what every entry that could create a table
 // answers once it is set (ADR-0059).
@@ -344,11 +349,15 @@ export class TenantDb extends DurableObject {
   }
 
   // The database as one gzip dump (sqlite_dump.js), for the daily backup (hosted_backup.js) and the
-  // reader's own export (hosted_account.js): every table and row but the pages of issues older
-  // than the EXPORTED_ISSUE_DAYS UTC days ending on `now`'s date, which the dump's end line counts
-  // (ADR-0066). `maxBytes` lowers the size it is refused above, as a test does.
+  // reader's own export (hosted_account.js): every table and row but two kinds, which the dump's
+  // end line counts (ADR-0066). The pages of issues older than the `exported_issue_days` UTC days
+  // ending on `now`'s date are left out (hosted_pages.js `oldIssuePages`), and so is every row of
+  // the RSS buffer, `articles`: the hourly poll refills it from the tenant's feeds, and a run has
+  // already stored what it took from it in `stored_articles`. The buffer's table itself is carried,
+  // so a restore makes it empty. `maxBytes` lowers the size it is refused above, as a test does.
   exportDump({ maxBytes, now = new Date() } = {}) {
-    return dumpObject(this.ctx, { maxBytes, leaveOut: { hosted_pages: oldIssuePages(new Date(now)) } });
+    const leaveOut = { hosted_pages: oldIssuePages(new Date(now)), [BUFFER_TABLE]: EVERY_ROW };
+    return dumpObject(this.ctx, { maxBytes, leaveOut });
   }
 
   // A dump loaded into this object, which must hold no table yet: the operator's restore of an

@@ -4,10 +4,10 @@
 // the copy; a backup that did not run or finish is told by a later tick (checkBackup); and the
 // operator restores one export into a new, empty tenant id (restoreExport). Durable Objects have
 // point-in-time recovery but no export, so this is the only copy of a tenant's data outside its
-// object. A tenant's export carries the pages of its last EXPORTED_ISSUE_DAYS of issues only
-// (hosted_pages.js); the operator's own machine is to pull a second copy of R2's daily, which
-// nothing here does yet. docs/decisions/0045-the-hosted-backup-is-r2-only.md,
-// docs/decisions/0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md.
+// object. A tenant's export carries the pages of its last `exported_issue_days` of issues only
+// (hosted_legal.json), and none of its RSS buffer's rows (TenantDb.exportDump); the operator's own
+// machine is to pull a second copy of R2's daily, which nothing here does yet. docs/decisions/0045-the-hosted-backup-is-r2-only.md,
+// docs/decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md.
 
 import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
@@ -68,8 +68,9 @@ async function sha256Hex(bytes) {
 
 // Every export of the day `now` falls on, in UTC: each registered tenant's, paused or active, but
 // never a deleted one's, whose data is gone (ADR-0059), with the pages of its issues older than
-// that day's window left out (TenantDb.exportDump, ADR-0066), then the registry's, one at a time so one export is held at once. The registry's is last, so its
-// key in R2 says the backup reached its end (checkBackup). Any failure is alerted and the next
+// that day's window and its RSS buffer's rows left out (TenantDb.exportDump, ADR-0066), then the
+// registry's, one at a time so one export is held at once. The registry's is last, so its key in
+// R2 says the backup reached its end (checkBackup). Any failure is alerted and the next
 // export goes on. Never throws. Answers what it did, and logs it as one line.
 export async function backupAll(env, { now = new Date() } = {}) {
   const started = Date.now();
@@ -157,8 +158,9 @@ export async function dailyBackup(env, { now = new Date() } = {}) {
 // Loads the R2 export of tenant `from` on `date` into tenant `into`, a new id whose object holds no
 // table and which the registry does not hold, so no run, poll or reader reaches it while it fills;
 // registering it is the operator's next step. Answers `{tenant, from, date, key, restored,
-// issue_pages_left_out}`, the last being how many pages of older issues the export left out, which
-// the tenant's next run renders again from its `digests` (ADR-0066); or `{refused, status}`, having
+// issue_pages_left_out, buffer_rows_left_out}`: how many pages of older issues the export left out,
+// which the tenant's first run renders again from its `digests`, and how many RSS buffer rows,
+// which its next poll refills from its feeds (ADR-0066); or `{refused, status}`, having
 // written nothing. The registry's export is not restored here: the
 // registry makes its own tables as it starts (docs/hosted-tenants.md says how to read one).
 export async function restoreExport(env, { date, from, into }) {
@@ -178,8 +180,16 @@ export async function restoreExport(env, { date, from, into }) {
   if (!object) return { refused: `no export at ${key}`, status: 404 };
   const answer = await tenantDb(env, into).restoreDump(new Uint8Array(await object.arrayBuffer()));
   if (answer.refused) return { refused: `${into} ${answer.refused}; restore into a new tenant id`, status: 409 };
-  const leftOut = answer.left_out?.hosted_pages ?? 0;
-  return { tenant: into, from, date, key, restored: answer.restored, issue_pages_left_out: leftOut };
+  const leftOut = answer.left_out ?? {};
+  return {
+    tenant: into,
+    from,
+    date,
+    key,
+    restored: answer.restored,
+    issue_pages_left_out: leftOut.hosted_pages ?? 0,
+    buffer_rows_left_out: leftOut.articles ?? 0,
+  };
 }
 
 // `tenant`'s newest export in R2 and the UTC date the bucket's lifecycle removes it by, its date

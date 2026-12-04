@@ -133,12 +133,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - On a hosted deployment, a tenant's daily backup and the reader's Export data leave out the pages
-  of issues older than 14 days. Every issue's content, and every other page and row, is still in
-  them. The export's last line counts the pages left out, and `scripts/hosted.sh restore` answers
-  how many in `issue_pages_left_out`. A restored tenant's first run renders those pages again from
-  each issue's content. A run that republishes issues skips one whose stored content no longer
-  reads and publishes the rest. `scripts/backup_to_sqlite.py` prints the count; an older copy of
-  it refuses a new export.
+  of issues older than 14 days and every row of the RSS buffer, which keeps its empty table. Every
+  issue's content, and every other page and row, is still in them. The export's last line counts
+  the rows left out, and `scripts/hosted.sh restore` answers how many in `issue_pages_left_out` and
+  `buffer_rows_left_out`. A restored tenant's first run renders those pages again from each issue's
+  content, and its next poll refills the buffer. A run that republishes issues skips one whose
+  stored content no longer reads and publishes the rest. `scripts/backup_to_sqlite.py` prints the
+  counts; an older copy of it refuses a new export.
+- On a hosted deployment, the hourly poll empties the text of an archived article no reader triaged
+  once it was first seen over 30 days ago, at most 500 a poll; its title, link and every other
+  column stay, and a triaged article is never touched. The poll's answer and its `rss poll` log line
+  count them (`contentCleared`, `content_cleared`).
+- On a hosted deployment, the export and archive retention numbers are keys of
+  `workers/app/src/hosted_legal.json`:
+  `backup_days`, `exported_issue_days`, `content_kept_days` and `content_clear_batch`. Change one
+  there and redeploy.
 - On a hosted deployment, the reader site is at the reader host's root and no address names a
   tenant: a signed-in reader gets their own tenant's latest issue at `/`, the archive at
   `/issues`, an issue at `/<YYYYMMDD>-<n>` (1 for the morning issue, 2 for the evening one) and its
