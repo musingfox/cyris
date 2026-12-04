@@ -2,8 +2,9 @@
 // seeded tenant's every table, exported and loaded into an empty object, comes back row for row.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { DUMP_FORMAT, DUMP_VERSION, MAX_DUMP_BYTES, PAGE_ROWS, dumpLimit } from "../src/sqlite_dump.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { EXPORTED_ISSUE_DAYS } from "../src/hosted_pages.js";
+import { DUMP_FORMAT, DUMP_VERSION, MAX_DUMP_BYTES, PAGE_ROWS, dumpLimit, dumpObject } from "../src/sqlite_dump.js";
 import { isTenantTable, quotedName } from "../src/tenant_db.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, registryObject, tenantDb } from "./sql_storage.js";
 
@@ -136,7 +137,16 @@ function stubCompressor({ whileWriting = 0, atClose = 0 }) {
 }
 
 describe("a hosted database's dump", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  // A tenant's export carries the pages of a window of days ending on its own date (ADR-0066): the
+  // clock is the seeded page's day, so every page the seed writes is inside it.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(STAMP));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
 
   it("restores into an empty object with every table's rows and every schema entry as they were", async () => {
     const source = seededTenant();
@@ -308,6 +318,106 @@ describe("a hosted database's dump", () => {
     await expect(target.db.restoreDump(await gzip('{"format":"other","version":1}\n'))).rejects.toThrow(/not a cyris-sqlite-dump/);
     await expect(target.db.restoreDump(await gzip(text.replace('"rows":', '"rows":1')))).rejects.toThrow(/end line counts/);
 
+    expect(target.db.tables()).toEqual({});
+  });
+
+  it("leaves out the rows a caller names, in either way a table is paged, and counts them in its end line", async () => {
+    const { db } = tenantDb();
+    db.query("CREATE TABLE a (id INTEGER PRIMARY KEY, v)");
+    db.query("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID");
+    db.query("CREATE TABLE whole (v)");
+    for (let i = 1; i <= 2 * PAGE_ROWS + 3; i++) db.query("INSERT INTO a (id, v) VALUES (?, ?)", [i, i % 2 ? "drop" : null]);
+    for (let i = 0; i < PAGE_ROWS + 3; i++) db.query("INSERT INTO kv VALUES (?, ?)", [`k${String(i).padStart(3, "0")}`, i % 3 ? "x" : "drop"]);
+    db.query("INSERT INTO whole VALUES ('drop')");
+    const drop = { where: "v = ?", params: ["drop"] };
+
+    const bytes = await dumpObject(db.ctx, { leaveOut: { a: drop, kv: drop, missing: drop } });
+    const lines = (await gunzip(bytes)).trim().split("\n").map((line) => JSON.parse(line));
+    const target = tenantDb();
+    const answer = await target.db.restoreDump(bytes);
+
+    // A row the condition is NULL for, as for `v` NULL, is carried.
+    const keptA = PAGE_ROWS + 1;
+    const keptKv = (PAGE_ROWS + 3) - Math.ceil((PAGE_ROWS + 3) / 3);
+    expect(lines.at(-1)).toEqual({ end: { tables: 3, rows: keptA + keptKv + 1, left_out: { a: PAGE_ROWS + 2, kv: Math.ceil((PAGE_ROWS + 3) / 3) } } });
+    expect(answer.left_out).toEqual({ a: PAGE_ROWS + 2, kv: Math.ceil((PAGE_ROWS + 3) / 3) });
+    expect(target.db.query("SELECT count(*) AS n, count(v) AS v FROM a").rows).toEqual([{ n: keptA, v: 0 }]);
+    expect(target.db.query("SELECT count(*) AS n FROM kv WHERE v = 'drop'").rows).toEqual([{ n: 0 }]);
+    expect(target.db.query("SELECT count(*) AS n FROM kv").rows).toEqual([{ n: keptKv }]);
+    expect(target.db.query("SELECT v FROM whole").rows).toEqual([{ v: "drop" }]);
+  });
+
+  it("of a tenant leaves out the pages of issues older than its window, and keeps every other page and every issue", async () => {
+    const { db } = tenantDb();
+    db.query(SCHEMA_SQL);
+    db.query(HOSTED_SCHEMA_SQL);
+    const now = new Date("2026-12-04T04:00:00Z");
+    const dayBefore = (days) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const first = dayBefore(EXPORTED_ISSUE_DAYS - 1);
+    const older = dayBefore(EXPORTED_ISSUE_DAYS);
+    const pages = {
+      kept: [
+        "/index.html",
+        "/favicon.svg",
+        "/interest.html",
+        `/${dayBefore(0)}-morning.html`,
+        `/${dayBefore(0)}-morning-raw.html`,
+        `/${first}-evening.html`,
+        `/${first}-evening-raw.html`,
+        // A day ahead of UTC, as a tenant east of it dates an issue.
+        "/2026-12-05-morning.html",
+        // No issue of the site has this shape, so it is no issue's page.
+        "/2026-01-02-noon.html",
+      ],
+      left: [`/${older}-morning.html`, `/${older}-morning-raw.html`, "/2026-01-02-evening.html", "/2026-01-02-evening-raw.html"],
+    };
+    for (const path of [...pages.left, ...pages.kept]) {
+      db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, 'text/html', ?)", [path, `<p>${path}</p>`, STAMP]);
+    }
+    for (const date of [older, "2026-01-02", first]) {
+      db.query("INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES (?, 'evening', '{}', 1, ?)", [date, STAMP]);
+    }
+
+    const bytes = await db.exportDump({ now });
+    const end = JSON.parse((await gunzip(bytes)).trim().split("\n").at(-1)).end;
+    const target = tenantDb();
+    const answer = await target.db.restoreDump(bytes);
+
+    expect(end.left_out).toEqual({ hosted_pages: pages.left.length });
+    expect(answer.left_out).toEqual({ hosted_pages: pages.left.length });
+    expect(answer.restored.hosted_pages).toBe(pages.kept.length);
+    const paths = target.db.query("SELECT path FROM hosted_pages ORDER BY path").rows.map((row) => row.path);
+    expect(paths).toEqual([...pages.kept].sort());
+    expect(target.db.query("SELECT date FROM digests ORDER BY date").rows.map((row) => row.date)).toEqual(["2026-01-02", older, first]);
+    // The source keeps every page: the window is the export's, never the tenant's.
+    expect(db.query("SELECT count(*) AS n FROM hosted_pages").rows).toEqual([{ n: pages.kept.length + pages.left.length }]);
+    // A day later the window has moved on by one day, and the same tenant's export says so.
+    const later = await db.exportDump({ now: new Date(now.getTime() + 24 * 60 * 60 * 1000) });
+    expect(JSON.parse((await gunzip(later)).trim().split("\n").at(-1)).end.left_out).toEqual({ hosted_pages: pages.left.length + 2 });
+  });
+
+  it("of a tenant dates its window by the clock when it is given no day", async () => {
+    const { db } = tenantDb();
+    db.query(HOSTED_SCHEMA_SQL);
+    db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES ('/2026-11-08-morning.html', 'p', 'text/html', ?)", [STAMP]);
+
+    const end = async () => JSON.parse((await gunzip(await db.exportDump())).trim().split("\n").at(-1)).end;
+
+    vi.setSystemTime(new Date("2026-11-21T23:59:59Z"));
+    expect((await end()).left_out).toEqual({ hosted_pages: 0 });
+    vi.setSystemTime(new Date("2026-11-22T00:00:00Z"));
+    expect((await end()).left_out).toEqual({ hosted_pages: 1 });
+  });
+
+  it("writes nothing when its end line counts rows left out of no table it carries, or no count", async () => {
+    const text = await gunzip(await seededTenant().db.exportDump());
+    const lines = text.trim().split("\n");
+    const end = JSON.parse(lines.at(-1)).end;
+    const target = tenantDb();
+    for (const left_out of [{ nowhere: 1 }, { hosted_pages: -1 }, { hosted_pages: 0.5 }, [1], null]) {
+      const changed = [...lines.slice(0, -1), JSON.stringify({ end: { ...end, left_out } })].join("\n");
+      await expect(target.db.restoreDump(await gzip(changed))).rejects.toThrow(/left_out is not a row count/);
+    }
     expect(target.db.tables()).toEqual({});
   });
 

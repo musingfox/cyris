@@ -1122,7 +1122,8 @@ The settings page's Account category, on the hosted page alone
 
 - **Export data** mails the reader a link, from `CYRIS_HOSTED_MAIL_FROM` with its reply to
   `contacts.support`, good for 15 minutes and once. Opened in any browser, signed in or not, and
-  pressed, it downloads the tenant's database in the daily backup's format.
+  pressed, it downloads the tenant's database as the daily backup exports it: every issue's
+  content, and the pages of the last 14 days' issues only (ADR-0066).
 - **Sign out of all devices** ends every session of the tenant at once.
 - **Delete account** mails a link the same way. Once pressed, the tenant is `pending_deletion` for
   `deletion_grace_days` (14) days (*What the Worker refuses*), the reader is mailed the day it is due
@@ -1364,9 +1365,12 @@ queued runs, the Worker exports every registered tenant, paused ones too but no 
 then the registry.
 Each export goes to the R2 bucket `cyris-hosted-backup`
 ([ADR-0041](decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md),
-[ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). That bucket is in the Cloudflare
-account, so no copy outlives the account itself; where a second copy goes is left to a separate
-evaluation:
+[ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md),
+[ADR-0066](decisions/0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md)).
+That bucket is in the Cloudflare account, so no copy outlives the account itself. The owner has
+decided on a second copy: a daily pull of each day's exports to the operator's own machine, keeping
+7 daily and 4 weekly copies. That pull is not built yet, and the privacy policy has to say so
+before it runs (ADR-0066):
 
 ```
 <YYYY-MM-DD>/<tenant>.jsonl.gz
@@ -1374,11 +1378,18 @@ evaluation:
 ```
 
 Each file is a gzip of JSON lines, every table of that database with its rows, indexes, triggers
-and views. Each step that fails is posted to the operator's webhook with the tenant (or
+and views, but for one thing. A tenant's export leaves out the pages of its issues older than 14
+days (`EXPORTED_ISSUE_DAYS`): each issue page and raw page dated before the 14 UTC days that end on
+the export's date. It keeps every other page, such as the archive and the icon, and every issue's
+`digests` row. Its last line counts the pages left out (`left_out`). The pages a restore leaves
+missing are rebuilt by the tenant's first run (11.3).
+
+Each step that fails is posted to the operator's webhook with the tenant (or
 `_registry`) in front and the step in the headline: the export or the R2 write. The next
 tenant's export goes on. A backup whose R2 writes all succeed posts nothing. A tenant whose
-export is over 32 MiB compressed, roughly 100 MB of data, fails its export with an alert every
-day until the dump streams (ADR-0041).
+export is over 32 MiB compressed fails its export with an alert every day until the dump streams
+(ADR-0041). The window slows a heavy tenant's growth but does not stop it: at the rates measured on
+2026-12-04, `bravo` reaches that limit about 2027-02-25 and `alpha` about 2027-03-22 (ADR-0066).
 
 A backup that never ran, because its tick was skipped, or that was cut off by the cron's
 15-minute limit, sends none of those alerts. So the tick two hours later, at 06:00 UTC
@@ -1444,19 +1455,36 @@ for a tenant deleted at a reader's request (*The privacy policy and terms*). It 
 id the registry already holds, of any status, a deleted one's included, or whose database already
 holds a table. It refuses with 400 an
 id no tenant may take, and with 404 a day with no export; in each case it writes nothing. The
-answer lists each table with the rows it restored. The restore is one transaction, so a restore
+answer lists each table with the rows it restored in `restored`. Its `issue_pages_left_out` counts
+the pages of older issues the export left out (11). The restore is one transaction, so a restore
 that fails leaves the new id empty, and running it again is safe. Registering the id paused lets
 the operator's routes read it while no tick polls or runs it.
 
 To check the drill, run `scripts/hosted.sh check` right after 11.2's `backup`, before the next
 hour's tick polls `alpha` again. Its report for `alpha` lists `tables`, each with its row count.
-The restore's `restored` must list the same tables with the same counts. To compare rows rather
+The restore's `restored` must list the same tables with the same counts. The one exception is
+`hosted_pages`, which is short by exactly `issue_pages_left_out`. To compare rows rather
 than counts, `cyris --tenant alpha-restored` (step 8, *Reading or changing one tenant from the
 CLI*) reads the registered, paused id the way `cyris --tenant alpha` reads `alpha`. To replace a lost tenant, revoke its reader from the old id and invite them to the new one (step 10), and
 resume it with `register alpha-restored active`. Give it a schedule (step 5) and a newsletter
 address too: neither is in a tenant's own export, since both are the registry's. To retire a
 drill's id, delete it with `scripts/hosted.sh delete-tenant alpha-restored`; the id stays in the
 registry as deleted and is never taken again.
+
+**Rebuilding the pages the export left out.** When `issue_pages_left_out` is above 0, the
+restored site's archive still lists those issues, but their pages answer 404. Every issue's
+content is in its restored `digests` row. The tenant's first run renders each issue whose page
+the site lacks from that row, with the run's own templates, and writes the archive again. It
+rebuilds the raw page from the articles as they are at that run (`_republish_missing` in
+`src/cyris/service_layer/run_digest.py`). So the pages come back at the tenant's first run once
+it is replaced as above: `active`, with a schedule and its reader invited. The tick queues no run
+for a tenant without a reader or a schedule, and `POST /hosted/tenants/<new>/run` (step 7) starts
+one for an `active` tenant with a schedule. The run also makes that period's issue, and spends the
+tenant's model budget as any run does. Its `run_summary` log line (`scripts/hosted.sh tail`)
+names each issue it republished in `republished`. An issue whose stored content no longer
+validates, because `DigestContent` changed after it was saved, is named in
+`republish_unreadable`. Its page cannot be rebuilt, and ADR-0066 accepts that loss. `cyris --tenant alpha-restored regenerate` is not the way, because `regenerate`
+is refused for a tenant (step 8).
 
 ### 11.4 The registry: by hand
 

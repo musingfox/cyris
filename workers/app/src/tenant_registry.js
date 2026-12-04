@@ -303,9 +303,10 @@ export class TenantRegistry extends DurableObject {
   }
 
   // The registry's tables as one gzip dump (sqlite_dump.js), for the daily backup
-  // (hosted_backup.js). No route loads one back: the registry makes its own tables as it starts.
-  exportDump(options) {
-    return dumpObject(this.ctx, options);
+  // (hosted_backup.js), every row of them. No route loads one back: the registry makes its own
+  // tables as it starts. `maxBytes` lowers the size it is refused above, as a test does.
+  exportDump({ maxBytes } = {}) {
+    return dumpObject(this.ctx, { maxBytes });
   }
 
   // The operator's audit log (hosted_audit.js, ADR-0056). Records `access`, `{identity, tenant,

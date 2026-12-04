@@ -387,9 +387,44 @@ describe("the operator's restore of one export", () => {
 
     expect(answer).toMatchObject({ tenant: "alpha-restored", from: "alpha", date: DAY, key: `${DAY}/alpha.jsonl.gz` });
     expect(answer.restored.sources).toBe(1);
+    expect(answer.issue_pages_left_out).toBe(0);
     expect(tableRows(bound.TENANT_DB.getByName("alpha-restored"))).toEqual(tableRows(alpha));
     // Registering it is the operator's next, separate step.
     expect(await tenantRegistry(env).tenant("alpha-restored")).toBeNull();
+  });
+
+  it("restores an export without its older issues' pages, says how many it left out, and keeps every issue", async () => {
+    const alpha = await tenant(bound, "alpha");
+    // The backup's day is DAY, so its window starts 13 days before it: 2026-11-09.
+    const issues = [["2026-11-01", "morning"], ["2026-11-08", "evening"], ["2026-11-09", "morning"], [DAY, "morning"]];
+    for (const [date, period] of issues) {
+      alpha.query("INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES (?, ?, '{}', 1, ?)", [date, period, STAMP]);
+      for (const suffix of ["", "-raw"]) {
+        alpha.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, 'text/html', ?)", [
+          `/${date}-${period}${suffix}.html`,
+          `<html>${date}</html>`,
+          STAMP,
+        ]);
+      }
+    }
+    await backupAll(env, { now: BACKUP_TIME });
+
+    const answer = await restoreExport(env, { date: DAY, from: "alpha", into: "alpha-restored" });
+
+    expect(answer.issue_pages_left_out).toBe(4);
+    const restored = bound.TENANT_DB.getByName("alpha-restored");
+    expect(restored.query("SELECT path FROM hosted_pages ORDER BY path").rows.map((row) => row.path)).toEqual([
+      "/2026-11-09-morning-raw.html",
+      "/2026-11-09-morning.html",
+      `/${DAY}-morning-raw.html`,
+      `/${DAY}-morning.html`,
+      "/index.html",
+    ]);
+    // Every issue's content is restored, the left-out pages' too, for the next run to render again.
+    expect(tableRows(restored).digests).toEqual(tableRows(alpha).digests);
+    const { hosted_pages: _pages, ...rest } = tableRows(restored);
+    const { hosted_pages: _all, ...source } = tableRows(alpha);
+    expect(rest).toEqual(source);
   });
 
   it("restores a deleted tenant's export into a new id, never into the deleted id, which stays deleted", async () => {

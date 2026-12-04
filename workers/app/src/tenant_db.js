@@ -10,6 +10,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import { dumpObject, restoreObject } from "./sqlite_dump.js";
+import { oldIssuePages } from "./hosted_pages.js";
 import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
 import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE } from "./hosted_settings_rules.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
@@ -342,14 +343,18 @@ export class TenantDb extends DurableObject {
     );
   }
 
-  // The whole database as one gzip dump (sqlite_dump.js), for the daily backup (hosted_backup.js).
-  exportDump(options) {
-    return dumpObject(this.ctx, options);
+  // The database as one gzip dump (sqlite_dump.js), for the daily backup (hosted_backup.js) and the
+  // reader's own export (hosted_account.js): every table and row but the pages of issues older
+  // than the EXPORTED_ISSUE_DAYS UTC days ending on `now`'s date, which the dump's end line counts
+  // (ADR-0066). `maxBytes` lowers the size it is refused above, as a test does.
+  exportDump({ maxBytes, now = new Date() } = {}) {
+    return dumpObject(this.ctx, { maxBytes, leaveOut: { hosted_pages: oldIssuePages(new Date(now)) } });
   }
 
   // A dump loaded into this object, which must hold no table yet: the operator's restore of an
-  // export into a new tenant id (hosted_backup.js). A dump an older build wrote is migrated before
-  // the next entry reads it, as a wake would.
+  // export into a new tenant id (hosted_backup.js). `{restored, left_out}`, `left_out` counting
+  // what the export left out by table; or `{refused}`. A dump an older build wrote is migrated
+  // before the next entry reads it, as a wake would.
   restoreDump(bytes) {
     if (this.#erased) return { refused: "was deleted" };
     return restoreObject(this.ctx, bytes).then((restored) => {

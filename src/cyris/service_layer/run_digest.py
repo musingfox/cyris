@@ -196,7 +196,11 @@ def _republish_missing(deps: "Deps", summary: dict, *, chooses_no_llm: bool) -> 
 
     That run marked the issue's articles accepted, so no later run digests them
     again; the issue survives as its D1 `digests` row, and its raw page is rebuilt
-    from the `digest_inputs` row when one exists.
+    from the `digest_inputs` row when one exists. A hosted tenant restored from an
+    export holds none of the older issues' pages that export left out (ADR-0066),
+    so its first run publishes them all here. An issue whose stored content no longer
+    reads, such as one saved before `DigestContent` changed, is named in
+    `republish_unreadable` and the rest are published.
     """
     if deps.digest_store is None or deps.publish_site is None or deps.html_writer is None:
         return
@@ -209,18 +213,38 @@ def _republish_missing(deps: "Deps", summary: dict, *, chooses_no_llm: bool) -> 
     if not missing:
         return
     pages: dict[str, str] = {}
+    slugs: list[str] = []
+    unreadable: list[str] = []
+    newest = None
     for key in missing:
-        stored = deps.digest_store.load(*key)
+        slug = Path(writer.digest_filename(*key)).stem
+        try:
+            stored = deps.digest_store.load(*key)
+        except Exception as e:  # noqa: BLE001 - one unreadable issue must not hold back the rest
+            logger.error("Failed to read the stored issue %s to republish it: %s", slug, e)
+            unreadable.append(slug)
+            continue
+        if newest is None:
+            newest = stored.content
         degraded = is_degraded_run(stored.content.usage, chooses_no_llm=chooses_no_llm)
         raw_page, extra = _raw_page_for(deps, key, stored)
         pages["/" + writer.digest_filename(*key)] = writer.render(
             stored.content, raw_page=raw_page, degraded=degraded
         )
         pages.update(extra)
+        slugs.append(slug)
+    if unreadable:
+        summary["republish_unreadable"] = unreadable
+    if not slugs:
+        return
     # The most recently saved issue, not the republished one, so a newer live
-    # issue keeps the archive's headline card.
-    lead = deps.digest_store.load(*issues[0]).content
-    slugs = [Path(writer.digest_filename(*key)).stem for key in missing]
+    # issue keeps the archive's headline card; the newest republished one when
+    # that issue's content no longer reads.
+    try:
+        lead = deps.digest_store.load(*issues[0]).content
+    except Exception as e:  # noqa: BLE001 - the archive still lists every issue it can
+        logger.error("Failed to read the newest stored issue for the archive: %s", e)
+        lead = newest
     published = False
     try:
         published = deps.publish_site(_with_archive(deps, pages, lead=lead), slugs[0])

@@ -43,9 +43,10 @@ def test_the_golden_export_loads_with_every_value_its_sqlite_type_and_the_schema
 ) -> None:
     out = tmp_path / "alpha.sqlite3"
 
-    counts = backup_to_sqlite.load(_export(tmp_path, GOLDEN.read_text("utf-8")), out)
+    counts, left_out = backup_to_sqlite.load(_export(tmp_path, GOLDEN.read_text("utf-8")), out)
 
     assert counts == {"areas": 2, "audit": 0, 'odd "name"': 2}
+    assert left_out == {}
     db = sqlite3.connect(out)
     assert _rows(db, "SELECT id, name, merged_into FROM areas ORDER BY id") == [
         (1, "Old", 2),
@@ -130,6 +131,40 @@ def test_an_end_line_that_miscounts_the_rows_is_refused_and_leaves_no_file(tmp_p
     with pytest.raises(ValueError):
         backup_to_sqlite.load(
             _export(tmp_path, _golden_with(end={**end, "rows": end["rows"] + 1})), out
+        )
+
+    assert not out.exists()
+
+
+def test_rows_the_export_left_out_are_counted_and_the_rows_it_carries_load(
+    tmp_path: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """A tenant's export leaves out its older issues' pages and says how many (ADR-0066)."""
+    end = json.loads(GOLDEN.read_text("utf-8").splitlines()[-1])["end"]
+    export = _export(tmp_path, _golden_with(end={**end, "left_out": {"areas": 3}}))
+    out = tmp_path / "windowed.sqlite3"
+
+    code = backup_to_sqlite.main([str(export), str(out)])
+
+    assert code == 0
+    assert "       3  areas rows the export left out" in capsys.readouterr().out.splitlines()
+    assert _rows(sqlite3.connect(out), "SELECT count(*) FROM areas") == [(2,)]
+
+
+@pytest.mark.parametrize(
+    "left_out",
+    [{"pages": 3}, {"areas": -1}, {"areas": 1.5}, {"areas": True}, [3]],
+    ids=["no-such-table", "negative", "fraction", "boolean", "not-a-map"],
+)
+def test_an_end_line_whose_left_out_is_no_count_is_refused_and_leaves_no_file(
+    tmp_path: Path, left_out: object
+) -> None:
+    end = json.loads(GOLDEN.read_text("utf-8").splitlines()[-1])["end"]
+    out = tmp_path / "odd.sqlite3"
+
+    with pytest.raises(ValueError, match="left_out"):
+        backup_to_sqlite.load(
+            _export(tmp_path, _golden_with(end={**end, "left_out": left_out})), out
         )
 
     assert not out.exists()

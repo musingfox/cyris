@@ -1,16 +1,20 @@
-// A full logical dump of one SQLite Durable Object's own tables, and its restore into an empty
-// one: what the hosted Worker's daily backup exports for each tenant database and the registry
-// (hosted_backup.js). Why this format and these bounds:
-// docs/decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md.
+// A logical dump of one SQLite Durable Object's own tables, every row of them but those a caller
+// names, and its restore into an empty one: what the hosted Worker's daily backup exports for
+// each tenant database and the registry (hosted_backup.js). Why this format and these bounds:
+// docs/decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md; why a tenant's
+// export leaves its older issues' pages out:
+// docs/decisions/0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md.
 //
 // The dump is gzip-compressed JSON lines. The first line is the header, `{"format", "version"}`.
 // Each table follows in name order: one `{"table", "sql", "columns"}` line, then one line per
 // row, a JSON array of its values in `columns`' order, in rowid order. Then each index, trigger
 // and view, `{"schema": type, "name", "table", "sql"}`, in type and name order, and last a
-// trailer, `{"end": {"tables", "rows"}}`, without which a dump is taken as cut short. A value is
-// JSON as it is, except a BLOB, `{"blob": base64}`, and a REAL with no fraction, `{"real": n}`,
-// which JSON would otherwise read back as an INTEGER. Nothing in it is a clock or a random draw,
-// so the same data dumps to the same bytes.
+// trailer, `{"end": {"tables", "rows"}}`, without which a dump is taken as cut short. A dump told
+// to leave some rows of a table out (`leaveOut`) counts them in the trailer's `left_out`, by table,
+// and `rows` counts only the rows it carries: a tenant's export leaves out the pages of its older
+// issues (ADR-0066). A value is JSON as it is, except a BLOB, `{"blob": base64}`, and a REAL with
+// no fraction, `{"real": n}`, which JSON would otherwise read back as an INTEGER. Nothing in it is
+// a clock or a random draw, so the same data, left out the same way, dumps to the same bytes.
 
 import { isTenantTable, quotedName } from "./tenant_db.js";
 
@@ -104,20 +108,34 @@ function pager(sql, table, columns) {
   return { order: (pk.length ? pk : columns).map((column) => quotedName(column.name)).join(", ") };
 }
 
-// Each page of `table`'s rows as JSON lines, read one synchronous statement at a time.
-function* tablePages(sql, table, columns) {
+// The rows of `table` a dump leaves out, `{where, params}`: an SQL condition on its columns and
+// the values it binds, from `leaveOut`, by table name; undefined for a table it carries whole. A
+// row the condition is not true of, NULL included, is carried.
+const leftOutOf = (leaveOut, table) => (leaveOut && Object.hasOwn(leaveOut, table.name) ? leaveOut[table.name] : undefined);
+
+// Each page of `table`'s rows as JSON lines, read one synchronous statement at a time; the rows
+// `leave` names are not read.
+function* tablePages(sql, table, columns, leave) {
   const names = columns.map((column) => quotedName(column.name));
   const types = names.map((name) => `typeof(${name})`);
   const values = [...names, ...types].join(", ");
   const from = quotedName(table.name);
   const { key, order } = pager(sql, table, columns);
+  const kept = leave ? [`(${leave.where}) IS NOT TRUE`] : [];
+  const keptParams = leave ? leave.params : [];
+  const where = (conditions) => (conditions.length ? ` WHERE ${conditions.join(" AND ")}` : "");
   let after = null;
   for (let offset = 0; ; offset += PAGE_ROWS) {
     const cursor = key
       ? after === null
-        ? sql.exec(`SELECT ${key}, ${values} FROM ${from} ORDER BY ${key} LIMIT ?`, PAGE_ROWS)
-        : sql.exec(`SELECT ${key}, ${values} FROM ${from} WHERE ${key} > ? ORDER BY ${key} LIMIT ?`, after, PAGE_ROWS)
-      : sql.exec(`SELECT 0, ${values} FROM ${from} ORDER BY ${order} LIMIT ? OFFSET ?`, PAGE_ROWS, offset);
+        ? sql.exec(`SELECT ${key}, ${values} FROM ${from}${where(kept)} ORDER BY ${key} LIMIT ?`, ...keptParams, PAGE_ROWS)
+        : sql.exec(
+            `SELECT ${key}, ${values} FROM ${from}${where([`${key} > ?`, ...kept])} ORDER BY ${key} LIMIT ?`,
+            after,
+            ...keptParams,
+            PAGE_ROWS,
+          )
+      : sql.exec(`SELECT 0, ${values} FROM ${from}${where(kept)} ORDER BY ${order} LIMIT ? OFFSET ?`, ...keptParams, PAGE_ROWS, offset);
     const rows = [...cursor.raw()];
     if (rows.length === 0) return;
     const n = names.length;
@@ -162,17 +180,23 @@ async function gzipLines(lines, maxBytes) {
   return out;
 }
 
-// Every line of `sql`'s dump, a page of lines at a time.
-function* dumpLines(sql) {
+// Every line of `sql`'s dump, a page of lines at a time, without the rows `leaveOut` names.
+function* dumpLines(sql, leaveOut) {
   const schema = schemaRows(sql);
   const tables = dumpedTables(schema);
   let rows = 0;
+  const leftOut = {};
   yield [JSON.stringify({ format: DUMP_FORMAT, version: DUMP_VERSION })];
   for (const table of tables) {
     // table_info lists the columns an INSERT can name: a generated column is made again from them.
     const columns = sql.exec(`PRAGMA table_info(${quotedName(table.name)})`).toArray();
     yield [JSON.stringify({ table: table.name, sql: table.sql, columns: columns.map((column) => column.name) })];
-    for (const page of tablePages(sql, table, columns)) {
+    const leave = leftOutOf(leaveOut, table);
+    if (leave) {
+      const counted = `SELECT count(*) AS n FROM ${quotedName(table.name)} WHERE (${leave.where}) IS TRUE`;
+      leftOut[table.name] = sql.exec(counted, ...leave.params).one().n;
+    }
+    for (const page of tablePages(sql, table, columns, leave)) {
       rows += page.length;
       yield page;
     }
@@ -181,7 +205,9 @@ function* dumpLines(sql) {
     .filter((row) => SCHEMA_ORDER.includes(row.type))
     .sort((a, b) => SCHEMA_ORDER.indexOf(a.type) - SCHEMA_ORDER.indexOf(b.type) || (a.name < b.name ? -1 : 1));
   for (const row of rest) yield [JSON.stringify({ schema: row.type, name: row.name, table: row.tbl_name, sql: row.sql })];
-  yield [JSON.stringify({ end: { tables: tables.length, rows } })];
+  const end = { tables: tables.length, rows };
+  if (Object.keys(leftOut).length) end.left_out = leftOut;
+  yield [JSON.stringify({ end })];
 }
 
 // The dump of the object whose state is `ctx`, as gzip bytes. No other event reaches the object
@@ -190,12 +216,13 @@ function* dumpLines(sql) {
 // stays far under. It also resets one whose callback throws, so a dump refused as over size, or
 // a failed read, is caught inside and thrown only once the object is unblocked.
 // `maxBytes` lowers the size it is refused above, MAX_DUMP_BYTES (dumpLimit); it cannot raise it.
+// `leaveOut`, `{table: {where, params}}`, names rows the dump leaves out and counts (leftOutOf).
 // https://developers.cloudflare.com/durable-objects/api/state/#blockconcurrencywhile
-export async function dumpObject(ctx, { maxBytes } = {}) {
+export async function dumpObject(ctx, { maxBytes, leaveOut } = {}) {
   const limit = dumpLimit(maxBytes);
   const made = await ctx.blockConcurrencyWhile(async () => {
     try {
-      return { bytes: await gzipLines(dumpLines(ctx.storage.sql), limit) };
+      return { bytes: await gzipLines(dumpLines(ctx.storage.sql, leaveOut), limit) };
     } catch (error) {
       return { error };
     }
@@ -217,7 +244,8 @@ async function* gunzipLines(bytes) {
 }
 
 // Loads `bytes`, a dump, into the object whose state is `ctx`, which must hold no table of its
-// own: `{restored: {table: rows}}`, or `{refused}`, writing nothing. Every table is made first,
+// own: `{restored: {table: rows}, left_out: {table: rows}}`, `left_out` being the rows the dump
+// counts as left out (empty for a dump that left none out), or `{refused}`, writing nothing. Every table is made first,
 // its rows inserted, and only then its indexes, triggers and views, so no trigger fires on a
 // restored row. It runs as one transaction, so a dump that fails part way, or is cut short,
 // leaves the object as empty as it was; foreign keys are checked at its end, since a row may name
@@ -227,6 +255,7 @@ export async function restoreObject(ctx, bytes) {
   const held = schemaRows(sql).filter((row) => row.type === "table");
   if (held.length) return { refused: `it already holds ${held.length} table(s), ${held.map((row) => row.name).join(", ")}` };
   const restored = {};
+  let leftOut = {};
   await ctx.storage.transaction(async () => {
     sql.exec("PRAGMA defer_foreign_keys = ON");
     const later = [];
@@ -268,7 +297,17 @@ export async function restoreObject(ctx, bytes) {
     if (end.tables !== Object.keys(restored).length || end.rows !== rows) {
       throw new Error(`the dump's end line counts ${end.tables} tables and ${end.rows} rows, not ${Object.keys(restored).length} and ${rows}`);
     }
+    if (end.left_out !== undefined) {
+      const counts = end.left_out;
+      const valid =
+        counts !== null &&
+        typeof counts === "object" &&
+        !Array.isArray(counts) &&
+        Object.entries(counts).every(([name, n]) => Object.hasOwn(restored, name) && Number.isInteger(n) && n >= 0);
+      if (!valid) throw new Error(`the dump's end line's left_out is not a row count per table it carries: ${JSON.stringify(counts)}`);
+      leftOut = counts;
+    }
     for (const statement of later) sql.exec(statement);
   });
-  return { restored };
+  return { restored, left_out: leftOut };
 }

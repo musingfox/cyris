@@ -3089,6 +3089,53 @@ async def test_the_republished_archive_leads_with_the_newest_issue(tmp_path: Pat
     assert index == expected
 
 
+async def test_an_issue_whose_content_no_longer_reads_holds_back_no_other_republish(
+    tmp_path: Path, caplog
+) -> None:
+    """A restored tenant's older issues come back from `digests`, but one saved before
+    `DigestContent` changed may not validate: it alone is left out (ADR-0066)."""
+    deps, _ = make_deps(tmp_path, FakeLLM(), FakeSource([]))
+    deps, store, db = _stored_digests(deps)
+    site = _Site()
+    deps = _on(deps, site)
+
+    def issue(date: str) -> DigestContent:
+        return DigestContent(
+            date=date,
+            period="morning",
+            sources_processed=1,
+            articles_received=1,
+            articles_included=1,
+            usage=UsageStats(),
+        )
+
+    for date in ("2026-04-13", "2026-04-14", "2026-04-15"):
+        store.save(issue(date), raw_page=False)
+    for date in ("2026-04-13", "2026-04-15"):
+        db.query(
+            "UPDATE digests SET content = ? WHERE date = ?",
+            ['{"date": "' + date + '", "shape": "an older one"}', date],
+        )
+
+    with caplog.at_level("INFO", logger="cyris.service_layer.run_digest"):
+        await run_digest(deps, RunOptions())
+
+    [(pages, slug)] = site.deploys
+    assert slug == "2026-04-14-morning"
+    assert "/2026-04-14-morning.html" in pages
+    assert not {"/2026-04-13-morning.html", "/2026-04-15-morning.html"} & set(pages)
+    # The archive leads with the newest issue that still reads.
+    assert (
+        pages["/index.html"]
+        == deps.html_writer.render_index(
+            ["2026-04-14-morning.html"], content=issue("2026-04-14"), counts={}
+        ).encode()
+    )
+    summary = _run_summary(caplog)
+    assert summary["republished"] == ["2026-04-14-morning"]
+    assert summary["republish_unreadable"] == ["2026-04-15-morning", "2026-04-13-morning"]
+
+
 async def test_a_failed_republish_leaves_the_run_to_finish(tmp_path: Path, caplog) -> None:
     deps, _ = make_deps(tmp_path, _notify_llm(), FakeSource([_notify_article()]))
     deps, store, _db = _stored_digests(deps)

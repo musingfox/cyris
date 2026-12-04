@@ -1,7 +1,7 @@
 {
   "account.intro": {"text": "匯出你的資料、登出所有裝置，或刪除帳號。", "source": "Export your data, sign out of every device, or delete your account."},
   "account.export": {"text": "匯出資料", "source": "Export data"},
-  "account.export_help": {"text": "下載你精選資料庫的完整複本，格式與每日備份相同。下載前會先寄一封確認信到你登入用的地址。", "source": "Download a full copy of your digest's database, in the same format as the daily backup. We first mail a confirmation to the address you sign in with."},
+  "account.export_help": {"text": "下載你精選資料庫的複本，格式與每日備份相同。下載前會先寄一封確認信到你登入用的地址。", "source": "Download a copy of your digest's database, in the same format as the daily backup. We first mail a confirmation to the address you sign in with."},
   "account.sign_out_all": {"text": "登出所有裝置", "source": "Sign out of all devices"},
   "account.sign_out_all_help": {"text": "結束你在每個瀏覽器的登入，包括這一個。之後用登入信重新登入。", "source": "Ends your sign-in on every browser, this one included. Sign in again with a sign-in mail."},
   "account.delete": {"text": "刪除帳號", "source": "Delete account"},
@@ -44,7 +44,7 @@
   "account.export_link_failed": {"text": "這個下載連結已過期或已用過。要下載資料，請在設定頁重新寄一次確認信。", "source": "This download link has expired or was already used. To download your data, send a new confirmation mail from your settings page."},
   "account.deletion_scheduled": {"text": "帳號將被刪除。{$date} 起，我們刪除你的資料；在那之前，登入就能取消刪除。", "source": "Your account will be deleted. From {$date}, we delete your data; until then, sign in to cancel the deletion."},
   "account.download_title": {"text": "下載你的資料", "source": "Download your data"},
-  "account.download_what": {"text": "匯出檔是你精選資料庫此刻的完整複本：來源、設定、文章、每一期精選與你的投票。格式與每日備份相同，是 gzip 壓縮的 JSON lines。", "source": "The export is a full copy of your digest's database as it is now: its sources, settings, articles, every issue and your votes. It is in the same format as the daily backup: gzip-compressed JSON lines."},
+  "account.download_what": {"text": "匯出檔是你精選資料庫此刻的複本：來源、設定、文章、每一期精選與你的投票。每一期精選都收錄其內容，近期的幾期也收錄頁面。格式與每日備份相同，是 gzip 壓縮的 JSON lines。", "source": "The export is a copy of your digest's database as it is now: its sources, settings, articles, every issue and your votes. Every issue is in it as its content, and the recent ones as pages too. It is in the same format as the daily backup: gzip-compressed JSON lines."},
   "account.download_once": {"text": "這個連結只能下載一次。要再下載，請在設定頁重新寄確認信。", "source": "This link downloads once. To download again, send a new confirmation mail from your settings page."},
   "account.download": {"text": "下載匯出檔", "source": "Download export"},
   "account.downloading": {"text": "正在準備匯出檔…", "source": "Preparing your export…"},

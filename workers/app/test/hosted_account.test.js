@@ -203,6 +203,22 @@ describe("a reader's export of their data", () => {
     expect(await again.json()).toMatchObject({ ok: false, reason: "link" });
   });
 
+  it("leaves out the pages of issues older than the backup's window, as the backup does, and keeps every issue", async () => {
+    // AT is 2026-12-02, so the window's first day is 2026-11-19.
+    for (const [path, date] of [["/2026-11-18-morning.html", "2026-11-18"], ["/2026-11-19-morning.html", "2026-11-19"]]) {
+      dbOf("alpha").query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, 'p', 'text/html', ?)", [path, AT.toISOString()]);
+      dbOf("alpha").query("INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES (?, 'morning', '{}', 0, ?)", [date, AT.toISOString()]);
+    }
+    const token = await linkFor("export");
+
+    const lines = gunzipSync(new Uint8Array(await (await press("export", token)).arrayBuffer())).toString("utf8").trim().split("\n");
+
+    expect(JSON.parse(lines.at(-1)).end.left_out).toEqual({ hosted_pages: 1 });
+    expect(lines.some((line) => line.includes("/2026-11-18-morning.html"))).toBe(false);
+    expect(lines.some((line) => line.includes("/2026-11-19-morning.html"))).toBe(true);
+    expect(lines.filter((line) => line.startsWith('["2026-11-1') && line.includes('"morning","{}"'))).toHaveLength(2);
+  });
+
   it("words the mail and the page in the tenant's own catalog", async () => {
     dbOf("alpha").query("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)", [
       "digest.output_language",

@@ -365,9 +365,11 @@ function linkPage(tag) {
 
 // GET /account/confirm, and the POSTs a link's press makes. `deps`: `session()`, the request's live
 // session or null (hosted_router.js `liveSession`), `redeem(codeHash, purpose)` (the registry's
-// `redeemAccountLink`), `exportDump(tenant)`, the tenant's dump (TenantDb.exportDump),
-// `language(tenant)`, the catalog its output language reaches, and `deletionStarted({tenant,
-// email, row})`, which mails that the grace period has started and is handed to waitUntil.
+// `redeemAccountLink`), `exportDump(tenant)`, the tenant's dump as the daily backup makes it, each
+// issue's content kept and the pages of its older issues left out (TenantDb.exportDump,
+// ADR-0066), `language(tenant)`, the catalog its output language reaches, and
+// `deletionStarted({tenant, email, row})`, which mails that the grace period has started and is
+// handed to waitUntil.
 export async function handleAccountLink(request, path, deps) {
   const url = new URL(request.url);
   const tag = catalogOf(url.searchParams.get("lang"));

@@ -331,7 +331,9 @@ A publishing run saves the URLs it fed the pipeline to `digest_inputs`, which is
 Output is the HTML digest and its raw companion page on Cloudflare Pages, then a notification to
 Discord and, when a recipient is set, by mail. **A lost notification does not fail the run**;
 `run_summary` records each channel's outcome. **An issue whose publish failed is not digested
-again**: every non-dry run first publishes each stored issue the site lacks. A failed run alerts
+again**: every non-dry run first publishes each stored issue the site lacks, which is also how a
+restored hosted tenant gets back the older pages its export left out (ADR-0066). An issue whose
+stored content no longer validates is skipped and named, and the rest still go. A failed run alerts
 the channels the reader configured; a hosted tenant's run also tells the operator, with the raw
 error the reader is not shown
 ([ADR-0035](decisions/0035-a-hosted-runs-alerts-go-to-the-operator-through-the-hosted-worker.md)).
@@ -397,8 +399,13 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   and drained by the runs. A hosted tenant has neither, and a local install has no vote queue.
 - **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
   registry, the only copy of a hosted tenant's data that outlives its object
-  ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). How long it is kept is the
-  bucket's lifecycle rule, which `scripts/r2_backup_lifecycle.sh` sets.
+  ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). A tenant's export carries the
+  rendered pages of its last 14 days of issues only, and every `digests` row. A restored tenant's
+  first run renders the older pages again from those rows
+  ([ADR-0066](decisions/0066-the-hosted-export-keeps-two-weeks-of-issue-pages-and-a-copy-on-the-operators-machine.md)).
+  How long it is kept, 30 days, is the bucket's lifecycle rule, which
+  `scripts/r2_backup_lifecycle.sh` sets. A daily pull of it to the operator's own machine, keeping
+  7 daily and 4 weekly copies, is decided in ADR-0066 but not built, so it is not a home yet.
 - **A hosted run object's storage** (`TenantContainer`, `workers/app/src/hosted_container.js`):
   the keys recording how a start's run ended, not its SQL (ADR-0032, ADR-0035).
 - **A lock file** beside a local install's SQLite file: the digest-run lock (§3.2), whose state is
