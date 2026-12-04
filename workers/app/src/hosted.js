@@ -148,6 +148,7 @@ const pollMeasure = (polled) => ({
   written: polled.written,
   failed_feeds: polled.failures.length,
   skipped_feeds: polled.skipped ?? 0,
+  content_cleared: polled.contentCleared ?? 0,
 });
 
 // The tick's own measurement, one log line for the operator to read beside the invocation's CPU

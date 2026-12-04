@@ -36,6 +36,38 @@ export function d1Handle(storage) {
   };
 }
 
+// grade A: matches the 30-day operator backup retention, so a tenant's archived text is not kept
+// live past the oldest copy the operator could restore it from. Counted from `first_seen_at`.
+export const CONTENT_KEPT_DAYS = 30;
+
+// grade A: a bound on the rows one poll rewrites, so the first pass over a tenant's years of archive
+// holds its object for a few hundred small updates, not all of them at once. At one poll an hour
+// this clears 12,000 rows a day, far more than a tenant's feeds add, so a backlog drains in days.
+export const CONTENT_CLEAR_BATCH = 500;
+
+// The archive's content, emptied for a row nobody acted on: `stored_articles.content` of a row whose
+// `triaged_at` is NULL (no human decision, so nothing a person chose is altered) and whose
+// `first_seen_at`, the time its run stored it (schema.sql), is over CONTENT_KEPT_DAYS ago. Every
+// other column stays, the title and url a vote's similarity reads among them. `content` is NOT NULL,
+// so it becomes ''. Rows already empty are left out of the match, so a batch is spent only on rows
+// that change; the oldest go first. Answers how many rows it emptied.
+export function clearArchivedContent(storage, { now = Date.now() } = {}) {
+  const cutoff = new Date(now - CONTENT_KEPT_DAYS * 86400_000).toISOString();
+  const sql = storage.sql;
+  const before = sql.exec("SELECT total_changes() AS n").one().n;
+  sql
+    .exec(
+      `UPDATE stored_articles SET content = '' WHERE url IN (
+         SELECT url FROM stored_articles
+         WHERE triaged_at IS NULL AND first_seen_at < ? AND content != ''
+         ORDER BY first_seen_at LIMIT ?)`,
+      cutoff,
+      CONTENT_CLEAR_BATCH,
+    )
+    .toArray();
+  return sql.exec("SELECT total_changes() AS n").one().n - before;
+}
+
 // What a tenant's feed is held to at every poll, as at its save (ADR-0040): a tenant names its
 // feeds, so each hop of each is checked before it is asked, redirects included, and no body is
 // read past feed_check.py's cap. `ownHosts` are the hosted Worker's own names.
@@ -63,5 +95,6 @@ export async function pollTenantBuffer(storage, { ownHosts = [] } = {}) {
   if (skipped.length) console.warn("rss poll skipped feeds past the source cap", { cap: POLICY.max_sources, skipped });
   storage.sql.exec(HOSTED_SCHEMA_SQL);
   const polled = await pollFeeds(db, feeds, { held: heldPoll(ownHosts) });
-  return { ...polled, fetches: feeds.length, skipped: skipped.length, sources };
+  const contentCleared = clearArchivedContent(storage);
+  return { ...polled, fetches: feeds.length, skipped: skipped.length, sources, contentCleared };
 }

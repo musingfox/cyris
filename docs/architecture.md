@@ -350,7 +350,7 @@ A hosted run whose tenant's AI allowance is spent or 0 is not: the issue stores 
 (`DigestContent.ai_paused`) and says the allowance did it, on every re-render too.
 
 ## 4. Data residency
-<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_buffer.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -382,6 +382,14 @@ daily backup; no route changes a row, and `/query` reaches only a tenant's own o
 Workers Logs below is not that record. The article
 store and the RSS buffer share one database on purpose, with different lifecycles
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
+
+A hosted tenant's `stored_articles` keeps a row for good but not its text: the hourly poll that
+prunes the buffer also empties `content` (to `''`, the column is `NOT NULL`) of every row whose
+`triaged_at` is NULL and whose `first_seen_at` is over `CONTENT_KEPT_DAYS` (30) days old, at most
+`CONTENT_CLEAR_BATCH` rows a poll (`clearArchivedContent`, `workers/app/src/tenant_buffer.js`). A
+row a human acted on keeps its content, and every other column, the title and url among them, is
+kept. A run reads at most `digest_window_hours` (7 days) back, so it never meets an emptied row.
+A self-hosted D1 or a local install does not do this: nothing there prunes content.
 
 **The homes that are not a SQL table:**
 

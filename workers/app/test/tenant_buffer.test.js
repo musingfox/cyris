@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import worker from "../src/hosted.js";
+import { CONTENT_CLEAR_BATCH } from "../src/tenant_buffer.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
@@ -355,6 +356,56 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
     expect(polls.map((poll) => poll.written)).toEqual([1, 0]);
   });
 
+  describe("the archive's content", () => {
+    const iso = (ms) => new Date(ms).toISOString();
+    const now = DIGEST_HOUR.getTime();
+    const archive = (db, url, { age, triaged = null, content = "the full feed text" }) =>
+      db.query(
+        "INSERT INTO stored_articles (url, title, content, published_at, source_name, source_lane, first_seen_at, triaged_at) VALUES (?, ?, ?, ?, 'north news', 'read', ?, ?)",
+        [url, `title of ${url}`, content, iso(now - age), iso(now - age), triaged],
+      );
+    const stored = (db) => db.query("SELECT url, title, content, triaged_at FROM stored_articles ORDER BY url").rows;
+
+    it("clears the content of an untriaged row first seen over 30 days ago, and nothing else of it", async () => {
+      await register("alpha");
+      const db = seeded(bound.TENANT_DB, "alpha", ["north"]);
+      archive(db, "https://north.test/old", { age: 31 * DAY });
+      archive(db, "https://north.test/old-human", { age: 31 * DAY, triaged: iso(now - 20 * DAY) });
+      archive(db, "https://north.test/young", { age: 29 * DAY });
+      serve({});
+
+      await tick(bound);
+
+      expect(stored(db)).toEqual([
+        { url: "https://north.test/old", title: "title of https://north.test/old", content: "", triaged_at: null },
+        { url: "https://north.test/old-human", title: "title of https://north.test/old-human", content: "the full feed text", triaged_at: iso(now - 20 * DAY) },
+        { url: "https://north.test/young", title: "title of https://north.test/young", content: "the full feed text", triaged_at: null },
+      ]);
+      expect(logs.filter(([line]) => line === "rss poll").map(([, detail]) => detail.content_cleared)).toEqual([1]);
+    });
+
+    it("clears at most one batch a poll, oldest first, and finishes the rest at the next", async () => {
+      await register("alpha");
+      const db = seeded(bound.TENANT_DB, "alpha", ["north"]);
+      const batch = CONTENT_CLEAR_BATCH;
+      for (let i = 0; i < batch + 2; i++) archive(db, `https://north.test/old-${String(i).padStart(4, "0")}`, { age: 60 * DAY - i * HOUR });
+      serve({});
+      const left = () => db.query("SELECT count(*) AS n FROM stored_articles WHERE content != ''").rows[0].n;
+
+      await tick(bound);
+      expect(left()).toBe(2);
+      // The two it left are the newest of the old rows.
+      expect(db.query("SELECT url FROM stored_articles WHERE content != '' ORDER BY url").rows.map((row) => row.url)).toEqual([
+        `https://north.test/old-${String(batch).padStart(4, "0")}`,
+        `https://north.test/old-${String(batch + 1).padStart(4, "0")}`,
+      ]);
+
+      vi.setSystemTime(new Date(now + HOUR));
+      await tick(bound);
+      expect(left()).toBe(0);
+    });
+  });
+
   it("logs one measurement line per tick: feeds, feed requests and its own object calls", async () => {
     await register("alpha");
     await register("bravo");
@@ -382,7 +433,7 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
       },
     ]);
     const polls = logs.filter(([line]) => line === "rss poll").map(([, detail]) => detail);
-    expect(polls).toContainEqual({ tenant: "alpha", feeds: 3, fetches: 3, entries: 2, fresh: 2, written: 2, failed_feeds: 1, skipped_feeds: 0 });
+    expect(polls).toContainEqual({ tenant: "alpha", feeds: 3, fetches: 3, entries: 2, fresh: 2, written: 2, failed_feeds: 1, skipped_feeds: 0, content_cleared: 0 });
   });
 });
 
