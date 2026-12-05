@@ -380,7 +380,7 @@ describe("the hosted Worker's email() handler", () => {
     const stored = logs.find((line) => line.includes("inbound stored"));
     expect(JSON.parse(stored)).toEqual([
       "inbound stored",
-      { tenant: "alpha", auth: { spf: "pass", dkim: "pass", dmarc: "fail" } },
+      { tenant: "alpha", verdicts: { spf: "pass", dkim: "pass", dmarc: "fail" } },
     ]);
     expect(logs.join("\n")).not.toContain("Issue 12");
   });

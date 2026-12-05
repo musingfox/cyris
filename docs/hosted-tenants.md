@@ -880,10 +880,11 @@ require a pass, so measure it once:
 4. Create a filter for one newsletter you receive, with the action Forward it to *(label
    unverified)* alpha's address.
 5. Run `scripts/hosted.sh tail`, and wait for the next issue of that newsletter, or have its
-   sender send one. The handler logs one line, `inbound stored`, with `tenant` and `auth`: the
+   sender send one. The handler logs one line, `inbound stored`, with `tenant` and `verdicts`: the
    `spf`, `dkim` and `dmarc` verdicts from Cloudflare's own `Authentication-Results` header.
    The handler reads only the topmost such header, and only when its authserv-id is
-   `mx.cloudflare.net`. `auth: null` means Cloudflare's header was not on top.
+   `mx.cloudflare.net`. `verdicts: null` means Cloudflare's header was not on top. Workers Logs
+   keeps the line, so a query for `inbound stored` finds every earlier forward's verdicts too.
 6. Record the `dmarc` verdict, the newsletter's sending domain and the date in ADR-0034's *More
    Information*, in a docs commit. Then resume alpha with `?status=active`.
 

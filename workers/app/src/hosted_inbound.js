@@ -69,6 +69,8 @@ export async function receiveInbound(message, deps) {
   }
   // The verdicts are logged, not acted on: the operator reads what a forwarded issue gets here
   // (docs/hosted-tenants.md) before any rule is written against them.
-  console.log("inbound stored", { tenant, auth: authResults(headers) });
+  // Not `auth`: Workers Logs stored the three verdicts under that key as "****" (seen 2026-12-05),
+  // and a verdict is no secret.
+  console.log("inbound stored", { tenant, verdicts: authResults(headers) });
   return { tenant, id };
 }
