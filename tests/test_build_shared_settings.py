@@ -147,6 +147,34 @@ async def test_only_the_hosted_page_has_the_mcp_token_field_and_holds_no_token(b
         assert "cyris_mcp_" not in page["html"]
 
 
+def test_the_hosted_pages_mcp_field_says_how_to_connect_claude_ai(built) -> None:
+    """Claude's own button and field names stay English in every catalog. The two caveats a reader
+    needs before replacing or handing over a token are in the field as served, ahead of the panel
+    a made token opens; the URL slot is empty in the page as built, which the issue answer's
+    `endpoint` fills."""
+    script = (STATIC_DIR / "settings.js").read_text("utf-8")
+    assert '$("mcp-url").textContent = made.endpoint;' in script
+    assert '$("mcp-url").textContent = "";' in script
+    for page in built["pages"].values():
+        html = page["html"]
+        field = html[html.index('id="mcp-field"') :]
+        panel = field.index('id="mcp-issued"')
+        assert '<code class="mcp-secret" id="mcp-url"></code>' in field
+        assert 'id="mcp-copy-url"' in field
+        assert field.index("Team") < panel and field.index("Enterprise") < panel
+        assert field.count("claude.ai") >= 3 and field.index("claude.ai") < panel
+        for words in (
+            "Customize > Connectors",
+            "Add custom connector",
+            "Send as",
+            "Authorization: Bearer",
+            "Request headers",
+            "No sign-in",
+            "authorization",
+        ):
+            assert escape(words) in field or words in field, words
+
+
 def test_every_slot_the_inbox_script_fills_is_in_the_hosted_pages_mail_template(built) -> None:
     """`static/inbox.js` fills a mail's card from the page's `#mail-tpl` by its `data-` slots,
     which workers/app/test/inbox_card.test.js stands in for: each is in every hosted page."""

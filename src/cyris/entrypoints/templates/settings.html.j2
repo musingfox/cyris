@@ -448,6 +448,8 @@
               <p class="small">{{ t("mcp_token.help") }}</p>
               <p class="small">{{ t("mcp_token.help_one") }}</p>
               <p class="small">{{ t("mcp_token.help_caution") }}</p>
+              <p class="small">{{ t("mcp_token.help_connector") }}</p>
+              <p class="small">{{ t("mcp_token.help_org") }}</p>
               <p class="small" id="mcp-state">{{ t("mcp_token.loading") }}</p>
               <div class="actions-line">
                 <button class="btn secondary" type="button" id="mcp-create" hidden>{{ t("mcp_token.create") }}</button>
@@ -473,6 +475,16 @@
                       <code class="mcp-secret" id="mcp-command"></code>
                       <button class="btn secondary" type="button" id="mcp-copy-command">{{ t("mcp_token.copy") }}</button>
                     </div>
+                  </div>
+                  <div class="block">
+                    <span class="label">{{ t("mcp_token.connector_label") }}</span>
+                    <p class="small">{{ t("mcp_token.connector_help") }}</p>
+                    <div class="actions-line">
+                      <code class="mcp-secret" id="mcp-url"></code>
+                      <button class="btn secondary" type="button" id="mcp-copy-url">{{ t("mcp_token.copy") }}</button>
+                    </div>
+                    <p class="small">{{ t("mcp_token.connector_key") }}</p>
+                    <p class="small">{{ t("mcp_token.connector_header") }}</p>
                   </div>
                   <div class="actions-line">
                     <button class="btn secondary" type="button" id="mcp-done">{{ t("mcp_token.done") }}</button>
