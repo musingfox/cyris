@@ -164,13 +164,15 @@ describe("adopt", () => {
 });
 
 describe("ready", () => {
+  // Only the tests about the deadline get the 50 ms one. A test whose last ping answers whatever the
+  // clock says gets one it never reaches: under the full suite's parallel load the 1 ms pauses
+  // stretched past 50 ms, and the loop threw a refusal on a boot that was waiting fine.
   const timing = { deadlineMs: 50, pollMs: 1 };
+  const patient = { ...timing, deadlineMs: 60_000 };
 
   it("waits for the port to answer after a cold start", async () => {
     const ctx = fakeContext({ refusals: 3 });
-    // The fourth ping answers whatever the clock says, so a deadline this long is never reached; the
-    // 50 ms one ran out under the full suite's parallel load and failed a run that was waiting fine.
-    await new Lifecycle(ctx, 300_000, { ...timing, deadlineMs: 60_000 }).ready(ENV);
+    await new Lifecycle(ctx, 300_000, patient).ready(ENV);
     expect(ctx.container.pings).toEqual([PORT, PORT, PORT, PORT]);
   });
 
@@ -181,7 +183,7 @@ describe("ready", () => {
 
   it("pings a container it found running once, then trusts it", async () => {
     const ctx = fakeContext({ running: true });
-    const lifecycle = new Lifecycle(ctx, 300_000, timing);
+    const lifecycle = new Lifecycle(ctx, 300_000, patient);
     await lifecycle.ready(ENV);
     await lifecycle.ready(ENV);
     expect(ctx.container.starts).toEqual([]);
@@ -211,13 +213,13 @@ describe("ready", () => {
         return refuse(url, init);
       },
     });
-    await new Lifecycle(ctx, 300_000, timing).ready(ENV);
+    await new Lifecycle(ctx, 300_000, patient).ready(ENV);
     expect(ctx.container.starts).toHaveLength(2);
   });
 
   it("holds concurrent requests on one cold start", async () => {
     const ctx = fakeContext({ refusals: 2 });
-    const lifecycle = new Lifecycle(ctx, 300_000, timing);
+    const lifecycle = new Lifecycle(ctx, 300_000, patient);
     await Promise.all([lifecycle.ready(ENV), lifecycle.ready(ENV)]);
     expect(ctx.container.starts).toHaveLength(1);
     expect(ctx.container.pings).toHaveLength(3);
