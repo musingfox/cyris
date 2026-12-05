@@ -792,17 +792,23 @@ export class TenantRegistry extends DurableObject {
 
   // Keys `tenant`'s MCP token by `tokenHash`, replacing any it held, which stops opening anything at
   // once. Answers `{tenant, created_at, replaced}`, `replaced` 1 when a token was replaced, or
-  // `{refused, status}`: 404 for an id the registry does not hold, 410 for a deleted tenant, 409 for
-  // one whose reader's deletion is pending, which only a cancel or the deletion ends. A paused
-  // tenant may be given one; it opens nothing until the tenant is active again.
-  issueMcpToken(tenant, tokenHash, { now = new Date() } = {}) {
+  // `{refused, status, code}`: 404 for an id the registry does not hold, 410 for a deleted tenant,
+  // 409 for one whose reader's deletion is pending, which only a cancel or the deletion ends. A
+  // paused tenant may be given one by the operator; it opens nothing until the tenant is active
+  // again. The reader's own page (hosted_mcp_tokens.js) asks for more: `activeOnly` refuses any
+  // tenant that is not active (`inactive`), and `replace: false` refuses a tenant that holds a
+  // token already (`held`), so a page that showed none never replaces one unconfirmed. Both are
+  // checked in this one synchronous turn, with the write.
+  issueMcpToken(tenant, tokenHash, { now = new Date(), activeOnly = false, replace = true } = {}) {
     const row = this.tenant(tenant);
-    if (!row) return { refused: `${tenant} is not a registered tenant`, status: 404 };
-    if (row.status === DELETED) return { refused: `${tenant} was deleted`, status: 410 };
-    if (row.status === PENDING_DELETION) return { refused: `${tenant}'s reader asked for its deletion`, status: 409 };
-    if (!/^[0-9a-f]{64}$/.test(tokenHash ?? "")) return { refused: "an MCP token is keyed by its SHA-256, as hex", status: 400 };
+    if (!row) return { refused: `${tenant} is not a registered tenant`, status: 404, code: "unknown" };
+    if (row.status === DELETED) return { refused: `${tenant} was deleted`, status: 410, code: "inactive" };
+    if (row.status === PENDING_DELETION) return { refused: `${tenant}'s reader asked for its deletion`, status: 409, code: "inactive" };
+    if (activeOnly && row.status !== ACTIVE) return { refused: `${tenant} is ${row.status}, not ${ACTIVE}`, status: 409, code: "inactive" };
+    if (!/^[0-9a-f]{64}$/.test(tokenHash ?? "")) return { refused: "an MCP token is keyed by its SHA-256, as hex", status: 400, code: "hash" };
     const sql = this.ctx.storage.sql;
     const replaced = sql.exec("SELECT count(*) AS n FROM mcp_tokens WHERE tenant_id = ?", tenant).one().n;
+    if (replaced && !replace) return { refused: `${tenant} holds an MCP token; replacing it must be asked for`, status: 409, code: "held" };
     const at = stamp(now);
     sql.exec(
       "INSERT INTO mcp_tokens (tenant_id, token_hash, created_at) VALUES (?, ?, ?) " +
@@ -812,6 +818,13 @@ export class TenantRegistry extends DurableObject {
       at,
     );
     return { tenant, created_at: at, replaced };
+  }
+
+  // Whether `tenant` holds an MCP token, as `{created_at}`, or null: all the reader's page shows of
+  // it, since the token itself is kept nowhere.
+  mcpToken(tenant) {
+    const [row] = this.ctx.storage.sql.exec("SELECT created_at FROM mcp_tokens WHERE tenant_id = ?", tenant).toArray();
+    return row ? { created_at: row.created_at } : null;
   }
 
   // Revokes `tenant`'s MCP token, if it holds one; answers `{revoked}`, how many, 0 or 1.

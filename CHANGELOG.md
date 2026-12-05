@@ -17,8 +17,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - On a hosted deployment, a reader's own AI tool can read their digest over MCP at the reader
-  host's `/mcp`, with a token the operator issues for their tenant (`scripts/hosted.sh mcp-token
-  TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the latest issue, or the one a
+  host's `/mcp`, with their tenant's token. The reader makes, replaces and revokes it under
+  Settings > Account > `AI tool access (MCP)`, which shows a new token once with the line that
+  connects Claude Code, and asks for a second press before replacing or revoking one; the
+  operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the latest issue, or the one a
   date and a period name, as text: each section, and each story's title, summary and link. It
   changes nothing. Claude Code connects with `claude mcp add --transport http cyris
   https://<reader host>/mcp --header "Authorization: Bearer <token>"`.

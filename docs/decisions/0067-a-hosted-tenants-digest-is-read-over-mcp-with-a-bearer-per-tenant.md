@@ -25,6 +25,12 @@ On 2026-12-05 the owner set the first step's contract:
 * there is one read-only tool, `get_digest(date?, period?)`;
 * a request body has a size limit.
 
+Later the same day the owner widened it: a signed-in reader issues, replaces and revokes their own
+tenant's token from the settings page on the reader host, and the operator's routes stay. A
+reader acts only on the tenant their session names. A tenant still holds one token, so issuing
+over one replaces it, and the page says so and asks for a confirmation first, as it does before a
+revoke. The token is shown once, in the answer that made it, and never again.
+
 The contract left open how the endpoint speaks the protocol, how a token names its tenant, what the
 tool's answer may hold, and whether calls are rate limited. This record decides those.
 
@@ -181,8 +187,47 @@ Claude Code (`docs/hosted-tenants.md`, *A reader's own AI tool*).
   deletes its file as the script ends. A deleted tenant is refused 410. A tenant whose reader's
   deletion is pending is refused 409. A paused tenant may be given a token, which opens nothing
   until it is active.
+* **The reader's own page.** The settings page's Account category, on the hosted edition alone,
+  has a field for the token (`workers/app/src/hosted_mcp_tokens.js`, `#mcp-field` in
+  `settings.html.j2`):
+  * **Who.** `GET`, `POST` and `DELETE /api/account/mcp` are routes of the settings page
+    (`hosted_shared_settings.js`). Each needs a live session, and its tenant is the one the session
+    names. No path, query, body or header names another, and a `/t/<tenant>/` path is a 404. A
+    write is held to every settings write's rules: this origin's `Origin`, no cross-site
+    `Sec-Fetch-Site`, and the form token the page was served with
+    ([ADR-0060](0060-a-hosted-tenant-has-one-reader-and-its-sign-in-shares-nothing-with-another.md)).
+    Signed out, a read is sent to `/login` and a write answers 401, as every settings route does.
+  * **What it shows.** `GET` answers whether the tenant holds a token and when it was made, the
+    tenant's time zone and the endpoint. It never answers the token. The page writes the time in
+    that zone, the registry schedule's, which this answer and the one that makes a token both
+    carry, so the time never waits on `/api/settings`, whichever answer arrives first.
+  * **Issuing and replacing.** `POST {replace}` makes a token, keeps its hash and answers it once,
+    `no-store`, with the `claude mcp add` line. When the tenant holds one, the registry refuses
+    unless `replace` is `true`, in the same turn as the write, so a page that showed none never
+    replaces one. On the page, `Create token` asks for nothing, since nothing stops. `Replace
+    token` and `Revoke token` take the UI spec's destructive confirm. The first press arms the
+    button and shows a line saying the token in use stops at once, in every tool that uses it, and
+    only a second press within three seconds acts.
+  * **Shown once.** The page puts the answer's token and line in a panel's text and nowhere else:
+    no storage, no cookie, no URL and no history entry. `Done`, a reload or leaving the page drops
+    them for good. A reload shows only that a token exists, and when it was made.
+  * **Revoking.** `DELETE` revokes the tenant's token.
+  * **Status.** A token is made only for an active tenant (`activeOnly`). This is stricter than
+    the operator's route, which may give a paused tenant one, since a paused tenant's token opens
+    nothing. A paused tenant's reader may still revoke one. While a reader's deletion is pending,
+    every route answers 409, as every settings route does, and the token opens nothing. A deleted
+    tenant has no session, so its page is unreachable.
+  * **Records.** The page's actions are not in the operator's audit log. That log records an
+    operator's access to tenant data
+    ([ADR-0056](0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)), and no
+    other reader write, a setting, a source or a sign-out of every device, is in it. Each issue
+    and revoke writes one log line naming the tenant and what changed, never the token.
+  * **Limits.** No limit beyond a settings write's: each action needs a live session and the
+    page's form token, and is one write of the registry. Unlike the account links, which are
+    capped because each mails someone, nothing here sends anything outside, and only the token's
+    own holder can repeat it.
 * **Revoking it.** `POST /hosted/tenants/<tenant>/mcp-revoke` and `scripts/hosted.sh mcp-revoke
-  TENANT`. The operator's `revoke` of the tenant's reader also revokes the token. A tenant has one
+  TENANT`, or the reader's own page. The operator's `revoke` of the tenant's reader also revokes the token. A tenant has one
   reader, and the token was handed to them, so the next reader invited must not inherit it.
 * **Checking it.** On every request, never from a cache: a token of the wrong shape is refused
   with no lookup. Otherwise its SHA-256 is looked up in the registry (`mcpTenant`), which answers
@@ -338,9 +383,13 @@ with them.
 * Bad, because the token does not expire. It lasts until it is revoked or replaced. A reader's
   *Sign out of every device* (ADR-0061) ends sessions, not the token. Whether it should is for
   the owner.
-* Bad, because the operator hands the token to the reader by hand, outside the Worker, and the
-  operator's terminal shows it once. No reader can make, see or revoke their own yet: that page is
-  a later card.
+* Good, because a reader makes, replaces and revokes their own token, and sees only that one
+  exists. The operator's routes stay for support, and the operator never needs to see a reader's
+  token.
+* Bad, because a token the operator issues still passes through the operator's terminal once, and
+  reaches the reader outside the Worker.
+* Bad, because a reader who replaces or revokes by mistake stops every tool that uses the token.
+  The confirmation and its line say so first, and a new token is one press away.
 * Bad, because the token is a bearer. Anyone holding it reads that tenant's digest, the latest and
   every issue the site shows, until it is revoked.
 * Bad, because the issue's text is written outside cyris and reaches an agent with tools. The
@@ -361,6 +410,24 @@ with them.
   `wrangler.toml` has no rate-limit binding.
 
 ### Confirmation
+
+* `workers/app/test/hosted_mcp_tokens.test.js` drives `hosted.js` over the real registry and
+  tenant objects, signed in as a reader. It checks:
+  * a token made for the session's own tenant, kept as its hash, and answered once with the
+    connect line and `no-store`;
+  * that it is in no later answer, page or log line, and that a reload shows only when it was made;
+  * a replacement only when asked for, and the old token's 401 after it;
+  * the revoke;
+  * that a request naming another tenant, by body, path or query, reaches only the session's own;
+  * that a write from another site, without an `Origin`, or without the page's form token is
+    refused;
+  * the signed-out answers;
+  * that a paused tenant is refused a token and may revoke one;
+  * that a pending deletion refuses every route;
+  * that the hosted page has the field and holds no token, and that its script keeps the token in
+    no storage.
+* `tests/test_build_shared_settings.py`: only the hosted page has the field. The local and cloud
+  page has none, TriageServer's own `/settings` included.
 
 * `workers/app/test/hosted_mcp.test.js` drives `hosted.js` itself, over the real registry and
   tenant objects. It checks:
@@ -401,10 +468,12 @@ with them.
   leave no answer behind.
 * `tests/test_hosted_config.py`: the rate-limit binding is the hosted file's alone, one name from
   it to the Worker.
-* `tests/test_catalog_coverage.py`: the `mcp.*` keys are in both catalogs.
-* The human's check is in `docs/hosted-tenants.md`, *A reader's own AI tool*: Claude Code
-  connected to the deployed endpoint lists the tool and reads the day's digest, another tenant's
-  token reads only its own, and a revoked token is refused.
+* `tests/test_catalog_coverage.py`: the `mcp.*` and `mcp_token.*` keys are in both catalogs, and
+  every key `settings.js` formats is one the page's browser catalog carries.
+* The human's check is in `docs/hosted-tenants.md`, *A reader's own AI tool*: a reader creates a
+  token on the settings page and sees it once; Claude Code connected with it lists the tool and
+  reads the day's digest; another tenant's token reads only its own; and a replaced or revoked
+  token is refused.
 
 ## Pros and Cons of the Options
 
@@ -441,7 +510,8 @@ with them.
 
 * Good, because every client sends a header, and the registry already keys sessions and links
   this way.
-* Bad, because the operator hands it over by hand and it does not expire.
+* Bad, because it does not expire, and a token the operator issues is handed over outside the
+  Worker.
 
 ### OAuth
 
@@ -477,8 +547,9 @@ with them.
 
 * `docs/architecture.md`: §4 has the registry's `mcp_tokens`, §5 says where the endpoint's grade-A
   numbers live, and §6 has the route and its door.
-* `docs/hosted-tenants.md`, *A reader's own AI tool*, has the operator's steps: issue, hand over,
-  connect, check and revoke.
+* `docs/hosted-tenants.md`, *A reader's own AI tool*, has the reader's page and the operator's
+  steps: issue, hand over, connect, check and revoke.
+* `docs/design/ui-language.md` §6 *settings* has the field's layout in the Account category.
 * Graded A beside their constants in `workers/app/src/hosted_mcp.js`: the body limit, the
   caching hint's five minutes, the fourteen issues an error lists, the protocol revisions and the
   token's prefix. The limit of 60 in 60 seconds is graded A in `wrangler.hosted.toml`.

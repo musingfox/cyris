@@ -27,6 +27,8 @@
 //   POST /api/account/link           {purpose: "delete"|"export"}: a link mailed to the session's
 //                                    address (hosted_account.js, ADR-0061)
 //   POST /api/account/sign-out       every session of the tenant ended, this one with it
+//   GET|POST|DELETE /api/account/mcp the tenant's MCP token: whether it holds one, a new one shown
+//                                    once, its revocation (hosted_mcp_tokens.js, ADR-0067)
 //   GET  /api/inbox                  the tenant's newsletter address and the mail waiting at it
 //                                    (hosted_inbox.js, ADR-0062)
 //
@@ -43,6 +45,7 @@ import BUILT from "./shared_settings.build.json";
 import { LINK_API, SIGN_OUT_API, askAccountLink, signOutAll } from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
 import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
+import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
 import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource } from "./hosted_settings_rules.js";
@@ -88,6 +91,7 @@ export const isSharedPath = (path) =>
   path === LINK_API ||
   path === SIGN_OUT_API ||
   path === INBOX_API ||
+  path === MCP_TOKEN_API ||
   path.startsWith(STATIC);
 
 const json = (body, status = 200) =>
@@ -522,8 +526,10 @@ function serveStatic(request, path) {
 // page, or none; `formToken`, the session's form token (hosted_session.js `formToken`), which
 // the page carries and every write must send back: with none, every write is refused; `account`,
 // the session's account writes (hosted_account.js `askAccountLink`, `signOutAll`); `inbox`, what
-// hosted_inbox.js `inboxAnswer` takes but the tenant's mail, which is read from `db`; and
-// `pending`, whether the tenant's deletion is pending, which refuses every path.
+// hosted_inbox.js `inboxAnswer` takes but the tenant's mail, which is read from `db`; `mcpTokens`,
+// what hosted_mcp_tokens.js `handleMcpTokens` takes for the session's tenant, or none, which
+// answers its path 404; and `pending`, whether the tenant's deletion is pending, which refuses
+// every path.
 export async function handleSharedSettings(
   request,
   {
@@ -538,13 +544,19 @@ export async function handleSharedSettings(
     formToken = null,
     account = null,
     inbox = null,
+    mcpTokens = null,
     pending = false,
   },
 ) {
   const method = request.method === "HEAD" ? "GET" : request.method;
   const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API];
   const allowed =
-    posts.includes(path) ? ["POST"] : path === SOURCES_API ? ["GET", "POST"] : isSourcePath(path) ? ["DELETE"] : isReviewPath(path) ? ["POST"] : ["GET"];
+    posts.includes(path) ? ["POST"]
+    : path === SOURCES_API ? ["GET", "POST"]
+    : path === MCP_TOKEN_API ? ["GET", "POST", "DELETE"]
+    : isSourcePath(path) ? ["DELETE"]
+    : isReviewPath(path) ? ["POST"]
+    : ["GET"];
   if (!allowed.includes(method)) return json({ ok: false, error: `${path} takes ${allowed.join(" or ")}` }, 405);
   if (pending) {
     const t = translator(catalogTag((await db.settings([OUTPUT_LANGUAGE]))?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS)));
@@ -562,6 +574,8 @@ export async function handleSharedSettings(
   const t = translator(tag);
   if (path === SETTINGS_API) return json(settingsAnswer(t, stored, await registryRow(), secrets, locks));
   if (path === SOURCES_API && method === "GET") return json(sourcesAnswer(t, await db.sourceList()));
+  if (path === MCP_TOKEN_API && !mcpTokens) return json({ error: "not found" }, 404);
+  if (path === MCP_TOKEN_API && method === "GET") return handleMcpTokens(t, request, mcpTokens);
   // A same-origin fetch only, as every hosted settings write (hosted_session.js `sameOrigin`); its
   // `reason` is TriageServer's for the same refusal, which the page words as its own.
   if (!sameOrigin(request)) {
@@ -575,6 +589,7 @@ export async function handleSharedSettings(
   }
   if (path === LINK_API) return askAccountLink(t, request, account);
   if (path === SIGN_OUT_API) return signOutAll(account);
+  if (path === MCP_TOKEN_API) return handleMcpTokens(t, request, mcpTokens);
   if (path === SOURCES_API) {
     const hosts = [...new Set([new URL(request.url).hostname, ...ownHosts].map((host) => host.toLowerCase()))];
     return saveSource(t, request, db, await db.sourceList(), hosts);

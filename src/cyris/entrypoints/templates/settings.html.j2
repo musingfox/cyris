@@ -52,7 +52,8 @@
     .editor-foot { display: flex; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; margin-top: var(--s-5); }
     table.src .target { font-family: var(--font-mono); font-size: calc(14px * var(--type-scale)); color: var(--text-dim); word-break: break-all; }
     .account-panel { margin-bottom: var(--s-8); max-width: var(--measure); }
-    .inbox-address { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+    .inbox-address, .mcp-secret { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+    #mcp-field, #mcp-issued .panel-body, #mcp-issued .block { grid-template-columns: minmax(0, 1fr); }
     .inbox-mail { max-width: var(--measure); margin-top: var(--s-5); }
     /* Each grid from the Inbox form down to a mail's lists takes one column that may shrink to the
        page (minmax(0, 1fr)), not the implicit auto column, which grows to the longest URL's
@@ -437,6 +438,47 @@
               <div class="actions-line">
                 <button class="btn secondary" type="button" id="sign-out-all">{{ t("account.sign_out_all") }}</button>
                 <div class="notice" id="sign-out-result" role="status" hidden></div>
+              </div>
+            </div>
+            {#- The reader's own MCP token (ADR-0067): an AI tool of theirs reads their digest with it.
+                The token is shown once, in the panel below, filled from the answer that made it,
+                and is never in the page as served. -#}
+            <div class="field" id="mcp-field">
+              <span class="label">{{ t("mcp_token.label") }}</span>
+              <p class="small">{{ t("mcp_token.help") }}</p>
+              <p class="small">{{ t("mcp_token.help_one") }}</p>
+              <p class="small">{{ t("mcp_token.help_caution") }}</p>
+              <p class="small" id="mcp-state">{{ t("mcp_token.loading") }}</p>
+              <div class="actions-line">
+                <button class="btn secondary" type="button" id="mcp-create" hidden>{{ t("mcp_token.create") }}</button>
+                <button class="btn danger" type="button" id="mcp-replace" hidden>{{ t("mcp_token.replace") }}</button>
+                <button class="btn danger" type="button" id="mcp-revoke" hidden>{{ t("mcp_token.revoke") }}</button>
+                <div class="notice" id="mcp-result" role="status" hidden></div>
+              </div>
+              <div class="panel" id="mcp-issued" tabindex="-1" hidden>
+                <div class="panel-head"><span class="label">{{ t("mcp_token.issued_title") }}</span></div>
+                <div class="panel-body">
+                  <p class="small">{{ t("mcp_token.issued_once") }}</p>
+                  <div class="block">
+                    <span class="label">{{ t("mcp_token.token_label") }}</span>
+                    <div class="actions-line">
+                      <code class="mcp-secret" id="mcp-token"></code>
+                      <button class="btn secondary" type="button" id="mcp-copy-token">{{ t("mcp_token.copy") }}</button>
+                    </div>
+                  </div>
+                  <div class="block">
+                    <span class="label">{{ t("mcp_token.command_label") }}</span>
+                    <p class="small">{{ t("mcp_token.command_help") }}</p>
+                    <div class="actions-line">
+                      <code class="mcp-secret" id="mcp-command"></code>
+                      <button class="btn secondary" type="button" id="mcp-copy-command">{{ t("mcp_token.copy") }}</button>
+                    </div>
+                  </div>
+                  <div class="actions-line">
+                    <button class="btn secondary" type="button" id="mcp-done">{{ t("mcp_token.done") }}</button>
+                    <div class="notice" id="mcp-copy-result" role="status" hidden></div>
+                  </div>
+                </div>
               </div>
             </div>
             <div class="field">

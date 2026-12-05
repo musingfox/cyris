@@ -64,6 +64,11 @@ const TOKEN = /^cyris_mcp_[A-Za-z0-9_-]{43}$/;
 export const newMcpToken = () => `${MCP_TOKEN_PREFIX}${newToken()}`;
 export const isMcpToken = (value) => typeof value === "string" && TOKEN.test(value);
 
+// The line a reader runs to connect Claude Code to `endpoint` with `token`, by its `http`
+// transport and an `Authorization` header: what the reader's page and the operator's route show.
+export const connectCommand = (endpoint, token) =>
+  `claude mcp add --transport http cyris ${endpoint} --header "Authorization: Bearer ${token}"`;
+
 // The token an `Authorization: Bearer <token>` header carries, or null for any other header.
 export function bearerToken(request) {
   const match = /^Bearer[ \t]+(\S+)[ \t]*$/i.exec(request.headers.get("Authorization") ?? "");

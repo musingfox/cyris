@@ -84,7 +84,7 @@ import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
 import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
 import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
-import { MCP_PATH, handleMcp, newMcpToken } from "./hosted_mcp.js";
+import { MCP_PATH, connectCommand, handleMcp, newMcpToken } from "./hosted_mcp.js";
 import { handleVote } from "./hosted_vote.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
 import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
@@ -603,7 +603,7 @@ async function operatorRoute(request, url, env, deps) {
     const issued = await deps.issueMcpToken(tenant, await tokenHash(token));
     if (issued.refused) return json({ error: issued.refused }, issued.status);
     const endpoint = env[READER_HOST] ? `https://${env[READER_HOST]}${MCP_PATH}` : null;
-    const response = json({ ...issued, token, endpoint });
+    const response = json({ ...issued, token, endpoint, command: endpoint ? connectCommand(endpoint, token) : null });
     response.headers.set("Cache-Control", "no-store");
     return response;
   }

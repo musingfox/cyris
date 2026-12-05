@@ -1360,6 +1360,120 @@ if (accountTab) {
     }
   });
 
+  // The reader's own MCP token (ADR-0067): the page shows whether the digest has one and when it
+  // was made, never the token, except in the one answer that made it. That token is put in the
+  // issued panel's text and nowhere else, no storage and no URL, and `Done`, a reload or leaving
+  // the page drops it for good. Replace and Revoke take the spec's destructive confirm, with a
+  // line saying the token in use stops at once.
+  if ($("mcp-field")) {
+    let held = null;
+    // The time is written in the tenant's zone, which each answer of /api/account/mcp names
+    // itself, so it never waits on /api/settings, whichever of the two answers first; the
+    // browser's zone only for a tenant with none.
+    const madeAt = (stamp, tenantZone) => {
+      const zone = tenantZone || browserZone() || "UTC";
+      try {
+        return new Intl.DateTimeFormat("en-CA", {timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+          hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).format(new Date(stamp)).replace(",", "");
+      } catch {
+        return String(stamp).slice(0, 16).replace("T", " ");
+      }
+    };
+    const showHeld = (token, tenantZone) => {
+      held = token;
+      $("mcp-state").textContent = token ? t("mcp_token.held", {date: madeAt(token.created_at, tenantZone)}) : t("mcp_token.none");
+      $("mcp-create").hidden = Boolean(token);
+      $("mcp-replace").hidden = !token;
+      $("mcp-revoke").hidden = !token;
+    };
+    const closeIssued = () => {
+      $("mcp-token").textContent = "";
+      $("mcp-command").textContent = "";
+      $("mcp-copy-result").hidden = true;
+      $("mcp-issued").hidden = true;
+    };
+    const armed = new Map();
+    const disarm = (button, words) => {
+      clearTimeout(armed.get(button));
+      armed.delete(button);
+      button.classList.remove("armed");
+      button.textContent = words;
+      $("mcp-result").hidden = true;
+    };
+    // The first press arms the button for 3 seconds and says what the second does.
+    const arm = (button, confirmWords, warning, words) => {
+      if (armed.has(button)) return false;
+      button.classList.add("armed");
+      button.textContent = confirmWords;
+      show("err", warning, "mcp-result");
+      armed.set(button, setTimeout(() => disarm(button, words), 3000));
+      return true;
+    };
+    const issue = async (button, replace) => {
+      button.disabled = true;
+      show("busy", t("mcp_token.creating"), "mcp-result");
+      try {
+        const made = await post("/api/account/mcp", {replace});
+        $("mcp-token").textContent = made.token;
+        $("mcp-command").textContent = made.command;
+        $("mcp-issued").hidden = false;
+        $("mcp-issued").focus();
+        showHeld({created_at: made.created_at}, made.time_zone);
+        show("ok", made.note, "mcp-result");
+      } catch (err) {
+        show("err", err.message, "mcp-result");
+      } finally {
+        button.disabled = false;
+      }
+    };
+    $("mcp-create").addEventListener("click", () => issue($("mcp-create"), false));
+    $("mcp-replace").addEventListener("click", () => {
+      const button = $("mcp-replace");
+      if (arm(button, t("mcp_token.confirm_replace"), t("mcp_token.replace_warning"), t("mcp_token.replace"))) return;
+      disarm(button, t("mcp_token.replace"));
+      issue(button, true);
+    });
+    $("mcp-revoke").addEventListener("click", async () => {
+      const button = $("mcp-revoke");
+      if (arm(button, t("mcp_token.confirm_revoke"), t("mcp_token.revoke_warning"), t("mcp_token.revoke"))) return;
+      disarm(button, t("mcp_token.revoke"));
+      button.disabled = true;
+      show("busy", t("mcp_token.revoking"), "mcp-result");
+      try {
+        const done = await post("/api/account/mcp", null, "DELETE");
+        closeIssued();
+        showHeld(null);
+        show("ok", done.note, "mcp-result");
+        $("mcp-create").focus();
+      } catch (err) {
+        show("err", err.message, "mcp-result");
+      } finally {
+        button.disabled = false;
+      }
+    });
+    const copy = async (id) => {
+      try {
+        await navigator.clipboard.writeText($(id).textContent);
+        show("ok", t("mcp_token.copied"), "mcp-copy-result");
+      } catch {
+        show("err", t("mcp_token.copy_failed"), "mcp-copy-result");
+      }
+    };
+    $("mcp-copy-token").addEventListener("click", () => copy("mcp-token"));
+    $("mcp-copy-command").addEventListener("click", () => copy("mcp-command"));
+    $("mcp-done").addEventListener("click", () => {
+      closeIssued();
+      (held ? $("mcp-replace") : $("mcp-create")).focus();
+    });
+    fetch("/api/account/mcp", {redirect: "manual"})
+      .then(parseAnswer)
+      .then((answer) => showHeld(answer.token, answer.time_zone))
+      .catch((e) => {
+        $("mcp-state").textContent = "";
+        show("err", e.refusal ? e.message : t("mcp_token.load_failed", {error: String(e)}), "mcp-result");
+      });
+  }
+
   // The day a deletion confirmed now is due, in the tenant's zone once it is known, else this
   // browser's: the deletion is that day or later, so the panel's two lines hold either way.
   const dueDay = () => {

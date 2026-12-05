@@ -270,6 +270,15 @@ const hosted = {
           // The inbound domain the reader's inbox writes the address with (router.js grades it);
           // unset, the inbox names no address (ADR-0062).
           inbox: { address: () => registry().inboundAddress(tenant), domain: env[HOSTED_INBOUND_DOMAIN] },
+          // The reader's own MCP token (ADR-0067): issued only to an active tenant, and replacing
+          // one only when the page asked to.
+          mcpTokens: {
+            held: () => registry().mcpToken(tenant),
+            issue: (tokenHash, { replace }) => registry().issueMcpToken(tenant, tokenHash, { activeOnly: true, replace }),
+            revoke: () => registry().revokeMcpToken(tenant),
+            timeZone: async () => (await registry().tenant(tenant))?.timezone || null,
+            log: (what, fields) => console.log(what, { tenant, ...fields }),
+          },
           pending: session?.status === PENDING_DELETION,
           db: tenantDb(env, tenant),
           registryRow: () => registry().tenant(tenant),

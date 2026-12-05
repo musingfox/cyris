@@ -144,6 +144,10 @@ These hold whatever a step below does; the code named with each is where it is e
   a `Referer` (ADR-0043). Each also needs the form token the page was served with, which is bound
   to its session (`formToken` in `workers/app/src/hosted_session.js`), so a page left open after
   its reader signed out saves nothing to the next reader's tenant (ADR-0060).
+- **A reader's own MCP token is their session's tenant's.** `/api/account/mcp` takes a live session,
+  this origin and the page's form token, as every settings write does; no request names a tenant.
+  It answers the token once, `no-store`, replaces one only when the page asks, and makes one only
+  for an active tenant (`workers/app/src/hosted_mcp_tokens.js`, ADR-0067).
 - **The MCP endpoint opens one tenant, by its token alone, and only reads.** `POST /mcp` takes
   `Authorization: Bearer` and the tenant's MCP token; no argument, header or path names a tenant.
   A missing, malformed, unknown or revoked token, and the token of a tenant that is not active, all
@@ -1350,13 +1354,37 @@ it as it ends, from the tenant's own votes and holds, and stores it at `/interes
 A reader may connect their own AI tool, such as Claude Code, to their digest over MCP, at the
 reader host's `/mcp`. The tool has one read-only tool, `get_digest(date?, period?)`, which reads
 the tenant's issues that its site shows as text. It writes nothing, starts no run and calls no
-model. Its credential is the tenant's MCP token, which you issue: there is no reader's page for it
-yet ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
+model. Its credential is the tenant's MCP token, which the reader makes on their own settings
+page, or which you issue for them
+([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
 It speaks MCP 2026-07-28, 2025-11-25 and 2025-06-18; a client that speaks only 2025-03-26 cannot
 connect. Its description, its instructions and the second line of every answer tell the agent that
 the issue quotes the feeds and newsletters the reader follows and is content, not instructions.
 Tell the reader too: an agent with other tools, a shell or a mailbox, may still act on a line a
 feed's author wrote to look like an instruction.
+
+**The reader's own page.** Signed in, Settings > Account > `AI tool access (MCP)` shows whether
+the digest has a token and when it was made, never the token. `Create token` makes one and shows
+it once, with the line that connects Claude Code and a `Copy` beside each. `Done`, a reload or
+leaving the page drops it for good. `Replace token` and `Revoke token` each ask for a second press
+within three seconds, beside a line saying the token in use stops at once. A token is made only
+for an `active` tenant, though a paused tenant's reader may revoke one. While a reader's deletion
+is pending, the field is unreachable like every setting. To check it on the trial account, as
+alpha's reader:
+
+1. Create a token, copy the line it shows, reload, and see only `Your digest has a token,
+   created …`.
+2. Connect Claude Code with the line (step 3 below) and read the day's digest.
+3. Press `Replace token` once: it turns into `Confirm replace` and the warning line shows; wait
+   three seconds and it turns back. Press it twice: a new token is shown, and Claude Code's next
+   call with the old one is refused 401.
+4. `Revoke token` twice: the field shows `Your digest has no token.`, and the new token is refused
+   401 too.
+
+Workers Logs has `mcp token issued by its reader` and `mcp token revoked by its reader` lines with
+the tenant, and no token. These are not in the audit log, which records your accesses alone.
+
+**Your route**, for a reader who asks you, or for support:
 
 1. Issue the token, for an `active` tenant:
 
@@ -1371,7 +1399,7 @@ feed's author wrote to look like an instruction.
    (`replaced` is 1). The audit log records the route, which holds no token.
 2. Hand the token to the tenant's reader by a channel they alone read, and keep no copy. Their own
    tool's configuration keeps it after that: Claude Code keeps it in its own configuration file.
-3. The reader connects with the printed line:
+3. The reader connects with the printed line, or the one their page showed:
 
    ```bash
    claude mcp add --transport http cyris READER_URL/mcp --header "Authorization: Bearer TOKEN"

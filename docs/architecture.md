@@ -746,8 +746,8 @@ credential, and none opens another: the operator's routes take the Access JWT of
 one reader a tenant has, and a settings write also the form token its page was served with
 (ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); a mailed account
 link's page and press take the link alone, which confirms an export or a deletion for the tenant
-it was mailed for (ADR-0061); `POST /mcp` takes the tenant's MCP token, a bearer the operator
-issues, which opens one read-only tool over the tenant's issues to the reader's own AI tool, and
+it was mailed for (ADR-0061); `POST /mcp` takes the tenant's MCP token, a bearer the reader makes
+on their settings page or the operator issues, which opens one read-only tool over the tenant's issues to the reader's own AI tool, and
 writes nothing, starts no run and calls no model (ADR-0067); and the help page, the privacy policy, the terms and the waitlist
 signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
@@ -764,7 +764,7 @@ site's, and every other path is one of the Worker's routes or the 404:
                            the shared settings page and its JSON and files (ADR-0043); the
                            hosted page's Inbox and Account categories are its alone: the
                            tenant's newsletter address and waiting mail (ADR-0062), the account
-                           (ADR-0061); /settings
+                           (ADR-0061) with the tenant's MCP token (ADR-0067); /settings
                            sends a tenant with no source to /onboarding
 /onboarding · /api/onboarding/* · POST /run?period=&date=
                            the shared onboarding wizard, without notify and model, its JSON, and

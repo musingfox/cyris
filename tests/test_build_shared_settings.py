@@ -132,6 +132,21 @@ def test_only_the_hosted_page_has_the_inbox_and_account_categories(built) -> Non
         assert 'id="mail-tpl"' not in render_settings_page(tag)
 
 
+async def test_only_the_hosted_page_has_the_mcp_token_field_and_holds_no_token(built) -> None:
+    """The reader's own MCP token is the hosted edition's (ADR-0067): a local or cloud deployment
+    serves no such field, TriageServer's own /settings included, and the page as built holds no
+    token, which only the answer that made one carries."""
+    served = (await _get("/settings")).decode()
+    for tag, page in built["pages"].items():
+        local = render_settings_page(tag)
+        for html in (local, served):
+            assert 'id="mcp-field"' not in html
+            assert "/api/account/mcp" not in html
+        assert 'id="mcp-field"' in page["html"]
+        assert page["html"].index('id="mcp-field"') > page["html"].index('data-tab="account"')
+        assert "cyris_mcp_" not in page["html"]
+
+
 def test_every_slot_the_inbox_script_fills_is_in_the_hosted_pages_mail_template(built) -> None:
     """`static/inbox.js` fills a mail's card from the page's `#mail-tpl` by its `data-` slots,
     which workers/app/test/inbox_card.test.js stands in for: each is in every hosted page."""
