@@ -16,7 +16,9 @@
 // provider through ModelGateway (hosted_model.js), which adds the Worker's key, so its container
 // holds none (ADR-0055). The tenant list is the operator's registry (tenant_registry.js). A reader
 // exports their data, signs out everywhere and asks for their own deletion, which the tick does
-// once its grace period is up (hosted_account.js, ADR-0061).
+// once its grace period is up (hosted_account.js, ADR-0061). A reader's own AI tool reads their
+// digest at the reader host's /mcp with the tenant's MCP token, which the operator issues
+// (hosted_mcp.js, ADR-0067).
 import { env } from "cloudflare:workers";
 import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.sql";
 import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
@@ -33,6 +35,7 @@ import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
 import { awaitingOnboarding, handleOnboarding } from "./hosted_onboarding.js";
 import { handleHostedRequest } from "./hosted_router.js";
+import { MCP_LIMIT } from "./hosted_mcp.js";
 import { CATALOGS } from "./hosted_settings.js";
 import { COUNTED_SOURCES, catalogTag } from "./hosted_settings_rules.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
@@ -308,6 +311,19 @@ const hosted = {
         last_export: await lastExport(env, tenant),
       }),
       deleteTenant,
+      issueMcpToken: (tenant, tokenHash) => registry().issueMcpToken(tenant, tokenHash),
+      revokeMcpToken: (tenant) => registry().revokeMcpToken(tenant),
+      // The MCP endpoint (ADR-0067): the token's tenant from the registry, then reads of that
+      // tenant's object alone, its language and one issue; no write, no container, no model. Its
+      // calls are limited per tenant by the MCP_LIMIT binding (wrangler.hosted.toml), which counts
+      // per Cloudflare location; a Worker without the binding, as in a test, is not limited.
+      mcp: {
+        tenantFor: (tokenHash) => registry().mcpTenant(tokenHash),
+        limit: async (tenant) => (env[MCP_LIMIT] ? (await env[MCP_LIMIT].limit({ key: tenant })).success : true),
+        language: tenantLanguage,
+        issue: (tenant, which) => tenantDb(env, tenant).digestIssue(which),
+        log: (what, fields) => console.log(what, fields),
+      },
       // The feedback link in the site bar of a page a signed-in reader gets, in the catalog the
       // tenant's own language reaches, and the time it was served in the tenant's time zone
       // (hosted_feedback.js).

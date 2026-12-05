@@ -10,7 +10,7 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import FIELDS from "../../../src/cyris/settings_fields.json";
 import { dumpObject, restoreObject } from "./sqlite_dump.js";
-import { oldIssuePages } from "./hosted_pages.js";
+import { NEWEST_SAVED_FIRST, PUBLISHED_ISSUES, oldIssuePages } from "./hosted_pages.js";
 import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
 import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE } from "./hosted_settings_rules.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
@@ -321,6 +321,27 @@ export class TenantDb extends DurableObject {
     return sql
       .exec("SELECT sender, subject, text, html, received_at FROM newsletters ORDER BY received_at DESC, id LIMIT ?", limit)
       .toArray();
+  }
+
+  // One issue of the tenant's digest for its MCP endpoint (hosted_mcp.js, ADR-0067), only ever read:
+  // the most recently saved of the issues its reader's site shows (hosted_pages.js
+  // PUBLISHED_ISSUES), of `date` and of `period` when either is named, as `{date, period,
+  // content}`, its `DigestContent` as stored; and the keys of the newest `recent` issues the site
+  // shows, `{date, period}` each, for an answer that names none. `issue` is null when none matches;
+  // a tenant never seeded holds none.
+  digestIssue({ date = null, period = null, recent = 0 } = {}) {
+    this.#refuseUnmigrated();
+    const sql = this.ctx.storage.sql;
+    if (!hasTable(sql, "digests") || !hasTable(sql, "hosted_pages")) return { issue: null, recent: [] };
+    const [issue] = sql
+      .exec(
+        `SELECT d.date, d.period, d.content ${PUBLISHED_ISSUES} WHERE (?1 IS NULL OR d.date = ?1) AND (?2 IS NULL OR d.period = ?2) ${NEWEST_SAVED_FIRST} LIMIT 1`,
+        date,
+        period,
+      )
+      .toArray();
+    const keys = recent > 0 ? sql.exec(`SELECT d.date, d.period ${PUBLISHED_ISSUES} ${NEWEST_SAVED_FIRST} LIMIT ?`, recent).toArray() : [];
+    return { issue: issue ? { ...issue } : null, recent: keys.map((key) => ({ ...key })) };
   }
 
   // Removes the source `name`, of either type; `{deleted}` is how many rows went, 0 or 1.

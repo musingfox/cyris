@@ -189,7 +189,14 @@ if url.endswith(("/deletion", "/delete")):
         json.dump(answer, body)
     sys.stdout.write("200")
     sys.exit(0)
-answered = ("/invite", "/invites", "/revoke", "/members", "/audit", "/hosted/backup")
+if url.endswith("/mcp-token"):
+    # A token the Worker made for TENANT, which only this answer carries.
+    with open(out, "w") as body:
+        json.dump({"tenant": tenant, "created_at": "2026-12-05T09:00:00+00:00", "replaced": 0,
+                   "token": "cyris_mcp_" + "T" * 43, "endpoint": "https://app.example/mcp"}, body)
+    sys.stdout.write("200")
+    sys.exit(0)
+answered = ("/invite", "/invites", "/revoke", "/members", "/audit", "/hosted/backup", "/mcp-revoke")
 if url.endswith(answered) or "/restore?" in url or "/register" in url:
     with open(out, "w") as body:
         body.write('{"answered": true}')
@@ -1304,6 +1311,8 @@ def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo:
         ["revoke", "alpha", "reader@example.com"],
         ["members", "alpha"],
         ["audit", "alpha"],
+        ["mcp-token", "alpha"],
+        ["mcp-revoke", "alpha"],
         ["spend"],
         ["budget", "alpha", "3"],
         ["backup"],
@@ -1356,6 +1365,38 @@ def test_audit_lists_one_tenants_records_with_a_get_and_refuses_any_other_id(
         assert sent == []
 
 
+@pytest.mark.parametrize("action", ["mcp-token", "mcp-revoke"])
+def test_mcp_token_and_revoke_post_one_tenants_route_and_refuse_any_other_id(
+    repo: Path, action: str
+) -> None:
+    """A tenant's MCP token is made by the Worker and shown once, in the answer to mcp-token, with
+    the command its reader connects Claude Code with; no copy of it stays on this machine
+    (ADR-0067)."""
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+
+    refused = [_run(repo, [action, *tenant], []) for tenant in ([], ["bravo/../alpha"], ["a?x"])]
+    done, calls = _run(repo, [action, "alpha"], ["client-id.access", "client-SECRET"])
+
+    assert done.returncode == 0, done.stderr
+    [curl] = [c for c in calls if c["cmd"] == "curl"]
+    assert curl["args"][-1] == f"{URL}/hosted/tenants/alpha/{action}"
+    assert curl["args"][curl["args"].index("-X") + 1] == "POST"
+    assert "CF-Access-Client-Secret: client-SECRET" in curl["stdin"]
+    token = "cyris_mcp_" + "T" * 43
+    if action == "mcp-token":
+        assert (
+            "claude mcp add --transport http cyris https://app.example/mcp "
+            f'--header "Authorization: Bearer {token}"'
+        ) in done.stdout
+    else:
+        assert token not in done.stdout
+    assert sorted(p.name for p in repo.glob("cyris-hosted-*")) == []
+    for missing, sent in refused:
+        assert missing.returncode == 2
+        assert "usage: " in missing.stderr and f"{action} TENANT" in missing.stderr
+        assert sent == []
+
+
 def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_report(
     repo: Path,
 ) -> None:
@@ -1404,6 +1445,8 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         "backup",
         "restore DATE TENANT NEW_TENANT",
         "delete-tenant TENANT",
+        "mcp-token TENANT",
+        "mcp-revoke TENANT",
         "tail",
         "delete",
     ):

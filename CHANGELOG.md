@@ -16,6 +16,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, a reader's own AI tool can read their digest over MCP at the reader
+  host's `/mcp`, with a token the operator issues for their tenant (`scripts/hosted.sh mcp-token
+  TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the latest issue, or the one a
+  date and a period name, as text: each section, and each story's title, summary and link. It
+  changes nothing. Claude Code connects with `claude mcp add --transport http cyris
+  https://<reader host>/mcp --header "Authorization: Bearer <token>"`.
 - On a hosted deployment, Settings > Inbox and `/help` teach forwarding newsletters from Gmail:
   subscribe with your own email (newsletter sites refuse a `readcyris.com` address), add the
   newsletter address under Gmail's Forwarding and POP/IMAP, open the verification message's

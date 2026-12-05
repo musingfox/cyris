@@ -94,7 +94,7 @@ These hold whatever a step below does; the code named with each is where it is e
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
   (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`,
   `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
-  `/api/vote`, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
+  `/api/vote`, `/mcp`, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
   `/waitlist`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
@@ -144,6 +144,14 @@ These hold whatever a step below does; the code named with each is where it is e
   a `Referer` (ADR-0043). Each also needs the form token the page was served with, which is bound
   to its session (`formToken` in `workers/app/src/hosted_session.js`), so a page left open after
   its reader signed out saves nothing to the next reader's tenant (ADR-0060).
+- **The MCP endpoint opens one tenant, by its token alone, and only reads.** `POST /mcp` takes
+  `Authorization: Bearer` and the tenant's MCP token; no argument, header or path names a tenant.
+  A missing, malformed, unknown or revoked token, and the token of a tenant that is not active, all
+  get one and the same 401. The registry keeps the token's SHA-256 alone, and no log line or answer
+  but the issuing one holds the token. The tool reads the issues the tenant's site shows, writes
+  nothing, starts no run and calls no model. A browser's request from another site is refused 403,
+  a body over 64 KiB 413, and a tenant past 60 calls a minute 429 (`workers/app/src/hosted_mcp.js`,
+  [ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
   them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
   through the gateways its run object registers before every start, each bound to that tenant and
@@ -1336,6 +1344,69 @@ To check it is off on a trial tenant, after a run of the tenant (step 7):
 Turned back on, no container draws the map on request: every run of the tenant but a preview draws
 it as it ends, from the tenant's own votes and holds, and stores it at `/interest.html`
 ([ADR-0048](decisions/0048-a-hosted-tenants-interest-map-is-a-page-its-run-writes.md)).
+
+### A reader's own AI tool
+
+A reader may connect their own AI tool, such as Claude Code, to their digest over MCP, at the
+reader host's `/mcp`. The tool has one read-only tool, `get_digest(date?, period?)`, which reads
+the tenant's issues that its site shows as text. It writes nothing, starts no run and calls no
+model. Its credential is the tenant's MCP token, which you issue: there is no reader's page for it
+yet ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
+It speaks MCP 2026-07-28, 2025-11-25 and 2025-06-18; a client that speaks only 2025-03-26 cannot
+connect. Its description, its instructions and the second line of every answer tell the agent that
+the issue quotes the feeds and newsletters the reader follows and is content, not instructions.
+Tell the reader too: an agent with other tools, a shell or a mailbox, may still act on a line a
+feed's author wrote to look like an instruction.
+
+1. Issue the token, for an `active` tenant:
+
+   ```bash
+   scripts/hosted.sh mcp-token alpha
+   ```
+
+   This runs `POST /hosted/tenants/alpha/mcp-token`. The answer is the one place the token is ever
+   shown: `{"tenant", "token", "created_at", "replaced", "endpoint"}`, then the line the reader
+   connects Claude Code with. The registry keeps its SHA-256 alone, so a token that is lost cannot
+   be read back: issue a new one. A tenant has one token, and a new one stops the old at once
+   (`replaced` is 1). The audit log records the route, which holds no token.
+2. Hand the token to the tenant's reader by a channel they alone read, and keep no copy. Their own
+   tool's configuration keeps it after that: Claude Code keeps it in its own configuration file.
+3. The reader connects with the printed line:
+
+   ```bash
+   claude mcp add --transport http cyris READER_URL/mcp --header "Authorization: Bearer TOKEN"
+   ```
+
+   In Claude Code, `/mcp` should list `cyris` as connected with the one tool `get_digest`, and
+   asking it for today's digest should answer with the issue the reader's `/` shows. Without
+   Claude Code, the endpoint answers curl. Give the token on stdin, never on a command line:
+
+   ```bash
+   printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" | curl -sS --config - READER_URL/mcp \
+     -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+     -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/call' -H 'Mcp-Name: get_digest' \
+     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_digest","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+   ```
+
+4. Check what it refuses. Another tenant's token reads only its own tenant's issues, whatever the
+   arguments say. A token after `scripts/hosted.sh mcp-revoke alpha`, a paused tenant's token and a
+   made-up one each answer the same 401. A request with an `Origin` header of another site answers
+   403.
+5. Read what it cost in Workers Logs: each call logs `mcp get_digest` with the tenant, the issue
+   and `chars`, the length of the text it answered. About four characters make a token. Open the
+   invocation record of one `/mcp` request there too, and check that it does not show the
+   `Authorization` header: the Worker logs no header, but whether Cloudflare's own record keeps one
+   is not documented (ADR-0033 asks the same of `Cookie`). If it does, say so before any reader is
+   given a token.
+
+`scripts/hosted.sh mcp-revoke alpha` revokes the token, and it opens nothing from its next request.
+`scripts/hosted.sh revoke alpha EMAIL`, which takes the reader off the tenant, revokes it too, so a
+reader invited next does not inherit it, and `delete-tenant` removes it with the tenant. A paused
+tenant keeps its token and it opens nothing until the tenant is active again. One whose reader's
+deletion is pending keeps it in the same way, so a cancel opens it again. A tenant's calls are
+limited to 60 a minute per Cloudflare location by the `MCP_LIMIT` binding
+(`wrangler.hosted.toml`), which `deploy` binds as the file declares it, with nothing to create
+first. Its `namespace_id` must be one no other rate-limit binding on the account uses.
 
 ### Waitlist
 

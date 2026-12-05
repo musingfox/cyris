@@ -819,6 +819,26 @@ case "${1:-}" in
     make_out members
     call "$tenant" GET "/hosted/tenants/$tenant/members" "$out/$tenant.json" || finish "$tenant"
     ;;
+  mcp-token | mcp-revoke)
+    # mcp-token TENANT: a new MCP token for TENANT, which its reader's own AI tool reads the digest
+    # with at the reader host's /mcp (ADR-0067). The Worker keeps only its hash, so this answer is
+    # the one place the token is ever shown: hand it to the reader, and keep no copy. A tenant has
+    # one token; a new one stops the old at once. The answer's file is deleted as the script ends.
+    # mcp-revoke TENANT: TENANT's token revoked; it opens nothing from its next request.
+    action=$1 tenant=${2:-}
+    [[ "$tenant" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "usage: $0 $action TENANT" >&2; exit 2; }
+    ask_access
+    make_out "$action"
+    call "$tenant" POST "/hosted/tenants/$tenant/$action" "$out/$tenant.json" || finish "$tenant"
+    if [[ "$action" == mcp-token ]]; then
+      python3 -c '
+import json, sys
+issued = json.load(open(sys.argv[1]))
+print("The reader connects Claude Code with:")
+print("  claude mcp add --transport http cyris %s --header \"Authorization: Bearer %s\"" % (issued["endpoint"], issued["token"]))
+' "$out/$tenant.json"
+    fi
+    ;;
   audit)
     # audit TENANT: the audit log's records for TENANT, oldest first, and those of the routes that
     # reach every tenant (ADR-0056). Read-only; this read is recorded too.
@@ -915,7 +935,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|revoke-invite EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|tail|delete" >&2
+    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|revoke-invite EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac

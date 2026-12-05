@@ -381,7 +381,10 @@ operator's audit log is a table of that registry, `audit_log`, created by `AUDIT
 written before the route acts, kept `AUDIT_KEPT_DAYS` days and exported with the registry in the
 daily backup; no route changes a row, and `/query` reaches only a tenant's own object
 ([ADR-0056](decisions/0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)).
-Workers Logs below is not that record. The article
+Workers Logs below is not that record. Each tenant's MCP token is a row of the registry's
+`mcp_tokens`, the token's SHA-256 alone: the token itself is in no table, log or export, and the
+tenant's deletion removes the row
+([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)). The article
 store and the RSS buffer share one database on purpose, with different lifecycles
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
 
@@ -453,6 +456,8 @@ No table here lists the settings; each grade's own home is the list.
   file's `_comment`, beside the periods the privacy policy states. Changing one is an edit of that
   file and a redeploy, and no module holds a constant of its own for one
   ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
+  A number a binding takes in a wrangler file carries `# grade A:` there: `wrangler.hosted.toml`'s
+  cron, container count and region, and the MCP endpoint's call limit (ADR-0067).
 - **B**: `B_GRADE_ENV_VARS`, `LOCAL_B_GRADE_ENV_VARS` and `HOSTED_B_GRADE_ENV_VARS` in
   `src/cyris/config.py`; a name only a Worker reads carries `// grade B:` beside it
   (`workers/app/src/router.js`). A name both read is graded once, in the Python list: the hosted
@@ -741,7 +746,9 @@ credential, and none opens another: the operator's routes take the Access JWT of
 one reader a tenant has, and a settings write also the form token its page was served with
 (ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); a mailed account
 link's page and press take the link alone, which confirms an export or a deletion for the tenant
-it was mailed for (ADR-0061); and the help page, the privacy policy, the terms and the waitlist
+it was mailed for (ADR-0061); `POST /mcp` takes the tenant's MCP token, a bearer the operator
+issues, which opens one read-only tool over the tenant's issues to the reader's own AI tool, and
+writes nothing, starts no run and calls no model (ADR-0067); and the help page, the privacy policy, the terms and the waitlist
 signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
@@ -763,6 +770,8 @@ site's, and every other path is one of the Worker's routes or the 404:
                            the shared onboarding wizard, without notify and model, its JSON, and
                            its start of the first issue, queued in the registry (ADR-0064)
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
+POST /mcp                  the tenant's issues for the reader's own AI tool, by the tenant's MCP
+                           token, no cookie; stateless Streamable HTTP (ADR-0067)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it

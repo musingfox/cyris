@@ -103,6 +103,9 @@ export const REGISTRY_NAME = "cyris:registry";
 // object again (ADR-0061). `account_links` is each link a reader asked for to confirm a deletion
 // or download an export, keyed by its token's SHA-256 as `invites` is, bound to its purpose, its
 // tenant and the address it was mailed to, and kept a day so the cap on asking can count it.
+// `mcp_tokens` is each tenant's one bearer for its MCP endpoint (hosted_mcp.js, ADR-0067), keyed by
+// its tenant and holding the token's SHA-256 alone, never the token: the operator's route hands the
+// token out once, as it is made.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -187,6 +190,11 @@ CREATE TABLE IF NOT EXISTS waitlist_attempts (
 );
 CREATE INDEX IF NOT EXISTS idx_waitlist_attempts_at ON waitlist_attempts(at);
 CREATE INDEX IF NOT EXISTS idx_waitlist_attempts_ip ON waitlist_attempts(ip_hash, at);
+CREATE TABLE IF NOT EXISTS mcp_tokens (
+  tenant_id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL
+);
 ${SPEND_ROLLUP_SCHEMA}
 ${SPEND_REPORTS_SCHEMA}
 ${RUNS_SCHEMA}
@@ -395,6 +403,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM account_links WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM inbound_addresses WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM spend_reports WHERE tenant_id = ?", id);
+    sql.exec("DELETE FROM mcp_tokens WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM members WHERE tenant_id = ?", id);
     sql.exec("UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?", DELETED, stamp(now), id);
     return { tenant: this.tenant(id), deleted };
@@ -432,6 +441,7 @@ export class TenantRegistry extends DurableObject {
       account_links: count(sql.exec("SELECT count(*) AS n FROM account_links WHERE tenant_id = ?", id)),
       inbound_addresses: count(sql.exec("SELECT count(*) AS n FROM inbound_addresses WHERE tenant_id = ?", id)),
       spend_reports: count(sql.exec("SELECT count(*) AS n FROM spend_reports WHERE tenant_id = ?", id)),
+      mcp_tokens: count(sql.exec("SELECT count(*) AS n FROM mcp_tokens WHERE tenant_id = ?", id)),
       members: count(sql.exec("SELECT count(*) AS n FROM members WHERE tenant_id = ?", id)),
     };
   }
@@ -759,8 +769,9 @@ export class TenantRegistry extends DurableObject {
   }
 
   // Takes `email` off `tenant`'s list, and with it every session and sign-in link it holds, so the
-  // next request of any of its sessions is refused. Answers `{revoked: {email, tenant_id,
-  // sessions}}`, the sessions ended.
+  // next request of any of its sessions is refused, and the tenant's MCP token, which was handed to
+  // that one reader (ADR-0060, ADR-0067), so a reader invited after them never inherits it. Answers
+  // `{revoked: {email, tenant_id, sessions, mcp_tokens}}`, the sessions ended and the tokens revoked.
   revoke(tenant, rawEmail) {
     const email = normalEmail(rawEmail);
     const sql = this.ctx.storage.sql;
@@ -771,7 +782,54 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM invites WHERE email = ?", email);
     sql.exec("DELETE FROM sign_in_asks WHERE email = ?", email);
     sql.exec("DELETE FROM members WHERE email = ?", email);
-    return { revoked: { email, tenant_id: tenant, sessions } };
+    const { revoked: mcp_tokens } = this.revokeMcpToken(tenant);
+    return { revoked: { email, tenant_id: tenant, sessions, mcp_tokens } };
+  }
+
+  // The MCP endpoint's bearer (hosted_mcp.js, ADR-0067). A tenant holds at most one; the registry
+  // keeps its SHA-256 and nothing else, and the token itself is made and handed out by the
+  // operator's route, once. Each method is synchronous, so issuing and revoking cannot interleave.
+
+  // Keys `tenant`'s MCP token by `tokenHash`, replacing any it held, which stops opening anything at
+  // once. Answers `{tenant, created_at, replaced}`, `replaced` 1 when a token was replaced, or
+  // `{refused, status}`: 404 for an id the registry does not hold, 410 for a deleted tenant, 409 for
+  // one whose reader's deletion is pending, which only a cancel or the deletion ends. A paused
+  // tenant may be given one; it opens nothing until the tenant is active again.
+  issueMcpToken(tenant, tokenHash, { now = new Date() } = {}) {
+    const row = this.tenant(tenant);
+    if (!row) return { refused: `${tenant} is not a registered tenant`, status: 404 };
+    if (row.status === DELETED) return { refused: `${tenant} was deleted`, status: 410 };
+    if (row.status === PENDING_DELETION) return { refused: `${tenant}'s reader asked for its deletion`, status: 409 };
+    if (!/^[0-9a-f]{64}$/.test(tokenHash ?? "")) return { refused: "an MCP token is keyed by its SHA-256, as hex", status: 400 };
+    const sql = this.ctx.storage.sql;
+    const replaced = sql.exec("SELECT count(*) AS n FROM mcp_tokens WHERE tenant_id = ?", tenant).one().n;
+    const at = stamp(now);
+    sql.exec(
+      "INSERT INTO mcp_tokens (tenant_id, token_hash, created_at) VALUES (?, ?, ?) " +
+        "ON CONFLICT(tenant_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at",
+      tenant,
+      tokenHash,
+      at,
+    );
+    return { tenant, created_at: at, replaced };
+  }
+
+  // Revokes `tenant`'s MCP token, if it holds one; answers `{revoked}`, how many, 0 or 1.
+  revokeMcpToken(tenant) {
+    const sql = this.ctx.storage.sql;
+    const revoked = sql.exec("SELECT count(*) AS n FROM mcp_tokens WHERE tenant_id = ?", tenant).one().n;
+    sql.exec("DELETE FROM mcp_tokens WHERE tenant_id = ?", tenant);
+    return { revoked };
+  }
+
+  // The tenant the MCP token keyed by `tokenHash` opens, or null: for a token no tenant holds, and
+  // for a tenant that is not active, paused or pending its deletion, which keeps its token for when
+  // it is active again. Read on every request, never cached, so a revoke ends the token at once.
+  mcpTenant(tokenHash) {
+    const [row] = this.ctx.storage.sql
+      .exec("SELECT k.tenant_id FROM mcp_tokens k JOIN tenants t ON t.id = k.tenant_id WHERE k.token_hash = ? AND t.status = ?", tokenHash, ACTIVE)
+      .toArray();
+    return row ? row.tenant_id : null;
   }
 
   // `tenant`'s invite list in address order, each with its live session count.

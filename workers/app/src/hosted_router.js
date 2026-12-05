@@ -2,7 +2,7 @@
 // host serves the readers, at its root: a tenant's site takes a tenant session and never an
 // Access JWT, and serves the tenant that session names, which no URL does (ADR-0029); the sign-in
 // takes neither; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
-// ADR-0039); /help, /privacy and /terms need no credential, and word their site bar from a live session's
+// ADR-0039); /mcp takes a tenant's MCP token and neither either (hosted_mcp.js, ADR-0067); /help, /privacy and /terms need no credential, and word their site bar from a live session's
 // tenant when they get one, else from Accept-Language (hosted_legal.js); every page a signed-in
 // reader gets carries the feedback link in its site bar (hosted_feedback.js); every other path there, a
 // /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
@@ -44,6 +44,8 @@
 //   GET  /hosted/tenants/<tenant>/deletion                  what deleting the tenant would remove
 //   POST /hosted/tenants/<tenant>/delete                    delete the tenant's data, for good (ADR-0059)
 //   GET  /hosted/tenants/<tenant>/audit                     the audit log's records for the tenant (hosted_audit.js)
+//   POST /hosted/tenants/<tenant>/mcp-token                 a new MCP token for the tenant, shown once; its old one revoked
+//   POST /hosted/tenants/<tenant>/mcp-revoke                the tenant's MCP token revoked (hosted_mcp.js, ADR-0067)
 //
 // On the reader host, each to a session, for the session's own tenant:
 //   GET  /, /issues, /<YYYYMMDD>-<n>, /<YYYYMMDD>-<n>-raw, /favicon.svg
@@ -70,6 +72,8 @@
 //   POST /waitlist                                          join the hosted waitlist (hosted_waitlist.js)
 //   POST /api/vote   {url, vote}                            a reader's vote, by a vote token (hosted_vote.js)
 //   POST /api/vote   {source, decision}                     a reader's source decision, the same way
+//   POST /mcp                                               the tenant's digest for its reader's own AI tool, by the
+//                                                           tenant's MCP token, no cookie (hosted_mcp.js, ADR-0067)
 
 import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./hosted_account.js";
 import { hostRole } from "./hosted_hosts.js";
@@ -80,10 +84,12 @@ import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
 import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
 import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
+import { MCP_PATH, handleMcp, newMcpToken } from "./hosted_mcp.js";
 import { handleVote } from "./hosted_vote.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
 import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
 import { MONTH } from "./ai_budget.js";
+import { READER_HOST } from "./hosted_hosts.js";
 import { RUN_PERIODS, accessRefusal, dayIn, refuseRunDate } from "./router.js";
 import { ACTIVE, DELETED, PENDING_DELETION } from "./tenant_status.js";
 
@@ -108,6 +114,8 @@ const ACTIONS = [
   "audit",
   "deletion",
   "delete",
+  "mcp-token",
+  "mcp-revoke",
 ];
 const ROUTE = new RegExp(`^/hosted/tenants/([^/]+)/(${ACTIONS.join("|")})$`);
 const METHOD = {
@@ -131,11 +139,14 @@ const METHOD = {
   audit: "GET",
   deletion: "GET",
   delete: "POST",
+  "mcp-token": "POST",
+  "mcp-revoke": "POST",
 };
 // Every POST route changes a tenant or the registry: its status (register), its tables (seed, or
 // any SQL by query, or a restored export), its runs and their spend (run, poll), its schedule,
 // its AI allowance (budget), its newsletter address and sources, and who may sign in to it
-// (invite, revoke), or all of its data at once (delete); and POST /hosted/backup writes every
+// (invite, revoke), which agent may read it (mcp-token, mcp-revoke), or all of its data at once
+// (delete); and POST /hosted/backup writes every
 // tenant's export. So none takes another site's request (`crossSite`); a GET route changes
 // nothing and is left to Access.
 
@@ -348,7 +359,9 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `restore(tenant, {date, from})`, which answers what hosted_backup.js's
 // restoreExport does, and `backup()`, today's backup's summary; `deletion(tenant)`, what deleting
 // it would remove, and `deleteTenant(tenant)`, which deletes it and answers what went or
-// `{refused, status}`. For readers:
+// `{refused, status}`; `issueMcpToken(tenant, tokenHash)` and `revokeMcpToken(tenant)`, the
+// registry's answers (ADR-0067). For readers:
+// `mcp`, what hosted_mcp.js's `handleMcp` takes,
 // `session(sessionHash)`, the registry's live session or null, its tenant's status with it,
 // `onboarding(request, tenant, path, {voteToken, formToken, session})`, which answers the onboarding
 // wizard and its routes (hosted_onboarding.js), `awaitingOnboarding(tenant)`, whether the tenant has
@@ -413,6 +426,9 @@ async function readerRoute(request, url, env, deps) {
   // The vote route takes a vote token, which a page served to a session carries; no Access JWT, no
   // cookie, and no operator route is reached through it.
   if (url.pathname === VOTE_PATH) return handleVote(request, deps);
+  // The MCP endpoint takes a tenant's MCP token, and nothing else: no cookie, no Access JWT, and
+  // no argument names a tenant (ADR-0067).
+  if (url.pathname === MCP_PATH) return handleMcp(request, deps.mcp);
   return undefined;
 }
 
@@ -578,6 +594,20 @@ async function operatorRoute(request, url, env, deps) {
   // The operator reads a tenant's latest page here, with Access, sandboxed as the reader site
   // serves it; the operator holds no tenant session, so the reader site itself is never theirs.
   if (action === "page") return siteHeaders(await deps.page(request, tenant, "/"));
+  // The tenant's MCP token (ADR-0067): made here, its SHA-256 alone kept in the registry, and the
+  // token in this one answer, which no cache keeps, for the operator to hand its reader. It is in
+  // no URL and no log line, and the audit log records only the route. A new one revokes the old.
+  // A paused tenant may be given one; it opens nothing until the tenant is active.
+  if (action === "mcp-token") {
+    const token = newMcpToken();
+    const issued = await deps.issueMcpToken(tenant, await tokenHash(token));
+    if (issued.refused) return json({ error: issued.refused }, issued.status);
+    const endpoint = env[READER_HOST] ? `https://${env[READER_HOST]}${MCP_PATH}` : null;
+    const response = json({ ...issued, token, endpoint });
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  }
+  if (action === "mcp-revoke") return json({ tenant, ...(await deps.revokeMcpToken(tenant)) });
   if (action === "members") return json(await deps.members(tenant));
   if (action === "revoke") {
     const answer = await deps.revoke(tenant, await bodyEmail(request));

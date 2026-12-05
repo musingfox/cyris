@@ -345,7 +345,7 @@ describe("signing in to a hosted tenant", () => {
     expect((await call("/", { session: bea.session })).status).toBe(200);
     const revoked = await call("/hosted/tenants/bravo/revoke", { method: "POST", operator: true, body: { email: "bea@example.com" } });
     expect(revoked.status).toBe(200);
-    expect(await revoked.json()).toEqual({ email: "bea@example.com", tenant_id: "bravo", sessions: 1 });
+    expect(await revoked.json()).toEqual({ email: "bea@example.com", tenant_id: "bravo", sessions: 1, mcp_tokens: 0 });
     expect((await call("/", { session: bea.session })).status).toBe(302);
   });
 

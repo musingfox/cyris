@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted tenant has one reader, and its sign-in and settings share nothing with another tenant's
 
+> Amended by [ADR-0067](0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md) (proposed, 2026-12-05): the operator's revoke of a tenant's reader also revokes the tenant's MCP token, which was handed to that reader, so the next reader invited does not inherit it.
+
 ## Context and Problem Statement
 
 [ADR-0028](0028-one-sqlite-durable-object-per-hosted-tenant.md) named a tenant as one reader

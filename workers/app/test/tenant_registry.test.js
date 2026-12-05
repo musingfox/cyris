@@ -246,7 +246,7 @@ describe("the registry's sign-in", () => {
 
     expect(registry.revoke("bravo", "ana@example.com")).toMatchObject({ status: 404 });
     expect(registry.revoke("alpha", "ana@example.com")).toEqual({
-      revoked: { email: "ana@example.com", tenant_id: "alpha", sessions: 1 },
+      revoked: { email: "ana@example.com", tenant_id: "alpha", sessions: 1, mcp_tokens: 0 },
     });
     expect(registry.session("s-ana", { now: AT })).toBeNull();
     // Its unspent link went with it, and it is no longer on any list.
@@ -509,7 +509,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "inbound_addresses", "invites", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "inbound_addresses", "invites", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
@@ -741,14 +741,14 @@ describe("the registry's account links and pending deletions", () => {
 describe("the registry's deletion of a tenant", () => {
   const TENANT_RUN = { getByName: () => ({ startRun: async () => ({ started: true }) }) };
   const ISSUE = { period: "morning", date: "2026-11-18", origin: "operator" };
-  const GONE = ["invites", "sessions", "sign_in_asks", "account_links", "inbound_addresses", "spend_reports", "members"];
+  const GONE = ["invites", "sessions", "sign_in_asks", "account_links", "inbound_addresses", "spend_reports", "mcp_tokens", "members"];
   const KEPT = ["runs", "spend_rollup", "audit_log"];
   const rowsOf = (registry, table, tenant) =>
     registry.ctx.storage.sql.exec(`SELECT * FROM ${table} WHERE tenant_id = ?`, tenant).toArray();
   const counts = (registry, tables, tenant) => Object.fromEntries(tables.map((table) => [table, rowsOf(registry, table, tenant).length]));
 
   // alpha and bravo, each with a member who asked for a link and signed in, then for an export
-  // link, an address, a run that ended, a month's spend and an audit record.
+  // link, an address, an MCP token, a run that ended, a month's spend and an audit record.
   async function populated() {
     const registry = registryObject({ TENANT_RUN });
     for (const [tenant, email] of [
@@ -761,6 +761,7 @@ describe("the registry's deletion of a tenant", () => {
       registry.redeemSignIn(`code-${tenant}`, `session-${tenant}`, { now: AT });
       registry.issueAccountLink(tenant, email, "export", `link-${tenant}`, { now: AT });
       registry.rotateInboundAddress(tenant, { now: AT, address: `${tenant}-address` });
+      registry.issueMcpToken(tenant, tenant[0].repeat(64).replace(/[^a-f]/g, "c"), { now: AT });
       registry.addSpend(tenant, { report_id: "0123456789abcdef0123456789abcdef", llm_usd: 0.25 }, { now: AT });
       registry.recordAccess({ identity: "operator", tenant, method: "GET", path: `/hosted/tenants/${tenant}/report` }, { now: AT });
       await registry.queueRun(tenant, ISSUE, { now: AT });
@@ -1245,7 +1246,7 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     expect(shown.status).toBe(200);
     expect(await shown.json()).toEqual({
       tenant: expect.objectContaining({ id: "alpha", status: "active" }),
-      rows: { invites: 1, sessions: 1, sign_in_asks: 0, account_links: 0, inbound_addresses: 1, spend_reports: 0, members: 1 },
+      rows: { invites: 1, sessions: 1, sign_in_asks: 0, account_links: 0, inbound_addresses: 1, spend_reports: 0, mcp_tokens: 0, members: 1 },
       tables,
       last_export: { unread: "the Worker has no BACKUP binding" },
     });

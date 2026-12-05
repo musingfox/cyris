@@ -173,13 +173,14 @@ export const VOTE_TOKEN_META = "cyris-vote-token";
 
 const PAGE_SQL = "SELECT path, body FROM hosted_pages WHERE path = ?";
 
-// The latest issue is the one the archive leads with: the most recently saved issue in
-// `digests` (D1DigestStore.issues) whose digest page the site holds. An issue whose pages failed
-// to store is skipped, so the reader gets the newest page there is.
-const LATEST_SQL =
-  "SELECT p.path, p.body FROM digests d " +
-  "JOIN hosted_pages p ON p.path = '/' || d.date || '-' || d.period || '.html' " +
-  "ORDER BY d.saved_at DESC, d.rowid DESC LIMIT 1";
+// The issues a reader's site shows: each issue in `digests` whose digest page the site holds, the
+// most recently saved first (D1DigestStore.issues). An issue whose pages failed to store is not
+// one of them. The MCP endpoint reads the same issues (TenantDb.digestIssue, ADR-0067).
+export const PUBLISHED_ISSUES = "FROM digests d JOIN hosted_pages p ON p.path = '/' || d.date || '-' || d.period || '.html'";
+export const NEWEST_SAVED_FIRST = "ORDER BY d.saved_at DESC, d.rowid DESC";
+
+// The latest issue is the one the archive leads with, so the reader gets the newest page there is.
+const LATEST_SQL = `SELECT p.path, p.body ${PUBLISHED_ISSUES} ${NEWEST_SAVED_FIRST} LIMIT 1`;
 
 // The page the site's root serves, as its row: path and body; undefined for none.
 export const latestPage = async (db) => (await db.query(LATEST_SQL, [])).rows[0];

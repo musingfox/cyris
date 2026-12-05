@@ -167,6 +167,20 @@ def test_only_the_hosted_file_binds_the_sign_in_mail() -> None:
     assert "env.MAIL" in _js("hosted.js")
 
 
+def test_only_the_hosted_file_limits_the_mcp_endpoint_by_the_binding_it_reads() -> None:
+    """The MCP endpoint's cap on a tenant's calls (ADR-0067) is a binding of the hosted file, one
+    name from it to the Worker, and production has no endpoint to cap."""
+    default, hosted = _toml("wrangler.toml"), _toml("wrangler.hosted.toml")
+    [name] = re.findall(r'^export const MCP_LIMIT = "(\w+)";', _js("hosted_mcp.js"), re.M)
+
+    assert "ratelimits" not in default
+    [limit] = hosted["ratelimits"]
+    assert limit["name"] == name
+    assert int(limit["namespace_id"]) > 0
+    assert limit["simple"]["period"] in (10, 60)
+    assert "env[MCP_LIMIT]" in _js("hosted.js")
+
+
 def test_the_sign_in_sender_is_one_name_from_the_runbook_to_the_worker() -> None:
     assert "env.CYRIS_HOSTED_MAIL_FROM" in _js("hosted.js")
     assert "put_unless_kept CYRIS_HOSTED_MAIL_FROM " in (ROOT / "scripts/hosted.sh").read_text(

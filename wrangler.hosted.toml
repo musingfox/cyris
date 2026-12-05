@@ -119,6 +119,20 @@ name = "MAIL"
 binding = "BACKUP"
 bucket_name = "cyris-hosted-backup"
 
+# The MCP endpoint's cap on one tenant's calls (workers/app/src/hosted_mcp.js, ADR-0067), keyed by
+# the tenant its token opens. Cloudflare counts it in each location apart, so it bounds a flood
+# from one place, not a worldwide total. The namespace id is any positive integer no other
+# rate-limit binding on the account uses.
+[[ratelimits]]
+name = "MCP_LIMIT"
+namespace_id = "1067"
+
+  [ratelimits.simple]
+  # grade A: sixty calls a minute is far past what an agent reading one digest asks, and a
+  # minute is the longer of the two periods Cloudflare offers (ADR-0067).
+  limit = 60
+  period = 60
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TenantContainer"]

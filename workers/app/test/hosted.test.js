@@ -1477,6 +1477,9 @@ const AUDITED = [
   ["POST", "/hosted/tenants/alpha/invite", "alpha"],
   ["POST", "/hosted/tenants/alpha/revoke", "alpha"],
   ["GET", "/hosted/tenants/alpha/members", "alpha"],
+  // Which agent may read its digest.
+  ["POST", "/hosted/tenants/alpha/mcp-token", "alpha"],
+  ["POST", "/hosted/tenants/alpha/mcp-revoke", "alpha"],
   // Its deletion.
   ["GET", "/hosted/tenants/alpha/deletion", "alpha"],
   ["POST", "/hosted/tenants/alpha/delete", "alpha"],
@@ -1516,6 +1519,8 @@ function auditDeps(log = []) {
     signIn: effect("signIn", { sent: true }),
     revoke: effect("revoke", { revoked: { email: "ana@example.com" } }),
     members: effect("members", []),
+    issueMcpToken: effect("issueMcpToken", { tenant: "alpha", created_at: "2026-11-22T00:00:00+00:00", replaced: 0 }),
+    revokeMcpToken: effect("revokeMcpToken", { revoked: 1 }),
     spend: effect("spend", { month: "2026-11", tenants: [] }),
     backup: effect("backup", { exports: 0 }),
     audit: effect("audit", { tenant: "alpha", accesses: [] }),
