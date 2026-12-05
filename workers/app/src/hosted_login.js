@@ -24,6 +24,7 @@ import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
 import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
 import { SHARED_PAGE } from "./hosted_shared_settings.js";
+import { signInMessage } from "./hosted_sign_in_mail.js";
 import { returnPath } from "./router.js";
 import {
   SIGN_IN_TTL_MS,
@@ -41,7 +42,7 @@ import {
 export const LOGIN_PATHS = new Set(["/login", "/login/confirm", "/logout"]);
 
 // The tenant's own language is in its database, which no one signed out may read, so the
-// sign-in is worded in English.
+// sign-in, its pages and its mail, is worded in English.
 const LANGUAGE = "en";
 const formatters = new Map();
 const raise = (error) => {
@@ -73,28 +74,20 @@ export function returnTo(next, origin) {
 const nextQuery = (next) => (next === "/" ? "" : `?next=${encodeURIComponent(next)}`);
 const nextField = (next) => (next === "/" ? "" : `<input name="next" type="hidden" value="${escape(next)}">`);
 
-// The mail's link and its words: the token in the fragment, the page to return to in the query
-// (`returnTo`), the form to ask again, and the privacy policy and terms (hosted_legal.js), each an
-// absolute URL on the reader host. A reply goes to the operator's support address, the one the
-// legal pages name, never to the sender.
-export function signInMail({ to, domain, token, next = "/" }) {
-  const lines = [
-    t("sign_in.mail_open"),
-    `https://${domain}/login/confirm${nextQuery(returnTo(next, `https://${domain}`))}#${token}`,
-    t("sign_in.mail_once", { minutes: MINUTES }),
-    t("sign_in.mail_later", { login: `https://${domain}/login` }),
-    [
-      t("sign_in.mail_privacy", { url: `https://${domain}${PRIVACY_PATH}` }),
-      t("sign_in.mail_terms", { url: `https://${domain}${TERMS_PATH}` }),
-    ].join("\n"),
-  ];
-  return { to, replyTo: LEGAL.contacts.support, subject: t("sign_in.mail_subject"), text: lines.join("\n\n") };
+// The mail's link and its words (hosted_sign_in_mail.js): the token in the fragment, the page to
+// return to in the query (`returnTo`), the form to ask again, and the privacy policy and terms
+// (hosted_legal.js), each an absolute URL on the reader host, in a text part and an HTML part. An
+// invitation, the operator's alone, has its own subject and words. A reply goes to the operator's
+// support address, the one the legal pages name, never to the sender.
+export function signInMail({ to, domain, token, next = "/", invitation = false }) {
+  const link = `https://${domain}/login/confirm${nextQuery(returnTo(next, `https://${domain}`))}#${token}`;
+  return { to, replyTo: LEGAL.contacts.support, ...signInMessage({ link, domain, invitation, tag: LANGUAGE }) };
 }
 
 // `signIn(email, {invitation, next})`: issues a link for `email` through `issue(email, codeHash,
 // {invitation})` (the registry's `issueSignIn`) and mails it from `from` through `mail`, the Email
 // Service binding, to return to `next` (`returnTo`). `invitation` is the operator's invite route
-// alone; /login never sets it.
+// alone; /login never sets it. It changes the mail's words, never the link.
 // Answers `{sent, tenant, expires_at}`, `tenant` null for an address invited with no tenant yet,
 // whose first sign-in makes one (ADR-0064), `{refused}` when the registry issued none (an address off
 // the list, or a reader's ask within the gap or past a cap on asking), or `{error}` when the
@@ -114,7 +107,7 @@ export function createSignIn({ issue, mail, from, domain }) {
       return { refused: issued.refused };
     }
     try {
-      await mail.send({ ...signInMail({ to: email, domain, token, next }), from });
+      await mail.send({ ...signInMail({ to: email, domain, token, next, invitation }), from });
     } catch (error) {
       const code = String(error?.code ?? error?.name ?? "unknown error");
       console.error("sign-in mail not sent:", code);

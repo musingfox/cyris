@@ -7,6 +7,7 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { createSignIn, returnTo, signInMail } from "../src/hosted_login.js";
+import { signInMessage } from "../src/hosted_sign_in_mail.js";
 import { SITE_POLICY, votePolicy } from "../src/hosted_pages.js";
 import { seedSchedule, seedTenant, startSettings } from "../src/hosted_seed.js";
 import { HOURS_A_RUN_MAY_START } from "../src/hosted.js";
@@ -1053,16 +1054,113 @@ describe("the sign-in mail", () => {
     ]);
   });
 
-  it("carries the legal pages' links in the operator's invitation too, each answering 200", async () => {
+  it("carries the help page's and the legal pages' links in the operator's invitation, each answering 200", async () => {
     const invited = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
     const mail = bound.MAIL.sent.at(-1);
 
     expect(invited.status).toBe(200);
     expect(mail.to).toBe("cy@example.com");
     expect(mail.replyTo).toBe("support@readcyris.com");
-    for (const path of ["/privacy", "/terms"]) {
+    for (const path of ["/help", "/privacy", "/terms"]) {
       expect(mail.text).toContain(`https://${DOMAIN}${path}`);
+      expect(mail.html).toContain(`href="https://${DOMAIN}${path}"`);
       expect((await call(path)).status).toBe(200);
+    }
+  });
+
+  it("words the operator's invitation as one, from both invite routes, and a reader's own ask as before", async () => {
+    await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
+    await call("/hosted/invite", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    const [tenantInvite, addressInvite, asked] = bound.MAIL.sent;
+
+    for (const mail of [tenantInvite, addressInvite]) {
+      expect(mail.subject).toBe("Your invitation to the cyris hosted closed beta");
+      expect(mail.text).not.toContain("did not ask");
+      expect(mail.html).not.toContain("did not ask");
+    }
+    expect(asked.subject).toBe("Your cyris sign-in link");
+    expect(asked.text).toContain("If you did not ask for it, you can ignore this mail.");
+  });
+
+  it("says in an invitation who it is from, what cyris and the beta are, how long the link works and where to get another", () => {
+    const mail = signInMail({ to: "dee@example.com", domain: DOMAIN, token: "T".repeat(43), invitation: true });
+
+    expect(mail).toMatchObject({ to: "dee@example.com", replyTo: LEGAL.contacts.support, subject: "Your invitation to the cyris hosted closed beta" });
+    expect(mail.text.split("\n\n")).toEqual([
+      "You are invited to the cyris hosted closed beta",
+      "cyris reads the newsletters and feeds you give it and makes a digest of them at the hours you choose, its summaries " +
+        "written by an AI model. Your votes on its stories teach it what you want more and less of.",
+      "The beta is free, and only an address we have invited can sign in. The service is still being built, so during the " +
+        "beta it may be unstable, and features may be added, changed or removed.",
+      "Open this link to sign in:",
+      `https://${DOMAIN}/login/confirm#${"T".repeat(43)}`,
+      `The link works once, within 15 minutes. After that, ask for a new one at https://${DOMAIN}/login with the address this mail was sent to.`,
+      `Help: https://${DOMAIN}/help\nPrivacy policy: https://${DOMAIN}/privacy\nTerms of service: https://${DOMAIN}/terms`,
+    ]);
+    expect(SIGN_IN_TTL_MS).toBe(15 * 60_000);
+  });
+
+  it("sends a text part and an HTML part, the HTML saying each line of the text and its link a button", () => {
+    for (const invitation of [false, true]) {
+      const mail = signInMail({ to: "ana@example.com", domain: DOMAIN, token: "T".repeat(43), invitation });
+      const link = `https://${DOMAIN}/login/confirm#${"T".repeat(43)}`;
+
+      expect(typeof mail.text).toBe("string");
+      expect(mail.html).toMatch(/^<!doctype html><html lang="en">/);
+      expect(mail.html).toContain(`<title>${mail.subject}</title>`);
+      // Every line of the text part is the HTML's words, a footer line its link's words and URL.
+      const words = mail.html.replace(/<style>[^<]*<\/style>/, "").replace(/<[^>]+>/g, "");
+      for (const line of mail.text.split(/\n+/)) {
+        const [, label, url] = /^(Help|Privacy policy|Terms of service): (\S+)$/.exec(line) ?? [];
+        if (label) expect(mail.html).toMatch(new RegExp(`<a href="${url}" class="m-dim" style="[^"]*">${label}</a>`));
+        else expect(words, line).toContain(line);
+      }
+      expect(mail.html).toMatch(new RegExp(`<a href="${link}" class="m-button" style="[^"]*">Sign in to cyris</a>`));
+    }
+  });
+
+  it("draws its layout in inline styles, recolours alone under the dark scheme, and loads nothing", () => {
+    for (const invitation of [false, true]) {
+      const { html } = signInMail({ to: "ana@example.com", domain: DOMAIN, token: "T".repeat(43), next: "/settings", invitation });
+      const style = /<style>([^<]*)<\/style>/.exec(html)[1];
+
+      expect(html.match(/<style>/g)).toHaveLength(1);
+      expect(style.replace(/@media \(prefers-color-scheme: dark\)\{[^]*\}$/, "")).toBe(":root{color-scheme:light dark}");
+      for (const [, rules] of style.matchAll(/\.m-[\w-]+\{([^}]*)\}/g)) {
+        for (const rule of rules.split(";")) expect(rule).toMatch(/^(background-color|border-color|border-left-color|border-top-color|color):[^;]+ !important$/);
+      }
+      expect(html).toContain('<meta name="color-scheme" content="light dark">');
+      expect(html).toContain("max-width:640px");
+      expect(html).not.toMatch(/<(img|script|link|iframe|object|embed|video|audio|source|form)\b/i);
+      expect(html).not.toMatch(/\bsrc=|url\(|@import|srcset/i);
+      for (const [url] of html.matchAll(/(?:https?:)?\/\/[^\s"'<>)]+/g)) expect(url).toMatch(new RegExp(`^https://${DOMAIN}/`));
+      for (const [, href] of html.matchAll(/href="([^"]*)"/g)) expect(href).toMatch(new RegExp(`^https://${DOMAIN}/`));
+    }
+  });
+
+  it("escapes every value it puts in the HTML", () => {
+    const domain = 'x.example/"><b>&';
+    for (const invitation of [false, true]) {
+      const { html } = signInMail({ to: "ana@example.com", domain, token: '"<i>&', invitation });
+
+      expect(html).not.toContain("<b>");
+      expect(html).not.toContain("<i>");
+      expect(html).not.toContain('/">');
+      expect(html).toContain(`https://x.example/&quot;&gt;&lt;b&gt;&amp;/login/confirm#&quot;&lt;i&gt;&amp;`);
+    }
+  });
+
+  it("words both mails from the Traditional Chinese catalog when it is asked to", () => {
+    for (const invitation of [false, true]) {
+      const link = `https://${DOMAIN}/login/confirm#${"T".repeat(43)}`;
+      const mail = signInMessage({ link, domain: DOMAIN, invitation, tag: "zh-Hant" });
+
+      expect(mail.html).toMatch(/^<!doctype html><html lang="zh-Hant">/);
+      expect(mail.subject).toBe(invitation ? "你受邀加入 cyris 託管服務的封閉測試版" : "你的 cyris 登入連結");
+      expect(mail.text).toContain(link);
+      expect(mail.text).toContain("15 分鐘");
+      expect(mail.text.includes("不用理會")).toBe(!invitation);
     }
   });
 

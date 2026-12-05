@@ -616,8 +616,8 @@ async function operatorRoute(request, url, env, deps) {
   if (action === "invite") {
     const answer = await deps.invite(tenant, await bodyEmail(request));
     if (answer.refused) return json({ error: answer.refused }, answer.status);
-    // The invitation is the member's first sign-in link, the one /login would mail: single-use
-    // and short-lived. Mailed now, so the operator sees whether it went, and held by no cap on
+    // The invitation is the member's first sign-in link, as single-use and short-lived as one
+    // /login mails, in a mail worded as an invitation (hosted_sign_in_mail.js). Mailed now, so the operator sees whether it went, and held by no cap on
     // readers' asking, so inviting again always rescues a reader a stranger has held.
     const mail = await deps.signIn(answer.member.email, { invitation: true });
     return json({ ...answer.member, mail }, mail.error ? 502 : 200);

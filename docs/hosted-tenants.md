@@ -924,7 +924,20 @@ scripts/hosted.sh invite reader@example.net
 ```
 
 This runs `POST /hosted/invite` with the address in a JSON body and mails the same invitation,
-answering as the tenant's invite does, with a `tenant_id` of `null`. It registers no tenant and
+answering as the tenant's invite does, with a `tenant_id` of `null`.
+
+Both invite routes mail the invitation, which is worded apart from the link a reader asks for at
+`READER_URL/login` (`workers/app/src/hosted_sign_in_mail.js`). Its subject is `sign_in.invite_subject`
+of `src/cyris/locales/en.json`. It says it comes from the cyris hosted closed beta, what cyris does,
+that the beta is free and invite-only and may be unstable while features change (as `terms.beta`
+says), then gives the Sign in button and its link, says the link works once within 15 minutes and
+that a new one is asked for at `READER_URL/login` with the same address, and ends with links to
+`/help`, `/privacy` and `/terms`. It has no line telling the reader to ignore a mail they did not
+ask for. A reader's own ask keeps the sign-in mail's words. Each mail is sent as a plain-text part
+and an HTML part that say the same thing. The HTML is light, and dark in a client that asks for dark,
+and loads no image, font or script. Both are in English, as the sign-in pages are: no tenant's language
+is readable before sign-in. The zh-Hant catalog words them too, for when a rule picks it. The link,
+its single use, its 15 minutes and who may be mailed are the same for both (ADR-0033). It registers no tenant and
 touches no database: the address waits on the invite list, `scripts/hosted.sh invites` lists it,
 and `scripts/hosted.sh revoke-invite reader@example.net` takes it off with every link mailed to it,
 before it signs in. None of the three reaches a tenant's data, so, like the waitlist's routes, none
@@ -950,7 +963,9 @@ makes none. While the tenant has no source, it waits for onboarding: the tick po
 Then check each of these, and keep the result:
 
 1. The invitation reaches the external inbox, which is not a verified address of the account.
-   Look in its spam folder too. Its link is `READER_URL/login/confirm#<token>`; the token after
+   Look in its spam folder too. Its subject is `Your invitation to the cyris hosted closed beta`,
+   and the mail shows a Sign in button, in the inbox's light or dark look, with the same words as
+   its plain-text part. Its link is `READER_URL/login/confirm#<token>`; the token after
    `#` never reaches the Worker.
 2. Opening the link shows a Sign in button. Pressing it lands on `READER_URL/`, a URL with no
    token and no tenant, and shows alpha's latest issue: the page's `cyris-issue` receipt names the
@@ -977,7 +992,8 @@ Then check each of these, and keep the result:
    the logs.
 7. In a private window, with no session, `READER_URL/privacy` and `READER_URL/terms` open: the
    privacy policy and terms, the Traditional Chinese text first and the English after it. The
-   sign-in page links both, and the invitation ends with both links on `READER_URL`.
+   sign-in page links both, and the invitation ends with links to `/help`, `/privacy` and `/terms`
+   on `READER_URL`, and the sign-in mail with the last two.
    `READER_URL/help` opens the same way: how to subscribe to a newsletter, forward from Gmail, add a
    feed, vote, when issues come out, `contacts.support`, and a `Send feedback` section. The sign-in
    page and the three pages' site bar link it.

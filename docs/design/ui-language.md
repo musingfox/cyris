@@ -993,6 +993,27 @@ by value, from `_tokens.css.j2` and the §2 light palette (`adapters/output/emai
   come from the same Google Fonts link; Apple Mail loads them, Gmail falls back to each stack. The issue
   title is the §3 issue-title role at 56px: Geist 500, letter spacing −0.03em, in `--font-sans` by value.
 
+### sign-in mail
+
+The hosted Worker's sign-in mail and the operator's invitation (`workers/app/src/hosted_sign_in_mail.js`)
+take the run's mail look, with three differences, because a first mail goes to readers who do not yet
+know the sender:
+
+- **Layout in inline styles alone.** Each element carries its layout and its light colours in `style`.
+  The one `<style>` holds only the dark recolouring under `prefers-color-scheme: dark`, so a client that
+  drops it still shows the whole light mail. The light colours are §2's light palette
+  (`email_palette.json`, imported), and the dark ones and the spacing are `const TOKENS`, which
+  `tests/test_hosted_settings_policy.py` holds to `_tokens.css.j2`.
+- **No web font, and mail-safe fallbacks.** It loads nothing from another site: no font, image or
+  script. `--font-sans` and `--font-mono` are followed by `'Segoe UI', Helvetica, Arial` and by
+  `Menlo, Consolas` before their generic families, so Outlook on Windows, which has no `system-ui`,
+  does not fall back to a serif.
+- **Brand line, heading, body, button, notice, footer.** The brand line is the run mail's. The heading
+  is the §3 heading role and the sentences are the body role. The primary button (§4) is a real link,
+  with the URL under it in the small role for a client that draws no button. The invitation's beta
+  sentence is a notice in `--accent`, not `--warn`, because it is news and not an error. The footer
+  holds the Privacy policy and Terms of service links, and the invitation's holds Help before them.
+
 ## 7. Where styles live
 
 - The digest is standalone HTML deployed to Pages and cannot link an external stylesheet, so the token

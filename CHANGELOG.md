@@ -150,6 +150,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment, the operator's invitation is its own mail: `Your invitation to the cyris
+  hosted closed beta`. It says what cyris does, that the closed beta is free and invite-only and may be
+  unstable while features change, gives a Sign in button with the link, says the link works once
+  within 15 minutes and that a new one is asked for at `/login` with the same address, and links
+  `/help`, `/privacy` and `/terms`. It no longer says to ignore it if you did not ask for it. The
+  sign-in mail a reader asks for keeps its words. Both are now an HTML mail in the cyris palette,
+  light or dark as the mail client is, and load no image, font or script, with a plain-text part that
+  says the same. Both are still in English. Their words, and the sign-in mail's existing ones, are in
+  the Traditional Chinese catalog too.
 - On a hosted deployment, the terms' closed-beta section now says the service may be unstable
   during the beta (a run can fail or come late, a feature can stop working for a while), and that
   features, the layout and how a digest is presented may change at any time.

@@ -134,6 +134,18 @@ def test_the_legal_pages_tokens_are_the_specs() -> None:
     assert used == {name: declared[name] for name in used}
 
 
+# The sign-in mail's dark colours and shared spacing, in one `const TOKENS`; its light colours are
+# email_palette.json's, which it imports.
+def test_the_sign_in_mails_tokens_are_the_specs() -> None:
+    declared = dict(re.findall(r"--([\w-]+):\s*([^;}\n]+?)\s*;", TOKENS.read_text("utf-8")))
+    source = (WORKER / "hosted_sign_in_mail.js").read_text("utf-8")
+    block = source.split("const TOKENS = {", 1)[1].split("};", 1)[0]
+    used = dict(re.findall(r'"?([\w-]+)"?:\s*"([^"]+)"', block))
+
+    assert used
+    assert used == {name: declared[name] for name in used}
+
+
 def test_the_image_carries_the_policy_where_the_run_reads_it() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text("utf-8")
     workdir = re.search(r"^WORKDIR (\S+)$", dockerfile, re.M)[1]
