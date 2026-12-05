@@ -3296,7 +3296,10 @@ async def test_the_digest_is_the_same_with_or_without_the_similarity_record(
     await run_digest(bare_deps, RunOptions())
 
     [with_record], [without_record] = recorded_contents, bare_contents
-    assert with_record.model_dump() == without_record.model_dump()
+    # Each run stamps its own start, and two runs can straddle a second.
+    assert with_record.model_dump(exclude={"started_at"}) == without_record.model_dump(
+        exclude={"started_at"}
+    )
     assert "Notify Path" in str(with_record.model_dump())
     assert "Disliked again" not in str(with_record.model_dump())
 
@@ -3319,7 +3322,10 @@ async def test_a_failing_similarity_record_leaves_the_run_and_its_digest(
     [summary] = recorded
     assert report.status == summary["status"] == "ok"
     assert summary["vote_similarity_record_error"] == "down"
-    assert failing_contents[0].model_dump() == bare_contents[0].model_dump()
+    # Each run stamps its own start, and two runs can straddle a second.
+    assert failing_contents[0].model_dump(exclude={"started_at"}) == bare_contents[0].model_dump(
+        exclude={"started_at"}
+    )
     assert "Failed to record vote similarity: down" in caplog.text
 
 
@@ -4027,7 +4033,10 @@ async def test_no_topic_embeds_nothing_and_leaves_the_page_as_it_was(tmp_path: P
     assert embedder.payloads == []
     assert "tracking" not in summary and "embedding" not in summary
     assert tracked_report.html_path.read_bytes() == bare_report.html_path.read_bytes()
-    assert tracked_contents[0].model_dump() == bare_contents[0].model_dump()
+    # Each run stamps its own start, and two runs can straddle a second.
+    assert tracked_contents[0].model_dump(exclude={"started_at"}) == bare_contents[0].model_dump(
+        exclude={"started_at"}
+    )
 
 
 async def test_titles_vote_similarity_embedded_are_not_embedded_again(tmp_path: Path) -> None:
