@@ -3,11 +3,11 @@
     CLOUDFLARE_ACCOUNT_ID=<trial account id> uv run python scripts/pull_hosted_backup.py [DEST]
 
 The second copy of the hosted backups (ADR-0066, docs/hosted-tenants.md §11.5), run once a day by
-a LaunchAgent. DEST defaults to ~/cyris-hosted-backup and holds one folder per UTC date, each the
-`<tenant>.jsonl.gz` and `_registry.jsonl.gz` exports the Worker wrote to R2 `cyris-hosted-backup`
-that day. The registry's export is written last (hosted_backup.js `backupAll`), so a day whose
-`_registry` is in R2 is a backup that reached its end, and its `tenants` table names every export
-of that day: each tenant but a deleted one.
+a LaunchAgent on a Mac or a systemd timer on Linux. DEST defaults to ~/cyris-hosted-backup and holds
+one folder per UTC date, each the `<tenant>.jsonl.gz` and `_registry.jsonl.gz` exports the Worker
+wrote to R2 `cyris-hosted-backup` that day. The registry's export is written last
+(hosted_backup.js `backupAll`), so a day whose `_registry` is in R2 is a backup that reached its
+end, and its `tenants` table names every export of that day: each tenant but a deleted one.
 
 The newest day is today's UTC date, or yesterday's while today's backup has not reached its end.
 Each export of it is downloaded into DEST/.incoming, read whole by backup_to_sqlite.py's reader
@@ -26,9 +26,12 @@ when the file or that key cannot be read it uses AGE_CAP_FALLBACK_DAYS instead o
 nothing. Every other set is deleted only after the newest day's set is held.
 
 The privacy policy says these copies are encrypted at rest by the disk's encryption and deleted by
-`backup_days`, so DEST must be on the volume of the home folder, FileVault must be on (`fdesetup
-status`), and DEST is left out of Time Machine (`tmutil addexclusion`); otherwise the script
-refuses. It reads R2 with the operator's own wrangler login, never through the Worker.
+`backup_days`, so DEST must be on the volume of the home folder, and the volume must be encrypted.
+On a Mac that is FileVault on (`fdesetup status`), with DEST left out of Time Machine (`tmutil
+addexclusion`). On Linux the block device under DEST must be on dm-crypt (`findmnt`, `lsblk -s`),
+and no snapper config in /etc/snapper/configs may snapshot the mount that holds DEST, since its
+snapshots would keep a deleted set past `backup_days`. On any other platform, or otherwise, the
+script refuses. It reads R2 with the operator's own wrangler login, never through the Worker.
 
 Prints one line, `<UTC time> <what it did>`, and exits 0 on success. A failure prints one line,
 `<UTC time> FAILED: <why>`, on stderr and exits 1, with nothing of the newest day kept and no set
@@ -77,6 +80,10 @@ STAGING = ".incoming"
 LOCK = ".lock"
 SET_NAME = re.compile(r"\d{4}-\d{2}-\d{2}")
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+# findmnt prints a btrfs subvolume mount's source as `/dev/mapper/root[/@home]`.
+SUBVOL_SUFFIX = re.compile(r"\[[^\]]*\]$")
+SNAPPER_CONFIGS = Path("/etc/snapper/configs")
+SNAPPER_SUBVOLUME = re.compile(r"SUBVOLUME\s*=\s*[\"']?(?P<path>[^\"']+?)[\"']?")
 
 _spec = importlib.util.spec_from_file_location(
     "backup_to_sqlite", Path(__file__).resolve().parent / "backup_to_sqlite.py"
@@ -183,15 +190,7 @@ def _said(cmd: list[str]) -> tuple[int, str]:
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
-def at_rest(dest: Path) -> str | None:
-    """Why `dest` would not hold the copies as the privacy policy says, or None when it does.
-
-    It must be on the home folder's volume with FileVault on, which encrypts it, and left out of
-    Time Machine, whose disk would keep its own history of every set past `backup_days`. The
-    exclusion is tmutil's sticky one, set again on every run, which changes nothing once set.
-    """
-    if dest.stat().st_dev != Path.home().stat().st_dev:
-        return f"{dest} is not on the home folder's volume, which FileVault encrypts"
+def _at_rest_macos(dest: Path) -> str | None:
     code, said = _said(["fdesetup", "status"])
     if "FileVault is On." not in said:
         return f"FileVault is not on: fdesetup status said {said[:200]!r}"
@@ -199,6 +198,76 @@ def at_rest(dest: Path) -> str | None:
     if code != 0:
         return f"tmutil addexclusion {dest} failed, so Time Machine would copy it: {said[:200]}"
     return None
+
+
+def _mount_of(path: Path | str) -> tuple[str | None, str]:
+    """`findmnt -no TARGET --target path`: the mount point holding it, or None and why not."""
+    code, said = _said(["findmnt", "-no", "TARGET", "--target", str(path)])
+    if code != 0 or not said:
+        return None, said[:200]
+    return said.splitlines()[0].strip(), ""
+
+
+def _snapper_subvolumes(configs: Path) -> list[tuple[str, str]]:
+    """Every `SUBVOLUME=` of the snapper config files in `configs`, as (file name, subvolume)."""
+    found = []
+    for config in sorted(configs.iterdir()):
+        if not config.is_file():
+            continue
+        for line in config.read_text("utf-8", errors="replace").splitlines():
+            match = SNAPPER_SUBVOLUME.fullmatch(line.strip())
+            if match:
+                found.append((config.name, match["path"]))
+    return found
+
+
+def _at_rest_linux(dest: Path) -> str | None:
+    code, said = _said(["findmnt", "-no", "SOURCE", "--target", str(dest)])
+    source = SUBVOL_SUFFIX.sub("", said.splitlines()[0].strip()) if code == 0 and said else ""
+    if not source:
+        return f"findmnt could not name the device under {dest}: {said[:200]!r}"
+    code, said = _said(["lsblk", "-s", "-no", "TYPE", source])
+    if code != 0 or "crypt" not in said.split():
+        return f"{source} under {dest} is not on dm-crypt (LUKS): lsblk -s said {said[:200]!r}"
+    try:
+        subvolumes = _snapper_subvolumes(SNAPPER_CONFIGS) if SNAPPER_CONFIGS.is_dir() else []
+    except OSError as error:
+        return f"{SNAPPER_CONFIGS} does not read, so snapper may snapshot {dest}: {error}"
+    if not subvolumes:
+        return None
+    mount, why = _mount_of(dest)
+    if mount is None:
+        return f"findmnt could not name the mount of {dest}: {why!r}"
+    for name, subvolume in subvolumes:
+        snapped, why = _mount_of(subvolume)
+        if snapped is None:
+            return f"findmnt could not name the mount of {subvolume} (snapper {name}): {why!r}"
+        if snapped == mount:
+            return (
+                f"snapper config {name} snapshots {subvolume}, the mount that holds {dest}, "
+                "so its snapshots would keep a deleted set past backup_days"
+            )
+    return None
+
+
+def at_rest(dest: Path) -> str | None:
+    """Why `dest` would not hold the copies as the privacy policy says, or None when it does.
+
+    It must be on the home folder's volume, and that volume must be encrypted, which the policy
+    says. On a Mac that is FileVault on, with DEST left out of Time Machine, whose disk would keep
+    its own history of every set past `backup_days`; the exclusion is tmutil's sticky one, set
+    again on every run, which changes nothing once set. On Linux the block device under DEST must
+    sit on dm-crypt, and no snapper config may snapshot the mount that holds DEST, whose snapshots
+    would keep a deleted set as Time Machine would. Any other platform is refused.
+    """
+    if sys.platform != "darwin" and not sys.platform.startswith("linux"):
+        return f"{sys.platform} is not a platform whose disk encryption this script can check"
+    if dest.stat().st_dev != Path.home().stat().st_dev:
+        encrypts = "FileVault encrypts" if sys.platform == "darwin" else "dm-crypt encrypts"
+        return f"{dest} is not on the home folder's volume, which {encrypts}"
+    if sys.platform == "darwin":
+        return _at_rest_macos(dest)
+    return _at_rest_linux(dest)
 
 
 def _read(path: Path, key: str) -> sqlite3.Connection:
@@ -222,8 +291,12 @@ def _flush(path: Path) -> None:
     fd = os.open(path, os.O_RDONLY)
     try:
         # macOS's fsync stops at the drive's cache; F_FULLFSYNC asks the drive to write through.
+        # Linux has no F_FULLFSYNC (its fsync already flushes the drive's cache), so fsync there.
+        full = getattr(fcntl, "F_FULLFSYNC", None)
         try:
-            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+            if full is None:
+                raise AttributeError("fcntl has no F_FULLFSYNC")
+            fcntl.fcntl(fd, full)
         except (AttributeError, OSError):
             os.fsync(fd)
     finally:

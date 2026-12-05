@@ -1088,8 +1088,9 @@ The pages also make promises that only you keep; nothing in the code does it for
   newsletter address or a tenant id; a use beyond those two is a change to the policy.
 - **The local copies stay where the policy says.** The policy says a copy of each daily backup is
   kept on your own computer, encrypted, and deleted by the `backup_days`th day after its date.
-  `scripts/pull_hosted_backup.py` checks FileVault, leaves its folder out of Time Machine and
-  deletes on time (11.5), but only while its LaunchAgent runs it. Copy nothing out of that folder
+  `scripts/pull_hosted_backup.py` checks that the disk is encrypted (FileVault on a Mac, dm-crypt
+  on Linux), keeps its folder out of Time Machine or any snapper snapshot, and deletes on time
+  (11.5), but only while its LaunchAgent or systemd timer runs it. Copy nothing out of that folder
   to another disk or service, and delete a file you took from it for a request once you are done.
 - **No new category or provider without notice.** The policy names a category, not a provider: the
   cloud host, a language model, an embedding model, message notifications. Before you add a category,
@@ -1481,8 +1482,8 @@ Each export goes to the R2 bucket `cyris-hosted-backup`
 [ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md),
 [ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
 That bucket is in the Cloudflare account. The second copy, outside it, is a daily pull of each
-day's exports to your own Mac, `scripts/pull_hosted_backup.py` (11.5, ADR-0066). It exists now,
-and the privacy policy says so; until you install its LaunchAgent, no copy outlives the account:
+day's exports to your own Mac or Linux machine, `scripts/pull_hosted_backup.py` (11.5, ADR-0066).
+It exists now, and the privacy policy says so; until you install its LaunchAgent or timer, no copy outlives the account:
 
 ```
 <YYYY-MM-DD>/<tenant>.jsonl.gz
@@ -1630,7 +1631,7 @@ told the new address (step 9).
 ### 11.5 Pull a second copy to your own machine (daily)
 
 The second copy, outside the Cloudflare account (ADR-0066). `scripts/pull_hosted_backup.py` runs on
-your Mac and reads R2 with your own wrangler login, never through the Worker, so the Worker holds no
+your Mac or a Linux machine of yours and reads R2 with your own wrangler login, never through the Worker, so the Worker holds no
 new credential. Like 11.2's reads, the audit log does not record it (ADR-0056), and the privacy
 policy says so.
 
@@ -1663,15 +1664,29 @@ DEST defaults to `~/cyris-hosted-backup`, one folder per UTC date holding that d
   break the policy. So set D is gone at the first run on UTC date D + 30. With the agent below at
   07:00 UTC, that is at most 30 days and 3 hours after the 04:00 UTC export, within the longest
   stay in the backups the policy states, `backup_days` and `backup_removal_hours`. A Mac off or
-  asleep through that day deletes it at its next run, on wake or at login. The privacy policy says
-  exactly this. It holds only while the agent runs: a Mac logged out, an agent booted out, or
-  `uv run` unable to start (a changed lock file with no network) deletes nothing.
-- **At rest**: it refuses unless DEST is on the home folder's volume and `fdesetup status` says
-  FileVault is on, since the policy says the copies are on an encrypted disk, and it leaves DEST out
-  of Time Machine (`tmutil addexclusion`), whose disk would keep every set past 30 days. So an
-  external disk will not do. DEST is made mode 700. The exclusion does not reach APFS local
-  snapshots, which are of the whole volume: they may keep a deleted set for up to about 24 hours
-  after its deletion (not verified).
+  asleep through that day deletes it at its next run, on wake or at login; a Linux machine does
+  so at its next boot or resume (the timer's `Persistent=true`). The privacy policy says exactly
+  this. It holds only while the agent or timer runs: a Mac logged out, an agent booted out, a Linux
+  timer disabled or with no lingering and no login, or `uv run` unable to start (a changed lock
+  file with no network) deletes nothing.
+- **At rest**: the policy says the copies are on an encrypted disk, so it refuses unless DEST is on
+  the home folder's volume, and then, by platform:
+  - On a Mac, `fdesetup status` says FileVault is on. It leaves DEST out of Time Machine
+    (`tmutil addexclusion`), whose disk would keep every set past 30 days. The exclusion does not
+    reach APFS local snapshots, which are of the whole volume: they may keep a deleted set for up
+    to about 24 hours after its deletion (not verified).
+  - On Linux, the block device under DEST (`findmnt -no SOURCE --target DEST`, a btrfs
+    `[/subvolume]` suffix stripped) is on dm-crypt: `lsblk -s -no TYPE` on it lists `crypt`. And no
+    snapper config snapshots DEST: for each file in `/etc/snapper/configs` it reads `SUBVOLUME=`
+    and refuses when that path is on the same mount as DEST (`findmnt -no TARGET --target`), since
+    that config's snapshots would keep a deleted set past 30 days, as Time Machine would. A
+    machine with no `/etc/snapper/configs` passes this. On a LUKS btrfs layout whose `/home` is its
+    own subvolume, a snapper config for `/` snapshots only the root subvolume and passes; if `/home`
+    is not a separate mount, it refuses, and the fix is to exclude DEST from that config or move it
+    to its own subvolume.
+  - On any other platform it refuses.
+
+  So an external disk will not do. DEST is made mode 700.
 
 Each run prints one line: `<UTC time> <what it did>` on stdout with exit 0, or
 `<UTC time> FAILED: <why>` on stderr with exit 1. It fails on:
@@ -1688,15 +1703,22 @@ Each run prints one line: `<UTC time> <what it did>` on stdout with exit 0, or
   The age cap then empties the folder within 30 days, so fix the export before then.
 
 A failed run keeps nothing of the newest day and deletes no set except by the age cap. Nothing posts
-the failure anywhere: the LaunchAgent's log is where it shows. Read its last line, or the agent's
-last exit code, whenever you read the webhook's backup alerts:
+the failure anywhere: the LaunchAgent's log, or on Linux the service's journal, is where it shows.
+Read its last line, or the agent's last exit code, whenever you read the webhook's backup alerts:
 
 ```bash
+# Mac
 tail -n 3 ~/Library/Logs/cyris-hosted-backup-pull.log
 launchctl print gui/$(id -u)/com.cyris.hosted-backup-pull | grep "last exit code"
+# Linux
+journalctl --user -u cyris-hosted-backup-pull -n 3
+systemctl --user show cyris-hosted-backup-pull -p Result -p ExecMainStatus
 ```
 
-**The LaunchAgent.** Save this as `~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist`,
+On Linux a failed run leaves the unit `failed` (`Result=exit-code`, `ExecMainStatus=1`), and the
+`FAILED: <why>` line is in the journal.
+
+**The LaunchAgent (Mac).** Save this as `~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist`,
 with `YOU`, the clone's path, the account id and the paths `which uv bun` prints put in. launchd
 expands neither `~` nor `$HOME`, so every path is absolute:
 
@@ -1762,6 +1784,64 @@ After an edit of the plist, `launchctl bootout gui/$(id -u)/com.cyris.hosted-bac
 bootstrap it again. To stop the copies, boot it out and delete `~/cyris-hosted-backup`. None of this
 was run when this was written: the script's tests mock R2 and the Mac's tools, so check the first
 run's line, and that `tmutil isexcluded ~/cyris-hosted-backup` says `[Excluded]`.
+
+**The systemd timer (Linux).** Save this as `~/.config/systemd/user/cyris-hosted-backup-pull.service`,
+with `YOU`, the clone's path, the account id and the directories `which uv bun` prints put in.
+systemd expands neither `~` nor `$HOME` in `WorkingDirectory`, `Environment` or an absolute
+`ExecStart`, so every path is absolute:
+
+```ini
+[Unit]
+Description=Pull the hosted backups from R2 to this machine
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/YOU/src/cyris
+Environment=CLOUDFLARE_ACCOUNT_ID=TRIAL_ACCOUNT_ID
+Environment=PATH=/home/YOU/.bun/bin:/home/YOU/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/YOU/.local/bin/uv run python scripts/pull_hosted_backup.py
+```
+
+and this as `~/.config/systemd/user/cyris-hosted-backup-pull.timer`:
+
+```ini
+[Unit]
+Description=Pull the hosted backups daily
+
+[Timer]
+OnCalendar=*-*-* 07:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+- `OnCalendar` names UTC, so it needs no conversion: 07:00 UTC is at least an hour after 06:00
+  UTC, the backup's check. `Persistent=true` makes a run missed while the machine was suspended
+  or off happen at the next boot or resume. A run before 04:00 UTC finds yesterday's set and
+  exits 0.
+- It runs whatever the clone at `WorkingDirectory` has checked out, with that clone's `uv`
+  environment, so keep that clone on `main`. The `PATH` must reach `bun`, for wrangler, and `uv`;
+  `findmnt` and `lsblk` are in `/usr/bin`.
+- The service's output, one line a run, goes to the journal.
+
+Install it once, let it run without a login, run it once now, and read the result:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now cyris-hosted-backup-pull.timer
+loginctl enable-linger "$USER"
+systemctl --user start cyris-hosted-backup-pull.service
+journalctl --user -u cyris-hosted-backup-pull -n 3
+```
+
+`enable-linger` keeps the user's systemd running with nobody logged in, so the timer fires at 07:00
+UTC without a login; without it the timer runs only during a session. After an edit of either
+file, run `daemon-reload` again. To stop the copies, `systemctl --user disable --now
+cyris-hosted-backup-pull.timer` and delete `~/cyris-hosted-backup`. None of this was run when this
+was written: the script's tests mock R2 and the machine's tools, so check the first run's line,
+and that `lsblk -s -no TYPE "$(findmnt -no SOURCE --target ~/cyris-hosted-backup | sed 's/\[.*//')"`
+lists `crypt`.
 
 To restore from a local copy rather than R2, `backup_to_sqlite.py` reads any of its files as in
 11.2. `restore` (11.3) reads only R2.

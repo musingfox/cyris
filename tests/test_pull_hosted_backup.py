@@ -356,6 +356,26 @@ def test_flush_writes_a_file_and_a_folder_through(tmp_path: Path, monkeypatch) -
     assert len(synced) == 2
 
 
+def test_flush_falls_back_to_fsync_where_fcntl_has_no_full_fsync(
+    tmp_path: Path, monkeypatch
+) -> None:
+    synced: list[str] = []
+    real_fsync = pull_hosted_backup.os.fsync
+    monkeypatch.delattr(fcntl, "F_FULLFSYNC", raising=False)
+    monkeypatch.setattr(
+        fcntl, "fcntl", lambda *a: pytest.fail("fcntl.fcntl is for F_FULLFSYNC, which Linux lacks")
+    )
+    monkeypatch.setattr(
+        pull_hosted_backup.os, "fsync", lambda fd: (synced.append("fsync"), real_fsync(fd))[1]
+    )
+    (tmp_path / "file").write_bytes(b"x")
+
+    pull_hosted_backup._flush(tmp_path / "file")
+    pull_hosted_backup._flush(tmp_path)
+
+    assert synced == ["fsync", "fsync"]
+
+
 # --- the counts are hosted_legal.json's ------------------------------------------------------
 
 
@@ -599,6 +619,7 @@ def _macos(monkeypatch, tmp_path: Path, filevault: str, tmutil: int) -> list[lis
 
     monkeypatch.setattr(pull_hosted_backup.subprocess, "run", run)
     monkeypatch.setattr(pull_hosted_backup.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(pull_hosted_backup.sys, "platform", "darwin")
     return calls
 
 
@@ -622,3 +643,152 @@ def test_a_folder_time_machine_would_copy_is_refused(tmp_path: Path, monkeypatch
     _macos(monkeypatch, tmp_path, "FileVault is On.\n", 1)
 
     assert "Time Machine would copy it" in pull_hosted_backup.at_rest(tmp_path)
+
+
+# --- on Linux: dm-crypt, and no snapper config snapshots DEST ---------------------------------
+
+# One layout: LUKS under btrfs, /home its own subvolume @home, snapper's "root" config on / only.
+CRYPT_ROOT = "/dev/mapper/root"
+LSBLK_CRYPT = "btrfs\ncrypt\npart\ndisk\n"  # whatever lsblk -s -no TYPE prints, top to bottom
+
+
+def _linux(
+    monkeypatch,
+    tmp_path: Path,
+    mounts: dict[str, str] | None = None,
+    source: str = f"{CRYPT_ROOT}[/@home]",
+    lsblk: str = LSBLK_CRYPT,
+    snapper: dict[str, str] | None = None,
+) -> list[list[str]]:
+    """Linux with `source` under DEST, `lsblk` for it, and `snapper`'s config files by name.
+
+    `mounts` maps a path to the mount point findmnt gives it; DEST and every other path is on /home
+    unless it says otherwise (a snapper SUBVOLUME of "/" is on "/").
+    """
+    calls: list[list[str]] = []
+    mounts = {"/": "/"} | (mounts or {})
+    configs = tmp_path / "snapper-configs"
+    if snapper is not None:
+        configs.mkdir()
+        for name, text in snapper.items():
+            (configs / name).write_text(text, "utf-8")
+
+    def run(cmd, **kwargs):
+        calls.append(cmd)
+        if cmd[0] == "findmnt" and "SOURCE" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, source + "\n", "")
+        if cmd[0] == "findmnt" and "TARGET" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, mounts.get(cmd[-1], "/home") + "\n", "")
+        if cmd[0] == "lsblk":
+            return subprocess.CompletedProcess(cmd, 0, lsblk, "")
+        raise AssertionError(f"unexpected command {cmd}")
+
+    monkeypatch.setattr(pull_hosted_backup.subprocess, "run", run)
+    monkeypatch.setattr(pull_hosted_backup.Path, "home", classmethod(lambda cls: tmp_path))
+    monkeypatch.setattr(pull_hosted_backup.sys, "platform", "linux")
+    monkeypatch.setattr(pull_hosted_backup, "SNAPPER_CONFIGS", configs)
+    return calls
+
+
+ROOT_CONFIG = 'SUBVOLUME="/"\nFSTYPE="btrfs"\nALLOW_USERS=""\n'
+
+
+def test_a_folder_on_luks_that_no_snapper_config_snapshots_passes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls = _linux(monkeypatch, tmp_path, snapper={"root": ROOT_CONFIG})
+
+    assert pull_hosted_backup.at_rest(tmp_path) is None
+    # The "[/@home]" part of findmnt's source is stripped before lsblk reads the device.
+    assert ["lsblk", "-s", "-no", "TYPE", CRYPT_ROOT] in calls
+    assert ["findmnt", "-no", "SOURCE", "--target", str(tmp_path)] in calls
+    assert ["findmnt", "-no", "TARGET", "--target", "/"] in calls
+
+
+def test_a_source_with_no_subvolume_part_is_read_as_it_is(tmp_path: Path, monkeypatch) -> None:
+    calls = _linux(monkeypatch, tmp_path, source="/dev/mapper/cryptroot")
+
+    assert pull_hosted_backup.at_rest(tmp_path) is None
+    assert ["lsblk", "-s", "-no", "TYPE", "/dev/mapper/cryptroot"] in calls
+
+
+def test_no_snapper_configs_directory_passes(tmp_path: Path, monkeypatch) -> None:
+    _linux(monkeypatch, tmp_path, snapper=None)
+
+    assert not pull_hosted_backup.SNAPPER_CONFIGS.exists()
+    assert pull_hosted_backup.at_rest(tmp_path) is None
+
+
+def test_a_folder_on_another_volume_than_home_is_refused_on_linux(
+    tmp_path: Path, monkeypatch
+) -> None:
+    calls = _linux(monkeypatch, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(pull_hosted_backup.Path, "home", classmethod(lambda cls: home))
+    real_stat = Path.stat
+
+    def stat(self, *a, **kw):
+        result = real_stat(self, *a, **kw)
+        if self == tmp_path:  # DEST, on another device than home
+            return type("S", (), {"st_dev": result.st_dev + 1})()
+        return result
+
+    monkeypatch.setattr(Path, "stat", stat)
+
+    assert "not on the home folder's volume" in pull_hosted_backup.at_rest(tmp_path)
+    assert calls == []
+
+
+def test_a_folder_not_on_dm_crypt_is_refused(tmp_path: Path, monkeypatch) -> None:
+    calls = _linux(monkeypatch, tmp_path, lsblk="btrfs\npart\ndisk\n")
+
+    assert "not on dm-crypt" in pull_hosted_backup.at_rest(tmp_path)
+    # Nothing past the encryption check ran.
+    assert not any(cmd[:3] == ["findmnt", "-no", "TARGET"] for cmd in calls)
+
+
+def test_a_device_findmnt_cannot_name_is_refused(tmp_path: Path, monkeypatch) -> None:
+    _linux(monkeypatch, tmp_path, source="")
+
+    assert "could not name the device" in pull_hosted_backup.at_rest(tmp_path)
+
+
+def test_a_snapper_config_on_the_mount_that_holds_dest_is_refused(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # / is the mount holding DEST here, as when @home is not its own subvolume.
+    _linux(monkeypatch, tmp_path, mounts={str(tmp_path): "/"}, snapper={"root": ROOT_CONFIG})
+
+    refused = pull_hosted_backup.at_rest(tmp_path)
+
+    assert "snapper config root snapshots /" in refused
+    assert "past backup_days" in refused
+
+
+def test_one_snapper_config_among_several_that_snapshots_dest_refuses(
+    tmp_path: Path, monkeypatch
+) -> None:
+    _linux(
+        monkeypatch,
+        tmp_path,
+        mounts={"/data": "/data"},
+        snapper={
+            "root": ROOT_CONFIG,
+            "data": "# the data volume\nSUBVOLUME='/data'\n",
+            "home": "SUBVOLUME=/home\n",
+        },
+    )
+
+    assert "snapper config home snapshots /home" in pull_hosted_backup.at_rest(tmp_path)
+
+
+# --- any other platform ----------------------------------------------------------------------
+
+
+def test_a_platform_that_is_neither_a_mac_nor_linux_is_refused(tmp_path: Path, monkeypatch) -> None:
+    calls = _linux(monkeypatch, tmp_path)
+    monkeypatch.setattr(pull_hosted_backup.sys, "platform", "win32")
+
+    assert "win32" in pull_hosted_backup.at_rest(tmp_path)
+    assert calls == []

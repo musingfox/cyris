@@ -411,13 +411,14 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   How long it is kept, `backup_days` (30), is the bucket's lifecycle rule, which
   `scripts/r2_backup_lifecycle.sh` sets.
 - **The operator's own machine**: the second copy of R2 `cyris-hosted-backup`, outside the
-  Cloudflare account (ADR-0066). `scripts/pull_hosted_backup.py`, run once a day by a LaunchAgent
+  Cloudflare account (ADR-0066). `scripts/pull_hosted_backup.py`, run once a day by a LaunchAgent on a Mac or a systemd timer on Linux
   (`docs/hosted-tenants.md` §11.5), downloads the newest day's exports into one folder per UTC date
   under `~/cyris-hosted-backup`, each read whole before the folder is named. It keeps
   `local_daily_copies` (7) daily sets and one set for each of `local_weekly_copies` (4) ISO weeks
   before them, and deletes every set on the `backup_days`th day after its date, as R2 expires it,
   first on every run, whatever then fails.
-  FileVault encrypts it at rest, which the script checks before it writes.
+  The disk encrypts it at rest, which the script checks before it writes: FileVault on a Mac,
+  dm-crypt on Linux, and on either no Time Machine or snapper snapshot may keep a deleted set.
 - **A hosted run object's storage** (`TenantContainer`, `workers/app/src/hosted_container.js`):
   the keys recording how a start's run ended, not its SQL (ADR-0032, ADR-0035).
 - **A lock file** beside a local install's SQLite file: the digest-run lock (§3.2), whose state is
