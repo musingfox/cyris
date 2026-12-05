@@ -150,6 +150,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment, the terms' closed-beta section now says the service may be unstable
+  during the beta (a run can fail or come late, a feature can stop working for a while), and that
+  features, the layout and how a digest is presented may change at any time.
 - On a hosted deployment, a tenant's daily backup and the reader's Export data leave out the pages
   of issues older than 14 days and every row of the RSS buffer, which keeps its empty table. Every
   issue's content, and every other page and row, is still in them. The export's last line counts
