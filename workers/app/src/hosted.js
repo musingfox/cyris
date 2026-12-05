@@ -323,14 +323,16 @@ const hosted = {
       issueMcpToken: (tenant, tokenHash) => registry().issueMcpToken(tenant, tokenHash),
       revokeMcpToken: (tenant) => registry().revokeMcpToken(tenant),
       // The MCP endpoint (ADR-0067): the token's tenant from the registry, then reads of that
-      // tenant's object alone, its language and one issue; no write, no container, no model. Its
-      // calls are limited per tenant by the MCP_LIMIT binding (wrangler.hosted.toml), which counts
-      // per Cloudflare location; a Worker without the binding, as in a test, is not limited.
+      // tenant's object alone, its language and one issue, and of the registry its schedule and
+      // nothing else of its row (ADR-0068); no write, no container, no model. Its calls are limited per
+      // tenant by the MCP_LIMIT binding (wrangler.hosted.toml), which counts per Cloudflare
+      // location; a Worker without the binding, as in a test, is not limited.
       mcp: {
         tenantFor: (tokenHash) => registry().mcpTenant(tokenHash),
         limit: async (tenant) => (env[MCP_LIMIT] ? (await env[MCP_LIMIT].limit({ key: tenant })).success : true),
         language: tenantLanguage,
         issue: (tenant, which) => tenantDb(env, tenant).digestIssue(which),
+        schedule: async (tenant) => registrySchedule(await registry().tenant(tenant)),
         log: (what, fields) => console.log(what, fields),
       },
       // The feedback link in the site bar of a page a signed-in reader gets, in the catalog the

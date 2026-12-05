@@ -333,7 +333,7 @@ describe("the reader host's MCP endpoint", () => {
     }
     expect(missing.text).toContain("date=2026-11-01");
     expect(none.result.isError).toBe(true);
-    expect(none.text).toBe("Your digest has no issue yet.");
+    expect(none.text.split("\n")[0]).toBe("Your digest has no issue yet.");
   });
 
   it("answers a bad argument with a tool error the agent can correct", async () => {
@@ -666,6 +666,204 @@ describe("the reader host's MCP endpoint", () => {
 
     expect(text).toContain("Cyris 摘要，2026-12-05 早上");
     expect(text).toContain("## 專題");
+  });
+});
+
+// What every answer says of the schedule: the issues to read, how many a day and when, and the next.
+describe("the schedule an MCP answer opens with", () => {
+  const RECENT = "Recent issues you can read, newest first: 2026-12-05 morning, 2026-12-04 evening.";
+  const schedule = (tenant, times, timeZone, more = {}) =>
+    tenantRegistry(env).setSchedule(tenant, { times, timeZone, maxDigestTimes: times.length, ...more });
+  // The lines between the untrusted notice and the counts, which the first blank line follows.
+  const lines = (text) => text.split("\n").slice(2, text.split("\n").indexOf("") - 1);
+  const registryChanges = () => bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec("SELECT total_changes() AS n").one().n;
+
+  it("tells a tenant with one issue a day that there is no evening issue, and when the next comes", async () => {
+    await schedule("alpha", ["08:00"], "Asia/Taipei");
+    const token = await issue("alpha");
+
+    const { text } = await getDigest(token);
+
+    expect(lines(text)).toEqual([
+      RECENT,
+      "Your digest has one issue a day, a morning issue at 08:00 (Asia/Taipei). It has no evening issue.",
+      // 17:00 in Taipei: today's hour has passed, so the next is tomorrow's.
+      "The next issue (morning) is scheduled for 2026-12-06 at 08:00 (Asia/Taipei).",
+    ]);
+    expect(text.split("\n").slice(0, 2)).toEqual(["# Cyris digest, 2026-12-05, morning", translator("en")("mcp.untrusted")]);
+  });
+
+  it("names the next issue of the same day while its hour is still ahead", async () => {
+    await schedule("alpha", ["08:00"], "Asia/Taipei");
+    const token = await issue("alpha");
+    vi.setSystemTime(new Date("2026-12-04T22:30:00Z"));
+
+    expect(lines((await getDigest(token)).text).at(-1)).toBe("The next issue (morning) is scheduled for 2026-12-05 at 08:00 (Asia/Taipei).");
+  });
+
+  it("tells a tenant with two issues a day both hours, and the next across midnight", async () => {
+    await schedule("alpha", ["20:00", "08:00"], "Asia/Taipei");
+    const token = await issue("alpha");
+
+    const evening = lines((await getDigest(token)).text);
+    vi.setSystemTime(new Date("2026-12-05T13:00:00Z"));
+    const morning = lines((await getDigest(token)).text);
+
+    expect(evening.slice(1)).toEqual([
+      "Your digest has two issues a day: morning at 08:00 and evening at 20:00 (Asia/Taipei).",
+      "The next issue (evening) is scheduled for 2026-12-05 at 20:00 (Asia/Taipei).",
+    ]);
+    // 21:00 in Taipei: the evening hour has passed, so the next is tomorrow's morning.
+    expect(morning.at(-1)).toBe("The next issue (morning) is scheduled for 2026-12-06 at 08:00 (Asia/Taipei).");
+  });
+
+  it("goes by the registry's schedule, never the tenant's own settings, and says when there is none", async () => {
+    const token = await issue("alpha");
+    // The seed gave the tenant's own settings one hour in UTC; the registry holds nothing.
+    const none = lines((await getDigest(token)).text);
+    // The run container may rewrite its own settings; the answer follows the registry alone.
+    await schedule("alpha", ["08:00"], "UTC");
+    await bound.TENANT_DB.getByName("alpha").query(SETTING_UPSERT, ["general.digest_schedule", JSON.stringify(["06:00", "18:00"]), "2026-12-05T00:00:00+00:00"]);
+    const held = lines((await getDigest(token)).text);
+
+    expect(none).toEqual([RECENT, "Your digest has no schedule, so no next issue is expected."]);
+    expect(held[1]).toBe("Your digest has one issue a day, a morning issue at 08:00 (UTC). It has no evening issue.");
+    expect(held[2]).toBe("The next issue (morning) is scheduled for 2026-12-06 at 08:00 (UTC).");
+  });
+
+  it("keeps a tenant allowed one issue to its first hour, as the tick does", async () => {
+    await schedule("alpha", ["08:00", "20:00"], "UTC");
+    bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec("UPDATE tenants SET max_digest_times = 1 WHERE id = 'alpha'");
+
+    const text = lines((await getDigest(await issue("alpha"))).text).join("\n");
+
+    expect(text).toContain("one issue a day, a morning issue at 08:00 (UTC)");
+    expect(text).not.toContain("20:00");
+  });
+
+  it("follows a zone's daylight saving time and a day that skips an hour", async () => {
+    await schedule("alpha", ["08:00"], "America/New_York");
+    await schedule("bravo", ["02:00"], "America/New_York");
+    const [alpha, bravo] = [await issue("alpha"), await issue("bravo")];
+    const next = async (token, at) => {
+      vi.setSystemTime(new Date(at));
+      return lines((await getDigest(token)).text).at(-1);
+    };
+
+    // 20:00 EST the evening before the clocks go forward: 08:00 the next day is EDT, 12:00 UTC.
+    expect(await next(alpha, "2026-03-07T20:00:00Z")).toBe("The next issue (morning) is scheduled for 2026-03-08 at 08:00 (America/New_York).");
+    // 07:00 EST on the day the clocks go back, an hour after they did: 08:00 is then 13:00 UTC.
+    expect(await next(alpha, "2026-11-01T06:30:00Z")).toBe("The next issue (morning) is scheduled for 2026-11-01 at 08:00 (America/New_York).");
+    // 02:00 does not exist on 2026-03-08, so no tick lands in it: the next 02:00 is the day after.
+    expect(await next(bravo, "2026-03-07T20:00:00Z")).toBe("The next issue (morning) is scheduled for 2026-03-09 at 02:00 (America/New_York).");
+  });
+
+  it("gives an issue that is not found the same schedule, naming the newest issues once", async () => {
+    await schedule("alpha", ["08:00"], "Asia/Taipei");
+    await schedule("charlie", ["08:00", "20:00"], "UTC");
+    const missing = await getDigest(await issue("alpha"), { date: "2026-11-01" });
+    const none = await getDigest(await issue("charlie"));
+
+    expect(missing.result.isError).toBe(true);
+    expect(missing.text.split("\n")).toEqual([
+      "No issue of your digest matches date=2026-11-01. The newest issues are: 2026-12-05 morning, 2026-12-04 evening.",
+      "Your digest has one issue a day, a morning issue at 08:00 (Asia/Taipei). It has no evening issue.",
+      "The next issue (morning) is scheduled for 2026-12-06 at 08:00 (Asia/Taipei).",
+    ]);
+    expect(none.result.isError).toBe(true);
+    expect(none.text.split("\n")).toEqual([
+      "Your digest has no issue yet.",
+      "Your digest has two issues a day: morning at 08:00 and evening at 20:00 (UTC).",
+      "The next issue (evening) is scheduled for 2026-12-05 at 20:00 (UTC).",
+    ]);
+    // A tenant with no schedule is told so in an error too.
+    expect((await getDigest(await issue("bravo"), { date: "2026-11-01" })).text).toContain("Your digest has no schedule");
+  });
+
+  it("gives each tenant its own schedule and no other tenant's", async () => {
+    await schedule("alpha", ["08:00"], "Asia/Taipei");
+    await schedule("bravo", ["06:00", "18:00"], "America/New_York");
+    const [alpha, bravo] = [await getDigest(await issue("alpha")), await getDigest(await issue("bravo"))];
+
+    expect(alpha.text).toContain("(Asia/Taipei)");
+    expect(alpha.text).not.toMatch(/America|18:00|06:00|bravo/);
+    expect(bravo.text).toContain("two issues a day: morning at 06:00 and evening at 18:00 (America/New_York)");
+    expect(bravo.text).toContain("Recent issues you can read, newest first: 2026-12-03 morning.");
+    expect(bravo.text).not.toMatch(/Taipei|alpha|2026-12-05 morning/);
+  });
+
+  it("offers the registry's schedule and nothing else of its row", async () => {
+    await schedule("alpha", ["08:00"], "UTC", { dailyRunCap: 37 });
+    await tenantRegistry(env).setBudget("alpha", 53);
+    const token = await issue("alpha");
+
+    const { text } = await getDigest(token);
+    const sent = JSON.stringify((await getDigest(token, { date: "2026-11-01" })).body);
+
+    for (const left of ["37", "53", "ana@example.com", "daily_run_cap", "max_digest", "budget", "active"]) {
+      expect(text).not.toContain(left);
+      expect(sent).not.toContain(left);
+    }
+  });
+
+  it("writes nothing to the registry or the tenant, and starts no run", async () => {
+    await schedule("alpha", ["08:00"], "UTC");
+    const token = await issue("alpha");
+    const tenant = bound.TENANT_DB.getByName("alpha").ctx.storage.sql;
+    const [before, held] = [registryChanges(), tenant.exec("SELECT total_changes() AS n").one().n];
+
+    await getDigest(token);
+    await getDigest(token, { date: "2026-11-01" });
+
+    expect(registryChanges()).toBe(before);
+    expect(tenant.exec("SELECT total_changes() AS n").one().n).toBe(held);
+    expect(env.TENANT_RUN).toBeUndefined();
+    expect(registryRows("runs")).toEqual([]);
+  });
+
+  it("is the same over an earlier revision, and says so when the registry cannot be read", async () => {
+    await schedule("alpha", ["08:00"], "UTC");
+    const token = await issue("alpha");
+    const answer = await (await legacy("tools/call", { name: "get_digest", arguments: {} }, { token })).json();
+
+    expect(answer.result.content[0].text).toContain("one issue a day, a morning issue at 08:00 (UTC)");
+
+    vi.spyOn(tenantRegistry(env).constructor.prototype, "tenant").mockImplementation(() => {
+      throw new Error("registry down");
+    });
+    const unread = await getDigest(token);
+    expect(unread.result.isError).toBe(false);
+    expect(unread.text).toContain("Your digest's schedule could not be read just now.");
+    expect(unread.text).not.toContain("no schedule");
+  });
+
+  it("is worded in the tenant's language, as are the tool and its period", async () => {
+    await schedule("alpha", ["08:00"], "Asia/Taipei");
+    const token = await issue("alpha");
+    await bound.TENANT_DB.getByName("alpha").query(SETTING_UPSERT, ["digest.output_language", JSON.stringify("zh-Hant"), "2026-12-05T00:00:00+00:00"]);
+
+    const { text } = await getDigest(token);
+    const [tool] = (await (await modern("tools/list", {}, { token })).json()).result.tools;
+
+    expect(lines(text)).toEqual([
+      "可以讀的最近幾期，新到舊：2026-12-05 morning, 2026-12-04 evening。",
+      "你的摘要一天出一期，是 morning（早上）期，時間 08:00（Asia/Taipei）。沒有 evening（晚上）那一期。",
+      "下一期是 morning 期，預定 2026-12-06 08:00（Asia/Taipei）。",
+    ]);
+    expect(tool.inputSchema.properties.period.description).toContain("一天出兩期時才需要");
+    expect(tool.description).toContain("下一期預定何時");
+    expect(tool.inputSchema.properties.period.description).not.toBe(translator("en")("mcp.param_period"));
+  });
+
+  it("leaves the tool's name and arguments as they were", async () => {
+    const token = await issue("alpha");
+    const [tool] = (await (await modern("tools/list", {}, { token })).json()).result.tools;
+
+    expect(tool.name).toBe("get_digest");
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(["date", "period"]);
+    expect(tool.inputSchema.additionalProperties).toBe(false);
+    expect(translator("en")("mcp.param_period")).toContain("Only needed when your digest has two issues a day");
+    expect(translator("en")("mcp.tool_description")).toContain("when the next one is due");
   });
 });
 

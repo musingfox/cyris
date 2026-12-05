@@ -16,11 +16,13 @@
 // The token alone names the tenant: no argument, header or path does, so no request reaches another
 // tenant's digest. A missing, malformed, unknown or revoked token, and the token of a tenant that is
 // not active, all get one 401, the same bytes. The token is never logged, and no answer carries it.
-// The tool reads the tenant's object and nothing else: it writes no row, wakes no container and
-// calls no model.
+// The tool reads the tenant's object and the tenant's schedule in the registry, and nothing else: it
+// writes no row, wakes no container and calls no model. Every answer that names issues also gives
+// the schedule, and nothing else of the registry row (hosted_mcp_schedule.js, ADR-0068).
 
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
+import { scheduleLines } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
 import { RUN_PERIODS } from "./router.js";
@@ -110,7 +112,9 @@ const UNAUTHORIZED = () => answer({ error: "unauthorized" }, 401, { "WWW-Authent
 // `deps`: `tenantFor(tokenHash)`, the tenant an active token opens or null (the registry's
 // `mcpTenant`); `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
 // the catalog tag the tenant's language reaches; `issue(tenant, {date, period, recent})`, the
-// tenant's object's `digestIssue`; and `log(what, fields)`, a log line that names no token.
+// tenant's object's `digestIssue`; `schedule(tenant)`, the registry's schedule the hourly tick reads,
+// `{times, timeZone}` or null (`registrySchedule`); and `log(what, fields)`, a log line that names
+// no token.
 export async function handleMcp(request, deps) {
   // A request a browser sent from another site, or from a sandboxed page, which says `Origin:
   // null`: the spec's guard against a page reaching the endpoint through the reader's browser.
@@ -304,8 +308,9 @@ function isDate(value) {
 
 // get_digest: the issue the arguments name, or the latest, as text. An argument the tool does not
 // take, or a value it cannot read, is a tool error the agent can correct; so is an issue that does
-// not exist, which lists the newest ones that do. A tenant whose object cannot be read is told to
-// try again, and the reason is logged with the tenant, never the token.
+// not exist, which lists the newest ones that do and gives the schedule, as an answer that finds the
+// issue does. A tenant whose object cannot be read is told to try again, and the reason is logged
+// with the tenant, never the token.
 async function toolCall({ tenant, id, params, deps, done }) {
   if (params.name !== TOOL_NAME) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
   const args = params.arguments ?? {};
@@ -319,6 +324,15 @@ async function toolCall({ tenant, id, params, deps, done }) {
   if (date !== null && !isDate(date)) return failed(t("mcp.refused_date", { value: String(date) }));
   if (period !== null && !RUN_PERIODS.includes(period)) return failed(t("mcp.refused_period", { value: String(period) }));
 
+  // The schedule lines, `recent` the issues to list first, or none where the answer names them.
+  const scheduled = async (recent) => {
+    try {
+      return scheduleLines(t, { recent, schedule: await deps.schedule(tenant), now: new Date() });
+    } catch (error) {
+      deps.log("mcp get_digest schedule unreadable", { tenant, error: String(error?.message ?? error) });
+      return scheduleLines(t, { recent, unreadable: true });
+    }
+  };
   let found;
   try {
     found = await deps.issue(tenant, { date, period, recent: MCP_RECENT_ISSUES });
@@ -329,9 +343,10 @@ async function toolCall({ tenant, id, params, deps, done }) {
   if (!found.issue) {
     deps.log("mcp get_digest", { tenant, date, period, found: false });
     const asked = [date && `date=${date}`, period && `period=${period}`].filter(Boolean).join(" ");
-    if (!found.recent.length) return failed(t("mcp.no_issue_yet"));
+    const lines = await scheduled([]);
+    if (!found.recent.length) return failed([t("mcp.no_issue_yet"), ...lines].join("\n"));
     const recent = found.recent.map((key) => `${key.date} ${key.period}`).join(", ");
-    return failed(t("mcp.no_issue", { asked, recent }));
+    return failed([t("mcp.no_issue", { asked, recent }), ...lines].join("\n"));
   }
   let content;
   try {
@@ -343,7 +358,7 @@ async function toolCall({ tenant, id, params, deps, done }) {
     deps.log("mcp get_digest unreadable issue", { tenant, date: found.issue.date, period: found.issue.period });
     return failed(t("mcp.unreadable_issue"));
   }
-  const text = digestText({ ...content, date: found.issue.date, period: found.issue.period }, t);
+  const text = digestText({ ...content, date: found.issue.date, period: found.issue.period }, t, await scheduled(found.recent));
   deps.log("mcp get_digest", { tenant, date: found.issue.date, period: found.issue.period, found: true, chars: text.length });
   return done({ content: [{ type: "text", text }], isError: false });
 }

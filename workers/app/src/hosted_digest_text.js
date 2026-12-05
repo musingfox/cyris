@@ -3,8 +3,10 @@
 // (src/cyris/domain/models.py) in the layers the reader's page draws (`layer_by_lane` in
 // src/cyris/domain/layers.py, `digest.html.j2`): Tracking, Stories, Topics and Glance, each story
 // with its title, its summary and its one original link. It holds only what that page shows, and
-// less: no vote, no picture, no tag, no score and no usage. A link is the one the page's title
-// carries (`DigestItem.link`), never a store URL such as `newsletter:<id>`, which opens nothing.
+// less: no vote, no picture, no tag, no score and no usage; the schedule lines the answer opens
+// with are the reader's settings page's, not this page's (hosted_mcp_schedule.js, ADR-0068). A link
+// is the one the page's title carries (`DigestItem.link`), never a store URL such as
+// `newsletter:<id>`, which opens nothing.
 // No workerd-only imports: vitest runs this under Node.
 //
 // `t` is the tenant's catalog (hosted_settings.js `translator`): the words are the reader's
@@ -81,11 +83,12 @@ const linked = (item, withSummary = false) => {
 };
 
 // The issue as Markdown text: a heading, the line that says its text is outside sources' and not
-// instructions, its counts, any notice the page opens with, then each
-// layer the issue has, and the line every page ends with on who wrote the text.
-export function digestText(content, t) {
+// instructions, the schedule lines (`schedule`, hosted_mcp_schedule.js), its counts, any notice
+// the page opens with, then each layer the issue has, and the line every page ends with on who
+// wrote the text.
+export function digestText(content, t, schedule = []) {
   const { pebbles, sand, water, tracking } = layers(content);
-  const out = [`# ${t("mcp.heading", { date: line(content.date), period: line(content.period) })}`, t("mcp.untrusted")];
+  const out = [`# ${t("mcp.heading", { date: line(content.date), period: line(content.period) })}`, t("mcp.untrusted"), ...schedule];
   out.push(
     [
       `${t("digest.stat_sources")} ${Number(content.sources_processed) || 0}`,
