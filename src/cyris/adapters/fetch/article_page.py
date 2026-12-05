@@ -3,7 +3,9 @@
 Some feeds carry one sentence per entry, and a summary of that sentence is all the
 model can write. An RSS article whose text is shorter than the summarize window
 has its page fetched and its body extracted through `html_text`, and the longer
-of the two texts is kept. The text lives in the returned articles only: nothing
+of the two texts is kept. A link with a non-empty `#fragment` is never fetched: it points
+into a page that holds many items, whose text is not this article's, so the feed's text
+stays. A bare trailing `#` is no fragment. The text lives in the returned articles only: nothing
 here writes it to a store, so the next run reads the feed's text again.
 """
 
@@ -88,6 +90,8 @@ def _web_page(url: str) -> bool:
     return (
         parts.scheme in ("http", "https")
         and bool(host)
+        # WHY: a fragment names one item inside a page of many; the page's text is the others'.
+        and not parts.fragment
         and not _private_literal(host)
         # A video's page text is the site's navigation, not the video.
         and not is_media_link(host, parts.path)

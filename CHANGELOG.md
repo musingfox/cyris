@@ -330,6 +330,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- An RSS article whose link carries a `#fragment` is no longer sent for its page: the link points
+  into a page of many items, and the text taken from it was another item's. Its summary now reads
+  the feed's own text. A link ending in a bare `#` is read as before.
 - On a hosted deployment's Inbox, a long unbreakable URL in a mail no longer stretches the mail's
   panel past its column, and a link written in a mail's text ends at a Chinese or Japanese
   sentence's full stop, comma or closing bracket instead of taking it into the link.

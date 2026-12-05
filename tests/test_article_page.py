@@ -392,6 +392,34 @@ async def test_a_video_whose_description_is_short_sends_no_request(url: str) -> 
 
 
 @pytest.mark.parametrize(
+    "url",
+    [
+        "https://pjwu.test/260101/p7#a260101p7",
+        "https://pjwu.test/downloads/#release-2-1",
+        "https://pjwu.test/page?x=1#top",
+    ],
+)
+async def test_a_link_with_a_fragment_sends_no_request(url: str) -> None:
+    # A fragment points into a page that holds many items; its text is not this article's.
+    async with respx.mock:
+        anything = respx.route().mock(return_value=_html())
+        (out,) = await _lengthen([_article(url)])
+
+    assert not anything.called
+    assert out.content == TEASER
+
+
+@pytest.mark.parametrize("url", ["https://pjwu.test/writing/a/#", "https://pjwu.test/writing/a#"])
+async def test_a_link_ending_in_a_bare_hash_is_still_read(url: str) -> None:
+    async with respx.mock:
+        page = respx.route().mock(return_value=_html())
+        (out,) = await _lengthen([_article(url)])
+
+    assert page.call_count == 1
+    assert "Paragraph 11 explains why standards" in out.content
+
+
+@pytest.mark.parametrize(
     "source", [LETTERS, SourceConfig(name="Gone")], ids=["newsletter", "unlisted"]
 )
 async def test_only_an_rss_sources_article_is_fetched(source: SourceConfig) -> None:

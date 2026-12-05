@@ -278,7 +278,8 @@ counts what it left out, with the lengths and the first few URLs; with no seed l
 skipped. On 2026-12-02 one such vector ended a hosted run.
 
 After the holds a run reads each **teaser's page** (`Deps.lengthen_articles`,
-`adapters/fetch/article_page.py`) for this run only; the page's text is never stored. Which
+`adapters/fetch/article_page.py`) for this run only; the page's text is never stored. A link with a `#fragment` is not read: it points into a page
+of many items, so the feed's text stays. Which
 addresses it refuses, and why it resolves no name:
 [ADR-0053](decisions/0053-a-teasers-page-read-does-not-resolve-names.md).
 
