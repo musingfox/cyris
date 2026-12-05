@@ -1382,7 +1382,10 @@ it as it ends, from the tenant's own votes and holds, and stores it at `/interes
 A reader may connect their own AI tool, such as Claude Code, to their digest over MCP, at the
 reader host's `/mcp`. The tool has one read-only tool, `get_digest(date?, period?)`, which reads
 the tenant's issues that its site shows as text. It writes nothing, starts no run and calls no
-model. Its credential is the tenant's MCP token, which the reader makes on their own settings
+model. Every answer opens with the newest issues, how many issues a day the tenant has, at what
+hours and in which zone, and when the next one is due, from the schedule the hourly tick reads
+([ADR-0068](decisions/0068-an-mcp-answer-opens-with-the-issues-to-read-and-the-digests-schedule.md)):
+a tenant with one issue a day is told it has no evening issue, and one with no schedule is told so. Its credential is the tenant's MCP token, which the reader makes on their own settings
 page, or which you issue for them
 ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
 It speaks MCP 2026-07-28, 2025-11-25 and 2025-06-18; a client that speaks only 2025-03-26 cannot
@@ -1434,7 +1437,8 @@ the tenant, and no token. These are not in the audit log, which records your acc
    ```
 
    In Claude Code, `/mcp` should list `cyris` as connected with the one tool `get_digest`, and
-   asking it for today's digest should answer with the issue the reader's `/` shows. Without
+   asking it for today's digest should answer with the issue the reader's `/` shows, under lines
+   that name the newest issues, the tenant's schedule and the next issue, as `/settings` shows it. Without
    Claude Code, the endpoint answers curl. Give the token on stdin, never on a command line:
 
    ```bash

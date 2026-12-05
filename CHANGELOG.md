@@ -24,6 +24,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   date and a period name, as text: each section, and each story's title, summary and link. It
   changes nothing. Claude Code connects with `claude mcp add --transport http cyris
   https://<reader host>/mcp --header "Authorization: Bearer <token>"`.
+- On a hosted deployment, every `get_digest` answer opens with the newest issues, how many issues a
+  day the digest has and at what hours and time zone, and when the next one is due, from the same
+  schedule the hourly tick runs; an answer for an issue that is not found carries them too. A
+  digest with one issue a day is told it has no evening issue, and one with no schedule is told so.
+  The tool and its arguments are unchanged, and its description now says `period` is needed only
+  when the digest has two issues a day.
 - On a hosted deployment, `scripts/pull_hosted_backup.py` pulls each day's backups from R2 to the
   operator's own Mac or Linux machine, the second copy ADR-0066 decided, run daily by a LaunchAgent or
   a systemd timer that `docs/hosted-tenants.md` §11.5 sets out. It reads every export whole before it keeps the day,
