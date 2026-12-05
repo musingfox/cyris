@@ -693,6 +693,7 @@
   "privacy.recipient_cloudflare": "The cloud host hosts the service and stores the data above, the logs and the daily backups included. It also sends the sign-in mail, receives the newsletter mail sent to your digest's address, and checks each submission of the waitlist form to block automated ones.",
   "privacy.recipient_discord": "When a run fails, an alert naming your digest's id and the error goes to the operator through a message notification service.",
   "privacy.recipient_embedding": "Embedding models receive titles of your digest's articles, not their text. Each run while Vote similarity is on (it is off by default) sends the titles of the run's candidate articles and of articles you have voted on, to compare the candidates with your votes. A similarity check the operator runs on your digest also sends titles of its articles.",
+  "privacy.recipient_mcp": "If you connect your own AI tool to your digest with an MCP token, what the tool reads from your digest is sent on to the language model that tool uses.",
   "privacy.recipient_outside": "Information sent to services outside cyris: what they received, including but not limited to language models, embedding models and message notifications, is retained outside our control.",
   "privacy.recipients_heading": "Who else receives it",
   "privacy.required": "You are free to decide whether to give us your data. Your email address is needed to sign in, so without it you cannot use the service. Sources and settings are yours to choose; with no sources, no digest is made.",

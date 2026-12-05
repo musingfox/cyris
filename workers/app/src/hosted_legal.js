@@ -116,6 +116,7 @@ function privacyBody(t) {
         t("privacy.recipient_cloudflare"),
         t("privacy.recipient_anthropic"),
         t("privacy.recipient_embedding"),
+        t("privacy.recipient_mcp"),
         t("privacy.recipient_discord"),
         t("privacy.recipient_browser"),
       ]) + paragraph(t("privacy.recipient_outside")),
