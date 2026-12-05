@@ -9,19 +9,21 @@ Worker serves that tenant's readers at `/` on its reader host, as the operator's
 operator host and writes the page only when it answered 200. This script makes no request itself.
 A tenant passes when its database holds at least one finished, non-dry `ok` run and at least one
 issue, none of its stored articles came from a current source of another tenant in the same
-invocation, and its page is its own newest issue. The seed gives no two tenants a source in
-common, so an article another tenant's run fetched would show up here as one of that tenant's
-sources.
+invocation, and its page is its own newest issue. Tenants may have sources in common, since
+readers pick their own; sharing a source is not a failure.
 
 The source rule compares against the other reports' current sources, not only the tenant's own,
 because a tenant may add a source and later remove it, and its stored articles keep that source's
-name. Articles from a source that no report currently lists are not a failure: the tenant gets
-one `NOTE` line naming them ("articles from sources it no longer has") and keeps its verdict.
+name. A stored article whose source is the tenant's own current source is never a leak, even when
+another tenant also has that source. Articles from a source that no report currently lists are
+not a failure: the tenant gets one `NOTE` line naming them ("articles from sources it no longer
+has") and keeps its verdict.
 With a single report there is no other tenant to compare with, so every source the tenant no
 longer has is a note, never a failure. The blind spot: an article leaked from a source that
 another tenant has since removed looks like a removed source of the tenant that holds it, so it
 is only noted. Run the check with every tenant's report, and soon after the first runs, to keep
-it narrow.
+it narrow. A second blind spot: an article leaked through a source both tenants have cannot be
+told apart by source name; the page receipt and page hash checks still apply.
 
 The page is the tenant's when its receipt (`<meta name="cyris-issue">`) names the issue the
 tenant saved last, and its SHA-256 is the one the tenant's own database reports for that page
@@ -72,9 +74,6 @@ def problems(report: dict, others: list[dict]) -> list[str]:
         found.append("no issue in digests")
     if foreign := stored_elsewhere(report, others)[0]:
         found.append(f"articles from sources it was never given: {', '.join(foreign)}")
-    for other in others:
-        if shared := sorted(own & set(other.get("sources", []))):
-            found.append(f"shares sources with {other.get('tenant')}: {', '.join(shared)}")
     return found
 
 

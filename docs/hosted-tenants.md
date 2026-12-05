@@ -595,8 +595,10 @@ exits 1 when any tenant fails. A tenant passes when all of these hold:
 - none of its stored articles came from a current source of the other tenant. Articles from a
   source no tenant has now, such as one the tenant added and removed, do not fail it: the script
   prints `NOTE <tenant>: articles from sources it no longer has: ...` and the verdict stays
-  `PASS`. A leak from a source the other tenant has since removed is not caught;
-- it shares no source with the other tenant;
+  `PASS`. A leak from a source the other tenant has since removed is not caught. Sources may
+  overlap, because readers pick their own; a stored article from a source the tenant itself has
+  is never a failure, so an article leaked through a source both tenants have cannot be told
+  apart by source name (the page receipt and page hash checks below still apply);
 - its latest page answered 200;
 - the page's `cyris-issue` receipt names the issue the tenant saved last;
 - the page's SHA-256 is the one the tenant's own database reports, and not the other tenant's.

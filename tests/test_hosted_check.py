@@ -238,13 +238,20 @@ def test_a_tenant_that_has_not_run_or_kept_an_issue_fails(overrides: dict, probl
     assert check.problems({**ALPHA, **overrides}, [BRAVO]) == [problem]
 
 
-def test_two_tenants_seeded_with_one_source_cannot_be_told_apart(tmp_path: Path, capsys) -> None:
-    shared = _report("bravo", ["Aeon", "Ars Technica"])
+def test_two_tenants_sharing_a_source_both_pass(tmp_path: Path, capsys) -> None:
+    sharing = _report("bravo", ["Aeon", "Ars Technica"])
 
-    assert check.main(_files(tmp_path, ALPHA, shared)) == 1
+    assert check.main(_files(tmp_path, ALPHA, sharing)) == 0
 
-    out = capsys.readouterr().out
-    assert "FAIL alpha: shares sources with bravo: Ars Technica" in out
+    out = capsys.readouterr().out.splitlines()
+    assert [line.split(":")[0] for line in out] == ["PASS alpha", "PASS bravo"]
+
+
+def test_an_article_from_a_source_both_tenants_have_is_not_a_leak() -> None:
+    mine = _report("alpha", ["Aeon"], stored_articles=[{"source_name": "Aeon", "articles": 1}])
+    other = _report("bravo", ["Aeon"])
+
+    assert check.stored_elsewhere(mine, [other]) == ([], [])
 
 
 def test_no_report_is_a_usage_error(capsys) -> None:
