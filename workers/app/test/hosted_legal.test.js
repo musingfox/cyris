@@ -161,13 +161,26 @@ describe("what the privacy policy states", () => {
     }
   });
 
-  it("gives the backup's retention as the operator sets it, on the cloud host's storage alone", async () => {
+  it("gives the backup's retention as the operator sets it, on the cloud host's storage and the operator's computer", async () => {
     const html = await (await call("/privacy")).text();
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
 
     expect(english).toContain(`to the cloud host&#39;s storage as a backup. We set each export to expire ${LEGAL.backup_days} days after it is uploaded`);
     expect(chinese).toContain(`匯出到雲端服務供應商的儲存空間作為備份，我們把每份匯出檔設定為上傳 ${LEGAL.backup_days} 天後到期`);
     expect(html).not.toMatch(/backblaze|\bB2\b/i);
+  });
+
+  // scripts/pull_hosted_backup.py deletes a local set on the `backup_days`th day after its date,
+  // and refuses to run unless FileVault encrypts it (ADR-0066, docs/hosted-tenants.md §11.5).
+  it("says each daily backup's copy on the operator's computer is encrypted and deleted by backup_days", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("A copy of each day&#39;s backup is also kept on the operator&#39;s own computer, whose disk is encrypted");
+    expect(english).toContain(`we delete each copy at the latest ${LEGAL.backup_days} days after the date of its backup`);
+    expect(chinese).toContain("每天的備份也會在營運者自己的電腦上保留一份複本，該電腦的磁碟經過加密");
+    expect(chinese).toContain(`每份複本最遲在備份日期後第 ${LEGAL.backup_days} 天刪除`);
+    for (const tag of ["zh-Hant", "en"]) expect(block(html, tag)).not.toMatch(/FileVault|Mac\b|Apple/);
   });
 
   it("gives a deleted row's longest stay in the backups as the export's lifetime and R2's removal", async () => {
@@ -413,13 +426,14 @@ describe("changes and disputes", () => {
     expect(english).toContain(
       "Each time the operator reads or changes your digest through the service&#39;s operator tools, the routine report below included, the service records it before they act: who used them, when, and what they asked for.",
     );
-    // The daily backup's copies are read with Cloudflare's own tools, which no record covers.
-    expect(english).toContain("A daily backup copy read directly from storage, outside those tools, is not recorded.");
+    // The daily backup's copies are read with Cloudflare's own tools, or on the operator's computer,
+    // which no record covers.
+    expect(english).toContain("A daily backup copy read directly from storage, or on the operator&#39;s own computer, outside those tools, is not recorded.");
     expect(english).toContain(`kept under your digest&#39;s id for ${AUDIT_KEPT_DAYS} days, also after a deletion`);
     expect(english).toContain("and the record of each access by the operator&#39;s tools, until its own period ends");
     expect(chinese).not.toContain("還不會記錄");
     expect(chinese).toContain("營運者每次透過服務的營運工具讀取或修改您的精選摘要（包括下述的例行報告），服務都會在動作之前留下紀錄");
-    expect(chinese).toContain("直接從儲存空間讀取的每日備份複本不經過這些工具，不會留下紀錄。");
+    expect(chinese).toContain("直接從儲存空間或在營運者自己的電腦上讀取的每日備份複本不經過這些工具，不會留下紀錄。");
     expect(chinese).toContain(`保存 ${AUDIT_KEPT_DAYS} 天`);
     expect(chinese).toContain("以及營運者工具每次存取的紀錄");
   });

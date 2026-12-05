@@ -6,7 +6,8 @@
 // point-in-time recovery but no export, so this is the only copy of a tenant's data outside its
 // object. A tenant's export carries the pages of its last `exported_issue_days` of issues only
 // (hosted_legal.json), and none of its RSS buffer's rows (TenantDb.exportDump); the operator's own
-// machine is to pull a second copy of R2's daily, which nothing here does yet. docs/decisions/0045-the-hosted-backup-is-r2-only.md,
+// machine pulls a second copy of R2's each day, outside the Worker (scripts/pull_hosted_backup.py),
+// and finds a day's exports by its registry's, written last. docs/decisions/0045-the-hosted-backup-is-r2-only.md,
 // docs/decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md.
 
 import { alertOperator, workerAlert } from "./hosted_alerts.js";

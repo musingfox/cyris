@@ -62,6 +62,22 @@ def load(export: Path, out: Path) -> tuple[dict[str, int], dict[str, int]]:
     return loaded
 
 
+def read(export: Path) -> sqlite3.Connection:
+    """`export` loaded whole into a database in memory, to check it is complete or to query it.
+
+    Raises as `load` does on an export cut short or not in the format: a gzip error (OSError,
+    EOFError), a line that is not the format's (ValueError), or SQL that does not run
+    (sqlite3.Error). scripts/pull_hosted_backup.py checks each copy it pulls this way.
+    """
+    db = sqlite3.connect(":memory:")
+    try:
+        _load(export, db)
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
 def _load(export: Path, db: sqlite3.Connection) -> tuple[dict[str, int], dict[str, int]]:
     counts: dict[str, int] = {}
     later: list[str] = []

@@ -24,6 +24,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   date and a period name, as text: each section, and each story's title, summary and link. It
   changes nothing. Claude Code connects with `claude mcp add --transport http cyris
   https://<reader host>/mcp --header "Authorization: Bearer <token>"`.
+- On a hosted deployment, `scripts/pull_hosted_backup.py` pulls each day's backups from R2 to the
+  operator's own Mac, the second copy ADR-0066 decided, run daily by a LaunchAgent that
+  `docs/hosted-tenants.md` §11.5 sets out. It reads every export whole before it keeps the day,
+  keeps 7 daily and 4 weekly sets (`local_daily_copies` and `local_weekly_copies` in
+  `workers/app/src/hosted_legal.json`), and deletes each set by the 30th day after its date, when R2
+  expires it, before anything else that could fail. It refuses to run unless FileVault is on, and
+  leaves its folder out of Time Machine.
+  The privacy policy and the settings page's Account category now say a copy of each daily backup is
+  kept on the operator's computer, encrypted, and deleted by then.
 - On a hosted deployment, Settings > Inbox and `/help` teach forwarding newsletters from Gmail:
   subscribe with your own email (newsletter sites refuse a `readcyris.com` address), add the
   newsletter address under Gmail's Forwarding and POP/IMAP, open the verification message's

@@ -702,7 +702,8 @@ tenant whose export it reads (`from_tenant_id`).
 of accesses and the longest answer to a reader's request about them. Each new row clears those
 older; nothing else removes one. The privacy policy states the period (`privacy.operator`), so a
 change to it is a change to the policy (*The privacy policy and terms*). The registry's daily
-export carries the log, so a copy also lives `backup_days` in R2.
+export carries the log, so a copy also lives `backup_days` in R2, and as long at most on your own
+machine (11.5).
 
 ### Each tenant's AI spend, and its monthly allowance
 
@@ -1038,8 +1039,9 @@ keeps it, that a language model receives the articles' text for the summaries, t
 receives article titles at each run while a reader has vote similarity on and whenever you run
 `vote-sim`, `topic-sim` or `embed-compare` with `--tenant`, that a failed run's alert reaches you
 through a message notification service, that what services outside cyris received is retained outside
-your control, that you may look at a tenant only for support, an incident or abuse, and that an export
-lives `backup_days` days in the cloud host's storage. The categories are this deployment's Cloudflare,
+your control, that you may look at a tenant only for support, an incident or abuse, that an export
+lives `backup_days` days in the cloud host's storage, and that its copy on your own computer is on
+an encrypted disk and deleted by the `backup_days`th day after its date (11.5). The categories are this deployment's Cloudflare,
 Anthropic, Workers AI and Discord webhook. So a change to any of those changes the pages: the
 wording is in the UI catalogs (`privacy.*`, `terms.*`, `legal.*`, each with its zh-Hant entry), and the
 contacts, the date, the retention periods and your deadlines are in `workers/app/src/hosted_legal.json`.
@@ -1082,6 +1084,11 @@ The pages also make promises that only you keep; nothing in the code does it for
   fetching a public source once for everyone who follows it (`privacy.use_followed`). Nothing in the
   code keeps one yet. Whatever does must never link it to a reader's email address, a digest's
   newsletter address or a tenant id; a use beyond those two is a change to the policy.
+- **The local copies stay where the policy says.** The policy says a copy of each daily backup is
+  kept on your own computer, encrypted, and deleted by the `backup_days`th day after its date.
+  `scripts/pull_hosted_backup.py` checks FileVault, leaves its folder out of Time Machine and
+  deletes on time (11.5), but only while its LaunchAgent runs it. Copy nothing out of that folder
+  to another disk or service, and delete a file you took from it for a request once you are done.
 - **No new category or provider without notice.** The policy names a category, not a provider: the
   cloud host, a language model, an embedding model, message notifications. Before you add a category,
   such as a backup destination off the cloud host, or change the provider behind one, such as another
@@ -1126,7 +1133,8 @@ long as the id was not made from the reader's name or address (above). The comma
 R2: the deleted rows leave the backups as each day's export expires, `backup_days` days after upload
 by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours` hours, so
 about a day more. It prints the key of the tenant's last export, the date it expires, and the day R2
-has removed it by.
+has removed it by. The copies on your own machine go on the date that export expires, at the pull's
+first run that day (11.5); the pull downloads no export of a `deleted` tenant.
 **Never restore a tenant deleted at a reader's request from a backup.** `restore` still takes a
 deleted tenant as its source (11.3), but only to undo your own mistaken deletion.
 
@@ -1470,9 +1478,9 @@ Each export goes to the R2 bucket `cyris-hosted-backup`
 ([ADR-0041](decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md),
 [ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md),
 [ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
-That bucket is in the Cloudflare account, so no copy outlives the account itself. The owner has
-decided on a second copy, a daily pull of each day's exports to the operator's own machine. That
-pull is not built yet, and the privacy policy has to say so before it runs (ADR-0066):
+That bucket is in the Cloudflare account. The second copy, outside it, is a daily pull of each
+day's exports to your own Mac, `scripts/pull_hosted_backup.py` (11.5, ADR-0066). It exists now,
+and the privacy policy says so; until you install its LaunchAgent, no copy outlives the account:
 
 ```
 <YYYY-MM-DD>/<tenant>.jsonl.gz
@@ -1616,6 +1624,145 @@ What cannot be re-entered: sessions, sign-in links, the vote key, spend and the 
 again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
 address cannot be set either, only rotated to a new one, so each newsletter's sender must be
 told the new address (step 9).
+
+### 11.5 Pull a second copy to your own machine (daily)
+
+The second copy, outside the Cloudflare account (ADR-0066). `scripts/pull_hosted_backup.py` runs on
+your Mac and reads R2 with your own wrangler login, never through the Worker, so the Worker holds no
+new credential. Like 11.2's reads, the audit log does not record it (ADR-0056), and the privacy
+policy says so.
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=<trial account id> uv run python scripts/pull_hosted_backup.py [DEST]
+```
+
+DEST defaults to `~/cyris-hosted-backup`, one folder per UTC date holding that day's
+`<tenant>.jsonl.gz` and `_registry.jsonl.gz`. A run does this:
+
+- **The newest day** is today's UTC date if its `_registry` export is in R2, else yesterday's.
+  The registry is exported last, so its key says the day's backup reached its end, and its
+  `tenants` table names every tenant export of that day: each tenant not `deleted`.
+- **Each export** is downloaded into `DEST/.incoming` and read whole by `backup_to_sqlite.py`'s
+  reader: the gzip, every line, and the end line's counts. Only when every one reads does the
+  folder take the day's name. Each file is flushed to disk before its rename, and the folder
+  before and after the day's, so a power cut cannot leave a truncated file in a day that a later run
+  would count as held. A day already held is not downloaded again, so a second run in a day changes
+  nothing.
+- **Rotation**: it keeps the sets of the newest `local_daily_copies` (7) dates, and the newest set
+  of each of the `local_weekly_copies` (4) ISO weeks among the older ones. With every day pulled
+  that is 11 sets, the oldest at most 28 days old. Both numbers are keys of
+  `workers/app/src/hosted_legal.json`: change one there and the next run follows it. These
+  deletions wait until the newest day's set is held.
+- **The age cap**: the first thing every run does, before it reads `CLOUDFLARE_ACCOUNT_ID` or the
+  copy counts, takes the lock or makes DEST, so a run that then fails still deletes each set on the
+  `backup_days` (30)th day after its date, the date 11.1's rule expires that day's exports in R2.
+  It reads only `backup_days` from `hosted_legal.json`; if the file or that key cannot be read it
+  uses 30 (`AGE_CAP_FALLBACK_DAYS`, the number the file holds), because deleting nothing would
+  break the policy. So set D is gone at the first run on UTC date D + 30. With the agent below at
+  07:00 UTC, that is at most 30 days and 3 hours after the 04:00 UTC export, within the longest
+  stay in the backups the policy states, `backup_days` and `backup_removal_hours`. A Mac off or
+  asleep through that day deletes it at its next run, on wake or at login. The privacy policy says
+  exactly this. It holds only while the agent runs: a Mac logged out, an agent booted out, or
+  `uv run` unable to start (a changed lock file with no network) deletes nothing.
+- **At rest**: it refuses unless DEST is on the home folder's volume and `fdesetup status` says
+  FileVault is on, since the policy says the copies are on an encrypted disk, and it leaves DEST out
+  of Time Machine (`tmutil addexclusion`), whose disk would keep every set past 30 days. So an
+  external disk will not do. DEST is made mode 700. The exclusion does not reach APFS local
+  snapshots, which are of the whole volume: they may keep a deleted set for up to about 24 hours
+  after its deletion (not verified).
+
+Each run prints one line: `<UTC time> <what it did>` on stdout with exit 0, or
+`<UTC time> FAILED: <why>` on stderr with exit 1. It fails on:
+
+- no `CLOUDFLARE_ACCOUNT_ID` (the age cap has already run), or a wrangler error, such as an
+  expired login: run `bun x wrangler login` again;
+- neither today's nor yesterday's `_registry` in R2. The Worker's 06:00 check has already alerted
+  the webhook for today's (11);
+- an export that does not read whole (cut short or corrupt, either way the one line names the
+  file), or a tenant the registry lists whose export R2 lacks, because its export failed at 04:00,
+  which the webhook was also told. One tenant's failed export fails the whole day: the healthy
+  tenants' exports are not kept either, and there is no fallback to yesterday. A tenant over the
+  32 MiB limit fails its export every day, so the pull fails every day too and stops adding sets.
+  The age cap then empties the folder within 30 days, so fix the export before then.
+
+A failed run keeps nothing of the newest day and deletes no set except by the age cap. Nothing posts
+the failure anywhere: the LaunchAgent's log is where it shows. Read its last line, or the agent's
+last exit code, whenever you read the webhook's backup alerts:
+
+```bash
+tail -n 3 ~/Library/Logs/cyris-hosted-backup-pull.log
+launchctl print gui/$(id -u)/com.cyris.hosted-backup-pull | grep "last exit code"
+```
+
+**The LaunchAgent.** Save this as `~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist`,
+with `YOU`, the clone's path, the account id and the paths `which uv bun` prints put in. launchd
+expands neither `~` nor `$HOME`, so every path is absolute:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.cyris.hosted-backup-pull</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/uv</string>
+    <string>run</string>
+    <string>python</string>
+    <string>scripts/pull_hosted_backup.py</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/YOU/src/cyris</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CLOUDFLARE_ACCOUNT_ID</key>
+    <string>TRIAL_ACCOUNT_ID</string>
+    <key>PATH</key>
+    <string>/Users/YOU/.bun/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>15</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>/Users/YOU/Library/Logs/cyris-hosted-backup-pull.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/YOU/Library/Logs/cyris-hosted-backup-pull.log</string>
+</dict>
+</plist>
+```
+
+- `Hour` is the Mac's local time. Pick one at least an hour after 06:00 UTC, the backup's check:
+  15 in Taipei (UTC+8) is 07:00 UTC. A Mac asleep then runs it when it wakes. A Mac turned off
+  skips it, and `RunAtLoad` runs it at the next login. A run before 04:00 UTC finds yesterday's set
+  and exits 0.
+- It runs whatever the clone at `WorkingDirectory` has checked out, with that clone's `uv`
+  environment, so keep that clone on `main`. The `PATH` must reach `bun`, for wrangler, and
+  `/usr/bin`, for `fdesetup` and `tmutil`.
+- The script keeps wrangler's own output to itself, so the log holds its one line a run.
+
+Install it once, run it once now, and read the result:
+
+```bash
+plutil -lint ~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist
+launchctl kickstart gui/$(id -u)/com.cyris.hosted-backup-pull
+tail -n 1 ~/Library/Logs/cyris-hosted-backup-pull.log
+```
+
+After an edit of the plist, `launchctl bootout gui/$(id -u)/com.cyris.hosted-backup-pull` and
+bootstrap it again. To stop the copies, boot it out and delete `~/cyris-hosted-backup`. None of this
+was run when this was written: the script's tests mock R2 and the Mac's tools, so check the first
+run's line, and that `tmutil isexcluded ~/cyris-hosted-backup` says `[Excluded]`.
+
+To restore from a local copy rather than R2, `backup_to_sqlite.py` reads any of its files as in
+11.2. `restore` (11.3) reads only R2.
 
 ## 12. Tear down (when you are done)
 

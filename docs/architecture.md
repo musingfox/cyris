@@ -352,7 +352,7 @@ A hosted run whose tenant's AI allowance is spent or 0 is not: the issue stores 
 (`DigestContent.ai_paused`) and says the allowance did it, on every re-render too.
 
 ## 4. Data residency
-<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_buffer.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh -->
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_buffer.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh, scripts/pull_hosted_backup.py -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -402,15 +402,22 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
 - **KV**: the promote Worker's vote queue and the newsletter Worker's mail queue, both transient
   and drained by the runs. A hosted tenant has neither, and a local install has no vote queue.
 - **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
-  registry, the only copy of a hosted tenant's data that outlives its object
+  registry, the copy of a hosted tenant's data that outlives its object
   ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). A tenant's export carries the
   rendered pages of its last `exported_issue_days` (14) of issues only, every `digests` row, and
   its RSS buffer's table with none of its rows. A restored tenant's first run renders the older
   pages again from those rows, and its next poll refills the buffer
   ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
   How long it is kept, `backup_days` (30), is the bucket's lifecycle rule, which
-  `scripts/r2_backup_lifecycle.sh` sets. A daily pull of it to the operator's own machine is decided
-  in ADR-0066 but not built, so it is not a home yet.
+  `scripts/r2_backup_lifecycle.sh` sets.
+- **The operator's own machine**: the second copy of R2 `cyris-hosted-backup`, outside the
+  Cloudflare account (ADR-0066). `scripts/pull_hosted_backup.py`, run once a day by a LaunchAgent
+  (`docs/hosted-tenants.md` §11.5), downloads the newest day's exports into one folder per UTC date
+  under `~/cyris-hosted-backup`, each read whole before the folder is named. It keeps
+  `local_daily_copies` (7) daily sets and one set for each of `local_weekly_copies` (4) ISO weeks
+  before them, and deletes every set on the `backup_days`th day after its date, as R2 expires it,
+  first on every run, whatever then fails.
+  FileVault encrypts it at rest, which the script checks before it writes.
 - **A hosted run object's storage** (`TenantContainer`, `workers/app/src/hosted_container.js`):
   the keys recording how a start's run ended, not its SQL (ADR-0032, ADR-0035).
 - **A lock file** beside a local install's SQLite file: the digest-run lock (§3.2), whose state is
@@ -454,7 +461,9 @@ No table here lists the settings; each grade's own home is the list.
   retention numbers (`backup_days`, `exported_issue_days`, `content_kept_days`,
   `content_clear_batch`) are the exception: they are keys of `workers/app/src/hosted_legal.json`, each with its reason in the
   file's `_comment`, beside the periods the privacy policy states. Changing one is an edit of that
-  file and a redeploy, and no module holds a constant of its own for one
+  file and a redeploy, and no module holds a constant of its own for one. The local copies' counts,
+  `local_daily_copies` and `local_weekly_copies`, are keys of the same file, read by
+  `scripts/pull_hosted_backup.py` at its next run, with no redeploy
   ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
   A number a binding takes in a wrangler file carries `# grade A:` there: `wrangler.hosted.toml`'s
   cron, container count and region, and the MCP endpoint's call limit (ADR-0067).
