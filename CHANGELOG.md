@@ -23,7 +23,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the latest issue, or the one a
   date and a period name, as text: each section, and each story's title, summary and link. It
   changes nothing. Claude Code connects with `claude mcp add --transport http cyris
-  https://<reader host>/mcp --header "Authorization: Bearer <token>"`.
+  https://<reader host>/mcp --header "Authorization: Bearer <token>"`. The new-token panel also
+  gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
+  field says, before a token is replaced, that a connector must then be removed and added again and
+  that a Team or Enterprise plan shares the one token across the organization.
 - On a hosted deployment, every `get_digest` answer opens with the newest issues, how many issues a
   day the digest has and at what hours and time zone, and when the next one is due, from the same
   schedule the hourly tick runs; an answer for an issue that is not found carries them too. A

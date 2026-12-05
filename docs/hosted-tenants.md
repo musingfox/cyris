@@ -1396,7 +1396,7 @@ feed's author wrote to look like an instruction.
 
 **The reader's own page.** Signed in, Settings > Account > `AI tool access (MCP)` shows whether
 the digest has a token and when it was made, never the token. `Create token` makes one and shows
-it once, with the line that connects Claude Code and a `Copy` beside each. `Done`, a reload or
+it once, with the line that connects Claude Code, the MCP URL for a claude.ai connector and a `Copy` beside each. `Done`, a reload or
 leaving the page drops it for good. `Replace token` and `Revoke token` each ask for a second press
 within three seconds, beside a line saying the token in use stops at once. A token is made only
 for an `active` tenant, though a paused tenant's reader may revoke one. While a reader's deletion
@@ -1406,6 +1406,7 @@ alpha's reader:
 1. Create a token, copy the line it shows, reload, and see only `Your digest has a token,
    created …`.
 2. Connect Claude Code with the line (step 3 below) and read the day's digest.
+   For claude.ai, the connector steps are under step 3's "claude.ai connector".
 3. Press `Replace token` once: it turns into `Confirm replace` and the warning line shows; wait
    three seconds and it turns back. Press it twice: a new token is shown, and Claude Code's next
    call with the old one is refused 401.
@@ -1448,6 +1449,25 @@ the tenant, and no token. These are not in the audit log, which records your acc
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_digest","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
    ```
 
+   **A claude.ai connector.** The panel's `Connect claude.ai` block has the URL and what to fill,
+   which is what Claude's own page says ("Add a connector that isn't in the directory", on
+   claude.com). In claude.ai, Customize > Connectors > Add > Add custom connector, and enter the
+   reader's `READER_URL/mcp`. Then, by the dialog's sign-in choices:
+
+   - With an **API key** option: choose it, paste the token alone, and under **Send as** choose
+     `Authorization: Bearer`, which adds `Bearer ` itself.
+   - With only **Request headers**: choose **No sign-in**, add a header named `authorization`, and
+     enter `Bearer ` and the token as its value, since the dialog sends the value as typed.
+
+   Two things to tell the reader before they replace or hand over the token. Claude cannot change
+   a connector's authentication once it is added, so a replaced token means removing the connector
+   and adding it again. And on a Team or Enterprise plan an Owner enters the token once for the
+   whole organization: every member then reads the digest through that one token, so give it to an
+   Owner only if the reader means to share the digest with the organization. The settings page
+   says both beside its other help.
+   The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's
+   digest, and it should answer with the issue the reader's `/` shows. A refusal 401 after the
+   token was replaced is the old connector, not a fault: remove it and add it again.
 4. Check what it refuses. Another tenant's token reads only its own tenant's issues, whatever the
    arguments say. A token after `scripts/hosted.sh mcp-revoke alpha`, a paused tenant's token and a
    made-up one each answer the same 401. A request with an `Origin` header of another site answers
