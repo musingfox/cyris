@@ -46,8 +46,9 @@
 
         .deck-wrap { max-width: 600px; margin: 0 auto; display: grid; gap: var(--s-6); }
         .card {
-            min-height: 320px; background: var(--surface); border: 1px solid var(--border-strong);
-            padding: var(--s-6); display: grid; align-content: start; gap: var(--s-4);
+            min-height: 320px; background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface)); border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+            border-radius: var(--r-step); box-shadow: var(--shadow-card);
+            padding: var(--s-8); display: grid; align-content: start; gap: var(--s-4);
             cursor: grab; touch-action: pan-y; user-select: none;
             transition: border-color var(--t-fast), transform var(--t-fast);
         }
@@ -68,6 +69,7 @@
             .raw-row { grid-template-columns: 96px 1fr auto; row-gap: var(--s-1); }
             .score { text-align: left; }
             .raw-row a { grid-column: 1 / -1; }
+            .card { border-radius: var(--r-step-sm); padding: var(--s-5); }
         }
     </style>
 </head>

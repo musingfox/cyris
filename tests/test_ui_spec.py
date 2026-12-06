@@ -1345,12 +1345,17 @@ def test_the_triage_card_rules() -> None:
     raw = _parsed("raw")
     card = raw[".card"]
     assert {
-        "background: var(--surface)",
-        "border: 1px solid var(--border-strong)",
+        "background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface))",
+        "border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent)",
+        "border-radius: var(--r-step)",
+        "box-shadow: var(--shadow-card)",
         "touch-action: pan-y",
         "transition: border-color var(--t-fast), transform var(--t-fast)",
     } <= card
-    assert [d for d in card if d.startswith(("border-radius", "box-shadow"))] == []
+    assert raw["@media (max-width: 720px) | .card"] == {
+        "border-radius: var(--r-step-sm)",
+        "padding: var(--s-5)",
+    }
     assert raw[".card.lean-up"] == {"border-color: var(--accent)"}
     assert raw[".card.lean-down"] == {"border-color: var(--warn)"}
     assert raw[".card:hover"] == {"border-color: var(--text-faint)"}
