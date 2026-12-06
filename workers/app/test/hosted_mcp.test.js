@@ -294,14 +294,14 @@ describe("the reader host's MCP endpoint", () => {
     expect(result).toMatchObject({ resultType: "complete", isError: false });
     // The evening's row was saved later, but its page never stored, so the site's latest is the morning.
     expect(text).toContain("# Cyris digest, 2026-12-05, morning");
-    expect(text).toContain("## Stories");
+    expect(text).toContain("## Features");
     expect(text).toContain("### alpha story 1 of 2026-12-05 morning");
     expect(text).toContain("alpha summary 1.");
     expect(text).toContain("alpha Weekly · https://alpha.example/story-1");
     expect(text).toContain("## Topics");
     expect(text).toContain("alpha sand line.");
     expect(text).toContain("- alpha member 1 — https://wire.example/alpha-1");
-    expect(text).toContain("## Glance");
+    expect(text).toContain("## Briefs");
     expect(text).toContain("- alpha lone row: alpha lone excerpt. — https://wire.example/lone");
     expect(text).toContain("- alpha headline — https://alpha.example/headline");
     expect(text).toContain("## Tracking");
@@ -665,7 +665,7 @@ describe("the reader host's MCP endpoint", () => {
     const { text } = await getDigest(token);
 
     expect(text).toContain("Cyris 摘要，2026-12-05 早上");
-    expect(text).toContain("## 報導");
+    expect(text).toContain("## 專題");
   });
 });
 

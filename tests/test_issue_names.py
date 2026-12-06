@@ -71,8 +71,8 @@ def _glance(n: int) -> list[DigestItem]:
 @pytest.mark.parametrize(
     ("language", "name", "one", "many"),
     [
-        ("en", "Glance", "1 at a glance", "12 at a glance"),
-        ("zh-Hant", "速覽", "1 則速覽", "12 則速覽"),
+        ("en", "Briefs", "1 Brief", "12 Briefs"),
+        ("zh-Hant", "消息", "1 則消息", "12 則消息"),
     ],
 )
 def test_the_third_layer_is_glance(language, name, one, many, tmp_path) -> None:

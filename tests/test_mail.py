@@ -164,7 +164,7 @@ class TestDigestMail:
             "- Tracked topic",
             "  - A tracked hit — https://tracked.example.test/hit",
             "",
-            "Stories",
+            "Features",
             "- A long read — https://pebble.example.test/read",
             "  Why it matters.",
             "- A followed post — https://fan.example.test/post",
@@ -193,8 +193,8 @@ class TestDigestMail:
 
         _, text = build_digest_mail(content)
 
-        labels = {"Tracking", "Stories", "Topics", "Glance"}
-        assert [line for line in text.splitlines() if line in labels] == ["Stories"]
+        labels = {"Tracking", "Features", "Topics", "Briefs"}
+        assert [line for line in text.splitlines() if line in labels] == ["Features"]
 
     def test_no_source_is_named(self):
         _, text = build_digest_mail(four_layer_issue())

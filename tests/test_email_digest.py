@@ -146,7 +146,7 @@ class TestSections:
     def test_tracking_then_stories_and_topics_in_the_pages_order(self):
         html = render_digest_email(four_layer_issue(), DIGEST_URL)
 
-        assert MARKER.findall(html) == ["Tracking", "Stories", "Topics"]
+        assert MARKER.findall(html) == ["Tracking", "Features", "Topics"]
 
     def test_the_headlines_layer_is_left_to_the_page(self):
         html = render_digest_email(four_layer_issue(), DIGEST_URL)
@@ -157,7 +157,7 @@ class TestSections:
     def test_an_empty_layer_has_no_marker(self):
         content = four_layer_issue().model_copy(update={"news_clusters": [], "tracked_topics": []})
 
-        assert MARKER.findall(render_digest_email(content, DIGEST_URL)) == ["Stories"]
+        assert MARKER.findall(render_digest_email(content, DIGEST_URL)) == ["Features"]
 
     def test_an_empty_issue_has_no_section_marker(self):
         html = render_digest_email(_issue(), DIGEST_URL)
@@ -173,7 +173,7 @@ class TestSections:
         assert "Not shown." not in tracking and "SRC-TRACKED" not in tracking
 
     def test_a_pebble_is_its_title_link_and_summary(self):
-        stories = _section(render_digest_email(four_layer_issue(), DIGEST_URL), "Stories")
+        stories = _section(render_digest_email(four_layer_issue(), DIGEST_URL), "Features")
 
         assert '<a href="https://pebble.example.test/read">A long read</a>' in stories
         assert '<p class="summary">Why it matters.</p>' in stories
@@ -236,7 +236,7 @@ class TestLanguage:
     ]
     PASSED_THROUGH = ["Fan Item"]
     TITLES = ["Lead Story", "Second Feature"]
-    CHROME = ["Stories"]
+    CHROME = ["Features"]
 
     def test_the_chrome_is_english_and_the_content_carries_the_output_language(self):
         content = _full().model_copy(update={"output_language": "ja"})
