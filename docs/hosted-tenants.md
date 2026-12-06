@@ -885,8 +885,14 @@ require a pass, so measure it once:
    The handler reads only the topmost such header, and only when its authserv-id is
    `mx.cloudflare.net`. `verdicts: null` means Cloudflare's header was not on top. Workers Logs
    keeps the line, so a query for `inbound stored` finds every earlier forward's verdicts too.
-6. Record the `dmarc` verdict, the newsletter's sending domain and the date in ADR-0034's *More
-   Information*, in a docs commit. Then resume alpha with `?status=active`.
+6. Record the `dmarc` verdict, the newsletter's sending domain and the date below, in a docs
+   commit. Then resume alpha with `?status=active`.
+
+Recorded verdicts:
+
+- 2026-12-06: a newsletter sent through Mailchimp (From domain `mailchimpapp.com`), forwarded by
+  a Gmail filter to alpha and bravo: `dmarc=pass`, `dkim=pass`, `spf=none` on both. The envelope
+  sender was Gmail's forwarding address, so the pass rests on the newsletter's own DKIM signature.
 
 The handler logs the verdicts and does not act on them yet. A reader does steps 2 to 4 alone, with
 the address, and the link or code, their Inbox shows (step 10, *The reader's inbox*); `/help` tells them how.
