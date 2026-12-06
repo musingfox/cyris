@@ -309,6 +309,25 @@ describe("the wizard's first-issue step", () => {
     });
   });
 
+  it("tells a reader of a failed run a catalog line and logs the raw error (ADR-0035)", async () => {
+    const { session, tenant, db } = await newReader();
+    await tenantRegistry(env).setSchedule(tenant, { times: ["15:00"], timeZone: "Asia/Taipei" });
+    await db.saveSettings([["digest.output_language", "zh-Hant"]]);
+    const raw = "401 invalid x-api-key sk-ant-operator-secret";
+    db.query("INSERT INTO digest_runs (finished_at, status, period, dry_run, fetched, summary) VALUES (?, 'error', 'morning', 0, 3, ?)", [
+      "2026-12-02T07:00:00+00:00",
+      JSON.stringify({ error: raw }),
+    ]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { body } = await json(await call("/api/onboarding/first-issue", { session }));
+
+    expect(body.run.error).toBe(ZH_HANT["onboarding_api.run_failed"].text);
+    expect(JSON.stringify(body)).not.toContain("sk-ant");
+    expect(warn.mock.calls.flat().join(" ")).toContain(raw);
+    warn.mockRestore();
+  });
+
   it("starts the first issue as a run the registry queues, with the key the step names, while the tenant has no issue", async () => {
     const { session, tenant } = await newReader();
     await tenantRegistry(env).setSchedule(tenant, { times: ["08:00"], timeZone: "UTC" });
