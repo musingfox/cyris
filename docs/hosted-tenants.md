@@ -1380,16 +1380,22 @@ it as it ends, from the tenant's own votes and holds, and stores it at `/interes
 ### A reader's own AI tool
 
 A reader may connect their own AI tool, such as Claude Code, to their digest over MCP, at the
-reader host's `/mcp`. The tool has one read-only tool, `get_digest(date?, time?)`, which reads
-the tenant's issues that its site shows as text. It writes nothing, starts no run and calls no
-model. An issue is named by a date and a time, the time being when it was saved on the clock of
-the tenant's zone, never by a period. Every answer opens with a `key: value` block, then a line
-`---`, then the digest text: `issue`, `time_zone`, `schedule` (`07:00 daily`, `none` or
-`unreadable`), `next_issue` (the minute the hourly tick will fire, so 08:30 for 08:00 in
-Asia/Kolkata) and `recent_issues`, from the schedule the tick reads
-([ADR-0068](decisions/0068-an-mcp-answer-opens-with-a-block-and-names-an-issue-by-date-and-time.md)).
+reader host's `/mcp`. The tool has one read-only tool, `get_digest(at?)`, which reads the newest
+issue the tenant's site shows that was saved at or before `at`, an ISO 8601 date-time (with an
+offset or `Z` it is that instant, without one the tenant's wall clock, and with none the Worker's
+clock now), as text. An agent that calls it every day at 09:00 passes no argument, or the current
+time, and gets that day's issue and the link to its page. It writes nothing, starts no run and calls
+no model. An issue is named by a date and a time, the time being when it was saved on the clock of
+the tenant's zone, never by a period; `date`, `time` and `period` are refused, and the tool is not
+for reading history, which is for a later tool or an API. Every answer opens with a `key: value`
+block, then a line `---`, then the digest text: `as_of`, `issue`, `issue_url` (the reader's page of
+that issue, on the host the request arrived on), `time_zone`, `schedule` (`07:00 daily`, `none` or
+`unreadable`) and `next_issue` (the first stored issue saved after `as_of` when there is one, else
+the minute the hourly tick will fire, so 08:30 for 08:00 in Asia/Kolkata), from the schedule the
+tick reads
+([ADR-0068](decisions/0068-get-digest-answers-the-newest-issue-as-of-a-time-with-its-link.md)).
 A tenant with no schedule is told `none` and UTC. Between the tick and the save, a run is not yet an
-issue, so the answer lists the previous issue as the newest. Its credential is the tenant's MCP token, which the reader makes on their own settings
+issue, so the answer gives the previous issue as the newest. Its credential is the tenant's MCP token, which the reader makes on their own settings
 page, or which you issue for them
 ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
 It speaks MCP 2026-07-28, 2025-11-25 and 2025-06-18; a client that speaks only 2025-03-26 cannot
@@ -1443,8 +1449,9 @@ the tenant, and no token. These are not in the audit log, which records your acc
 
    In Claude Code, `/mcp` should list `cyris` as connected with the one tool `get_digest`, and
    asking it for today's digest should answer with the issue the reader's `/` shows, under a block
-   of `issue`, `time_zone`, `schedule`, `next_issue` and `recent_issues` lines and a `---` line, the
-   schedule being the one `/settings` shows. Without
+   of `as_of`, `issue`, `issue_url`, `time_zone`, `schedule` and `next_issue` lines and a `---`
+   line, the schedule being the one `/settings` shows, and `issue_url` opening that issue's page for
+   a signed-in reader. Without
    Claude Code, the endpoint answers curl. Give the token on stdin, never on a command line:
 
    ```bash
@@ -1474,7 +1481,9 @@ the tenant, and no token. These are not in the audit log, which records your acc
    digest, and it should answer with the issue the reader's `/` shows. A refusal 401 after the
    token was replaced is the old connector, not a fault: remove it and add it again.
 4. Check what it refuses. Another tenant's token reads only its own tenant's issues, whatever the
-   arguments say. A token after `scripts/hosted.sh mcp-revoke alpha`, a paused tenant's token and a
+   arguments say. An argument other than `at` (`date`, `time`, `period`) and an `at` that is not an
+   ISO 8601 date-time are tool errors that say what the tool takes. An `at` before alpha's first
+   issue is a tool error with the block, no `issue` or `issue_url` line, and the first issue's time. A token after `scripts/hosted.sh mcp-revoke alpha`, a paused tenant's token and a
    made-up one each answer the same 401. A request with an `Origin` header of another site answers
    403.
 5. Read what it cost in Workers Logs: each call logs `mcp get_digest` with the tenant, the issue

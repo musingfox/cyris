@@ -20,19 +20,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   host's `/mcp`, with their tenant's token. The reader makes, replaces and revokes it under
   Settings > Account > `AI tool access (MCP)`, which shows a new token once with the line that
   connects Claude Code, and asks for a second press before replacing or revoking one; the
-  operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the latest issue, or the one a
-  date and a time name, as text: each section, and each story's title, summary and link. It
-  changes nothing. Claude Code connects with `claude mcp add --transport http cyris
+  operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the newest issue as of a time,
+  as text: each section, and each story's title, summary and link. It changes nothing. Claude Code connects with `claude mcp add --transport http cyris
   https://<reader host>/mcp --header "Authorization: Bearer <token>"`. The new-token panel also
   gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
   field says, before a token is replaced, that a connector must then be removed and added again and
   that a Team or Enterprise plan shares the one token across the organization.
-- On a hosted deployment, every `get_digest` answer opens with a block of plain `key: value` lines,
-  then `---`: the issue, the time zone, the schedule, the next issue and the recent issues, from the
-  same schedule the hourly tick runs; an answer for an issue that is not found carries it too. An
-  issue is named by a date and a time (when it was saved, on the tenant's clock), never a period:
-  the arguments are `date` and `time`, and `period` is refused. The next issue is the minute the
-  tick will fire, which for a zone with a half-hour offset is not the whole hour scheduled.
+- On a hosted deployment, `get_digest` takes one optional time, `at`, an ISO 8601 date-time (with an
+  offset or `Z` that instant, without one the tenant's clock, omitted now), and answers the newest
+  issue saved at or before it. An agent that calls it every day, with no argument or with the
+  current time, gets the day's issue and its link. `date`, `time` and `period` are refused; reading
+  past issues is not this tool's job. Every answer opens with a block of plain `key: value` lines,
+  then `---`: `as_of`, the issue, `issue_url` (the reader's page of that issue), the time zone, the
+  schedule and the next issue, from the same schedule the hourly tick runs; a time before the first
+  issue is a tool error with the block and the first issue's time. An issue is named by a date and
+  a time (when it was saved, on the tenant's clock), never a period. The next issue is the first
+  stored one saved after `as_of`, else the minute the tick will fire, which for a zone with a
+  half-hour offset is not the whole hour scheduled.
 - On a hosted deployment, `scripts/pull_hosted_backup.py` pulls each day's backups from R2 to the
   operator's own Mac or Linux machine, the second copy ADR-0066 decided, run daily by a LaunchAgent or
   a systemd timer that `docs/hosted-tenants.md` §11.5 sets out. It reads every export whole before it keeps the day,

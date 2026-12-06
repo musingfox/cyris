@@ -6,10 +6,11 @@ decision-makers: ""
 
 # A hosted tenant's digest is read over MCP, with one bearer token per tenant
 
-> Superseded in part by [ADR-0068](0068-an-mcp-answer-opens-with-a-block-and-names-an-issue-by-date-and-time.md)
-> (2026-12-06). `get_digest` takes `date` and `time`, not `period`, and every answer opens with a
-> block of the issue, the schedule and the next issue, so the answer is not only what the digest
-> page shows. The rest of this ADR still stands.
+> Superseded in part by [ADR-0068](0068-get-digest-answers-the-newest-issue-as-of-a-time-with-its-link.md)
+> (2026-12-06). `get_digest` takes one optional time, `at`, not `date` and `period`, and reads the
+> newest issue saved at or before it; every answer opens with a block of the instant, the issue and
+> its link, the schedule and the next issue, so the answer is not only what the digest page shows.
+> The rest of this ADR still stands.
 
 ## Context and Problem Statement
 

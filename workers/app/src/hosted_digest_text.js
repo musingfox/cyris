@@ -4,9 +4,9 @@
 // src/cyris/domain/layers.py, `digest.html.j2`): Tracking, Stories, Topics and Glance, each story
 // with its title, its summary and its one original link. It holds only what that page shows, and
 // less: no vote, no picture, no tag, no score and no usage; the block the answer opens with, of the
-// issue, the schedule and the next issue, is not this page's (hosted_mcp_schedule.js, ADR-0068). A link
-// is the one the page's title carries (`DigestItem.link`), never a store URL such as
-// `newsletter:<id>`, which opens nothing.
+// instant asked, the issue and its link, the schedule and the next issue, is not this page's
+// (hosted_mcp_schedule.js, ADR-0068). A link is the one the page's title carries
+// (`DigestItem.link`), never a store URL such as `newsletter:<id>`, which opens nothing.
 // No workerd-only imports: vitest runs this under Node.
 //
 // `t` is the tenant's catalog (hosted_settings.js `translator`): the words are the reader's

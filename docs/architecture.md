@@ -759,8 +759,9 @@ one reader a tenant has, and a settings write also the form token its page was s
 link's page and press take the link alone, which confirms an export or a deletion for the tenant
 it was mailed for (ADR-0061); `POST /mcp` takes the tenant's MCP token, a bearer the reader makes
 on their settings page or the operator issues, which opens one read-only tool over the tenant's issues to the reader's own AI tool, and
-writes nothing, starts no run and calls no model (ADR-0067); each answer opens with a block of the issue, the
-registry's schedule the tick reads and the next issue, and nothing else of the tenant's row (ADR-0068); and the help page, the privacy policy, the terms and the waitlist
+writes nothing, starts no run and calls no model (ADR-0067); it takes one optional time, `at`, and reads the newest issue saved at or before it; each answer
+opens with a block of that instant, the issue and its link, the registry's schedule the tick reads and the
+next issue, and nothing else of the tenant's row (ADR-0068); and the help page, the privacy policy, the terms and the waitlist
 signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
