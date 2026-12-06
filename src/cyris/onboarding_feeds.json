@@ -1,12 +1,16 @@
 {
-  "_comment": "Onboarding's feed picker (docs/milestones/cold-start-onboarding.md, decided 2026-10-18). Collected by the project, not a reader: only a publisher's own feed (a self-chosen host such as CNA's feedburner counts), never an RSS hub or a machine aggregator (Google News, Yahoo). A human-curated front page is collectable (owner, 2026-10-25): Hacker News through hnrss.org, a third-party feed of HN's front page kept on 2026-10-20 because HN has no feed of its own, and Techmeme, whose items link to its own page for each story and are kept as sent: its excerpt lets a reader decide, and that page links the cited article (owner, 2026-10-26). Every entry here passed both parsers (workers/rss/src/parse.js and feedparser, scripts/validate_feed_catalog.py) with at least one article inside 8 days when the validator last ran over it (2026-10-20; Techmeme, added after that run, on 2026-10-25 with `--only`). A wire service or breaking-news outlet carries the `news` tag (it keeps the article from the scorer, so the filter alone judges it, src/cyris/domain/tags.py); an analysis or tech-trade outlet does not. `topics` is the list's own grouping, not a `SourceConfig` field: the ordered table at the top names each subject by its id (what a feed is about, never its form, so news, columns and blogs mix within one), its label being the UI catalogs' `onboarding_topic.<id>` (ADR-0027), and each feed names one or two of its ids. The wizard shows the topics first and only the chosen topics' feeds, and strips `topics` from an entry before posting it; `tags` still go into the pipeline and are never a topic. On 2026-10-20 the owner widened the list toward blogs and columns, keeping every earlier entry: the science topic and 35 feeds came from a research pass that validated them, and their tags were cut back to the pipeline's existing words (news, tech, startup, opinion, analysis, investigative), since a topic, not a tag, says what a feed is about. Read once at onboarding by the wizard's sources step, through GET /api/onboarding/feeds; after that a deployment's feeds live in its own `sources` (D1) or `sources.yaml`, and adding one is the existing single-source form, not this file.",
+  "_comment": "Onboarding's feed picker (docs/milestones/cold-start-onboarding.md, decided 2026-10-18). Collected by the project, not a reader: only a publisher's own feed (a self-chosen host such as CNA's feedburner counts), never an RSS hub or a machine aggregator (Google News, Yahoo). A human-curated front page is collectable (owner, 2026-10-25): Hacker News through hnrss.org, a third-party feed of HN's front page kept on 2026-10-20 because HN has no feed of its own, and Techmeme, whose items link to its own page for each story and are kept as sent: its excerpt lets a reader decide, and that page links the cited article (owner, 2026-10-26). Every entry here passed both parsers (workers/rss/src/parse.js and feedparser, scripts/validate_feed_catalog.py) with at least one article inside 8 days when the validator last ran over it (2026-10-20; Techmeme, added after that run, on 2026-10-25 with `--only`). A wire service or breaking-news outlet carries the `news` tag (it keeps the article from the scorer, so the filter alone judges it, src/cyris/domain/tags.py); an analysis or tech-trade outlet does not. `topics` is the list's own grouping, not a `SourceConfig` field: the ordered table at the top names each subject by its id (what a feed is about, never its form, so news, columns and blogs mix within one), its label being the UI catalogs' `onboarding_topic.<id>` (ADR-0027), and each feed names one or two of its ids. The wizard shows the topics first and only the chosen topics' feeds, and strips `topics` from an entry before posting it; `tags` still go into the pipeline and are never a topic. On 2026-10-20 the owner widened the list toward blogs and columns, keeping every earlier entry: the science topic and 35 feeds came from a research pass that validated them, and their tags were cut back to the pipeline's existing words (news, tech, startup, opinion, analysis, investigative), since a topic, not a tag, says what a feed is about. Read once at onboarding by the wizard's sources step, through GET /api/onboarding/feeds; after that a deployment's feeds live in its own `sources` (D1) or `sources.yaml`, and adding one is the existing single-source form, not this file. On 2026-12-06 the owner widened it again, keeping every earlier entry: each first topic gained feeds and four topics were added (design, film, games, sports); Dezeen joined design; every feed added then passed the validator that day with `--catalog` over the candidates.",
   "topics": [
     {"id": "tech"},
     {"id": "business"},
     {"id": "world"},
     {"id": "taiwan"},
     {"id": "science"},
-    {"id": "ideas"}
+    {"id": "ideas"},
+    {"id": "design"},
+    {"id": "film"},
+    {"id": "games"},
+    {"id": "sports"}
   ],
   "feeds": [
     {
@@ -439,7 +443,7 @@
       "lane": "skim",
       "tags": ["analysis"],
       "language": "en",
-      "topics": ["ideas"]
+      "topics": ["ideas", "design"]
     },
     {
       "name": "Lenny's Newsletter",
@@ -512,6 +516,686 @@
       "tags": ["analysis"],
       "language": "en",
       "topics": ["science", "world"]
+    },
+    {
+      "name": "TechCrunch",
+      "url": "https://techcrunch.com/feed/",
+      "lane": "skim",
+      "tags": ["tech", "startup"],
+      "language": "en",
+      "topics": ["tech", "business"]
+    },
+    {
+      "name": "WIRED",
+      "url": "https://www.wired.com/feed/rss",
+      "lane": "skim",
+      "tags": ["tech"],
+      "language": "en",
+      "topics": ["tech"]
+    },
+    {
+      "name": "404 Media",
+      "url": "https://www.404media.co/rss/",
+      "lane": "skim",
+      "tags": ["tech", "investigative"],
+      "language": "en",
+      "topics": ["tech"]
+    },
+    {
+      "name": "MIT Technology Review",
+      "url": "https://www.technologyreview.com/feed/",
+      "lane": "skim",
+      "tags": ["tech", "analysis"],
+      "language": "en",
+      "topics": ["tech", "science"]
+    },
+    {
+      "name": "Rest of World",
+      "url": "https://restofworld.org/feed/latest/",
+      "lane": "skim",
+      "tags": ["tech", "analysis"],
+      "language": "en",
+      "topics": ["tech", "world"]
+    },
+    {
+      "name": "Engadget",
+      "url": "https://www.engadget.com/rss.xml",
+      "lane": "skim",
+      "tags": ["tech"],
+      "language": "en",
+      "topics": ["tech"]
+    },
+    {
+      "name": "T客邦",
+      "url": "https://www.techbang.com/posts.rss",
+      "lane": "skim",
+      "tags": ["tech"],
+      "language": "zh",
+      "topics": ["tech"]
+    },
+    {
+      "name": "癮科技 Cool3c",
+      "url": "https://www.cool3c.com/rss",
+      "lane": "skim",
+      "tags": ["tech"],
+      "language": "zh",
+      "topics": ["tech"]
+    },
+    {
+      "name": "Unwire.hk",
+      "url": "https://unwire.hk/feed/",
+      "lane": "skim",
+      "tags": ["tech"],
+      "language": "zh",
+      "topics": ["tech"]
+    },
+    {
+      "name": "Platformer",
+      "url": "https://www.platformer.news/rss/",
+      "lane": "skim",
+      "tags": ["tech", "analysis"],
+      "language": "en",
+      "topics": ["tech"]
+    },
+    {
+      "name": "中央社即時新聞 產經證券",
+      "url": "https://feeds.feedburner.com/rsscna/finance",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["business"]
+    },
+    {
+      "name": "自由時報 財經",
+      "url": "https://news.ltn.com.tw/rss/business.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["business"]
+    },
+    {
+      "name": "財經新報",
+      "url": "https://finance.technews.tw/feed/",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "zh",
+      "topics": ["business"]
+    },
+    {
+      "name": "CNBC",
+      "url": "https://www.cnbc.com/id/100003114/device/rss/rss.html",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["business"]
+    },
+    {
+      "name": "WSJ Markets",
+      "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["business"]
+    },
+    {
+      "name": "MarketWatch",
+      "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["business"]
+    },
+    {
+      "name": "The Big Picture",
+      "url": "https://ritholtz.com/feed/",
+      "lane": "skim",
+      "tags": ["analysis", "opinion"],
+      "language": "en",
+      "topics": ["business"]
+    },
+    {
+      "name": "Axios",
+      "url": "https://api.axios.com/feed/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["business", "world"]
+    },
+    {
+      "name": "中央社即時新聞 國際新聞",
+      "url": "https://feeds.feedburner.com/rsscna/intworld",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["world"]
+    },
+    {
+      "name": "自由時報 國際",
+      "url": "https://news.ltn.com.tw/rss/world.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["world"]
+    },
+    {
+      "name": "Al Jazeera",
+      "url": "https://www.aljazeera.com/xml/rss/all.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["world"]
+    },
+    {
+      "name": "DW News",
+      "url": "https://rss.dw.com/rdf/rss-en-all",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["world"]
+    },
+    {
+      "name": "France 24",
+      "url": "https://www.france24.com/en/rss",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["world"]
+    },
+    {
+      "name": "Semafor",
+      "url": "https://www.semafor.com/rss.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["world"]
+    },
+    {
+      "name": "中央社即時新聞 社會新聞",
+      "url": "https://feeds.feedburner.com/rsscna/social",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["taiwan"]
+    },
+    {
+      "name": "中央社即時新聞 生活新聞",
+      "url": "https://feeds.feedburner.com/rsscna/lifehealth",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["taiwan"]
+    },
+    {
+      "name": "Taipei Times",
+      "url": "https://www.taipeitimes.com/xml/index.rss",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["taiwan"]
+    },
+    {
+      "name": "New Bloom",
+      "url": "https://newbloommag.net/feed/",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["taiwan"]
+    },
+    {
+      "name": "Science News",
+      "url": "https://www.sciencenews.org/feed",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["science"]
+    },
+    {
+      "name": "Nature",
+      "url": "https://www.nature.com/nature.rss",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["science"]
+    },
+    {
+      "name": "Scientific American",
+      "url": "http://rss.sciam.com/ScientificAmerican-Global",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["science"]
+    },
+    {
+      "name": "Knowable Magazine",
+      "url": "https://knowablemagazine.org/rss",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["science"]
+    },
+    {
+      "name": "STAT News",
+      "url": "https://www.statnews.com/feed/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["science"]
+    },
+    {
+      "name": "研之有物",
+      "url": "https://research.sinica.edu.tw/feed/",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "zh",
+      "topics": ["science"]
+    },
+    {
+      "name": "The New Yorker",
+      "url": "https://www.newyorker.com/feed/everything",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["ideas"]
+    },
+    {
+      "name": "Psyche",
+      "url": "https://psyche.co/feed",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["ideas"]
+    },
+    {
+      "name": "Noema",
+      "url": "https://www.noemamag.com/feed/",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["ideas"]
+    },
+    {
+      "name": "The Public Domain Review",
+      "url": "https://publicdomainreview.org/rss.xml",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["ideas"]
+    },
+    {
+      "name": "Astral Codex Ten",
+      "url": "https://www.astralcodexten.com/feed",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["ideas"]
+    },
+    {
+      "name": "中央社即時新聞 文化新聞",
+      "url": "https://feeds.feedburner.com/rsscna/culture",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["ideas"]
+    },
+    {
+      "name": "designboom",
+      "url": "https://www.designboom.com/feed/",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["design"]
+    },
+    {
+      "name": "Creative Bloq",
+      "url": "https://www.creativebloq.com/feeds/all",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["design"]
+    },
+    {
+      "name": "Smashing Magazine",
+      "url": "https://www.smashingmagazine.com/feed/",
+      "lane": "skim",
+      "tags": ["tech"],
+      "language": "en",
+      "topics": ["design", "tech"]
+    },
+    {
+      "name": "Colossal",
+      "url": "https://www.thisiscolossal.com/feed/",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["design"]
+    },
+    {
+      "name": "ArchDaily",
+      "url": "https://www.archdaily.com/feed",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["design"]
+    },
+    {
+      "name": "Nielsen Norman Group",
+      "url": "https://www.nngroup.com/feed/rss/",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["design"]
+    },
+    {
+      "name": "Abduzeedo",
+      "url": "https://abduzeedo.com/rss.xml",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["design"]
+    },
+    {
+      "name": "Shopping Design",
+      "url": "https://www.shoppingdesign.com.tw/rss",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "zh",
+      "topics": ["design"]
+    },
+    {
+      "name": "大人物",
+      "url": "https://www.damanwoo.com/rss.xml",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "zh",
+      "topics": ["design"]
+    },
+    {
+      "name": "Yanko Design",
+      "url": "https://www.yankodesign.com/feed/",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["design"]
+    },
+    {
+      "name": "巴哈姆特 GNN 新聞",
+      "url": "https://gnn.gamer.com.tw/rss.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["games"]
+    },
+    {
+      "name": "4Gamers",
+      "url": "https://www.4gamers.com.tw/rss/latest-news",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["games"]
+    },
+    {
+      "name": "Polygon",
+      "url": "https://www.polygon.com/rss/index.xml",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["games"]
+    },
+    {
+      "name": "Kotaku",
+      "url": "https://kotaku.com/rss",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["games"]
+    },
+    {
+      "name": "Rock Paper Shotgun",
+      "url": "https://www.rockpapershotgun.com/feed",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["games"]
+    },
+    {
+      "name": "Eurogamer",
+      "url": "https://www.eurogamer.net/feed",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["games"]
+    },
+    {
+      "name": "PC Gamer",
+      "url": "https://www.pcgamer.com/rss/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["games"]
+    },
+    {
+      "name": "Game Developer",
+      "url": "https://www.gamedeveloper.com/rss.xml",
+      "lane": "skim",
+      "tags": ["tech"],
+      "language": "en",
+      "topics": ["games", "tech"]
+    },
+    {
+      "name": "Nintendo Life",
+      "url": "https://www.nintendolife.com/feeds/latest",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["games"]
+    },
+    {
+      "name": "Video Games Chronicle",
+      "url": "https://www.videogameschronicle.com/feed/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["games"]
+    },
+    {
+      "name": "中央社即時新聞 運動新聞",
+      "url": "https://feeds.feedburner.com/rsscna/sport",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["sports"]
+    },
+    {
+      "name": "自由時報 體育",
+      "url": "https://news.ltn.com.tw/rss/sports.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["sports"]
+    },
+    {
+      "name": "ESPN",
+      "url": "https://www.espn.com/espn/rss/news",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "BBC Sport",
+      "url": "https://feeds.bbci.co.uk/sport/rss.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "CBS Sports",
+      "url": "https://www.cbssports.com/rss/headlines/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "Variety",
+      "url": "https://variety.com/feed/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["film"]
+    },
+    {
+      "name": "The Hollywood Reporter",
+      "url": "https://www.hollywoodreporter.com/feed/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["film"]
+    },
+    {
+      "name": "IndieWire",
+      "url": "https://www.indiewire.com/feed/",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["film"]
+    },
+    {
+      "name": "Deadline",
+      "url": "https://deadline.com/feed/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["film"]
+    },
+    {
+      "name": "RogerEbert.com",
+      "url": "https://www.rogerebert.com/feed",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["film"]
+    },
+    {
+      "name": "Pitchfork",
+      "url": "https://pitchfork.com/feed/feed-news/rss",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["film"]
+    },
+    {
+      "name": "自由時報 娛樂",
+      "url": "https://news.ltn.com.tw/rss/entertainment.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["film"]
+    },
+    {
+      "name": "中央社即時新聞 娛樂新聞",
+      "url": "https://feeds.feedburner.com/rsscna/stars",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["film"]
+    },
+    {
+      "name": "中央社即時新聞 地方新聞",
+      "url": "https://feeds.feedburner.com/rsscna/local",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["taiwan"]
+    },
+    {
+      "name": "新頭殼",
+      "url": "https://newtalk.tw/rss/all",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["taiwan"]
+    },
+    {
+      "name": "鏡週刊",
+      "url": "https://www.mirrormedia.mg/rss/news.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["taiwan"]
+    },
+    {
+      "name": "Heho健康",
+      "url": "https://heho.com.tw/feed",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "zh",
+      "topics": ["science"]
+    },
+    {
+      "name": "The Athletic",
+      "url": "https://www.nytimes.com/athletic/rss/news/",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "Defector",
+      "url": "https://defector.com/feed",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "Sky Sports",
+      "url": "https://www.skysports.com/rss/12040",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "NPR Sports",
+      "url": "https://feeds.npr.org/1055/rss.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "SB Nation",
+      "url": "https://www.sbnation.com/rss/index.xml",
+      "lane": "skim",
+      "tags": ["analysis"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "MLB.com",
+      "url": "https://www.mlb.com/feeds/news/rss.xml",
+      "lane": "skim",
+      "tags": ["news"],
+      "language": "en",
+      "topics": ["sports"]
+    },
+    {
+      "name": "運動視界",
+      "url": "https://www.sportsv.net/feed",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "zh",
+      "topics": ["sports"]
+    },
+    {
+      "name": "閱讀前哨站",
+      "url": "https://readingoutpost.com/feed/",
+      "lane": "skim",
+      "tags": ["opinion"],
+      "language": "zh",
+      "topics": ["ideas"]
     }
   ]
 }

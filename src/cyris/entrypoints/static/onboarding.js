@@ -122,7 +122,7 @@ function show(kind, text) {
 // The opening (ui-language.md §6 onboarding) shows while the hash is empty: it
 // is not a step, so a reload on a step keeps that step. Its stage runs three
 // beats, overload, calm and claim, whose lengths are the §2 tokens; the motion
-// inside each beat is a first cut, and its finer shape is still to be designed.
+// inside each beat is a first cut, and its finer shape is still to be decided.
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 const onOpening = () => location.hash.slice(1) === "";
 
