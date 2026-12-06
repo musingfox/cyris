@@ -705,7 +705,7 @@ describe("POST /api/settings/values on the hosted Worker", () => {
       expect(snippet.status).toBe(400);
     }
     expect(await rowsOf("alpha")).toEqual(before);
-    expect((await save(session, seedsForm(Number.MAX_SAFE_INTEGER), { Origin: ORIGIN }, "/api/settings/vote-similarity")).status).toBe(200);
+    expect((await save(session, seedsForm(POLICY.max_values[SEEDS]), { Origin: ORIGIN }, "/api/settings/vote-similarity")).status).toBe(200);
   });
 
   it.each([
