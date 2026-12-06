@@ -733,12 +733,12 @@ describe("the block an MCP answer opens with", () => {
     await schedule("alpha", ["20:00", "08:00"], "Asia/Taipei");
     const token = await issue("alpha");
 
-    const evening = parts((await getDigest(token)).text).block;
+    const afterNoon = parts((await getDigest(token)).text).block;
     vi.setSystemTime(new Date("2026-12-05T13:00:00Z"));
     const next = parts((await getDigest(token)).text).block;
 
-    expect(evening.schedule).toBe("08:00, 20:00 daily");
-    expect(evening.next_issue).toBe("2026-12-05 20:00");
+    expect(afterNoon.schedule).toBe("08:00, 20:00 daily");
+    expect(afterNoon.next_issue).toBe("2026-12-05 20:00");
     // 21:00 in Taipei: the second hour has passed, so the next is tomorrow's first.
     expect(next.next_issue).toBe("2026-12-06 08:00");
   });
@@ -803,7 +803,7 @@ describe("the block an MCP answer opens with", () => {
       return parts((await getDigest(token)).text).block.next_issue;
     };
 
-    // 20:00 EST the evening before the clocks go forward: 08:00 the next day is EDT, 12:00 UTC.
+    // 20:00 EST the night before the clocks go forward: 08:00 the next day is EDT, 12:00 UTC.
     expect(await next(alpha, "2026-03-07T20:00:00Z")).toBe("2026-03-08 08:00");
     // 07:00 EST on the day the clocks go back, an hour after they did: 08:00 is then 13:00 UTC.
     expect(await next(alpha, "2026-11-01T06:30:00Z")).toBe("2026-11-01 08:00");

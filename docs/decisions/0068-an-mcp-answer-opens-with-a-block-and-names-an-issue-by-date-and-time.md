@@ -167,7 +167,8 @@ why an issue's time is later than its scheduled hour. The tool's description say
 * The schedule is read from the registry on each call, one more read of an object the endpoint
   already reads for the token. Nothing is written.
 * A run in progress or queued is not yet an issue. An answer made between the tick and the save
-  lists yesterday's issue as the newest, and `next_issue` has already moved to the day after. This
+  lists the issue before as the newest, and `next_issue` has already moved past the hour being made:
+  with one issue a day that is the day after, with two it is the next hour of the schedule. This
   is the true state of what a reader can read, and the answer does not say a run is under way.
 * The answer holds the tenant's schedule beside its issue. The reader sees both on their own pages,
   so nothing is disclosed to a party that could not already read it. ADR-0067's text is left as it
