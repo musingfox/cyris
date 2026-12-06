@@ -42,18 +42,27 @@
        the buttons leave of that. The sentence holds its place while it is
        hidden, so the stage does not jump when it shows. */
     .fold-fields { display: grid; gap: var(--s-6); margin-top: var(--s-4); }
-    .opening { display: flex; flex-direction: column; gap: var(--s-5); height: calc(100svh - var(--bar-h) - var(--s-12) - var(--s-20)); }
-    .opening-stage { position: relative; flex: 1; min-height: 0; }
-    .opening-stage canvas { display: block; width: 100%; height: 100%; }
-    /* A line of no height at the vanishing point, which the script sets: the
-       logo centres on it without a transform, which §4 keeps for motion. */
-    .opening-vp { position: absolute; left: 0; right: 0; height: 0; display: flex; align-items: center; justify-content: center; }
-    .opening-logo { padding: var(--s-2) var(--s-3); background: var(--bg); opacity: 0; }
-    /* The site bar drops the name below 720px; the logo on the stage keeps it. */
-    .opening-logo .brand-name { display: inline; }
-    .opening-claim { text-wrap: balance; }
+    .opening { position: relative; display: flex; flex-direction: column; gap: var(--s-5); height: calc(100svh - var(--bar-h) - var(--s-12) - var(--s-20)); }
+    .opening-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-4); }
+    /* The canvas is the viewport's width and runs from the site bar to the page's foot, so the flow
+       comes in from the screen's own edges; it sits behind the text and takes no input. */
+    .opening canvas { position: absolute; top: calc(-1 * var(--s-12)); left: calc(50% - 50vw); width: 100vw; height: calc(100% + var(--s-12) + var(--s-20)); pointer-events: none; }
+    .opening-stage, .opening-claim, .opening-nav { position: relative; }
+    /* Where the canvas draws the logo: it only keeps the place, which the script reads. */
+    .opening-slot { position: relative; flex: 0 1 76px; width: 76px; min-height: 40px; }
+    .opening-deck { position: relative; list-style: none; width: min(520px, 100%); display: grid; gap: var(--s-2); }
+    /* The cards are the opening's own: rounded, which the other steps are not (owner, 2026-12-06).
+       The script drops them in, and the sentence and Show me how, by setting opacity and transform. */
+    .opening-card { display: grid; gap: 2px; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elev); opacity: 0; }
+    .opening-card:first-child { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+    .opening-card-title { color: var(--text); line-height: 1.45; }
+    .opening-count { display: flex; align-items: center; gap: var(--s-2); }
+    .opening-stack { flex: none; width: 13px; height: 9px; margin-top: 3px; border: 1px solid var(--text-dim); box-shadow: 3px -3px 0 -1px var(--bg-elev), 3px -3px 0 0 var(--text-dim); }
+    .opening-glance span + span { display: block; margin-top: var(--s-1); padding-top: var(--s-1); border-top: 1px solid var(--border); }
+    .opening-glance span { display: block; color: var(--text); }
+    .opening-claim { text-wrap: balance; text-align: center; }
     .opening-claim[data-held] { visibility: hidden; }
-    .opening-nav { display: flex; align-items: center; gap: var(--s-4); }
+    .opening-nav { display: flex; align-items: center; justify-content: center; gap: var(--s-4); }
   </style>
 </head>
 <body>
@@ -63,9 +72,27 @@
        that step. Its headlines are the server's sample pool
        (GET /api/onboarding/headlines), and the script runs its three beats. #}
     <section class="opening" id="o-opening" hidden>
+      {# Decoration, so none of it is read: the canvas draws the flow and the logo, and the cards
+         are an illustration of the digest's three layers, worded in the layers' own catalog keys. #}
+      <canvas id="o-canvas" aria-hidden="true"></canvas>
       <div class="opening-stage" id="o-stage" aria-hidden="true">
-        <canvas id="o-canvas"></canvas>
-        <div class="opening-vp"><span class="brand opening-logo" id="o-logo"><span class="brand-mark"></span><span class="brand-name">CYRIS</span></span></div>
+        <span class="opening-slot" id="o-slot"></span>
+        <ul class="opening-deck" id="o-deck">
+          <li class="opening-card" data-layer="stories">
+            <span class="label">{{ t("layer.stories") }}</span>
+            <span class="opening-card-title">{{ t("onboarding.opening_stories_title") }}</span>
+            <span class="small">{{ t("onboarding.opening_stories_summary") }}</span>
+          </li>
+          <li class="opening-card" data-layer="topics">
+            <span class="label">{{ t("layer.topics") }}</span>
+            <span class="opening-card-title">{{ t("onboarding.opening_topics_title") }}</span>
+            <span class="small opening-count"><span class="opening-stack"></span>{{ t("onboarding.opening_topics_count", count=3) }}</span>
+          </li>
+          <li class="opening-card" data-layer="glance">
+            <span class="label">{{ t("layer.glance") }}</span>
+            <span class="opening-glance"><span>{{ t("onboarding.opening_glance_first") }}</span><span>{{ t("onboarding.opening_glance_second") }}</span></span>
+          </li>
+        </ul>
       </div>
       <p class="heading opening-claim" id="o-claim" data-held>{{ t("onboarding.opening_claim", elements={"em": ("em", {})}) }}</p>
       <div class="opening-nav">

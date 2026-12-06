@@ -270,6 +270,9 @@ ZH_FIRST_STEP = translator("zh-Hant")("onboarding.progress", step=1, steps=7)
 # The step's heading over such picks (onboarding.js KEPT, worded in English
 # from the catalog), and the key the chosen topics are kept under for a reload
 # (onboarding.js TOPICS_KEY).
+# The opening's cards, worded as the digest words its three layers, and the topics card's count.
+LAYER_NAMES = [translator("en")(f"layer.{layer}") for layer in ("stories", "topics", "glance")]
+TOPICS_COUNT = translator("en")("onboarding.opening_topics_count", count=3)
 KEPT = translator("en")("onboarding.kept")
 TOPICS_KEY = "cyris-onboarding-topics"
 # How many picks the Votes step's poll fetches within a minute (onboarding.js
@@ -799,8 +802,8 @@ NO_FRAMES = """{
 window.requestAnimationFrame = () => 0;
 }"""
 
-# Every font the stage's canvas is given, in `window.__fonts`, so a check can read
-# the sizes it draws at.
+# Every font any canvas is given, in `window.__fonts`, so a check can read the sizes the
+# headline bitmaps are drawn at.
 CANVAS_FONTS = """{
 window.__fonts = [];
 const font = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, "font");
@@ -810,22 +813,60 @@ Object.defineProperty(CanvasRenderingContext2D.prototype, "font", {
 });
 }"""
 
-# The lane's headlines the stage draws, in `window.__lane`: a headline is centred
-# in sans and skipped when transparent, where a row's title is left-aligned and a
-# feed name is set in mono. The pool answers late, as a waking container does.
-LANE_TEXT = """{
-window.__lane = [];
-const fill = CanvasRenderingContext2D.prototype.fillText;
-CanvasRenderingContext2D.prototype.fillText = function (text, ...rest) {
-  if (this.textAlign === "center" && !this.font.includes("Mono") && this.globalAlpha > 0.01) {
-    window.__lane.push(text);
-  }
-  return fill.call(this, text, ...rest);
+# What a frame spends, in `window.__spent`: text drawn or measured on the stage's own canvas, any
+# canvas filter set to something, and the bitmaps the stage draws. Headlines are drawn to
+# offscreen canvases once, so a frame spends no text.
+FRAME_SPY = """{
+window.__spent = {text: 0, filter: 0, images: 0};
+const proto = CanvasRenderingContext2D.prototype;
+const stage = (context) => context.canvas.id === "o-canvas";
+for (const name of ["fillText", "strokeText", "measureText"]) {
+  const real = proto[name];
+  proto[name] = function (...args) {
+    if (stage(this)) window.__spent.text++;
+    return real.apply(this, args);
+  };
+}
+const drawImage = proto.drawImage;
+proto.drawImage = function (...args) {
+  if (stage(this)) window.__spent.images++;
+  return drawImage.apply(this, args);
 };
+const filter = Object.getOwnPropertyDescriptor(proto, "filter");
+if (filter) {
+  Object.defineProperty(proto, "filter", {
+    get() { return filter.get.call(this); },
+    set(value) { if (value !== "none") window.__spent.filter++; filter.set.call(this, value); },
+  });
+}
+}"""
+
+# Each bitmap the stage draws, in `window.__bitmaps`: a headline is one.
+BITMAP_SPY = """{
+window.__bitmaps = new Set();
+const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+CanvasRenderingContext2D.prototype.drawImage = function (image, ...rest) {
+  const own = this.canvas.id === "o-canvas";
+  if (own && image instanceof HTMLCanvasElement) window.__bitmaps.add(image);
+  return drawImage.call(this, image, ...rest);
+};
+}"""
+
+# A sabotage: the pool holds three headlines, however many the stage is meant to draw.
+THREE_HEADLINES = """{
 const realFetch = window.fetch;
 window.fetch = (input, init) => String(input).endsWith("/api/onboarding/headlines")
-  ? new Promise((done) => setTimeout(done, 600)).then(() => realFetch(input, init))
+  ? realFetch(input, init).then((r) => r.json()).then((data) =>
+      new Response(JSON.stringify({headlines: data.headlines.slice(0, 3)})))
   : realFetch(input, init);
+}"""
+
+# Every beat the opening enters, in order, in `window.__beats`.
+BEAT_LOG = """{
+window.__beats = [];
+new MutationObserver((records) => {
+  for (const record of records) window.__beats.push(record.target.dataset.beat);
+}).observe(document, {attributes: true, subtree: true, attributeFilter: ["data-beat"]});
 }"""
 
 # A sabotage: the page is told the reader asked for no reduced motion.
@@ -949,7 +990,13 @@ const runEnded = () => waitFor(settled, "the run's outcome", RUN_READ_MS);
 // The opening: the beat its stage is in, and whether its sentence shows.
 const beat = () => $("#o-opening").dataset.beat;
 const claimShown = () => visible($("#o-claim")) && !$("#o-claim").hasAttribute("data-held");
+const ended = () => claimShown() && visible($("#o-show"));
 const playing = () => waitFor(beat, "the opening");
+// The three cards are in: shown whole, and no longer on their way.
+const cardsIn = () => $$(".opening-card").every((card) => {
+  const style = getComputedStyle(card);
+  return style.opacity === "1" && style.transform === "none";
+});
 // The pool has answered and been drawn: a still frame read before then would
 // change when it lands.
 const poolDrawn = async () => {
@@ -968,7 +1015,7 @@ const detected = async () => {
 const toClaim = async () => {
   await playing();
   press("o-skip-intro");
-  await waitFor(() => beat() === "claim", "the claim");
+  await waitFor(ended, "the claim");
 };
 // The page scrolls neither way: its document is no taller or wider than the window.
 const scrolls = () => {
@@ -1269,8 +1316,22 @@ _CHECKS: list[Check] = [
             expect(visible($("#o-skip-intro")), "no Skip intro while it plays");
             expect(!visible($("#o-show")) && !claimShown(), "the claim shows before its beat");
             expect($("#o-stage").getAttribute("aria-hidden") === "true", "the stage is read aloud");
+            expect($("#o-canvas").getAttribute("aria-hidden") === "true",
+              "the canvas is read aloud");
         """,
         sabotage="""$(".page-head").hidden = false;""",
+    ),
+    Check(
+        id="the-beats-run-overload-calm-claim-in-order",
+        fixture="empty",
+        path=PAGE,
+        preload=BEAT_LOG,
+        act="""await waitFor(() => beat() === "claim", "the unfold", 15000);""",
+        script="""
+            expect(same(window.__beats, ["overload", "calm", "claim"]),
+              `beats: ${window.__beats}`);
+        """,
+        sabotage="""window.__beats.reverse();""",
     ),
     Check(
         id="skip-intro-jumps-to-the-claim",
@@ -1281,10 +1342,9 @@ _CHECKS: list[Check] = [
             expect(claimShown(), "the sentence is hidden");
             expect(visible($("#o-show")), "no Show me how");
             expect(!visible($("#o-skip-intro")), "Skip intro still shows");
-            expect(visible($("#o-logo")) && getComputedStyle($("#o-logo")).opacity === "1",
-              `logo opacity ${getComputedStyle($("#o-logo")).opacity}`);
+            await waitFor(cardsIn, "the cards", 2000);
         """,
-        sabotage="""$("#o-claim").setAttribute("data-held", "");""",
+        sabotage="""$("#o-claim").hidden = true;""",
     ),
     Check(
         id="skip-intro-hands-focus-to-show-me-how",
@@ -1303,13 +1363,40 @@ _CHECKS: list[Check] = [
         sabotage="""$("#o-show").blur();""",
     ),
     Check(
+        id="skip-intro-leaves-when-the-unfold-begins",
+        fixture="empty",
+        path=PAGE,
+        act="""await waitFor(() => beat() === "claim", "the unfold", 15000);""",
+        script="""
+            expect(!visible($("#o-skip-intro")), "Skip intro outlasts the first two beats");
+            expect(!visible($("#o-show")) && !claimShown(), "the sentence or Show me how is early");
+        """,
+        sabotage=restyle("#o-skip-intro[hidden] { display: inline-flex !important; }"),
+    ),
+    Check(
+        id="focus-on-skip-intro-follows-it-to-show-me-how",
+        fixture="empty",
+        path=PAGE,
+        act="""
+            await playing();
+            $("#o-skip-intro").focus();
+            await waitFor(() => visible($("#o-show")), "Show me how", 15000);
+        """,
+        script="""
+            expect(document.activeElement === $("#o-show"),
+              `focus on ${named(document.activeElement)}`);
+        """,
+        sabotage="""$("#o-show").blur();""",
+    ),
+    Check(
         id="the-opening-ends-on-its-own",
         fixture="empty",
         path=PAGE,
-        act="""await waitFor(() => beat() === "claim", "the end of the third beat", 15000);""",
+        act="""await waitFor(ended, "the end of the unfold", 15000);""",
         script="""
             expect(claimShown() && visible($("#o-show")), "no sentence or Show me how");
             expect(!visible($("#o-skip-intro")), "Skip intro outlasts the sentence");
+            await waitFor(cardsIn, "the cards", 2000);
         """,
         sabotage_preload=NO_FRAMES,
     ),
@@ -1318,9 +1405,9 @@ _CHECKS: list[Check] = [
         fixture="empty",
         path=PAGE,
         preload=NO_HEADLINES,
-        act="""await waitFor(() => beat() === "claim", "the end of the third beat", 15000);""",
+        act="""await waitFor(ended, "the end of the unfold", 15000);""",
         script="""expect(claimShown() && visible($("#o-show")), "no sentence or Show me how");""",
-        sabotage="""$("#o-show").hidden = true;""",
+        sabotage=restyle("#o-show { display: none !important; }"),
     ),
     Check(
         id="skip-intro-works-though-the-headlines-stall",
@@ -1333,7 +1420,7 @@ _CHECKS: list[Check] = [
             await waitFor(() => visible($("#o-show")), "Show me how", 1000);
         """,
         script="""expect(claimShown() && beat() === "claim", `beat: ${beat()}`);""",
-        sabotage="""$("#o-claim").setAttribute("data-held", "");""",
+        sabotage=restyle("#o-claim { display: none !important; }"),
     ),
     Check(
         id="reduced-motion-draws-the-end-though-the-headlines-stall",
@@ -1344,7 +1431,7 @@ _CHECKS: list[Check] = [
         act="""await waitFor(() => visible($("#o-show")), "Show me how", 1000);""",
         script="""
             expect(claimShown() && beat() === "claim", `beat: ${beat()}`);
-            expect(getComputedStyle($("#o-logo")).opacity === "1", "the logo is not in");
+            expect(cardsIn(), "the cards are not in");
         """,
         sabotage="""$("#o-claim").setAttribute("data-held", "");""",
     ),
@@ -1361,40 +1448,121 @@ _CHECKS: list[Check] = [
         """,
         script="""
             expect(claimShown() && visible($("#o-show")), "no sentence or Show me how");
-            expect(!visible($("#o-skip-intro")), "Skip intro shows under reduced motion");
-            expect(getComputedStyle($("#o-logo")).opacity === "1", "the logo is not in");
             expect($("#o-canvas").toDataURL() === ctx.before, "the stage still moves");
         """,
         sabotage_preload=MOTION_ALLOWED,
     ),
     Check(
-        id="reduced-motion-end-shows-headlines-that-arrive-late",
+        id="reduced-motion-shows-the-cards-and-sentence-with-no-skip",
         fixture="empty",
         path=PAGE,
         media=(("prefers-reduced-motion", "reduce"),),
-        preload=LANE_TEXT,
-        act="""
-            await waitFor(() => beat() === "claim", "the end", 1000);
-            window.__lane.length = 0;
-            await poolDrawn();
+        act="""await waitFor(() => visible($("#o-show")), "Show me how", 1000);""",
+        script="""
+            expect(cardsIn(), "a card is not in");
+            expect(claimShown() && getComputedStyle($("#o-claim")).opacity === "1",
+              "the sentence is not in");
+            expect(!visible($("#o-skip-intro")), "Skip intro shows under reduced motion");
         """,
-        script="""expect(window.__lane.length > 0, "the lane is empty");""",
-        sabotage="""window.__lane.length = 0;""",
+        sabotage="""$$(".opening-card")[1].style.opacity = "0";""",
     ),
     Check(
-        id="reduced-motion-end-shows-headlines-already-here",
+        id="reduced-motion-end-draws-the-logo-over-a-still-flow",
         fixture="empty",
-        path=FIRST,
+        path=PAGE,
         media=(("prefers-reduced-motion", "reduce"),),
-        preload=LANE_TEXT,
-        act="""
-            await poolDrawn();
-            window.__lane.length = 0;
-            location.hash = "";
-            await waitFor(() => beat() === "claim", "the end", 1000);
+        act="""await waitFor(() => visible($("#o-show")), "Show me how", 1000);""",
+        script="""
+            const canvas = $("#o-canvas"), pen = canvas.getContext("2d");
+            const frame = canvas.getBoundingClientRect();
+            const slot = $("#o-slot").getBoundingClientRect();
+            const k = canvas.width / frame.width;
+            const pixel = (x, y) => pen.getImageData(Math.round((x - frame.left) * k),
+              Math.round((y - frame.top) * k), 1, 1).data;
+            const [r, g, b, a] = pixel(slot.left + slot.width / 2, slot.top + slot.height / 2);
+            const accent = [198, 255, 61];
+            expect(a > 240 && [r, g, b].every((v, i) => Math.abs(v - accent[i]) < 8),
+              `the logo's centre is ${[r, g, b, a]}`);
+            const deck = $("#o-deck").getBoundingClientRect();
+            expect(slot.bottom <= deck.top, "the logo is below the cards");
+            const band = pen.getImageData(0, 0, canvas.width,
+              Math.max(1, Math.round((slot.top - frame.top) * k))).data;
+            let lit = 0;
+            for (let i = 3; i < band.length; i += 4) if (band[i] > 8) lit++;
+            expect(lit > 200, `${lit} pixels of flow above the logo`);
         """,
-        script="""expect(window.__lane.length > 0, "the lane is empty");""",
-        sabotage="""window.__lane.length = 0;""",
+        sabotage="""$("#o-canvas").getContext("2d").clearRect(0, 0, 100000, 100000);""",
+    ),
+    Check(
+        id="the-cards-carry-the-layers-own-names",
+        fixture="empty",
+        path=PAGE,
+        act="await toClaim();",
+        script=f"""
+            const labels = $$(".opening-card .label").map((el) => el.textContent);
+            expect(same(labels, {json.dumps(LAYER_NAMES)}), `labels: ${{labels}}`);
+            const count = $('[data-layer="topics"] .opening-count').textContent.trim();
+            expect(count === {json.dumps(TOPICS_COUNT)}, `count line: ${{count}}`);
+            const glance = $$('[data-layer="glance"] .opening-glance span');
+            expect(glance.length === 2, `${{glance.length}} glance headlines`);
+            expect(getComputedStyle(glance[1]).borderTopWidth === "1px",
+              "no hairline between them");
+            const loose = $$(".opening-card")
+              .filter((card) => !card.closest('[aria-hidden="true"]'));
+            expect(!loose.length, "a card is read aloud");
+        """,
+        sabotage="""$$(".opening-card .label")[1].textContent = "Cards";""",
+    ),
+    Check(
+        id="a-frame-draws-bitmaps-and-no-text-or-filter",
+        fixture="empty",
+        path=PAGE,
+        preload=FRAME_SPY,
+        act="""
+            await playing();
+            await sleep(2500);
+        """,
+        script="""
+            const spent = window.__spent;
+            expect(spent.images > 0, "no bitmap is drawn");
+            expect(spent.text === 0, `${spent.text} text calls on the stage canvas`);
+            expect(spent.filter === 0, `${spent.filter} canvas filters set`);
+        """,
+        sabotage="""$("#o-canvas").getContext("2d").fillText("x", 0, 0);""",
+    ),
+    Check(
+        id="the-opening-has-no-css-filter",
+        fixture="empty",
+        path=PAGE,
+        act="await playing();",
+        script="""
+            const nodes = $$("#o-opening, #o-opening *");
+            const bad = nodes.flatMap((el) => [null, "::before", "::after"].map((pseudo) =>
+              [el, getComputedStyle(el, pseudo)])).filter(([, style]) =>
+              style.filter !== "none" || (style.backdropFilter || "none") !== "none");
+            expect(!bad.length, `filter on ${bad.map(([el]) => named(el))}`);
+        """,
+        sabotage="""$("#o-canvas").style.filter = "blur(2px)";""",
+    ),
+    *(
+        Check(
+            id=f"the-opening-draws-{count}-headlines-at-{width}",
+            fixture="empty",
+            path=PAGE,
+            width=width,
+            height=height,
+            preload=BITMAP_SPY,
+            act="""
+                await playing();
+                await sleep(900);
+                window.__bitmaps.clear();
+                await sleep(1800);
+            """,
+            script=f"""expect(window.__bitmaps.size === {count},
+              `${{window.__bitmaps.size}} headlines drawn`);""",
+            sabotage_preload=THREE_HEADLINES,
+        )
+        for count, width, height in ((12, 1280, 800), (6, 390, 844))
     ),
     *(
         Check(
@@ -1474,6 +1642,13 @@ _CHECKS: list[Check] = [
         script="""
             const problem = scrolls();
             expect(!problem, problem);
+            const box = (selector) => $(selector).getBoundingClientRect();
+            const slot = box("#o-slot"), deck = box("#o-deck");
+            const claim = box("#o-claim"), show = box("#o-show");
+            expect(slot.top >= 0 && show.bottom <= innerHeight,
+              `Show me how ends at ${show.bottom} in ${innerHeight}`);
+            expect(slot.bottom <= deck.top, "the logo overlaps the cards");
+            expect(deck.bottom <= claim.top, "the cards overlap the sentence");
         """,
         sabotage="""$("#o-opening").style.height = "1200px";""",
     ),
@@ -1483,21 +1658,21 @@ _CHECKS: list[Check] = [
         path=PAGE,
         preload=CANVAS_FONTS,
         act="""
-            await toClaim();
-            await poolDrawn();
-            window.__fonts.length = 0;
-            await sleep(300);
+            await playing();
+            await waitFor(() => window.__fonts.some((f) => f.includes("Mono")), "the headlines");
         """,
         script=f"""
-            const row = `400 ${{14 * {LARGEST_TYPE_SCALE}}}px`;
-            const label = `500 ${{12 * {LARGEST_TYPE_SCALE}}}px`;
-            const drawn = new Set(window.__fonts.map((f) => f.split(" ").slice(0, 2).join(" ")));
-            expect(drawn.has(row) && drawn.has(label), `drawn: ${{[...drawn].join(", ")}}`);
+            const sizes = window.__fonts.filter((f) => !f.includes("Mono"))
+              .map((f) => parseFloat(f.split(" ")[1]));
+            const smallest = Math.min(...sizes);
+            expect(sizes.length && smallest >= 22 * {LARGEST_TYPE_SCALE} - 0.01,
+              `smallest headline ${{smallest}}px`);
         """,
         sabotage="""
             document.documentElement.style.setProperty("--type-scale", "1");
             window.__fonts.length = 0;
-            await sleep(300);
+            $("#o-opening").style.height = "500px";
+            await sleep(400);
         """,
     ),
     Check(
@@ -1510,6 +1685,13 @@ _CHECKS: list[Check] = [
         script="""
             const problem = scrolls();
             expect(!problem, problem);
+            const box = (selector) => $(selector).getBoundingClientRect();
+            const slot = box("#o-slot"), deck = box("#o-deck");
+            const claim = box("#o-claim"), show = box("#o-show");
+            expect(slot.top >= 0 && show.bottom <= innerHeight,
+              `Show me how ends at ${show.bottom} in ${innerHeight}`);
+            expect(slot.bottom <= deck.top, "the logo overlaps the cards");
+            expect(deck.bottom <= claim.top, "the cards overlap the sentence");
         """,
         sabotage="""$("#o-opening").style.height = "1200px";""",
     ),

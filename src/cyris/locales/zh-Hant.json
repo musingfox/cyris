@@ -654,6 +654,12 @@
     "text": "資訊太多、太快。我先幫你接住；什麼重要，由{#em}你{/em}決定。",
     "source": "Too much, too fast. I’ll hold it for you; {#em}you{/em} say what matters."
   },
+  "onboarding.opening_glance_first": {"text": "本週更新摘要", "source": "This week’s updates"},
+  "onboarding.opening_glance_second": {"text": "讀書會本月選書", "source": "Book club pick of the month"},
+  "onboarding.opening_stories_summary": {"text": "從第一次失敗到最後的結果，研究團隊走了十年。", "source": "From the first failure to the final result, the team took ten years."},
+  "onboarding.opening_stories_title": {"text": "一個實驗的十年", "source": "A decade of one experiment"},
+  "onboarding.opening_topics_count": {"text": "{$count} 篇文章合成一張卡", "source": ".input {$count :integer}\n.match $count\none {{{$count} article in one card}}\n* {{{$count} articles in one card}}"},
+  "onboarding.opening_topics_title": {"text": "開發者工具的新功能", "source": "What’s new in developer tools"},
   "onboarding.own_added": {
     "text": "「{$name}」已列在「你的資訊來源」並勾選，按「下一步」會和其他資訊來源一起新增。",
     "source": "{$name} is under Your feeds, checked: Next adds it with the others."

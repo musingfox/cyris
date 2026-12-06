@@ -121,8 +121,10 @@ function show(kind, text) {
 
 // The opening (ui-language.md §6 onboarding) shows while the hash is empty: it
 // is not a step, so a reload on a step keeps that step. Its stage runs three
-// beats, overload, calm and claim, whose lengths are the §2 tokens; the motion
-// inside each beat is a first cut, and its finer shape is still to be decided.
+// beats, overload (turbulence), calm (rise) and claim (unfold), whose first two
+// lengths are the §2 tokens; the sub-timings inside a beat are the constants
+// below. A frame only moves, turns and fades bitmaps drawn once: no canvas
+// filter, and no text drawn per frame.
 const REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
 const onOpening = () => location.hash.slice(1) === "";
 
@@ -134,8 +136,14 @@ const HEADLINES = fetch("/api/onboarding/headlines")
   .catch(() => []);
 
 function createStage() {
+  const opening = $("o-opening");
   const canvas = $("o-canvas");
-  const logo = $("o-logo");
+  const slot = $("o-slot");
+  const deck = $("o-deck");
+  const cards = [...deck.children];
+  const claim = $("o-claim");
+  const skip = $("o-skip-intro");
+  const show = $("o-show");
   const cx = canvas.getContext("2d");
   const root = getComputedStyle(document.documentElement);
   const token = (name) => root.getPropertyValue(name).trim();
@@ -143,286 +151,393 @@ function createStage() {
     const value = token(name);
     return value.endsWith("ms") ? parseFloat(value) / 1000 : parseFloat(value);
   };
-  const C = {elev: token("--bg-elev"), border: token("--border"),
-    text: token("--text"), dim: token("--text-dim")};
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const C = {accent: rgb(token("--accent")), text: rgb(token("--text")), dim: rgb(token("--text-dim"))};
+  const rgba = (c, a) => "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + Math.max(0, Math.min(1, a)) + ")";
   const SANS = '"Geist", "PingFang TC", "Noto Sans TC", system-ui, sans-serif';
   const MONO = '"Geist Mono", ui-monospace, monospace';
-  // Depth is u = ln z: a headline at depth z is drawn at 1/z of its size, so
-  // equal steps in u read as equal steps in time, and the calm lane is a
-  // lattice in u moving toward the reader at one slow speed.
-  const ROWS = 3;
-  const GAP = 0.3;
-  const U_FAR = Math.log(9);
-  const LANE_SPEED = 0.15;
-  const JOINING = 5;
-  const clamp = (x) => Math.max(0, Math.min(1, x));
-  const ease = (x) => x * x * (3 - 2 * x);
-  let seed = 3;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-  let W = 0, H = 0, raf = 0, last = 0, t = 0, thrown = 0;
-  let pool = [], chaos = [], lane = [], rows = [], lanePos = 0, turned = false;
-  let over = 3.6, calm = 2.9, onEnd = () => {}, ended = false, started = false;
-  const beat = (name) => { $("o-opening").dataset.beat = name; };
+  // Sub-timings, in seconds. Those after a beat's name are from that beat's start.
+  // grade A: a stage narrower than this is a phone's, which holds half the headlines.
+  const NARROW_PX = 600;
+  // grade A: twelve headlines read as turbulence on a wide stage; a phone's width holds six.
+  const HEADLINES_WIDE = 12, HEADLINES_NARROW = 6;
+  // grade A: about thirty threads, fewer on a phone, where they would blur into one.
+  const THREADS_WIDE = 32, THREADS_NARROW = 18;
+  // grade A: forty points make a smooth curve at three strokes a thread.
+  const POINTS = 40;
+  // grade A: the owner-approved share of the turbulent flow that keeps running behind the cards.
+  const FLOW_REST = 0.28;
+  // grade A: the logo fades in at once and the first headline follows, so the stage is never empty.
+  const LOGO_IN = 0.6, FIRST_HEADLINE = 0.15;
+  // calm: the threads' sources start swinging as the beat starts, each late by up to this much.
+  // grade A: a stagger the eye reads as a gradual turn, not a sweep.
+  const SWING_STAGGER = 0.6;
+  // calm: the logo waits this long into the swing, then eases up over LIFT_LEN.
+  // grade A: the flow bends before the logo moves, so the logo seems to lift the flow.
+  const LIFT_AFTER = 0.5, LIFT_LEN = 1.6;
+  // calm: the last headline is thrown this long into the beat; its flight lasts up to HEADLINE_LIFE.
+  // grade A: headlines still in flight bend with the swing, which ends with the beat.
+  const SPAWN_PAST = 1.8, HEADLINE_FLIGHT = 1.4;
+  // claim: the flow dims, then the beam runs, then each card drops a beat after the last.
+  // grade A: each step starts as the one before it is half done, so the unfold has no gaps.
+  const DIM_LEN = 0.6, BEAM_AFTER = 0.2, BEAM_LEN = 0.7, CARDS_AFTER = 0.5, CARD_STAGGER = 0.22;
+  // claim: the sentence, then Show me how, then the stage is at rest.
+  // grade A: the reader finishes the cards before the sentence moves.
+  const CLAIM_AFTER = 1.6, BUTTON_AFTER = 2.3, END_AFTER = 2.8;
+  // claim: how long each of those takes to arrive, and how far above its place it starts, in px.
+  // grade A: the owner-approved drop; each arrives before END_AFTER, so the end is a rested frame.
+  const CARD_DROP = 0.8, CARD_RISE = 18, CLAIM_FADE = 1, CLAIM_RISE = 12, BUTTON_FADE = 0.5, BUTTON_RISE = 8;
+  // claim: a wash of the accent behind the logo lights over this long, to this strength.
+  // grade A: faint enough that the sentence stays the brightest thing on the screen.
+  const WASH_LEN = 2.4, WASH_ALPHA = 0.14;
+  // grade A: the end frame drawn under reduced motion, a little past the end so the dimmed flow is settled.
+  const STILL_PAST = 4;
+  // grade A: the swept angle the sources fan out over once they pour in from above.
+  const FAN = 2.3;
+  const UP = -Math.PI / 2;
 
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+  const easeIn = (x) => x * x * (1.6 - 0.6 * x);
+  const lerp = (a, b, x) => a + (b - a) * x;
+  const hash = (i, k) => {
+    const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const wrap = (d) => Math.atan2(Math.sin(d), Math.cos(d));
+
+  let W = 0, H = 0, dpr = 1, raf = 0, start = 0, started = false, handFocus = false;
+  let home = {x: 0, y: 0, r: 30}, deckBottom = 0;
+  let T = null, pool = [], items = [], threads = [], beatName = "";
+
+  const timeline = (over, calm) => {
+    const rise = over, unfold = over + calm;
+    return {
+      over, rise, unfold,
+      lift: [rise + LIFT_AFTER, rise + LIFT_AFTER + LIFT_LEN],
+      spawnEnd: rise + SPAWN_PAST,
+      dim: [unfold, unfold + DIM_LEN],
+      beam: [unfold + BEAM_AFTER, unfold + BEAM_AFTER + BEAM_LEN],
+      cards: unfold + CARDS_AFTER, claim: unfold + CLAIM_AFTER,
+      button: unfold + BUTTON_AFTER, end: unfold + END_AFTER,
+    };
+  };
+  const setBeat = (name) => {
+    if (name === beatName) return;
+    beatName = name;
+    opening.dataset.beat = name;
+  };
+
+  // A headline's bitmap, drawn once: its topic label over its title.
+  function sprite(h, fs) {
+    const c = document.createElement("canvas");
+    const g = c.getContext("2d");
+    g.font = "500 " + fs + "px " + SANS;
+    const w = Math.ceil(Math.max(g.measureText(h.title).width, fs * 0.62 * 0.7 * h.label.length)) + 4;
+    const hh = Math.ceil(fs * 2.4);
+    c.width = Math.ceil(w * dpr);
+    c.height = Math.ceil(hh * dpr);
+    g.scale(dpr, dpr);
+    g.textBaseline = "alphabetic";
+    g.font = "500 " + (fs * 0.62).toFixed(1) + "px " + MONO;
+    g.fillStyle = rgba(C.dim, 1);
+    g.fillText(h.label.toUpperCase(), 1, fs * 0.9);
+    g.font = "500 " + fs + "px " + SANS;
+    g.fillStyle = rgba(C.text, 1);
+    g.fillText(h.title, 1, fs * 2.05);
+    return {c, w, h: hh};
+  }
+
+  // Where a ray from the logo at angle a leaves the stage grown by mx, my on each side.
+  function exit(lc, a, mx, my) {
+    const dx = Math.cos(a), dy = Math.sin(a);
+    const tx = dx > 1e-6 ? (W + mx - lc.x) / dx : dx < -1e-6 ? (-mx - lc.x) / dx : 1e9;
+    const ty = dy > 1e-6 ? (H + my - lc.y) / dy : dy < -1e-6 ? (-my - lc.y) / dy : 1e9;
+    const k = Math.max(0, Math.min(tx, ty));
+    return [lc.x + dx * k, lc.y + dy * k];
+  }
+  // How far the flow has swung round to come from above, at time t, for a source late by lag.
+  const swungAt = (t, lag = 0) => ease(clamp((t - T.rise - lag) / (T.unfold - T.rise - SWING_STAGGER)));
+  // A source's angle: anywhere round the logo at first, a slot in the fan above it at the end.
+  const swing = (a0, a1, f) => a0 + wrap(a1 - a0) * f;
+
+  function buildItems() {
+    if (!T || !W) return;
+    const small = W < NARROW_PX;
+    const scale = parseFloat(token("--type-scale")) || 1;
+    const maxW = W - 40;
+    const picked = pool.map((h, i) => [hash(i, 40), h]).sort((a, b) => a[0] - b[0])
+      .slice(0, small ? HEADLINES_NARROW : HEADLINES_WIDE).map(([, h]) => h);
+    const n = picked.length;
+    items = picked.map((h, i) => {
+      const fs = (small ? 17 + hash(i, 6) * 5 : 22 + hash(i, 6) * 12) * scale;
+      let s = sprite(h, fs);
+      if (s.w > maxW) s = sprite(h, fs * maxW / s.w);
+      return {
+        s, a0: i * 2.39996 + (hash(i, 3) - 0.5) * 0.3, a1: UP + FAN * (hash(i, 4) - 0.5),
+        t0: lerp(FIRST_HEADLINE, T.spawnEnd - HEADLINE_FLIGHT, n > 1 ? i / (n - 1) : 0) + (hash(i, 1) - 0.5) * 0.2,
+        life: 1.7 + hash(i, 2) * 0.5, swirl: (hash(i, 5) - 0.5) * 1.2,
+        rot: (hash(i, 9) - 0.5) * 0.3, tone: 0.65 + 0.35 * hash(i, 7),
+      };
+    });
+  }
+
+  function layout(r) {
+    const s = slot.getBoundingClientRect();
+    const d = deck.getBoundingClientRect();
+    home = {x: s.left - r.left + s.width / 2, y: s.top - r.top + s.height / 2, r: Math.min(s.width, s.height) * 0.42};
+    deckBottom = d.bottom - r.top;
+    const nt = W < NARROW_PX ? THREADS_NARROW : THREADS_WIDE;
+    threads = Array.from({length: nt}, (_, i) => ({
+      a0: (i / nt) * 6.283 + hash(i, 11) * 0.3, a1: UP + FAN * ((i + 0.5) / nt - 0.5),
+      lag: hash(i, 20) * SWING_STAGGER, swirl: (hash(i, 12) - 0.5) * 2.2, f: 0.7 + hash(i, 13) * 1.3,
+      w1: 1.5 + hash(i, 14) * 3, amp: 0.06 + hash(i, 15) * 0.14, ph: hash(i, 16) * 6.28,
+      w: 0.6 + hash(i, 17) * 1.1, tone: hash(i, 18), sp: 0.4 + hash(i, 19) * 0.5,
+    }));
+    buildItems();
+  }
   function size() {
     const r = canvas.getBoundingClientRect();
     if (!r.width || !r.height) return false;
-    const dpr = Math.min(2, devicePixelRatio || 1);
-    if (W !== r.width || H !== r.height) {
+    const ratio = Math.min(2, devicePixelRatio || 1);
+    if (W !== r.width || H !== r.height || dpr !== ratio) {
       W = r.width;
       H = r.height;
+      dpr = ratio;
       canvas.width = Math.round(W * dpr);
       canvas.height = Math.round(H * dpr);
+      layout(r);
     }
     return true;
   }
-  function geo() {
-    // Canvas text takes §3's roles times the reader's type size: a headline at
-    // its nearest and a row's title are the small role, a feed name the label
-    // role. Rows sit on the spacing scale.
-    const scale = parseFloat(token("--type-scale")) || 1;
-    const space = (n) => parseFloat(token(`--s-${n}`));
-    const fs = 14 * scale;
-    const rowH = space(8);
-    const shelf = H - ROWS * rowH;
-    const vy = Math.min(H * 0.36, shelf * 0.5);
-    return {fs, row: fs, tag: 12 * scale, rowH, gap: space(1), inset: space(3), shelf,
-      vx: W / 2, vy, yR: shelf - fs * 2};
+
+  // The logo: big in the middle of the stage, then up into its slot above the cards.
+  function center(t) {
+    const k = ease(clamp((t - T.lift[0]) / (T.lift[1] - T.lift[0])));
+    return {x: lerp(W / 2, home.x, k), y: lerp(H * 0.46, home.y, k), r: lerp(home.r * 1.35, home.r, k)};
   }
-  function cut(text, f, maxW, family = SANS) {
-    cx.font = `500 ${f}px ${family}`;
-    if (cx.measureText(text).width <= maxW) return text;
-    const chars = [...text];
-    while (chars.length > 2 && cx.measureText(chars.join("") + "…").width > maxW) chars.pop();
-    return chars.join("") + "…";
-  }
-  // A title already on screen is not drawn again until it leaves (§6), so the
-  // pool's size bounds how many headlines the stage holds at once.
-  function fresh() {
-    const shown = new Set([...chaos, ...lane, ...rows].map((h) => h.key));
-    const left = pool.filter((h) => !shown.has(h.title));
-    if (!left.length) return null;
-    const h = left[Math.floor(rnd() * left.length)];
-    return {key: h.title, title: h.title, feed: h.feed};
+  // Polar about the logo: the radius shrinks to nothing while the angle swirls and shakes.
+  function spiral(from, lc, s, swirl, wob, t, ph) {
+    const dx = from[0] - lc.x, dy = from[1] - lc.y, r0 = Math.hypot(dx, dy);
+    const r = r0 * (1 - s);
+    const a = Math.atan2(dy, dx) + swirl * s * s + wob * Math.sin(s * 9 + t * 5 + ph) * (1 - s);
+    return [lc.x + r * Math.cos(a), lc.y + r * Math.sin(a)];
   }
 
-  // ---- overload: headlines thrown at the reader from the vanishing point ----
-  function throwOne(z) {
-    const h = fresh();
-    if (!h) return;
-    const m = Math.min(W, H);
-    chaos.push({...h, z, ang: rnd() * Math.PI * 2, rho: m * (0.1 + 0.5 * Math.sqrt(rnd())),
-      sz: 0.85 + rnd() * 0.4, bright: rnd() < 0.3, fade: 1});
-  }
-  function chaosAt(it, g) {
-    const s = 1 / it.z;
-    const f = g.fs * s * it.sz;
-    return {x: g.vx + Math.cos(it.ang) * it.rho * s, y: g.vy + Math.sin(it.ang) * it.rho * s * 0.8,
-      f, a: clamp((7.5 - it.z) / 2.5) * clamp((60 - f) / 26) * it.fade};
+  function drawThread(th, t, lc, a) {
+    const f = swungAt(t, th.lag), from = exit(lc, swing(th.a0, th.a1, f), 14, 14);
+    const swirl = th.swirl * (1 - f), amp = th.amp * (1 - 0.75 * f);
+    const col = th.tone < 0.5 ? C.dim : C.text, pts = [];
+    for (let i = 0; i <= POINTS; i++) {
+      pts.push(spiral(from, lc, i / POINTS * 0.97, swirl, amp * Math.sin(i / POINTS * th.f * 6.28 + t * th.w1), 0, th.ph));
+    }
+    cx.beginPath();
+    cx.moveTo(pts[0][0], pts[0][1]);
+    for (const p of pts) cx.lineTo(p[0], p[1]);
+    cx.strokeStyle = rgba(col, a * 0.07);
+    cx.lineWidth = th.w * 4;
+    cx.stroke();
+    cx.strokeStyle = rgba(col, a * 0.5);
+    cx.lineWidth = th.w;
+    cx.stroke();
+    const h = (t * th.sp + th.ph) % 1;
+    const i0 = Math.floor(clamp(h - 0.14) * POINTS), i1 = Math.ceil(h * POINTS);
+    if (i1 - i0 < 1) return;
+    cx.beginPath();
+    cx.moveTo(pts[i0][0], pts[i0][1]);
+    for (let i = i0 + 1; i <= i1; i++) cx.lineTo(pts[i][0], pts[i][1]);
+    cx.strokeStyle = rgba(f > 0.5 && th.tone > 0.7 ? C.accent : col, a * 0.95);
+    cx.lineWidth = th.w * 1.7;
+    cx.stroke();
   }
 
-  // ---- calm: one lane, evenly spaced, at one slow speed ----
-  const taken = (q) => lane.some((it) => Math.abs(it.q - q) < 1e-6);
-  function laneItem(h, q, g) {
-    return {...h, q, title: cut(h.title, g.fs * 1.5, W - 32), fi: 0};
-  }
-  function fillLane(g, chance) {
-    const far = Math.floor((U_FAR + lanePos) / GAP);
-    for (let s = Math.ceil((0.25 + lanePos) / GAP); s <= far; s++) {
-      if (taken(s * GAP) || rnd() > chance) continue;
-      const h = fresh();
-      if (h) lane.push(laneItem(h, s * GAP, g));
-    }
-  }
-  function laneAt(it, g) {
-    const u = it.q - lanePos;
-    const s = Math.exp(-u);
-    const p = {x: g.vx, y: g.vy + (g.yR - g.vy) * s, f: g.fs * s,
-      a: clamp((U_FAR - u) / 0.8) * clamp(u / 0.25) * it.fi};
-    if (!it.from) return p;
-    const e = ease(it.j);
-    return {x: it.from.x + (p.x - it.from.x) * e, y: it.from.y + (p.y - it.from.y) * e,
-      f: it.from.f + (p.f - it.from.f) * e, a: it.from.a * (1 - e) + p.a * e};
-  }
-  // The turn: a few headlines in flight join the lane, the rest fade where they are.
-  function turn(g) {
-    turned = true;
-    const s0 = Math.ceil((0.4 + lanePos) / GAP);
-    const joining = chaos.filter((it) => it.z > 1.3 && it.z < 6).sort((a, b) => a.z - b.z)
-      .slice(0, JOINING);
-    joining.forEach((it, i) => {
-      const item = laneItem(it, (s0 + i) * GAP, g);
-      lane.push({...item, fi: 1, from: chaosAt(it, g), j: 0});
-    });
-    chaos = chaos.filter((it) => !joining.includes(it));
-  }
-  // What reaches the reader: a headline comes forward and rests in front as a row.
-  function bringForward(g) {
-    const near = chaos.filter((it) => it.fade > 0.2).map((it) => [it, chaosAt(it, g)])
-      .filter(([, p]) => p.a > 0.1 && Math.abs(p.x - g.vx) < W * 0.35).sort((a, b) => b[1].f - a[1].f)[0];
-    if (near) chaos.splice(chaos.indexOf(near[0]), 1);
-    const h = near ? near[0] : fresh();
-    if (!h) return false;
-    const from = near ? near[1] : {x: g.vx, y: g.vy, f: 2, a: 0};
-    rows.push({key: h.key, title: cut(h.title, g.row, W * 0.7 - 2 * g.inset), feed: h.feed, from, k: 0});
-    return true;
+  // A headline starts whole on screen, on the side its source faces when it is thrown, and flies in.
+  function drawItem(it, t, lc, settled) {
+    let p = (t - it.t0) / it.life;
+    if (p <= 0) return;
+    p += settled * (1 - p) * 0.9;
+    if (p >= 1) return;
+    // Halfway between its start and now: a headline already in flight bends with the flow as it turns.
+    const s = it.s, f = swungAt(lerp(it.t0, t, 0.5));
+    const from = exit(lc, swing(it.a0, it.a1, f), -(s.w / 2 + 20), -(s.h / 2 + 20));
+    const k = easeIn(clamp((p - 0.15) / 0.85));
+    const pos = spiral(from, lc, k, it.swirl * (1 - f), 0.05 * (1 - f), t, it.rot * 10);
+    const sc = 1 - 0.88 * k;
+    const a = easeOut(clamp(p / 0.25)) * (1 - ease(clamp((p - 0.75) / 0.25))) * it.tone;
+    if (a < 0.02) return;
+    cx.globalAlpha = a;
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cx.translate(pos[0], pos[1]);
+    cx.rotate(it.rot * (1 - k));
+    cx.scale(sc, sc);
+    cx.drawImage(s.c, -s.w / 2, -s.h / 2, s.w, s.h);
   }
 
-  function tick(dt) {
-    t += dt;
-    const g = geo();
-    if (t < over) {
-      beat("overload");
-      const p = t / over;
-      for (thrown += dt * (10 + 40 * p ** 1.6); thrown >= 1; thrown--) throwOne(7 + rnd() * 1.5);
-    } else {
-      if (!turned) turn(g);
-      if (!ended) beat("calm");
-      lanePos += LANE_SPEED * dt;
-      fillLane(g, 0.85);
-      const at = (t - over) / calm;
-      while (rows.length < ROWS && at >= 0.45 + rows.length * 0.14 && bringForward(g));
-      if (t >= over + calm) end();
+  // The brand mark (favicon.svg), three petals round a dot, with a pool of light behind it.
+  const PETAL = new Path2D("M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z");
+  function drawLogo(lc, a, glow, pulse) {
+    if (a <= 0.01) return;
+    const R = lc.r * 3.4, pool_ = cx.createRadialGradient(lc.x, lc.y, 0, lc.x, lc.y, R);
+    pool_.addColorStop(0, rgba(C.accent, (0.12 + 0.12 * glow + 0.22 * pulse) * a));
+    pool_.addColorStop(1, rgba(C.accent, 0));
+    cx.fillStyle = pool_;
+    cx.fillRect(lc.x - R, lc.y - R, 2 * R, 2 * R);
+    if (pulse > 0.05) {
+      cx.strokeStyle = rgba(C.accent, 0.3 * pulse * a);
+      cx.lineWidth = 1.2;
+      cx.beginPath();
+      cx.arc(lc.x, lc.y, lc.r * (1.25 + 0.3 * pulse), 0, 6.29);
+      cx.stroke();
     }
-    const k = t < over ? 0.8 + 2.2 * clamp(t / over) ** 1.4 : 3 * (1 - 0.8 * ease(clamp((t - over) / calm)));
-    for (const it of chaos) {
-      it.z *= Math.exp(-k * dt);
-      if (turned) it.fade = Math.max(0, it.fade - dt / 0.7);
+    const s = lc.r / 54 * (0.9 + 0.1 * a) * (1 + 0.06 * pulse);
+    cx.save();
+    cx.translate(lc.x, lc.y);
+    cx.scale(s, s);
+    cx.translate(-64, -64);
+    cx.fillStyle = rgba(C.accent, a);
+    for (let k = 0; k < 3; k++) {
+      cx.fill(PETAL);
+      cx.translate(64, 64);
+      cx.rotate(Math.PI * 2 / 3);
+      cx.translate(-64, -64);
     }
-    chaos = chaos.filter((it) => {
-      const p = chaosAt(it, g);
-      return it.z > 0.12 && p.f < 60 && it.fade > 0 && Math.abs(p.x - g.vx) < W / 2 + p.f * 12;
-    });
-    for (const it of lane) {
-      it.fi = Math.min(1, it.fi + dt / 0.6);
-      if (it.from) it.j = Math.min(1, it.j + dt / 1.5);
-    }
-    lane = lane.filter((it) => it.q - lanePos > 0);
-    for (const r of rows) r.k = Math.min(1, r.k + dt / 0.9);
+    cx.beginPath();
+    cx.arc(64, 64, 12, 0, 6.29);
+    cx.fill();
+    cx.restore();
   }
 
-  function headline(it, p) {
-    if (p.a <= 0.01 || p.f < 2.5) return;
-    cx.globalAlpha = Math.min(1, p.a);
-    cx.font = `${it.bright ? 600 : 500} ${p.f}px ${SANS}`;
-    cx.fillStyle = it.bright || it.q !== undefined ? C.text : C.dim;
-    cx.fillText(it.title, p.x, p.y);
-    if (p.f >= 7) {
-      cx.font = `500 ${p.f * 12 / 14}px ${MONO}`;
-      cx.fillStyle = C.dim;
-      cx.fillText(it.feed, p.x, p.y - p.f * 1.15);
+  // The output: a beam from the logo down through the cards.
+  function drawBeam(t, lc, reach) {
+    if (reach <= 0) return;
+    const y0 = lc.y + lc.r * 1.1, y1 = lerp(y0, deckBottom, reach);
+    cx.beginPath();
+    cx.moveTo(lc.x, y0);
+    cx.lineTo(lc.x, y1);
+    cx.strokeStyle = rgba(C.accent, 0.12);
+    cx.lineWidth = 6;
+    cx.stroke();
+    cx.strokeStyle = rgba(C.accent, 0.7);
+    cx.lineWidth = 1.4;
+    cx.stroke();
+    for (let k = 0; k < 2; k++) {
+      const h = (t * 0.5 + k / 2) % 1;
+      cx.beginPath();
+      cx.moveTo(lc.x, lerp(y0, y1, clamp(h - 0.15)));
+      cx.lineTo(lc.x, lerp(y0, y1, h));
+      cx.strokeStyle = rgba(C.text, 0.8);
+      cx.lineWidth = 2;
+      cx.stroke();
     }
   }
-  function drawRows(g) {
-    rows.forEach((r, i) => {
-      const y = g.shelf + i * g.rowH, h = g.rowH - g.gap, ty = y + h / 2 + g.row * 0.35;
-      const e = ease(r.k);
-      cx.globalAlpha = e;
-      cx.fillStyle = C.elev;
-      cx.fillRect(0, y, W, h);
-      cx.strokeStyle = C.border;
-      cx.lineWidth = 1;
-      cx.strokeRect(0.5, y + 0.5, W - 1, h - 1);
-      cx.textAlign = "left";
-      cx.font = `400 ${g.row}px ${SANS}`;
-      cx.fillStyle = C.text;
-      cx.fillText(r.title, g.inset, ty);
-      cx.textAlign = "right";
-      const tag = cut(r.feed.toUpperCase(), g.tag, W * 0.3, MONO);
-      cx.font = `500 ${g.tag}px ${MONO}`;
-      cx.fillStyle = C.dim;
-      cx.fillText(tag, W - g.inset, ty);
-      cx.textAlign = "center";
-      if (e < 1) {
-        cx.globalAlpha = (1 - e) * Math.max(0.6, r.from.a);
-        cx.font = `600 ${r.from.f + (g.row - r.from.f) * e}px ${SANS}`;
-        cx.fillStyle = C.text;
-        cx.fillText(r.title, r.from.x + (W / 2 - r.from.x) * e, r.from.y + (ty - r.from.y) * e);
-      }
-    });
-    cx.globalAlpha = 1;
+
+  function drawWash(t) {
+    const lit = ease(clamp((t - T.unfold) / WASH_LEN));
+    if (lit < 0.01) return;
+    const R = Math.min(W, 900) * 0.45;
+    const wash = cx.createRadialGradient(home.x, home.y, 0, home.x, home.y, R);
+    wash.addColorStop(0, rgba(C.accent, WASH_ALPHA * lit));
+    wash.addColorStop(1, rgba(C.accent, 0));
+    cx.fillStyle = wash;
+    cx.fillRect(home.x - R, home.y - R, 2 * R, 2 * R);
   }
-  function draw() {
-    if (!size()) return;
-    const g = geo();
-    const dpr = canvas.width / W;
+
+  function draw(t) {
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
     cx.globalAlpha = 1;
     cx.clearRect(0, 0, W, H);
-    const calmed = ended ? 1 : clamp((t - over) / calm);
-    const laneA = ease(clamp(calmed * 2));
-    if (laneA > 0.01) {
-      const spread = Math.min(W * 0.42, 300);
-      cx.globalAlpha = laneA;
-      cx.strokeStyle = C.border;
-      cx.lineWidth = 1;
-      cx.beginPath();
-      cx.moveTo(g.vx, g.vy);
-      cx.lineTo(g.vx - spread, g.shelf);
-      cx.moveTo(g.vx, g.vy);
-      cx.lineTo(g.vx + spread, g.shelf);
-      cx.stroke();
+    drawWash(t);
+    const lc = center(t);
+    const settled = ease(clamp((t - T.dim[0]) / (T.dim[1] - T.dim[0])));
+    const logoA = ease(clamp(t / LOGO_IN));
+    cx.globalCompositeOperation = "lighter";
+    // The flow from above never stops; once the cards are out it only dims.
+    const strength = (1 - (1 - FLOW_REST) * settled) * Math.min(1, 0.3 + t / 1.2);
+    for (const th of threads) drawThread(th, t, lc, strength * (0.22 + 0.3 * th.tone));
+    drawBeam(t, lc, ease(clamp((t - T.beam[0]) / (T.beam[1] - T.beam[0]))));
+    cx.globalCompositeOperation = "source-over";
+    let pulse = 0;
+    for (const it of items) {
+      drawItem(it, t, lc, settled);
+      const since = t - (it.t0 + it.life);
+      if (since > 0 && since < 0.5) pulse += Math.exp(-since * 8) * 0.25;
     }
-    cx.textAlign = "center";
-    cx.textBaseline = "alphabetic";
-    const drawn = [...chaos.map((it) => [it, chaosAt(it, g)]), ...lane.map((it) => [it, laneAt(it, g)])];
-    drawn.sort((a, b) => a[1].f - b[1].f).forEach(([it, p]) => headline(it, p));
     cx.globalAlpha = 1;
-    drawRows(g);
-    logo.parentElement.style.top = `${g.vy}px`;
-    logo.style.opacity = String(ease(clamp(calmed / 0.4)));
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawLogo(lc, logoA, settled, clamp(pulse));
+  }
+
+  // What the page around the canvas shows at time t: each step is shown once its time has come.
+  // An element arrives over `length` seconds from `from`, dropping from `rise` px above its place.
+  function arrive(el, t, from, length, rise) {
+    const k = easeOut(clamp((t - from) / length));
+    el.style.opacity = String(k);
+    el.style.transform = k < 1 ? "translateY(" + -(1 - k) * rise + "px)" : "none";
+  }
+
+  function reveal(t) {
+    cards.forEach((card, i) => arrive(card, t, T.cards + i * CARD_STAGGER, CARD_DROP, CARD_RISE));
+    arrive(claim, t, T.claim, CLAIM_FADE, CLAIM_RISE);
+    arrive(show, t, T.button, BUTTON_FADE, BUTTON_RISE);
+    if (t >= T.claim) claim.removeAttribute("data-held");
+    // Skip intro serves the first two beats; a keyboard reader on it is handed to Show me how.
+    if (t >= T.unfold && !skip.hidden) {
+      handFocus = handFocus || document.activeElement === skip;
+      skip.hidden = true;
+    }
+    if (t >= T.button && show.hidden) {
+      show.hidden = false;
+      if (handFocus) show.focus();
+      handFocus = false;
+    }
+    setBeat(t < T.rise ? "overload" : t < T.unfold ? "calm" : "claim");
   }
 
   function frame(ts) {
-    const dt = last ? Math.min(0.05, (ts - last) / 1000) : 0;
-    last = ts;
-    if (size()) tick(dt);
-    draw();
+    if (size()) {
+      const t = Math.max(0, (ts - start) / 1000);
+      draw(t);
+      reveal(t);
+    }
     raf = requestAnimationFrame(frame);
   }
   function run() {
-    if (!raf && !REDUCED.matches) {
-      last = 0;
-      raf = requestAnimationFrame(frame);
-    }
+    if (!raf && !REDUCED.matches) raf = requestAnimationFrame(frame);
   }
-  function end() {
-    if (ended) return;
-    ended = true;
-    beat("claim");
-    onEnd();
-  }
-  // The end of the third beat, drawn at once: the logo, the lane, the rows in
-  // front. Under reduced motion it is drawn once and stays still.
-  function settle() {
-    size();
-    const g = geo();
-    t = over + calm;
-    turned = true;
-    chaos = [];
-    fillLane(g, 0.85);
-    lane = lane.map((it) => ({...it, fi: 1, from: null}));
-    while (rows.length < ROWS && bringForward(g));
-    rows.forEach((r) => { r.k = 1; });
-    end();
-    draw();
+  // The end, drawn once and still: the logo, the dimmed flow, the beam, the cards, the sentence, Show me how.
+  function still() {
+    if (!size()) return;
+    draw(T.end + STILL_PAST);
+    reveal(T.end + STILL_PAST);
   }
 
   return {
-    play(then) {
-      onEnd = then;
-      over = seconds("--t-opening-overload");
-      calm = seconds("--t-opening-calm");
-      t = 0; thrown = 0; chaos = []; lane = []; rows = []; lanePos = 0;
-      turned = false; ended = false; started = true;
-      beat("overload");
-      if (REDUCED.matches) settle();
-      run();
+    play() {
+      T = timeline(seconds("--t-opening-overload"), seconds("--t-opening-calm"));
+      started = true;
+      handFocus = false;
+      beatName = "";
+      W = 0;
+      setBeat("overload");
+      if (REDUCED.matches) {
+        still();
+      } else {
+        reveal(0);
+        start = performance.now();
+        run();
+      }
     },
+    // Skip intro: the clock jumps to the end, and the flow keeps running behind it.
     finish() {
-      if (!started || ended) return;
-      settle();
+      if (!started) return;
+      if (REDUCED.matches) return still();
+      start = performance.now() - T.end * 1000;
+      if (size()) {
+        draw(T.end);
+        reveal(T.end);
+      }
       run();
     },
     stop() {
@@ -430,23 +545,29 @@ function createStage() {
       raf = 0;
       started = false;
     },
-    redraw() { if (!raf) draw(); },
-    // The pool arrives whenever its request answers: a beat still running draws
-    // from it at once, and an end already drawn is drawn again with it.
+    // The canvas or the fonts changed under a stage that is not moving.
+    redraw() {
+      W = 0;
+      if (started && REDUCED.matches) still();
+    },
+    // The pool arrives whenever its request answers: the stage draws from it at once.
     supply(headlines) {
       pool = headlines;
-      if (started && ended) settle();
+      buildItems();
     },
     // The reader changed the preference mid-page: turned on, the running loop
     // stops and the end is drawn still, whichever beat it was in; turned off,
-    // the lane moves again.
+    // the flow moves again.
     motionChanged() {
       if (!started) return;
       if (REDUCED.matches) {
         cancelAnimationFrame(raf);
         raf = 0;
-        settle();
-      } else run();
+        still();
+      } else {
+        start = performance.now() - (T.end + STILL_PAST) * 1000;
+        run();
+      }
     },
   };
 }
@@ -454,17 +575,8 @@ function createStage() {
 const STAGE = createStage();
 new ResizeObserver(() => STAGE.redraw()).observe($("o-canvas"));
 REDUCED.addEventListener("change", () => STAGE.motionChanged());
-
-// The sentence, then Show me how; Skip intro leaves, and a keyboard reader on
-// it is handed to Show me how rather than to a button no longer there.
-function claim() {
-  const skip = $("o-skip-intro");
-  const had = document.activeElement === skip;
-  $("o-claim").removeAttribute("data-held");
-  skip.hidden = true;
-  $("o-show").hidden = false;
-  if (had) $("o-show").focus();
-}
+// Sprites drawn before the web fonts arrived are drawn again with them.
+document.fonts.ready.then(() => STAGE.redraw());
 
 // The opening never waits on its headlines: they are optional samples, and a
 // request stalled behind a waking container must not keep a reader out of the
@@ -473,15 +585,12 @@ function openOpening() {
   $("o-claim").setAttribute("data-held", "");
   $("o-show").hidden = true;
   $("o-skip-intro").hidden = REDUCED.matches;
-  STAGE.play(claim);
+  STAGE.play();
 }
 
 HEADLINES.then((pool) => STAGE.supply(pool));
 
-$("o-skip-intro").addEventListener("click", () => {
-  STAGE.finish();
-  claim();
-});
+$("o-skip-intro").addEventListener("click", () => STAGE.finish());
 
 // Show me how saves nothing; it opens the first step and hands focus to its
 // heading, so the reader is not left on a button that has gone.

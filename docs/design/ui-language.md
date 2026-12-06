@@ -39,7 +39,7 @@ page added later.
    shadow, so the layers stay readable from their backgrounds alone.
 3. **Controls are rounded, containers are square.** Buttons, inputs, selects, segmented controls and
    choice lists use `--r-control`; tags and pills use `--r-tag`. Panels, cards (triage cards included),
-   tables and notices are always square.
+   tables and notices are always square, except the opening's three cards (§6 onboarding).
 4. **UI labels have one voice.** Navigation, tabs, buttons, field names and states all use the label role
    (§3).
 5. **Colour has only two meanings.** `--accent` means the primary action, the selected item or a positive
@@ -655,42 +655,54 @@ reload on a later step must keep the reader in the wizard. The same container se
   model, first issue. The step a hash opens is the step shown, as settings' categories are, so a reload keeps the
   place: the Worker's `PROTECTED` matches `/onboarding` exactly, and a hash never leaves the browser.
   With no hash the opening (below) shows instead.
-- **Opening** (specified and built 2026-11-02). Before asking anything, the page shows what cyris does: too many headlines, then a few, with the
-  reader steering. The direction is POC K,
-  `docs/design/onboarding-poc/k-overload.html` on the unmerged branch `poc/onboarding-immersive`
-  (b1ba209d; owner, 2026-11-01). Its timings, curves and the finer shape of the motion are still to be
-  designed, so this bullet fixes only what the screen holds, in what order, and how a reader leaves.
+- **Opening** (owner, 2026-12-06). Before asking anything, the page shows what cyris does: a flood of
+  headlines flows into the logo, and the digest's three layers come out of it.
   - It is not a step. The page head, the step list and `Step N of 7` are not on it, and no hash
     names it, so a reload on a step keeps that step. Its primary button, `Show me how`, opens the
     first step and saves nothing; the first step still has no `Back`. Focus then goes to that step's
     heading, so it is not left on a button that has gone.
-  - One stage, a canvas marked `aria-hidden`, spans the page's column. The stage, the sentence and
-    the buttons fit the viewport with no page scroll at every width from 390px, and at 1280×800,
-    where K overflows. The stage runs three beats in order:
-    1. **Overload.** Headlines, each under its feed's name, fly out of a vanishing point toward the
-       reader, first person, faster and denser until they talk over each other and none can be read.
-    2. **Calm.** The brand square and `CYRIS` fade in on the vanishing point. Most headlines fade
-       where they are, and a few join one lane: two `--border` lines meeting behind the logo, along
-       which headlines come out evenly spaced at one slow speed. A few more leave the flow and come
-       to rest in front as rows (`--bg-elev`, a 1px `--border`, square): what reaches the reader. At
-       phone width the lane is narrow, and these rows carry the reading.
-    3. **Claim.** One sentence below the stage, and only then `Show me how`. K's sentence is "Too
-       much, too fast. I'll hold it for you; *you* say what matters." A rewrite keeps its rules: no
-       number nothing backs, no metaphor before it is introduced, and never cyris deciding what
-       matters for the reader, since the reader's choices decide it.
-  - The stage is the screen's only moving element: if the sentence is drawn in rather than shown
-    whole, the lane all but stops while it is. Headlines are `--text` and `--text-dim`; `--accent` is `Show me how` alone.
+  - One stage holds a canvas marked `aria-hidden` as wide as the viewport, the logo's place and the
+    three cards; the sentence and the buttons sit below it. All of it fits the viewport with no page
+    scroll at every width from 390px, and at 1280×800. The stage runs three beats in order:
+    1. **Turbulence.** The logo, the brand mark, sits at the centre of the stage. About thirty thin
+       glowing threads and a few large headlines flow in from every side, swirling and wobbling into
+       it: twelve headlines at 600px and wider, six below. Each headline fades in whole where it
+       is, then flies in, shrinking and turning slightly, and the logo pulses as it arrives.
+    2. **Rise.** The logo eases up to its place above the cards. At the same time each thread's
+       source swings gradually round the stage edge, staggered per thread, until all of them pour
+       in from above. Headlines still in flight bend with the flow. There is no cut and no
+       cross-fade between two sets of threads.
+    3. **Unfold.** A beam runs down from the logo through three cards that drop in one after
+       another. Then the sentence shows, then `Show me how`. The flow from above keeps running
+       behind everything, dimmed to about 28% of its turbulent strength, and never stops.
+  - The cards illustrate the digest's three layers. Each label is the layer's own name
+    (`layer.stories`, `layer.topics`, `layer.glance`). The stories card has a title and a one-line
+    summary; the topics card a title, a small stacked-cards mark and a count line ("3 articles in
+    one card"); the glance card two one-line headlines divided by a hairline. Their text is generic
+    and timeless, with no outlet, current event or contentious subject. The cards are illustration,
+    so they are `aria-hidden`.
+  - The sentence is `onboarding.opening_claim`: "Too much, too fast. I'll hold it for you; *you* say
+    what matters." A rewrite keeps its rules: no number nothing backs, no metaphor before it is
+    introduced, and never cyris deciding what matters for the reader, since the reader's choices
+    decide it.
   - `Skip intro`, a secondary button, sits in the button row below the sentence, where `Show me how`
-    takes its place (owner, 2026-11-02). It shows while the first two beats run and jumps to the end
-    of the third; it leaves once the sentence shows, and focus on it moves to `Show me how`. Under reduced motion the screen is drawn once at
-    that end, with the logo, the still lane, the rows in front, the sentence and `Show me how`, and
-    no `Skip intro`.
-  - The headlines come from a sample pool the app ships as data,
-    `src/cyris/onboarding_headlines.json`, because a new deployment has no
-    articles yet. A title is never on screen twice at once, so the pool's size bounds how many
-    headlines the stage holds.
-  - The beats' lengths are §2 tokens, `--t-opening-overload` and `--t-opening-calm`; the sentence
-    shows when both have run. The motion inside each beat is a first cut, still to be refined.
+    takes its place. It shows during the first two beats and jumps to the end of the third; it leaves
+    when the third begins, and focus on it moves to `Show me how`, whether it left by a click or by
+    the beats running on. Under reduced motion the screen is drawn once at the end: the logo, the
+    dimmed flow standing still, the beam, the cards, the sentence and `Show me how`, and no
+    `Skip intro`.
+  - The headlines are topic labels over generic titles, from a pool the app ships as data,
+    `src/cyris/onboarding_headlines.json`, because a new deployment has no articles yet. A label is
+    never an outlet's name, and a title is in its label's language.
+  - The beats' lengths are §2 tokens: `--t-opening-overload` for the turbulence and
+    `--t-opening-calm` for the rise. The unfold's own timings are constants in `onboarding.js`.
+  - A frame only moves, turns and fades bitmaps. Each headline is drawn once to an offscreen
+    bitmap; a thread is a polyline of about 40 points with at most 3 strokes; there is no canvas
+    filter or blur and no animated CSS `filter` or `backdrop-filter`.
+  - Colours are the tokens `--accent`, `--text`, `--text-dim`, `--border` and `--bg-elev`.
+    Headlines are `--text` and `--text-dim`; `--accent` is the logo, the beam and `Show me how`.
+    The cards are rounded and the logo glows; both are the opening's alone, and the other steps keep
+    the square, flat style.
 - The page is `--measure` wide, one column, with settings' gutters. Below the page head (the label
   `Step N of 7`, the display title and a small description) the step list names every step in order,
   each with a 6px dot: `--accent` dot and `--accent` text for the step open now, a `--text-dim` dot

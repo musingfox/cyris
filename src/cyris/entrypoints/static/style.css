@@ -27,8 +27,8 @@
     --r-control: 6px;
     --r-tag: 999px;
     --t-fast: 150ms ease-out;
-    --t-opening-overload: 3.6s;
-    --t-opening-calm: 2.9s;
+    --t-opening-overload: 1.5s;
+    --t-opening-calm: 2.4s;
     --bar-h: 60px;
     --measure: 640px;
     --measure-wide: 760px;

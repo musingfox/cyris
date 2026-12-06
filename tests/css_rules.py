@@ -538,13 +538,17 @@ def rem_values(css_source: str) -> list[str]:
 _SHAPE_TOKENS = {"var(--r-control)", "var(--r-tag)", "50%"}
 
 
-def off_token_radii(css_source: str) -> list[str]:
-    """Name every radius that is not a shape token or the round dot's ``50%``."""
+def off_token_radii(css_source: str, exempt: frozenset[str] = frozenset()) -> list[str]:
+    """Name every radius that is not a shape token or the round dot's ``50%``.
+
+    `exempt` holds the `selector | declaration` strings a page is allowed by name.
+    """
     found = []
     for key, declarations in _rules(css_source).items():
         for declaration in declarations:
             prop, value = (part.strip() for part in declaration.split(":", 1))
-            if re.fullmatch(r"border(-\w+)*-radius", prop) and value not in _SHAPE_TOKENS:
+            off = re.fullmatch(r"border(-\w+)*-radius", prop) and value not in _SHAPE_TOKENS
+            if off and f"{key} | {declaration}" not in exempt:
                 found.append(f"{key} | {declaration}")
     return found
 

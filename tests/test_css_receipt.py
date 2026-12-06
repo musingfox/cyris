@@ -1281,11 +1281,12 @@ def test_the_labels_probe_runs_on_the_shared_core():
 
 
 # The checks `scripts/onboarding_probe.py` must carry: the opening shows with no
-# hash, plays to its sentence or skips there even while its headlines stall, hands
-# focus on, draws its end at once
-# under reduced motion and stills when that is turned on mid-page, never scrolls at
-# 390px or 1280x800, and Show me how opens the first step writing nothing; the
-# frame walks, each
+# hash and runs its beats in order, plays to its sentence or skips there even while its
+# headlines stall, hands focus on, draws its end at once under reduced motion (the cards, the
+# sentence, the logo over the still flow, and no Skip intro) and stills when that is turned on
+# mid-page, draws twelve headlines wide and six narrow as bitmaps with no text or filter in a
+# frame, words its cards with the digest's layer names, never scrolls at 390px or 1280x800, and
+# Show me how opens the first step writing nothing; the frame walks, each
 # settings step writes what it was given, the language and timezone are selects
 # that keep a stored value neither lists and open on the browser's zone when none
 # is stored, the sources step shows its topics as toggle tiles on one screen and
@@ -1306,15 +1307,23 @@ def test_the_labels_probe_runs_on_the_shared_core():
 # similarity on with the starting embedder when the model step was skipped.
 EXPECTED_ONBOARDING_IDS = {
     "the-opening-shows-with-no-hash",
+    "the-beats-run-overload-calm-claim-in-order",
     "skip-intro-jumps-to-the-claim",
     "skip-intro-hands-focus-to-show-me-how",
+    "skip-intro-leaves-when-the-unfold-begins",
+    "focus-on-skip-intro-follows-it-to-show-me-how",
     "the-opening-ends-on-its-own",
     "the-opening-ends-though-the-headlines-stall",
     "skip-intro-works-though-the-headlines-stall",
     "reduced-motion-draws-the-end-though-the-headlines-stall",
     "reduced-motion-draws-the-end-at-once",
-    "reduced-motion-end-shows-headlines-that-arrive-late",
-    "reduced-motion-end-shows-headlines-already-here",
+    "reduced-motion-shows-the-cards-and-sentence-with-no-skip",
+    "reduced-motion-end-draws-the-logo-over-a-still-flow",
+    "the-cards-carry-the-layers-own-names",
+    "a-frame-draws-bitmaps-and-no-text-or-filter",
+    "the-opening-has-no-css-filter",
+    "the-opening-draws-12-headlines-at-1280",
+    "the-opening-draws-6-headlines-at-390",
     "a-settings-load-failure-shows-after-the-opening",
     "a-settings-load-expired-session-shows-after-the-opening",
     "reduced-motion-turned-on-mid-play-stills-the-stage",
