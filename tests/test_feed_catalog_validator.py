@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 from validate_feed_catalog import (  # noqa: E402
     RECENT_WINDOW_DAYS,
+    RSS_WORKER_DIR,
     FeedResult,
     _print_report,
     _recent_count,
@@ -54,10 +55,15 @@ def _rss(*items: tuple[str, str, str]) -> bytes:
     return f'<?xml version="1.0"?><rss version="2.0"><channel>{body}</channel></rss>'.encode()
 
 
-def _require_node() -> None:
+def _require_parse_js() -> None:
     if shutil.which("node") is None:
         assert "CI" not in os.environ, "CI must provide Node to run parse.js"
         pytest.skip("node not installed")
+    # parse.js imports fast-xml-parser from the rss Worker's own install, which
+    # check.sh's deps step makes and a bare pytest run does not.
+    if not (RSS_WORKER_DIR / "node_modules").exists():
+        assert "CI" not in os.environ, "CI must install workers/rss to run parse.js"
+        pytest.skip("bun install in workers/rss (node_modules missing)")
 
 
 def test_recent_count_is_inclusive_of_the_window_edge() -> None:
@@ -148,7 +154,7 @@ async def test_each_feed_is_fetched_at_its_own_url() -> None:
 
 
 def test_parse_with_worker_agrees_with_feedparser_on_a_clean_feed() -> None:
-    _require_node()
+    _require_parse_js()
     xml = _rss(
         ("Recent", "https://example.test/a?utm_source=x", _rfc822(RECENT)),
         ("Stale", "https://example.test/b", _rfc822(STALE)),
@@ -161,7 +167,7 @@ def test_parse_with_worker_agrees_with_feedparser_on_a_clean_feed() -> None:
 
 @pytest.mark.asyncio
 async def test_evaluate_feed_is_usable_when_both_parsers_find_a_recent_article() -> None:
-    _require_node()
+    _require_parse_js()
     xml = _rss(("Recent", "https://example.test/a", _rfc822(RECENT)))
     source = SourceConfig(name="Good Feed", url="https://example.test/feed.xml", tags=["news"])
 
@@ -175,7 +181,7 @@ async def test_evaluate_feed_is_usable_when_both_parsers_find_a_recent_article()
 
 @pytest.mark.asyncio
 async def test_evaluate_feed_drops_a_feed_with_nothing_recent() -> None:
-    _require_node()
+    _require_parse_js()
     xml = _rss(("Old", "https://example.test/a", _rfc822(STALE)))
     source = SourceConfig(name="Stale Feed", url="https://example.test/feed.xml")
 
@@ -196,7 +202,7 @@ async def test_evaluate_feed_drops_a_feed_only_one_parser_can_date() -> None:
     feedparser (`rss_source.py:97-100`) though an HTTP GET answers 200; this is that
     shape, built rather than fetched, so the check runs with no network at all.
     """
-    _require_node()
+    _require_parse_js()
     xml = (
         b'<?xml version="1.0"?><rss version="2.0"><channel>'
         b"<item><title>Odd date</title><link>https://example.test/a</link>"
@@ -253,7 +259,7 @@ async def test_evaluate_feed_reports_a_worker_parser_failure(monkeypatch) -> Non
 
 @pytest.mark.asyncio
 async def test_validate_catalog_preserves_order_and_runs_concurrently() -> None:
-    _require_node()
+    _require_parse_js()
     sources = [
         SourceConfig(name=f"Feed {i}", url=f"https://example.test/{i}.xml") for i in range(3)
     ]
