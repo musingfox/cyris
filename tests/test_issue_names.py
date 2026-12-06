@@ -110,8 +110,8 @@ def test_a_suppression_is_not_interested_in_zh_hant(tmp_path) -> None:
 
     assert "亮：標為沒興趣；越暗：剩餘時間越少；淡色：未標為沒興趣。" in lit
     assert "並標出每項沒興趣標記還剩多少時間。" in lit
-    assert "目前有標為沒興趣的文章，但都不在這張地圖的標籤附近。" in elsewhere
-    assert "目前沒有標為沒興趣的文章。" in none
+    assert "目前有生效中的沒興趣標記，但都不在這張地圖的標籤附近。" in elsewhere
+    assert "目前沒有生效中的沒興趣標記。" in none
     for page in (lit, elsewhere, none):
         assert "排除" not in page
         assert "壓制" not in page

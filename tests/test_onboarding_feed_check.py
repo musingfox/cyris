@@ -248,10 +248,7 @@ class TestARefusal:
             status, body = await _check(_server(), "https://empty.test/rss")
 
         assert status == 422
-        assert body["error"] == (
-            "The feed at https://empty.test/rss has no articles, "
-            "so there is nothing to read from it yet."
-        )
+        assert body["error"] == "The feed at https://empty.test/rss has no articles yet."
         assert feed.call_count == 1
 
     async def test_something_that_is_neither_page_nor_feed_is_not_a_feed(self) -> None:

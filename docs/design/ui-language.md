@@ -745,7 +745,7 @@ reload on a later step must keep the reader in the wizard. The same container se
   Publish hours have none (owner, 2026-11-17). Output language and Timezone are the selects settings has (§6 *settings*). Each opens on
   the browser's own value, the language its preference list reaches first by language and script, where the
   setting is unset or the deployment has no source yet (a hosted tenant starts on its operator's defaults,
-  not the reader's choice); such a field says `Detected from this browser, and not saved yet: Next saves it`,
+  not the reader's choice); such a field says `Detected from this browser; Next saves it`,
   and `Skip` leaves the setting as it was (owner, 2026-12-06). A step writes through the route `/settings` saves those fields with, so the store
   cannot tell the two pages apart.
 - **Back, Skip and Next** sit below the step in that order, two secondary buttons and one primary.

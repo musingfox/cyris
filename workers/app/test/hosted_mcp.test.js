@@ -797,7 +797,7 @@ describe("the reader host's MCP endpoint", () => {
 
     const { text } = await getDigest(token);
 
-    expect(parts(text).rest[0]).toBe("# Cyris 摘要，2026-12-05 08:05");
+    expect(parts(text).rest[0]).toBe("# Cyris 精選，2026-12-05 08:05");
     // The block's keys are identifiers, English whatever the language.
     expect(parts(text).keys).toEqual(KEYS);
     expect(text).toContain("## 專題");
@@ -1124,9 +1124,9 @@ describe("the block an MCP answer opens with", () => {
       "schedule: 07:00 daily",
       "next_issue: 2026-12-06 07:00",
       "---",
-      "# Cyris 摘要，2026-12-05 16:05",
+      "# Cyris 精選，2026-12-05 16:05",
     ]);
-    expect(parts(missing.text).rest).toEqual(["你的摘要在 2026-12-03 08:00 或之前沒有存下任何一期。", "你的摘要的第一期存於 2026-12-04 04:05。"]);
+    expect(parts(missing.text).rest).toEqual(["你的精選在 2026-12-03 08:00 或之前沒有存下任何一期。", "你的精選的第一期存於 2026-12-04 04:05。"]);
     expect(bad.text).toContain("不是 soon");
     expect(tool.description).toContain("at");
     expect(tool.description).not.toBe(translator("en")("mcp.tool_description"));
