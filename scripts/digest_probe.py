@@ -461,7 +461,8 @@ DIGEST_PRELUDE = (
 const showEveryLayer = () => $$("main > *, .masthead, .footer")
   .forEach((e) => { e.hidden = false; });
 const signedIn = () => (showEveryLayer(), waitFor(() => {
-  const groups = $$(".vote-group");
+  // A closed dialog's vote group is not laid out; it opens with its card.
+  const groups = $$(".vote-group").filter((g) => !g.closest("dialog:not([open])"));
   return groups.length && groups.every(visible);
 }, "the vote buttons"));
 // The layered page as a reader gets it: the sections that are layers, the one shown,
@@ -523,7 +524,8 @@ const titleOverrun = () => {
 };
 const besideMeta = (group) => {
   const before = group.previousElementSibling;
-  if (!before) return "nothing before the vote group";
+  // A sand card's meta holds the votes alone: its sources moved into the topic dialog.
+  if (!before) return group.parentElement.matches(".meta") ? "" : "nothing before the vote group";
   const a = group.getBoundingClientRect();
   const b = before.getBoundingClientRect();
   return a.top < b.bottom && b.top < a.bottom
@@ -1343,9 +1345,9 @@ def _layer_counts() -> list[tuple[str, int]]:
     """Each layer the fixture has, in page order, with its item count."""
     layers = layer_by_lane(content())
     return [
-        ("Stories", len(layers.pebbles)),
+        ("Features", len(layers.pebbles)),
         ("Topics", len(layers.sand)),
-        ("Glance", len(layers.water)),
+        ("Briefs", len(layers.water)),
     ]
 
 
@@ -1388,7 +1390,7 @@ _CHECKS += [
             width=width,
             act="await layered(); await frames();",
             script=f"""
-                expectShown("Stories");
+                expectShown("Features");
                 expect(!isHidden($(".masthead")), "the masthead is hidden");
                 expect(isHidden($(".footer")), "the footer shows on the first layer");
                 const where = $(".layer-where").textContent;
@@ -1437,7 +1439,7 @@ _CHECKS += [
         ),
         script="""
             expect(atLayerBottom(), `stopped at ${scrollY}, short of the layer's end`);
-            expectShown("Stories");
+            expectShown("Features");
         """,
         sabotage=SWITCHED,
     ),
@@ -1450,7 +1452,7 @@ _CHECKS += [
         gestures=({"wait": 200}, {"key": "ArrowDown"}),
         script=f"""
             await frames();
-            expectShown("Stories");
+            expectShown("Features");
             const hint = $(".layer-edge.down .layer-pull");
             expect(!isHidden(hint), "no hint at the armed edge");
             const text = $(".label", hint).textContent;
@@ -1481,7 +1483,7 @@ _CHECKS += [
         gestures=({"wait": 200}, {"hold": "ArrowDown", "repeats": 20}, {"wait": 100}),
         script="""
             expect(atLayerBottom(), `the held key stopped at ${scrollY}, short of the end`);
-            expectShown("Stories");
+            expectShown("Features");
         """,
         sabotage="""addEventListener("keydown", (e) => {
             if (e.repeat) $(".layer-skip").click();
@@ -1533,9 +1535,9 @@ _CHECKS += [
                 {"release": True},
             ),
             script="""
-                await waitFor(() => same(shownLayers(), ["Stories"]), "the Stories layer shown");
+                await waitFor(() => same(shownLayers(), ["Features"]), "the Features layer shown");
                 await frames();
-                expectShown("Stories");
+                expectShown("Features");
                 expect(isHidden(layerSections()[1]), "the Topics layer still shows");
                 expect(scrollY > 0 && atLayerBottom(), `back landed at ${scrollY}, not the end`);
             """,
@@ -1560,9 +1562,9 @@ _CHECKS += [
             """,
             gestures=gestures,
             script=f"""
-                await waitFor(() => same(shownLayers(), ["Stories"]), "the Stories layer shown");
+                await waitFor(() => same(shownLayers(), ["Features"]), "the Features layer shown");
                 await frames();
-                expectShown("Stories");
+                expectShown("Features");
                 const items = $$(".featured-item");
                 const last = items[items.length - 1];
                 expectFocusOn(last);
@@ -1600,7 +1602,7 @@ _CHECKS += [
             """,
             gestures=gestures,
             script=f"""
-                await waitFor(() => same(shownLayers(), ["Stories"]), "the Stories layer shown");
+                await waitFor(() => same(shownLayers(), ["Features"]), "the Features layer shown");
                 await frames();
                 const items = $$(".featured-item");
                 const last = items[items.length - 1];
@@ -1638,7 +1640,7 @@ _CHECKS += [
             width=width,
             act="await layered();" + ("" if when == "on-load" else ' location.hash = "#topic-2";'),
             script=f"""
-                const name = {json.dumps("Glance" if when == "on-load" else "Topics")};
+                const name = {json.dumps("Briefs" if when == "on-load" else "Topics")};
                 await waitFor(() => same(shownLayers(), [name]), `the ${{name}} layer shown`);
                 await frames();
                 expectShown(name);
@@ -1729,7 +1731,7 @@ _CHECKS += [
                   `${ctx.loads} pictures loaded and ${ctx.errors} failed near the end`);
                 expect(ctx.seen.includes("Topics"), `the pull never showed Topics: ${ctx.seen}`);
                 await frames();
-                expectShown("Stories");
+                expectShown("Features");
                 expect(scrollY > 0 && atLayerBottom(), `back landed at ${scrollY}, not the end`);
                 const items = $$(".featured-item");
                 const last = items[items.length - 1].getBoundingClientRect();
