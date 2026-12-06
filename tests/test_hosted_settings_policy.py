@@ -134,7 +134,7 @@ def test_the_legal_pages_tokens_are_the_specs() -> None:
     assert used == {name: declared[name] for name in used}
 
 
-# The sign-in page's own sheet: the same tokens, no web font, and the raised card of §6 sign-in
+# The sign-in page's own sheet: the same tokens, no web font, and the raised card of §6 account
 # (owner, 2026-12-06).
 def test_the_sign_in_pages_tokens_are_the_specs() -> None:
     declared = dict(re.findall(r"(--[\w-]+):\s*([^;}\n]+?)\s*;", TOKENS.read_text("utf-8")))
