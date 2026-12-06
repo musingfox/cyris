@@ -82,8 +82,9 @@ class _Store:
     def __init__(self, rows: list[StoredArticle]) -> None:
         self._rows = rows
 
-    def list_articles(self, state=None, limit=100, **_kw) -> list[StoredArticle]:
-        return [a for a in self._rows if state is None or a.state == state][:limit]
+    def list_stamped(self, state) -> list[StoredArticle]:
+        rows = [a for a in self._rows if a.state == state and a.triaged_at]
+        return sorted(rows, key=lambda a: a.triaged_at, reverse=True)
 
 
 class _Embedder:
