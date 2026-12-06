@@ -310,6 +310,7 @@ DIGEST_URL = f"https://cyris.example/{ISSUE_DATE}-{ISSUE_PERIOD}"
 # named by no period, so the key a check reads is the run's and the link's.
 PLAN_TODAY = translator("en")("onboarding.plan_today")
 PUBLISHED = translator("en")("onboarding.issue_published")
+NO_SOURCES = translator("en")("onboarding.plan_no_sources")
 BUILDING = "Building the first issue:"
 ARCHIVE_URL = "https://cyris.example/"
 FAILURE = "RuntimeError: the Gemini key was refused"
@@ -1923,9 +1924,9 @@ _CHECKS: list[Check] = [
             await loaded();
             await issueRead();
         """,
-        script="""
+        script=f"""
             expect(visible($("#o-issue-plan")), "nothing says there is no source");
-            expect(plan().includes("no sources yet"), `plan: ${plan()}`);
+            expect(plan().includes({json.dumps(NO_SOURCES)}), `plan: ${{plan()}}`);
             expect(!visible($("#o-start")), "Start shows with no source to read");
         """,
         sabotage="""$("#o-issue-plan").hidden = true;""",

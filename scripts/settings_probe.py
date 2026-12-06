@@ -227,6 +227,13 @@ PROBE_VALUES = {key: _PROBE_VALUES[key] for key in GRADE_D_KEYS}
 # The page's words as the catalog of the stored language gives them, so a check reads
 # what the page says in the language its fixture stores, not an English literal.
 PAGE = translator(PROBE_VALUES["digest.output_language"])
+# The words a failed hours save puts before its error.
+HOURS_NOT_SAVED = json.dumps(PAGE("settings.hours_not_saved", error=""))
+
+
+def hour_saved(hour: str) -> str:
+    """The words a saved single publish hour starts its notice with, as a JS string."""
+    return json.dumps(PAGE("settings.hour_saved", morning=hour, note="").rstrip())
 
 
 @dataclass
@@ -1470,16 +1477,16 @@ CHECKS: list[Check] = [
             saveOf("digest").click();
             await waitFor(() => settled(noticeOf("digest")), "the notice");
         """,
-        script="""
+        script=f"""
             const field = $("#hours-error"), text = field.textContent;
             expect(visible(field) && text === "Evening needs a whole hour from 0 to 23.",
-              `beside the hours: ${visible(field) && text}`);
+              `beside the hours: ${{visible(field) && text}}`);
             expect($("#evening").classList.contains("invalid"), "Evening is not marked");
             expect(!$("#morning").classList.contains("invalid"), "Morning is marked");
             const notice = noticeOf("digest");
             expect(notice.classList.contains("err")
-              && notice.textContent.startsWith("Digest hours not saved: Evening needs"),
-              `notice: ${notice.textContent}`);
+              && notice.textContent.startsWith({HOURS_NOT_SAVED} + "Evening needs"),
+              `notice: ${{notice.textContent}}`);
             expect(navOf("digest").classList.contains("dirty"), "Digest lost its dirty mark");
         """,
         sabotage="""$("#hours-error").hidden = true;""",
@@ -1948,14 +1955,14 @@ CHECKS: list[Check] = [
             saveOf("digest").click();
             await waitFor(() => settled(noticeOf("digest")), "the save");
         """,
-        script="""
+        script=f"""
             const notice = noticeOf("digest"), lines = notice.textContent.split("\\n");
-            expect(notice.classList.contains("err"), `not an error: ${notice.textContent}`);
-            expect(lines.length === 2 && lines[0].startsWith("Digest hours not saved: ")
-              && lines[0].length > "Digest hours not saved: ".length, `lines: ${lines}`);
-            expect(lines[1].startsWith("Style: Short."), `lines: ${lines}`);
+            expect(notice.classList.contains("err"), `not an error: ${{notice.textContent}}`);
+            expect(lines.length === 2 && lines[0].startsWith({HOURS_NOT_SAVED})
+              && lines[0].length > {HOURS_NOT_SAVED}.length, `lines: ${{lines}}`);
+            expect(lines[1].startsWith("Style: Short."), `lines: ${{lines}}`);
             expect(!saveOf("digest").disabled, "the digest Save was disabled");
-            expect($("#morning").value === "25", `morning: ${$("#morning").value}`);
+            expect($("#morning").value === "25", `morning: ${{$("#morning").value}}`);
             setValue($("#style-prompt"), "x");
             expect(navOf("digest").classList.contains("dirty"), "the failed hours look saved");
         """,
@@ -3958,7 +3965,7 @@ CHECKS += [
             expect(ids.includes(line.id), `described by: ${{ids}}`);
             expect(same(window.__hours || [], ["09:00"]), `sent: ${{window.__hours}}`);
             const notice = noticeOf("digest").textContent;
-            expect(notice.startsWith("Digest hour: 09:00."), `notice: ${{notice}}`);
+            expect(notice.startsWith({hour_saved("09:00")}), `notice: ${{notice}}`);
         """,
         # Installed after the preload, so it rewrites its answer: the plan holds two hours.
         sabotage_preload=answer_settings("data.limits = {...data.limits, digest_times_max: 2};"),
@@ -3999,10 +4006,10 @@ CHECKS += [
             saveOf("digest").click();
             await waitFor(() => settled(noticeOf("digest")), "the save");
         """,
-        script="""
-            expect(same(window.__hours || [], ["08:00"]), `sent: ${window.__hours}`);
+        script=f"""
+            expect(same(window.__hours || [], ["08:00"]), `sent: ${{window.__hours}}`);
             const notice = noticeOf("digest").textContent;
-            expect(notice.startsWith("Digest hour: 08:00."), `notice: ${notice}`);
+            expect(notice.startsWith({hour_saved("08:00")}), `notice: ${{notice}}`);
         """,
         sabotage_preload=answer_settings("data.limits = {...data.limits, digest_times_min: 2};"),
     ),
