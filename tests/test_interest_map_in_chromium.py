@@ -129,6 +129,9 @@ for (const motion of job.motions) {{
   await call('Input.dispatchMouseEvent',
     {{ type: 'mouseMoved', x: drawn.pointAt.x, y: drawn.pointAt.y, button: 'none', buttons: 0 }});
   await sleep(job.settle);
+  await settled(
+    "document.getAnimations().every((a) => !(a instanceof CSSTransition) || " +
+    "a.playState === 'finished')");
   seen[motion] = {{ ...drawn, hovered: await evaluate({json.dumps(HOVERED)}) }};
 }}
 seen.errors = errors;
