@@ -52,6 +52,11 @@ PLAIN_KEYS: tuple[str, ...] = tuple(
 # grade A: the product owner's two: the operator sets the key, or the reader's plan does not
 # include it (ADR-0043).
 LockReason = Literal["operator-set", "plan-limit"]
+# Why the wizard's last step fails, as the code its routes answer with; the catalogs word each
+# as `first_issue_error.<code>`, so the raw exception reaches the log and never the reader.
+FirstIssueError = Literal[
+    "no_run_log", "schedule_unreadable", "state_unreadable", "run_not_started"
+]
 
 
 def _keys_on(route: str) -> tuple[str, ...]:
@@ -199,6 +204,10 @@ def _no_table(error: str) -> web.Response:
     return web.json_response({"ok": False, "error": error}, status=409)
 
 
+def _first_issue_refusal(code: FirstIssueError, status: int) -> web.Response:
+    return web.json_response({"ok": False, "code": code}, status=status)
+
+
 def _feed_problem(t: Translator, health: FeedHealth, problem: str) -> str:
     """One finding of `FeedHealth.findings`, in `t`'s words."""
     if problem == "failing":
@@ -332,6 +341,7 @@ SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "settings_option.schedule_none",
     *(f"source_type.{source_type}" for source_type in get_args(SourceType)),
     *(f"lock_reason.{reason}" for reason in get_args(LockReason)),
+    *(f"first_issue_error.{code}" for code in get_args(FirstIssueError)),
 )
 # Every catalog key a container page script formats, all pages' scripts together:
 # `tests/test_catalog_coverage.py` holds it equal to what those scripts call `t` with.
@@ -1681,36 +1691,23 @@ class TriageServer:
         from cyris.service_layer.schedule import first_issue_key, validate_schedule
 
         if self._run_log is None or self._digest_store is None or self._source_store is None:
-            return web.json_response(
-                {
-                    "ok": False,
-                    "error": "This deployment keeps no run log to wait on "
-                    '(store backend is neither "sqlite" nor "d1").',
-                },
-                status=409,
-            )
+            return _first_issue_refusal("no_run_log", 409)
         timezone = self._values.get("general.timezone")
         times = self._values.get("general.digest_schedule")
         try:
             now = self._clock().astimezone(ZoneInfo(str(timezone)))
             date, period = first_issue_key(now, times)
             hours = validate_schedule(times)
-        except (ValueError, TypeError, ZoneInfoNotFoundError) as e:
-            return web.json_response(
-                {
-                    "ok": False,
-                    "error": f"The publish hours or the timezone cannot be read ({e}). "
-                    "Fix them on the first two steps, then come back.",
-                },
-                status=409,
-            )
+        except (ValueError, TypeError, ZoneInfoNotFoundError):
+            logger.warning("The publish hours or the timezone cannot be read", exc_info=True)
+            return _first_issue_refusal("schedule_unreadable", 409)
         try:
             sources = len(self._effective_sources())
             published = (date, period) in self._digest_store.issues()
             run = self._run_log.newest()
-        except Exception as e:  # noqa: BLE001 - the reason belongs in the response
+        except Exception:  # noqa: BLE001 - the reason belongs in the log
             logger.warning("Could not read the first issue's state", exc_info=True)
-            return web.json_response({"ok": False, "error": str(e)}, status=500)
+            return _first_issue_refusal("state_unreadable", 500)
         return web.json_response(
             {
                 "ok": True,
@@ -1750,9 +1747,9 @@ class TriageServer:
             return web.json_response({"error": error}, status=status)
         try:
             self._start_run(period, date)
-        except OSError as e:
+        except OSError:
             logger.warning("Could not start cyris run", exc_info=True)
-            return web.json_response({"error": f"could not start cyris run: {e}"}, status=500)
+            return web.json_response({"code": "run_not_started"}, status=500)
         at = self._clock().astimezone(UTC).isoformat(timespec="milliseconds")
         return web.json_response({"started": "run", "at": at.replace("+00:00", "Z")})
 

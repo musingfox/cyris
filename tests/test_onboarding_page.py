@@ -405,6 +405,15 @@ class TestItWritesWhatTheSettingsFormWrites:
         assert "await startRun(ISSUE.period, ISSUE.date);" in start[1]
         assert start[1].index("planIssue(ISSUE, retry)") < start[1].index("startRun(")
 
+    def test_the_last_steps_refusals_are_worded_from_their_code(self) -> None:
+        """A refusal's code, never the server's own words, is what the reader is shown."""
+        get_json = re.search(r"async function getJson.*?\n\}", ONBOARDING_JS, re.S)[0]
+        start_run = re.search(r"async function startRun.*?\n\}", ONBOARDING_JS, re.S)[0]
+
+        for reader in (get_json, start_run):
+            assert "t(`first_issue_error.${data.code}`)" in reader
+            assert reader.index("data.code") < reader.index("data.error")
+
     def test_skipping_the_last_step_leaves_through_finish(self) -> None:
         handler = re.search(SKIP_HANDLER, ONBOARDING_JS, re.S)
         assert handler, "no Skip handler"
