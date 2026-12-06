@@ -236,11 +236,11 @@ const PAGES = {
 // site bar, the label, display, heading, body and small roles, the notice and the section marker
 // (§6 *document*). No web font: the page loads nothing from another site.
 const STYLE = `
-:root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--border:#1f1f2e;--border-strong:#2a2a40;
+:root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border:#1f1f2e;--border-strong:#2a2a40;
 --text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;--accent-tint:rgba(198, 255, 61, 0.07);
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-12:48px;--s-16:64px;--s-20:80px;
 --font-sans:'Geist', system-ui, -apple-system, sans-serif;--font-mono:'Geist Mono', ui-monospace, monospace;
---type-scale:1;--t-fast:150ms ease-out;--bar-h:60px;--measure:640px}
+--type-scale:1;--r-tag:999px;--r-field:12px;--t-fast:150ms ease-out;--bar-h:60px;--measure:640px}
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 .site-bar{position:sticky;top:0;z-index:10;height:var(--bar-h);background:rgba(7, 7, 10, .88);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border-bottom:1px solid color-mix(in srgb, var(--border-strong) 55%, transparent)}
@@ -258,17 +258,19 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 .label{font-family:var(--font-mono);font-weight:500;font-size:calc(12px * var(--type-scale));text-transform:uppercase;letter-spacing:.1em;color:var(--text-dim)}
 .page{max-width:960px;margin:0 auto;padding:var(--s-12) var(--s-4) var(--s-20)}
 .page-head{display:grid;gap:var(--s-4);margin-bottom:var(--s-12)}
-.display{font-weight:500;font-size:calc(clamp(46px, 7vw, 84px) * var(--type-scale));line-height:1;letter-spacing:-.02em;text-wrap:balance}
-.heading{font-weight:600;font-size:calc(24px * var(--type-scale));letter-spacing:-.015em;line-height:1.3;color:var(--text)}
+.display{font-weight:600;font-size:calc(clamp(36px, 5.2vw, 56px) * var(--type-scale));line-height:1.06;letter-spacing:-.035em;text-wrap:balance}
+html[lang^="zh"] .display{line-height:1.18;letter-spacing:-.015em}
+.heading{font-weight:600;font-size:calc(24px * var(--type-scale));letter-spacing:-.025em;line-height:1.3;color:var(--text)}
+html[lang^="zh"] .heading{letter-spacing:-.01em}
 .small{font-size:calc(14px * var(--type-scale));line-height:1.5;color:var(--text-dim)}
-.notice{max-width:var(--measure);padding:var(--s-2) var(--s-3);border-left:2px solid var(--accent);background:var(--accent-tint);font-size:calc(14px * var(--type-scale));line-height:1.5;display:grid;gap:var(--s-2)}
+.notice{max-width:var(--measure);padding:var(--s-3) var(--s-4);border-radius:var(--r-field);border-left:2px solid var(--accent);background:var(--accent-tint);font-size:calc(14px * var(--type-scale));line-height:1.5;display:grid;gap:var(--s-2)}
 .versions{display:flex;flex-wrap:wrap;gap:var(--s-5)}
-.versions a{text-decoration:none}
+.versions a{padding:var(--s-1) var(--s-3);border:1px solid var(--border-strong);border-radius:var(--r-tag);background:color-mix(in srgb, var(--surface-2) 75%, transparent);font-family:var(--font-sans);font-size:calc(13px * var(--type-scale));letter-spacing:0;text-transform:none;text-decoration:none}
 .versions a:hover{color:var(--text)}
 .section-marker{display:flex;align-items:center;gap:var(--s-3)}
 .section-marker::before{content:"";width:24px;height:1px;background:var(--accent)}
 .doc{max-width:var(--measure);font-size:calc(18px * var(--type-scale));line-height:1.65;color:var(--text-dim)}
-.doc + .doc{margin-top:var(--s-16);padding-top:var(--s-12);border-top:1px solid var(--border)}
+.doc + .doc{margin-top:var(--s-16);padding-top:var(--s-12);border-top:1px solid color-mix(in srgb, var(--border) 65%, transparent)}
 .doc > * + *{margin-top:var(--s-6)}
 .doc section > * + *{margin-top:var(--s-3)}
 .doc ul{padding-left:var(--s-6);display:grid;gap:var(--s-3)}

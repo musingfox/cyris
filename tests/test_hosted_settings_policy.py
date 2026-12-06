@@ -134,6 +134,26 @@ def test_the_legal_pages_tokens_are_the_specs() -> None:
     assert used == {name: declared[name] for name in used}
 
 
+# The sign-in page's own sheet: the same tokens, no web font, and the raised card of §6 sign-in
+# (owner, 2026-12-06).
+def test_the_sign_in_pages_tokens_are_the_specs() -> None:
+    declared = dict(re.findall(r"(--[\w-]+):\s*([^;}\n]+?)\s*;", TOKENS.read_text("utf-8")))
+    source = (WORKER / "hosted_login.js").read_text("utf-8")
+    sheet = source.split("const STYLE =", 1)[1].split(";\n", 1)[0]
+    root = sheet.split("}", 1)[0]
+    used = {
+        name: value.strip().strip('"')
+        for name, value in re.findall(r"(--[\w-]+):([^;}]+)", root)
+        if name not in ("--font-sans", "--font-mono")
+    }
+
+    assert used
+    assert used == {name: declared[name] for name in used}
+    assert "border-radius:var(--r-step)" in sheet
+    assert "box-shadow:var(--shadow-card)" in sheet
+    assert "border-radius:var(--r-tag)" in sheet
+
+
 # The sign-in mail's dark colours and shared spacing, in one `const TOKENS`; its light colours are
 # email_palette.json's, which it imports.
 def test_the_sign_in_mails_tokens_are_the_specs() -> None:

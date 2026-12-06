@@ -117,16 +117,21 @@ export function createSignIn({ issue, mail, from, domain }) {
   };
 }
 
+// The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. No web
+// font: the page's policy loads nothing from another site, so it keeps the system faces.
 const STYLE =
-  ":root{--bg:#07070a;--surface:#11111a;--border:#1f1f2e;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
-  "--r-control:6px;--font-sans:system-ui,-apple-system,sans-serif}" +
+  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
+  "--r-tag:999px;--r-field:12px;--r-step:24px;" +
+  "--glow-primary:0 0 28px -8px color-mix(in srgb, var(--accent) 50%, transparent);--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
+  "--font-sans:system-ui,-apple-system,sans-serif;--font-mono:ui-monospace,monospace}" +
   "*{margin:0;padding:0;box-sizing:border-box}" +
   "body{background:var(--bg);color:var(--text);font:16px/1.5 var(--font-sans);display:grid;place-items:center;min-height:100vh;padding:24px}" +
-  "main{width:100%;max-width:420px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-control);padding:32px}" +
-  "h1{font-size:20px;margin-bottom:16px}p{color:var(--text-dim);margin-bottom:16px}" +
-  "label{display:block;font-size:13px;color:var(--text-dim);margin-bottom:8px}" +
-  "input{width:100%;padding:10px 12px;margin-bottom:16px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:var(--r-control);font:inherit}" +
-  "button{padding:10px 16px;background:var(--accent);color:var(--bg);border:0;border-radius:var(--r-control);font:inherit;font-weight:600;cursor:pointer}" +
+  "main{width:100%;max-width:440px;background:color-mix(in srgb, var(--bg-elev) 90%, var(--surface));border:1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);border-radius:var(--r-step);padding:32px;box-shadow:var(--shadow-card)}" +
+  "h1{font-size:24px;font-weight:600;letter-spacing:-.025em;line-height:1.3;margin-bottom:16px}p{color:var(--text-dim);margin-bottom:16px}" +
+  "label{display:block;font-family:var(--font-mono);font-size:12px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px}" +
+  "input{width:100%;height:48px;padding:0 16px;margin-bottom:16px;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--r-field);font:inherit}" +
+  "input:focus{border-color:var(--accent)}" +
+  "button{height:46px;padding:0 24px;background:var(--accent);color:var(--bg);border:1px solid var(--accent);border-radius:var(--r-tag);font:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;box-shadow:var(--glow-primary)}" +
   "a{color:var(--accent)}.legal{margin:24px 0 0;font-size:13px}";
 
 // Moves the link's token from the fragment into the form, then drops the fragment from the
