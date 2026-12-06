@@ -294,19 +294,30 @@ RUNNER = """
 import { pathToFileURL } from "node:url";
 const [module, url, status, catalog, calls] = process.argv.slice(2);
 const fetched = [];
+const notices = [];
 globalThis.document = {
   querySelector: (selector) =>
     selector === 'meta[name="i18n-catalog"]' ? { content: url } : null,
+  createElement: () => ({
+    attributes: {},
+    setAttribute(name, value) { this.attributes[name] = value; },
+  }),
+  body: {
+    prepend: (node) => notices.push({
+      role: node.attributes.role, className: node.className, text: node.textContent,
+    }),
+  },
 };
 globalThis.fetch = async (input) => {
   fetched.push(String(input));
+  if (status === "offline") throw new TypeError("Failed to fetch");
   return new Response(catalog, { status: Number(status) });
 };
 let t;
 try {
   ({ t } = await import(pathToFileURL(module).href));
 } catch (error) {
-  console.log(JSON.stringify({ fetched, error: String(error.message) }));
+  console.log(JSON.stringify({ fetched, notices, error: String(error.message) }));
   process.exit(0);
 }
 const results = JSON.parse(calls).map(([key, values]) => {
@@ -316,13 +327,17 @@ const results = JSON.parse(calls).map(([key, values]) => {
     return { error: String(error.message) };
   }
 });
-console.log(JSON.stringify({ fetched, results }));
+console.log(JSON.stringify({ fetched, notices, results }));
 """
 URL = "/static/i18n/en.json"
 
 
 def _in_browser(
-    tmp_path: Path, catalog: dict, calls: list, url: str = URL, status: int = 200
+    tmp_path: Path,
+    catalog: dict,
+    calls: list,
+    url: str = URL,
+    status: int | str = 200,
 ) -> dict:
     bun = shutil.which("bun")
     if bun is None:
@@ -364,6 +379,31 @@ def test_the_browser_formatter_throws_when_the_file_is_not_served(tmp_path) -> N
 
     assert answer["fetched"] == [URL]
     assert "404" in answer["error"]
+
+
+def _assert_one_refresh_notice(answer: dict) -> None:
+    assert [(n["role"], n["className"]) for n in answer["notices"]] == [("alert", "notice err")]
+    assert "refresh" in answer["notices"][0]["text"].lower()
+
+
+@pytest.mark.parametrize(
+    ("catalog", "status"),
+    [({}, 404), ({}, "offline")],
+    ids=["not served", "network down"],
+)
+def test_the_page_shows_a_refresh_notice_when_the_catalog_does_not_load(
+    tmp_path, catalog, status
+) -> None:
+    answer = _in_browser(tmp_path, catalog, [], status=status)
+
+    assert "error" in answer
+    _assert_one_refresh_notice(answer)
+
+
+def test_the_page_shows_no_notice_when_the_catalog_loads(tmp_path) -> None:
+    answer = _in_browser(tmp_path, {}, [])
+
+    assert answer["notices"] == []
 
 
 def test_the_browser_formatter_throws_on_a_missing_variable_and_isolates_nothing(
