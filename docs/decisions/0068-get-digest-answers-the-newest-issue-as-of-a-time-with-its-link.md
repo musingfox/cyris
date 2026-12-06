@@ -25,8 +25,7 @@ shape, for two reasons.
   whole job of `get_digest`. Cyris filters information; it does not keep records. Reading past
   issues is not this tool's job: a later tool, or an API, is, and neither is in this record.
 * **Issue times vary.** A reader changes their schedule, and the system may produce an issue several
-  times a day: a self-hosted edition has no limit, and only the hosted beta locks a tenant to one
-  issue a day, or two when the operator allows it
+  times a day: the hosted beta locks a tenant to one issue a day, or two when the operator allows it
   ([ADR-0042](0042-a-hosted-tenant-makes-one-digest-a-day-unless-allowed-two.md)). An issue is
   therefore found by the time it was really saved, never by a schedule, a period or a clock hour.
 
@@ -111,9 +110,7 @@ and the block says `time_zone: UTC`.
 Of the issues the reader's site shows, as ADR-0067 decides (`PUBLISHED_ISSUES`), the **newest issue
 whose `saved_at` is at or before `at`**, newest saved first. The read is one plain comparison of the
 row's `saved_at` as epoch seconds (`TenantDb.digestIssue`), so the issue is found by its real save
-time, whatever the schedule was when it was made. The reader's `/` is the same read with `at` of
-now.
-
+time, whatever the schedule was when it was made.
 When there is none, because `at` is before the first issue or the tenant has no issue, the answer is
 a tool error with the block, without its `issue` and `issue_url` lines, and a line that says no issue
 is saved at or before that time. When issues exist, a second line gives the time of the first one.
@@ -178,7 +175,7 @@ why an issue's time is later than its scheduled hour. The tool's description say
 * **No recent list.** A list of recent issues was there for the agent to copy a date and a time
   from. With one `at` there is nothing to copy, so `recent_issues` and its constant are gone.
 * **No `period`.** Whether an issue is a morning or an evening one is a storage key, not a property
-  an agent can rely on: a tenant may have one issue a day or, on a self-hosted edition, any number.
+  an agent can rely on: a tenant may have one issue a day or two, and the number may grow.
 * **No `date` and `time`.** They named an issue by a clock hour of a date, which fails when a reader
   changes their schedule and needs the recent list to be usable. `at` finds an issue by when it was
   really saved.
