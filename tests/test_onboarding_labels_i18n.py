@@ -316,8 +316,8 @@ FORMATTED = [
     ("onboarding.added_some", {"added": 0, "picked": 3, "failed": 3}),
     ("onboarding.hour_needed", {"which": "morning"}),
     ("onboarding.hour_needed", {"which": "both"}),
-    ("onboarding.recorded_votes", {"count": 1, "up": 1, "down": 0}),
-    ("onboarding.saved_advanced", {"count": 2, "note": "Saved."}),
+    ("onboarding.votes_gone", {"count": 1}),
+    ("onboarding.votes_gone", {"count": 3}),
 ]
 
 

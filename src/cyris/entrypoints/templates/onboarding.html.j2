@@ -101,12 +101,13 @@
         <label class="label" for="o-output-language">{{ t("settings_field.digest.output_language") }}</label>
         <p class="small">{{ t("settings_help.digest.output_language") }}</p>
         <select class="select" id="o-output-language"></select>
+        <p class="small" id="o-language-detected" hidden>{{ t("onboarding.detected") }}</p>
       </div>
       <div class="field">
         <label class="label" for="o-timezone">{{ t("settings_field.general.timezone") }}</label>
         <p class="small">{{ t("settings_help.general.timezone") }}</p>
         <select class="select" id="o-timezone"></select>
-        <p class="small" id="o-timezone-detected" hidden>{{ t("onboarding.timezone_detected") }}</p>
+        <p class="small" id="o-timezone-detected" hidden>{{ t("onboarding.detected") }}</p>
       </div>
     </section>
 

@@ -93,16 +93,30 @@ const stepOf = () => {
   return STEPS.includes(step) ? step : STEPS[0];
 };
 
-const hideNotice = () => { $("o-result").hidden = true; };
+// A busy notice waits this long before it shows, so a save that answers at once
+// never flashes one.
+// grade A: under the half second a reader notices as a wait.
+const BUSY_DELAY_MS = 400;
+let busyTimer = null;
+
+const hideNotice = () => {
+  clearTimeout(busyTimer);
+  $("o-result").hidden = true;
+};
 
 // A "busy" notice says what a save is doing while it is out; its result replaces it.
 function show(kind, text) {
+  clearTimeout(busyTimer);
   const el = $("o-result");
-  el.className = kind === "err" ? "notice err" : "notice";
-  if (kind === "busy") el.setAttribute("aria-busy", "true");
-  else el.removeAttribute("aria-busy");
-  el.textContent = text;
-  el.hidden = false;
+  const draw = () => {
+    el.className = kind === "err" ? "notice err" : "notice";
+    if (kind === "busy") el.setAttribute("aria-busy", "true");
+    else el.removeAttribute("aria-busy");
+    el.textContent = text;
+    el.hidden = false;
+  };
+  if (kind === "busy" && el.hidden) busyTimer = setTimeout(draw, BUSY_DELAY_MS);
+  else draw();
 }
 
 // The opening (ui-language.md §6 onboarding) shows while the hash is empty: it
@@ -569,8 +583,6 @@ async function post(url, body) {
 const changed = (ids) => ids.filter((id) => $(id).value !== loaded.get(id));
 const keep = (ids) => ids.forEach((id) => loaded.set(id, $(id).value));
 const fieldOf = (ids, keys, field) => ids.filter((id) => keys[id] === field);
-// The registry's label, or the key itself when the settings read never answered.
-const labelOf = (key) => REGISTRY[key]?.label ?? key;
 
 // Each save answers the line to show when it stored something, "" when the step
 // was left as it was loaded, or throws with what to tell the reader.
@@ -583,11 +595,12 @@ async function saveLanguage() {
     const data = await post("/api/settings/values", {values});
     keep(ids);
     relanguage = data.ui_lang != null && data.ui_lang !== document.documentElement.lang;
-    // Stored now, so no longer only detected.
-    if (ids.includes("o-timezone")) $("o-timezone-detected").hidden = true;
-    const parts = ids.map((id) => t("onboarding.saved_value",
-      {label: labelOf(PLAIN[id]), value: String(data.values[PLAIN[id]])}));
-    return t("onboarding.saved_values", {values: listOf(parts), note: data.note});
+    // Stored now, so no longer only detected, and never offered over again in this tab.
+    for (const id of ids) $(DETECTED[id]).hidden = true;
+    try {
+      sessionStorage.setItem(LANGUAGE_SAVED_KEY, "1");
+    } catch {}
+    return "";
   } catch (err) {
     mark(err.field ? fieldOf(ids, PLAIN, err.field) : ids);
     throw err;
@@ -610,7 +623,7 @@ async function saveSchedule() {
   try {
     const data = await post("/api/settings/schedule", {times});
     keep(offered);
-    return t("onboarding.saved_hours", {hours: listOf(data.times), note: data.note});
+    return "";
   } catch (err) {
     mark(sent);
     throw err;
@@ -621,7 +634,7 @@ async function saveSchedule() {
 // mail pair, each tried on its own. An empty field saves nothing over a stored
 // value; what this deployment has never set is turned off instead, as Skip does.
 async function saveNotify() {
-  const lines = [], problems = [];
+  const problems = [];
   if (changed([WEBHOOK]).length && $(WEBHOOK).value.trim()) {
     show("busy", t("settings.checking_discord"));
     try {
@@ -629,7 +642,6 @@ async function saveNotify() {
       const data = await post("/api/settings/notify", {discord_webhook_url: $(WEBHOOK).value});
       keep([WEBHOOK]);
       if (VALUES) VALUES["notify.discord_webhook_url"] = data.discord_webhook_url;
-      lines.push(`${data.detail} ${data.note}`);
     } catch (err) {
       mark([WEBHOOK]);
       problems.push(err.message);
@@ -648,15 +660,14 @@ async function saveNotify() {
       const data = await post("/api/settings/email", {email_to: to, email_from: from});
       keep(mail);
       if (VALUES) Object.assign(VALUES, {"notify.email_to": to.trim(), "notify.email_from": from.trim()});
-      lines.push(data.detail ? `${data.detail} ${data.note}` : data.note);
     } catch (err) {
       mark(err.field ? fieldOf(mail, MAIL, err.field) : mail);
       problems.push(err.message);
     }
   }
   if (problems.length) throw new Error(problems.join("\n"));
-  lines.push(await notifyOffWhereUnset());
-  return lines.filter(Boolean).join("\n");
+  await notifyOffWhereUnset();
+  return "";
 }
 
 // A run stops on a notification setting that was never set, so leaving the step,
@@ -666,18 +677,15 @@ async function saveNotify() {
 async function notifyOffWhereUnset() {
   await SETTINGS_LOADED;
   if (!VALUES) return "";
-  const lines = [];
   if (VALUES["notify.discord_webhook_url"] == null) {
-    const data = await post("/api/settings/notify", {off: true});
+    await post("/api/settings/notify", {off: true});
     VALUES["notify.discord_webhook_url"] = "";
-    lines.push(data.note);
   }
   if (VALUES["notify.email_to"] == null || VALUES["notify.email_from"] == null) {
-    const data = await post("/api/settings/email", {email_to: "", email_from: ""});
+    await post("/api/settings/email", {email_to: "", email_from: ""});
     Object.assign(VALUES, {"notify.email_to": "", "notify.email_from": ""});
-    lines.push(data.note);
   }
-  return lines.join("\n");
+  return "";
 }
 
 // The model step. The providers and embedders are GET /api/settings' own lists,
@@ -814,7 +822,7 @@ function markSaved(keys, values) {
 // form's Model, Digest and Pipeline categories save them: the provider and model,
 // then the embedder with its switch, then the plain settings.
 async function saveModel() {
-  const lines = [], problems = [];
+  const problems = [];
   const p = chosenProvider();
   const model = $("o-model").value.trim();
   // A stored provider whose key has gone opens unpicked, which is no change.
@@ -830,7 +838,6 @@ async function saveModel() {
       llmLoaded = {provider: data.provider, model: data.model};
       markSaved(["llm_provider.provider", "llm_provider.model"],
         {"llm_provider.provider": data.provider, "llm_provider.model": data.model});
-      lines.push(`${data.detail} ${data.note}`);
     } catch (err) {
       mark(err.field === "llm_provider.provider" ? ["o-providers"] : ["o-model"]);
       problems.push(err.message);
@@ -849,8 +856,6 @@ async function saveModel() {
         max_seeds: voteValue("vote_similarity.max_seeds"),
       });
       markSaved(voteKeys, data.values);
-      lines.push(t("onboarding.saved_embedder",
-        {provider: data.values["vote_similarity.provider"], note: data.note}));
     } catch (err) {
       markTuned(err.field);
       problems.push(err.message);
@@ -864,14 +869,13 @@ async function saveModel() {
     try {
       const data = await post("/api/settings/values", {values});
       markSaved(Object.keys(data.values), data.values);
-      lines.push(t("onboarding.saved_advanced", {count: plain.length, note: data.note}));
     } catch (err) {
       markTuned(err.field);
       problems.push(err.message);
     }
   }
   if (problems.length) throw new Error(problems.join("\n"));
-  return lines.join("\n");
+  return "";
 }
 
 // Asks the provider with one real call from this deployment and stores nothing;
@@ -1190,11 +1194,10 @@ async function saveSources() {
   const picked = [...FEEDS, ...OWN].filter((row) => row.box.checked && !row.box.disabled);
   if (!picked.length) return "";
   const added = [], failed = [];
-  let note = "";
   for (const [index, row] of picked.entries()) {
     show("busy", t("onboarding.adding", {name: row.entry.name, index: index + 1, total: picked.length}));
     try {
-      ({note} = await post("/api/sources", row.source));
+      await post("/api/sources", row.source);
       setState(row, "added");
       added.push(row.entry.name);
     } catch (err) {
@@ -1213,7 +1216,7 @@ async function saveSources() {
   }
   // The cards were dealt from the feeds there were; these are new.
   if (added.length) cardsDealt = false;
-  return t("onboarding.added", {count: added.length, names: listOf(added), note});
+  return "";
 }
 
 // The vote cards, one per card POST /api/onboarding/cards dealt, in its order.
@@ -1351,20 +1354,15 @@ async function loadCards() {
 // marked is a Next that writes nothing, as a Skip is.
 async function saveVotes() {
   const marked = CARDS.filter((card) => card.vote && !card.recorded && !card.gone);
-  const lines = [];
-  if (marked.length) {
-    show("busy", t("onboarding.recording", {count: marked.length}));
-    const data = await post("/api/onboarding/votes", {
-      votes: marked.map((card) => ({url: card.card.url, vote: card.vote})),
-    });
-    const gone = new Set(data.missing);
-    marked.forEach((card) => (gone.has(card.card.url) ? setGone : setRecorded)(card));
-    const kept = data.accepted.length + data.rejected.length;
-    lines.push(t("onboarding.recorded_votes",
-      {count: kept, up: data.accepted.length, down: data.rejected.length}));
-    if (gone.size) lines.push(t("onboarding.votes_gone", {count: gone.size}));
-  }
-  return lines.join("\n");
+  if (!marked.length) return "";
+  show("busy", t("onboarding.recording", {count: marked.length}));
+  const data = await post("/api/onboarding/votes", {
+    votes: marked.map((card) => ({url: card.card.url, vote: card.vote})),
+  });
+  const gone = new Set(data.missing);
+  marked.forEach((card) => (gone.has(card.card.url) ? setGone : setRecorded)(card));
+  // Only what went wrong is reported: a recorded vote shows on its own card.
+  return gone.size ? t("onboarding.votes_gone", {count: gone.size}) : "";
 }
 
 // The first-issue step's state: "loading" while the route is read, "ready" with
@@ -1764,8 +1762,6 @@ function openOn(select, stored) {
   else select.prepend(new Option(t("onboarding.not_set"), "", true, true));
 }
 
-// A zone the reader picked is no longer the detected one.
-$("o-timezone").addEventListener("change", () => { $("o-timezone-detected").hidden = true; });
 
 function render(state) {
   const values = state.values;
@@ -1795,13 +1791,59 @@ function render(state) {
   $("o-model").value = values["llm_provider.model"] ?? "";
   updateModelHint();
   drawTuned(state);
-  // With no stored zone the field opens on this browser's own, marked as
-  // detected rather than stored: it differs from what was loaded, so Next
-  // saves it and Skip leaves the setting unset.
-  const zone = browserZone();
-  if (values["general.timezone"] == null && zone) {
-    $("o-timezone").value = zone;
-    $("o-timezone-detected").hidden = false;
+  LANGUAGES = state.languages;
+}
+
+// Each language-step field, and the line that marks it as read from this browser.
+const DETECTED = {"o-output-language": "o-language-detected", "o-timezone": "o-timezone-detected"};
+// Set in this tab once the reader has saved the language step, so a reload
+// never offers the browser's values over what the reader just chose.
+const LANGUAGE_SAVED_KEY = "cyris-onboarding-language-saved";
+let LANGUAGES = [];
+
+// A value the reader picked is no longer the detected one.
+for (const [id, line] of Object.entries(DETECTED)) {
+  $(id).addEventListener("change", () => { $(line).hidden = true; });
+}
+
+// The offered output language this browser's preference list reaches first,
+// matched by language and script once each tag is maximized (BCP 47 likely
+// subtags), so zh-TW reaches zh-Hant and en-GB reaches en; "" for none.
+function browserLanguage(languages) {
+  const key = (tag) => {
+    try {
+      const locale = new Intl.Locale(tag).maximize();
+      return `${locale.language}-${locale.script}`;
+    } catch {
+      return "";
+    }
+  };
+  const offered = languages.map(({tag}) => [key(tag), tag]);
+  for (const wanted of navigator.languages?.length ? navigator.languages : [navigator.language]) {
+    const hit = offered.find(([offeredKey]) => offeredKey && offeredKey === key(wanted));
+    if (hit) return hit[1];
+  }
+  return "";
+}
+
+// Each language-step field opens on this browser's own value, marked as detected
+// rather than stored, where the setting is unset, or where the deployment still
+// waits for onboarding (`fresh`: no source yet), since a hosted tenant starts on
+// its operator's defaults rather than a choice of the reader's. It differs from
+// what was loaded, so Next saves it and Skip leaves the setting as it was. A
+// field the reader has already changed is left alone.
+function detectFromBrowser(fresh) {
+  let saved = false;
+  try {
+    saved = sessionStorage.getItem(LANGUAGE_SAVED_KEY) === "1";
+  } catch {}
+  const browser = {"o-output-language": browserLanguage(LANGUAGES), "o-timezone": browserZone()};
+  for (const [id, value] of Object.entries(browser)) {
+    const stored = VALUES[PLAIN[id]];
+    if (!value || value === stored || $(id).value !== loaded.get(id)) continue;
+    if (stored != null && (!fresh || saved)) continue;
+    $(id).value = value;
+    $(DETECTED[id]).hidden = false;
   }
 }
 
@@ -1832,8 +1874,16 @@ fetch("/api/onboarding/feeds")
     }
     return r.json();
   })
-  .then(renderFeeds)
+  .then((data) => {
+    renderFeeds(data);
+    // The list is offered only while the deployment has no source.
+    return data.feeds.length > 0;
+  })
   .catch((e) => {
     $("o-feeds-loading").textContent = e === SESSION_EXPIRED ? e.message
       : t("onboarding.feeds_load_failed", {reason: String(e)});
-  });
+    return false;
+  })
+  .then((fresh) => SETTINGS_LOADED.then(() => {
+    if (VALUES) detectFromBrowser(fresh);
+  }));

@@ -517,10 +517,6 @@
   "notify.stat_kept": {"text": "收錄", "source": "Kept"},
   "notify.stat_sources": {"text": "來源", "source": "Sources"},
   "onboarding.add": {"text": "新增", "source": "Add"},
-  "onboarding.added": {
-    "text": "已新增 {$count} 個資訊來源：{$names}。{$note}",
-    "source": ".input {$count :integer}\n.match $count\none {{Added 1 feed: {$names}. {$note}}}\n* {{Added {$count} feeds: {$names}. {$note}}}"
-  },
   "onboarding.added_some": {
     "text": ".input {$failed :integer}\n{{已新增 {$added}／{$picked} 個資訊來源，以下未新增：}}",
     "source": ".input {$failed :integer}\n.match $failed\none {{Added {$added} of {$picked} feeds. This one was not added:}}\n* {{Added {$added} of {$picked} feeds. These were not added:}}"
@@ -599,8 +595,8 @@
     "source": ".input {$which :string}\n.match $which\nmorning {{Morning needs a whole hour from 0 to 23.}}\nevening {{Evening needs a whole hour from 0 to 23.}}\n* {{Morning and Evening need a whole hour from 0 to 23.}}"
   },
   "onboarding.hours_help": {
-    "text": "填入 0 到 23 的整點，以上一步的時區為準；不接受半點。",
-    "source": "Whole hours from 0 to 23, in the timezone of the step before; half hours are refused."
+    "text": "選擇收到精選的時間。",
+    "source": "Choose when your digest arrives."
   },
   "onboarding.intro": {
     "text": "每一步都可以略過，略過的步驟會保留目前的值；這裡的所有設定之後都能在「設定」修改。",
@@ -711,10 +707,6 @@
   },
   "onboarding.progress": {"text": "第 {$step} 步，共 {$steps} 步", "source": "Step {$step} of {$steps}"},
   "onboarding.recorded": {"text": "已記錄 · {$vote}", "source": "Recorded · {$vote}"},
-  "onboarding.recorded_votes": {
-    "text": "已記錄 {$count} 票：多看 {$up} 票，少看 {$down} 票。",
-    "source": ".input {$count :integer}\n.match $count\none {{Recorded 1 vote: {$up} interested, {$down} not interested.}}\n* {{Recorded {$count} votes: {$up} interested, {$down} not interested.}}"
-  },
   "onboarding.recording": {
     "text": "正在記錄 {$count} 票…",
     "source": ".input {$count :integer}\n.match $count\none {{Recording 1 vote…}}\n* {{Recording {$count} votes…}}"
@@ -742,14 +734,6 @@
     "text": "{$minutes} 分鐘內沒有任何精選產生完成，本期可能未開始產生，或未留下執行紀錄就中止。請到 app Worker 的日誌查看。",
     "source": "No run has ended in {$minutes} minutes, so this one did not start or stopped without a record. Its log is in the app Worker's logs."
   },
-  "onboarding.saved_advanced": {
-    "text": "進階：已儲存 {$count} 項設定。{$note}",
-    "source": ".input {$count :integer}\n.match $count\none {{Advanced: 1 setting saved. {$note}}}\n* {{Advanced: {$count} settings saved. {$note}}}"
-  },
-  "onboarding.saved_embedder": {"text": "嵌入模型：{$provider}。{$note}", "source": "Embedder: {$provider}. {$note}"},
-  "onboarding.saved_hours": {"text": "發布時間：{$hours}。{$note}", "source": "Publish hours: {$hours}. {$note}"},
-  "onboarding.saved_value": {"text": "{$label}：{$value}", "source": "{$label}: {$value}"},
-  "onboarding.saved_values": {"text": "{$values}。{$note}", "source": "{$values}. {$note}"},
   "onboarding.saving": {"text": "儲存中…", "source": "Saving…"},
   "onboarding.schedule_heading": {"text": "發布時間", "source": "Publish hours"},
   "onboarding.sending_test": {"text": "正在寄送測試信…", "source": "Sending a test message…"},
@@ -789,7 +773,7 @@
   "onboarding.step_schedule": {"text": "發布時間", "source": "Publish hours"},
   "onboarding.step_sources": {"text": "來源", "source": "Sources"},
   "onboarding.step_votes": {"text": "投票", "source": "Votes"},
-  "onboarding.timezone_detected": {
+  "onboarding.detected": {
     "text": "從這個瀏覽器偵測到，尚未儲存；按「下一步」會儲存。",
     "source": "Detected from this browser, and not saved yet: Next saves it."
   },
@@ -817,8 +801,8 @@
   },
   "onboarding.votes_heading": {"text": "投票", "source": "Votes"},
   "onboarding.votes_lede": {
-    "text": "以下是資訊來源中幾篇較舊的文章：請標出會讀和不會讀的，其餘不用管。按「下一步」會把每個標記記為一票，第一期就不會收錄這些文章。",
-    "source": "A few older articles from your feeds: mark the ones you would read and the ones you would not, and leave the rest. Next records each mark as a vote, so the first issue leaves those articles out."
+    "text": "每一票都會告訴 cyris 你想多看或少看哪類文章，讓之後的精選更貼近你想讀的內容。先試著投一票吧。",
+    "source": "Each vote tells cyris which articles you want more or less of, so later issues come closer to what you want to read. Try one now."
   },
   "onboarding.your_feeds": {"text": "你的資訊來源", "source": "Your feeds"},
   "onboarding_api.first_issue_made": {"text": "你的第一期已經做好了，下一期會在你設定的時間送到。", "source": "Your first issue is already made. The next one comes at your digest hour."},

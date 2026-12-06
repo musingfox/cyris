@@ -700,9 +700,11 @@ reload on a later step must keep the reader in the wizard. The same container se
 - Each step is a heading, a one-sentence description and the fields of the settings it writes, in the
   field component (§4), with the same names and help text as the settings category it shares them
   with. The description is left out when the heading and the fields already say it: Language and
-  Publish hours have none (owner, 2026-11-17). Output language and Timezone are the selects settings has (§6 *settings*); a
-  timezone opened on the browser's zone says `Detected from this browser, and not saved yet: Next
-  saves it`, and `Skip` leaves the setting unset. A step writes through the route `/settings` saves those fields with, so the store
+  Publish hours have none (owner, 2026-11-17). Output language and Timezone are the selects settings has (§6 *settings*). Each opens on
+  the browser's own value, the language its preference list reaches first by language and script, where the
+  setting is unset or the deployment has no source yet (a hosted tenant starts on its operator's defaults,
+  not the reader's choice); such a field says `Detected from this browser, and not saved yet: Next saves it`,
+  and `Skip` leaves the setting as it was (owner, 2026-12-06). A step writes through the route `/settings` saves those fields with, so the store
   cannot tell the two pages apart.
 - **Back, Skip and Next** sit below the step in that order, two secondary buttons and one primary.
   `Next` saves what changed on this step and moves on; `Skip` moves on and saves nothing, so a
@@ -714,8 +716,9 @@ reload on a later step must keep the reader in the wizard. The same container se
   through, rather than sending it back here. `Skip` there leaves through that same link and starts
   nothing. The site bar's `Settings` link carries the same mark on this page, so it leaves the
   wizard too.
-- One notice sits beside the buttons (`role="status"`): what a save is doing while it is out, then
-  its result, shown on the step the reader has moved to. A refusal keeps the reader on the step, says
+- One notice sits beside the buttons (`role="status"`): what a save is doing while it is out, shown
+  only once it has taken 400ms, and what went wrong. A save that succeeds shows nothing: the next step
+  opening is its receipt (owner, 2026-12-06). A refusal keeps the reader on the step, says
   why in `--warn`, and marks the field it is about as failed validation, as settings does; an empty
   publish hour is refused on the page, because padded it would reach the server as `00:00`.
 - **Sources** offers the project's feed list (`src/cyris/onboarding_feeds.json`), which the server

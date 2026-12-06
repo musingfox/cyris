@@ -1469,7 +1469,13 @@ def test_help_is_one_or_two_sentences(page: str) -> None:
 
 
 # A line that reports the control's state, not what the setting does, sits below the control.
-STATE_LINES = {"timezone-detected", "o-timezone-detected", "notify-state", "o-no-key"}
+STATE_LINES = {
+    "timezone-detected",
+    "o-timezone-detected",
+    "o-language-detected",
+    "notify-state",
+    "o-no-key",
+}
 CHOICE_CLASSES = {"choices", "tiles", "add-feed", "field-row"}
 
 
