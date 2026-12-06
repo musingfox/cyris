@@ -2986,6 +2986,26 @@ _CHECKS: list[Check] = [
         receipt=_calls(),
     ),
     Check(
+        id="hours-step-refuses-hours-never-set",
+        fixture="fresh",
+        path=f"{PAGE}#schedule",
+        act="""
+            await loaded();
+            press("o-next");
+            await waitFor(settled, "the refusal");
+        """,
+        script="""
+            const text = notice().textContent;
+            expect(visible(notice()), "the refusal is not shown");
+            expect(notice().classList.contains("err"), `not an error: ${text}`);
+            expect(text.includes("need a whole hour from 0 to 23"), `notice: ${text}`);
+            expect(same(shownSteps(), ["schedule"]), `shown: ${shownSteps()}`);
+            expect(same(marks(), ["o-morning", "o-evening"]), `marked: ${marks()}`);
+        """,
+        sabotage="""notice().hidden = true;""",
+        receipt=_calls(),
+    ),
+    Check(
         id="a-refused-value-is-marked-in-its-own-field",
         fixture="empty",
         path=FIRST,
@@ -3003,6 +3023,27 @@ _CHECKS: list[Check] = [
             expect(same(marks(), ["o-timezone"]), `marked: ${marks()}`);
         """,
         sabotage="""$("#o-timezone").removeAttribute("aria-invalid");""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="language-step-refuses-a-language-never-set",
+        fixture="fresh",
+        path=FIRST,
+        act="""
+            await loaded();
+            setValue($("#o-output-language"), "");
+            press("o-next");
+            await waitFor(settled, "the refusal");
+        """,
+        script="""
+            const text = notice().textContent;
+            expect(visible(notice()), "the refusal is not shown");
+            expect(notice().classList.contains("err"), `not an error: ${text}`);
+            expect(text.includes("Choose the language"), `notice: ${text}`);
+            expect(same(shownSteps(), ["language"]), `shown: ${shownSteps()}`);
+            expect(same(marks(), ["o-output-language"]), `marked: ${marks()}`);
+        """,
+        sabotage="""notice().hidden = true;""",
         receipt=_calls(),
     ),
     Check(
