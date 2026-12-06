@@ -996,7 +996,7 @@ TYPE_ROLES = [
     (42, "raw", ".state", "11px"),
     (43, "raw", ".score", "14px"),
     (46, "raw", ".card h2", "26px"),
-    (47, "index", ".front-card h2", "19px"),
+    (47, "index", ".front-card h2", "22px"),
     (44, "index digest raw", ".label", "12px"),
     (45, "index digest raw", ".data", "14px"),
 ]
@@ -1307,14 +1307,16 @@ def test_the_headline_card_rules() -> None:
     index = _parsed("index")
     card = index[".front-card"]
     assert {
-        "background: var(--surface)",
-        "border: 1px solid var(--border-strong)",
-        "padding: var(--s-6)",
+        "background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface))",
+        "border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent)",
+        "border-radius: var(--r-card)",
+        "box-shadow: var(--shadow-card)",
+        "padding: var(--s-8)",
         "display: grid",
         "gap: var(--s-4)",
         "margin-bottom: var(--s-5)",
     } <= card
-    assert [d for d in card if d.startswith(("border-radius", "box-shadow"))] == []
+    assert index["@media (max-width: 720px) | .front-card"] == {"padding: var(--s-5)"}
     assert index[".latest"] == {"color: var(--accent)"}
     assert "font-weight: 600" in index[".front-card h2"]
 

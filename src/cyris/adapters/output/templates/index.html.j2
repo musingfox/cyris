@@ -29,23 +29,27 @@
 
         .latest { color: var(--accent); }
 
+        /* The one raised card on the page (owner, 2026-12-06): the landing page's card, shadow included. */
         .front-card {
-            background: var(--surface);
-            border: 1px solid var(--border-strong);
-            padding: var(--s-6);
+            background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface));
+            border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+            border-radius: var(--r-card);
+            box-shadow: var(--shadow-card);
+            padding: var(--s-8);
             display: grid;
             gap: var(--s-4);
             margin-bottom: var(--s-5);
         }
 
         .front-card .line { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: baseline; }
-        .front-card h2 { font-weight: 600; font-size: calc(19px * var(--type-scale)); line-height: 1.3; text-wrap: balance; }
+        .front-card h2 { font-weight: 600; font-size: calc(22px * var(--type-scale)); line-height: 1.3; letter-spacing: -.02em; text-wrap: balance; }
 
         {% include "_footer.css.j2" %}
 
         @media (max-width: 720px) {
             .archive-row { grid-template-columns: 1fr auto; row-gap: var(--s-2); }
             .archive-row .small, .archive-row .actions { grid-column: 1 / -1; }
+            .front-card { padding: var(--s-5); }
         }
     </style>
 </head>
