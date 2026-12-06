@@ -37,7 +37,6 @@ REPO = Path(__file__).resolve().parents[1]
 # of docs/design/ui-language.md points here; a new one is added here, with its reason.
 COLOUR_EXCEPTIONS = frozenset(
     {
-        "rgba(198,255,61,.45)",  # the brand square's glow
         "rgba(7,7,10,.88)",  # the site bar's translucent background
         "#d4ff66",  # the primary button's dark hover background
         "rgba(0,0,0,.55)",  # the digest hover focus's drop shadow, darker than --bg
@@ -127,6 +126,7 @@ COMPONENT_SELECTORS = frozenset(
         ".site-bar-inner",
         ".brand",
         ".brand-mark",
+        ".brand:hover .brand-mark",
         ".brand-name",
         ".site-nav",
         ".site-nav a",
@@ -149,8 +149,6 @@ COMPONENT_SELECTORS = frozenset(
         ".btn.sm::after, .brand::after, .site-nav a::after",
         "details.more summary::after",
         "@media (max-width: 720px) | .site-nav",
-        "@media (max-width: 720px) | .brand-name",
-        "@media (max-width: 720px) | .site-nav .label",
     }
 )
 
@@ -464,15 +462,14 @@ def off_spec_transitions(
 
 
 def box_shadows(css_source: str, exempt: frozenset[tuple[str, str]] = frozenset()) -> list[str]:
-    """Name every shadow drawn outside the brand mark, whose glow the spec allows.
+    """Name every shadow a source draws that the spec does not allow by name.
 
     ``exempt`` lets through exact ``(rule key, declaration)`` pairs the spec allows
-    by name, the digest's hover focus glow, and nothing near them.
+    by name, such as the digest's hover focus glow, and nothing near them.
     """
     return [
         f"{key} | {declaration}"
         for key, declarations in _rules(css_source).items()
-        if key != ".brand-mark"
         for declaration in declarations
         if declaration.split(":", 1)[0].strip() == "box-shadow"
         and declaration.split(":", 1)[1].strip() != "none"

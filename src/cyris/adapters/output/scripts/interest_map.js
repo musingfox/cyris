@@ -26,7 +26,7 @@
     const TIP_BELOW = 8, TIP_ABOVE = 54;
     // The spec's numbers for the motion (section 4, Interaction; owner, 2026-11-30): the sweep
     // outward from the centre that delays each star, a star's and label's fade, an edge's draw,
-    // and the brand square's 2.4s pulse, which each halo starts at its own point of.
+    // and the shared 2.4s pulse keyframes, which each halo starts at its own point of.
     const SWEEP = 420, FADE = 260, DRAW = 300, BREATH = 2400;
 
     const NS = 'http://www.w3.org/2000/svg';

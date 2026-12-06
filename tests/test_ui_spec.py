@@ -208,7 +208,7 @@ def test_no_colour_literal_outside_the_spec_exceptions(source: str) -> None:
         (".x{color:#e06c75}", ["#e06c75"]),
         (".x{background:rgba(198, 255, 61, 0.5)}", ["rgba(198,255,61,.5)"]),
         (".x{border:1px solid var(--x, #fff)}", ["#fff"]),
-        (".x{box-shadow:0 0 12px rgba(198, 255, 61, 0.45)}", []),
+        (".x{box-shadow:0 0 12px rgba(198, 255, 61, 0.45)}", ["rgba(198,255,61,.45)"]),
         (":root{--bg:#07070a}", []),
         (".x{border-color:transparent}", []),
         (".x{color:white}", ["white"]),
@@ -299,7 +299,22 @@ DIGEST_HOVER_GLOW = frozenset({(f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}", HOVER_
 @pytest.mark.parametrize("page", ["index", "digest", "raw", "settings", "labels", "onboarding"])
 def test_every_transition_changes_colour_over_the_fast_token(page: str) -> None:
     exempt = {"raw": RAW_CARD_MOTION, "labels": RAW_CARD_MOTION, "digest": DIGEST_HOVER_MOTION}
-    assert off_spec_transitions(_source(page), exempt.get(page, frozenset())) == []
+    allowed = exempt.get(page, frozenset()) | BRAND_MARK_TURN
+    assert off_spec_transitions(_source(page), allowed) == []
+
+
+# The site bar's mark turns on hover, as the landing page's does (owner, 2026-12-06, §2).
+BRAND_MARK_TURN = frozenset(
+    {(".brand-mark", "transition: transform .5s cubic-bezier(.2, .7, .2, 1)")}
+)
+
+
+def test_the_brand_mark_turn_is_exempt_only_on_the_brand_mark() -> None:
+    turn = ".brand-mark{transition:transform .5s cubic-bezier(.2, .7, .2, 1)}"
+    assert off_spec_transitions(turn, BRAND_MARK_TURN) == []
+    assert len(off_spec_transitions(turn)) == 1
+    assert len(off_spec_transitions(turn.replace(".brand-mark", ".x"), BRAND_MARK_TURN)) == 1
+    assert len(off_spec_transitions(turn.replace(".5s", "2s"), BRAND_MARK_TURN)) == 1
 
 
 def test_the_hover_focus_transition_is_off_spec_outside_its_exemption() -> None:
@@ -345,7 +360,9 @@ def test_the_card_exemption_covers_no_other_transition(css: str) -> None:
     assert len(off_spec_transitions(css, RAW_CARD_MOTION)) == 1
 
 
-# The digest's hover focus is the one hover that moves (spec section 4, Interaction).
+# The digest's hover focus is the one hover that moves, besides the brand mark's turn (spec
+# section 4, Interaction).
+BRAND_MARK_HOVER = ".brand:hover .brand-mark"
 HOVER_FOCUS_MOVES = {
     f"{HOVER_FOCUS_RECEDE} | {HOVER_FOCUS_RECEDING}",
     f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}",
@@ -361,7 +378,7 @@ def test_no_hover_moves_anything_but_the_digest_hover_focus(page: int) -> None:
         for key, declarations in rules.items()
         if ":hover" in key and _declared(declarations, "transform")
     }
-    assert moved == (HOVER_FOCUS_MOVES if page == 1 else set())
+    assert moved == (HOVER_FOCUS_MOVES if page == 1 else set()) | {BRAND_MARK_HOVER}
 
 
 def test_the_hover_focus_recedes_the_rest_of_a_layer_and_lifts_the_item_under_the_pointer() -> None:
@@ -641,6 +658,15 @@ def test_onboarding_opens_with_the_digest_site_bar_leading_out_of_the_wizard() -
     assert '<script type="module" src="/static/onboarding.js"></script>' in page
 
 
+@pytest.mark.parametrize("worker", ["hosted_account.js", "hosted_legal.js"])
+def test_a_hosted_page_that_writes_its_own_site_bar_draws_the_templates_mark(worker: str) -> None:
+    env = HtmlDigestWriter("unused-by-these-tests").env
+    bar = env.get_template("_site_bar.html.j2").render()
+    mark = re.search(r'<svg class="brand-mark".*?</svg>', bar, re.DOTALL)[0]
+    source = (REPO / "workers/app/src" / worker).read_text(encoding="utf-8")
+    assert f'{mark}<span class="brand-name">Cyris</span>' in source
+
+
 def test_onboarding_links_only_the_shared_stylesheet_and_its_fonts() -> None:
     hrefs = re.findall(r'<link\b[^>]*href="(/static/[^"]+)"', _source("onboarding"))
     assert hrefs == FONT_AND_STYLE
@@ -812,16 +838,18 @@ def _declared(rules: set[str] | list[str], prop: str) -> list[str]:
 
 
 @pytest.mark.parametrize("page", [0, 1, 2], ids=["index", "digest", "raw"])
-def test_the_brand_mark_glow_is_the_spec_exception(page: int) -> None:
+def test_the_brand_mark_is_a_flat_accent_ring(page: int) -> None:
     rules = parse_style_block(receipt_fixtures()[page])
-    assert [canonical_colour(v) for v in _declared(rules[".brand-mark"], "box-shadow")] == [
-        canonical_colour("0 0 12px rgba(198,255,61,.45)")
-    ]
+    mark = rules[".brand-mark"]
+    assert _declared(mark, "fill") == ["var(--accent)"]
+    assert _declared(mark, "box-shadow") == []
+    assert _declared(mark, "animation") == []
 
 
 @pytest.mark.parametrize("page", ["index", "digest", "raw"])
-def test_only_the_brand_mark_and_the_hover_focus_glow(page: str) -> None:
-    """Spec section 1.2: the only glows are the brand mark and the digest's hover focus."""
+def test_only_the_hover_focus_glows(page: str) -> None:
+    """Spec section 1.2: a glow or shadow is only the primary button's, a raised card's or the
+    digest's hover focus; neither of the first two is on these pages."""
     source = _source(page)
     exempt = DIGEST_HOVER_GLOW if page == "digest" else frozenset()
     assert box_shadows(source, exempt) + gradient_glows(source) == []
@@ -839,11 +867,11 @@ def test_the_hover_focus_glow_passes_only_with_its_exemption() -> None:
     [
         (".x{box-shadow:0 0 24px var(--accent)}", 1),
         ("@media (max-width: 720px){.x{box-shadow:0 1px 0 red}}", 1),
-        (".brand-mark{box-shadow:0 0 12px rgba(198,255,61,.45)}", 0),
+        (".brand-mark{box-shadow:0 0 12px rgba(198,255,61,.45)}", 1),
         (".x{box-shadow:none}", 0),
     ],
 )
-def test_a_shadow_outside_the_brand_mark_is_reported(css: str, reported: int) -> None:
+def test_a_shadow_nothing_names_is_reported(css: str, reported: int) -> None:
     assert len(box_shadows(css)) == reported
 
 
@@ -955,7 +983,7 @@ def test_the_raw_page_head_is_a_gapped_grid() -> None:
 @pytest.mark.parametrize(
     "key",
     [
-        "@media (max-width: 720px) | .site-nav .label",
+        "@media (max-width: 720px) | .site-nav",
     ],
 )
 def test_labels_keep_one_size_on_narrow_screens(key: str) -> None:
@@ -1260,7 +1288,7 @@ def test_the_triage_card_stays_still_under_reduced_motion() -> None:
 
 
 def test_the_card_transform_is_the_only_one_the_raw_page_needs_let_through() -> None:
-    assert off_spec_transitions(_source("raw")) == [
+    assert off_spec_transitions(_source("raw"), BRAND_MARK_TURN) == [
         ".card | transition: border-color var(--t-fast), transform var(--t-fast)"
     ]
 

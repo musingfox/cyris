@@ -1866,16 +1866,28 @@ def test_every_page_opens_with_the_site_bar(tmp_path, page):
     bar = _site_bar(html)
     assert 'aria-current="page">Archive</a>' in bar
     assert '<a class="label settings-link" href="/settings">Settings</a>' in bar
-    assert 'class="brand-name">CYRIS<' in bar
+    assert 'class="brand-name">Cyris<' in bar
+    assert '<svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true"' in bar
 
+
+# The landing page's ring mark (website/index.html), drawn in the site bar.
+_RING = '<path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/>'
+BRAND_MARK = (
+    '<svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false">'
+    + _RING
+    + _RING.replace("<path ", '<path transform="rotate(120 64 64)" ')
+    + _RING.replace("<path ", '<path transform="rotate(240 64 64)" ')
+    + '<circle cx="64" cy="64" r="12"/></svg>'
+)
 
 # The partial's output when no page names itself current, line for line.
 SITE_BAR_ON_THE_ARCHIVE = "\n".join(
     [
         '    <header class="site-bar">',
         '        <div class="site-bar-inner">',
-        '            <a class="brand" href="index.html"><span class="brand-mark"></span>'
-        '<span class="brand-name">CYRIS</span></a>',
+        '            <a class="brand" href="index.html">'
+        + BRAND_MARK
+        + '<span class="brand-name">Cyris</span></a>',
         '            <nav class="site-nav" aria-label="Site">',
         '                <a class="label" href="index.html" aria-current="page">Archive</a>',
         '                <a class="label settings-link" href="/settings">Settings</a>',
@@ -2002,7 +2014,7 @@ def test_settings_links_the_archive_only_once_the_probe_says_signed_in(tmp_path)
 
     assert '<a class="label archive-link" href="index.html" hidden>Archive</a>' in bar
     assert '<a class="brand" data-gated-href="index.html">' in bar
-    assert ' href="index.html"><span class="brand-mark">' not in bar
+    assert ' href="index.html"><svg class="brand-mark"' not in bar
     probe = env.get_template("_probe_script.html.j2").render()
     assert "document.querySelectorAll('.gated').forEach((g) => g.hidden = false);" in probe
     assert "document.querySelectorAll('.archive-link').forEach((a) => a.hidden = false);" in probe

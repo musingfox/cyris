@@ -285,7 +285,7 @@ async function accountPage({ tag, t, title, body, nav, script = false, status = 
     `<title>${escape(title)}</title><meta name="description" content="${escape(t("account.intro"))}">` +
     `${FONTS}<style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +
-    '<a class="brand"><span class="brand-mark"></span><span class="brand-name">CYRIS</span></a>' +
+    '<a class="brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span class="brand-name">Cyris</span></a>' +
     `<nav class="site-nav" aria-label="${escape(t("site.nav"))}">${nav}</nav></div></header>` +
     `<main class="page"><div class="page-head"><span class="label">${escape(t("settings.tab_account"))}</span>` +
     `<h1 class="display">${escape(title)}</h1></div>${body}</main>` +

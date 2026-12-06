@@ -98,7 +98,7 @@ def test_an_empty_graph_says_so_and_draws_no_map() -> None:
     html = _render(InterestGraph(nodes=[], edges=[]))
 
     assert "No voted article carries a tag yet." in html
-    assert "<svg" not in html
+    assert "<svg" not in html.split("</header>", 1)[1]
     assert "interest-map-data" not in html
     assert "interestLayout" not in html
 

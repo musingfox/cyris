@@ -242,15 +242,15 @@ const STYLE = `
 --font-sans:'Geist', system-ui, -apple-system, sans-serif;--font-mono:'Geist Mono', ui-monospace, monospace;
 --type-scale:1;--t-fast:150ms ease-out;--bar-h:60px;--measure:640px}
 *{margin:0;padding:0;box-sizing:border-box}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
 body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
-.site-bar{position:sticky;top:0;z-index:10;height:var(--bar-h);background:rgba(7, 7, 10, .88);border-bottom:1px solid var(--border)}
+.site-bar{position:sticky;top:0;z-index:10;height:var(--bar-h);background:rgba(7, 7, 10, .88);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border-bottom:1px solid color-mix(in srgb, var(--border-strong) 55%, transparent)}
 .site-bar-inner{height:100%;max-width:960px;margin:0 auto;padding:0 var(--s-4);display:flex;align-items:center;justify-content:space-between;gap:var(--s-4)}
 .brand{display:flex;align-items:center;gap:var(--s-3);text-decoration:none;color:var(--text)}
-.brand-mark{width:12px;height:12px;background:var(--accent);box-shadow:0 0 12px rgba(198,255,61,.45);animation:pulse 2.4s ease-in-out infinite}
-.brand-name{font-family:var(--font-mono);font-size:calc(14px * var(--type-scale));letter-spacing:.18em;font-weight:600}
+.brand-mark{width:20px;height:20px;flex:0 0 auto;fill:var(--accent);transition:transform .5s cubic-bezier(.2, .7, .2, 1)}
+.brand:hover .brand-mark{transform:rotate(30deg)}
+.brand-name{font-family:var(--font-sans);font-size:calc(14px * var(--type-scale));font-weight:600;letter-spacing:-.01em;line-height:1}
 .site-nav{display:flex;gap:var(--s-5)}
-.site-nav a{text-decoration:none;padding:var(--s-1) 0;border-bottom:1px solid transparent;transition:color var(--t-fast), border-color var(--t-fast)}
+.site-nav a{font-family:var(--font-sans);font-size:calc(13px * var(--type-scale));font-weight:500;letter-spacing:0;line-height:1.5;text-transform:none;text-decoration:none;padding:var(--s-1) 0;border-bottom:1px solid transparent;transition:color var(--t-fast), border-color var(--t-fast)}
 .site-nav a:hover{color:var(--text)}
 .site-nav a[aria-current="page"]{color:var(--text);border-bottom-color:var(--accent)}
 .brand,.site-nav a{position:relative}
@@ -277,7 +277,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 .doc a{color:var(--text);overflow-wrap:anywhere;transition:color var(--t-fast)}
 .doc a:hover{color:var(--accent)}
 :focus-visible{outline:1px solid var(--accent);outline-offset:2px}
-@media (max-width:720px){.site-nav{gap:var(--s-3);min-width:0;align-self:stretch;align-items:center;overflow-x:auto;scrollbar-width:none}.site-nav a{flex:none;white-space:nowrap}.brand-name{display:none}.page{padding-top:var(--s-8)}.site-nav .label{letter-spacing:.08em}.doc dl{grid-template-columns:1fr}}
+@media (max-width:720px){.site-nav{gap:var(--s-3);min-width:0;align-self:stretch;align-items:center;overflow-x:auto;scrollbar-width:none}.site-nav a{flex:none;white-space:nowrap}.page{padding-top:var(--s-8)}.doc dl{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none !important;animation:none !important}}
 `;
 
@@ -336,7 +336,7 @@ function render(path, { chromeTag, signedIn, email, address, when }) {
     `<meta name="description" content="${escape(page.description(chrome))}">` +
     `<title>${escape(`${page.title(original)} · ${page.title(translation)}`)}</title><style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +
-    `<a class="brand" href="${signedIn ? ARCHIVE_PAGE : "/login"}"><span class="brand-mark"></span><span class="brand-name">CYRIS</span></a>` +
+    `<a class="brand" href="${signedIn ? ARCHIVE_PAGE : "/login"}"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span class="brand-name">Cyris</span></a>` +
     `<nav class="site-nav" aria-label="${escape(words.nav)}">` +
     nav(HELP_PATH, words.help) +
     nav(PRIVACY_PATH, words.privacy) +
