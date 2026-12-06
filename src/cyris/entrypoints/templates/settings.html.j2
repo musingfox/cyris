@@ -120,19 +120,19 @@
               <input class="input" id="model-input" type="text" autocomplete="off">
             </div>
             <div class="field">
+              <label class="label" for="vote-enabled">{{ t("settings_field.vote_similarity.enabled") }}</label>
+              <p class="small">{{ t("settings.vote_similarity_hint", elements={"code": ("code", {})}) }}</p>
+              <select class="select" id="vote-enabled"><option value="false">{{ t("settings_option.off") }}</option><option value="true">{{ t("settings_option.on") }}</option></select>
+            </div>
+            <div class="field" id="embedding-provider-field">
               <span class="label" id="embedding-provider-label">{{ t("settings_field.vote_similarity.provider") }}</span>
               <p class="small">{{ t("settings_help.vote_similarity.provider") }}</p>
               <div class="choices" id="embedding-providers" role="radiogroup" aria-labelledby="embedding-provider-label"></div>
             </div>
-            <div class="field">
+            <div class="field" id="embedding-model-field">
               <label class="label" for="embedding-model-input">{{ t("settings_field.vote_similarity.model") }}</label>
               <p class="small" id="embedding-model-hint">{{ t("settings_help.vote_similarity.model") }}</p>
               <input class="input" id="embedding-model-input" type="text" autocomplete="off">
-            </div>
-            <div class="field">
-              <label class="label" for="vote-enabled">{{ t("settings_field.vote_similarity.enabled") }}</label>
-              <p class="small">{{ t("settings.vote_similarity_hint", elements={"code": ("code", {})}) }}</p>
-              <select class="select" id="vote-enabled"><option value="false">{{ t("settings_option.off") }}</option><option value="true">{{ t("settings_option.on") }}</option></select>
             </div>
             <div class="field">
               <label class="label" for="vote-seeds">{{ t("settings_field.vote_similarity.max_seeds") }}</label>

@@ -343,7 +343,7 @@ function updateHint() {
   $("model-input").disabled = !!none || isLocked("llm_provider.model");
   if (none) $("model-input").value = "";
   $("model-input").dataset.placeholder = p && !none
-    ? t("settings_option.model_default", {model: p.default_model}) : "";
+    ? p.default_model : "";
   applyPlaceholder($("model-input"));
   // A locked choice makes no call, so it promises none; its lock line says why.
   const locked = isLocked("llm_provider.provider") || isLocked("llm_provider.model");
@@ -360,8 +360,7 @@ const embedderLocked = () => isLocked("vote_similarity.provider") && isLocked("v
 function updateEmbeddingHint() {
   const el = document.querySelector("input[name=embedding-provider]:checked");
   const p = el && state.embedding_providers.find((x) => x.name === el.value);
-  $("embedding-model-input").dataset.placeholder = p
-    ? t("settings_option.model_default", {model: p.default_model}) : "";
+  $("embedding-model-input").dataset.placeholder = p ? p.default_model : "";
   applyPlaceholder($("embedding-model-input"));
   $("embedding-model-hint").hidden = embedderLocked();
 }
@@ -373,6 +372,9 @@ function updateEmbeddingHint() {
 // environment can change. A locked select says only why it is locked.
 function updateDependencies() {
   const votes = $("vote-enabled").value === "true";
+  // The embedder serves only vote similarity, so its two fields show only while it is on.
+  $("embedding-provider-field").hidden = !votes;
+  $("embedding-model-field").hidden = !votes;
   const source = $("preference-source");
   const open = !isLocked("digest.preference_source");
   source.querySelector('option[value="clef"]').disabled = !votes || !state.clef_ready;

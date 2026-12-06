@@ -1257,7 +1257,6 @@
     "text": "投票相似度用這個嵌入模型比對文章。相似度門檻由模型決定，不在這裡設定。",
     "source": "The embedder vote similarity compares articles with. Its similarity cutoff comes with the model, so it is not set here."
   },
-  "settings_option.model_default": {"text": "留空則使用 {$model}", "source": "Empty uses {$model}"},
   "settings_option.off": {"text": "關閉", "source": "Off"},
   "settings_option.on": {"text": "開啟", "source": "On"},
   "settings_option.preference_cosine": {"text": "你的主題投票", "source": "Your topic votes"},

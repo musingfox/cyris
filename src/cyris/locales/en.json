@@ -612,7 +612,6 @@
   "settings_help.vote_similarity.max_seeds": "How many of your most recent votes on each side a run compares against.",
   "settings_help.vote_similarity.model": "Checked with one real call when vote similarity is on.",
   "settings_help.vote_similarity.provider": "The embedder vote similarity compares articles with. Its similarity cutoff comes with the model, so it is not set here.",
-  "settings_option.model_default": "Empty uses {$model}",
   "settings_option.off": "Off",
   "settings_option.on": "On",
   "settings_option.preference_cosine": "Your topic votes",

@@ -936,7 +936,7 @@ CHECKS: list[Check] = [
         """,
         script="""
             const placeholder = $("#model-input").placeholder;
-            expect(placeholder === `Empty uses ${ctx.fallback}`, `placeholder: ${placeholder}`);
+            expect(placeholder === ctx.fallback, `placeholder: ${placeholder}`);
         """,
         sabotage="""$("#model-input").placeholder = "";""",
     ),
@@ -2949,11 +2949,34 @@ CHECKS: list[Check] = [
         """,
         sabotage="""noticeOf("model").textContent = "Checking with the provider…";""",
     ),
+    # The embedder serves only vote similarity: its two fields show only while the select is on.
+    Check(
+        id="embedder-follows-vote-similarity",
+        fixture="writable",
+        path="/settings#model",
+        act="""
+            await settingsLoaded();
+            setValue($("#vote-enabled"), "false");
+            const fields = ["#embedding-provider-field", "#embedding-model-field"];
+            ctx.off = fields.map((s) => visible($(s)));
+            setValue($("#vote-enabled"), "true");
+        """,
+        script="""
+            expect(ctx.off.every((shown) => !shown), `shown while off: ${ctx.off}`);
+            const fields = ["#embedding-provider-field", "#embedding-model-field"];
+            const on = fields.map((s) => visible($(s)));
+            expect(on.every(Boolean), `hidden while on: ${on}`);
+        """,
+        sabotage="""$("#embedding-model-field").hidden = true;""",
+    ),
     Check(
         id="embedding-readiness",
         fixture="writable",
         path="/settings#model",
-        act="""await waitFor(() => $$("input[name=embedding-provider]").length, "embedders");""",
+        act="""
+            await waitFor(() => $$("input[name=embedding-provider]").length, "embedders");
+            setValue($("#vote-enabled"), "true");
+        """,
         script="""
             const radio = $('input[name=embedding-provider][value="workers_ai"]');
             const row = radio.closest("label.choice");
@@ -2961,7 +2984,7 @@ CHECKS: list[Check] = [
             expect(state === "CLOUDFLARE_EMBEDDING_API_TOKEN missing", `workers_ai: ${state}`);
             expect(!radio.disabled && radio.checked, "workers_ai cannot be chosen or is unchosen");
             const input = $("#embedding-model-input");
-            expect(input.placeholder === "Empty uses @cf/baai/bge-m3", input.placeholder);
+            expect(input.placeholder === "@cf/baai/bge-m3", input.placeholder);
         """,
         sabotage="""$('input[name=embedding-provider][value="workers_ai"]').disabled = true;""",
     ),
@@ -3461,6 +3484,7 @@ document.addEventListener("click", (event) => {
         act="""
             await providersLoaded();
             await waitFor(() => $$("input[name=embedding-provider]").length, "embedders");
+            setValue($("#vote-enabled"), "true");
         """,
         script="""
             const states = $$(".choice > .label");
@@ -3786,7 +3810,10 @@ CHECKS += [
         fixture="writable",
         path="/settings#model",
         preload=answer_settings(LOCK_EMBEDDER),
-        act="await settingsLoaded();",
+        act="""
+            await settingsLoaded();
+            setValue($("#vote-enabled"), "true");
+        """,
         script=f"""
             const hint = $("#embedding-model-hint");
             expect(!visible(hint), `the help promises a call: ${{hint.textContent}}`);
