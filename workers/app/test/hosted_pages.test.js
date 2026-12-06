@@ -107,7 +107,7 @@ const injectStyle = (response, html) => {
 
 // The hosted Worker as hosted.js wires it, over two seeded tenants: alpha has an older and a
 // newer issue, bravo one issue saved after both of alpha's.
-async function hosted({ scales = {} } = {}) {
+async function hosted({ scales = {}, waiting = ["charlie"] } = {}) {
   const TENANT_DB = namespace();
   for (const tenant of ["alpha", "bravo"]) await seed(TENANT_DB, tenant);
   const alpha = TENANT_DB.getByName("alpha");
@@ -124,6 +124,8 @@ async function hosted({ scales = {} } = {}) {
     session: async (hash) => SESSION_TENANTS.get(hash) ?? null,
     // The feedback link is hosted_feedback.js's, whose own tests hold it; these pages pass as they are.
     feedback: async (response) => response,
+    // The tenants with no source yet, which onboarding is still waiting on.
+    awaitingOnboarding: async (tenant) => waiting.includes(tenant),
     page: (request, tenant, rest) => {
       reads.push(tenant);
       return serveTenantPage(request, {
@@ -248,20 +250,27 @@ describe("a hosted tenant's pages", () => {
   it("answer 404 for a tenant never seeded and a page the site lacks, naming no tenant", async () => {
     const { get } = await hosted();
 
-    for (const [path, as] of [
-      ["/20200101-1", "alpha"],
-      ["/issues", "charlie"],
-    ]) {
-      const response = await get(path, { as });
-      expect(response.status, path).toBe(404);
-      expect(await response.text(), path).not.toMatch(/alpha|charlie/);
+    const response = await get("/20200101-1", { as: "alpha" });
+    expect(response.status).toBe(404);
+    expect(await response.text()).not.toMatch(/alpha|charlie/);
+    // A tenant with no issue yet has neither a latest page nor an archive: its reader is sent to
+    // the onboarding wizard, whose last step makes the first one (ADR-0064).
+    for (const path of ["/", "/issues"]) {
+      const latest = await get(path, { as: "charlie" });
+      expect(latest.status, path).toBe(302);
+      expect(latest.headers.get("Location"), path).toBe("/onboarding");
+      expect(await latest.text(), path).toBe("");
     }
-    // A tenant with no issue yet has no latest page: its reader is sent to the onboarding wizard,
-    // whose last step makes the first one (ADR-0064).
-    const latest = await get("/", { as: "charlie" });
-    expect(latest.status).toBe(302);
-    expect(latest.headers.get("Location")).toBe("/onboarding");
-    expect(await latest.text()).toBe("");
+  });
+
+  it("send a reader whose tenant has a source but no issue yet to the wizard's first-issue step", async () => {
+    const { get } = await hosted({ waiting: [] });
+
+    for (const path of ["/", "/issues"]) {
+      const response = await get(path, { as: "charlie" });
+      expect(response.status, path).toBe(302);
+      expect(response.headers.get("Location"), path).toBe("/onboarding#first-issue");
+    }
   });
 
   it("take each page's type from its name, never from the type its row stores, and serve no other kind of file", async () => {

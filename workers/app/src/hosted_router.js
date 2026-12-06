@@ -82,7 +82,7 @@ import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
 import { ONBOARDING_PAGE, isOnboardingApi } from "./hosted_onboarding.js";
 import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
-import { INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
+import { ARCHIVE_PAGE, INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
 import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
 import { MCP_PATH, connectCommand, handleMcp, newMcpToken } from "./hosted_mcp.js";
 import { handleVote } from "./hosted_vote.js";
@@ -251,16 +251,24 @@ async function siteRequest(request, path, deps) {
     return siteHeaders(map.status === 404 ? json(NOT_FOUND, 404) : await feedback(map));
   }
   // A paused tenant's pages stay readable; only its runs stop. The page carries a vote token for
-  // this session, made only if the page is one that is served. A tenant with no issue yet has no
-  // latest page: its reader is sent to the wizard, whose last step makes the first (ADR-0064).
+  // this session, made only if the page is one that is served. A tenant with no issue yet has
+  // neither a latest page nor an archive: its reader is sent to the wizard, whose last step makes
+  // the first issue (ADR-0064), and straight to that step once the tenant has a source.
+  // An archive missing beside an issue is a page that failed to store, and stays a 404.
   const page = await deps.page(request, tenant, path, voteToken);
-  if (path === "/" && page.status === 404) return toOnboarding();
+  const latestMissing = async () => path === "/" || (await deps.page(request, tenant, "/", null)).status === 404;
+  if ((path === "/" || path === ARCHIVE_PAGE) && page.status === 404 && (await latestMissing())) {
+    return toOnboarding((await deps.awaitingOnboarding(tenant)) ? "" : FIRST_ISSUE_STEP);
+  }
   return siteHeaders(await feedback(page));
 }
 
-// The reader sent to the onboarding wizard.
-function toOnboarding() {
-  return new Response(null, { status: 302, headers: { Location: ONBOARDING_PAGE, "Cache-Control": "no-store", ...PRIVATE_HEADERS } });
+// The wizard's first-issue step, by the hash onboarding.js opens it on.
+const FIRST_ISSUE_STEP = "#first-issue";
+
+// The reader sent to the onboarding wizard, at `step` when one is named.
+function toOnboarding(step = "") {
+  return new Response(null, { status: 302, headers: { Location: ONBOARDING_PAGE + step, "Cache-Control": "no-store", ...PRIVATE_HEADERS } });
 }
 
 // The wizard's JSON and its start of the first issue (hosted_onboarding.js): to a live session, for
