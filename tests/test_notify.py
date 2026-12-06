@@ -121,7 +121,7 @@ class TestDiscordEmbeds:
         embeds = build_discord_embeds(content)
         titles = [e["title"] for e in embeds]
 
-        assert titles == ["Stories", "4/10"]
+        assert titles == ["Features", "4/10"]
 
     def test_featured_articles_embed(self):
         """Featured articles embed has heading with link and summary."""
@@ -147,7 +147,7 @@ class TestDiscordEmbeds:
         )
 
         embeds = build_discord_embeds(content)
-        featured = next(e for e in embeds if e["title"] == "Stories")
+        featured = next(e for e in embeds if e["title"] == "Features")
 
         assert featured["color"] == 0xF1C40F
         assert "[API 橫切關注點](https://bytebytego.com/article)" in featured["description"]
@@ -178,7 +178,7 @@ class TestDiscordEmbeds:
         )
 
         embeds = build_discord_embeds(content)
-        digest = next(e for e in embeds if e["title"] == "Stories")
+        digest = next(e for e in embeds if e["title"] == "Features")
 
         assert "[Interview Analysis](https://stratechery.com/interview)" in digest["description"]
         assert "Stratechery" not in digest["description"]
@@ -586,8 +586,8 @@ class TestDiscordPayloadLimits:
         embeds = build_discord_payload(content, ONLINE)["embeds"]
 
         assert [e["title"] for e in embeds] == [
-            "Stories",
-            "Stories",
+            "Features",
+            "Features",
             full[-1]["title"],
         ]
         assert all(_bytes(e["description"]) <= 4096 for e in embeds)
@@ -603,7 +603,7 @@ class TestDiscordPayloadLimits:
         embeds = build_discord_payload(content, ONLINE)["embeds"]
 
         assert sum(_counted(e) for e in embeds) <= 6000
-        assert {e["title"] for e in embeds[:-1]} == {"Stories"}
+        assert {e["title"] for e in embeds[:-1]} == {"Features"}
         assert "Headline 0" not in json.dumps(embeds)
 
     def test_pebbles_stay_whole_when_the_topics_overflow_the_total(self):
@@ -701,7 +701,7 @@ class TestDiscordPayloadLimitsInBytes:
         assert sum(_counted(e) for e in embeds) <= 6000
         assert all(_bytes(e["title"]) <= 256 for e in embeds)
         assert all(_bytes(e["description"]) <= 4096 for e in embeds)
-        stories = "\n".join(e["description"] for e in embeds if e["title"] == "Stories")
+        stories = "\n".join(e["description"] for e in embeds if e["title"] == "Features")
         for n in range(6):
             assert f"[長文標題 {n}](https://ex.com/zh/{n})" in stories
         assert embeds[-1] == full[-1]
@@ -712,8 +712,8 @@ class TestDiscordPayloadLimitsInBytes:
 
         embeds = build_discord_payload(content, digest_url=ONLINE)["embeds"]
 
-        assert [e["title"] for e in full[:-1]] == ["Stories", "Stories"]
-        assert [e["title"] for e in embeds[:-1]] == ["Stories", "Stories"]
+        assert [e["title"] for e in full[:-1]] == ["Features", "Features"]
+        assert [e["title"] for e in embeds[:-1]] == ["Features", "Features"]
         assert embeds[0] == full[0]
         *kept, marker = embeds[1]["description"].split("\n")
         assert "more in the online edition" in marker
@@ -725,7 +725,7 @@ class TestDiscordPayloadLimitsInBytes:
 
         embeds = build_discord_embeds(content, ONLINE)
 
-        assert [e["title"] for e in embeds[:-1]].count("Stories") >= 2
+        assert [e["title"] for e in embeds[:-1]].count("Features") >= 2
         assert all(_bytes(e["description"]) <= 4096 for e in embeds)
 
     def test_a_long_title_is_cut_in_bytes_without_splitting_a_character(self):
@@ -779,7 +779,7 @@ def _two_pages(sizes: list[int], first_page: int) -> tuple[DigestContent, list[s
     lead, lead_text = _sized_story(0, first_page)
     rest = [_sized_story(n + 1, size) for n, size in enumerate(sizes)]
     content = _stories_issue([lead, *(s for s, _ in rest)])
-    room = _room_for_sections(content) - _bytes("Stories") - first_page - _bytes("Stories")
+    room = _room_for_sections(content) - _bytes("Features") - first_page - _bytes("Features")
     return content, [t for _, t in rest], lead_text, room
 
 
@@ -802,8 +802,8 @@ class TestDiscordPayloadCutsAtItems:
         embeds = build_discord_payload(content, ONLINE)["embeds"]
 
         assert [(e["title"], e["description"]) for e in embeds[:-1]] == [
-            ("Stories", lead_text),
-            ("Stories", _kept(texts[:3])),
+            ("Features", lead_text),
+            ("Features", _kept(texts[:3])),
         ]
         assert _total(embeds) <= notify._DISCORD_EMBED_TOTAL
 
@@ -834,7 +834,7 @@ class TestDiscordPayloadCutsAtItems:
             return base.model_copy(update={"featured_articles": [p, q, r]}), q_text
 
         probe, _ = issue(2500)
-        q_size = _room_for_sections(probe) - 3 * _bytes("Stories") - 3000 - _bytes(MORE_ONLINE) + 1
+        q_size = _room_for_sections(probe) - 3 * _bytes("Features") - 3000 - _bytes(MORE_ONLINE) + 1
         content, q_text = issue(q_size)
 
         embeds = build_discord_payload(content, ONLINE)["embeds"]
@@ -846,11 +846,11 @@ class TestDiscordPayloadCutsAtItems:
         """One item over an embed's 4096 is never shown, even when the total would hold it."""
         big, _ = _sized_story(0, 4500)
         content = _stories_issue([big])
-        assert _room_for_sections(content) - _bytes("Stories") > 4500
+        assert _room_for_sections(content) - _bytes("Features") > 4500
 
         embeds = build_discord_payload(content, ONLINE)["embeds"]
 
-        assert [(e["title"], e["description"]) for e in embeds[:-1]] == [("Stories", MORE_ONLINE)]
+        assert [(e["title"], e["description"]) for e in embeds[:-1]] == [("Features", MORE_ONLINE)]
 
     def test_the_sixth_section_where_the_total_runs_out_still_shows_its_marker(self):
         """Tracking, three Stories embeds (short, long, short), a short topic, then a topic too
@@ -865,9 +865,9 @@ class TestDiscordPayloadCutsAtItems:
 
         assert [e["title"] for e in embeds[:-1]] == [
             "Tracking",
-            "Stories",
-            "Stories",
-            "Stories",
+            "Features",
+            "Features",
+            "Features",
             "Topics",
             "Topics",
         ]
@@ -1325,14 +1325,14 @@ class TestDiscordThreeLayers:
     def test_the_embeds_are_tracking_stories_and_topics_then_the_stats(self):
         titles = [e["title"] for e in build_discord_embeds(four_layer_issue())]
 
-        assert titles == ["Tracking", "Stories", "Topics", "10/29"]
+        assert titles == ["Tracking", "Features", "Topics", "10/29"]
 
     def test_an_empty_layer_has_no_embed(self):
         content = four_layer_issue().model_copy(update={"news_clusters": [], "tracked_topics": []})
 
         titles = [e["title"] for e in build_discord_embeds(content)]
 
-        assert titles == ["Stories", "10/29"]
+        assert titles == ["Features", "10/29"]
 
     def test_tracking_lists_each_hit_as_a_link_alone(self):
         (tracking, *_) = build_discord_embeds(four_layer_issue())

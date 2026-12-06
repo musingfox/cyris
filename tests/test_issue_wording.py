@@ -248,16 +248,16 @@ def test_a_zh_hant_digest_page_says_nothing_in_english(tmp_path) -> None:
 
 
 def test_the_english_check_finds_the_chrome_of_an_english_page(tmp_path) -> None:
-    assert {"Stories", "Topics", "Close", "Archive"} <= _english_words(_digest("en", tmp_path))
+    assert {"Features", "Topics", "Close", "Archive"} <= _english_words(_digest("en", tmp_path))
 
 
 def test_each_layer_carries_its_words_for_the_layer_script(tmp_path) -> None:
     html = _digest("zh-Hant", tmp_path)
 
     words = [json.loads(w) for w in re.findall(r"data-layer-words='([^']*)'", html)]
-    assert [w["count"] for w in words] == ["1 篇報導", "1 個主題", "2 則速覽"]
+    assert [w["count"] for w in words] == ["1 則專題", "1 個主題", "2 則消息"]
     assert words[1]["skip"] == '<span class="skip-words">跳到 </span>1 個主題 ↓'
-    assert words[0]["back"] == "回到報導"
+    assert words[0]["back"] == "回到專題"
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -293,7 +293,7 @@ def test_an_issue_stored_with_no_language_is_worded_in_the_current_setting(tmp_p
     html = HtmlDigestWriter(tmp_path, language="zh-Hant").render(_content("en", output_language=""))
 
     assert _html_lang(html) == "zh-Hant"
-    assert "報導" in html
+    assert "專題" in html
 
 
 def test_a_rerender_under_another_setting_keeps_the_issues_language(tmp_path) -> None:
@@ -593,7 +593,7 @@ def test_an_issue_mailed_with_no_language_is_worded_in_the_current_setting() -> 
     html = render_digest_email(content, ONLINE, language="zh-Hant")
 
     assert subject == "1/2 0800 精選"
-    assert "報導" in text
+    assert "專題" in text
     assert _html_lang(html) == "zh-Hant"
 
 

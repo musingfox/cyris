@@ -119,9 +119,9 @@ def test_render_empty_sections(tmp_path):
 
 SECTION_LABELS = (
     "Tracking",
-    "Stories",
+    "Features",
     "Topics",
-    "Glance",
+    "Briefs",
 )
 
 EMPTY_SENTENCE = "the run kept no article"
@@ -2321,9 +2321,9 @@ PASSED_THROUGH_TEXT = [
     "Fan summary.",
 ]
 DIGEST_CHROME_TEXT = [
-    "Stories",
+    "Features",
     "Topics",
-    "Glance",
+    "Briefs",
     "Sources",
     "Included",
     "3 articles",
@@ -2413,7 +2413,7 @@ def test_a_plain_language_name_leaves_the_content_language_unknown(tmp_path):
 
     assert "Traditional Chinese" not in html
     assert _langs_of(langs, WRITTEN_TEXT) == dict.fromkeys(WRITTEN_TEXT, "")
-    assert langs["Stories"] == "en"
+    assert langs["Features"] == "en"
 
 
 def _archive_langs(tmp_path, content: DigestContent) -> tuple[str, dict[str, str | None]]:
@@ -2899,7 +2899,7 @@ def test_the_layers_are_drawn_by_script_alone_so_without_it_every_layer_shows() 
     for drawn_by_script in ("layered", "layer-dock", "layer-edge", "read-progress", "layer-in"):
         assert drawn_by_script not in markup
     assert " hidden" not in markup.split("<main>", 1)[1]
-    assert _markers(markup) == ["Tracking", "Stories", "Topics", "Glance"]
+    assert _markers(markup) == ["Tracking", "Features", "Topics", "Briefs"]
 
 
 def test_tracking_sits_above_the_pebbles_and_lists_links_without_votes() -> None:
@@ -2914,7 +2914,7 @@ def test_tracking_sits_above_the_pebbles_and_lists_links_without_votes() -> None
     assert _by_class(tracking, "meta") == []
     assert '<a href="https://tracked.example.test/hit" target="_blank"' in html
     assert "SRC-TRACKED" not in html
-    assert _markers(html) == ["Tracking", "Stories", "Topics", "Glance"]
+    assert _markers(html) == ["Tracking", "Features", "Topics", "Briefs"]
 
 
 def test_a_sand_vote_is_cast_for_every_member_url_under_its_story_id() -> None:

@@ -131,8 +131,8 @@
   "article_state.rejected": {"text": "已略過", "source": "rejected"},
   "digest.awaiting_triage": {"text": "{$count} 篇待審閱", "source": "{$count} awaiting triage"},
   "digest.close": {"text": "關閉", "source": "Close"},
-  "digest.count_glance": {"text": "{$count} 則速覽", "source": ".input {$count :integer}\n{{{$count} at a glance}}"},
-  "digest.count_stories": {"text": "{$count} 篇報導", "source": ".input {$count :integer}\n.match $count\none {{{$count} Story}}\n* {{{$count} Stories}}"},
+  "digest.count_glance": {"text": "{$count} 則消息", "source": ".input {$count :integer}\n.match $count\none {{{$count} Brief}}\n* {{{$count} Briefs}}"},
+  "digest.count_stories": {"text": "{$count} 則專題", "source": ".input {$count :integer}\n.match $count\none {{{$count} Feature}}\n* {{{$count} Features}}"},
   "digest.count_topics": {"text": "{$count} 個主題", "source": ".input {$count :integer}\n.match $count\none {{{$count} Topic}}\n* {{{$count} Topics}}"},
   "digest.description": {"text": "Cyris {$issue} 精選：從 {$received} 篇文章選出 {$included} 篇。", "source": ".input {$included :integer}\n.match $included\none {{The {$issue} issue of a Cyris digest: {$included} article selected from {$received}.}}\n* {{The {$issue} issue of a Cyris digest: {$included} articles selected from {$received}.}}"},
   "digest.layer_back_label": {"text": "回到{$layer}", "source": "Back to {$layer}"},
@@ -438,8 +438,8 @@
   "lane.follow": {"text": "關注", "source": "follow"},
   "lane.read": {"text": "必讀", "source": "read"},
   "lane.skim": {"text": "瀏覽", "source": "skim"},
-  "layer.glance": {"text": "速覽", "source": "Glance"},
-  "layer.stories": {"text": "報導", "source": "Stories"},
+  "layer.glance": {"text": "消息", "source": "Briefs"},
+  "layer.stories": {"text": "專題", "source": "Features"},
   "layer.topics": {"text": "主題", "source": "Topics"},
   "layer.tracking": {"text": "追蹤", "source": "Tracking"},
   "lock_reason.operator-set": {"text": "由服務的營運方設定。", "source": "Set by the service's operator."},
@@ -1008,7 +1008,7 @@
     "text": "登入已過期。請重新載入頁面並再次登入。",
     "source": "Your session has expired. Reload the page to sign in again."
   },
-  "settings.snippet_filter": {"text": "速覽與主題", "source": "Glance and topics"},
+  "settings.snippet_filter": {"text": "消息與主題", "source": "Briefs and topics"},
   "settings.snippet_scoring": {"text": "評分", "source": "Scoring"},
   "settings.snippet_summary": {"text": "摘要", "source": "Summary"},
   "settings.source_retired": {"text": "已停用 {$name}。{$note}", "source": "{$name} retired. {$note}"},
@@ -1153,8 +1153,8 @@
     "source": "Paste a Discord webhook URL, or press Turn off to stop notifications."
   },
   "settings_field.digest.filter_snippet_length": {
-    "text": "讀取字數（速覽與主題）",
-    "source": "Characters read (Glance and topics)"
+    "text": "讀取字數（消息與主題）",
+    "source": "Characters read (Briefs and topics)"
   },
   "settings_field.digest.max_articles_per_digest": {"text": "每期文章數", "source": "Articles per run"},
   "settings_field.digest.output_language": {"text": "輸出語言", "source": "Output language"},
