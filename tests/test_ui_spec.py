@@ -677,9 +677,28 @@ def test_onboarding_is_one_column_at_the_prose_measure() -> None:
     assert "max-width: var(--measure)" in rules[".page"]
 
 
-def test_onboarding_needs_no_breakpoint_of_its_own() -> None:
+def test_onboarding_has_no_breakpoint_but_the_specs_phone_one() -> None:
     rules = parse_style_block(_source("onboarding"))
-    assert [key for key in rules if "@" in key] == []
+    assert {key.split(" | ")[0] for key in rules if "@" in key} <= {"@media (max-width: 720px)"}
+
+
+WIZARD_SHADOWS = frozenset(
+    {
+        (".step", "box-shadow: var(--shadow-card)"),
+        (".step .btn.primary, .step-nav .btn.primary", "box-shadow: var(--glow-primary)"),
+        # The opening's stacked-card edge, drawn offset and unblurred: a layered look, no glow.
+        (
+            ".opening-stack",
+            "box-shadow: 3px -3px 0 -1px var(--bg-elev), 3px -3px 0 0 var(--text-dim)",
+        ),
+    }
+)
+
+
+def test_the_wizard_draws_only_the_card_shadow_and_the_primary_glow() -> None:
+    """Spec section 1.2 (owner, 2026-12-06): the step card and the primary button, by token."""
+    source = _source("onboarding")
+    assert box_shadows(source, WIZARD_SHADOWS) + gradient_glows(source) == []
 
 
 async def test_settings_links_nowhere_near_triage(triage: TestClient) -> None:

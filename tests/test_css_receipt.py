@@ -1444,6 +1444,8 @@ EXPECTED_ONBOARDING_IDS = {
     "fits-model-375",
     "fits-largest-model-375",
     "tap-model-375",
+    "the-buttons-are-pills-and-the-primary-is-lit",
+    "the-step-card-and-two-tile-columns-hold-at-390",
 }
 
 

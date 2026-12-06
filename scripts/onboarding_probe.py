@@ -3777,6 +3777,55 @@ _CHECKS += [
     )
 ]
 _CHECKS += [
+    Check(
+        id="the-buttons-are-pills-and-the-primary-is-lit",
+        fixture="empty",
+        path=FIRST,
+        act="await loaded();",
+        script="""
+            const radius = (el) => parseFloat(getComputedStyle(el).borderTopLeftRadius);
+            const pill = (el) => radius(el) >= el.getBoundingClientRect().height / 2;
+            for (const id of ["o-next", "o-skip"]) {
+              expect(pill($("#" + id)), `#${id} is no pill: ${radius($("#" + id))}px`);
+            }
+            const shadow = (el) => getComputedStyle(el).boxShadow;
+            expect(shadow($("#o-next")) !== "none", "the primary button has no glow");
+            expect(shadow($("#o-skip")) === "none", "the secondary button glows");
+            const card = $(".step:not([hidden])");
+            expect(radius(card) === 24, `the step card's radius: ${radius(card)}px`);
+            expect(shadow(card) !== "none", "the step card casts no shadow");
+        """,
+        sabotage="""
+            $("#o-next").style.borderRadius = "6px";
+            $("#o-next").style.boxShadow = "none";
+        """,
+    ),
+    Check(
+        id="the-step-card-and-two-tile-columns-hold-at-390",
+        fixture="empty",
+        path=f"{PAGE}#sources",
+        width=390,
+        # A phone draws an overlay scrollbar; the classic one would take 15px of the 390.
+        act="""
+            document.documentElement.style.scrollbarWidth = "none";
+            await loaded();
+            await feedsDrawn();
+        """,
+        script="""
+            const card = $(".step:not([hidden])");
+            const radius = parseFloat(getComputedStyle(card).borderTopLeftRadius);
+            expect(radius === 20, `the step card's radius: ${radius}px`);
+            const tiles = topicRows();
+            expect(tiles.length > 2, "the topics are not drawn");
+            const [a, b] = tiles.map((tile) => tile.getBoundingClientRect());
+            expect(Math.abs(a.top - b.top) < 1 && b.left > a.left, "the tiles are in one column");
+            const el = document.documentElement;
+            expect(el.scrollWidth <= el.clientWidth, `${el.scrollWidth} wide in ${el.clientWidth}`);
+        """,
+        sabotage="""$("#o-topics").style.gridTemplateColumns = "1fr";""",
+    ),
+]
+_CHECKS += [
     largest_twin(check, check.id + "-largest", "empty-largest")
     for check in _CHECKS
     if check.id in ("the-opening-fits-390", "the-opening-fits-1280x800")
