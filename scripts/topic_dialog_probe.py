@@ -839,7 +839,7 @@ CHECKS = [
         phone_full_screen,
         Sabotage(
             ".topic-dialog { width: 100%; max-width: none;"
-            " height: 100%; max-height: none; border: 0; }",
+            " height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; }",
             "",
         ),
         "phone",

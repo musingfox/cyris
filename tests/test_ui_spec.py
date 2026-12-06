@@ -392,6 +392,7 @@ def test_the_hover_focus_recedes_the_rest_of_a_layer_and_lifts_the_item_under_th
     assert digest[f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}"] == {
         "position: relative",
         "z-index: 2",
+        "border-radius: var(--r-card)",
         "transition-delay: 0s",
         "transform: translateY(-3px) scale(1.01)",
         "background: var(--surface)",
@@ -875,7 +876,7 @@ CARD_SHADOW = "box-shadow: var(--shadow-card)"
 # the page. A resting reading card, such as a Topics card, is not one.
 RAISED_SURFACES = {
     "index": {".front-card"},
-    "digest": {".topic-dialog, .source-dialog"},
+    "digest": {".topic-dialog", ".source-dialog"},
     "raw": {".card"},
     "labels": {".card"},
     "style.css": set(),
@@ -1123,11 +1124,13 @@ def test_a_short_last_row_of_features_leaves_its_empty_cells_blank() -> None:
     grid = digest[".featured-grid"]
     assert [d for d in grid if d.startswith("background")] == []
     assert "gap: 1px" not in grid
-    assert {"border-top: 1px solid var(--border)", "border-left: 1px solid var(--border)"} <= grid
-    assert {
-        "border-right: 1px solid var(--border)",
-        "border-bottom: 1px solid var(--border)",
-    } <= digest[".featured-item"]
+    # Decision 2 (owner, 2026-12-06): the layer is one rounded panel whose rows stay hairline rows,
+    # not a card per article.
+    assert {"border: 1px solid var(--border)", "border-radius: var(--r-card)"} <= grid
+    row = digest[".featured-item"]
+    assert "border-bottom: 1px solid var(--border)" in row
+    assert [d for d in row if d.startswith(("border-right", "border-radius", "box-shadow"))] == []
+    assert [d for d in row if d.startswith(("margin", "gap"))] == []
 
 
 def test_the_story_image_is_the_specs_greyscale_box() -> None:
@@ -1163,6 +1166,7 @@ def test_a_topic_card_spans_its_image_across_the_top_in_the_same_greyscale() -> 
         "aspect-ratio: 1200 / 630",
         "object-fit: cover",
         "border-bottom: 1px solid var(--border)",
+        "border-radius: var(--r-card) var(--r-card) 0 0",
         "background: var(--surface)",
         "filter: grayscale(1)",
         "opacity: .55",
@@ -1175,8 +1179,9 @@ def test_a_topic_card_spans_its_image_across_the_top_in_the_same_greyscale() -> 
     assert {
         "display: flex",
         "flex-direction: column",
-        "background: var(--bg-elev)",
-        "border: 1px solid var(--border)",
+        "background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface))",
+        "border: 1px solid color-mix(in srgb, var(--border-strong) 60%, transparent)",
+        "border-radius: var(--r-card)",
         "padding: var(--s-6)",
     } <= digest[".news-cluster"]
     assert digest[".news-cluster:hover"] == {"border-color: var(--border-strong)"}
@@ -1523,7 +1528,10 @@ def test_no_size_is_written_in_rem(source: str) -> None:
     assert rem_values(_source(source)) == []
 
 
-@pytest.mark.parametrize("source", ["style.css", "settings", "labels", "onboarding"])
+@pytest.mark.parametrize(
+    "source",
+    ["style.css", "settings", "labels", "onboarding", "index", "digest", "raw", "interest"],
+)
 def test_every_radius_is_a_shape_token(source: str) -> None:
     assert off_token_radii(_source(source)) == []
 

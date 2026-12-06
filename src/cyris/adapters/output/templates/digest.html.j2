@@ -60,8 +60,9 @@
         }
 
         .stats-card {
-            border: 1px solid var(--border);
-            background: var(--surface);
+            border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+            border-radius: var(--r-card);
+            background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface));
             padding: var(--s-4) var(--s-5);
             font-family: var(--font-mono);
             font-size: calc(14px * var(--type-scale));
@@ -149,13 +150,14 @@
         .item-title a:hover { color: var(--accent); }
 
         /* === STORIES === */
-        /* One article per row; the grid lines live on the rows. */
+        /* One article per row, in one rounded panel (owner, 2026-12-06): the rows stay hairline
+           rows, so the layer keeps its density; it is not a card per article. */
         .featured-grid {
             display: grid;
             grid-template-columns: minmax(0, 1fr);
             margin-bottom: var(--s-12);
-            border-top: 1px solid var(--border);
-            border-left: 1px solid var(--border);
+            border: 1px solid var(--border);
+            border-radius: var(--r-card);
         }
 
         .featured-item {
@@ -163,12 +165,13 @@
             grid-template-columns: minmax(0, 1fr);
             align-content: start;
             background: var(--bg-elev);
-            border-right: 1px solid var(--border);
             border-bottom: 1px solid var(--border);
             padding: var(--s-6);
             transition: background-color var(--t-fast);
             position: relative;
         }
+        .featured-item:first-child { border-top-left-radius: var(--r-card); border-top-right-radius: var(--r-card); }
+        .featured-item:last-child { border-bottom: 0; border-bottom-left-radius: var(--r-card); border-bottom-right-radius: var(--r-card); }
 
         /* A grid does not collapse margins: the summary's margin alone keeps the space
            above the tags. The space below them is the tags' own, because every .meta
@@ -191,6 +194,7 @@
             aspect-ratio: 1200 / 630;
             object-fit: cover;
             border: 1px solid var(--border);
+            border-radius: var(--r-field);
             background: var(--surface);
             filter: grayscale(1);
             opacity: .55;
@@ -236,11 +240,13 @@
             align-items: stretch;
         }
 
+        /* A resting reading card, so no shadow (owner, 2026-12-06). */
         .news-cluster {
             display: flex;
             flex-direction: column;
-            background: var(--bg-elev);
-            border: 1px solid var(--border);
+            background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface));
+            border: 1px solid color-mix(in srgb, var(--border-strong) 60%, transparent);
+            border-radius: var(--r-card);
             padding: var(--s-6);
             transition: background-color var(--t-fast), border-color var(--t-fast);
         }
@@ -269,6 +275,7 @@
             aspect-ratio: 1200 / 630;
             object-fit: cover;
             border-bottom: 1px solid var(--border);
+            border-radius: var(--r-card) var(--r-card) 0 0;
             background: var(--surface);
             filter: grayscale(1);
             opacity: .55;
@@ -307,6 +314,7 @@
         /* Rows were too close to tell apart (owner, 2026-11-02), so they take more room. */
         .headlines-compact {
             border: 1px solid var(--border);
+            border-radius: var(--r-card);
             background: var(--bg-elev);
             padding: var(--s-2) 0;
         }
@@ -397,6 +405,7 @@
             /* A scattered accent glow, wider and fainter outwards, with no accent edge. */
             .featured-item:hover, .news-cluster:hover, .headline-item:hover {
                 position: relative;
+                border-radius: var(--r-card);
                 z-index: 2;
                 transition-delay: 0s;
                 transform: translateY(-3px) scale(1.01);
@@ -454,8 +463,8 @@
         }
         .topic-open:hover { color: var(--accent); }
 
-        /* A panel: square, no shadow, an edge that holds against the dimmed page. It
-           scrolls itself while the page under it is locked. */
+        /* A card raised over the dimmed page: rounded, with the card shadow and an edge that
+           holds against the dimmed page. It scrolls itself while the page under it is locked. */
         .topic-dialog {
             margin: auto;
             width: calc(100% - 2 * var(--s-6));
@@ -465,8 +474,9 @@
             overscroll-behavior: contain;
             background: var(--bg-elev);
             color: var(--text);
-            border: 1px solid var(--border-strong);
-            border-radius: 0;
+            border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+            border-radius: var(--r-step);
+            box-shadow: var(--shadow-card);
             padding: 0;
             transform-origin: 0 0;
         }
@@ -480,8 +490,9 @@
             max-width: var(--measure);
             background: var(--bg-elev);
             color: var(--text);
-            border: 1px solid var(--border-strong);
-            border-radius: 0;
+            border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+            border-radius: var(--r-step);
+            box-shadow: var(--shadow-card);
             padding: 0;
         }
         .source-dialog .topic-dialog-title { overflow-wrap: anywhere; }
@@ -545,7 +556,7 @@
         .topic-dialog-pull-inner b { display: block; width: 0; height: 100%; background: var(--accent); }
         /* The one breakpoint (spec section 2): on a phone the dialog is the whole screen. */
         @media (max-width: 720px) {
-            .topic-dialog { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; }
+            .topic-dialog { width: 100%; max-width: none; height: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; }
         }
 
         /* An item's tags take their own row, so however many there are the votes stay
@@ -556,7 +567,7 @@
         /* Only with script, which adds .layered, the dock and the edges (spec section 4,
            layer dock and layer edge). */
         .layered { padding-bottom: var(--s-12); }
-        .layer-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--s-12); background: var(--bg-elev); border-top: 1px solid var(--border); }
+        .layer-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--s-12); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%); border-top: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent); }
         .layer-dock-inner { height: 100%; max-width: 1240px; margin: 0 auto; padding: 0 var(--s-4); display: flex; align-items: center; gap: var(--s-4); }
         .layer-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .layer-back, .layer-skip { flex: none; white-space: nowrap; }
