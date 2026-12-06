@@ -535,19 +535,34 @@ def rem_values(css_source: str) -> list[str]:
     ]
 
 
-_SHAPE_TOKENS = {"var(--r-control)", "var(--r-tag)", "50%"}
+_SHAPE_TOKENS = {
+    "var(--r-control)",
+    "var(--r-tag)",
+    "var(--r-card)",
+    "var(--r-field)",
+    "var(--r-step)",
+    "var(--r-step-sm)",
+    "50%",
+}
+
+
+def _is_shape(value: str) -> bool:
+    """A radius is one shape token, or the corners of a longhand each a shape token or ``0``."""
+    return all(part in _SHAPE_TOKENS | {"0"} for part in value.split())
 
 
 def off_token_radii(css_source: str, exempt: frozenset[str] = frozenset()) -> list[str]:
     """Name every radius that is not a shape token or the round dot's ``50%``.
 
-    `exempt` holds the `selector | declaration` strings a page is allowed by name.
+    A row at the end of a rounded list may round only its outer corners: each corner of the
+    value is then a shape token or ``0``. `exempt` holds the `selector | declaration` strings a
+    page is allowed by name.
     """
     found = []
     for key, declarations in _rules(css_source).items():
         for declaration in declarations:
             prop, value = (part.strip() for part in declaration.split(":", 1))
-            off = re.fullmatch(r"border(-\w+)*-radius", prop) and value not in _SHAPE_TOKENS
+            off = re.fullmatch(r"border(-\w+)*-radius", prop) and not _is_shape(value)
             if off and f"{key} | {declaration}" not in exempt:
                 found.append(f"{key} | {declaration}")
     return found

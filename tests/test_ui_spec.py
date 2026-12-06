@@ -1401,6 +1401,13 @@ def test_a_rem_size_is_reported(css: str, reported: int) -> None:
         (".x{border-top-left-radius:4px}", 1),
         (".x{border-radius:var(--r-control)}", 0),
         (".x{border-radius:var(--r-tag)}", 0),
+        (".x{border-radius:var(--r-card)}", 0),
+        (".x{border-radius:var(--r-field)}", 0),
+        (".x{border-radius:var(--r-step)}", 0),
+        (".x{border-radius:var(--r-step-sm)}", 0),
+        (".x{border-radius:var(--r-card) var(--r-card) 0 0}", 0),
+        (".x{border-radius:var(--r-card) 4px 0 0}", 1),
+        (".x{border-radius:16px}", 1),
         (".d{border-radius:50%}", 0),
     ],
 )
@@ -1418,15 +1425,9 @@ def test_no_size_is_written_in_rem(source: str) -> None:
     assert rem_values(_source(source)) == []
 
 
-# The opening's three cards are rounded, where every other card is square (owner, 2026-12-06,
-# ui-language.md §6 onboarding).
-OPENING_CARD_RADIUS = frozenset({".opening-card | border-radius: 16px"})
-
-
 @pytest.mark.parametrize("source", ["style.css", "settings", "labels", "onboarding"])
 def test_every_radius_is_a_shape_token(source: str) -> None:
-    exempt = OPENING_CARD_RADIUS if source == "onboarding" else frozenset()
-    assert off_token_radii(_source(source), exempt) == []
+    assert off_token_radii(_source(source)) == []
 
 
 def test_the_settings_page_styles_nothing_through_an_attribute() -> None:

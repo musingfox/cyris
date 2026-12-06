@@ -49,9 +49,9 @@
     /* Where the canvas draws the logo: it only keeps the place, which the script reads. */
     .opening-slot { position: relative; flex: 0 1 76px; width: 76px; min-height: 40px; }
     .opening-deck { position: relative; list-style: none; width: min(520px, 100%); display: grid; gap: var(--s-2); }
-    /* The cards are the opening's own: rounded, which the other steps are not (owner, 2026-12-06).
-       The script drops them in, and the sentence and Show me how, by setting opacity and transform. */
-    .opening-card { display: grid; gap: 2px; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: 16px; background: var(--bg-elev); opacity: 0; }
+    /* The script drops the cards in, and the sentence and Show me how, by setting opacity and
+       transform. */
+    .opening-card { display: grid; gap: 2px; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-elev); opacity: 0; }
     .opening-card:first-child { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
     .opening-card-title { color: var(--text); line-height: 1.45; }
     .opening-count { display: flex; align-items: center; gap: var(--s-2); }
