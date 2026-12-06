@@ -568,7 +568,7 @@
     "source": "Paste the whole URL; it is saved once Discord confirms it exists."
   },
   "onboarding.elapsed": {"text": "{$minutes} 分 {$seconds} 秒", "source": "{$minutes}m {$seconds}s"},
-  "onboarding.email_to_needed": {"text": "請一併填寫收件地址。", "source": "Enter the address the digest is sent to, too."},
+  "onboarding.email_to_needed": {"text": "請一併填寫通知寄到的地址。", "source": "Enter the address the digest is sent to, too."},
   "onboarding.feed_count": {
     "text": "{$count} 個資訊來源",
     "source": ".input {$count :integer}\n.match $count\none {{{$count} feed}}\n* {{{$count} feeds}}"
@@ -1172,8 +1172,8 @@
   "settings_field.llm_provider.provider": {"text": "供應商", "source": "Provider"},
   "settings_field.llm_provider.reasoning_effort": {"text": "推理強度", "source": "Reasoning effort"},
   "settings_field.notify.discord_webhook_url": {"text": "Discord webhook", "source": "Discord webhook"},
-  "settings_field.notify.email_from": {"text": "寄件地址", "source": "Email from"},
-  "settings_field.notify.email_to": {"text": "收件地址", "source": "Email to"},
+  "settings_field.notify.email_from": {"text": "寄件人地址", "source": "Sender address"},
+  "settings_field.notify.email_to": {"text": "通知寄到", "source": "Send notifications to"},
   "settings_field.notify.own_addresses": {"text": "你的其他地址", "source": "Your other addresses"},
   "settings_field.routing.score_threshold": {"text": "頭條分數", "source": "Top story score"},
   "settings_field.vote_similarity.enabled": {"text": "投票相似度", "source": "Vote similarity"},
@@ -1226,16 +1226,16 @@
   },
   "settings_help.general.timezone": {"text": "發布時間採用的時區。", "source": "The clock the publish hours are read in."},
   "settings_help.notify.email_from": {
-    "text": "請填寫 Email Routing 網域上的地址。",
-    "source": "An address on your Email Routing domain."
+    "text": "通知信會從這個地址寄出。必須是你在 Cloudflare Email Routing 設定的網域上的地址，例如 digest@ 加上你的網域。",
+    "source": "The notification is sent from this address. It must be on the domain you set up in Cloudflare Email Routing, for example digest@ followed by your domain."
   },
   "settings_help.notify.email_to": {
-    "text": "留空就不寄信。必須是 Cloudflare Email Routing 中已驗證的收件地址，測試信寄達後才會儲存。",
-    "source": "Leave it empty to send no mail. It must be a verified destination in Cloudflare Email Routing, and is saved once a test message reaches it."
+    "text": "每一期的通知會寄到這個地址，留空就不寄信。必須是 Cloudflare Email Routing 中已驗證的目的地址，測試信寄達後才會儲存。",
+    "source": "Each issue's notification goes to this address, and an empty field sends no mail. It must be a verified destination in Cloudflare Email Routing, and is saved once a test message reaches it."
   },
   "settings_help.notify.own_addresses": {
-    "text": "從這些地址或收件地址寄給 cyris 的信，會當成轉寄來讀：歸到信中引用的原寄件者，不會歸到你名下。多個地址以逗號分隔。",
-    "source": "Mail to cyris from these, or from Email to, is read as a forward: it is filed under the sender it quotes, never under you. Separate addresses with commas."
+    "text": "從這些地址，或從通知寄到的地址，寄給 cyris 的信，會當成轉寄來讀：歸到信中引用的原寄件者，不會歸到你名下。多個地址以逗號分隔。",
+    "source": "Mail to cyris from these, or from the address you send notifications to, is read as a forward: it is filed under the sender it quotes, never under you. Separate addresses with commas."
   },
   "settings_help.routing.score_threshold": {
     "text": "同一主題有兩篇以上文章達到這個分數時，會一起列為頭條。",

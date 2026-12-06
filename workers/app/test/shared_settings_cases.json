@@ -605,7 +605,7 @@
       "stored": {"notify.email_to": "reader@example.org", "notify.email_from": "digest@example.org"},
       "body": {"email_to": "", "email_from": "other@example.org"},
       "status": 400,
-      "answer": {"ok": false, "field": "notify.email_from", "error": "Email from is locked here. Set by the service's operator."}
+      "answer": {"ok": false, "field": "notify.email_from", "error": "Sender address is locked here. Set by the service's operator."}
     }
   ],
   "pins": [

@@ -149,7 +149,7 @@ two values are `[newsletter] worker_url` in `cyris.toml` and `CYRIS_WORKER_TOKEN
    named by its address, `type: newsletter`, lane `read`, and marked *New source*
    on the digest card, where you keep or stop it. `/settings` → Sources stops or
    restores it too. Mail you forward by hand comes from your own address, so list any
-   address beside *Email to* under Notifications → *Your other addresses*; cyris then
+   address beside *Send notifications to* under Notifications → *Your other addresses*; cyris then
    files it by the sender the forward quotes.
 3. Optional: to give the source a name, lane or tags before its first issue, add it
    yourself with `type: newsletter` and `email_match`. On Cloudflare the source list
