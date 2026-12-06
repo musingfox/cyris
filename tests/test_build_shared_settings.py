@@ -257,8 +257,10 @@ def test_each_page_names_the_hash_of_each_inline_block_and_no_other(built) -> No
 
 
 async def test_each_file_is_what_triageserver_serves_at_its_path(built) -> None:
-    for path, file in built["files"].items():
-        assert file["body"].encode() == await _get(path), path
+    for path, file in {**built["files"], **built["fonts"]}.items():
+        binary = file.get("encoding") == "base64"
+        body = base64.b64decode(file["body"]) if binary else file["body"].encode()
+        assert body == await _get(path), path
 
 
 def test_the_files_are_what_the_pages_load_and_what_their_modules_import(built) -> None:
@@ -311,10 +313,14 @@ def test_the_committed_build_is_what_the_script_builds_now(tmp_path) -> None:
     out = tmp_path / "built.json"
 
     assert build_script.main(["--out", str(out)]) == 0
-    assert out.read_text("utf-8") == build_script.OUT.read_text("utf-8"), (
-        f"{build_script.OUT.relative_to(ROOT)} is stale: run "
-        "`uv run python scripts/build_shared_settings.py` and commit the file it writes"
-    )
+    for fresh, committed in (
+        (out, build_script.OUT),
+        (tmp_path / build_script.FONTS_OUT.name, build_script.FONTS_OUT),
+    ):
+        assert fresh.read_text("utf-8") == committed.read_text("utf-8"), (
+            f"{committed.relative_to(ROOT)} is stale: run "
+            "`uv run python scripts/build_shared_settings.py` and commit the files it writes"
+        )
 
 
 def test_run_as_a_command_it_answers_with_argparses_usage() -> None:

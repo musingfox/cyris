@@ -1154,17 +1154,18 @@ class TestDriver:
             c["params"]["requestId"] for c in calls if c["method"] == "Fetch.continueRequest"
         ] == ["paused-2"]
 
-    async def test_the_font_hosts_the_page_links_are_blocked(self, drive) -> None:
+    async def test_the_page_links_no_third_party_host_and_the_font_hosts_stay_blocked(
+        self, drive
+    ) -> None:
         template = (ROOT / "src/cyris/entrypoints/templates/onboarding.html.j2").read_text(
             encoding="utf-8"
         )
-        linked = set(re.findall(r'href="https://([^/"]+)', template))
 
         _, calls = await drive()
 
+        assert re.findall(r'(?:href|src)="https?://', template) == []
         [blocked] = [call for call in calls if call["method"] == "Network.setBlockedURLs"]
-        assert {"fonts.googleapis.com", "fonts.gstatic.com"} <= linked
-        assert blocked["params"]["urls"] == [f"*{host}*" for host in sorted(linked)]
+        assert blocked["params"]["urls"] == ["*fonts.googleapis.com*", "*fonts.gstatic.com*"]
 
     async def test_no_token_pauses_every_request_and_sets_no_headers(self, drive) -> None:
         paused = [_paused("own", f"{URL}/onboarding"), _paused("other", ELSEWHERE[0])]

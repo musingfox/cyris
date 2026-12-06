@@ -9,6 +9,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
+import FONTS from "../src/shared_fonts.build.json" with { type: "json" };
 import RULES from "../../../src/cyris/feed_health_rules.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { seedTenant } from "../src/hosted_seed.js";
@@ -183,7 +184,9 @@ describe("GET /settings", () => {
     const directive = (name) => policy.split("; ").find((part) => part.startsWith(`${name} `));
     const inline = (tag) => [...html.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "g"))].map((match) => `'${sha256(match[1])}'`);
     expect(directive("script-src")).toBe(`script-src ${ORIGIN}/static/ ${inline("script").join(" ")}`);
-    expect(directive("style-src")).toBe(`style-src ${ORIGIN}/static/ ${inline("style").join(" ")} https://fonts.googleapis.com`);
+    expect(directive("style-src")).toBe(`style-src ${ORIGIN}/static/ ${inline("style").join(" ")}`);
+    expect(directive("font-src")).toBe(`font-src ${ORIGIN}/static/`);
+    expect(policy).not.toContain("fonts.g");
     for (const fixed of ["default-src 'none'", "connect-src 'self'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'"]) {
       expect(policy.split("; ")).toContain(fixed);
     }
@@ -284,21 +287,27 @@ describe("the shared page's /static/ files", () => {
     ...[...html.matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="(\/static\/[^"]+)"/g)].map((match) => match[1]),
     /<meta name="i18n-catalog" content="([^"]+)">/.exec(html)[1],
   ];
+  // Each font a stylesheet among them names.
+  const fontsOf = (path) => [...BUILT.files[path].body.matchAll(/url\((\/static\/[^)]+)\)/g)].map((match) => match[1]);
 
   it("are every file each page loads, and every module those import, as the source holds them", async () => {
     const session = await signIn();
     const wanted = new Set([...Object.values(BUILT.pages), ...Object.values(BUILT.onboarding)].flatMap(({ html }) => named(html)));
+    for (const path of [...wanted].filter((path) => path.endsWith(".css"))) fontsOf(path).forEach((font) => wanted.add(font));
     for (const path of Object.keys(BUILT.files).filter((path) => path.endsWith(".js"))) {
       for (const [, name] of BUILT.files[path].body.matchAll(/^\s*import\b[^;]*?\bfrom\s+["'](\.\/[^"']+)["']/gm)) {
         wanted.add(new URL(name, `${ORIGIN}${path}`).pathname);
       }
     }
 
-    expect(Object.keys(BUILT.files).sort()).toEqual([...wanted].sort());
+    expect([...Object.keys(BUILT.files), ...Object.keys(FONTS.files)].sort()).toEqual([...wanted].sort());
     for (const path of wanted) {
       const response = await call(path, { session });
       expect(response.status, path).toBe(200);
-      if (!path.startsWith("/static/i18n/")) {
+      if (path.endsWith(".woff2")) {
+        expect(response.headers.get("Content-Type"), path).toBe("font/woff2");
+        expect(Buffer.from(await response.arrayBuffer()).equals(readFileSync(new URL(path.slice("/static/".length), STATIC_DIR))), path).toBe(true);
+      } else if (!path.startsWith("/static/i18n/")) {
         expect(await response.text(), path).toBe(readFileSync(new URL(path.slice("/static/".length), STATIC_DIR), "utf8"));
       }
     }

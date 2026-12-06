@@ -158,6 +158,10 @@ async def triage() -> AsyncIterator[TestClient]:
     await client.close()
 
 
+# The faces the shared stylesheet draws with, linked ahead of it (static/fonts/README.md).
+FONT_AND_STYLE = ["/static/fonts/fonts.css", "/static/style.css"]
+
+
 async def _stylesheet_hrefs(client: TestClient, path: str) -> list[str]:
     response = await client.get(path)
     assert response.status == 200
@@ -176,8 +180,8 @@ async def _served_rules(client: TestClient, href: str) -> dict[str, set[str] | l
     return parse_style_block(f"<style>{await response.text()}</style>")
 
 
-async def test_settings_links_only_the_shared_stylesheet(triage: TestClient) -> None:
-    assert await _stylesheet_hrefs(triage, "/settings") == ["/static/style.css"]
+async def test_settings_links_only_the_shared_stylesheet_and_its_fonts(triage: TestClient) -> None:
+    assert await _stylesheet_hrefs(triage, "/settings") == FONT_AND_STYLE
 
 
 async def test_the_shared_stylesheet_carries_no_deck_rule(triage: TestClient) -> None:
@@ -637,9 +641,9 @@ def test_onboarding_opens_with_the_digest_site_bar_leading_out_of_the_wizard() -
     assert '<script type="module" src="/static/onboarding.js"></script>' in page
 
 
-def test_onboarding_links_only_the_shared_stylesheet() -> None:
+def test_onboarding_links_only_the_shared_stylesheet_and_its_fonts() -> None:
     hrefs = re.findall(r'<link\b[^>]*href="(/static/[^"]+)"', _source("onboarding"))
-    assert hrefs == ["/static/style.css"]
+    assert hrefs == FONT_AND_STYLE
 
 
 def test_onboarding_is_one_column_at_the_prose_measure() -> None:
@@ -787,15 +791,20 @@ async def test_no_settings_element_is_a_category_hash_target(triage: TestClient)
 async def test_a_hidden_settings_field_stays_hidden_whatever_its_display(
     triage: TestClient,
 ) -> None:
-    assert await _stylesheet_hrefs(triage, "/settings") == ["/static/style.css"]
+    assert await _stylesheet_hrefs(triage, "/settings") == FONT_AND_STYLE
     rules = await _served_rules(triage, "/static/style.css")
     assert rules["[hidden]"] == {"display: none !important"}
 
 
-async def test_settings_loads_the_display_font(triage: TestClient) -> None:
+async def test_settings_loads_the_display_font_from_its_own_server(triage: TestClient) -> None:
     page = await _served(triage, "/settings")
-    fonts = re.search(r'href="(https://fonts\.googleapis\.com/css2[^"]+)"', page)
-    assert fonts and re.search(r"family=Geist:wght@[^&]*\b500\b", fonts.group(1))
+    assert 'href="/static/fonts/fonts.css"' in page
+    assert not re.search(r'(?:href|src)="https?://', page)
+    faces = await _served(triage, "/static/fonts/fonts.css")
+    for family in ("Geist", "Geist Mono"):
+        assert re.search(rf"font-family: '{family}';[^}}]*font-weight: 100 900", faces)
+    for path in re.findall(r"url\((/static/[^)]+)\)", faces):
+        assert (await triage.get(path)).status == 200, path
 
 
 def _declared(rules: set[str] | list[str], prop: str) -> list[str]:
@@ -2099,11 +2108,13 @@ def test_an_unavailable_choice_dims_everything_but_its_state() -> None:
 
 # Every installation renders these files, so an example in them must suit any reader's
 # deployment: RFC 2606 domains for addresses, and no date from one deployment's history.
-# `static/vendor/` is third-party code as built, with its build notes; it holds no example.
+# `static/vendor/` and `static/fonts/` are third-party files as built, with their notes; no example.
 PRODUCT_FILES = sorted(
     path
     for path in Path(cyris.__file__).parent.rglob("*")
-    if path.is_file() and {"templates", "static"} & set(path.parts) and "vendor" not in path.parts
+    if path.is_file()
+    and {"templates", "static"} & set(path.parts)
+    and not {"vendor", "fonts"} & set(path.parts)
 )
 RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
 RESERVED_SUFFIXES = (".example", ".invalid", ".test")

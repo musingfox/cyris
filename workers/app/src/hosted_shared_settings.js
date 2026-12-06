@@ -42,6 +42,7 @@ import FIELDS from "../../../src/cyris/settings_fields.json";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import BUILT from "./shared_settings.build.json";
+import FONTS from "./shared_fonts.build.json";
 import { LINK_API, SIGN_OUT_API, askAccountLink, signOutAll } from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
 import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
@@ -467,14 +468,14 @@ async function reviewSource(t, request, path, db, listed) {
 
 // The page's policy, its own and none of the sandboxed site's: scripts and styles from this
 // Worker's /static/ and the build's hashes of the page's inline ones (its probe and its layout),
-// fonts as every page loads them, fetches to this origin, and no form, base or frame.
+// fonts from this Worker's /static/ too, fetches to this origin, and no form, base or frame.
 export function sharedPagePolicy(origin, page) {
   const hashes = (list) => list.map((hash) => `'${hash}'`).join(" ");
   return [
     "default-src 'none'",
     `script-src ${origin}${STATIC} ${hashes(page.script_hashes)}`,
-    `style-src ${origin}${STATIC} ${hashes(page.style_hashes)} https://fonts.googleapis.com`,
-    "font-src https://fonts.gstatic.com",
+    `style-src ${origin}${STATIC} ${hashes(page.style_hashes)}`,
+    `font-src ${origin}${STATIC}`,
     "img-src 'self'",
     "connect-src 'self'",
     "form-action 'none'",
@@ -508,12 +509,13 @@ function servePage(request, tag, token, form) {
 // One built /static/ file, kept by the browser and asked for again each time, as TriageServer
 // serves /static/ (`no-cache` with an ETag); private, since only a session reaches it.
 function serveStatic(request, path) {
-  const file = Object.hasOwn(BUILT.files, path) ? BUILT.files[path] : null;
+  const file = [BUILT.files, FONTS.files].find((files) => Object.hasOwn(files, path))?.[path];
   if (!file) return json({ error: "not found" }, 404);
   const headers = { "Content-Type": file.type, "Cache-Control": "private, no-cache", ETag: file.etag };
   const asked = (request.headers.get("If-None-Match") ?? "").split(",").map((tag) => tag.trim().replace(/^W\//, ""));
   if (asked.includes(file.etag)) return new Response(null, { status: 304, headers });
-  return new Response(file.body, { status: 200, headers });
+  const body = file.encoding === "base64" ? Uint8Array.from(atob(file.body), (char) => char.charCodeAt(0)) : file.body;
+  return new Response(body, { status: 200, headers });
 }
 
 // `deps`: `db`, the session's tenant's object (TenantDb: settings, saveSettings, sourceList,

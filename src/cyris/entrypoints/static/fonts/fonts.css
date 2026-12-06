@@ -1,0 +1,18 @@
+/* The two faces every page served from here draws with, so the page requests no third party for
+   a font. Variable files, so one file per family holds every weight the pages use; the OFL
+   licence is beside them (Geist.LICENSE). The published digest pages are standalone files on
+   Pages that cannot link /static/, so they keep their own font link. */
+@font-face {
+    font-family: 'Geist';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url(/static/fonts/Geist-Variable.woff2) format('woff2');
+}
+@font-face {
+    font-family: 'Geist Mono';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url(/static/fonts/GeistMono-Variable.woff2) format('woff2');
+}

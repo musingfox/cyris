@@ -28,6 +28,10 @@ _ALLOWED: tuple[tuple[str, str], ...] = (
         "workers/app/test/tenant_migrations.test.js",
         "a hosted tenant's migration tests seed the old column and keys",
     ),
+    (
+        "workers/app/src/shared_fonts.build.json",
+        "base64 of the font files; no word is written there",
+    ),
     ("tests/test_no_tier_vocabulary.py", "this guard; its patterns are the words it looks for"),
 )
 
