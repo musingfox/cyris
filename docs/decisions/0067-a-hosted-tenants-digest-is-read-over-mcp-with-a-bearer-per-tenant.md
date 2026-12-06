@@ -6,6 +6,11 @@ decision-makers: ""
 
 # A hosted tenant's digest is read over MCP, with one bearer token per tenant
 
+> Superseded in part by [ADR-0068](0068-an-mcp-answer-opens-with-a-block-and-names-an-issue-by-date-and-time.md)
+> (2026-12-06). `get_digest` takes `date` and `time`, not `period`, and every answer opens with a
+> block of the issue, the schedule and the next issue, so the answer is not only what the digest
+> page shows. The rest of this ADR still stands.
+
 ## Context and Problem Statement
 
 A hosted reader may want their own AI tool, such as Claude Code, to read their digest. The tool
