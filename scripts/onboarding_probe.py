@@ -91,6 +91,7 @@ KINDS = (
     "first-issue-early",
     "no-timezone",
     "unlisted",
+    "empty-english",
     "fresh",
     "fresh-largest",
     "answered",
@@ -169,6 +170,7 @@ TRIAL_PUSHED = {
 # nothing has written yet.
 FIXTURE_VALUES = {
     "no-timezone": {k: v for k, v in PROBE_VALUES.items() if k != "general.timezone"},
+    "empty-english": PROBE_VALUES | {"digest.output_language": "en"},
     "unlisted": PROBE_VALUES
     | {"digest.output_language": UNLISTED_LANGUAGE, "general.timezone": UNLISTED_TIMEZONE},
     "fresh": {},
@@ -551,11 +553,15 @@ def build_fixture(kind: str) -> Fixture:
     `cards-slow` takes `SLOW_SECONDS` to read its feeds, as `own-feed-slow`
     takes them to check a pasted address. The `first-issue`
     ones hold `A_SOURCE` and a clock pinned at `BETWEEN`, and their runs end as
-    `RUN_ENDS` says; `first-issue-early`'s clock is at `EARLY`. `no-timezone`
-    is `empty` with no zone stored, and `unlisted` stores a language and a zone
-    neither list holds (`FIXTURE_VALUES`). `fresh` stores no setting at all, and
-    `fresh-largest` is it at the largest type size; `answered` stores only what the
-    first two steps save, so the first-issue step can read its key; `trial` has every step but the
+    `RUN_ENDS` says; `first-issue-early`'s clock is at `EARLY`. The language step
+    opens on the browser's own values where a setting is unset or the table has no
+    source, so the stored values win only on a fixture with one: `no-timezone` is
+    `has-sources` with no zone stored, `unlisted` is it storing a language and a zone
+    neither list holds (`FIXTURE_VALUES`), and `empty-english` is `empty` storing
+    English, which a browser asking for another language is offered over. `fresh`
+    stores no setting at all, and `fresh-largest` is it at the largest type size; `answered`
+    stores only what the first two steps save, so the first-issue step can read its key;
+    `trial` has every step but the
     model step answered and `TRIAL_PUSHED` stored, as a trial's first boot leaves it;
     `model-skipped` has the same answers, none of the tuned settings and `A_SOURCE`.
     `zh-hant` is `empty` storing zh-Hant, the one language here with a UI catalog
@@ -567,7 +573,7 @@ def build_fixture(kind: str) -> Fixture:
     table = {"Simon Willison": A_SOURCE} if kind == "has-sources" else {}
     if kind.startswith("cards"):
         table = dict(CARDS_TABLE)
-    if kind.startswith("first-issue") or kind == "model-skipped":
+    if kind.startswith("first-issue") or kind in ("model-skipped", "no-timezone", "unlisted"):
         table = {A_SOURCE.name: A_SOURCE}
     run_log = None if kind == "partial" else FakeRunLog()
     refuse = {REFUSED["name"]} if kind == "refuses-one" else set()
@@ -951,6 +957,14 @@ const poolDrawn = async () => {
     .some((e) => e.name.endsWith("/api/onboarding/headlines")), "the headlines");
   await sleep(100);
 };
+// The language step's reading of the browser has run: it waits on the feed list,
+// whose answer says whether the table has a source, and the settings.
+const detected = async () => {
+  await loaded();
+  await waitFor(() => performance.getEntriesByType("resource")
+    .some((e) => e.name.endsWith("/api/onboarding/feeds")), "the feed list read");
+  await sleep(100);
+};
 const toClaim = async () => {
   await playing();
   press("o-skip-intro");
@@ -1148,8 +1162,12 @@ window.fetch = async (input, init) => {
 # What the fold shows on a fresh store: every starting value but vote similarity's
 # switch, which the first-issue step turns on and has no field.
 FOLD_STARTING = {k: v for k, v in STARTING_VALUES.items() if k != "vote_similarity.enabled"}
-# A step's result notice is no error.
-NO_ERROR = """expect(!notice().classList.contains("err"), `an error: ${notice().textContent}`);"""
+# A step's result notice, where one shows, is no error. A save that succeeds shows none:
+# the next step opening is its receipt.
+NO_ERROR = """
+expect(!visible(notice()) || !notice().classList.contains("err"),
+  `an error: ${notice().textContent}`);
+"""
 
 
 LANGUAGE_STORED = {"digest.output_language": NEW_LANGUAGE, "general.timezone": NEW_TIMEZONE}
@@ -1776,12 +1794,9 @@ _CHECKS: list[Check] = [
             await addOwn({json.dumps(OWN_HOME)});
             press("o-next");
             await onStep("votes");
-            await waitFor(settled, "the result notice");
         """,
         script=f"""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${{text}}`);
-            expect(text.includes("Added 1 feed: {OWN_NAME}."), `notice: ${{text}}`);
+            {NO_ERROR}
         """,
         # The home page pasted is posted in place of the feed it links.
         sabotage_preload=rewrite_post("/api/sources", f"body.url = {json.dumps(OWN_HOME)};"),
@@ -1800,11 +1815,9 @@ _CHECKS: list[Check] = [
             press("o-next");
             // Two slow fetches, the home page and its feed, before Next can save.
             await waitFor(() => same(shownSteps(), ["votes"]), "the votes step", 15000);
-            await waitFor(settled, "the result notice");
         """,
         script=f"""
-            const text = notice().textContent;
-            expect(text.includes("Added 1 feed: {OWN_NAME}."), `notice: ${{text}}`);
+            {NO_ERROR}
         """,
         sabotage_preload=rewrite_post("/api/sources", f"body.url = {json.dumps(OWN_HOME)};"),
         receipt=_own_posted,
@@ -2221,11 +2234,8 @@ _CHECKS: list[Check] = [
             {_pick(*PICKS)}
             press("o-next");
             await onStep("votes");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            expect(!notice().classList.contains("err"), `an error: ${notice().textContent}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post(
             "/api/sources", f"body.topics = {json.dumps(PICKS[0]['topics'])};"
         ),
@@ -2263,13 +2273,9 @@ _CHECKS: list[Check] = [
             {_pick(*PICKS)}
             press("o-next");
             await onStep("votes");
-            await waitFor(settled, "the result notice");
         """,
         script=f"""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${{text}}`);
-            const added = {json.dumps(ADDED_PICKS, ensure_ascii=False)};
-            expect(text.includes(added), `notice: ${{text}}`);
+            {NO_ERROR}
         """,
         sabotage_preload=rewrite_post("/api/sources", "body.tags = body.tags.slice(1);"),
         receipt=_sources(*PICKS),
@@ -2285,7 +2291,7 @@ _CHECKS: list[Check] = [
             press("o-next");
             await onStep("votes");
         """,
-        script="""await waitFor(settled, "the result notice");""",
+        script=NO_ERROR,
         sabotage_preload=rewrite_post("/api/sources", 'body.lane = "read";'),
         receipt=_sources(PICKS[0]),
     ),
@@ -2367,10 +2373,7 @@ _CHECKS: list[Check] = [
         gestures=({"press": "#o-next", "pointer": "mouse"}, {"release": True}),
         script=f"""
             await onStep("votes");
-            await waitFor(settled, "the result notice");
-            const text = notice().textContent;
-            const added = {json.dumps(f"Added 1 feed: {REFUSED['name']}", ensure_ascii=False)};
-            expect(text.includes(added), `notice: ${{text}}`);
+            {NO_ERROR}
         """,
         receipt=_sources(TAKEN, REFUSED),
     ),
@@ -2473,13 +2476,9 @@ _CHECKS: list[Check] = [
             vote(1, "down");
             press("o-next");
             await onStep("notify");
-            await waitFor(settled, "the result notice");
         """,
         script="""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("Recorded 2 votes: 1 interested, 1 not interested."),
-              `notice: ${text}`);
+            expect(!visible(notice()), `a notice: ${notice().textContent}`);
         """,
         # Each vote sent as its opposite: the rows say so, whatever the notice counts.
         sabotage_preload=rewrite_post(
@@ -2502,13 +2501,11 @@ _CHECKS: list[Check] = [
             vote(1, "down");
             press("o-next");
             await onStep("notify");
-            await waitFor(settled, "the result notice");
         """,
         script="""
             const text = notice().textContent;
+            expect(visible(notice()), "the warning is not shown on the next step");
             expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("Recorded 1 vote: 1 interested, 0 not interested."),
-              `notice: ${text}`);
             expect(text.includes("left its feed"), `notice: ${text}`);
             const state = [...$$(".label", cardRows()[1])].pop().textContent;
             expect(state.startsWith("No longer in the feed"), `the gone card says: ${state}`);
@@ -2586,10 +2583,10 @@ _CHECKS: list[Check] = [
     ),
     Check(
         id="next-walks-to-the-next-step",
-        fixture="empty",
+        fixture="has-sources",
         path=FIRST,
         act="""
-            await loaded();
+            await detected();
             press("o-next");
             await onStep("schedule");
         """,
@@ -2602,7 +2599,8 @@ _CHECKS: list[Check] = [
             expect(same(done, ["language"]), `done: ${done}`);
         """,
         sabotage="""location.hash = "#language";""",
-        # Nothing was typed, so walking past a step stores nothing.
+        # Nothing was typed, and the stored values win on a deployment with a source,
+        # so walking past a step stores nothing.
         receipt=_calls(),
     ),
     Check(
@@ -2665,13 +2663,7 @@ _CHECKS: list[Check] = [
             press("o-next");
             await onStep("schedule");
         """,
-        script="""
-            await waitFor(settled, "the result notice");
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("Output language: en"), `notice: ${text}`);
-            expect(text.includes("Timezone: Europe/Lisbon"), `notice: ${text}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post(
             "/api/settings/values", 'body.values["general.timezone"] = "UTC";'
         ),
@@ -2679,29 +2671,80 @@ _CHECKS: list[Check] = [
     ),
     Check(
         id="language-step-sends-only-what-changed",
-        fixture="empty",
+        fixture="has-sources",
         path=FIRST,
         act=f"""
-            await loaded();
+            await detected();
             setValue($("#o-timezone"), {json.dumps(NEW_TIMEZONE)});
             press("o-next");
             await onStep("schedule");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            const text = notice().textContent;
-            expect(!text.includes("Output language"), `notice names the language: ${text}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post(
             "/api/settings/values", 'body.values["digest.output_language"] = "en";'
         ),
         receipt=_calls({"general.timezone": NEW_TIMEZONE}),
     ),
     Check(
-        id="an-untouched-step-writes-nothing",
+        id="a-fresh-deployment-offers-the-browsers-language-over-a-stored-one",
+        fixture="empty-english",
+        path=FIRST,
+        language=ZH_BROWSER,
+        act="await detected();",
+        script="""
+            const field = $("#o-output-language"), line = $("#o-language-detected");
+            expect(field.value === "zh-Hant", `selected: ${field.value}`);
+            expect(visible(line), "the language is not marked detected");
+        """,
+        # After the act: the field is back on the stored language, which is what a
+        # page that kept it would show.
+        sabotage="""setValue($("#o-output-language"), "en");""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-deployment-with-a-source-keeps-its-stored-language",
+        fixture="has-sources",
+        path=FIRST,
+        language=ZH_BROWSER,
+        act="await detected();",
+        script=f"""
+            const field = $("#o-output-language"), line = $("#o-language-detected");
+            const stored = {json.dumps(PROBE_VALUES["digest.output_language"])};
+            expect(field.value === stored, `selected: ${{field.value}}`);
+            expect(!visible(line), "a stored language is marked detected");
+        """,
+        # After the act: the page offers the browser's language over the stored one.
+        sabotage="""
+            $("#o-output-language").value = "zh-Hant";
+            $("#o-language-detected").hidden = false;
+        """,
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-saved-step-leaves-no-notice-on-the-next",
         fixture="empty",
         path=FIRST,
-        act="await loaded();",
+        act=f"""
+            await loaded();
+            {TYPE_LANGUAGE}
+            press("o-next");
+            await onStep("schedule");
+            // Past the delay a busy notice waits before it shows.
+            await sleep(600);
+        """,
+        script="""expect(!visible(notice()), `a notice: ${notice().textContent}`);""",
+        # After the act: the save is reported, as a page that kept its receipts would.
+        sabotage="""
+            notice().textContent = "Output language: en. Effective next run.";
+            notice().hidden = false;
+        """,
+        receipt=_calls(LANGUAGE_STORED),
+    ),
+    Check(
+        id="an-untouched-step-writes-nothing",
+        fixture="has-sources",
+        path=FIRST,
+        act="await detected();",
         # After the act, so the value is not one the page loaded with.
         sabotage=f"""setValue($("#o-timezone"), {json.dumps(NEW_TIMEZONE)});""",
         gestures=({"press": "#o-next", "pointer": "mouse"}, {"release": True}),
@@ -2717,13 +2760,8 @@ _CHECKS: list[Check] = [
             {TYPE_HOURS}
             press("o-next");
             await onStep("sources");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("07:00 and 19:00"), `notice: ${text}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post("/api/settings/schedule", 'body.times = ["08:00", "20:00"];'),
         receipt=_calls(HOURS_STORED),
     ),
@@ -2771,9 +2809,9 @@ _CHECKS: list[Check] = [
     ),
     Check(
         id="language-step-offers-the-listed-languages-by-name",
-        fixture="empty",
+        fixture="has-sources",
         path=FIRST,
-        act="await loaded();",
+        act="await detected();",
         script=f"""
             const field = $("#o-output-language");
             expect(field.tagName === "SELECT", `the field is a ${{field.tagName}}`);
@@ -2793,7 +2831,7 @@ _CHECKS: list[Check] = [
         id="language-step-keeps-an-unlisted-stored-value",
         fixture="unlisted",
         path=FIRST,
-        act="await loaded();",
+        act="await detected();",
         script=f"""
             const language = $("#o-output-language"), zone = $("#o-timezone");
             const tag = {json.dumps(UNLISTED_LANGUAGE)}, other = {json.dumps(UNLISTED_TIMEZONE)};
@@ -2802,6 +2840,7 @@ _CHECKS: list[Check] = [
               `shown as ${{language.selectedOptions[0].textContent}}`);
             expect(zone.value === other, `timezone: ${{zone.value}}`);
             expect(!visible($("#o-timezone-detected")), "a stored zone is marked detected");
+            expect(!visible($("#o-language-detected")), "a stored language is marked detected");
         """,
         # After the act: the stored language's option is gone, as a list-only select's would be.
         sabotage=f"""
@@ -2815,15 +2854,12 @@ _CHECKS: list[Check] = [
         fixture="unlisted",
         path=FIRST,
         act=f"""
-            await loaded();
+            await detected();
             setValue($("#o-timezone"), {json.dumps(NEW_TIMEZONE)});
             press("o-next");
             await onStep("schedule");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            expect(!notice().classList.contains("err"), `an error: ${notice().textContent}`);
-        """,
+        script=NO_ERROR,
         # The page sends the language too, as one that lost the unlisted value would.
         sabotage_preload=rewrite_post(
             "/api/settings/values", 'body.values["digest.output_language"] = "en";'
@@ -2850,10 +2886,10 @@ _CHECKS: list[Check] = [
     ),
     Check(
         id="timezone-opens-on-the-stored-zone-not-the-browsers",
-        fixture="empty",
+        fixture="has-sources",
         path=FIRST,
         preload=PIN_ZONE,
-        act="await loaded();",
+        act="await detected();",
         script=f"""
             const field = $("#o-timezone");
             expect(field.value === {json.dumps(PROBE_VALUES["general.timezone"])},
@@ -2868,7 +2904,7 @@ _CHECKS: list[Check] = [
         fixture="no-timezone",
         path=FIRST,
         preload=PIN_ZONE,
-        act="await loaded();",
+        act="await detected();",
         script=f"""
             const field = $("#o-timezone");
             expect(field.value === {json.dumps(BROWSER_ZONE)}, `selected: ${{field.value}}`);
@@ -2885,15 +2921,11 @@ _CHECKS: list[Check] = [
         path=FIRST,
         preload=PIN_ZONE,
         act="""
-            await loaded();
+            await detected();
             press("o-next");
             await onStep("schedule");
-            await waitFor(settled, "the result notice");
         """,
-        script=f"""
-            const text = notice().textContent;
-            expect(text.includes("Timezone: {BROWSER_ZONE}"), `notice: ${{text}}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post(
             "/api/settings/values", 'body.values["general.timezone"] = "UTC";'
         ),
@@ -2905,7 +2937,7 @@ _CHECKS: list[Check] = [
         path=FIRST,
         preload=PIN_ZONE,
         act="""
-            await loaded();
+            await detected();
             press("o-skip");
             await onStep("schedule");
         """,
@@ -2922,12 +2954,9 @@ _CHECKS: list[Check] = [
             {TYPE_WEBHOOK}
             press("o-next");
             await onStep("model");
-            await waitFor(settled, "the result notice");
         """,
         script="""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("answered offline"), `notice: ${text}`);
+            expect(!visible(notice()), `a notice: ${notice().textContent}`);
             expect(!document.body.textContent.includes("NEWTOKEN"), "the token is on the page");
         """,
         sabotage_preload=rewrite_post(
@@ -2944,13 +2973,8 @@ _CHECKS: list[Check] = [
             {TYPE_MAIL}
             press("o-next");
             await onStep("model");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("me@example.org"), `notice: ${text}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post("/api/settings/email", 'body.email_to = "x@example.test";'),
         receipt=_calls(MAIL_STORED),
     ),
@@ -2964,11 +2988,8 @@ _CHECKS: list[Check] = [
             {TYPE_MAIL}
             press("o-next");
             await onStep("model");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            expect(!notice().classList.contains("err"), `an error: ${notice().textContent}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post("/api/settings/email", "body.email_to = body.email_from;"),
         # The webhook first, as the settings form sends them.
         receipt=_calls(WEBHOOK_STORED, MAIL_STORED),
@@ -3124,13 +3145,8 @@ _CHECKS: list[Check] = [
             await modelDrawn();
             press("o-next");
             await onStep("first-issue");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("Advanced: 13 settings saved."), `notice: ${text}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post(
             "/api/settings/values", 'body.values["digest.max_articles_per_digest"] = 7;'
         ),
@@ -3254,13 +3270,8 @@ _CHECKS: list[Check] = [
             await loaded();
             press("o-next");
             await onStep("model");
-            await waitFor(settled, "the result notice");
         """,
-        script="""
-            const text = notice().textContent;
-            expect(!notice().classList.contains("err"), `an error: ${text}`);
-            expect(text.includes("Turned off."), `notice: ${text}`);
-        """,
+        script=NO_ERROR,
         sabotage_preload=rewrite_post("/api/settings/notify", "body.off = false;"),
         receipt=_calls(
             {"notify.discord_webhook_url": ""}, {"notify.email_to": "", "notify.email_from": ""}
