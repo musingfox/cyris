@@ -19,8 +19,9 @@
     .page { max-width: 600px; margin: 0 auto; padding: var(--s-12) var(--s-4) var(--s-20); }
     .deck-wrap { display: grid; gap: var(--s-6); }
     .card {
-      min-height: 320px; background: var(--surface); border: 1px solid var(--border-strong);
-      padding: var(--s-6); display: grid; align-content: start; gap: var(--s-4);
+      min-height: 320px; background: color-mix(in srgb, var(--bg-elev) 90%, var(--surface)); border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+      border-radius: var(--r-step); box-shadow: var(--shadow-card);
+      padding: var(--s-8); display: grid; align-content: start; gap: var(--s-4);
       cursor: grab; touch-action: pan-y; user-select: none;
       transition: border-color var(--t-fast), transform var(--t-fast);
     }
@@ -34,6 +35,9 @@
     .deck-actions .btn { justify-content: center; height: 56px; }
     @media (prefers-reduced-motion: reduce) {
       .card { transform: none !important; }
+    }
+    @media (max-width: 720px) {
+      .card { border-radius: var(--r-step-sm); padding: var(--s-5); }
     }
   </style>
 </head>

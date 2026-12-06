@@ -1543,6 +1543,17 @@ def test_every_radius_is_a_shape_token(source: str) -> None:
     assert off_token_radii(_source(source)) == []
 
 
+def test_the_settings_category_list_is_pills_with_a_quiet_current_one() -> None:
+    """Spec section 6, settings (owner, 2026-12-06): the accent stays with the dots."""
+    rules = parse_style_block(_source("settings"))
+    link = set(rules[".settings-nav a"])
+    assert {"border-radius: var(--r-tag)", "border: 1px solid transparent"} <= link
+    assert {"background: var(--surface-2)", "color: var(--text)"} <= set(
+        rules['.settings-nav a[aria-current="page"]']
+    )
+    assert not [d for d in link | set(rules[".settings-nav"]) if d.startswith("border-left")]
+
+
 def test_the_settings_page_styles_nothing_through_an_attribute() -> None:
     assert style_attributes(_source("settings")) == []
 
