@@ -21,18 +21,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Settings > Account > `AI tool access (MCP)`, which shows a new token once with the line that
   connects Claude Code, and asks for a second press before replacing or revoking one; the
   operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the latest issue, or the one a
-  date and a period name, as text: each section, and each story's title, summary and link. It
+  date and a time name, as text: each section, and each story's title, summary and link. It
   changes nothing. Claude Code connects with `claude mcp add --transport http cyris
   https://<reader host>/mcp --header "Authorization: Bearer <token>"`. The new-token panel also
   gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
   field says, before a token is replaced, that a connector must then be removed and added again and
   that a Team or Enterprise plan shares the one token across the organization.
-- On a hosted deployment, every `get_digest` answer opens with the newest issues, how many issues a
-  day the digest has and at what hours and time zone, and when the next one is due, from the same
-  schedule the hourly tick runs; an answer for an issue that is not found carries them too. A
-  digest with one issue a day is told it has no evening issue, and one with no schedule is told so.
-  The tool and its arguments are unchanged, and its description now says `period` is needed only
-  when the digest has two issues a day.
+- On a hosted deployment, every `get_digest` answer opens with a block of plain `key: value` lines,
+  then `---`: the issue, the time zone, the schedule, the next issue and the recent issues, from the
+  same schedule the hourly tick runs; an answer for an issue that is not found carries it too. An
+  issue is named by a date and a time (when it was saved, on the tenant's clock), never a period:
+  the arguments are `date` and `time`, and `period` is refused. The next issue is the minute the
+  tick will fire, which for a zone with a half-hour offset is not the whole hour scheduled.
 - On a hosted deployment, `scripts/pull_hosted_backup.py` pulls each day's backups from R2 to the
   operator's own Mac or Linux machine, the second copy ADR-0066 decided, run daily by a LaunchAgent or
   a systemd timer that `docs/hosted-tenants.md` §11.5 sets out. It reads every export whole before it keeps the day,
