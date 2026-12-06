@@ -19,6 +19,14 @@
 
         {% include "_footer.css.j2" %}
 
+        /* The tag table, in its panel: spec section 4's table row (owner, 2026-12-06). */
+        .panel > table { width: 100%; border-collapse: collapse; }
+        .panel > table th { text-align: left; padding: var(--s-2) var(--s-5); font-family: var(--font-mono); font-weight: 500; font-size: calc(12px * var(--type-scale)); letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); border-bottom: 1px solid var(--border); }
+        .panel > table td { padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--border); font-size: calc(14px * var(--type-scale)); font-variant-numeric: tabular-nums; }
+        .panel > table tr:last-child td { border-bottom: 0; }
+        @media (max-width: 720px) { .panel > table :is(th, td) { padding-inline: var(--s-3); } }
+        .graph-map + .small { margin-top: var(--s-3); margin-bottom: var(--s-5); }
+
         /* The star chart (spec section 6, interest; owner, 2026-11-30). A star's fill is the
            interest graph component's; its edges are hairlines and its tags small, so the stars
            stay the brightest marks on the map. */

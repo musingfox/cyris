@@ -1543,6 +1543,14 @@ def test_every_radius_is_a_shape_token(source: str) -> None:
     assert off_token_radii(_source(source)) == []
 
 
+def test_the_interest_tag_table_takes_the_table_row() -> None:
+    """Spec section 4, table row (owner, 2026-12-06): the label role's head, hairline rows."""
+    rules = parse_style_block(_source("interest"))
+    assert "color: var(--text-dim)" in rules[".panel > table th"]
+    assert "border-bottom: 1px solid var(--border)" in rules[".panel > table td"]
+    assert "border-bottom: 0" in rules[".panel > table tr:last-child td"]
+
+
 def test_the_settings_category_list_is_pills_with_a_quiet_current_one() -> None:
     """Spec section 6, settings (owner, 2026-12-06): the accent stays with the dots."""
     rules = parse_style_block(_source("settings"))
