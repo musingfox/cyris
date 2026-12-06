@@ -3,7 +3,7 @@ import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet } from "jose";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type: "json" };
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
-import { isSitePath, serveTenantPage, sha256Hex, storedPath } from "../src/hosted_pages.js";
+import { isSitePath, issueRoute, serveTenantPage, sha256Hex, storedPath } from "../src/hosted_pages.js";
 import { handleHostedRequest } from "../src/hosted_router.js";
 import { createSitePage } from "../src/hosted_site.js";
 import { seedTenant, tenantReport } from "../src/hosted_seed.js";
@@ -338,6 +338,15 @@ describe("a reader URL's stored page", () => {
     for (const path of ["", "/settings", "/20261123-3", "/20261123-toString", "/20261123-1/", "/x/20261123-1", "/index.html"]) {
       expect(storedPath(path), path).toBe(undefined);
       expect(isSitePath(path), path).toBe(false);
+    }
+  });
+
+  it("has a reader URL for each stored issue, the one that serves it, and none for a key the site never serves", () => {
+    expect(issueRoute("2026-11-23", "morning")).toBe("/20261123-1");
+    expect(issueRoute("2026-11-23", "evening")).toBe("/20261123-2");
+    expect(storedPath(issueRoute("2026-11-23", "evening"))).toBe("/2026-11-23-evening.html");
+    for (const [date, period] of [["2026-11-23", "noon"], ["20261123", "morning"], ["2026-11-23", "toString"], [null, "morning"]]) {
+      expect(issueRoute(date, period), `${date} ${period}`).toBeNull();
     }
   });
 });

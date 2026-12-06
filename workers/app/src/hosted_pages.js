@@ -108,6 +108,13 @@ export function storedPath(path) {
   return `/${year}-${month}-${day}-${ISSUE_PERIODS[number]}${raw}.html`;
 }
 
+// The reader URL of the issue stored for `date` (YYYY-MM-DD) and `period`, the inverse of
+// `storedPath`: `/<YYYYMMDD>-<n>`. Null for a date or a period the site has no URL for.
+export function issueRoute(date, period) {
+  const number = Object.keys(ISSUE_PERIODS).find((n) => ISSUE_PERIODS[n] === period);
+  return number && /^\d{4}-\d{2}-\d{2}$/.test(String(date)) ? `/${String(date).replaceAll("-", "")}-${number}` : null;
+}
+
 // Whether `path` is a page of a tenant's site, which the router hands this module.
 export const isSitePath = (path) => storedPath(path) !== undefined;
 

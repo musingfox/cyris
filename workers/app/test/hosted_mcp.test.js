@@ -6,12 +6,14 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { digestText, itemLink, layers } from "../src/hosted_digest_text.js";
-import { answerBlock, hourWindows } from "../src/hosted_mcp_schedule.js";
-import { MCP_BODY_LIMIT, MCP_LIST_TTL_MS, MCP_TOKEN_PREFIX, isMcpToken } from "../src/hosted_mcp.js";
+import { answerBlock, parseAt } from "../src/hosted_mcp_schedule.js";
+import { MCP_BODY_LIMIT, MCP_LIST_TTL_MS, MCP_TOKEN_PREFIX, handleMcp, isMcpToken, newMcpToken } from "../src/hosted_mcp.js";
+import { issueRoute, storedPath } from "../src/hosted_pages.js";
 import { SETTING_UPSERT, seedTenant } from "../src/hosted_seed.js";
 import { translator } from "../src/hosted_settings.js";
-import { tokenHash } from "../src/hosted_session.js";
+import { SESSION_COOKIE, tokenHash } from "../src/hosted_session.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
+import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
 // The hosted Worker's entry itself, hosted.js, over the real registry and tenant databases, as
@@ -25,6 +27,7 @@ const OPERATOR = "operator-token.access";
 const AT = new Date("2026-12-05T09:00:00Z");
 const MODERN = "2026-07-28";
 const HTML = "text/html; charset=utf-8";
+const KEYS = ["as_of", "issue", "issue_url", "time_zone", "schedule", "next_issue"];
 
 // One issue's stored content, a `DigestContent` (src/cyris/domain/models.py) with each layer the
 // page draws, and the things the page shows that the text leaves out: a picture, a tag, a score, a
@@ -109,8 +112,18 @@ beforeEach(async () => {
   for (const level of ["log", "info", "warn", "error", "debug"]) {
     vi.spyOn(console, level).mockImplementation((...args) => logged.push(args));
   }
-  bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace() };
+  // A page served to a session carries its vote token, which workerd's HTMLRewriter puts in <head>.
+  vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
+  const MAIL = {
+    sent: [],
+    async send(message) {
+      this.sent.push(message);
+      return { messageId: `m${this.sent.length}` };
+    },
+  };
+  bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), MAIL };
   Object.assign(env, bound, {
+    CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
     CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
     CYRIS_ACCESS_AUD: AUD,
     CYRIS_HOSTED_OPERATORS: OPERATOR,
@@ -120,7 +133,8 @@ beforeEach(async () => {
   ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
 
   // alpha and bravo each have issues, saved on the UTC clock (the tests read them in a zone the registry
-// gives, or UTC); the storage key after the date is a stand-in, which no answer shows; charlie, set up as a first sign-in sets one up, has none.
+  // gives, or UTC); the storage key after the date is the one a run stores, which no answer shows;
+  // charlie, set up as a first sign-in sets one up, has none.
   // ana reads alpha and bea bravo.
   const registry = tenantRegistry(env);
   await registry.register("charlie");
@@ -139,10 +153,10 @@ beforeEach(async () => {
     });
   }
   for (const [tenant, slug, savedAt, options] of [
-    ["alpha", "2026-12-04-b", "2026-12-04T20:05:00+00:00"],
-    ["alpha", "2026-12-05-a", "2026-12-05T08:05:00+00:00"],
-    ["alpha", "2026-12-05-b", "2026-12-05T08:30:00+00:00", { page: false }],
-    ["bravo", "2026-12-03-a", "2026-12-03T08:10:00+00:00"],
+    ["alpha", "2026-12-04-evening", "2026-12-04T20:05:00+00:00"],
+    ["alpha", "2026-12-05-morning", "2026-12-05T08:05:00+00:00"],
+    ["alpha", "2026-12-05-evening", "2026-12-05T08:30:00+00:00", { page: false }],
+    ["bravo", "2026-12-03-morning", "2026-12-03T08:10:00+00:00"],
   ]) {
     await publish(bound.TENANT_DB.getByName(tenant), tenant, slug, savedAt, options);
   }
@@ -328,56 +342,144 @@ describe("the reader host's MCP endpoint", () => {
     }
   });
 
-  it("reads the newest issue of a date, or the one saved in the clock hour a date and a time name", async () => {
+  it("reads the newest issue saved at or before `at`, now when it is left out", async () => {
     const token = await issue("alpha");
     const shown = async (args) => parts((await getDigest(token, args)).text).block.issue;
 
+    // The clock is 2026-12-05 09:00 UTC; no argument and `at` of now are the same read.
     expect(await shown({})).toBe("2026-12-05 08:05");
-    expect(await shown({ date: "2026-12-04" })).toBe("2026-12-04 20:05");
-    // The same clock hour finds the issue whatever the minute: 08:00 finds 08:05, as does 08:59.
-    expect(await shown({ date: "2026-12-05", time: "08:00" })).toBe("2026-12-05 08:05");
-    expect(await shown({ date: "2026-12-05", time: "08:59" })).toBe("2026-12-05 08:05");
-    expect(await shown({ date: "2026-12-04", time: "20:05" })).toBe("2026-12-04 20:05");
+    expect(await shown({ at: "2026-12-05T09:00:00Z" })).toBe("2026-12-05 08:05");
+    // The instant of a save is "at or before": 08:05 finds the issue saved at 08:05, 08:04:59 does not.
+    expect(await shown({ at: "2026-12-05T08:05:00Z" })).toBe("2026-12-05 08:05");
+    expect(await shown({ at: "2026-12-05T08:04:59Z" })).toBe("2026-12-04 20:05");
+    // After the last issue, the last issue; the one whose page never stored is never found.
+    expect(await shown({ at: "2030-01-01T00:00:00Z" })).toBe("2026-12-05 08:05");
+    expect(await shown({ at: "2026-12-05T08:45:00Z" })).toBe("2026-12-05 08:05");
   });
 
-  it("answers an issue that does not exist, or one the site does not show, with a tool error and the block", async () => {
+  it("reads `at` with a Z or an offset as that instant, and with none on the tenant's wall clock", async () => {
     const token = await issue("alpha");
-    const missing = await getDigest(token, { date: "2026-11-01" });
-    const early = await getDigest(token, { date: "2026-12-05", time: "07:59" });
-    const late = await getDigest(token, { date: "2026-12-05", time: "09:00" });
-    const none = await getDigest(await issue("charlie"));
+    const shown = async (args) => parts((await getDigest(token, args)).text).block;
 
-    for (const answer of [missing, early, late]) {
-      expect(answer.status).toBe(200);
-      expect(answer.result.isError).toBe(true);
-      expect(parts(answer.text).keys).toEqual(["time_zone", "schedule", "next_issue", "recent_issues"]);
-      expect(parts(answer.text).block.recent_issues).toBe("2026-12-05 08:05, 2026-12-04 20:05");
-    }
-    expect(parts(missing.text).rest).toEqual(["No issue of your digest matches date=2026-11-01. Copy a date and a time from recent_issues above."]);
-    expect(parts(early.text).rest[0]).toContain("date=2026-12-05 time=07:59");
-    expect(none.result.isError).toBe(true);
-    expect(parts(none.text).keys).toEqual(["time_zone", "schedule", "next_issue", "recent_issues"]);
-    expect(parts(none.text).block.recent_issues).toBe("none");
-    expect(parts(none.text).rest).toEqual(["Your digest has no issue yet."]);
+    // 16:05 at +08:00 is 08:05 UTC; the zone is UTC here, as the registry holds no schedule.
+    expect((await shown({ at: "2026-12-05T16:05:00+08:00" })).issue).toBe("2026-12-05 08:05");
+    expect((await shown({ at: "2026-12-05T16:04:00+08:00" })).issue).toBe("2026-12-04 20:05");
+    expect((await shown({ at: "2026-12-05T03:05-05:00" })).issue).toBe("2026-12-05 08:05");
+    expect((await shown({ at: "2026-12-05T08:05" })).issue).toBe("2026-12-05 08:05");
+    expect((await shown({ at: "2026-12-05T08:04" })).issue).toBe("2026-12-04 20:05");
+    expect((await shown({ at: "2026-12-05T08:05:30.250" })).as_of).toBe("2026-12-05 08:05");
   });
 
-  it("answers a bad argument with a tool error the agent can correct", async () => {
+  it("answers a time before the first issue, and a tenant with no issue, with a tool error and the block", async () => {
+    const token = await issue("alpha");
+    const early = await getDigest(token, { at: "2026-12-04T20:04:59Z" });
+    const none = await getDigest(await issue("charlie"), { at: "2026-12-05T09:00:00Z" });
+    const nowNone = await getDigest(await issue("charlie"));
+
+    expect(early.status).toBe(200);
+    expect(early.result.isError).toBe(true);
+    expect(parts(early.text).keys).toEqual(["as_of", "time_zone", "schedule", "next_issue"]);
+    expect(parts(early.text).block).toMatchObject({ as_of: "2026-12-04 20:04", next_issue: "2026-12-04 20:05" });
+    expect(parts(early.text).raw).not.toMatch(/issue_url|^issue:/m);
+    expect(parts(early.text).rest).toEqual([
+      "No issue of your digest is saved at or before 2026-12-04 20:04.",
+      "The first issue of your digest was saved at 2026-12-04 20:05.",
+    ]);
+    for (const answer of [none, nowNone]) {
+      expect(answer.result.isError).toBe(true);
+      expect(parts(answer.text).keys).toEqual(["as_of", "time_zone", "schedule", "next_issue"]);
+      expect(parts(answer.text).block.next_issue).toBe("none");
+      expect(parts(answer.text).rest).toHaveLength(1);
+      expect(parts(answer.text).rest[0]).toMatch(/^No issue of your digest is saved at or before 2026-12-05 09:00\.$/);
+    }
+  });
+
+  it("answers a bad `at`, and an argument the tool does not take, with a tool error the agent can correct", async () => {
     const token = await issue("alpha");
 
     for (const [args, says] of [
-      [{ date: "2026-02-30" }, "not 2026-02-30"],
-      [{ date: "05/12/2026" }, "not 05/12/2026"],
-      [{ date: "2026-12-05", time: "8:05" }, "not 8:05"],
-      [{ date: "2026-12-05", time: "24:00" }, "not 24:00"],
-      [{ date: "2026-12-05", time: "12:60" }, "not 12:60"],
-      [{ time: "08:05" }, "A time needs a date"],
-      [{ period: "a" }, "takes only date and time, not period"],
-      [{ tenant: "bravo" }, "not tenant"],
+      [{ at: "2026-02-30T08:00" }, "not 2026-02-30T08:00"],
+      [{ at: "05/12/2026" }, "not 05/12/2026"],
+      [{ at: "2026-12-05" }, "not 2026-12-05"],
+      [{ at: "2026-12-05T08" }, "not 2026-12-05T08"],
+      [{ at: "2026-12-05T24:00" }, "not 2026-12-05T24:00"],
+      [{ at: "2026-12-05T08:60" }, "not 2026-12-05T08:60"],
+      [{ at: "2026-12-05T08:00+25:00" }, "not 2026-12-05T08:00+25:00"],
+      [{ at: "yesterday" }, "not yesterday"],
+      [{ at: "" }, "ISO 8601 date-time"],
+      [{ at: 5 }, "not 5"],
+      [{ date: "2026-12-05" }, "takes only at, not date"],
+      [{ time: "08:05" }, "takes only at, not time"],
+      [{ period: "a" }, "takes only at, not period"],
+      [{ at: "2026-12-05T08:05:00Z", tenant: "bravo" }, "not tenant"],
     ]) {
       const { result, text } = await getDigest(token, args);
-      expect(result.isError).toBe(true);
+      expect(result.isError, JSON.stringify(args)).toBe(true);
       expect(text).toContain(says);
     }
+    // A long value is not echoed whole.
+    expect((await getDigest(token, { at: "x".repeat(5000) })).text.length).toBeLessThan(400);
+  });
+
+  it("gives the issue's reader link, built on the origin the request arrived on", async () => {
+    const token = await issue("alpha");
+    const { block } = parts((await getDigest(token)).text);
+    const found = (period) => ({ issue: { date: "2026-12-05", period, saved_at: "2026-12-05T08:05:00+00:00", content: "{}" }, next: null, first: null });
+    const answer = async (origin, period) => {
+      const deps = {
+        tenantFor: async () => "alpha",
+        limit: async () => true,
+        language: async () => "en",
+        issue: async () => found(period),
+        schedule: async () => null,
+        log: () => {},
+      };
+      const request = new Request(`${origin}/mcp`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${newMcpToken()}`, "MCP-Protocol-Version": "2025-11-25" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_digest", arguments: {} } }),
+      });
+      const body = await (await handleMcp(request, deps)).json();
+      return parts(body.result.content[0].text).block;
+    };
+
+    expect(block.issue_url).toBe(`${ORIGIN}/20261205-1`);
+    expect((await answer("https://reader.one.example", "morning")).issue_url).toBe("https://reader.one.example/20261205-1");
+    expect((await answer("http://localhost:8787", "evening")).issue_url).toBe("http://localhost:8787/20261205-2");
+    // A period the site has no URL for is no link, never a made-up one.
+    expect((await answer("https://reader.one.example", "elevenses")).issue_url).toBe("none");
+    // No period, in the link or anywhere in the block.
+    expect(parts((await getDigest(token)).text).raw).not.toMatch(/morning|evening|period/i);
+  });
+
+  it("gives a link that a signed-in reader opens, to the page of that issue", async () => {
+    const form = { Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" };
+    const call = (path, { session, ...init } = {}) => {
+      const headers = new Headers(init.headers);
+      if (session) headers.set("Cookie", `${SESSION_COOKIE}=${session}`);
+      return fetchWorker(new Request(`${ORIGIN}${path}`, { ...init, headers }));
+    };
+    await call("/login", { method: "POST", headers: form, body: new URLSearchParams({ email: "ana@example.com" }).toString() });
+    const code = /\/login\/confirm#([A-Za-z0-9_-]{43})/.exec(bound.MAIL.sent.at(-1).text)[1];
+    const confirmed = await call("/login/confirm", { method: "POST", headers: form, body: new URLSearchParams({ token: code }).toString() });
+    const session = new RegExp(`^${SESSION_COOKIE}=([^;]*)`).exec(confirmed.headers.get("Set-Cookie"))[1];
+    const token = await issue("alpha");
+
+    for (const [at, slug] of [["2026-12-05T09:00:00Z", "2026-12-05-morning"], ["2026-12-04T21:00:00Z", "2026-12-04-evening"]]) {
+      const { block } = parts((await getDigest(token, { at })).text);
+      const path = new URL(block.issue_url).pathname;
+      const opened = await call(path, { session });
+
+      expect(block.issue_url.startsWith(`${ORIGIN}/`)).toBe(true);
+      expect(storedPath(path)).toBe(`/${slug}.html`);
+      expect(opened.status).toBe(200);
+      expect(await opened.text()).toContain(`alpha ${slug}`);
+    }
+    // The route is the one the site serves, and never another tenant's page.
+    expect(issueRoute("2026-12-05", "morning")).toBe("/20261205-1");
+    expect(issueRoute("2026-12-05", "evening")).toBe("/20261205-2");
+    expect(issueRoute("2026-12-05", "other")).toBeNull();
+    expect(issueRoute("20261205", "morning")).toBeNull();
   });
 
   it("reads one tenant's object alone, whatever the request names", async () => {
@@ -386,7 +488,7 @@ describe("the reader host's MCP endpoint", () => {
     bound.TENANT_DB.gets.length = 0;
 
     const own = await getDigest(bravo);
-    const named = await getDigest(alpha, { date: "2026-12-03", time: "08:00" });
+    const named = await getDigest(alpha, { at: "2026-12-03T08:10:00Z" });
     const headers = await modern("tools/call", { name: "get_digest", arguments: {} }, { token: alpha, headers: { "X-Tenant": "bravo" } });
     const viaUrl = await post(
       { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_digest", arguments: {} } },
@@ -413,7 +515,8 @@ describe("the reader host's MCP endpoint", () => {
     const before = changes();
 
     await getDigest(token);
-    await getDigest(token, { date: "2026-12-04", time: "20:00" });
+    await getDigest(token, { at: "2026-12-04T21:00:00Z" });
+    await getDigest(token, { at: "2026-12-01T00:00:00Z" });
     await modern("tools/list", {}, { token });
 
     expect(changes()).toBe(before);
@@ -537,8 +640,8 @@ describe("the reader host's MCP endpoint", () => {
     expect([notified.status, await notified.text()]).toEqual([202, ""]);
     const [tool] = (await listed.json()).result.tools;
     expect(tool).toMatchObject({ name: "get_digest", annotations: { readOnlyHint: true, destructiveHint: false } });
-    expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false, properties: { date: {}, time: {} } });
-    expect(Object.keys(tool.inputSchema.properties)).toEqual(["date", "time"]);
+    expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false, properties: { at: {} } });
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(["at"]);
     expect((await called.json()).result.content[0].text).toContain("alpha story 1 of 2026-12-05");
     expect((await newer.json()).result.protocolVersion).toBe("2025-11-25");
   });
@@ -696,19 +799,19 @@ describe("the reader host's MCP endpoint", () => {
 
     expect(parts(text).rest[0]).toBe("# Cyris 摘要，2026-12-05 08:05");
     // The block's keys are identifiers, English whatever the language.
-    expect(parts(text).keys).toEqual(["issue", "time_zone", "schedule", "next_issue", "recent_issues"]);
+    expect(parts(text).keys).toEqual(KEYS);
     expect(text).toContain("## 專題");
   });
 });
 
-// The block every answer opens with: the issue, the zone, the schedule, the next issue and the recent issues.
+// The block every answer opens with: the instant it is as of, the issue and its link, the zone, the
+// schedule and the next issue.
 describe("the block an MCP answer opens with", () => {
   const schedule = (tenant, times, timeZone, more = {}) =>
     tenantRegistry(env).setSchedule(tenant, { times, timeZone, maxDigestTimes: times.length, ...more });
   const registryChanges = () => bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec("SELECT total_changes() AS n").one().n;
-  const KEYS = ["issue", "time_zone", "schedule", "next_issue", "recent_issues"];
 
-  it("opens with the issue, the zone, the schedule, the next issue and the recent issues, then ---, then the digest", async () => {
+  it("opens with the instant, the issue and its link, the zone, the schedule and the next issue, then ---, then the digest", async () => {
     await schedule("alpha", ["07:00"], "Asia/Taipei");
     const token = await issue("alpha");
 
@@ -717,16 +820,84 @@ describe("the block an MCP answer opens with", () => {
     // 17:00 in Taipei: today's hour has passed, so the next issue is tomorrow's. The issue saved at
     // 08:05 UTC is 16:05 there; the one saved at 20:05 UTC on the 4th is 04:05 on the 5th there, and
     // keeps its stored date, the 4th.
-    expect(text.split("\n").slice(0, 7)).toEqual([
+    expect(text.split("\n").slice(0, 8)).toEqual([
+      "as_of: 2026-12-05 17:00",
       "issue: 2026-12-05 16:05",
+      `issue_url: ${ORIGIN}/20261205-1`,
       "time_zone: Asia/Taipei",
       "schedule: 07:00 daily",
       "next_issue: 2026-12-06 07:00",
-      "recent_issues: 2026-12-05 16:05, 2026-12-04 04:05",
       "---",
       "# Cyris digest, 2026-12-05 16:05",
     ]);
-    expect(text.split("\n")[7]).toBe(translator("en")("mcp.untrusted"));
+    expect(text.split("\n")[8]).toBe(translator("en")("mcp.untrusted"));
+  });
+
+  it("answers an agent's daily call: now, an `at` of later today, a time before the first issue, and a past time", async () => {
+    await schedule("alpha", ["07:00"], "Asia/Taipei");
+    // The day's issue, saved at 07:09 in Taipei, and the clock at 09:00 there.
+    await publish(bound.TENANT_DB.getByName("alpha"), "alpha", "2026-12-06-morning", "2026-12-05T23:09:00+00:00");
+    vi.setSystemTime(new Date("2026-12-06T01:00:00Z"));
+    const token = await issue("alpha");
+    const block = async (args) => parts((await getDigest(token, args)).text).raw;
+
+    expect(await block({})).toBe(
+      [
+        "as_of: 2026-12-06 09:00",
+        "issue: 2026-12-06 07:09",
+        `issue_url: ${ORIGIN}/20261206-1`,
+        "time_zone: Asia/Taipei",
+        "schedule: 07:00 daily",
+        "next_issue: 2026-12-07 07:00",
+      ].join("\n"),
+    );
+    // Later today, on the tenant's wall clock: the same issue, the next one from that time.
+    expect(await block({ at: "2026-12-06T16:00" })).toBe(
+      [
+        "as_of: 2026-12-06 16:00",
+        "issue: 2026-12-06 07:09",
+        `issue_url: ${ORIGIN}/20261206-1`,
+        "time_zone: Asia/Taipei",
+        "schedule: 07:00 daily",
+        "next_issue: 2026-12-07 07:00",
+      ].join("\n"),
+    );
+    // Before the first issue: no issue, no link, and the first issue's time as the next one stored.
+    const before = await getDigest(token, { at: "2026-12-01T09:00" });
+    expect(before.result.isError).toBe(true);
+    expect(parts(before.text).raw).toBe(
+      ["as_of: 2026-12-01 09:00", "time_zone: Asia/Taipei", "schedule: 07:00 daily", "next_issue: 2026-12-04 04:05"].join("\n"),
+    );
+    expect(parts(before.text).rest).toEqual([
+      "No issue of your digest is saved at or before 2026-12-01 09:00.",
+      "The first issue of your digest was saved at 2026-12-04 04:05.",
+    ]);
+    // A past time with a later issue stored: that issue is the next one, not the schedule's tick.
+    expect(await block({ at: "2026-12-05T20:00" })).toBe(
+      [
+        "as_of: 2026-12-05 20:00",
+        "issue: 2026-12-05 16:05",
+        `issue_url: ${ORIGIN}/20261205-1`,
+        "time_zone: Asia/Taipei",
+        "schedule: 07:00 daily",
+        "next_issue: 2026-12-06 07:09",
+      ].join("\n"),
+    );
+  });
+
+  it("names the next issue from a stored later issue for a past `at`, and from the schedule for a current one", async () => {
+    await schedule("alpha", ["08:00"], "UTC");
+    const token = await issue("alpha");
+    const next = async (args) => parts((await getDigest(token, args)).text).block.next_issue;
+
+    // The issue saved at 20:05 on the 4th is the first one saved after 12:00 on that day.
+    expect(await next({ at: "2026-12-04T12:00:00Z" })).toBe("2026-12-04 20:05");
+    expect(await next({ at: "2026-12-04T20:05:00Z" })).toBe("2026-12-05 08:05");
+    // Nothing is stored after the last issue, so the schedule's next tick is the next one.
+    expect(await next({ at: "2026-12-05T08:05:00Z" })).toBe("2026-12-06 08:00");
+    expect(await next({})).toBe("2026-12-06 08:00");
+    // A page that never stored is no issue, so the row saved at 08:30 is not the next one.
+    expect(await next({ at: "2026-12-05T08:06:00Z" })).toBe("2026-12-06 08:00");
   });
 
   it("names the issues of a tenant's two hours, and the next one across midnight", async () => {
@@ -746,9 +917,9 @@ describe("the block an MCP answer opens with", () => {
   it("names the next issue of the same day while its hour is still ahead", async () => {
     await schedule("alpha", ["08:00"], "Asia/Taipei");
     const token = await issue("alpha");
-    vi.setSystemTime(new Date("2026-12-04T22:30:00Z"));
+    vi.setSystemTime(new Date("2026-12-05T22:30:00Z"));
 
-    expect(parts((await getDigest(token)).text).block.next_issue).toBe("2026-12-05 08:00");
+    expect(parts((await getDigest(token)).text).block).toMatchObject({ as_of: "2026-12-06 06:30", next_issue: "2026-12-06 08:00" });
   });
 
   it("writes the next issue as the tick's own minute, 08:30 for a zone half an hour off", async () => {
@@ -758,10 +929,9 @@ describe("the block an MCP answer opens with", () => {
     const { block } = parts((await getDigest(token)).text);
 
     // The tick runs at the top of the UTC hour: 03:00 UTC is 08:30 in Kolkata, the first tick in hour 08.
-    expect(block).toMatchObject({ time_zone: "Asia/Kolkata", schedule: "08:00 daily", next_issue: "2026-12-06 08:30" });
-    // 08:05 and 20:05 UTC are 13:35 and 01:35 there; the date is the stored one.
+    expect(block).toMatchObject({ as_of: "2026-12-05 14:30", time_zone: "Asia/Kolkata", schedule: "08:00 daily", next_issue: "2026-12-06 08:30" });
+    // 08:05 UTC is 13:35 there; the date is the stored one.
     expect(block.issue).toBe("2026-12-05 13:35");
-    expect(block.recent_issues).toBe("2026-12-05 13:35, 2026-12-04 01:35");
   });
 
   it("goes by the registry's schedule, never the tenant's own settings, and says UTC and none when there is none", async () => {
@@ -775,11 +945,12 @@ describe("the block an MCP answer opens with", () => {
 
     expect(none.keys).toEqual(KEYS);
     expect(none.block).toEqual({
+      as_of: "2026-12-05 09:00",
       issue: "2026-12-05 08:05",
+      issue_url: `${ORIGIN}/20261205-1`,
       time_zone: "UTC",
       schedule: "none",
       next_issue: "none",
-      recent_issues: "2026-12-05 08:05, 2026-12-04 20:05",
     });
     expect(held).toMatchObject({ time_zone: "UTC", schedule: "08:00 daily", next_issue: "2026-12-06 08:00" });
   });
@@ -804,81 +975,50 @@ describe("the block an MCP answer opens with", () => {
     };
 
     // 20:00 EST the night before the clocks go forward: 08:00 the next day is EDT, 12:00 UTC.
-    expect(await next(alpha, "2026-03-07T20:00:00Z")).toBe("2026-03-08 08:00");
-    // 07:00 EST on the day the clocks go back, an hour after they did: 08:00 is then 13:00 UTC.
-    expect(await next(alpha, "2026-11-01T06:30:00Z")).toBe("2026-11-01 08:00");
-    // 02:00 does not exist on 2026-03-08, so no tick lands in it: the next 02:00 is the day after.
-    expect(await next(bravo, "2026-03-07T20:00:00Z")).toBe("2026-03-09 02:00");
+    expect(await next(alpha, "2027-03-14T01:00:00Z")).toBe("2027-03-14 08:00");
+    // 01:30 EST on the day the clocks go back, an hour after they did: 08:00 is then 13:00 UTC.
+    expect(await next(alpha, "2027-11-07T06:30:00Z")).toBe("2027-11-07 08:00");
+    // 02:00 does not exist on 2027-03-14, so no tick lands in it: the next 02:00 is the day after.
+    expect(await next(bravo, "2027-03-14T01:00:00Z")).toBe("2027-03-15 02:00");
   });
 
-  it("reads the hour a time names on the zone's clock, across a day boundary and a half-hour zone", async () => {
+  it("reads an `at` with no offset on the zone's clock, across a day boundary and a half-hour zone", async () => {
     await schedule("alpha", ["07:00"], "Asia/Taipei");
     await schedule("bravo", ["07:00"], "Asia/Kolkata");
     const [alpha, bravo] = [await issue("alpha"), await issue("bravo")];
+    const shown = async (token, at) => (await getDigest(token, { at })).result.isError ? null : parts((await getDigest(token, { at })).text).block;
 
     // 20:05 UTC on the 4th is 04:05 in Taipei: date 2026-12-04 as stored, time 04:05 there.
-    const taipei = await getDigest(alpha, { date: "2026-12-04", time: "04:00" });
-    const utcHour = await getDigest(alpha, { date: "2026-12-04", time: "20:00" });
-    // 08:10 UTC on the 3rd is 13:40 in Kolkata, which an hour of UTC's clock would not find.
-    const kolkata = await getDigest(bravo, { date: "2026-12-03", time: "13:00" });
-    const wrongHour = await getDigest(bravo, { date: "2026-12-03", time: "08:00" });
-
-    expect(parts(taipei.text).block.issue).toBe("2026-12-04 04:05");
-    expect(utcHour.result.isError).toBe(true);
-    expect(parts(kolkata.text).block.issue).toBe("2026-12-03 13:40");
-    expect(wrongHour.result.isError).toBe(true);
+    expect((await shown(alpha, "2026-12-05T04:05")).issue).toBe("2026-12-04 04:05");
+    expect(await shown(alpha, "2026-12-05T04:04")).toBeNull();
+    // The same reading with an offset is another instant: 20:05 on the 4th, with none, is 12:05 UTC,
+    // before that issue; with a Z or +00:00 it is the issue's own instant.
+    expect(await shown(alpha, "2026-12-04T20:05")).toBeNull();
+    expect((await shown(alpha, "2026-12-04T20:05:00Z")).issue).toBe("2026-12-04 04:05");
+    expect((await shown(alpha, "2026-12-04T20:05+00:00")).issue).toBe("2026-12-04 04:05");
+    expect((await shown(alpha, "2026-12-05T12:05:00+08:00")).issue).toBe("2026-12-04 04:05");
+    // 08:10 UTC on the 3rd is 13:40 in Kolkata.
+    expect((await shown(bravo, "2026-12-03T13:40")).issue).toBe("2026-12-03 13:40");
+    expect(await shown(bravo, "2026-12-03T13:39")).toBeNull();
+    expect((await shown(bravo, "2026-12-03T13:40")).as_of).toBe("2026-12-03 13:40");
   });
 
-  it("gives an issue that is not found the block without an issue line, and a tenant with no issue none to list", async () => {
-    await schedule("alpha", ["07:00"], "Asia/Taipei");
-    await schedule("charlie", ["07:00", "19:00"], "UTC");
-    const missing = await getDigest(await issue("alpha"), { date: "2026-11-01", time: "07:30" });
-    const none = await getDigest(await issue("charlie"));
+  it("reads a wall-clock `at` on a day the clocks change: the first of a repeated hour, the far side of a skipped one", () => {
+    const zone = "America/New_York";
 
-    expect(missing.result.isError).toBe(true);
-    expect(missing.text.split("\n")).toEqual([
-      "time_zone: Asia/Taipei",
-      "schedule: 07:00 daily",
-      "next_issue: 2026-12-06 07:00",
-      "recent_issues: 2026-12-05 16:05, 2026-12-04 04:05",
-      "---",
-      "No issue of your digest matches date=2026-11-01 time=07:30. Copy a date and a time from recent_issues above.",
-    ]);
-    expect(none.result.isError).toBe(true);
-    expect(none.text.split("\n")).toEqual([
-      "time_zone: UTC",
-      "schedule: 07:00, 19:00 daily",
-      "next_issue: 2026-12-05 19:00",
-      "recent_issues: none",
-      "---",
-      "Your digest has no issue yet.",
-    ]);
-  });
-
-  it("lists the shown issue among the recent ones, even when it is older than all of them", () => {
-    const recent = [{ date: "2026-12-06", saved_at: "2026-12-06T07:09:00+00:00" }, { date: "2026-12-05", saved_at: "2026-12-05T07:08:00+00:00" }];
-    const old = { date: "2026-11-01", saved_at: "2026-11-01T07:00:00+00:00" };
-    const now = new Date("2026-12-06T09:00:00Z");
-
-    expect(parts(answerBlock({ issue: old, recent, schedule: null, now }) + "\n").block.recent_issues).toBe("2026-12-06 07:09, 2026-12-05 07:08, 2026-11-01 07:00");
-    expect(parts(answerBlock({ issue: recent[1], recent, schedule: null, now }) + "\n").block.recent_issues).toBe("2026-12-06 07:09, 2026-12-05 07:08");
-  });
-
-  it("gives a clock hour as the instants it is, on each day near the date: half-hour offset, repeated or skipped", () => {
-    const at = (iso) => Date.parse(iso) / 1000;
-    const from = (windows) => windows.map(([start]) => start);
-
-    // 08:30 in Kolkata is 03:00 UTC: the hour is 02:30 to 03:30 UTC.
-    expect(hourWindows("2026-12-05", "08:30", "Asia/Kolkata")).toContainEqual([at("2026-12-05T02:30:00Z"), at("2026-12-05T03:30:00Z")]);
-    // The clocks go back at 06:00 UTC on 2026-11-01: 01:xx happens twice, so its two hours are one window.
-    expect(hourWindows("2026-11-01", "01:15", "America/New_York")).toContainEqual([at("2026-11-01T05:00:00Z"), at("2026-11-01T07:00:00Z")]);
-    // 02:xx does not exist on 2026-03-08: the days either side have it, that day has none.
-    expect(from(hourWindows("2026-03-08", "02:00", "America/New_York"))).toEqual([
-      at("2026-03-06T07:00:00Z"),
-      at("2026-03-07T07:00:00Z"),
-      at("2026-03-09T06:00:00Z"),
-      at("2026-03-10T06:00:00Z"),
-    ]);
+    expect(parseAt("2027-03-14T02:30", zone).toISOString()).toBe("2027-03-14T07:30:00.000Z");
+    expect(parseAt("2027-11-07T01:30", zone).toISOString()).toBe("2027-11-07T05:30:00.000Z");
+    expect(parseAt("2027-11-07T02:30", zone).toISOString()).toBe("2027-11-07T07:30:00.000Z");
+    expect(parseAt("2026-12-06T08:30", "Asia/Kolkata").toISOString()).toBe("2026-12-06T03:00:00.000Z");
+    expect(parseAt("2026-12-06T08:30:15.5", "UTC").toISOString()).toBe("2026-12-06T08:30:15.500Z");
+    expect(parseAt("2026-12-06T08:30:00Z", zone).toISOString()).toBe("2026-12-06T08:30:00.000Z");
+    expect(parseAt("2026-12-06T08:30:00z", zone).toISOString()).toBe("2026-12-06T08:30:00.000Z");
+    expect(parseAt("2026-12-06T08:30:00-05:00", "Asia/Taipei").toISOString()).toBe("2026-12-06T13:30:00.000Z");
+    expect(parseAt("2026-12-06T08:30:00+0530", "UTC").toISOString()).toBe("2026-12-06T03:00:00.000Z");
+    expect(parseAt("2026-12-06T08:30+08", "UTC").toISOString()).toBe("2026-12-06T00:30:00.000Z");
+    for (const bad of ["2026-12-06", "2026-12-06 08:30", "2026-13-06T08:30", "2026-02-29T08:30", "2026-12-06T24:00", "2026-12-06T08:30:60", "2026-12-06T08:30+24:00", "", null, 5, {}]) {
+      expect(parseAt(bad, "UTC"), String(bad)).toBeNull();
+    }
   });
 
   it("says the schedule is unreadable when the registry cannot be read, and still answers the issue", async () => {
@@ -889,26 +1029,33 @@ describe("the block an MCP answer opens with", () => {
     });
 
     const unread = await getDigest(token);
-    const missing = await getDigest(token, { date: "2026-11-01" });
+    const missing = await getDigest(token, { at: "2026-12-01T00:00:00Z" });
 
     expect(unread.result.isError).toBe(false);
     expect(parts(unread.text).block).toEqual({
+      as_of: "2026-12-05 09:00",
       issue: "2026-12-05 08:05",
+      issue_url: `${ORIGIN}/20261205-1`,
       time_zone: "UTC",
       schedule: "unreadable",
       next_issue: "none",
-      recent_issues: "2026-12-05 08:05, 2026-12-04 20:05",
     });
+    // A stored later issue is still known, whatever the registry says.
     expect(missing.result.isError).toBe(true);
-    expect(parts(missing.text).block).toMatchObject({ schedule: "unreadable", next_issue: "none" });
+    expect(parts(missing.text).block).toMatchObject({ schedule: "unreadable", next_issue: "2026-12-04 20:05" });
   });
 
   it("is the same over an earlier revision", async () => {
     await schedule("alpha", ["07:00"], "Asia/Taipei");
     const token = await issue("alpha");
-    const answer = await (await legacy("tools/call", { name: "get_digest", arguments: {} }, { token })).json();
+    const answer = await (await legacy("tools/call", { name: "get_digest", arguments: { at: "2026-12-05T20:00:00+08:00" } }, { token })).json();
 
-    expect(parts(answer.result.content[0].text).block).toMatchObject({ issue: "2026-12-05 16:05", schedule: "07:00 daily" });
+    expect(parts(answer.result.content[0].text).block).toMatchObject({
+      as_of: "2026-12-05 20:00",
+      issue: "2026-12-05 16:05",
+      issue_url: `${ORIGIN}/20261205-1`,
+      schedule: "07:00 daily",
+    });
   });
 
   it("gives each tenant its own block and no other tenant's", async () => {
@@ -918,7 +1065,14 @@ describe("the block an MCP answer opens with", () => {
 
     expect(alpha.text).toContain("time_zone: Asia/Taipei");
     expect(parts(alpha.text).raw).not.toMatch(/America|18:00|06:00|bravo/);
-    expect(parts(bravo.text).block).toMatchObject({ time_zone: "America/New_York", schedule: "06:00, 18:00 daily", recent_issues: "2026-12-03 03:10" });
+    expect(parts(bravo.text).block).toMatchObject({
+      as_of: "2026-12-05 04:00",
+      issue: "2026-12-03 03:10",
+      issue_url: `${ORIGIN}/20261203-1`,
+      time_zone: "America/New_York",
+      schedule: "06:00, 18:00 daily",
+      next_issue: "2026-12-05 06:00",
+    });
     expect(parts(bravo.text).raw).not.toMatch(/Taipei|alpha|16:05|2026-12-04/);
   });
 
@@ -928,7 +1082,7 @@ describe("the block an MCP answer opens with", () => {
     const token = await issue("alpha");
 
     const { text } = await getDigest(token);
-    const sent = JSON.stringify((await getDigest(token, { date: "2026-11-01" })).body);
+    const sent = JSON.stringify((await getDigest(token, { at: "2026-11-01T00:00:00Z" })).body);
 
     for (const left of ["37", "53", "ana@example.com", "daily_run_cap", "max_digest", "budget", "active"]) {
       expect(parts(text).raw).not.toContain(left);
@@ -943,8 +1097,8 @@ describe("the block an MCP answer opens with", () => {
     const [before, held] = [registryChanges(), tenant.exec("SELECT total_changes() AS n").one().n];
 
     await getDigest(token);
-    await getDigest(token, { date: "2026-11-01" });
-    await getDigest(token, { date: "2026-12-05", time: "08:00" });
+    await getDigest(token, { at: "2026-11-01T00:00:00Z" });
+    await getDigest(token, { at: "2026-12-05T08:00:00" });
 
     expect(registryChanges()).toBe(before);
     expect(tenant.exec("SELECT total_changes() AS n").one().n).toBe(held);
@@ -952,45 +1106,74 @@ describe("the block an MCP answer opens with", () => {
     expect(registryRows("runs")).toEqual([]);
   });
 
-  it("is worded in the tenant's language, keys apart, as are the tool and its arguments", async () => {
+  it("is worded in the tenant's language, keys apart, as are the tool and its argument", async () => {
     await schedule("alpha", ["07:00"], "Asia/Taipei");
     const token = await issue("alpha");
     await bound.TENANT_DB.getByName("alpha").query(SETTING_UPSERT, ["digest.output_language", JSON.stringify("zh-Hant"), "2026-12-05T00:00:00+00:00"]);
 
     const { text } = await getDigest(token);
-    const missing = await getDigest(token, { date: "2026-11-01" });
+    const missing = await getDigest(token, { at: "2026-12-03T00:00:00Z" });
+    const bad = await getDigest(token, { at: "soon" });
     const [tool] = (await (await modern("tools/list", {}, { token })).json()).result.tools;
 
-    expect(text.split("\n").slice(0, 7)).toEqual([
+    expect(text.split("\n").slice(0, 8)).toEqual([
+      "as_of: 2026-12-05 17:00",
       "issue: 2026-12-05 16:05",
+      `issue_url: ${ORIGIN}/20261205-1`,
       "time_zone: Asia/Taipei",
       "schedule: 07:00 daily",
       "next_issue: 2026-12-06 07:00",
-      "recent_issues: 2026-12-05 16:05, 2026-12-04 04:05",
       "---",
       "# Cyris 摘要，2026-12-05 16:05",
     ]);
-    expect(parts(missing.text).rest).toEqual(["你的摘要裡沒有符合 date=2026-11-01 的一期。請從上方的 recent_issues 複製日期和時間。"]);
-    expect(tool.description).toContain("recent_issues");
+    expect(parts(missing.text).rest).toEqual(["你的摘要在 2026-12-03 08:00 或之前沒有存下任何一期。", "你的摘要的第一期存於 2026-12-04 04:05。"]);
+    expect(bad.text).toContain("不是 soon");
+    expect(tool.description).toContain("at");
     expect(tool.description).not.toBe(translator("en")("mcp.tool_description"));
-    expect(tool.inputSchema.properties.time.description).toContain("HH:MM");
-    expect(tool.inputSchema.properties.time.description).not.toBe(translator("en")("mcp.param_time"));
+    expect(tool.inputSchema.properties.at.description).toContain("ISO 8601");
+    expect(tool.inputSchema.properties.at.description).not.toBe(translator("en")("mcp.param_at"));
   });
 
-  it("leaves the tool's name, and gives it exactly a date and a time, which the description explains", async () => {
+  it("leaves the tool's name, and gives it exactly an `at`, which the description explains", async () => {
     const token = await issue("alpha");
     const [tool] = (await (await modern("tools/list", {}, { token })).json()).result.tools;
     const t = translator("en");
 
     expect(tool.name).toBe("get_digest");
-    expect(Object.keys(tool.inputSchema.properties)).toEqual(["date", "time"]);
+    expect(Object.keys(tool.inputSchema.properties)).toEqual(["at"]);
+    expect(tool.inputSchema.properties.at.type).toBe("string");
+    expect(tool.inputSchema.required).toBeUndefined();
     expect(tool.inputSchema.additionalProperties).toBe(false);
-    expect(tool.inputSchema.properties.time.pattern).toBe("^([01]\\d|2[0-3]):[0-5]\\d$");
-    for (const says of ["no arguments it reads the latest issue", "starts with a block", "a run starts", "saved some minutes later", "copy a date and a time from recent_issues"]) {
+    for (const says of ["no arguments", "current time as at", "starts with a block", "time and link", "the next issue", "a run starts", "saved some minutes later", "earlier at only"]) {
       expect(t("mcp.tool_description")).toContain(says);
     }
-    expect(t("mcp.param_time")).toContain("recent_issues");
-    expect(JSON.stringify(tool)).not.toMatch(/period/i);
+    for (const says of ["ISO 8601", "offset or Z", "your digest's clock", "at or before"]) {
+      expect(t("mcp.param_at")).toContain(says);
+    }
+    expect(JSON.stringify(tool)).not.toMatch(/period|recent_issues|morning|evening/i);
+  });
+
+  it("builds a block of every line from its parts, the issue and the next issue by their stored time", () => {
+    const asOf = new Date("2026-12-06T09:00:00Z");
+    const issue = { date: "2026-12-06", period: "morning", saved_at: "2026-12-06T07:09:00+00:00" };
+
+    expect(answerBlock({ asOf, issue, origin: "https://r.example", schedule: null }).split("\n")).toEqual([
+      "as_of: 2026-12-06 09:00",
+      "issue: 2026-12-06 07:09",
+      "issue_url: https://r.example/20261206-1",
+      "time_zone: UTC",
+      "schedule: none",
+      "next_issue: none",
+      "---",
+    ]);
+    const later = { date: "2026-12-06", saved_at: "2026-12-06T19:00:00+00:00" };
+    expect(answerBlock({ asOf, issue: null, origin: "https://r.example", next: later, schedule: null }).split("\n")).toEqual([
+      "as_of: 2026-12-06 09:00",
+      "time_zone: UTC",
+      "schedule: none",
+      "next_issue: 2026-12-06 19:00",
+      "---",
+    ]);
   });
 });
 

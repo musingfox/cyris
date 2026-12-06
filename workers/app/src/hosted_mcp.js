@@ -17,14 +17,15 @@
 // tenant's digest. A missing, malformed, unknown or revoked token, and the token of a tenant that is
 // not active, all get one 401, the same bytes. The token is never logged, and no answer carries it.
 // The tool reads the tenant's object and the tenant's schedule in the registry, and nothing else: it
-// writes no row, wakes no container and calls no model. An issue is named by a date and a time, never
-// a period, and every answer that names issues opens with a block of the issue, the tenant's
-// schedule and the next issue, and nothing else of the registry row (hosted_mcp_schedule.js,
-// ADR-0068).
+// writes no row, wakes no container and calls no model. It takes one optional time, `at`, and reads
+// the newest issue saved at or before it, now when it is left out; an issue is named by a date and a
+// time, never a period, and every answer opens with a block of the instant it is as of, the issue and
+// its link, the tenant's schedule and the next issue, and nothing else of the registry row
+// (hosted_mcp_schedule.js, ADR-0068).
 
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
-import { answerBlock, answerZone, hourWindows, issueLabel, savedTime } from "./hosted_mcp_schedule.js";
+import { answerBlock, answerZone, instantLabel, issueLabel, parseAt, savedTime } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
 
@@ -44,10 +45,6 @@ export const MCP_BODY_LIMIT = 64 * 1024;
 // minutes is the spec's own example (ADR-0067).
 export const MCP_LIST_TTL_MS = 5 * 60 * 1000;
 const CACHE_HINT = { ttlMs: MCP_LIST_TTL_MS, cacheScope: "private" };
-
-// How many of the newest issues the answer's block lists, for the agent to ask for one.
-// grade A: a week of two issues a day, a short line of text (ADR-0067).
-export const MCP_RECENT_ISSUES = 14;
 
 // The protocol revisions this endpoint serves: the current one, by per-request `_meta`, and the
 // two before it, by `initialize`. Not 2025-03-26, whose servers MUST take a JSON-RPC batch: a
@@ -84,6 +81,10 @@ export function bearerToken(request) {
 export const MCP_LIMIT = "MCP_LIMIT";
 
 export const TOOL_NAME = "get_digest";
+
+// The most characters of a bad `at` an error repeats back, so a long value is not echoed whole.
+// grade A: far over any date-time, far under the body cap (ADR-0068).
+const MAX_ECHO = 64;
 const SERVER_INFO = { name: "cyris", version: "1.0.0" };
 
 // The `_meta` keys and the error codes this endpoint reads and answers with, from the 2026-07-28
@@ -112,8 +113,8 @@ const UNAUTHORIZED = () => answer({ error: "unauthorized" }, 401, { "WWW-Authent
 
 // `deps`: `tenantFor(tokenHash)`, the tenant an active token opens or null (the registry's
 // `mcpTenant`); `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
-// the catalog tag the tenant's language reaches; `issue(tenant, {date, windows, recent})`, the
-// tenant's object's `digestIssue`; `schedule(tenant)`, the registry's schedule the hourly tick reads,
+// the catalog tag the tenant's language reaches; `issue(tenant, {at})`, the
+// tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `schedule(tenant)`, the registry's schedule the hourly tick reads,
 // `{times, timeZone}` or null (`registrySchedule`); and `log(what, fields)`, a log line that names
 // no token.
 export async function handleMcp(request, deps) {
@@ -230,7 +231,7 @@ async function modern({ request, tenant, id, method, params, deps }) {
   }
   if (method === "ping") return complete({});
   if (method === "tools/list") return complete({ ...CACHE_HINT, tools: [await tool(tenant, deps)] });
-  if (method === "tools/call") return toolCall({ tenant, id, params, deps, done: complete });
+  if (method === "tools/call") return toolCall({ request, tenant, id, params, deps, done: complete });
   return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method}`, { status: 404 });
 }
 
@@ -277,7 +278,7 @@ async function legacy({ request, tenant, id, method, params, deps }) {
   }
   if (method === "ping") return rpcResult(id, {});
   if (method === "tools/list") return rpcResult(id, { tools: [await tool(tenant, deps)] });
-  if (method === "tools/call") return toolCall({ tenant, id, params, deps, done: (result) => rpcResult(id, result) });
+  if (method === "tools/call") return toolCall({ request, tenant, id, params, deps, done: (result) => rpcResult(id, result) });
   return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method}`);
 }
 
@@ -291,8 +292,7 @@ async function tool(tenant, deps) {
     inputSchema: {
       type: "object",
       properties: {
-        date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: t("mcp.param_date") },
-        time: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: t("mcp.param_time") },
+        at: { type: "string", description: t("mcp.param_at") },
       },
       additionalProperties: false,
     },
@@ -300,34 +300,21 @@ async function tool(tenant, deps) {
   };
 }
 
-// A calendar date written YYYY-MM-DD, which a reader URL's issue may be dated.
-function isDate(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const day = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
-}
-
-// A time of day written HH:MM, 00:00 to 23:59.
-const isTime = (value) => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
-
-// get_digest: the issue the arguments name, or the latest, as text under the answer's block. An
-// argument the tool does not take, or a value it cannot read, is a tool error the agent can correct;
-// so is an issue that does not exist, which gives the block as an answer that finds the issue does.
-// A tenant whose object cannot be read is told to try again, and the reason is logged with the
-// tenant, never the token.
-async function toolCall({ tenant, id, params, deps, done }) {
+// get_digest: the issue that was newest at `at`, or now, as text under the answer's block. An
+// argument the tool does not take, or an `at` it cannot read, is a tool error the agent can correct;
+// so is a time before the first issue, which gives the block as an answer that finds no issue. A
+// tenant whose object cannot be read is told to try again, and the reason is logged with the tenant,
+// never the token.
+async function toolCall({ request, tenant, id, params, deps, done }) {
   if (params.name !== TOOL_NAME) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
   const args = params.arguments ?? {};
   if (args === null || typeof args !== "object" || Array.isArray(args)) return rpcError(id, INVALID_PARAMS, "arguments is an object");
   const t = translator(await deps.language(tenant));
   const failed = (text) => done({ content: [{ type: "text", text }], isError: true });
-  const extra = Object.keys(args).find((name) => name !== "date" && name !== "time");
+  const extra = Object.keys(args).find((name) => name !== "at");
   if (extra !== undefined) return failed(t("mcp.refused_argument", { name: extra }));
-  const date = args.date ?? null;
-  const time = args.time ?? null;
-  if (date !== null && !isDate(date)) return failed(t("mcp.refused_date", { value: String(date) }));
-  if (time !== null && !isTime(time)) return failed(t("mcp.refused_time", { value: String(time) }));
-  if (time !== null && date === null) return failed(t("mcp.refused_time_alone"));
+  const now = new Date();
+  const given = args.at ?? null;
 
   // The tenant's schedule, from the registry: unreadable is not the same as none.
   let schedule = null;
@@ -339,19 +326,22 @@ async function toolCall({ tenant, id, params, deps, done }) {
     unreadable = true;
   }
   const zone = unreadable ? answerZone(null) : answerZone(schedule);
+  const asOf = given === null ? now : parseAt(given, zone);
+  if (asOf === null) return failed(t("mcp.refused_at", { value: String(given).slice(0, MAX_ECHO) }));
+
   let found;
   try {
-    const windows = time === null ? null : hourWindows(date, time, zone);
-    found = await deps.issue(tenant, { date, windows, recent: MCP_RECENT_ISSUES });
+    found = await deps.issue(tenant, { at: Math.floor(asOf.getTime() / 1000) });
   } catch (error) {
     deps.log("mcp get_digest unreadable", { tenant, error: String(error?.message ?? error) });
     return failed(t("mcp.unreadable"));
   }
-  const block = (issue) => answerBlock({ issue, recent: found.recent, schedule, unreadable, now: new Date() });
+  const block = (issue) =>
+    answerBlock({ asOf, issue, origin: new URL(request.url).origin, next: found.next, schedule, unreadable });
   if (!found.issue) {
-    deps.log("mcp get_digest", { tenant, date, time, found: false });
-    const asked = [date && `date=${date}`, time && `time=${time}`].filter(Boolean).join(" ");
-    return failed([block(null), found.recent.length ? t("mcp.no_issue", { asked }) : t("mcp.no_issue_yet")].join("\n"));
+    deps.log("mcp get_digest", { tenant, as_of: asOf.toISOString(), found: false });
+    const first = found.first ? t("mcp.first_issue", { first: issueLabel(found.first, zone) }) : null;
+    return failed([block(null), t("mcp.no_issue", { as_of: instantLabel(asOf, zone) }), first].filter(Boolean).join("\n"));
   }
   let content;
   try {
