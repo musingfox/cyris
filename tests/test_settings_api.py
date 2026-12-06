@@ -182,6 +182,38 @@ class TestSettingsApi:
         assert res.status == 409
 
 
+class TestReaderEmailOffered:
+    """The cloud edition's app Worker sets the verified Access email on each request it forwards."""
+
+    async def test_answers_the_email_the_worker_set(self, settings):
+        from cyris.entrypoints.triage_server import READER_EMAIL_HEADER
+
+        client = await _client(settings)
+
+        data = await (
+            await client.get("/api/settings", headers={READER_EMAIL_HEADER: "reader@example.com"})
+        ).json()
+        await client.close()
+
+        assert data["reader_email"] == "reader@example.com"
+
+    async def test_answers_null_where_nothing_sets_it(self, settings):
+        client = await _client(settings)
+
+        data = await (await client.get("/api/settings")).json()
+        await client.close()
+
+        assert data["reader_email"] is None
+
+    def test_the_header_is_named_alike_in_the_worker_and_the_server(self):
+        from pathlib import Path
+
+        from cyris.entrypoints.triage_server import READER_EMAIL_HEADER
+
+        router = Path(__file__).parent.parent / "workers" / "app" / "src" / "router.js"
+        assert f'READER_EMAIL_HEADER = "{READER_EMAIL_HEADER}"' in router.read_text()
+
+
 class TestProviderNone:
     @pytest.fixture(autouse=True)
     def no_probe(self, monkeypatch):

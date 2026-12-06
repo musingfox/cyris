@@ -1888,7 +1888,10 @@ function render(state) {
   for (const id of HOURS) $(id).closest(".field").hidden = !offeredHours().includes(id);
   // The stored webhook comes back masked, and a masked URL is not one Discord
   // would confirm, so that field opens empty; the mail pair is shown in full.
-  $("o-email-to").value = values["notify.email_to"] ?? "";
+  // On the cloud edition the signed-in reader's email is offered as the recipient while none
+  // is stored. It is loaded as the field's baseline, so it is a suggestion: Next saves it only
+  // beside a sender the reader typed, and over an untouched step it saves nothing.
+  $("o-email-to").value = values["notify.email_to"] ?? state.reader_email ?? "";
   $("o-email-from").value = values["notify.email_from"] ?? "";
   keep(FIELDS);
   STARTING = state.starting || {};

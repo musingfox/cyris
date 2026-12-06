@@ -63,6 +63,7 @@ from cyris.config import GRADE_D_KEYS, SETTINGS_FIELDS, STARTING_VALUES
 from cyris.diagnostics.doctor import Check as DoctorCheck
 from cyris.domain.models import Article, ArticleState, Lane, SourceConfig
 from cyris.entrypoints.triage_server import (
+    READER_EMAIL_HEADER,
     TriageServer,
     load_onboarding_feeds,
     load_onboarding_topics,
@@ -106,6 +107,10 @@ NEW_TIMEZONE = "Europe/Lisbon"
 NEW_WEBHOOK = "https://discord.com/api/webhooks/9/NEWTOKEN"
 NEW_MAIL_TO = "me@example.org"
 NEW_MAIL_FROM = "digest@example.org"
+NEW_MAIL_TO_OTHER = "typed@example.org"
+# The reader the app Worker would have verified: the page's own GET /api/settings carries
+# the header the Worker sets, so the server answers it as it does on the cloud edition.
+READER_EMAIL = "reader@example.com"
 UNKNOWN_TIMEZONE = "Mars/Base"
 # The zone the probe's browser reports as its own (`PIN_ZONE`), so a check knows
 # what a field with no stored zone opens on: not the probe's stored Asia/Taipei.
@@ -1192,6 +1197,16 @@ TYPE_MAIL = f"""
 setValue($("#o-email-to"), {json.dumps(NEW_MAIL_TO)});
 setValue($("#o-email-from"), {json.dumps(NEW_MAIL_FROM)});
 """
+
+# The page's GET /api/settings carries the header the app Worker sets on the cloud edition.
+SIGNED_IN_AS_READER = f"""{{
+const realFetch = window.fetch;
+window.fetch = (input, init) => String(input).endsWith("/api/settings") && !(init && init.method)
+  ? realFetch(input, {{...init, headers: {{
+      ...(init && init.headers), {json.dumps(READER_EMAIL_HEADER)}: {json.dumps(READER_EMAIL)},
+    }}}})
+  : realFetch(input, init);
+}}"""
 
 # GET /api/settings answers as though this machine held no LLM key, so only None is
 # ready; the server's own environment, and so its saves, are unchanged.
@@ -3193,6 +3208,93 @@ _CHECKS: list[Check] = [
             expect(text.includes("sent to, too"), `notice: ${text}`);
             expect(same(shownSteps(), ["notify"]), `shown: ${shownSteps()}`);
             expect(same(marks(), ["o-email-to"]), `marked: ${marks()}`);
+        """,
+        sabotage="""notice().hidden = true;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="notify-step-offers-the-readers-email-as-the-recipient",
+        fixture="fresh",
+        path=f"{PAGE}#notify",
+        preload=SIGNED_IN_AS_READER,
+        act="await loaded();",
+        script=f"""
+            expect($("#o-email-to").value === {json.dumps(READER_EMAIL)},
+              `recipient: ${{$("#o-email-to").value}}`);
+            expect($("#o-email-from").value === "", `sender: ${{$("#o-email-from").value}}`);
+        """,
+        sabotage="""$("#o-email-to").value = "";""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="notify-step-offers-no-recipient-without-a-signed-in-email",
+        fixture="fresh",
+        path=f"{PAGE}#notify",
+        act="await loaded();",
+        script="""expect($("#o-email-to").value === "", `recipient: ${$("#o-email-to").value}`);""",
+        sabotage="""$("#o-email-to").value = "someone@example.org";""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="notify-step-keeps-a-stored-recipient-over-the-readers-email",
+        fixture="trial",
+        path=f"{PAGE}#notify",
+        preload=SIGNED_IN_AS_READER,
+        act="await loaded();",
+        script="""expect($("#o-email-to").value === "", `recipient: ${$("#o-email-to").value}`);""",
+        sabotage=f"""$("#o-email-to").value = {json.dumps(READER_EMAIL)};""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="notify-step-saves-the-offered-recipient-beside-a-typed-sender",
+        fixture="fresh",
+        path=f"{PAGE}#notify",
+        preload=SIGNED_IN_AS_READER,
+        act=f"""
+            await loaded();
+            setValue($("#o-email-from"), {json.dumps(NEW_MAIL_FROM)});
+            press("o-next");
+            await onStep("model");
+        """,
+        script=NO_ERROR,
+        sabotage_preload=rewrite_post("/api/settings/email", 'body.email_to = "x@example.test";'),
+        receipt=_calls(
+            {"notify.email_to": READER_EMAIL, "notify.email_from": NEW_MAIL_FROM},
+            {"notify.discord_webhook_url": ""},
+        ),
+    ),
+    Check(
+        id="notify-step-with-only-the-offered-recipient-saves-no-mail",
+        fixture="fresh",
+        path=f"{PAGE}#notify",
+        preload=SIGNED_IN_AS_READER,
+        act="await loaded();",
+        sabotage=f"""setValue($("#o-email-to"), {json.dumps(NEW_MAIL_TO_OTHER)});""",
+        gestures=({"press": "#o-next", "pointer": "mouse"}, {"release": True}),
+        script="""
+            await onStep("model");
+            expect(!visible(notice()) || !notice().classList.contains("err"),
+              `an error: ${notice().textContent}`);
+        """,
+        receipt=_calls(
+            {"notify.discord_webhook_url": ""}, {"notify.email_to": "", "notify.email_from": ""}
+        ),
+    ),
+    Check(
+        id="notify-step-refuses-a-typed-recipient-without-a-sender",
+        fixture="fresh",
+        path=f"{PAGE}#notify",
+        preload=SIGNED_IN_AS_READER,
+        act=f"""
+            await loaded();
+            setValue($("#o-email-to"), {json.dumps(NEW_MAIL_TO_OTHER)});
+            press("o-next");
+            await waitFor(settled, "the refusal");
+        """,
+        script="""
+            expect(visible(notice()), "the refusal is not shown");
+            expect(notice().classList.contains("err"), `not an error: ${notice().textContent}`);
+            expect(same(shownSteps(), ["notify"]), `shown: ${shownSteps()}`);
         """,
         sabotage="""notice().hidden = true;""",
         receipt=_calls(),

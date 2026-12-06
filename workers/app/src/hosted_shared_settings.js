@@ -193,6 +193,8 @@ function settingsAnswer(t, stored, row, secrets, locks) {
       ? [providerEntry(embedder, PROVIDER_DEFAULTS.embedding[embedder].model, BUILT.key_env.embedding_providers[embedder], secrets)]
       : [],
     clef_ready: false,
+    // The hosted onboarding has no notify step, so there is no recipient to offer.
+    reader_email: null,
     languages: BUILT.languages,
     writable: stored !== null,
     locked: locks,

@@ -553,6 +553,13 @@ async def _revalidate_static(request: web.Request, response: web.StreamResponse)
 BEHIND_APP_WORKER_ENV = "CYRIS_BEHIND_APP_WORKER"
 BEHIND_APP_WORKER_VALUE = "true"
 
+# The reader's email, as the app Worker verified it from the Access JWT and sets it on each
+# request it forwards (`READER_EMAIL_HEADER` in workers/app/src/router.js), dropping any copy the
+# client sent. The local edition has no Worker, so nothing sets it and `GET /api/settings`
+# answers null.
+# grade A: the wire name both sides must agree on; a rename is a code change in both.
+READER_EMAIL_HEADER = "X-Cyris-Reader-Email"
+
 # The Host names this server answers on whatever it was bound to, in the form a
 # browser sends them. A rebinding page's Host is its own domain, so it is not here.
 # grade A: the names a browser sends for this machine, which a rebinding page's domain cannot equal.
@@ -904,6 +911,9 @@ class TriageServer:
                     {"tag": tag, "name": name} for tag, name in _language_names().items()
                 ],
                 "writable": self._settings is not None,
+                # The signed-in reader's email on the cloud edition, which the onboarding
+                # notify step offers as the recipient while none is stored; null elsewhere.
+                "reader_email": request.headers.get(READER_EMAIL_HEADER) or None,
                 # Each key this edition locks, and why: the page disables its controls and
                 # shows the reason (ADR-0043).
                 "locked": {key: {"reason": reason} for key, reason in self._locked.items()},

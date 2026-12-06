@@ -14,6 +14,13 @@ import { crossSite } from "./cross_site.js";
 import { answerDecision, isDecisionBody } from "./source_review.js";
 import { typeScaleStyle } from "./type_scale.js";
 
+// The reader's email, from the verified Access JWT, set on every request the container gets and
+// dropped from any copy the client sent (READER_EMAIL_HEADER in triage_server.py reads it).
+// grade A: the wire name both sides must agree on; a rename is a code change in both.
+export const READER_EMAIL_HEADER = "X-Cyris-Reader-Email";
+// A header value takes visible ASCII only; an address beyond it is not offered.
+const HEADER_SAFE_EMAIL = /^[\x21-\x7e]+@[\x21-\x7e]+$/;
+
 const INTEREST_PATHS = ["/interest", "/interest.html", "/interest/"];
 
 // The interest map is drawn by the container from the reader's own votes, so it
@@ -287,8 +294,12 @@ export async function handleRequest(request, env, deps) {
   }
 
   // The gate is the only sign-in: every protected path, and every path once the archive is private.
+  let readerEmail = null;
   if (PROTECTED(url.pathname) || privateArchive(env)) {
-    const refusal = await accessRefusal(request, env, deps);
+    const refusal = await accessRefusal(request, env, deps, (claims) => {
+      if (typeof claims.email === "string" && HEADER_SAFE_EMAIL.test(claims.email)) readerEmail = claims.email;
+      return null;
+    });
     if (refusal) return json({ error: "forbidden", detail: refusal }, 403);
   }
 
@@ -364,7 +375,10 @@ export async function handleRequest(request, env, deps) {
     return json(await deps.startRun(period, date));
   }
 
-  const response = await deps.container(request);
+  const toContainer = new Headers(request.headers);
+  toContainer.delete(READER_EMAIL_HEADER);
+  if (readerEmail) toContainer.set(READER_EMAIL_HEADER, readerEmail);
+  const response = await deps.container(new Request(request, { headers: toContainer }));
   // The reader who saved a new size sees it on the next page, not a minute later.
   if (request.method === "POST" && url.pathname === "/api/settings/values" && response.ok) {
     deps.typeScale.forget();

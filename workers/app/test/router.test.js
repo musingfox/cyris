@@ -296,6 +296,72 @@ describe("UnauthenticatedWriteSurfaceRejected", () => {
   });
 });
 
+describe("ReaderEmailReachesTheContainer", () => {
+  const HEADER = "X-Cyris-Reader-Email";
+
+  it("a signed-in reader's verified email is set on the request the container gets", async () => {
+    const deps = makeDeps();
+    const jwt = await accessJwt({ claims: { email: "reader@example.com" } });
+    await handleRequest(request("GET", "/api/settings", { jwt }), env(), deps);
+    expect(deps.container.calls).toHaveLength(1);
+    expect(deps.container.calls[0].headers.get(HEADER)).toBe("reader@example.com");
+  });
+
+  it("a copy the client sent is dropped, and the verified email replaces it", async () => {
+    const deps = makeDeps();
+    const jwt = await accessJwt({ claims: { email: "reader@example.com" } });
+    await handleRequest(
+      request("GET", "/api/settings", { jwt, headers: { [HEADER]: "forged@example.org" } }),
+      env(),
+      deps,
+    );
+    expect(deps.container.calls[0].headers.get(HEADER)).toBe("reader@example.com");
+  });
+
+  it("a token with no email claim passes no header, even when the client sent one", async () => {
+    const deps = makeDeps();
+    const jwt = await accessJwt();
+    await handleRequest(
+      request("GET", "/api/settings", { jwt, headers: { [HEADER]: "forged@example.org" } }),
+      env(),
+      deps,
+    );
+    expect(deps.container.calls).toHaveLength(1);
+    expect(deps.container.calls[0].headers.has(HEADER)).toBe(false);
+  });
+
+  it("an email a header cannot carry is not passed", async () => {
+    const deps = makeDeps();
+    const jwt = await accessJwt({ claims: { email: "réader@example.com" } });
+    await handleRequest(request("GET", "/api/settings", { jwt }), env(), deps);
+    expect(deps.container.calls[0].headers.has(HEADER)).toBe(false);
+  });
+
+  it("a write keeps its body and method on the way to the container", async () => {
+    const deps = makeDeps();
+    const jwt = await accessJwt({ claims: { email: "reader@example.com" } });
+    await handleRequest(
+      request("POST", "/api/settings/email", { jwt, body: { email_to: "a@b.c", email_from: "d@e.f" } }),
+      env(),
+      deps,
+    );
+    const forwarded = deps.container.calls[0];
+    expect(forwarded.method).toBe("POST");
+    expect(await forwarded.json()).toEqual({ email_to: "a@b.c", email_from: "d@e.f" });
+  });
+
+  it("a request the gate refuses never reaches the container with a forged header", async () => {
+    const deps = makeDeps();
+    const resp = await handleRequest(
+      request("GET", "/api/settings", { headers: { [HEADER]: "forged@example.org" } }),
+      env(),
+      deps,
+    );
+    expect(resp.status).toBe(403);
+    expect(deps.container.calls).toHaveLength(0);
+  });
+});
+
 describe("ManualRunPeriod", () => {
   it("POST /run?period=evening starts a run for that period", async () => {
     const deps = makeDeps();
