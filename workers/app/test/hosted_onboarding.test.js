@@ -427,16 +427,22 @@ describe("the wizard's votes step", () => {
     expect(fetched).toEqual(["north", "north", "south", "north", "south"]);
   });
 
-  it("deals from what the buffer holds when the poll fails, and says why", async () => {
+  it("deals from what the buffer holds when the poll fails, tells a catalog line and logs the raw error (ADR-0035)", async () => {
     const { session, db } = await newReader();
     await addFeed(session, "north");
+    await db.saveSettings([["digest.output_language", "zh-Hant"]]);
+    const raw = "fetch https://user:feed-secret@north.example/rss failed";
     vi.spyOn(db, "pollRss").mockImplementation(() => {
-      throw new Error("the object was reset");
+      throw new Error(raw);
     });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const dealt = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
 
-    expect(dealt.body).toMatchObject({ ok: true, sources: 1, cards: [], empty: ["north news"], poll_error: "the object was reset" });
+    expect(dealt.body).toMatchObject({ ok: true, sources: 1, cards: [], empty: ["north news"], poll_error: ZH_HANT["onboarding_api.poll_failed"].text });
+    expect(JSON.stringify(dealt.body)).not.toContain("feed-secret");
+    expect(warn.mock.calls.flat().join(" ")).toContain(raw);
+    warn.mockRestore();
   });
 
   it("queues a vote on each marked card, which no run has stored yet, and names the cards gone from the buffer", async () => {

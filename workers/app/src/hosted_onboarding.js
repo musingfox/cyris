@@ -369,8 +369,10 @@ async function dealCards(t, db, ownHosts, now) {
     try {
       await db.pollRss({ ownHosts });
     } catch (error) {
-      pollError = String(error?.message ?? error) || "the poll failed";
-      console.warn("onboarding poll failed:", pollError);
+      // The poll's error can carry a feed URL with its credentials (ADR-0035): the reader gets a
+      // catalog line, and the operator's Workers Logs get the text.
+      console.warn("onboarding poll failed:", String(error?.message ?? error));
+      pollError = t("onboarding_api.poll_failed");
     }
   }
   const names = feeds.map((feed) => feed.name);
