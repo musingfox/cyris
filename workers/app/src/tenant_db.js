@@ -323,24 +323,30 @@ export class TenantDb extends DurableObject {
       .toArray();
   }
 
-  // One issue of the tenant's digest for its MCP endpoint (hosted_mcp.js, ADR-0067), only ever read:
-  // the most recently saved of the issues its reader's site shows (hosted_pages.js
-  // PUBLISHED_ISSUES), of `date` and of `period` when either is named, as `{date, period,
-  // content}`, its `DigestContent` as stored; and the keys of the newest `recent` issues the site
-  // shows, `{date, period}` each, for an answer that names none. `issue` is null when none matches;
-  // a tenant never seeded holds none.
-  digestIssue({ date = null, period = null, recent = 0 } = {}) {
+  // One issue of the tenant's digest for its MCP endpoint (hosted_mcp.js, ADR-0067, ADR-0068), only
+  // ever read: the most recently saved of the issues its reader's site shows (hosted_pages.js
+  // PUBLISHED_ISSUES), of `date` when it is named and, when `windows` is, saved inside one of them,
+  // as `{date, saved_at, content}`, its `DigestContent` as stored and `saved_at` as stored. A window
+  // is `[from, to)` in whole seconds since the epoch, so the caller, not SQL, decides which instants
+  // a clock hour of a time zone is; an empty `windows` matches nothing. And the keys of the newest
+  // `recent` issues the site shows, `{date, saved_at}` each. `issue` is null when none matches; a
+  // tenant never seeded holds none.
+  digestIssue({ date = null, windows = null, recent = 0 } = {}) {
     this.#refuseUnmigrated();
     const sql = this.ctx.storage.sql;
     if (!hasTable(sql, "digests") || !hasTable(sql, "hosted_pages")) return { issue: null, recent: [] };
+    // `saved_at` is the ISO instant the run wrote, with its offset, which strftime reads.
+    const saved = "CAST(strftime('%s', d.saved_at) AS INTEGER)";
+    const within = windows ? (windows.length ? `AND (${windows.map(() => `(${saved} >= ? AND ${saved} < ?)`).join(" OR ")})` : "AND 0") : "";
     const [issue] = sql
       .exec(
-        `SELECT d.date, d.period, d.content ${PUBLISHED_ISSUES} WHERE (?1 IS NULL OR d.date = ?1) AND (?2 IS NULL OR d.period = ?2) ${NEWEST_SAVED_FIRST} LIMIT 1`,
+        `SELECT d.date, d.saved_at, d.content ${PUBLISHED_ISSUES} WHERE (? IS NULL OR d.date = ?) ${within} ${NEWEST_SAVED_FIRST} LIMIT 1`,
         date,
-        period,
+        date,
+        ...(windows ?? []).flat(),
       )
       .toArray();
-    const keys = recent > 0 ? sql.exec(`SELECT d.date, d.period ${PUBLISHED_ISSUES} ${NEWEST_SAVED_FIRST} LIMIT ?`, recent).toArray() : [];
+    const keys = recent > 0 ? sql.exec(`SELECT d.date, d.saved_at ${PUBLISHED_ISSUES} ${NEWEST_SAVED_FIRST} LIMIT ?`, recent).toArray() : [];
     return { issue: issue ? { ...issue } : null, recent: keys.map((key) => ({ ...key })) };
   }
 

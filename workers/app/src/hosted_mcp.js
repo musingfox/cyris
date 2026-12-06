@@ -17,15 +17,16 @@
 // tenant's digest. A missing, malformed, unknown or revoked token, and the token of a tenant that is
 // not active, all get one 401, the same bytes. The token is never logged, and no answer carries it.
 // The tool reads the tenant's object and the tenant's schedule in the registry, and nothing else: it
-// writes no row, wakes no container and calls no model. Every answer that names issues also gives
-// the schedule, and nothing else of the registry row (hosted_mcp_schedule.js, ADR-0068).
+// writes no row, wakes no container and calls no model. An issue is named by a date and a time, never
+// a period, and every answer that names issues opens with a block of the issue, the tenant's
+// schedule and the next issue, and nothing else of the registry row (hosted_mcp_schedule.js,
+// ADR-0068).
 
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
-import { scheduleLines } from "./hosted_mcp_schedule.js";
+import { answerBlock, answerZone, hourWindows, issueLabel, savedTime } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
-import { RUN_PERIODS } from "./router.js";
 
 export const MCP_PATH = "/mcp";
 
@@ -44,7 +45,7 @@ export const MCP_BODY_LIMIT = 64 * 1024;
 export const MCP_LIST_TTL_MS = 5 * 60 * 1000;
 const CACHE_HINT = { ttlMs: MCP_LIST_TTL_MS, cacheScope: "private" };
 
-// How many of the newest issues an answer that finds no issue lists, for the agent to ask again.
+// How many of the newest issues the answer's block lists, for the agent to ask for one.
 // grade A: a week of two issues a day, a short line of text (ADR-0067).
 export const MCP_RECENT_ISSUES = 14;
 
@@ -111,7 +112,7 @@ const UNAUTHORIZED = () => answer({ error: "unauthorized" }, 401, { "WWW-Authent
 
 // `deps`: `tenantFor(tokenHash)`, the tenant an active token opens or null (the registry's
 // `mcpTenant`); `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
-// the catalog tag the tenant's language reaches; `issue(tenant, {date, period, recent})`, the
+// the catalog tag the tenant's language reaches; `issue(tenant, {date, windows, recent})`, the
 // tenant's object's `digestIssue`; `schedule(tenant)`, the registry's schedule the hourly tick reads,
 // `{times, timeZone}` or null (`registrySchedule`); and `log(what, fields)`, a log line that names
 // no token.
@@ -291,7 +292,7 @@ async function tool(tenant, deps) {
       type: "object",
       properties: {
         date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: t("mcp.param_date") },
-        period: { type: "string", enum: RUN_PERIODS, description: t("mcp.param_period") },
+        time: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", description: t("mcp.param_time") },
       },
       additionalProperties: false,
     },
@@ -306,47 +307,51 @@ function isDate(value) {
   return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
 }
 
-// get_digest: the issue the arguments name, or the latest, as text. An argument the tool does not
-// take, or a value it cannot read, is a tool error the agent can correct; so is an issue that does
-// not exist, which lists the newest ones that do and gives the schedule, as an answer that finds the
-// issue does. A tenant whose object cannot be read is told to try again, and the reason is logged
-// with the tenant, never the token.
+// A time of day written HH:MM, 00:00 to 23:59.
+const isTime = (value) => typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+
+// get_digest: the issue the arguments name, or the latest, as text under the answer's block. An
+// argument the tool does not take, or a value it cannot read, is a tool error the agent can correct;
+// so is an issue that does not exist, which gives the block as an answer that finds the issue does.
+// A tenant whose object cannot be read is told to try again, and the reason is logged with the
+// tenant, never the token.
 async function toolCall({ tenant, id, params, deps, done }) {
   if (params.name !== TOOL_NAME) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
   const args = params.arguments ?? {};
   if (args === null || typeof args !== "object" || Array.isArray(args)) return rpcError(id, INVALID_PARAMS, "arguments is an object");
   const t = translator(await deps.language(tenant));
   const failed = (text) => done({ content: [{ type: "text", text }], isError: true });
-  const extra = Object.keys(args).find((name) => name !== "date" && name !== "period");
+  const extra = Object.keys(args).find((name) => name !== "date" && name !== "time");
   if (extra !== undefined) return failed(t("mcp.refused_argument", { name: extra }));
   const date = args.date ?? null;
-  const period = args.period ?? null;
+  const time = args.time ?? null;
   if (date !== null && !isDate(date)) return failed(t("mcp.refused_date", { value: String(date) }));
-  if (period !== null && !RUN_PERIODS.includes(period)) return failed(t("mcp.refused_period", { value: String(period) }));
+  if (time !== null && !isTime(time)) return failed(t("mcp.refused_time", { value: String(time) }));
+  if (time !== null && date === null) return failed(t("mcp.refused_time_alone"));
 
-  // The schedule lines, `recent` the issues to list first, or none where the answer names them.
-  const scheduled = async (recent) => {
-    try {
-      return scheduleLines(t, { recent, schedule: await deps.schedule(tenant), now: new Date() });
-    } catch (error) {
-      deps.log("mcp get_digest schedule unreadable", { tenant, error: String(error?.message ?? error) });
-      return scheduleLines(t, { recent, unreadable: true });
-    }
-  };
+  // The tenant's schedule, from the registry: unreadable is not the same as none.
+  let schedule = null;
+  let unreadable = false;
+  try {
+    schedule = await deps.schedule(tenant);
+  } catch (error) {
+    deps.log("mcp get_digest schedule unreadable", { tenant, error: String(error?.message ?? error) });
+    unreadable = true;
+  }
+  const zone = unreadable ? answerZone(null) : answerZone(schedule);
   let found;
   try {
-    found = await deps.issue(tenant, { date, period, recent: MCP_RECENT_ISSUES });
+    const windows = time === null ? null : hourWindows(date, time, zone);
+    found = await deps.issue(tenant, { date, windows, recent: MCP_RECENT_ISSUES });
   } catch (error) {
     deps.log("mcp get_digest unreadable", { tenant, error: String(error?.message ?? error) });
     return failed(t("mcp.unreadable"));
   }
+  const block = (issue) => answerBlock({ issue, recent: found.recent, schedule, unreadable, now: new Date() });
   if (!found.issue) {
-    deps.log("mcp get_digest", { tenant, date, period, found: false });
-    const asked = [date && `date=${date}`, period && `period=${period}`].filter(Boolean).join(" ");
-    const lines = await scheduled([]);
-    if (!found.recent.length) return failed([t("mcp.no_issue_yet"), ...lines].join("\n"));
-    const recent = found.recent.map((key) => `${key.date} ${key.period}`).join(", ");
-    return failed([t("mcp.no_issue", { asked, recent }), ...lines].join("\n"));
+    deps.log("mcp get_digest", { tenant, date, time, found: false });
+    const asked = [date && `date=${date}`, time && `time=${time}`].filter(Boolean).join(" ");
+    return failed([block(null), found.recent.length ? t("mcp.no_issue", { asked }) : t("mcp.no_issue_yet")].join("\n"));
   }
   let content;
   try {
@@ -355,10 +360,10 @@ async function toolCall({ tenant, id, params, deps, done }) {
     content = null;
   }
   if (content === null || typeof content !== "object") {
-    deps.log("mcp get_digest unreadable issue", { tenant, date: found.issue.date, period: found.issue.period });
+    deps.log("mcp get_digest unreadable issue", { tenant, date: found.issue.date, time: savedTime(found.issue.saved_at, zone) });
     return failed(t("mcp.unreadable_issue"));
   }
-  const text = digestText({ ...content, date: found.issue.date, period: found.issue.period }, t, await scheduled(found.recent));
-  deps.log("mcp get_digest", { tenant, date: found.issue.date, period: found.issue.period, found: true, chars: text.length });
+  const text = [block(found.issue), digestText({ ...content, date: found.issue.date }, t, savedTime(found.issue.saved_at, zone))].join("\n");
+  deps.log("mcp get_digest", { tenant, issue: issueLabel(found.issue, zone), found: true, chars: text.length });
   return done({ content: [{ type: "text", text }], isError: false });
 }

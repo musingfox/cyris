@@ -86,6 +86,44 @@ describe("TenantDb", () => {
     expect(Object.keys(tables).filter((name) => name.startsWith("_"))).toEqual([]);
   });
 
+  it("reads an issue by date and by the clock window it was saved in, with each row's saved_at", () => {
+    const { db } = tenantDb();
+    db.query(SCHEMA_SQL);
+    db.query(HOSTED_SCHEMA_SQL);
+    const publish = (date, period, savedAt, { page = true } = {}) => {
+      db.query("INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES (?, ?, ?, 1, ?)", [date, period, `{"n":"${date} ${savedAt}"}`, savedAt]);
+      if (page) db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, 'x', 'text/html', ?)", [`/${date}-${period}.html`, savedAt]);
+    };
+    publish("2026-12-05", "a", "2026-12-05T07:09:00+00:00");
+    publish("2026-12-05", "b", "2026-12-05T19:08:00+00:00");
+    publish("2026-12-04", "a", "2026-12-04T07:10:00+00:00");
+    publish("2026-12-05", "c", "2026-12-05T20:00:00+00:00", { page: false });
+    const hour = (iso) => [Date.parse(iso) / 1000, Date.parse(iso) / 1000 + 3600];
+
+    const latest = db.digestIssue({ recent: 3 });
+    expect(latest.issue).toMatchObject({ date: "2026-12-05", saved_at: "2026-12-05T19:08:00+00:00" });
+    // The reader-visible filter holds: the row whose page never stored is not an issue or a recent one.
+    expect(latest.recent).toEqual([
+      { date: "2026-12-05", saved_at: "2026-12-05T19:08:00+00:00" },
+      { date: "2026-12-05", saved_at: "2026-12-05T07:09:00+00:00" },
+      { date: "2026-12-04", saved_at: "2026-12-04T07:10:00+00:00" },
+    ]);
+    expect(db.digestIssue({ date: "2026-12-04" }).issue.saved_at).toBe("2026-12-04T07:10:00+00:00");
+    expect(db.digestIssue({ date: "2026-12-05", windows: [hour("2026-12-05T07:00:00Z")] }).issue.saved_at).toBe("2026-12-05T07:09:00+00:00");
+    // A window is half open, and a date holds no issue saved outside it.
+    expect(db.digestIssue({ date: "2026-12-05", windows: [hour("2026-12-05T08:00:00Z")] }).issue).toBeNull();
+    expect(db.digestIssue({ date: "2026-12-04", windows: [hour("2026-12-05T07:00:00Z")] }).issue).toBeNull();
+    // Several windows are alternatives, as a repeated clock hour is; none matches nothing.
+    const either = db.digestIssue({ date: "2026-12-05", windows: [hour("2026-12-05T06:00:00Z"), hour("2026-12-05T19:00:00Z")] });
+    expect(either.issue.saved_at).toBe("2026-12-05T19:08:00+00:00");
+    expect(db.digestIssue({ date: "2026-12-05", windows: [] }).issue).toBeNull();
+    expect(db.digestIssue({ date: "2026-12-05" }).recent).toEqual([]);
+  });
+
+  it("reads no issue from a database that holds none, or one that was never seeded", () => {
+    expect(tenantDb().db.digestIssue({ recent: 5 })).toEqual({ issue: null, recent: [] });
+  });
+
   it("counts a table whatever its name, and runs nothing a name holds", () => {
     const { db } = tenantDb();
     db.query(SCHEMA_SQL);
