@@ -868,13 +868,60 @@ def test_the_brand_mark_is_a_flat_accent_ring(page: int) -> None:
     assert _declared(mark, "animation") == []
 
 
-@pytest.mark.parametrize("page", ["index", "digest", "raw"])
-def test_only_the_hover_focus_glows(page: str) -> None:
+PRIMARY_GLOW = (".btn.primary", "box-shadow: var(--glow-primary)")
+CARD_SHADOW = "box-shadow: var(--shadow-card)"
+
+# Spec section 1.2, decision 3 (owner, 2026-12-06): --shadow-card goes only on a surface raised over
+# the page. A resting reading card, such as a Topics card, is not one.
+RAISED_SURFACES = {
+    "index": {".front-card"},
+    "digest": {".topic-dialog, .source-dialog"},
+    "raw": {".card"},
+    "labels": {".card"},
+    "style.css": set(),
+    "settings": set(),
+    "interest": set(),
+}
+
+
+def _shadow_exemptions(page: str) -> frozenset[tuple[str, str]]:
+    raised = {(selector, CARD_SHADOW) for selector in RAISED_SURFACES[page]}
+    hover = DIGEST_HOVER_GLOW if page == "digest" else frozenset()
+    return frozenset({PRIMARY_GLOW} | raised) | hover
+
+
+@pytest.mark.parametrize("page", sorted(RAISED_SURFACES))
+def test_only_a_raised_surface_the_primary_button_and_the_hover_focus_cast_a_shadow(
+    page: str,
+) -> None:
     """Spec section 1.2: a glow or shadow is only the primary button's, a raised card's or the
-    digest's hover focus; neither of the first two is on these pages."""
+    digest's hover focus, and a raised card is one of RAISED_SURFACES."""
     source = _source(page)
-    exempt = DIGEST_HOVER_GLOW if page == "digest" else frozenset()
-    assert box_shadows(source, exempt) + gradient_glows(source) == []
+    assert box_shadows(source, _shadow_exemptions(page)) + gradient_glows(source) == []
+
+
+def test_a_resting_card_with_the_card_shadow_is_reported() -> None:
+    css = f".news-cluster{{{CARD_SHADOW}}} .front-card{{{CARD_SHADOW}}}"
+    assert box_shadows(css, _shadow_exemptions("index")) == [f".news-cluster | {CARD_SHADOW}"]
+
+
+@pytest.mark.parametrize(
+    "page", ["index", "digest", "raw", "style.css", "settings", "labels", "interest"]
+)
+def test_a_selected_segmented_cell_is_neutral_outside_the_wizard(page: str) -> None:
+    """Spec section 4 (owner, 2026-12-06): the selected cell is --surface-2 with --text."""
+    for key, declarations in parse_style_block(_source(page)).items():
+        if ".seg" in key and ("aria-pressed" in key or "aria-current" in key):
+            filled = [
+                d for d in declarations if d.split(":")[0] in ("background", "background-color")
+            ]
+            assert filled == ["background: var(--surface-2)"], key
+            assert "color: var(--text)" in declarations, key
+
+
+def test_the_accent_selected_cell_is_the_wizards_alone() -> None:
+    rules = parse_style_block(_source("onboarding"))
+    assert "background: var(--accent)" in rules['.step .seg > [aria-pressed="true"]']
 
 
 def test_the_hover_focus_glow_passes_only_with_its_exemption() -> None:
@@ -927,9 +974,9 @@ TYPE_ROLES = [
     (1, "index digest raw", "body", "14px"),
     (2, "index digest raw", ".brand-name", "14px"),
     (3, "digest", ".subtitle", "12px"),
-    (4, "index raw", ".display", "clamp(46px, 7vw, 84px)"),
+    (4, "index raw", ".display", "clamp(36px, 5.2vw, 56px)"),
     (5, "index digest raw", ".footer", "12px"),
-    (6, "index digest raw", ".btn", "12px"),
+    (6, "index digest raw", ".btn", "13px"),
     (9, "digest", ".issue-title", "clamp(56px, 8.75vw, 119px)"),
     (10, "digest", ".stats-card", "14px"),
     (12, "digest", ".section-tag", "12px"),
@@ -988,9 +1035,10 @@ def test_the_issue_title_takes_the_issue_title_role() -> None:
 @pytest.mark.parametrize("page", ["index", "raw"])
 def test_the_page_title_is_the_display_component(page: str) -> None:
     assert {
-        "font-size: calc(clamp(46px, 7vw, 84px) * var(--type-scale))",
-        "line-height: 1",
-        "letter-spacing: -.02em",
+        "font-weight: 600",
+        "font-size: calc(clamp(36px, 5.2vw, 56px) * var(--type-scale))",
+        "line-height: 1.06",
+        "letter-spacing: -.035em",
     } <= set(_parsed(page)[".display"])
 
 
