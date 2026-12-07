@@ -17,6 +17,9 @@
   "migration_failed": "Tenant's schema migration failed: its database refuses every read and write until the step runs",
   "issue_missing": "Issue due and not published: no run of it finished ok",
   "runs_unread": "Its runs could not be read.",
+  "stage_label": "stage:",
+  "error_label": "error:",
+  "step_label": "step:",
   "see_logs": "The error's message is left out of this alert; it is in the Worker's logs under this tenant.",
   "backup_check_failed": "Daily backup could not be checked: R2 did not answer its lookup"
 }

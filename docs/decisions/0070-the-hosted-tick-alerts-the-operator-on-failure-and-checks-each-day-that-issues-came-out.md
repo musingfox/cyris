@@ -22,7 +22,7 @@ never made, because no run was queued or the run died without a trace, gave no s
 * A failure must name the tenant and where it failed, as ADR-0035's alerts do.
 * The Worker's logs already hold each raw error under its tenant. A Discord message is kept
   longer and read in more places.
-* A tenant must not be told about once a day more than once a day.
+* The daily check must not tell the operator of the same tenant more than once a day.
 
 ## Considered Options
 
@@ -49,8 +49,9 @@ Chosen: the webhook of ADR-0035 through `alertOperator`, no error text, and one 
 * **The daily check.** The tick at `ISSUE_CHECK_HOUR_UTC` (6), after the backup and its check,
   reads every active tenant with a reader, a schedule and a source. For each digest hour that began
   between 3 and 26 hours before, the span no catch-up retries and one day long, it asks the
-  tenant's own `digest_runs` for an ok, non-dry run of that period finished within 24 hours of
-  the hour's start, as the catch-up asks (`planTick`). A tenant with a missing issue gets one alert
+  tenant's own `digest_runs`, as the catch-up does (`planTick`), for an ok, non-dry run of that
+  period finished between the hour's start and the period's next hour on the tenant's clock, 23 or
+  25 hours on where the clocks change. A tenant with a missing issue gets one alert
   listing each. An hour from before the tenant was registered is not counted. Because the check
   runs in one hour of the day, a tenant is told once a day, as the backup's check is
   ([ADR-0041](0041-the-hosted-databases-are-exported-daily-to-r2-and-copied-to-b2-outside-cloudflare.md));
@@ -64,6 +65,8 @@ Chosen: the webhook of ADR-0035 through `alertOperator`, no error text, and one 
 * Bad, because the alert alone does not say why: the operator reads the Worker's logs, filtered by
   tenant.
 * Bad, because a persistent fault repeats hourly, and a fault in every tenant sends one alert each.
+  This is a known limitation, kept for now: the poll, tick and migration alerts are neither
+  deduplicated nor coalesced, and an operator dashboard with its own alerting is later work.
 * Bad, because a tenant the operator registered and gave a reader but has not seeded is told at
   every tick until it is seeded.
 

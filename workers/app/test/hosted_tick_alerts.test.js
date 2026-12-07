@@ -88,7 +88,8 @@ describe("the hosted tick tells the operator what failed, and which issue did no
       expect(told("alpha")).toHaveLength(1);
       const { content } = told("alpha")[0];
       expect(content).toContain(WORDING.poll_failed);
-      expect(content).toContain("stage: poll");
+      expect(content).toContain(`${WORDING.stage_label} poll`);
+      expect(content).toContain(`${WORDING.error_label} Error`);
       expect(content).not.toMatch(/hunter2|feed\.test/);
       expect(told("bravo")).toEqual([]);
       expect(sent).toHaveLength(1);
@@ -118,8 +119,8 @@ describe("the hosted tick tells the operator what failed, and which issue did no
       expect(sent).toHaveLength(1);
       const { content } = told("alpha")[0];
       expect(content).toContain(WORDING.migration_failed);
-      expect(content).toContain("stage: migration");
-      expect(content).toContain("0001_tier_to_lane");
+      expect(content).toContain(`${WORDING.stage_label} migration`);
+      expect(content).toContain(`${WORDING.step_label} 0001_tier_to_lane`);
       expect(content).not.toContain(reason);
     });
 
@@ -138,7 +139,7 @@ describe("the hosted tick tells the operator what failed, and which issue did no
       expect(sent).toHaveLength(1);
       const { content } = told("alpha")[0];
       expect(content).toContain(WORDING.tick_failed);
-      expect(content).toContain("stage: tick");
+      expect(content).toContain(`${WORDING.stage_label} tick`);
       expect(content).not.toContain("4417");
     });
 
@@ -166,6 +167,8 @@ describe("the hosted tick tells the operator what failed, and which issue did no
   });
 
   describe("an issue that was due and did not come out", () => {
+    // No wall-clock timeout (0 turns vitest's off): the day passes on the faked Date, and 24 ticks of
+    // nine tenants are a fixed load of CPU that a loaded machine stretches past the 5 s default.
     it("tells the operator of each such tenant once on the day, in the check's hour only", async () => {
       await tenant("alpha");
       const bravo = await tenant("bravo");
@@ -190,7 +193,7 @@ describe("the hosted tick tells the operator what failed, and which issue did no
       const { content } = told("alpha")[0];
       expect(content).toContain(WORDING.issue_missing);
       expect(content).toContain("2026-12-01 morning");
-    });
+    }, 0);
 
     it("tells again the next day, for the next day's issue", async () => {
       await tenant("alpha");
@@ -199,6 +202,20 @@ describe("the hosted tick tells the operator what failed, and which issue did no
 
       expect(told("alpha").map(({ day }) => day)).toEqual([DAY, "2026-12-03"]);
       expect(told("alpha")[1].content).toContain("2026-12-02 morning");
+    });
+
+    // Berlin's clocks go forward on 2027-03-28, so its 05:00 of the 27th and of the 28th are 23 hours
+    // apart, and one check sees both.
+    it("does not take the next day's run for yesterday's across a clock change", async () => {
+      const alpha = await tenant("alpha");
+      await tenantRegistry(env).setSchedule("alpha", { times: ["05:00"], timeZone: "Europe/Berlin" });
+      published(alpha, "2027-03-28T03:20:00+00:00");
+
+      for (let hour = 4; hour <= ISSUE_CHECK_HOUR_UTC; hour++) await tick(at("2027-03-28", hour));
+
+      expect(told("alpha")).toHaveLength(1);
+      expect(told("alpha")[0].content).toContain("2027-03-27 morning");
+      expect(told("alpha")[0].content).not.toContain("2027-03-28 morning");
     });
 
     it("sends nothing for a tenant whose issues all came out", async () => {

@@ -23,9 +23,6 @@ export const ISSUE_CHECK_HOUR_UTC = 6;
 
 export const issueCheckDue = (now) => now.getUTCHours() === ISSUE_CHECK_HOUR_UTC;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const stamp = (at) => `${at.toISOString().slice(0, 19)}+00:00`;
-
 // The issues of `row`'s tenant that were due and have no ok, non-dry run, as "<date> <period>"
 // lines, with a line saying so when its runs could not be read. Empty for a tenant nothing was
 // due for or that no run is made for.
@@ -44,14 +41,14 @@ async function missingIssues(env, row, now) {
     "digest_runs",
   );
   const missing = due.filter(
-    ({ period, since }) =>
+    ({ period, since, until }) =>
       !runs?.some(
         (run) =>
           run.period === period &&
           run.status === "ok" &&
           Number(run.dry_run) === 0 &&
           run.finished_at >= since &&
-          run.finished_at < stamp(new Date(Date.parse(since) + DAY_MS)),
+          run.finished_at < until,
       ),
   );
   const lines = missing.map(({ date, period }) => `${date} ${period}`);

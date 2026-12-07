@@ -180,14 +180,24 @@ function missedDigestHour(now, times, timeZone, counts) {
   return null;
 }
 
+// When `hour`'s period next falls on a later local date, as `since` is written: 23 or 25 hours on
+// where the zone's clocks change in between, so a fixed day would reach into the next issue.
+function nextSince(hour, times, timeZone, counts) {
+  for (let forward = 1; ; forward++) {
+    const next = digestHourAt(new Date(Date.parse(hour.since) + forward * HOUR_MS), times, timeZone, counts);
+    if (next && next.period === hour.period && next.date !== hour.date) return next.since;
+  }
+}
+
 // Every digest hour begun from CATCH_UP_HOURS to CATCH_UP_HOURS + 24 hours before `now`: the ones no
 // tick retries any more, a whole day's worth, so a check made at the same hour every day sees each
-// hour once. Latest first. Throws RangeError on an unknown time zone, as `duePeriod` does.
+// hour once. Latest first. `until` is where the next issue of its period begins. Throws RangeError
+// on an unknown time zone, as `duePeriod` does.
 export function settledDigestHours(now, times, timeZone, counts = SELF_HOSTED_TIMES) {
   const hours = [];
   for (let back = CATCH_UP_HOURS; back < CATCH_UP_HOURS + 24; back++) {
     const hour = digestHourAt(new Date(now.getTime() - back * HOUR_MS), times, timeZone, counts);
-    if (hour) hours.push(hour);
+    if (hour) hours.push({ ...hour, until: nextSince(hour, times, timeZone, counts) });
   }
   return hours;
 }

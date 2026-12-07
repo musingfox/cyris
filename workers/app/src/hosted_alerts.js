@@ -80,8 +80,8 @@ export const workerAlert = (kind, detail) => ({ subject: WORDING[kind], body: de
 // migration, the step, never the error's message, which can quote a feed's URL or a row. The
 // message is in the Worker's logs under the tenant.
 export function failureAlert(kind, stage, error, step = null) {
-  const lines = [`stage: ${stage}`, `error: ${error?.name ?? "Error"}`];
-  if (step) lines.push(`step: ${step}`);
+  const lines = [`${WORDING.stage_label} ${stage}`, `${WORDING.error_label} ${error?.name ?? "Error"}`];
+  if (step) lines.push(`${WORDING.step_label} ${step}`);
   lines.push(WORDING.see_logs);
   return workerAlert(kind, lines.join("\n"));
 }
