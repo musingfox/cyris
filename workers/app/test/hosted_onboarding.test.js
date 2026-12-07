@@ -309,6 +309,25 @@ describe("the wizard's first-issue step", () => {
     });
   });
 
+  it("tells a reader of a failed run a catalog line, and logs nothing on a read (ADR-0035)", async () => {
+    const { session, tenant, db } = await newReader();
+    await tenantRegistry(env).setSchedule(tenant, { times: ["15:00"], timeZone: "Asia/Taipei" });
+    await db.saveSettings([["digest.output_language", "zh-Hant"]]);
+    const raw = "401 invalid x-api-key sk-ant-operator-secret";
+    db.query("INSERT INTO digest_runs (finished_at, status, period, dry_run, fetched, summary) VALUES (?, 'error', 'morning', 0, 3, ?)", [
+      "2026-12-02T07:00:00+00:00",
+      JSON.stringify({ error: raw }),
+    ]);
+    const logs = ["log", "warn", "error"].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+
+    const { body } = await json(await call("/api/onboarding/first-issue", { session }));
+
+    expect(body.run.error).toBe(ZH_HANT["onboarding_api.run_failed"].text);
+    expect(JSON.stringify(body)).not.toContain("sk-ant");
+    expect(logs.flatMap((spy) => spy.mock.calls.flat()).join(" ")).not.toContain("sk-ant");
+    logs.forEach((spy) => spy.mockRestore());
+  });
+
   it("starts the first issue as a run the registry queues, with the key the step names, while the tenant has no issue", async () => {
     const { session, tenant } = await newReader();
     await tenantRegistry(env).setSchedule(tenant, { times: ["08:00"], timeZone: "UTC" });
@@ -427,16 +446,22 @@ describe("the wizard's votes step", () => {
     expect(fetched).toEqual(["north", "north", "south", "north", "south"]);
   });
 
-  it("deals from what the buffer holds when the poll fails, and says why", async () => {
+  it("deals from what the buffer holds when the poll fails, tells a catalog line and logs the raw error (ADR-0035)", async () => {
     const { session, db } = await newReader();
     await addFeed(session, "north");
+    await db.saveSettings([["digest.output_language", "zh-Hant"]]);
+    const raw = "fetch https://user:feed-secret@north.example/rss failed";
     vi.spyOn(db, "pollRss").mockImplementation(() => {
-      throw new Error("the object was reset");
+      throw new Error(raw);
     });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
     const dealt = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
 
-    expect(dealt.body).toMatchObject({ ok: true, sources: 1, cards: [], empty: ["north news"], poll_error: "the object was reset" });
+    expect(dealt.body).toMatchObject({ ok: true, sources: 1, cards: [], empty: ["north news"], poll_error: ZH_HANT["onboarding_api.poll_failed"].text });
+    expect(JSON.stringify(dealt.body)).not.toContain("feed-secret");
+    expect(warn.mock.calls.flat().join(" ")).toContain(raw);
+    warn.mockRestore();
   });
 
   it("queues a vote on each marked card, which no run has stored yet, and names the cards gone from the buffer", async () => {

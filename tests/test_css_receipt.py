@@ -1141,6 +1141,7 @@ EXPECTED_DIGEST_IDS |= {
     "layer-hash-on-load-360",
     "layer-hash-change-360",
     "layer-dock-clear-of-votes-360",
+    *(f"layer-dock-clear-of-focus-{width}" for width in (360, 1440)),
     *(f"layer-end-holds-with-images-{width}" for width in (360, 1440)),
 }
 

@@ -4,9 +4,18 @@ import { MessageFormat } from "./vendor/messageformat.js";
 // catalog it came from (ADR-0027). The server matched the language and filled in English;
 // the browser only formats. One file per catalog, cached and revalidated like any /static/ file.
 const SOURCE = document.querySelector('meta[name="i18n-catalog"]').content;
-const response = await fetch(SOURCE);
-if (!response.ok) throw new Error(`${SOURCE} answered ${response.status}`);
-const CATALOG = await response.json();
+
+let CATALOG;
+try {
+  const response = await fetch(SOURCE);
+  if (!response.ok) throw new Error(`${SOURCE} answered ${response.status}`);
+  CATALOG = await response.json();
+} catch (error) {
+  // Without `t` the page script that imports this one never runs. The server worded this
+  // notice into the page, so showing it needs nothing from the catalog that failed.
+  document.getElementById("i18n-failed").hidden = false;
+  throw error;
+}
 const formatters = new Map();
 
 // By default a missing variable prints as `{$x}` with a console warning; Python raises.

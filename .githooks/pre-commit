@@ -81,6 +81,8 @@ check_sensitive_paths() {
   local found=0
   for file in $(staged_files); do
     case "$file" in
+      .env.example|*.env.example)
+        ;;
       .env|.env.*|*.env)
         fail "Sensitive file staged: $file"
         found=1

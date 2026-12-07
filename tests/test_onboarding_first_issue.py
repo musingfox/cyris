@@ -169,17 +169,15 @@ async def test_an_empty_table_is_counted_as_no_source() -> None:
 async def test_a_partial_server_has_no_run_log_to_wait_on() -> None:
     status, body = await _get(_server(at=_local(10), partial=True))
 
-    assert status == 409
-    assert body["ok"] is False
+    assert (status, body) == (409, {"ok": False, "code": "no_run_log"})
 
 
-async def test_a_schedule_no_tick_can_honour_is_refused_with_where_to_fix_it() -> None:
+async def test_a_schedule_no_tick_can_honour_is_refused_by_its_code() -> None:
     values = {**VALUES, "general.digest_schedule": ["08:30", "20:00"]}
 
     status, body = await _get(_server(at=_local(10), values=values))
 
-    assert status == 409
-    assert "first two steps" in body["error"]
+    assert (status, body) == (409, {"ok": False, "code": "schedule_unreadable"})
 
 
 async def test_an_unknown_timezone_is_refused() -> None:
@@ -187,13 +185,14 @@ async def test_an_unknown_timezone_is_refused() -> None:
         _server(at=_local(10), values={**VALUES, "general.timezone": "Mars/Base"})
     )
 
-    assert status == 409
-    assert body["ok"] is False
+    assert (status, body) == (409, {"ok": False, "code": "schedule_unreadable"})
 
 
-async def test_a_failed_read_says_why() -> None:
-    status, body = await _get(_server(at=_local(10), run_log=FailingRunLog()))
+async def test_a_failed_read_answers_a_code_and_the_exception_goes_to_the_log(caplog) -> None:
+    with caplog.at_level("WARNING"):
+        status, body = await _get(_server(at=_local(10), run_log=FailingRunLog()))
 
-    assert status == 500
-    assert body["ok"] is False
-    assert body["error"] == "D1 timed out"
+    assert (status, body) == (500, {"ok": False, "code": "state_unreadable"})
+    assert any(
+        record.exc_info and "D1 timed out" in str(record.exc_info[1]) for record in caplog.records
+    )

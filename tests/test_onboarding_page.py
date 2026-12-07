@@ -405,6 +405,15 @@ class TestItWritesWhatTheSettingsFormWrites:
         assert "await startRun(ISSUE.period, ISSUE.date);" in start[1]
         assert start[1].index("planIssue(ISSUE, retry)") < start[1].index("startRun(")
 
+    def test_the_last_steps_refusals_are_worded_from_their_code(self) -> None:
+        """A refusal's code, never the server's own words, is what the reader is shown."""
+        get_json = re.search(r"async function getJson.*?\n\}", ONBOARDING_JS, re.S)[0]
+        start_run = re.search(r"async function startRun.*?\n\}", ONBOARDING_JS, re.S)[0]
+
+        for reader in (get_json, start_run):
+            assert "t(`first_issue_error.${data.code}`)" in reader
+            assert reader.index("data.code") < reader.index("data.error")
+
     def test_skipping_the_last_step_leaves_through_finish(self) -> None:
         handler = re.search(SKIP_HANDLER, ONBOARDING_JS, re.S)
         assert handler, "no Skip handler"
@@ -475,6 +484,20 @@ class TestItWritesWhatTheSettingsFormWrites:
         padded = 'padStart(2, "0")}:00'
 
         assert padded in ONBOARDING_JS and padded in SETTINGS_JS
+
+    def test_next_refuses_hours_never_set_before_it_asks_what_changed(self) -> None:
+        """Hours left as loaded and still empty would pass the step and fail the last one."""
+        save = _function("saveSchedule")
+
+        assert 't("onboarding.hour_needed"' in save
+        assert save.index("neededHours()") < save.index("changed(offered)")
+
+    def test_next_refuses_a_language_never_set_before_it_asks_what_changed(self) -> None:
+        save = _function("saveLanguage")
+
+        assert 't("onboarding.language_needed")' in save
+        assert save.index('$("o-output-language").value === ""') < save.index("changed(")
+        assert save.index("language_needed") < save.index("post(")
 
     def test_skipping_a_step_sends_only_what_its_skip_names(self) -> None:
         handler = re.search(SKIP_HANDLER, ONBOARDING_JS, re.S)

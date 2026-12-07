@@ -94,6 +94,7 @@
 <body>
 {% with current="onboarding" %}{% include "_site_bar.html.j2" %}{% endwith %}
   <main class="page">
+    <p class="notice err" id="i18n-failed" role="alert" hidden>{{ t("site.text_load_failed") }}</p>
     {# The opening is not a step: no hash names it, so a reload on a step keeps
        that step. Its headlines are the server's sample pool
        (GET /api/onboarding/headlines), and the script runs its three beats. #}

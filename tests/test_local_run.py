@@ -125,16 +125,22 @@ async def test_the_date_is_checked_in_the_time_zone_saved_since_the_server_start
     assert runs == [("morning", "2026-11-05")]
 
 
-async def test_a_run_that_cannot_start_answers_500() -> None:
+async def test_a_run_that_cannot_start_answers_a_code_and_the_exception_goes_to_the_log(
+    caplog,
+) -> None:
     def refuse(period, date):
         raise FileNotFoundError("no such interpreter")
 
     server = TriageServer(values=VALUES, clock=lambda: NOW, start_run=refuse)
 
-    status, body = await _post(server, "period=morning")
+    with caplog.at_level("WARNING"):
+        status, body = await _post(server, "period=morning")
 
-    assert status == 500
-    assert "no such interpreter" in body["error"]
+    assert (status, body) == (500, {"code": "run_not_started"})
+    assert any(
+        record.exc_info and "no such interpreter" in str(record.exc_info[1])
+        for record in caplog.records
+    )
 
 
 def test_the_route_exists_only_where_no_app_worker_answers_it() -> None:

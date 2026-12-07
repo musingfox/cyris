@@ -696,6 +696,11 @@ const fieldOf = (ids, keys, field) => ids.filter((id) => keys[id] === field);
 // Each save answers the line to show when it stored something, "" when the step
 // was left as it was loaded, or throws with what to tell the reader.
 async function saveLanguage() {
+  // Left unset it would pass this step and fail the first issue's run on the last.
+  if ($("o-output-language").value === "") {
+    mark(["o-output-language"]);
+    throw new Error(t("onboarding.language_needed"));
+  }
   const ids = changed(Object.keys(PLAIN));
   if (!ids.length) return "";
   // Trimmed, as the settings form's own plain fields are.
@@ -718,15 +723,16 @@ async function saveLanguage() {
 
 async function saveSchedule() {
   const offered = offeredHours();
-  if (!changed(offered).length) return "";
-  // An empty hour the deployment needs is refused here: padded, it would reach the server as
-  // 00:00. One it may leave out is not sent.
+  // An empty hour the deployment needs is refused here, even one left as loaded: padded, it
+  // would reach the server as 00:00, and unsent it fails the first issue's run. One it may
+  // leave out is not sent.
   const empty = neededHours().filter((id) => $(id).value === "");
   if (empty.length) {
     mark(empty);
     const which = empty.length > 1 ? "both" : empty[0] === "o-morning" ? "morning" : "evening";
     throw new Error(t("onboarding.hour_needed", {which}));
   }
+  if (!changed(offered).length) return "";
   const sent = offered.filter((id) => $(id).value !== "");
   const times = sent.map((id) => `${String($(id).value).padStart(2, "0")}:00`);
   try {
@@ -1541,7 +1547,8 @@ async function getJson(url) {
   if (res.status === 401) throw SESSION_EXPIRED;
   const data = await res.json().catch(() => ({}));
   if (data.ok) return data;
-  throw new Error(data.error || t("onboarding.no_reason_reload", {status: String(res.status)}));
+  throw new Error(data.code ? t(`first_issue_error.${data.code}`)
+    : data.error || t("onboarding.no_reason_reload", {status: String(res.status)}));
 }
 
 // Says what Start would do with the route's answer, and whether there is a run
@@ -1643,6 +1650,7 @@ async function startRun(period, date) {
   if (res.status === 401) throw SESSION_EXPIRED;
   const data = await res.json().catch(() => ({}));
   if (res.ok && data.started) return data;
+  if (data.code) throw new Error(t(`first_issue_error.${data.code}`));
   const reason = data.error || t("onboarding.answered", {status: String(res.status)});
   throw new Error(t("onboarding.run_not_started", {reason}));
 }
