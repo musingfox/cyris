@@ -477,7 +477,7 @@ describe("changes and disputes", () => {
     expect(chinese).toContain("檢查候補名單表單的每次送出，以阻擋自動化程式的提交");
   });
 
-  // A digest page contacts the sites of its fonts and of its articles' pictures
+  // A digest page contacts the sites of its articles' pictures
   // (privacy.recipient_browser), so the cookie section speaks only for the service and points
   // there instead of denying any tracker.
   it("speaks for the service's own tools and points to the sites a digest page contacts", async () => {
@@ -485,8 +485,8 @@ describe("changes and disputes", () => {
 
     expect(block(html, "en")).toContain("uses no analytics, advertising or tracking tools. The other sites a digest page contacts");
     expect(block(html, "zh-Hant")).toContain("也不使用分析、廣告或追蹤工具。精選摘要頁面會連線到的其他網站");
-    expect(block(html, "en")).toContain("A digest page loads its fonts and each article&#39;s picture from other sites");
-    expect(block(html, "zh-Hant")).toContain("精選摘要頁面會從其他網站載入字型與每篇文章的圖片");
+    expect(block(html, "en")).toContain("A digest page loads each article&#39;s picture from other sites");
+    expect(block(html, "zh-Hant")).toContain("精選摘要頁面會從其他網站載入每篇文章的圖片");
     expect(block(html, "en")).toContain("The sign-in pages, this page and the settings page load nothing from any other site.");
     expect(block(html, "zh-Hant")).toContain("登入頁、本頁與設定頁不從任何其他網站載入內容。");
     expect(html).not.toMatch(/no third-party trackers|沒有第三方追蹤工具/);
