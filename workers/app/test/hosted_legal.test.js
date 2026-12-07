@@ -243,7 +243,7 @@ describe("what the privacy policy states", () => {
     for (const left of [
       "the daily backups",
       "the service's logs",
-      "what services outside cyris received, including but not limited to language models, embedding models and message notifications, whose retention is outside our control",
+      "what services outside cyris received (see “Who else receives it”)",
       "the run records, AI spend and schedule kept under your digest's id",
       "the record of each access by the operator's tools",
     ]) {
@@ -252,7 +252,7 @@ describe("what the privacy policy states", () => {
     for (const left of [
       "每日備份",
       "服務日誌",
-      "送到 cyris 以外服務的資訊，包含但不限於語言模型、embedding 模型與訊息通知收到的內容，其留存不在我們的管理範圍內",
+      "cyris 以外的服務收到的資訊（見「還有誰會收到」）",
       "以精選摘要代號記錄的執行紀錄、AI 費用與排程，",
       "營運者工具每次存取的紀錄",
     ]) {
@@ -343,9 +343,9 @@ describe("who else receives a reader's data", () => {
       new RegExp(`<section><h2 class="heading">${heading}</h2><ul>[^]*?</ul><p>(.*?)</p></section>`).exec(block(html, tag))?.[1];
 
     expect(outside("en", EN["privacy.recipients_heading"])).toBe(
-      "Information sent to services outside cyris: what they received, including but not limited to language models, embedding models and message notifications, is retained outside our control.",
+      "We do not control how services outside cyris, including but not limited to language models, embedding models and message notifications, retain what they receive.",
     );
-    expect(outside("zh-Hant", ZH_HANT["privacy.recipients_heading"].text)).toBe("送到 cyris 以外服務的資訊：包含但不限於語言模型、embedding 模型與訊息通知收到的內容，留存不在我們的管理範圍內。");
+    expect(outside("zh-Hant", ZH_HANT["privacy.recipients_heading"].text)).toBe("cyris 以外的服務（包含但不限於語言模型、embedding 模型與訊息通知）如何留存收到的資訊，不在我們的管理範圍內。");
   });
 });
 
@@ -424,7 +424,7 @@ describe("changes and disputes", () => {
 
     expect(english).not.toContain("do not yet keep a record");
     expect(english).toContain(
-      "Each time the operator reads or changes your digest through the service&#39;s operator tools, the routine report below included, the service records it before they act: who used them, when, and what they asked for.",
+      "Each time the operator reads or changes your digest through the service&#39;s operator tools, the routine report above included, the service records it before they act: who used them, when, and what they asked for.",
     );
     // The daily backup's copies are read with Cloudflare's own tools, or on the operator's computer,
     // which no record covers.
@@ -432,7 +432,7 @@ describe("changes and disputes", () => {
     expect(english).toContain(`kept under your digest&#39;s id for ${AUDIT_KEPT_DAYS} days, also after a deletion`);
     expect(english).toContain("and the record of each access by the operator&#39;s tools, until its own period ends");
     expect(chinese).not.toContain("還不會記錄");
-    expect(chinese).toContain("營運者每次透過服務的營運工具讀取或修改您的精選摘要（包括下述的例行報告），服務都會在動作之前留下紀錄");
+    expect(chinese).toContain("營運者每次透過服務的營運工具讀取或修改您的精選摘要（包括上述的例行報告），服務都會在動作之前留下紀錄");
     expect(chinese).toContain("直接從儲存空間或在營運者自己的電腦上讀取的每日備份複本不經過這些工具，不會留下紀錄。");
     expect(chinese).toContain(`保存 ${AUDIT_KEPT_DAYS} 天`);
     expect(chinese).toContain("以及營運者工具每次存取的紀錄");

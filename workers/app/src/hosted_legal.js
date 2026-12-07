@@ -122,7 +122,7 @@ function privacyBody(t) {
       ]) + paragraph(t("privacy.recipient_outside")),
     ) +
     section(t("privacy.cookies_heading"), paragraph(t("privacy.cookies", { cookie: SESSION_COOKIE, days: sessionDays }))) +
-    section(t("privacy.operator_heading"), paragraph(t("privacy.operator", { days: String(AUDIT_KEPT_DAYS) }))) +
+    section(t("privacy.operator_heading"), paragraph(t("privacy.operator")) + paragraph(t("privacy.operator_record", { days: String(AUDIT_KEPT_DAYS) }))) +
     section(
       t("privacy.retention_heading"),
       paragraph(
@@ -144,7 +144,17 @@ function privacyBody(t) {
     section(
       t("privacy.rights_heading"),
       paragraph(t("privacy.rights", { privacy: LEGAL.contacts.privacy, ...answer, deletion })) +
-        paragraph(t("privacy.deletion", { days: deletion, grace: String(LEGAL.deletion_grace_days) })),
+        paragraph(t("privacy.deletion", { days: deletion, grace: String(LEGAL.deletion_grace_days) })) +
+        paragraph(t("privacy.deletion_left")) +
+        list([
+          t("privacy.deletion_left_backups"),
+          t("privacy.deletion_left_logs"),
+          t("privacy.deletion_left_outside"),
+          t("privacy.deletion_left_runs"),
+          t("privacy.deletion_left_access"),
+        ]) +
+        paragraph(t("privacy.deletion_copy")) +
+        paragraph(t("privacy.deletion_waitlist", { days: deletion })),
     ) +
     paragraph(t("privacy.changes", { days: String(LEGAL.notice_days) })) +
     contacts(t)
