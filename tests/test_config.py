@@ -785,6 +785,8 @@ class TestValidateSetting:
             ("digest.filter_snippet_length", 0, None),
             ("routing.score_threshold", 101, None),
             ("general.digest_window_hours", 169, None),
+            ("general.ingest_window_days", 0, None),
+            ("general.ingest_window_days", 31, None),
             ("digest.output_language", "  ", None),
             ("llm_provider.provider", None, "required"),
             ("vote_similarity.provider", "openai", None),

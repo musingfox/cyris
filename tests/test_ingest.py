@@ -40,6 +40,18 @@ class FakeSource:
         return True
 
 
+class WindowedSource(FakeSource):
+    """A feed that holds what it is asked for: only what was published inside [after, before)."""
+
+    def __init__(self, articles: list[Article]) -> None:
+        super().__init__(articles)
+        self.asked: list[tuple[datetime, datetime]] = []
+
+    async def fetch_articles(self, *, after: datetime, before: datetime, **kwargs) -> list[Article]:
+        self.asked.append((after, before))
+        return [a for a in self.articles if after <= a.published_at < before]
+
+
 class BrokenSource:
     async def fetch_articles(self, **kwargs) -> list[Article]:
         raise RuntimeError("feed host down")
@@ -59,6 +71,10 @@ def article(n: int) -> Article:
         source_lane=Lane.FOLLOW,
         source_tags=[],
     )
+
+
+def aged(n: int, days: int) -> Article:
+    return article(n).model_copy(update={"published_at": datetime.now(UTC) - timedelta(days=days)})
 
 
 def config(tmp_path: Path):
@@ -97,6 +113,39 @@ async def test_a_second_ingest_of_the_same_feed_saves_nothing(tmp_path: Path) ->
     again = await ingest(cfg, store, [source])
 
     assert (again.saved, again.skipped) == (0, 1)
+
+
+async def test_ingest_asks_the_feed_for_the_last_eight_days_by_default(tmp_path: Path) -> None:
+    """The rss Worker's buffer keeps 8 days (workers/rss/src/buffer.js RETENTION_DAYS)."""
+    source = WindowedSource([])
+
+    await ingest(config(tmp_path), D1ArticleStore(SqliteD1()), [source])
+
+    [(after, before)] = source.asked
+    assert before - after == timedelta(days=8)
+
+
+async def test_ingest_asks_the_feed_for_the_days_the_setting_names(tmp_path: Path) -> None:
+    source = WindowedSource([])
+    cfg = make_config(general={"ingest_window_days": 3})
+
+    await ingest(cfg, D1ArticleStore(SqliteD1()), [source])
+
+    [(after, before)] = source.asked
+    assert before - after == timedelta(days=3)
+
+
+async def test_an_article_a_machine_off_for_days_missed_is_stored_once(tmp_path: Path) -> None:
+    """Off for three days, the feed still holds the article: the next ingest takes it, and the
+    one after it, over the same feed, adds nothing."""
+    store = D1ArticleStore(SqliteD1())
+    source = WindowedSource([aged(1, days=3)])
+
+    first = await ingest(config(tmp_path), store, [source])
+    again = await ingest(config(tmp_path), store, [source])
+
+    assert (first.saved, again.saved, again.skipped) == (1, 0, 1)
+    assert sum(store.count_by_state().values()) == 1
 
 
 async def test_an_ingest_that_fetches_nothing_saves_and_skips_nothing(tmp_path: Path) -> None:

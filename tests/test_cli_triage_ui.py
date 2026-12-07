@@ -190,6 +190,7 @@ def test_an_empty_d1_starts_the_page_with_only_the_optional_defaults(
     [(_args, kwargs)] = FakeServer.calls
     assert kwargs["values"] == {
         "llm_provider.reasoning_effort": "default",
+        "general.ingest_window_days": 8,
         "notify.own_addresses": "",
     }
     assert kwargs["settings"] is not None

@@ -233,6 +233,11 @@
               <input class="input narrow" id="window-hours" type="number" min="1" max="168" autocomplete="off">
             </div>
             <div class="field">
+              <label class="label" for="ingest-window-days">{{ t("settings_field.general.ingest_window_days") }}</label>
+              <p class="small">{{ t("settings_help.general.ingest_window_days") }}</p>
+              <input class="input narrow" id="ingest-window-days" type="number" min="1" max="30" autocomplete="off">
+            </div>
+            <div class="field">
               <label class="label" for="max-articles">{{ t("settings_field.digest.max_articles_per_digest") }}</label>
               <p class="small">{{ t("settings_help.digest.max_articles_per_digest") }}</p>
               <input class="input narrow" id="max-articles" type="number" min="1" autocomplete="off">

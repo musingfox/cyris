@@ -126,6 +126,14 @@
     ],
     "route": "plain"
   },
+  "general.ingest_window_days": {
+    "tab": "pipeline",
+    "controls": [
+      "ingest-window-days"
+    ],
+    "route": "plain",
+    "optional": true
+  },
   "digest.max_articles_per_digest": {
     "tab": "pipeline",
     "controls": [

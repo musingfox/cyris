@@ -55,9 +55,10 @@ def test_every_runtime_setting_is_required_unless_it_is_optional(key):
     assert TABLES[table].model_fields[field].is_required() is (key not in OPTIONAL_SETTINGS)
 
 
-def test_the_optional_exceptions_are_the_default_mode_and_no_other_addresses():
+def test_the_optional_exceptions_are_the_default_mode_no_other_addresses_and_the_ingest_window():
     assert OPTIONAL_SETTINGS == {
         "llm_provider.reasoning_effort": "default",
+        "general.ingest_window_days": 8,
         "notify.own_addresses": "",
     }
 
