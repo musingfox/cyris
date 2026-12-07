@@ -44,6 +44,7 @@
 <body>
 {% with current="labels" %}{% include "_site_bar.html.j2" %}{% endwith %}
   <main class="page">
+    <p class="notice err" id="i18n-failed" role="alert" hidden>{{ t("site.text_load_failed") }}</p>
     <div class="page-head">
       <span class="label" id="l-progress">{{ t("labels.loading") }}</span>
       <h1 class="display">{{ t("labels.title", elements={"em": ("em", {})}) }}</h1>

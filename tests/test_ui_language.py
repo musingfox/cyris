@@ -28,7 +28,13 @@ from cyris.adapters.notify import build_discord_embeds
 from cyris.adapters.output.email_digest import render_digest_email
 from cyris.adapters.output.html_digest import HtmlDigestWriter
 from cyris.domain.models import DigestContent
-from cyris.entrypoints.triage_server import STATIC_DIR, TriageServer
+from cyris.entrypoints.triage_server import (
+    STATIC_DIR,
+    TriageServer,
+    render_labels_page,
+    render_onboarding_page,
+    render_settings_page,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -294,19 +300,11 @@ RUNNER = """
 import { pathToFileURL } from "node:url";
 const [module, url, status, catalog, calls] = process.argv.slice(2);
 const fetched = [];
-const notices = [];
+const notice = { hidden: true };
 globalThis.document = {
   querySelector: (selector) =>
     selector === 'meta[name="i18n-catalog"]' ? { content: url } : null,
-  createElement: () => ({
-    attributes: {},
-    setAttribute(name, value) { this.attributes[name] = value; },
-  }),
-  body: {
-    prepend: (node) => notices.push({
-      role: node.attributes.role, className: node.className, text: node.textContent,
-    }),
-  },
+  getElementById: (id) => id === "i18n-failed" ? notice : null,
 };
 globalThis.fetch = async (input) => {
   fetched.push(String(input));
@@ -317,7 +315,7 @@ let t;
 try {
   ({ t } = await import(pathToFileURL(module).href));
 } catch (error) {
-  console.log(JSON.stringify({ fetched, notices, error: String(error.message) }));
+  console.log(JSON.stringify({ fetched, shown: !notice.hidden, error: String(error.message) }));
   process.exit(0);
 }
 const results = JSON.parse(calls).map(([key, values]) => {
@@ -327,7 +325,7 @@ const results = JSON.parse(calls).map(([key, values]) => {
     return { error: String(error.message) };
   }
 });
-console.log(JSON.stringify({ fetched, notices, results }));
+console.log(JSON.stringify({ fetched, shown: !notice.hidden, results }));
 """
 URL = "/static/i18n/en.json"
 
@@ -381,29 +379,38 @@ def test_the_browser_formatter_throws_when_the_file_is_not_served(tmp_path) -> N
     assert "404" in answer["error"]
 
 
-def _assert_one_refresh_notice(answer: dict) -> None:
-    assert [(n["role"], n["className"]) for n in answer["notices"]] == [("alert", "notice err")]
-    assert "refresh" in answer["notices"][0]["text"].lower()
-
-
 @pytest.mark.parametrize(
     ("catalog", "status"),
     [({}, 404), ({}, "offline")],
     ids=["not served", "network down"],
 )
-def test_the_page_shows_a_refresh_notice_when_the_catalog_does_not_load(
+def test_the_page_shows_its_refresh_notice_when_the_catalog_does_not_load(
     tmp_path, catalog, status
 ) -> None:
     answer = _in_browser(tmp_path, catalog, [], status=status)
 
     assert "error" in answer
-    _assert_one_refresh_notice(answer)
+    assert answer["shown"]
 
 
 def test_the_page_shows_no_notice_when_the_catalog_loads(tmp_path) -> None:
     answer = _in_browser(tmp_path, {}, [])
 
-    assert answer["notices"] == []
+    assert not answer["shown"]
+
+
+@pytest.mark.parametrize(("language", "catalog"), LANGUAGES)
+@pytest.mark.parametrize(
+    "render", [render_settings_page, render_onboarding_page, render_labels_page]
+)
+def test_each_page_carries_the_refresh_notice_hidden_in_its_language(
+    render, language, catalog
+) -> None:
+    text = _text(catalog, "site.text_load_failed")
+
+    assert f'<p class="notice err" id="i18n-failed" role="alert" hidden>{text}</p>' in render(
+        language
+    )
 
 
 def test_the_browser_formatter_throws_on_a_missing_variable_and_isolates_nothing(

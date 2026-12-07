@@ -5,27 +5,15 @@ import { MessageFormat } from "./vendor/messageformat.js";
 // the browser only formats. One file per catalog, cached and revalidated like any /static/ file.
 const SOURCE = document.querySelector('meta[name="i18n-catalog"]').content;
 
-// Fixed English, outside the catalog on purpose: the catalog is what failed to load, so no
-// message can be drawn from it.
-const LOAD_FAILED = "This page could not load its text. Refresh the page to try again.";
-
-// Without `t` the page script that imports this one never runs, which leaves an inert shell;
-// the notice is the only thing that tells the reader why.
-function showLoadFailure() {
-  const notice = document.createElement("p");
-  notice.className = "notice err";
-  notice.setAttribute("role", "alert");
-  notice.textContent = LOAD_FAILED;
-  document.body.prepend(notice);
-}
-
 let CATALOG;
 try {
   const response = await fetch(SOURCE);
   if (!response.ok) throw new Error(`${SOURCE} answered ${response.status}`);
   CATALOG = await response.json();
 } catch (error) {
-  showLoadFailure();
+  // Without `t` the page script that imports this one never runs. The server worded this
+  // notice into the page, so showing it needs nothing from the catalog that failed.
+  document.getElementById("i18n-failed").hidden = false;
   throw error;
 }
 const formatters = new Map();
