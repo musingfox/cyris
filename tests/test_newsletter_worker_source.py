@@ -92,6 +92,42 @@ async def test_a_system_senders_mail_is_skipped_but_acked():
     assert json.loads(ack.calls.last.request.content) == {"ids": ["nl:xyz"]}
 
 
+RECIPIENT_LINK = "https://esp.example/view/eyJzdWJzY3JpYmVyIjoicmVhZGVyIn0"
+
+
+async def _issue_url(**source_kw) -> str:
+    item = {
+        "id": "nl:view",
+        "from": "list@benedictevans.com",
+        "subject": "Weekly",
+        "html": "",
+        "text": f"View in browser ({RECIPIENT_LINK})\n\nThis week's letter.",
+        "date": "2026-07-13T00:00:00Z",
+    }
+    pull = respx.get(f"{WORKER}/newsletters").mock(return_value=httpx.Response(200, json=[item]))
+    ack = respx.post(f"{WORKER}/ack").mock(return_value=httpx.Response(200, json={"ok": True}))
+    after, before = _now()
+    articles = await CloudflareNewsletterSource(WORKER, "tok", **source_kw).fetch_articles(
+        after, before, _source()
+    )
+    assert pull.call_count == 1
+    assert ack.call_count == 1
+    return articles[0].url
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_a_view_in_browser_link_is_not_the_url_by_default():
+    """That link is the recipient's own copy; a page the reader publishes must not carry it."""
+    assert (await _issue_url()).startswith("newsletter:")
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_a_view_in_browser_link_is_the_url_when_the_reader_allows_it():
+    assert await _issue_url(recipient_links=True) == RECIPIENT_LINK
+
+
 def test_a_senders_address_is_read_in_any_case():
     m = _match_address("list@benedictevans.com", _source())
     assert m is not None and m.name == "Benedict Evans"
@@ -870,15 +906,6 @@ async def test_a_forward_whose_block_ends_a_long_body_is_filed():
 
     assert [a.source_name for a in articles] == ["w@x.example"]
     assert acked == ["nl:1"]
-
-
-async def test_an_issue_takes_its_view_in_browser_link():
-    view = "https://esp.example/view/eyJzdWJzY3JpYmVyIjoicmVhZGVyIn0"
-    item = _mail("nl:1", "list@benedictevans.com", text=f"View in browser ({view})\n\nThe letter.")
-
-    articles, _ = await _run([item], _source(), _Creator())
-
-    assert [a.url for a in articles] == [view]
 
 
 async def test_mail_kept_past_its_hold_does_not_stop_the_rest_of_the_queue():

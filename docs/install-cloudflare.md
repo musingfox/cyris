@@ -146,6 +146,7 @@ Optional names, by feature. Add them to the same file now or later:
 | The archive lives somewhere other than `<project>.pages.dev` | `DIGEST_ORIGIN` |
 | The archive behind Access, not public | `CYRIS_PRIVATE_ARCHIVE=true`; Worker-only, the container never sees it |
 | `<project>.pages.dev` behind Access too | `CYRIS_ARCHIVE_ACCESS_CLIENT_ID` and `CYRIS_ARCHIVE_ACCESS_CLIENT_SECRET`, an Access service token your Pages application's Service Auth policy admits; the Worker and the publisher send it. Set them before that application exists, or every read of the Pages origin fails |
+| A newsletter's "view in browser" link as the issue's link | `CYRIS_NEWSLETTER_RECIPIENT_LINKS=true`; off by default, see [Optional Workers](#optional-workers) |
 | RSS buffer, newsletter and vote Workers | see [Optional Workers](#optional-workers) |
 
 ## 5. Deploy the Worker
@@ -295,6 +296,14 @@ such table`; with the table present but empty it logs `sources table is empty`.
 Email-only sources (`type: newsletter` with `email_match`) go into D1 like any other
 source: on `/settings` → Sources, or with `cyris sources push`. On a D1 deployment
 `sources.yaml` alone does nothing.
+
+**A public archive can expose paid newsletters.** Your digest page is public unless you set
+`CYRIS_PRIVATE_ARCHIVE=true`, and an issue's title, summary and link then sit on it for anyone.
+Publishing a paid newsletter's issue may be against its terms, so think twice before you point a public archive at one. A
+newsletter's "view in browser" link is your own copy and often signs in as you, so it is not used
+as the issue's link unless you set `CYRIS_NEWSLETTER_RECIPIENT_LINKS=true`
+([ADR-0073](decisions/0073-a-self-hosted-issue-takes-no-link-that-can-name-its-reader.md)). An
+issue whose only link was that one then has no original link. Set it only behind Access.
 
 ## Running the CLI against the deployment
 

@@ -595,6 +595,20 @@ class TestWorkerUrlsFromEnv:
         cfg = _load_tmp(tmp_path, config_file)
         assert cfg.app.rss.worker_url == "https://env.example"
 
+    def test_newsletter_recipient_links_are_off_unless_set(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("CYRIS_NEWSLETTER_RECIPIENT_LINKS", raising=False)
+        assert _load_tmp(tmp_path, tmp_path / "nope.toml").app.newsletter.recipient_links is False
+
+    def test_newsletter_recipient_links_from_env(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CYRIS_NEWSLETTER_RECIPIENT_LINKS", "true")
+        assert _load_tmp(tmp_path, tmp_path / "nope.toml").app.newsletter.recipient_links is True
+
+    def test_file_newsletter_recipient_links_win_over_env(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CYRIS_NEWSLETTER_RECIPIENT_LINKS", "true")
+        config_file = tmp_path / "cyris.toml"
+        config_file.write_text("[newsletter]\nrecipient_links = false\n")
+        assert _load_tmp(tmp_path, config_file).app.newsletter.recipient_links is False
+
     def test_newsletter_url_from_env(self, tmp_path, monkeypatch):
         monkeypatch.setenv("CYRIS_NEWSLETTER_WORKER_URL", "https://nl.example.dev")
         cfg = _load_tmp(tmp_path, tmp_path / "nope.toml")
