@@ -197,8 +197,10 @@ class CloudflareNewsletterSource:
     """Pull newsletters queued in the Cloudflare Email Worker's KV."""
 
     # Whether an issue may take a link that can name its recipient as its article URL; see
-    # `newsletter_article`. A hosted tenant's source turns it off.
-    recipient_links = True
+    # `newsletter_article`. Off unless the reader sets `newsletter.recipient_links`: the archive
+    # page is public by default and such a link can sign in as them (ADR-0073). A hosted
+    # tenant's source can never turn it on.
+    recipient_links = False
 
     def _holds_unmatched(self, item: dict) -> bool:
         """Whether a message no source matches stays queued rather than being acked."""
@@ -239,7 +241,9 @@ class CloudflareNewsletterSource:
         create_source: Callable[[SourceConfig], bool] | None = None,
         own_addresses: frozenset[str] = frozenset(),
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        recipient_links: bool = False,
     ) -> None:
+        self.recipient_links = recipient_links
         self._worker_url = worker_url.rstrip("/")
         self._now = now
         self._token = token

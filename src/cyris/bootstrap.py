@@ -692,6 +692,7 @@ def build_deps(
             ack=not dry_run,
             create_source=create_source,
             own_addresses=own,
+            recipient_links=cfg.app.newsletter.recipient_links,
         )
         fetch_sources.append(newsletters)
 

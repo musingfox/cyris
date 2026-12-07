@@ -68,6 +68,7 @@ B_GRADE_ENV_VARS: dict[str, str] = {
     "promote.custom_domain": "CYRIS_PROMOTE_CUSTOM_DOMAIN",
     "promote.worker_url": "CYRIS_PROMOTE_WORKER_URL",
     "newsletter.worker_url": "CYRIS_NEWSLETTER_WORKER_URL",
+    "newsletter.recipient_links": "CYRIS_NEWSLETTER_RECIPIENT_LINKS",
     "rss.worker_url": "CYRIS_RSS_WORKER_URL",
 }
 
@@ -572,10 +573,20 @@ class PromoteConfig(WorkerConfig):
 
 
 class NewsletterConfig(WorkerConfig):
+    # Whether an issue may take its "view in browser" link, which can sign in as the recipient,
+    # as its article URL. Off: the archive page is public by default (ADR-0073).
+    recipient_links: bool = False
+
     @model_validator(mode="before")
     @classmethod
     def inject_b_grade(cls, data: object) -> object:
-        return _fill_from_env(data, {"worker_url": B_GRADE_ENV_VARS["newsletter.worker_url"]})
+        return _fill_from_env(
+            data,
+            {
+                "worker_url": B_GRADE_ENV_VARS["newsletter.worker_url"],
+                "recipient_links": B_GRADE_ENV_VARS["newsletter.recipient_links"],
+            },
+        )
 
 
 class VoteSimilarityConfig(BaseModel):

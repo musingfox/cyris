@@ -64,6 +64,9 @@
       "CYRIS_NEWSLETTER_WORKER_URL": {
         "description": "Optional. The `workers/newsletter/` email ingester. Needs a domain on Cloudflare Email Routing — the one setup step that cannot be automated."
       },
+      "CYRIS_NEWSLETTER_RECIPIENT_LINKS": {
+        "description": "Optional. `true` lets a newsletter's \"view in browser\" link be its article link. Blank keeps it off: that link can sign in as you, and the archive is public unless it sits behind Access."
+      },
       "CYRIS_PROMOTE_WORKER_URL": {
         "description": "Optional. The `workers/promote/` vote Worker, e.g. `https://cyris-promote.<sub>.workers.dev`. Blank means a 👍/👎 click is refused (503) instead of recorded."
       },

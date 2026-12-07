@@ -43,6 +43,8 @@ custom_domain = ""                      # or CYRIS_PROMOTE_CUSTOM_DOMAIN
 # Optional Cloudflare email-ingestion Worker (see workers/newsletter/).
 worker_url = ""                         # or CYRIS_NEWSLETTER_WORKER_URL
 # Token via env: CYRIS_WORKER_TOKEN
+# true lets a "view in browser" link be an issue's article link; it can sign in as you.
+recipient_links = false                 # or CYRIS_NEWSLETTER_RECIPIENT_LINKS
 
 [rss]
 # Cloudflare feed-buffer Worker (see workers/rss/): polls feeds hourly into D1 so

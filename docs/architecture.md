@@ -201,6 +201,10 @@ map to the tenant is the registry, because one KV queue would key two tenants' c
 alike and hand one tenant's run every tenant's mail
 ([ADR-0034](decisions/0034-a-hosted-tenants-newsletters-arrive-at-a-random-address.md)).
 
+**No newsletter source takes a link that can name its reader**, a hosted tenant's or a self-hosted
+one's, unless the self-hosted owner sets `newsletter.recipient_links`
+([ADR-0073](decisions/0073-a-self-hosted-issue-takes-no-link-that-can-name-its-reader.md)).
+
 **A preview must not drain a queue.** This edge and the vote sync consume rather than read, and
 skipping the writes downstream does not undo an upstream delete, so `--dry-run` is decided in
 `bootstrap.build_deps`, not inside `run_digest`

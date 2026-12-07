@@ -89,6 +89,23 @@ def test_a_preview_still_fetches_newsletters(cfg) -> None:
     assert "CloudflareNewsletterSource" in names
 
 
+@pytest.mark.parametrize(("table", "expected"), [("", False), ("recipient_links = true\n", True)])
+def test_the_newsletter_source_takes_recipient_links_from_the_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, table: str, expected: bool
+) -> None:
+    monkeypatch.setenv("CYRIS_WORKER_TOKEN", "tok")
+    config_path = tmp_path / "cyris.toml"
+    config_path.write_text(
+        CONFIG.format(vault=tmp_path).replace("[promote]", f"{table}\n[promote]"), encoding="utf-8"
+    )
+    sources_path = tmp_path / "sources.yaml"
+    sources_path.write_text(SOURCES, encoding="utf-8")
+
+    source = _newsletter_source(build_deps(load_files(config_path, sources_path, TEST_SETTINGS)))
+
+    assert source.recipient_links is expected
+
+
 def test_the_newsletter_source_knows_the_readers_addresses_from_both_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

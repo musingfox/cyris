@@ -43,6 +43,7 @@ const DEPLOYMENT = {
   CYRIS_PROMOTE_CUSTOM_DOMAIN: env.CYRIS_PROMOTE_CUSTOM_DOMAIN,
   CYRIS_PROMOTE_WORKER_URL: env.CYRIS_PROMOTE_WORKER_URL,
   CYRIS_NEWSLETTER_WORKER_URL: env.CYRIS_NEWSLETTER_WORKER_URL,
+  CYRIS_NEWSLETTER_RECIPIENT_LINKS: env.CYRIS_NEWSLETTER_RECIPIENT_LINKS,
   CYRIS_RSS_WORKER_URL: env.CYRIS_RSS_WORKER_URL,
   // From [vars] in wrangler.toml, not from the deployer.
   // grade A: the `service` the container's domain lookup names, the Worker's own name.
