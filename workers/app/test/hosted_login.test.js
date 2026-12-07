@@ -601,6 +601,8 @@ describe("the caps on sign-in mail", () => {
     expect(bound.MAIL.sent.at(-1).to).toBe("ana@example.com");
   });
 
+  // No wall-clock timeout (0 turns vitest's off): the day passes on the faked Date, and the ~200
+  // asks are a fixed load of CPU that a loaded machine stretched past the 5 s default.
   it("keep a flood of a few tenants from every other tenant's reader and from the operator's invitations (Q2)", async () => {
     // alpha's, charlie's and delta's readers asked for as fast as their caps let through, for a
     // day: under the shared ceiling this replaced, about 17 hours of it held every tenant.
@@ -624,7 +626,7 @@ describe("the caps on sign-in mail", () => {
     at(SIGN_IN_DAY_MS + 1000);
     await ask("ana@example.com");
     expect(mailedTo("ana@example.com")).toBe(SIGN_IN_TENANT_DAILY_CAP + 2);
-  });
+  }, 0);
 
   it("answer an ask past any cap as they answer an address off the list, and mail none", async () => {
     const unlisted = async () => seen(await ask("stranger@example.com"));

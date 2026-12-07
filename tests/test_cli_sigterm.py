@@ -8,7 +8,7 @@ stop is a SIGTERM. Python's default for it kills the process outright, so
 import signal
 import subprocess
 import sys
-import threading
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -173,29 +173,32 @@ with (
 """
 
 
-def test_triage_ui_logs_the_sigterm_and_the_finished_shutdown() -> None:
-    child = subprocess.Popen(
-        [sys.executable, "-c", _UI_CHILD],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    # A child that never prints "started" would block the read below forever;
-    # killing it ends stdout, and the exit code assertion fails instead.
-    watchdog = threading.Timer(10, child.kill)
-    watchdog.start()
+def test_triage_ui_logs_the_sigterm_and_the_finished_shutdown(tmp_path: Path) -> None:
+    # A file, not a pipe: nothing drains stderr until "started", so a pipe that
+    # fills first would block the child before it gets there.
+    stderr_path = tmp_path / "stderr"
+    with stderr_path.open("w") as stderr_file:
+        child = subprocess.Popen(
+            [sys.executable, "-c", _UI_CHILD],
+            stdout=subprocess.PIPE,
+            stderr=stderr_file,
+            text=True,
+        )
+    # No wall-clock bound on the start: it costs a fixed ~0.8s of CPU, which a
+    # loaded machine stretches past any bound. A child that dies first ends
+    # stdout, and the exit code assertion fails instead.
     try:
         assert child.stdout is not None
         for line in child.stdout:
             if line.strip() == "started":
                 break
         child.send_signal(signal.SIGTERM)
-        _, stderr = child.communicate(timeout=10)
+        child.communicate(timeout=10)
     finally:
-        watchdog.cancel()
         child.kill()
         child.wait()
 
+    stderr = stderr_path.read_text()
     assert child.returncode == 0
     assert "triage-ui: SIGTERM, stopping" in stderr
     assert "triage-ui: stopped" in stderr
