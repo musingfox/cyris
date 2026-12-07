@@ -158,21 +158,38 @@ function wallClock(instant, timeZone) {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, intoHourMs };
 }
 
+// The digest hour `probe` falls in, or null. `since` is the hour's start as digest_runs stores
+// `finished_at`; `date` is the hour's own, which past midnight is not `now`'s.
+function digestHourAt(probe, times, timeZone, counts) {
+  const period = duePeriod(probe, times, timeZone, counts);
+  if (!period) return null;
+  const { date, intoHourMs } = wallClock(probe, timeZone);
+  const start = new Date(probe.getTime() - intoHourMs);
+  return { period, date, since: `${start.toISOString().slice(0, 19)}+00:00` };
+}
+
 // The latest digest hour begun before `now`'s own hour and less than
 // CATCH_UP_HOURS before `now`, or null. Stepping back whole hours from `now` lands
 // once in every hour of that window, so the first step that lands in a digest
-// hour finds the latest one. `since` is the hour's start as digest_runs stores
-// `finished_at`; `date` is the hour's own, which past midnight is not `now`'s.
+// hour finds the latest one.
 function missedDigestHour(now, times, timeZone, counts) {
   for (let back = 1; back < CATCH_UP_HOURS; back++) {
-    const probe = new Date(now.getTime() - back * HOUR_MS);
-    const period = duePeriod(probe, times, timeZone, counts);
-    if (!period) continue;
-    const { date, intoHourMs } = wallClock(probe, timeZone);
-    const start = new Date(probe.getTime() - intoHourMs);
-    return { period, date, since: `${start.toISOString().slice(0, 19)}+00:00` };
+    const hour = digestHourAt(new Date(now.getTime() - back * HOUR_MS), times, timeZone, counts);
+    if (hour) return hour;
   }
   return null;
+}
+
+// Every digest hour begun from CATCH_UP_HOURS to CATCH_UP_HOURS + 24 hours before `now`: the ones no
+// tick retries any more, a whole day's worth, so a check made at the same hour every day sees each
+// hour once. Latest first. Throws RangeError on an unknown time zone, as `duePeriod` does.
+export function settledDigestHours(now, times, timeZone, counts = SELF_HOSTED_TIMES) {
+  const hours = [];
+  for (let back = CATCH_UP_HOURS; back < CATCH_UP_HOURS + 24; back++) {
+    const hour = digestHourAt(new Date(now.getTime() - back * HOUR_MS), times, timeZone, counts);
+    if (hour) hours.push(hour);
+  }
+  return hours;
 }
 
 // What the Cron Trigger should start now, as `startRun`'s arguments:

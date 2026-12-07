@@ -10,5 +10,13 @@
   "backup_r2_failed": "Daily backup not written to R2",
   "backup_r2_unbound": "Daily backup has no R2 bucket bound: no R2 copy written",
   "backup_missing": "Daily backup not confirmed: the registry's export, written last, is not in R2, so the backup did not run, did not finish, or that export failed",
+  "poll_failed": "Tenant's RSS poll failed: its buffer was not refilled",
+  "tick_failed": "Tenant's hourly tick failed",
+  "tick_list_failed": "Hourly tick could not list the tenants: none was polled or queued",
+  "tick_every_tenant": "every tenant",
+  "migration_failed": "Tenant's schema migration failed: its database refuses every read and write until the step runs",
+  "issue_missing": "Issue due and not published: no run of it finished ok",
+  "runs_unread": "Its runs could not be read.",
+  "see_logs": "The error's message is left out of this alert; it is in the Worker's logs under this tenant.",
   "backup_check_failed": "Daily backup could not be checked: R2 did not answer its lookup"
 }
