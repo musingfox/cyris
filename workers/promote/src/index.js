@@ -1,38 +1,31 @@
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Authorization, Content-Type",
-};
-
 const VOTES = new Set(["up", "down", "deep"]);
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+    headers: { "Content-Type": "application/json" },
   });
 }
 
+const digestOf = (text) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+
 async function sha256(text) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return [...new Uint8Array(await digestOf(text))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export default {
   async fetch(request, env) {
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: CORS_HEADERS });
-    }
-
+    const { pathname } = new URL(request.url);
     const auth = request.headers.get("Authorization");
     // An unset secret would otherwise accept the literal header "Bearer undefined".
-    if (!env.PROMOTE_TOKEN || auth !== `Bearer ${env.PROMOTE_TOKEN}`) {
-      return json({ error: "unauthorized" }, 401);
-    }
-
-    const { pathname } = new URL(request.url);
+    // timingSafeEqual throws on unequal lengths, so it compares digests: neither the secret's
+    // length nor how much of it matched shows in the timing.
+    const refuses = async (token) =>
+      !token || !crypto.subtle.timingSafeEqual(await digestOf(auth ?? ""), await digestOf(`Bearer ${token}`));
 
     if (request.method === "POST" && pathname === "/promote") {
+      // The app Worker's vote bearer opens this route only; no browser calls it (ADR-0072).
+      if (await refuses(env.PROMOTE_VOTE_TOKEN)) return json({ error: "unauthorized" }, 401);
       const body = await request.json().catch(() => null);
       if (!body?.url) return json({ error: "missing url" }, 400);
       // Older published digests send no vote; they only ever meant "deep read".
@@ -53,6 +46,7 @@ export default {
     }
 
     if (request.method === "GET" && pathname === "/promotions") {
+      if (await refuses(env.PROMOTE_SYNC_TOKEN)) return json({ error: "unauthorized" }, 401);
       const list = await env.PROMOTIONS.list({ prefix: "promote:" });
       const items = await Promise.all(
         list.keys.map(async ({ name }) => JSON.parse(await env.PROMOTIONS.get(name)))
@@ -61,6 +55,7 @@ export default {
     }
 
     if (request.method === "POST" && pathname === "/ack") {
+      if (await refuses(env.PROMOTE_SYNC_TOKEN)) return json({ error: "unauthorized" }, 401);
       const body = await request.json().catch(() => null);
       if (!Array.isArray(body?.urls)) return json({ error: "missing urls" }, 400);
       await Promise.all(body.urls.map(async (u) => env.PROMOTIONS.delete(`promote:${await sha256(u)}`)));

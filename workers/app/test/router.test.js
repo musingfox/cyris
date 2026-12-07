@@ -112,7 +112,7 @@ function env(extra = {}) {
     CYRIS_ACCESS_AUD: AUD,
     DIGEST_ORIGIN: "https://p.pages.dev",
     CYRIS_PROMOTE_WORKER_URL: "https://promote.example",
-    CYRIS_PROMOTE_TOKEN: "promote-tok",
+    CYRIS_PROMOTE_VOTE_TOKEN: "promote-tok",
     ...extra,
   };
 }

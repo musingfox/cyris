@@ -7,8 +7,11 @@
   },
   "cloudflare": {
     "bindings": {
-      "PROMOTE_TOKEN": {
-        "description": "**Required.** The bearer this Worker accepts. Set the same value as `CYRIS_PROMOTE_TOKEN` on `cyris-app`. It is deliberately **not** the same as `CYRIS_WORKER_TOKEN`: the app attaches this one server-side on behalf of a reader clicking a vote button, so it guards a reader-facing write rather than a server-to-server pull."
+      "PROMOTE_VOTE_TOKEN": {
+        "description": "**Required.** The bearer for `POST /promote`, and for no other route. Set the same value as `CYRIS_PROMOTE_VOTE_TOKEN` on `cyris-app`, which attaches it server-side on behalf of a reader clicking a vote button. Keep it a different value from `PROMOTE_SYNC_TOKEN` and `CYRIS_WORKER_TOKEN`."
+      },
+      "PROMOTE_SYNC_TOKEN": {
+        "description": "**Required.** The bearer for `GET /promotions` and `POST /ack`, and for no other route. Set the same value as `CYRIS_PROMOTE_SYNC_TOKEN` on `cyris-app`, which hands it to the run's container. Keep it a different value from `PROMOTE_VOTE_TOKEN` and `CYRIS_WORKER_TOKEN`."
       }
     }
   }

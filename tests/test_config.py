@@ -581,6 +581,14 @@ class TestWorkerUrlsFromEnv:
         assert cfg.app.promote.worker_url == "https://p.example.dev"
         assert cfg.app.newsletter.worker_url == ""
 
+    def test_the_run_reads_only_the_promote_sync_token(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("CYRIS_PROMOTE_TOKEN", "the-old-single-bearer")
+        monkeypatch.delenv("CYRIS_PROMOTE_SYNC_TOKEN", raising=False)
+        assert _load_tmp(tmp_path, tmp_path / "nope.toml").app.promote.token == ""
+
+        monkeypatch.setenv("CYRIS_PROMOTE_SYNC_TOKEN", "sync")
+        assert _load_tmp(tmp_path, tmp_path / "nope.toml").app.promote.token == "sync"
+
     def test_file_newsletter_url_wins_over_env(self, tmp_path, monkeypatch):
         monkeypatch.setenv("CYRIS_NEWSLETTER_WORKER_URL", "https://env.example")
         config_file = tmp_path / "cyris.toml"

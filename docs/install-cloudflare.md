@@ -267,16 +267,19 @@ Each of these Workers' `wrangler.toml` ships ids that belong to another account:
 namespace id in promote and newsletter, a D1 database in rss. Replace them as that
 Worker's README says before its first `wrangler deploy`.
 
-Two bearer tokens connect them. `CYRIS_WORKER_TOKEN` on the app is shared by rss
-(`RSS_TOKEN`) and newsletter (`NEWSLETTER_TOKEN`). `CYRIS_PROMOTE_TOKEN` on the app is
-promote's alone (`PROMOTE_TOKEN`); keep it a different value.
+Three bearer tokens connect them. `CYRIS_WORKER_TOKEN` on the app is shared by rss
+(`RSS_TOKEN`) and newsletter (`NEWSLETTER_TOKEN`). Promote takes one bearer per route, and
+each is its own value: `CYRIS_PROMOTE_VOTE_TOKEN` on the app is the Worker's
+`PROMOTE_VOTE_TOKEN` and opens only `POST /promote`, and `CYRIS_PROMOTE_SYNC_TOKEN` is its
+`PROMOTE_SYNC_TOKEN`, the run's pull on `GET /promotions` and `POST /ack`.
 
 Set the app side from the repo root once each Worker is deployed:
 
 ```sh
 # promote
 bunx wrangler secret put CYRIS_PROMOTE_WORKER_URL --env-file /dev/null  # https://cyris-promote.<subdomain>.workers.dev
-bunx wrangler secret put CYRIS_PROMOTE_TOKEN --env-file /dev/null       # = its PROMOTE_TOKEN
+bunx wrangler secret put CYRIS_PROMOTE_VOTE_TOKEN --env-file /dev/null  # = its PROMOTE_VOTE_TOKEN
+bunx wrangler secret put CYRIS_PROMOTE_SYNC_TOKEN --env-file /dev/null  # = its PROMOTE_SYNC_TOKEN
 # rss
 bunx wrangler secret put CYRIS_RSS_WORKER_URL --env-file /dev/null      # https://cyris-rss.<subdomain>.workers.dev
 bunx wrangler secret put CYRIS_WORKER_TOKEN --env-file /dev/null        # = its RSS_TOKEN
@@ -286,7 +289,7 @@ bunx wrangler secret put CYRIS_WORKER_TOKEN --env-file /dev/null        # = its 
 ```
 
 rss and newsletter are used only when both the URL and `CYRIS_WORKER_TOKEN` are set.
-promote with a URL but no token has every vote refused.
+promote with a URL but no vote token has every vote refused, and with no sync token the run's pull is refused.
 
 **rss comes after the app's first boot.** It reads its feed list from the app's D1
 `sources` table and creates only its own `articles` table. Deployed against a D1 the
@@ -328,7 +331,7 @@ CYRIS_RSS_WORKER_URL=
 CYRIS_NEWSLETTER_WORKER_URL=
 CYRIS_WORKER_TOKEN=
 CYRIS_PROMOTE_WORKER_URL=
-CYRIS_PROMOTE_TOKEN=
+CYRIS_PROMOTE_SYNC_TOKEN=
 ```
 
 `cyris settings push` needs a settings file to copy from and `cyris sources push` needs

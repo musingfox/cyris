@@ -613,7 +613,7 @@ SECRETS = {
     harness.CF_TOKEN,
     harness.PAGES_UPLOAD_JWT,
     harness.WORKER_TOKEN,
-    harness.PROMOTE_TOKEN,
+    harness.PROMOTE_SYNC_TOKEN,
     harness.GEMINI_KEY,
     harness.DISCORD_WEBHOOK.rsplit("/", 1)[1],
 }

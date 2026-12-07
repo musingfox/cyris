@@ -260,7 +260,8 @@ async function handleVote(request, env, deps) {
     const resp = await deps.fetchImpl(promoteUrl + "/promote", {
       method: "POST",
       headers: {
-        Authorization: "Bearer " + env.CYRIS_PROMOTE_TOKEN,
+        // grade C: the vote bearer only this Worker holds; the container never forwards a vote (ADR-0072).
+        Authorization: "Bearer " + env.CYRIS_PROMOTE_VOTE_TOKEN,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),

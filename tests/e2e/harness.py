@@ -52,7 +52,7 @@ DATABASE_ID = "e2e-database"
 CF_TOKEN = "e2e-cf-token"
 GEMINI_KEY = "e2e-gemini-key"
 WORKER_TOKEN = "e2e-worker-token"
-PROMOTE_TOKEN = "e2e-promote-token"
+PROMOTE_SYNC_TOKEN = "e2e-promote-sync-token"
 PAGES_PROJECT = "cyris-e2e"
 PAGES_UPLOAD_JWT = "e2e-upload-jwt"
 APP_WORKER = "cyris-e2e-app"
@@ -68,7 +68,7 @@ DISCORD_WEBHOOK = "https://discord.com/api/webhooks/e2e-hook/e2e-hook-token"
 _CF_AUTH = ("authorization", f"Bearer {CF_TOKEN}")
 _JWT_AUTH = ("authorization", f"Bearer {PAGES_UPLOAD_JWT}")
 _WORKER_AUTH = ("authorization", f"Bearer {WORKER_TOKEN}")
-_PROMOTE_AUTH = ("authorization", f"Bearer {PROMOTE_TOKEN}")
+_PROMOTE_AUTH = ("authorization", f"Bearer {PROMOTE_SYNC_TOKEN}")
 # The one credential header each route's service requires, and its value. Discord's
 # credential is the webhook path and the deployed site is public, so neither has one.
 CREDENTIALS = {
@@ -215,7 +215,7 @@ worker_url = "https://{HOSTS["rss_host"]}"
         f"CLOUDFLARE_API_TOKEN={CF_TOKEN}\n"
         f"GEMINI_API_KEY={GEMINI_KEY}\n"
         f"CYRIS_WORKER_TOKEN={WORKER_TOKEN}\n"
-        f"CYRIS_PROMOTE_TOKEN={PROMOTE_TOKEN}\n"
+        f"CYRIS_PROMOTE_SYNC_TOKEN={PROMOTE_SYNC_TOKEN}\n"
         # From wrangler.toml's [vars] in production; here the .env carries it.
         f"CYRIS_APP_WORKER_NAME={APP_WORKER}\n",
         encoding="utf-8",

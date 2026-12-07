@@ -22,7 +22,7 @@ def test_no_vote_worker_builds_nothing(tmp_path: Path) -> None:
 
 
 def test_a_vote_worker_without_its_token_builds_nothing(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.delenv("CYRIS_PROMOTE_TOKEN", raising=False)
+    monkeypatch.delenv("CYRIS_PROMOTE_SYNC_TOKEN", raising=False)
     cfg = make_config(
         promote=PromoteConfig(worker_url="https://votes.example", token=""),
         agent_vault=AgentVaultConfig(path=tmp_path / "vault"),

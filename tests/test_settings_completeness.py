@@ -142,7 +142,7 @@ def test_the_error_lists_every_key_on_an_empty_d1(tmp_path: Path, d1: SqliteD1) 
 
 def test_promote_sync_starts_on_an_empty_d1(tmp_path: Path, d1: SqliteD1, monkeypatch) -> None:
     monkeypatch.delenv("CYRIS_PROMOTE_WORKER_URL", raising=False)
-    monkeypatch.delenv("CYRIS_PROMOTE_TOKEN", raising=False)
+    monkeypatch.delenv("CYRIS_PROMOTE_SYNC_TOKEN", raising=False)
 
     result = runner.invoke(app, ["promote-sync", *_paths(tmp_path)])
 

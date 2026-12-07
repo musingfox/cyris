@@ -26,7 +26,8 @@ const EVERY_BINDING = {
   CLOUDFLARE_API_TOKEN: "d1-and-pages-token",
   CLOUDFLARE_EMBEDDING_API_TOKEN: "embed",
   CYRIS_WORKER_TOKEN: "worker-bearer",
-  CYRIS_PROMOTE_TOKEN: "promote-bearer",
+  CYRIS_PROMOTE_SYNC_TOKEN: "promote-sync-bearer",
+  CYRIS_PROMOTE_VOTE_TOKEN: "promote-vote-bearer",
   ANTHROPIC_API_KEY: "anthropic",
   GEMINI_API_KEY: "gemini",
   OPENAI_API_KEY: "",
@@ -134,7 +135,8 @@ describe("a hosted tenant's run container", () => {
     for (const name of WORKER_URLS) expect(started).not.toHaveProperty(name);
     for (const name of [
       "CYRIS_WORKER_TOKEN",
-      "CYRIS_PROMOTE_TOKEN",
+      "CYRIS_PROMOTE_SYNC_TOKEN",
+      "CYRIS_PROMOTE_VOTE_TOKEN",
       "CLOUDFLARE_API_TOKEN",
       "CYRIS_STORE_DATABASE_ID",
       "CYRIS_PROMOTE_PAGES_PROJECT",

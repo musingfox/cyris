@@ -38,7 +38,7 @@ sources:
 def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "key")
     monkeypatch.setenv("CYRIS_WORKER_TOKEN", "tok")
-    monkeypatch.setenv("CYRIS_PROMOTE_TOKEN", "promote-tok")
+    monkeypatch.setenv("CYRIS_PROMOTE_SYNC_TOKEN", "promote-tok")
     config_path = tmp_path / "cyris.toml"
     config_path.write_text(CONFIG.format(vault=tmp_path), encoding="utf-8")
     sources_path = tmp_path / "sources.yaml"

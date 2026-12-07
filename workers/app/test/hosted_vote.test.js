@@ -99,7 +99,7 @@ beforeEach(async () => {
     CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
     // The shared promote Worker, configured as on any deployment: a hosted vote never reaches it.
     CYRIS_PROMOTE_WORKER_URL: PROMOTE,
-    CYRIS_PROMOTE_TOKEN: "promote-bearer",
+    CYRIS_PROMOTE_VOTE_TOKEN: "promote-bearer",
   });
   ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
 

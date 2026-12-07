@@ -108,7 +108,7 @@ def empty_d1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr("cyris.adapters.store.d1.D1Client", lambda **_kw: db)
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "tok")
-    monkeypatch.delenv("CYRIS_PROMOTE_TOKEN", raising=False)
+    monkeypatch.delenv("CYRIS_PROMOTE_SYNC_TOKEN", raising=False)
     config = tmp_path / "cyris.toml"
     config.write_text('[store]\nbackend = "d1"\ndatabase_id = "db"\n')
     return config

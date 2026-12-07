@@ -19,9 +19,9 @@ const SECRETS = {
   CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN,
   CLOUDFLARE_EMBEDDING_API_TOKEN: env.CLOUDFLARE_EMBEDDING_API_TOKEN,
   CYRIS_WORKER_TOKEN: env.CYRIS_WORKER_TOKEN,
-  // Separate from CYRIS_WORKER_TOKEN: older published pages carry it in their
-  // vote buttons, so rotating it would break those buttons.
-  CYRIS_PROMOTE_TOKEN: env.CYRIS_PROMOTE_TOKEN,
+  // The container's bearer for the promote Worker's /promotions and /ack. Separate from
+  // CYRIS_WORKER_TOKEN and from the vote bearer, so each rotates alone (ADR-0072).
+  CYRIS_PROMOTE_SYNC_TOKEN: env.CYRIS_PROMOTE_SYNC_TOKEN,
   ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
   GEMINI_API_KEY: env.GEMINI_API_KEY,
   OPENAI_API_KEY: env.OPENAI_API_KEY,

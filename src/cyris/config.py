@@ -540,12 +540,12 @@ class PromoteConfig(WorkerConfig):
     """The vote Worker. Its token is **server-side only** (since the private-votes change).
 
     Votes go through `POST /api/vote` on the Worker (Access-only, no UI token),
-    which attaches `CYRIS_PROMOTE_TOKEN` server-side and forwards to the promote
-    Worker. The token is never rendered into HTML anymore.
+    which attaches `CYRIS_PROMOTE_VOTE_TOKEN` server-side and forwards to the promote
+    Worker. That bearer is the Worker's alone and never reaches this config. The token
+    here is the run's own, `CYRIS_PROMOTE_SYNC_TOKEN`, which opens only the promote
+    Worker's `GET /promotions` and `POST /ack` (ADR-0072).
 
-    It remains separate from `CYRIS_WORKER_TOKEN` (used by `rss` and `newsletter`)
-    because their access patterns differ: votes are Access-gated, while the other
-    Workers use server-to-server bearer auth. The dividing line is Access vs bearer.
+    Both stay separate from `CYRIS_WORKER_TOKEN` (used by `rss` and `newsletter`).
     """
 
     publish_enabled: bool = False
@@ -568,7 +568,7 @@ class PromoteConfig(WorkerConfig):
     @model_validator(mode="after")
     def inject_token(self) -> "PromoteConfig":
         if not self.token:
-            self.token = os.environ.get("CYRIS_PROMOTE_TOKEN", "")
+            self.token = os.environ.get("CYRIS_PROMOTE_SYNC_TOKEN", "")
         return self
 
 
