@@ -309,7 +309,7 @@ describe("the wizard's first-issue step", () => {
     });
   });
 
-  it("tells a reader of a failed run a catalog line and logs the raw error (ADR-0035)", async () => {
+  it("tells a reader of a failed run a catalog line, and logs nothing on a read (ADR-0035)", async () => {
     const { session, tenant, db } = await newReader();
     await tenantRegistry(env).setSchedule(tenant, { times: ["15:00"], timeZone: "Asia/Taipei" });
     await db.saveSettings([["digest.output_language", "zh-Hant"]]);
@@ -318,14 +318,14 @@ describe("the wizard's first-issue step", () => {
       "2026-12-02T07:00:00+00:00",
       JSON.stringify({ error: raw }),
     ]);
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logs = ["log", "warn", "error"].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 
     const { body } = await json(await call("/api/onboarding/first-issue", { session }));
 
     expect(body.run.error).toBe(ZH_HANT["onboarding_api.run_failed"].text);
     expect(JSON.stringify(body)).not.toContain("sk-ant");
-    expect(warn.mock.calls.flat().join(" ")).toContain(raw);
-    warn.mockRestore();
+    expect(logs.flatMap((spy) => spy.mock.calls.flat()).join(" ")).not.toContain("sk-ant");
+    logs.forEach((spy) => spy.mockRestore());
   });
 
   it("starts the first issue as a run the registry queues, with the key the step names, while the tenant has no issue", async () => {

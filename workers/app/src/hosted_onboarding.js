@@ -232,8 +232,8 @@ async function tenantState(t, db, key) {
       said = {};
     }
     // The run's own error can name the operator's key or account (ADR-0035): the reader gets a catalog
-    // line, and the operator's Workers Logs get the text.
-    if (said.error) console.warn(`run ${row.id} failed:`, String(said.error));
+    // line. Nothing logs the text here, since the wizard reads this on every poll: the failed run
+    // logged it once, tagged with its tenant, and alerted the operator with it.
     run = { ...row, digest_url: said.digest_url ?? null, error: said.error ? t("onboarding_api.run_failed") : null, failed_sources: said.failed_sources ?? [] };
   }
   return { published: Boolean(issue), issues, sources: reading((await db.sourceList()) ?? []), run };
