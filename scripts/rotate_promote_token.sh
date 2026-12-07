@@ -52,7 +52,7 @@ rotate() {
 Rotated. To check it:
 1. Run scripts/rotate_promote_token.sh check-old with the old single value, from .env's
    CYRIS_PROMOTE_TOKEN or a page published before 2026-09-01. It passes on the promote Worker's 401 from each route.
-2. Vote on the latest digest: the button is accepted, and the next hourly run's
+2. Vote on the latest digest: the button is accepted, and the next digest run's
    promote-sync logs "Synced N vote(s)".
 3. Neither Worker reads the old names any more. Delete the stale secrets, each with a
    confirmation prompt:
