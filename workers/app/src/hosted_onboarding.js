@@ -217,7 +217,7 @@ async function onboardingClosed(t, db) {
 // What the first-issue step and the start read of the tenant's own object: whether `key`'s issue,
 // or any issue, is stored, how many sources it reads from, and its newest run that was not a
 // preview, as `D1RunLog.newest` answers it (src/cyris/adapters/store/runs.py).
-async function tenantState(db, key) {
+async function tenantState(t, db, key) {
   const rows = async (sql, params = []) => (await db.query(sql, params)).rows;
   const [issue] = key ? await rows("SELECT 1 AS held FROM digests WHERE date = ? AND period = ?", [key.date, key.period]) : [];
   const [{ n: issues }] = await rows("SELECT count(*) AS n FROM digests");
@@ -231,7 +231,10 @@ async function tenantState(db, key) {
     } catch {
       said = {};
     }
-    run = { ...row, digest_url: said.digest_url ?? null, error: said.error ?? null, failed_sources: said.failed_sources ?? [] };
+    // The run's own error can name the operator's key or account (ADR-0035): the reader gets a catalog
+    // line. Nothing logs the text here, since the wizard reads this on every poll: the failed run
+    // logged it once, tagged with its tenant, and alerted the operator with it.
+    run = { ...row, digest_url: said.digest_url ?? null, error: said.error ? t("onboarding_api.run_failed") : null, failed_sources: said.failed_sources ?? [] };
   }
   return { published: Boolean(issue), issues, sources: reading((await db.sourceList()) ?? []), run };
 }
@@ -259,7 +262,7 @@ async function firstIssue(t, db, row, now) {
   const key = firstIssueKey(held.local, held.times);
   let state;
   try {
-    state = await tenantState(db, key);
+    state = await tenantState(t, db, key);
   } catch (error) {
     console.warn("first issue read failed:", String(error?.message ?? error));
     return refused(t("onboarding_api.unreadable"), 503);
@@ -301,7 +304,7 @@ async function startFirstIssue(t, request, db, row, queueRun, now) {
   }
   let state;
   try {
-    state = await tenantState(db, null);
+    state = await tenantState(t, db, null);
   } catch (error) {
     console.warn("first issue read failed:", String(error?.message ?? error));
     return refused(t("onboarding_api.unreadable"), 503);
