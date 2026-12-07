@@ -1547,7 +1547,8 @@ async function getJson(url) {
   if (res.status === 401) throw SESSION_EXPIRED;
   const data = await res.json().catch(() => ({}));
   if (data.ok) return data;
-  throw new Error(data.error || t("onboarding.no_reason_reload", {status: String(res.status)}));
+  throw new Error(data.code ? t(`first_issue_error.${data.code}`)
+    : data.error || t("onboarding.no_reason_reload", {status: String(res.status)}));
 }
 
 // Says what Start would do with the route's answer, and whether there is a run
@@ -1649,6 +1650,7 @@ async function startRun(period, date) {
   if (res.status === 401) throw SESSION_EXPIRED;
   const data = await res.json().catch(() => ({}));
   if (res.ok && data.started) return data;
+  if (data.code) throw new Error(t(`first_issue_error.${data.code}`));
   const reason = data.error || t("onboarding.answered", {status: String(res.status)});
   throw new Error(t("onboarding.run_not_started", {reason}));
 }

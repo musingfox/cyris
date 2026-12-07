@@ -214,6 +214,22 @@
   "feedback.body_problem": {"text": "遇到的問題：", "source": "What went wrong:"},
   "feedback.body_when": {"text": "發生時間：{$when}", "source": "When it happened: {$when}"},
   "feedback.subject": {"text": "Cyris 回饋", "source": "Cyris feedback"},
+  "first_issue_error.no_run_log": {
+    "text": "這個安裝沒有執行紀錄，無法在這裡產生第一期。按「完成」：下個發送時間會產出一期。",
+    "source": "This install keeps no run log, so the first issue cannot be built here. Press Finish: the next publish hour brings an issue."
+  },
+  "first_issue_error.run_not_started": {
+    "text": "無法開始產生精選。請查看伺服器日誌，再按「再試一次」。",
+    "source": "The run did not start. Check the server log, then press Try again."
+  },
+  "first_issue_error.schedule_unreadable": {
+    "text": "無法讀取發送時間或時區。請在前兩步修正後再回來。",
+    "source": "The publish hours or the time zone cannot be read. Fix them on the first two steps, then come back."
+  },
+  "first_issue_error.state_unreadable": {
+    "text": "無法讀取第一期的狀態。請重新載入頁面再試一次；原因在伺服器日誌。",
+    "source": "The first issue's state could not be read. Reload the page to try again; the server log has the reason."
+  },
   "legal.contact_heading": {"text": "聯絡方式", "source": "Contact"},
   "legal.contact_privacy": {"text": "隱私權與個人資料請求", "source": "Privacy and data requests"},
   "legal.contact_security": {"text": "安全性問題回報", "source": "Security reports"},
