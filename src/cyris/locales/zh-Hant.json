@@ -823,6 +823,7 @@
   "onboarding_api.first_issue_made": {"text": "你的第一期已經做好了，下一期會在你設定的時間送到。", "source": "Your first issue is already made. The next one comes at your digest hour."},
   "onboarding_api.no_schedule": {"text": "你還沒設定發布時間。請在「發布時間」步驟設定後再回來。", "source": "Your publish hours are not set yet. Set them on the Publish hours step, then come back."},
   "onboarding_api.onboarding_done": {"text": "你的精選已經設定好了。請在設定頁面加入來源，並在每一期上投票。", "source": "Your digest is already set up. Add feeds on your settings page, and vote on your issues."},
+  "onboarding_api.poll_failed": {"text": "細節只留給營運者", "source": "the details are kept for the operator"},
   "onboarding_api.run_cap": {"text": "這份精選在過去一天內已經啟動太多次，請稍後再試。", "source": "Too many runs were started for this digest in the last day. Try again later."},
   "onboarding_api.run_failed": {"text": "失敗的細節只留給營運者，不在這裡顯示。", "source": "The details of the failure are kept for the operator and are not shown here."},
   "onboarding_api.run_inactive": {"text": "這份精選目前暫停中，所以現在無法開始第一期。", "source": "This digest is paused, so its first issue cannot start now."},

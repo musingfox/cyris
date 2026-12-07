@@ -362,6 +362,7 @@
   "onboarding_api.first_issue_made": "Your first issue is already made. The next one comes at your digest hour.",
   "onboarding_api.no_schedule": "Your publish hours are not set yet. Set them on the Publish hours step, then come back.",
   "onboarding_api.onboarding_done": "Your digest is already set up. Add feeds on your settings page, and vote on your issues.",
+  "onboarding_api.poll_failed": "the details are kept for the operator",
   "onboarding_api.run_cap": "Too many runs were started for this digest in the last day. Try again later.",
   "onboarding_api.run_failed": "The details of the failure are kept for the operator and are not shown here.",
   "onboarding_api.run_inactive": "This digest is paused, so its first issue cannot start now.",
