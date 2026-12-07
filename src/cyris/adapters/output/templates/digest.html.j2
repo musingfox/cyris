@@ -565,6 +565,9 @@
         /* Only with script, which adds .layered, the dock and the edges (spec section 4,
            layer dock and layer edge). */
         .layered { padding-bottom: var(--s-12); }
+        /* The browser scrolls a focused element flush with the window's bottom, which is under
+           the dock; the root takes the dock's height and the ring's reach (2px offset, 1px line). */
+        html:has(.layered) { scroll-padding-bottom: calc(var(--s-12) + var(--s-1)); }
         .layer-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: var(--s-12); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%); border-top: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent); }
         .layer-dock-inner { height: 100%; max-width: 1240px; margin: 0 auto; padding: 0 var(--s-4); display: flex; align-items: center; gap: var(--s-4); }
         .layer-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
