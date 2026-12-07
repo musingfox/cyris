@@ -217,6 +217,9 @@ class GeneralConfig(BaseModel):
     digest_schedule: DigestSchedule
     timezone: Timezone
     digest_window_hours: int = Field(ge=1, le=168)
+    # How far back `cyris ingest` takes an article by its publish time. 8 days is the rss Worker's
+    # RETENTION_DAYS, so a machine off for days still takes what its feeds hold.
+    ingest_window_days: int = Field(default=8, ge=1, le=30)
 
 
 ReasoningEffort = Literal["default", "low", "medium", "high"]

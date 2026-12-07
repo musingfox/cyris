@@ -1195,6 +1195,7 @@
   "settings_field.digest.vote_half_life_days": {"text": "投票半衰期（天）", "source": "Vote half-life (days)"},
   "settings_field.general.digest_schedule": {"text": "發布時間", "source": "Publish hours"},
   "settings_field.general.digest_window_hours": {"text": "時間範圍（小時）", "source": "Window (hours)"},
+  "settings_field.general.ingest_window_days": {"text": "入庫範圍（天）", "source": "Ingest window (days)"},
   "settings_field.general.timezone": {"text": "時區", "source": "Timezone"},
   "settings_field.llm_provider.model": {"text": "模型", "source": "Model"},
   "settings_field.llm_provider.provider": {"text": "供應商", "source": "Provider"},
@@ -1251,6 +1252,10 @@
   "settings_help.general.digest_window_hours": {
     "text": "每期往回找多久以內的文章。",
     "source": "How far back a run looks for articles."
+  },
+  "settings_help.general.ingest_window_days": {
+    "text": "每小時入庫時，往回收多久以內仍在來源裡的文章，讓關機期間的文章補得回來。只適用於本機安裝。",
+    "source": "How far back an hourly ingest takes articles still in a feed, so a machine that was off catches up. Applies to a local install."
   },
   "settings_help.general.timezone": {"text": "發布時間採用的時區。", "source": "The clock the publish hours are read in."},
   "settings_help.notify.email_from": {

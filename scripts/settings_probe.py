@@ -195,6 +195,7 @@ _PROBE_VALUES = {
     "general.digest_schedule": ["08:00", "20:00"],
     "general.timezone": "Asia/Taipei",
     "general.digest_window_hours": 24,
+    "general.ingest_window_days": 8,
     "llm_provider.provider": "gemini",
     "llm_provider.model": "",
     "llm_provider.reasoning_effort": "default",

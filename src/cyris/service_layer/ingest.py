@@ -37,7 +37,7 @@ async def ingest(
     now = now_in_timezone(cfg.app.general.timezone)
     articles, failed_sources = await fetch_all_articles(
         fetch_sources=fetch_sources,
-        after=now - timedelta(hours=cfg.app.general.digest_window_hours),
+        after=now - timedelta(days=cfg.app.general.ingest_window_days),
         before=now,
         sources=cfg.sources,
     )

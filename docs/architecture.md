@@ -175,7 +175,9 @@ are queued on them; the run stores a voted card from the buffer before it applie
 
 **A local install buffers in its own store.** Without the Worker, `cyris ingest`
 (`service_layer/ingest.py`) polls through `RssSource` every hour and saves what it gets, with no
-LLM and no output; the run reads its window by `first_seen_at`, so an entry an earlier hour stored
+LLM and no output, taking what a feed still holds up to `general.ingest_window_days` (8) back, the
+Worker's own retention ([ADR-0071](decisions/0071-a-local-ingest-takes-what-a-feed-held-eight-days-back-as-an-optional-setting.md));
+the run reads its window by `first_seen_at`, so an entry an earlier hour stored
 reaches the digest after its feed has dropped it. The Worker needs Workers Paid, and a machine
 that is already on loses nothing by polling from the cyris process. `docker/crontab` runs `ingest`
 and `run --if-due` on one line so the digest reads what this hour's poll just stored, and a uv

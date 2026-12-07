@@ -30,6 +30,7 @@
         "vote_similarity.model": {"reason": "operator-set"},
         "digest.preference_source": {"reason": "operator-set"},
         "llm_provider.reasoning_effort": {"reason": "operator-set"},
+        "general.ingest_window_days": {"reason": "operator-set"},
         "notify.discord_webhook_url": {"reason": "operator-set"},
         "notify.email_to": {"reason": "operator-set"},
         "notify.email_from": {"reason": "operator-set"}
