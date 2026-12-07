@@ -4,7 +4,8 @@
 {% macro palette(c) -%}
         body, .body { background: {{ c['bg'] }}; color: {{ c['text'] }}; }
         .brand, .section-tag, .meta, .footer { color: {{ c['text-dim'] }}; }
-        .mark, .rule { background: {{ c['accent'] }}; }
+        .mark { border-color: {{ c['accent'] }}; background-image: radial-gradient(circle, {{ c['accent'] }} 2px, transparent 2.5px); }
+        .rule { background: {{ c['accent'] }}; }
         .issue-title, .title, .title a, .lead-title, .lead-title a { color: {{ c['text'] }}; }
         .stats b { color: {{ c['accent'] }}; }
         .stats, .summary, .desc, .desc a, .meta a, .footer a { color: {{ c['text-dim'] }}; }
@@ -52,7 +53,7 @@
         .preheader { display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; opacity: 0; }
         .brand, .section-tag, .meta { font-family: {{ tok['font-mono'] }}; font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .1em; }
         .brand { margin: 0 0 {{ tok['s-5'] }}; }
-        .mark { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; margin-right: {{ tok['s-3'] }}; }
+        .mark { display: inline-block; width: 8px; height: 8px; border: 4px solid; border-radius: 50%; vertical-align: -4px; margin-right: {{ tok['s-3'] }}; }
         .issue-title { font-family: {{ tok['font-sans'] }}; font-weight: 500; font-size: 56px; line-height: .92; letter-spacing: -.03em; margin: 0 0 {{ tok['s-5'] }}; }
         .stats { font-family: {{ tok['font-mono'] }}; font-size: 14px; font-variant-numeric: tabular-nums; margin: 0 0 {{ tok['s-6'] }}; }
         .stats b { font-weight: 500; }

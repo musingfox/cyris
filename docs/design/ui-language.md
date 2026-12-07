@@ -998,6 +998,9 @@ by value, from `_tokens.css.j2` and the §2 light palette (`adapters/output/emai
   `@media (prefers-color-scheme: dark)` the §2 colours replace it, and the head declares
   `color-scheme: light dark` so Apple Mail does not re-tint either. Gmail ignores the media query and
   inverts the light message itself, which stays legible; an inverted dark one would not.
+- **The ring mark in CSS.** The brand line's mark is a 16px circle in `--accent`, a 4px border round a
+  dot: Gmail strips inline SVG, and an image would load from a host that may ask for a sign-in. A
+  client that drops the gradient shows the ring without its dot.
 - **One column.** `--measure` wide, `--s-4` gutters, no breakpoint. The sections are the page's, in its
   order and under its names (§6 *digest*), without its last: Tracking, Features and Topics, from
   `layer_by_lane`, an empty one left out. The Briefs layer is left to the page, to keep a
@@ -1057,7 +1060,7 @@ know the sender:
   script. `--font-sans` and `--font-mono` are followed by `'Segoe UI', Helvetica, Arial` and by
   `Menlo, Consolas` before their generic families, so Outlook on Windows, which has no `system-ui`,
   does not fall back to a serif.
-- **Brand line, heading, body, button, notice, footer.** The brand line is the run mail's. The heading
+- **Brand line, heading, body, button, notice, footer.** The brand line is the run mail's, ring included. The heading
   is the §3 heading role and the sentences are the body role. The mail's button is a 46px pill, its lead card and notice take `--r-card` and `--r-field`, and each value is
   written literally from `_tokens.css.j2` at render; a client that drops `border-radius`, Outlook for Windows, shows
   the squares the mail had (owner, 2026-12-06). The primary button (§4) is a real link,

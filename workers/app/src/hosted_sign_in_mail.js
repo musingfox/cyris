@@ -55,7 +55,7 @@ const colours = (c) => ({
   "m-text": `color:${c.text}`,
   "m-dim": `color:${c["text-dim"]}`,
   "m-link": `color:${c.accent}`,
-  "m-mark": `background-color:${c.accent}`,
+  "m-mark": `border-color:${c.accent};color:${c.accent}`,
   "m-button": `background-color:${c.accent};border-color:${c.accent};color:${c.bg}`,
   "m-notice": `background-color:${c["accent-tint"]};border-left-color:${c.accent};color:${c.text}`,
   "m-rule": `border-top-color:${c.border}`,
@@ -128,7 +128,7 @@ function mailDocument(tag, title, body) {
               "p",
               "m-dim",
               `${LABEL};margin:0 0 ${TOKENS["s-5"]}`,
-              styled("span", "m-mark", `display:inline-block;width:8px;height:8px;margin:0 ${TOKENS["s-2"]} 1px 0`, "") + "Cyris",
+              styled("span", "m-mark", `display:inline-block;width:8px;height:8px;border:4px solid;border-radius:50%;background-image:radial-gradient(circle,currentColor 2px,transparent 2.5px);vertical-align:-4px;margin-right:${TOKENS["s-2"]}`, "") + "Cyris",
             ) +
             body +
             "</div>",
