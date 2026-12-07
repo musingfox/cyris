@@ -28,7 +28,13 @@ from cyris.adapters.notify import build_discord_embeds
 from cyris.adapters.output.email_digest import render_digest_email
 from cyris.adapters.output.html_digest import HtmlDigestWriter
 from cyris.domain.models import DigestContent
-from cyris.entrypoints.triage_server import STATIC_DIR, TriageServer
+from cyris.entrypoints.triage_server import (
+    STATIC_DIR,
+    TriageServer,
+    render_labels_page,
+    render_onboarding_page,
+    render_settings_page,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -294,19 +300,22 @@ RUNNER = """
 import { pathToFileURL } from "node:url";
 const [module, url, status, catalog, calls] = process.argv.slice(2);
 const fetched = [];
+const notice = { hidden: true };
 globalThis.document = {
   querySelector: (selector) =>
     selector === 'meta[name="i18n-catalog"]' ? { content: url } : null,
+  getElementById: (id) => id === "i18n-failed" ? notice : null,
 };
 globalThis.fetch = async (input) => {
   fetched.push(String(input));
+  if (status === "offline") throw new TypeError("Failed to fetch");
   return new Response(catalog, { status: Number(status) });
 };
 let t;
 try {
   ({ t } = await import(pathToFileURL(module).href));
 } catch (error) {
-  console.log(JSON.stringify({ fetched, error: String(error.message) }));
+  console.log(JSON.stringify({ fetched, shown: !notice.hidden, error: String(error.message) }));
   process.exit(0);
 }
 const results = JSON.parse(calls).map(([key, values]) => {
@@ -316,13 +325,17 @@ const results = JSON.parse(calls).map(([key, values]) => {
     return { error: String(error.message) };
   }
 });
-console.log(JSON.stringify({ fetched, results }));
+console.log(JSON.stringify({ fetched, shown: !notice.hidden, results }));
 """
 URL = "/static/i18n/en.json"
 
 
 def _in_browser(
-    tmp_path: Path, catalog: dict, calls: list, url: str = URL, status: int = 200
+    tmp_path: Path,
+    catalog: dict,
+    calls: list,
+    url: str = URL,
+    status: int | str = 200,
 ) -> dict:
     bun = shutil.which("bun")
     if bun is None:
@@ -364,6 +377,40 @@ def test_the_browser_formatter_throws_when_the_file_is_not_served(tmp_path) -> N
 
     assert answer["fetched"] == [URL]
     assert "404" in answer["error"]
+
+
+@pytest.mark.parametrize(
+    ("catalog", "status"),
+    [({}, 404), ({}, "offline")],
+    ids=["not served", "network down"],
+)
+def test_the_page_shows_its_refresh_notice_when_the_catalog_does_not_load(
+    tmp_path, catalog, status
+) -> None:
+    answer = _in_browser(tmp_path, catalog, [], status=status)
+
+    assert "error" in answer
+    assert answer["shown"]
+
+
+def test_the_page_shows_no_notice_when_the_catalog_loads(tmp_path) -> None:
+    answer = _in_browser(tmp_path, {}, [])
+
+    assert not answer["shown"]
+
+
+@pytest.mark.parametrize(("language", "catalog"), LANGUAGES)
+@pytest.mark.parametrize(
+    "render", [render_settings_page, render_onboarding_page, render_labels_page]
+)
+def test_each_page_carries_the_refresh_notice_hidden_in_its_language(
+    render, language, catalog
+) -> None:
+    text = _text(catalog, "site.text_load_failed")
+
+    assert f'<p class="notice err" id="i18n-failed" role="alert" hidden>{text}</p>' in render(
+        language
+    )
 
 
 def test_the_browser_formatter_throws_on_a_missing_variable_and_isolates_nothing(
