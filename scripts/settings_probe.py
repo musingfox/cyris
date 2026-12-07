@@ -2956,25 +2956,27 @@ CHECKS: list[Check] = [
         """,
         sabotage="""noticeOf("model").textContent = "Checking with the provider…";""",
     ),
-    # The embedder serves only vote similarity: its two fields show only while the select is on.
+    # The embedder and the votes compared serve only vote similarity: they show only while it is on.
     Check(
-        id="embedder-follows-vote-similarity",
+        id="vote-fields-follow-vote-similarity",
         fixture="writable",
         path="/settings#model",
         act="""
             await settingsLoaded();
             setValue($("#vote-enabled"), "false");
-            const fields = ["#embedding-provider-field", "#embedding-model-field"];
+            const fields = ["embedding-provider", "embedding-model", "vote-seeds"]
+              .map((name) => `#${name}-field`);
             ctx.off = fields.map((s) => visible($(s)));
             setValue($("#vote-enabled"), "true");
         """,
         script="""
             expect(ctx.off.every((shown) => !shown), `shown while off: ${ctx.off}`);
-            const fields = ["#embedding-provider-field", "#embedding-model-field"];
+            const fields = ["embedding-provider", "embedding-model", "vote-seeds"]
+              .map((name) => `#${name}-field`);
             const on = fields.map((s) => visible($(s)));
             expect(on.every(Boolean), `hidden while on: ${on}`);
         """,
-        sabotage="""$("#embedding-model-field").hidden = true;""",
+        sabotage="""$("#vote-seeds-field").hidden = true;""",
     ),
     Check(
         id="embedding-readiness",

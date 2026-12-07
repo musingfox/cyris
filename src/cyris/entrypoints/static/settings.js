@@ -372,9 +372,8 @@ function updateEmbeddingHint() {
 // environment can change. A locked select says only why it is locked.
 function updateDependencies() {
   const votes = $("vote-enabled").value === "true";
-  // The embedder serves only vote similarity, so its two fields show only while it is on.
-  $("embedding-provider-field").hidden = !votes;
-  $("embedding-model-field").hidden = !votes;
+  // These fields serve only vote similarity, so they show only while it is on.
+  for (const id of ["embedding-provider-field", "embedding-model-field", "vote-seeds-field"]) $(id).hidden = !votes;
   const source = $("preference-source");
   const open = !isLocked("digest.preference_source");
   source.querySelector('option[value="clef"]').disabled = !votes || !state.clef_ready;
