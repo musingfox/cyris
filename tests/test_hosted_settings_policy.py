@@ -37,7 +37,11 @@ def _runs_on(key: str, value: object) -> bool:
         valid = validate_setting(key, value)
     except ValueError:
         return False
-    return key != "digest.max_articles_per_digest" or valid <= POLICY["max_articles_per_digest"]
+    caps = {**POLICY["max_values"], ARTICLE_CAP: POLICY["max_articles_per_digest"]}
+    return valid <= caps.get(key, valid)
+
+
+ARTICLE_CAP = "digest.max_articles_per_digest"
 
 
 def _named(case: dict) -> str:
@@ -62,6 +66,18 @@ def test_a_value_the_page_refuses_is_one_the_run_refuses_or_no_tenant_writes(cas
     else:
         assert key in POLICY["writable_settings"]
         assert not _runs_on(key, case["value"])
+
+
+@pytest.mark.parametrize("key", sorted(POLICY["max_values"]))
+def test_a_capped_key_is_a_tenants_and_its_cases_sit_on_the_cap(key) -> None:
+    """The cases are the Worker's proof of each cap, so they stand on the policy's number."""
+    cap = POLICY["max_values"][key]
+    accepted = {c["value"] for c in CASES["settings"]["accepted"] if c["key"] == key}
+    refused = {c["value"] for c in CASES["settings"]["refused"] if c["key"] == key}
+
+    assert key in POLICY["writable_settings"]
+    assert cap in accepted
+    assert cap + 1 in refused
 
 
 def test_every_writable_key_is_a_settings_key_and_none_is_the_operators() -> None:

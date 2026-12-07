@@ -469,6 +469,9 @@ No table here lists the settings; each grade's own home is the list.
   `local_daily_copies` and `local_weekly_copies`, are keys of the same file, read by
   `scripts/pull_hosted_backup.py` at its next run, with no redeploy
   ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
+  The hosted tenant's caps on the seeds and the three snippet lengths are `max_values` in
+  `workers/app/src/hosted_settings_policy.json`, with their reason in its `_comment`
+  ([ADR-0069](decisions/0069-a-hosted-tenants-seed-count-and-snippet-lengths-have-an-upper-bound.md)).
   A number a binding takes in a wrangler file carries `# grade A:` there: `wrangler.hosted.toml`'s
   cron, container count and region, and the MCP endpoint's call limit (ADR-0067).
 - **B**: `B_GRADE_ENV_VARS`, `LOCAL_B_GRADE_ENV_VARS` and `HOSTED_B_GRADE_ENV_VARS` in
