@@ -544,6 +544,19 @@ each on one line `[<tenant>] <headline>` and then its detail in a code block:
   no stop report, queued again`, or `Digest run lost on its last start` after its fourth start.
   It is not sent when the run, or the Worker, already posted why that start ended.
 
+The hourly tick posts these too, each `[<tenant>] <headline>` with the stage and the error's
+class, never its message, which is in the Worker's logs under the tenant
+([ADR-0070](decisions/0070-the-hosted-tick-alerts-the-operator-on-failure-and-checks-each-day-that-issues-came-out.md)):
+
+- A tenant's poll that threw reads `Tenant's RSS poll failed`, and its tick after the poll
+  `Tenant's hourly tick failed`. A tick that could not list the tenants reads
+  `[every tenant] Hourly tick could not list the tenants`.
+- A poll refused because a migration step failed reads `Tenant's schema migration failed`, with the
+  step's id. These repeat at every tick while the fault lasts.
+- Once a day, at 06:00 UTC, each tenant with a reader, a schedule and a source that has a digest
+  hour from the day before with no ok run reads `Issue due and not published`, listing each
+  missing `<date> <period>`.
+
 Not posted: a tenant whose schedule the tick cannot read, which gets no run; an alert your
 webhook refused, a `429` included, which leaves an `operator alert not sent` line; and a dry run.
 No tenant's own channel gets an alert: a tenant's run pins its notify targets blank, whatever its

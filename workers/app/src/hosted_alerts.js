@@ -76,6 +76,16 @@ export function operatorMessage(tenant, { subject, body }) {
 // The Worker's own alert of `kind` (hosted_alerts.json words it) with `detail` as its body.
 export const workerAlert = (kind, detail) => ({ subject: WORDING[kind], body: detail });
 
+// The Worker's own alert about a failure of `stage`: the stage, the error's class and, for a
+// migration, the step, never the error's message, which can quote a feed's URL or a row. The
+// message is in the Worker's logs under the tenant.
+export function failureAlert(kind, stage, error, step = null) {
+  const lines = [`${WORDING.stage_label} ${stage}`, `${WORDING.error_label} ${error?.name ?? "Error"}`];
+  if (step) lines.push(`${WORDING.step_label} ${step}`);
+  lines.push(WORDING.see_logs);
+  return workerAlert(kind, lines.join("\n"));
+}
+
 // What `work(signal)` answers, or a throw once `ms` have passed: `signal` aborts then, and the
 // answer is not waited for even if `work` ignores it.
 async function within(ms, work) {

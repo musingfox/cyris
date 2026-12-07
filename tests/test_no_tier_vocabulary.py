@@ -29,6 +29,10 @@ _ALLOWED: tuple[tuple[str, str], ...] = (
         "a hosted tenant's migration tests seed the old column and keys",
     ),
     (
+        "workers/app/test/hosted_tick_alerts.test.js",
+        "seeds the pre-rename column so one migration step fails",
+    ),
+    (
         "workers/app/src/shared_fonts.build.json",
         "base64 of the font files; no word is written there",
     ),

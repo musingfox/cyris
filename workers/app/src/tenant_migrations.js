@@ -28,6 +28,11 @@ function holds(sql, { table, column, present }) {
 // not filled yet hold none, and are left empty, so a restore still finds no table.
 export const holdsTenantSchema = (sql) => hasTable(sql, "schema_migrations");
 
+// The id of the step a migration error names, or null for any other error: what a caller that only
+// holds the error's message, as one that crossed a Durable Object call does, tells a failed
+// migration by.
+export const failedStep = (error) => /^migration (\S+) failed/.exec(String(error?.message ?? error))?.[1] ?? null;
+
 // Applies both schemas and every pending step of `steps` to the tenant whose object `storage` is,
 // and answers the ids it recorded, in order; null for an object that holds no tenant's schema,
 // unless `create`, a new tenant's setup, gives it one. Throws `migration <id> failed: <reason>` for

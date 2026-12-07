@@ -25,10 +25,13 @@ import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
+import { alertOperator, failureAlert } from "./hosted_alerts.js";
+import WORDING from "./hosted_alerts.json";
 import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
 import { injectFeedback } from "./hosted_feedback.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
+import { checkIssues } from "./hosted_issues.js";
 import { createSignIn } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
@@ -45,6 +48,7 @@ import { HOSTED_INBOUND_DOMAIN } from "./router.js";
 import { registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
 import { answerQuery, tenantDb, tenantRows } from "./tenant_db.js";
+import { failedStep } from "./tenant_migrations.js";
 import { tenantRegistry } from "./tenant_registry.js";
 import { ACTIVE, DELETED, PENDING_DELETION } from "./tenant_status.js";
 
@@ -130,7 +134,9 @@ async function setUpTenant({ tenant, created }) {
 const accountMailer = () => createMailer({ mail: env.MAIL, from: env.CYRIS_HOSTED_MAIL_FROM, domain: env[READER_HOST] });
 
 // One poll of `tenant`'s buffer through `call`, which counts it, and what it did; a failed one is
-// logged and answers its error.
+// logged, told to the operator and answers its error. A poll refused for a migration step that
+// failed is told as that step (tenant_db.js), which every poll after it is refused for too, so
+// the operator hears of it each hour until it runs (ADR-0070).
 async function pollTenant(tenant, call = (what) => what) {
   try {
     const polled = await call(tenantDb(env, tenant).pollRss({ ownHosts: ownHosts(env) }));
@@ -138,6 +144,8 @@ async function pollTenant(tenant, call = (what) => what) {
     return { tenant, ...polled };
   } catch (error) {
     console.log("rss poll failed", { tenant, error: String(error?.message ?? error) });
+    const step = failedStep(error);
+    await alertOperator(env, tenant, step ? failureAlert("migration_failed", "migration", error, step) : failureAlert("poll_failed", "poll", error));
     return { tenant, error: String(error?.message ?? error) };
   }
 }
@@ -410,7 +418,14 @@ const hosted = {
       return what;
     };
     const registry = tenantRegistry(env);
-    const rows = await call(registry.tenants({ status: ACTIVE, readers: true }));
+    let rows;
+    try {
+      rows = await call(registry.tenants({ status: ACTIVE, readers: true }));
+    } catch (error) {
+      console.log("tenants not listed", { error: String(error?.message ?? error) });
+      await alertOperator(env, WORDING.tick_every_tenant, failureAlert("tick_list_failed", "tick", error));
+      throw error;
+    }
     const tenants = rows.map((row) => row.id);
     const ticks = await Promise.allSettled(
       rows.map(async (row) => {
@@ -460,11 +475,13 @@ const hosted = {
         else tick.queued += 1;
       }),
     );
-    ticks.forEach((result, i) => {
-      if (result.status === "rejected") {
+    await Promise.all(
+      ticks.map(async (result, i) => {
+        if (result.status !== "rejected") return;
         console.log("tick failed", { tenant: tenants[i], error: String(result.reason) });
-      }
-    });
+        await alertOperator(env, tenants[i], failureAlert("tick_failed", "tick", result.reason));
+      }),
+    );
     console.log("hosted tick", tickMeasure(tick, tenants));
     await settleDeletions(registry);
   },
@@ -505,7 +522,8 @@ async function settleEach(rows, what, settle) {
 // The handlers above, with the hourly tick followed by the daily backup or, later that day, its
 // check (hosted_backup.js): after the tick, so no poll or queued run waits on it, and even when
 // the tick threw. A backup that throws is logged, so the tick's own failure is what the invocation
-// reports.
+// reports. The daily check that each tenant's issues came out (hosted_issues.js) follows the backup,
+// and a check that throws is logged the same way.
 export default {
   ...hosted,
   async scheduled(controller, ctx) {
@@ -515,6 +533,9 @@ export default {
     } finally {
       await dailyBackup(env, { now: at }).catch((error) => {
         console.log("hosted backup failed", { error: String(error?.message ?? error) });
+      });
+      await checkIssues(env, { now: at }).catch((error) => {
+        console.log("hosted issue check failed", { error: String(error?.message ?? error) });
       });
     }
   },
