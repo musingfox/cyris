@@ -386,6 +386,7 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "onboarding.kept",
     "onboarding.key_missing",
     "onboarding.key_ready",
+    "onboarding.language_needed",
     "onboarding.model_hint_check",
     "onboarding.model_hint_none",
     "onboarding.model_hint_pick",

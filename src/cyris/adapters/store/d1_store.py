@@ -362,6 +362,15 @@ class D1ArticleStore:
         params.extend([limit, offset])
         return [article_from_row(r) for r in self._db.query(sql, params).rows]
 
+    def list_stamped(self, state: ArticleState) -> list[StoredArticle]:
+        # `first_seen_at` breaks a tie between rows one vote stamped at the same instant.
+        sql = (
+            f"SELECT {', '.join(COLUMNS)} FROM stored_articles "
+            "WHERE state = ? AND triaged_at IS NOT NULL "
+            "ORDER BY triaged_at DESC, first_seen_at DESC"
+        )
+        return [article_from_row(r) for r in self._db.query(sql, [str(state)]).rows]
+
     def get_by_urls(self, urls: list[str]) -> list[StoredArticle]:
         if not urls:
             return []

@@ -115,6 +115,15 @@ class ArticleRepository(Protocol):
         descending: bool = True,
     ) -> list[StoredArticle]: ...
 
+    def list_stamped(self, state: ArticleState) -> list[StoredArticle]:
+        """Every human-stamped article in a state, newest stamp first.
+
+        The stamp is tested where the rows live, so an unstamped row, full text
+        included, never crosses the boundary: they are most of the table and grow
+        with every run, while a D1 answer is capped and the container's memory is not.
+        """
+        ...
+
     def update_article_state(
         self, url: str, state: ArticleState, reason: str | None = None
     ) -> bool: ...

@@ -485,6 +485,20 @@ class TestItWritesWhatTheSettingsFormWrites:
 
         assert padded in ONBOARDING_JS and padded in SETTINGS_JS
 
+    def test_next_refuses_hours_never_set_before_it_asks_what_changed(self) -> None:
+        """Hours left as loaded and still empty would pass the step and fail the last one."""
+        save = _function("saveSchedule")
+
+        assert 't("onboarding.hour_needed"' in save
+        assert save.index("neededHours()") < save.index("changed(offered)")
+
+    def test_next_refuses_a_language_never_set_before_it_asks_what_changed(self) -> None:
+        save = _function("saveLanguage")
+
+        assert 't("onboarding.language_needed")' in save
+        assert save.index('$("o-output-language").value === ""') < save.index("changed(")
+        assert save.index("language_needed") < save.index("post(")
+
     def test_skipping_a_step_sends_only_what_its_skip_names(self) -> None:
         handler = re.search(SKIP_HANDLER, ONBOARDING_JS, re.S)
         assert handler, "no Skip handler"

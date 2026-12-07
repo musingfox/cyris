@@ -1695,6 +1695,48 @@ _CHECKS += [
         """,
         sabotage=restyle(".layer-dock { height: 50vh !important; }"),
     ),
+    # A reader tabbing down a layer reaches each item through the window's bottom edge, where
+    # the browser leaves a focused element flush with it: the dock must not cover it or its
+    # ring. Each focus is read once the smooth scroll has settled.
+    *(
+        Check(
+            id=f"layer-dock-clear-of-focus-{width}",
+            fixture="signed-in",
+            path=PAGE,
+            width=width,
+            act="await layered();",
+            script="""
+                const settled = async () => {
+                  let last = -1;
+                  for (let still = 0; still < 3; ) {
+                    await frames();
+                    still = scrollY === last ? still + 1 : 0;
+                    last = scrollY;
+                  }
+                };
+                const problems = [];
+                for (let n = 0; n < layerSections().length; n++) {
+                  if (n) $(".layer-skip").click();
+                  window.scrollTo({top: 0, behavior: "instant"});
+                  const reachable = $$("a[href], button, [tabindex]", layerSections()[n])
+                    .filter((e) => !isHidden(e) && !e.closest("dialog"));
+                  expect(reachable.length > 3, `layer ${n + 1}: ${reachable.length} reachable`);
+                  for (const e of reachable) {
+                    e.focus();
+                    await settled();
+                    const r = e.getBoundingClientRect();
+                    const ring = parseFloat(getComputedStyle(e).outlineOffset) + 1;
+                    const dock = $(".layer-dock").getBoundingClientRect().top;
+                    if (r.bottom + ring > dock)
+                      problems.push(`layer ${n + 1}: ${named(e)} ends ${r.bottom}, dock ${dock}`);
+                  }
+                }
+                expect(!problems.length, problems.slice(0, 3).join("; "));
+            """,
+            sabotage=restyle("html { scroll-padding-bottom: 0 !important; }"),
+        )
+        for width in (360, 1440)
+    ),
     # With a picture on every Stories item, the ones near the layer's end load only once
     # the reader is there, slowly, and one fails and loses its box. The end must stay the
     # end: the pull still switches, and back lands on the end with the last item above the

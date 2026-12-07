@@ -88,9 +88,9 @@ def _voted(
     vote was about: 48 of the 50 lottery rows it had seen were marked accepted.
     Seeding from unstamped rows would teach the filter the mistake it exists to fix.
 
-    The whole state has to be pulled before filtering — `list_articles` orders by
-    first_seen_at, so a recency-limited page of 3,000+ pipeline verdicts would
-    contain no human votes at all. Same approach as `collect_triage_feedback`.
+    Every stamped row is read, and only those: a recency-limited page of 3,000+
+    pipeline verdicts would contain no human votes at all, and loading them whole
+    would outgrow a D1 answer and the container's memory.
 
     One vote on a topic stamps every member, so a 15-article topic would take 15
     seeds for one judgment; its newest-stamped member stands for it. A row no topic
@@ -102,9 +102,7 @@ def _voted(
 
 def _stamped(store: ArticleRepository, state: ArticleState) -> list[StoredArticle]:
     """Every human-stamped article in a state, newest stamp first."""
-    rows = [a for a in store.list_articles(state=state, limit=100_000) if a.triaged_at]
-    rows.sort(key=lambda a: a.triaged_at, reverse=True)
-    return rows
+    return store.list_stamped(state)
 
 
 def _seeds(

@@ -22,6 +22,7 @@ from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.bootstrap import build_store
 from cyris.config import Config, StoreConfig
 from cyris.domain.models import Article, ArticleState, Lane, StoredArticle
+from cyris.service_layer.vote_similarity import judge_by_votes
 
 pytestmark = pytest.mark.integration
 
@@ -130,6 +131,86 @@ def test_human_stamps_survive_the_d1_backend(store: D1ArticleStore) -> None:
 
     assert len(stamped_up) == 5
     assert len(stamped_down) == 2
+
+
+class _ReadRowsD1(SqliteD1):
+    """SqliteD1 that keeps each row it handed back, the bytes a D1 REST call would carry."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.returned: list[dict] = []
+
+    def query(self, sql, params=None):
+        result = super().query(sql, params)
+        self.returned.extend(result.rows)
+        return result
+
+
+class _TitleAxisEmbedder:
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        return [[1.0, 0.0] for _ in texts]
+
+
+async def test_vote_similarity_reads_no_unstamped_row(store_rows: None = None) -> None:
+    """The pipeline's own verdicts are most of the table; none of them is a seed to load."""
+    db = _ReadRowsD1()
+    now = datetime.now(UTC)
+
+    def _row(url: str, state: ArticleState, stamped: bool) -> StoredArticle:
+        row = StoredArticle.from_article(_article(url, url), first_seen_at=now)
+        row.state = state
+        row.triaged_at = now if stamped else None
+        return row
+
+    insert_stored(
+        db,
+        [
+            _row("https://example.com/up", ArticleState.ACCEPTED, True),
+            _row("https://example.com/down", ArticleState.REJECTED, True),
+            _row("https://example.com/pipeline-up", ArticleState.ACCEPTED, False),
+            _row("https://example.com/pipeline-down", ArticleState.REJECTED, False),
+        ],
+    )
+    db.returned.clear()
+
+    report = await judge_by_votes(
+        D1ArticleStore(db),
+        _TitleAxisEmbedder(),
+        [StoredArticle.from_article(_article("https://example.com/new"), first_seen_at=now)],
+        max_seeds=10,
+    )
+
+    assert (report.upvote_seeds, report.downvote_seeds) == (1, 1)
+    assert {r["url"] for r in db.returned} == {
+        "https://example.com/up",
+        "https://example.com/down",
+    }
+
+
+def test_list_stamped_is_one_state_newest_stamp_first(store: D1ArticleStore) -> None:
+    now = datetime.now(UTC)
+
+    def _row(url: str, state: ArticleState, stamped_days_ago: int | None) -> StoredArticle:
+        row = StoredArticle.from_article(_article(url, url), first_seen_at=now)
+        row.state = state
+        row.triaged_at = (
+            None if stamped_days_ago is None else now - timedelta(days=stamped_days_ago)
+        )
+        return row
+
+    insert_stored(
+        store._db,
+        [
+            _row("https://example.com/old", ArticleState.ACCEPTED, 3),
+            _row("https://example.com/new", ArticleState.ACCEPTED, 1),
+            _row("https://example.com/pipeline", ArticleState.ACCEPTED, None),
+            _row("https://example.com/other-state", ArticleState.REJECTED, 2),
+        ],
+    )
+
+    stamped = store.list_stamped(ArticleState.ACCEPTED)
+
+    assert [a.url for a in stamped] == ["https://example.com/new", "https://example.com/old"]
 
 
 def test_usage_is_logged_to_the_same_database(sample_digest_content) -> None:
