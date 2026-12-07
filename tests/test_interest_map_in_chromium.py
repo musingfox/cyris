@@ -32,15 +32,16 @@ from cdp_probe import CDP_SESSION, CHECK_TIMEOUT_S, chromium, require_node  # no
 from css_computed import find_browser  # noqa: E402
 
 # The hosted page's policy (`sitePolicy` in workers/app/src/hosted_pages.js) as a meta tag can
-# carry it: `sandbox` and `frame-ancestors` work only as a header, and a file has none.
+# carry it: `sandbox` and `frame-ancestors` work only as a header, and a file has none. No font,
+# which a file: page has no Worker to ask for; tests/test_page_fonts.py loads those.
 HOSTED_POLICY = (
     "default-src 'none'; script-src 'unsafe-inline'; "
-    "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+    "style-src 'unsafe-inline'; font-src 'none'; "
     "img-src https: data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
 )
 MOTIONS = ("no-preference", "reduce")
-# The policy directives the map's own code depends on: its inline scripts, its styles, its face.
-MAP_DIRECTIVES = ("script-src", "style-src", "font-src")
+# The policy directives the map's own code depends on: its inline scripts and its styles.
+MAP_DIRECTIVES = ("script-src", "style-src")
 ELLIPSIS = "\u2026"
 # The opacity the rest of the map recedes to while a star is pointed at.
 RECEDED = 0.16
@@ -185,11 +186,11 @@ def loaded(tmp_path_factory) -> dict:
     return json.loads(result.stdout)
 
 
-def test_the_maps_scripts_styles_and_fonts_run_under_the_hosted_policy(loaded: dict) -> None:
-    """The map's inline scripts and styles, and the font its labels ask for, are allowed.
+def test_the_maps_scripts_and_styles_run_under_the_hosted_policy(loaded: dict) -> None:
+    """The map's inline scripts and styles are allowed.
 
-    Only those directives are the map's: its scripts, its rules and the CSSOM properties it sets,
-    and its face. An img-src or connect-src refusal comes from the rest of the page, the favicon
+    Only those directives are the map's: its scripts, its rules and the CSSOM properties it sets.
+    An img-src or connect-src refusal comes from the rest of the page, the favicon
     a file: page links beside it and the site bar's probe, and says nothing of the map. A
     directive is matched by its start, since Chromium names `script-src-elem` or `style-src-attr`.
     """

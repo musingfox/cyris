@@ -335,6 +335,27 @@ describe("the shared page's /static/ files", () => {
   });
 });
 
+describe("the fonts", () => {
+  // A sandboxed page asks with `Origin: null` and no cookie (ADR-0033).
+  it("are served to a page with no origin and no session, and to no other method", async () => {
+    for (const path of Object.keys(FONTS.files)) {
+      const response = await call(path, { headers: { Origin: "null" } });
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get("Access-Control-Allow-Origin"), path).toBe("*");
+      expect((await call(path, { headers: { Origin: "null", "If-None-Match": response.headers.get("ETag") } })).headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect((await call(path, { method: "POST" })).status, path).toBe(405);
+    }
+  });
+
+  it("are all a session-less request reads under /static/", async () => {
+    for (const path of Object.keys(BUILT.files)) {
+      const response = await call(path, { headers: { Origin: "null" } });
+      expect(response.status, path).toBe(302);
+      expect(response.headers.get("Access-Control-Allow-Origin"), path).toBe(null);
+    }
+  });
+});
+
 describe("GET /api/settings on the hosted Worker", () => {
   it("answers TriageServer's shape, and the session's tenant's values", async () => {
     const session = await signIn();

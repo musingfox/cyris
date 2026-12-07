@@ -94,7 +94,7 @@ These hold whatever a step below does; the code named with each is where it is e
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
   (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`,
   `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
-  `/api/vote`, `/mcp`, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
+  `/api/vote`, `/mcp`, the fonts, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
   `/waitlist`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.

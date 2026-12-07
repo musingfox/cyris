@@ -360,6 +360,8 @@ Every page's head links the brand favicon (`favicon.svg`, published at the site 
 deployment), carries a one-sentence meta description saying what the page holds, and declares
 `<meta name="color-scheme" content="dark">`: the §2 palette is dark only, and without it the browser
 draws scrollbars, select popups and other native controls light. The mail declares its own (§6 *email*).
+Geist and Geist Mono come from the page's own site, never a third party
+(`src/cyris/entrypoints/static/fonts/README.md`).
 
 **Naming an issue.** A day may hold any number of issues, so a reader knows an issue by the hour its
 run started, never by its period (owner, 2026-11-17): the page titles, the issue bar, the archive's card
@@ -914,7 +916,7 @@ tag on this map.' instead, and only with no active suppression at all does it sa
 
 The hosted Worker's two pages outside the settings page (ADR-0061; owner, 2026-12-02), rendered by
 `workers/app/src/hosted_account.js` with the built `style.css` inline, so they load nothing but the
-fonts every page loads. Each has the site bar with one link, the brand unlinked, and a page head with
+Worker's own fonts. Each has the site bar with one link, the brand unlinked, and a page head with
 `Account` in the label role over the display title; the content is one column no wider than
 `--measure`.
 
@@ -1042,7 +1044,7 @@ by value, from `_tokens.css.j2` and the §2 light palette (`adapters/output/emai
   in the issue: the stats line and the `All articles` button above it already give the count and the
   link. The plain-text mail has no button, so its sentence carries the raw page's URL.
 - **Type at the baseline.** Nothing serves the mail, so `digest.type_scale` does not reach it. Web fonts
-  come from the same Google Fonts link; Apple Mail loads them, Gmail falls back to each stack. The issue
+  come from a Google Fonts link; Apple Mail loads them, Gmail falls back to each stack. The issue
   title is the §3 issue-title role at 56px: Geist 500, letter spacing −0.03em, in `--font-sans` by value.
 
 ### sign-in mail

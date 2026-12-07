@@ -814,9 +814,10 @@ class TriageServer:
         self._app.router.add_get("/labels", self._handle_labels_page)
         if html_digest.INTEREST_MAP_ENABLED:
             self._app.router.add_get("/interest", self._handle_interest_page)
-        # Production never reaches this: the app Worker sends /favicon.svg to Pages.
+        # Production never reaches these two: the app Worker sends their paths to Pages.
         # A local `cyris triage-ui` has no Pages behind it.
         self._app.router.add_get("/favicon.svg", self._handle_favicon)
+        self._app.router.add_static("/fonts", html_digest.FONTS)
         # aiohttp tries the longest path prefix first and then registration order, so
         # this route answers `/static/i18n/` and add_static never looks in STATIC_DIR for it.
         self._app.router.add_get("/static/i18n/{tag}.json", self._handle_browser_messages)

@@ -75,11 +75,11 @@ export const SERVED_TYPES = {
 // (ADR-0033). The sandbox gives the page an opaque origin: its scripts still run, but as no
 // origin at all, so they read no cookie and no other page of this host, a tenant's or the
 // operator's, and every request they make is cross-site. The rest keeps what a script could
-// still do small: no fetch, no form, no base, no frame, and fonts and styles only from where the
-// templates load them. Images are any https: a digest shows the feeds' own.
+// still do small: no fetch, no form, no base, no frame, inline styles only, and fonts only from
+// this Worker. Images are any https: a digest shows the feeds' own.
 // grade A: the origin model: each tenant page gets no origin of its own, so its script reaches no
 // cookie and no other page (ADR-0033).
-export const SITE_POLICY = sitePolicy("'none'");
+export const SITE_POLICY = sitePolicy("'none'", "'none'");
 
 // The tenant's interest map: a page its run writes beside its issues, as the run ends, and served
 // as they are (ADR-0048). `INTEREST_PAGE` in src/cyris/adapters/output/hosted_pages.py, which
@@ -122,16 +122,17 @@ export const isSitePath = (path) => storedPath(path) !== undefined;
 export const VOTE_PATH = "/api/vote";
 
 // A page served to a signed-in reader may send its votes, to one URL and no other (ADR-0039):
-// the vote route's own, on this Worker's origin. Everything else in the policy is unchanged.
-export const votePolicy = (origin) => sitePolicy(`${origin}${VOTE_PATH}`);
+// the vote route's own, on this Worker's origin. It also draws in this Worker's fonts, named by
+// origin because the sandboxed page has none of its own. Everything else in the policy is unchanged.
+export const votePolicy = (origin) => sitePolicy(`${origin}${VOTE_PATH}`, `${origin}/static/fonts/`);
 
-function sitePolicy(connect) {
+function sitePolicy(connect, fonts) {
   return [
     "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox",
     "default-src 'none'",
     "script-src 'unsafe-inline'",
-    "style-src 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src https://fonts.gstatic.com",
+    "style-src 'unsafe-inline'",
+    `font-src ${fonts}`,
     "img-src https: data:",
     `connect-src ${connect}`,
     "form-action 'none'",

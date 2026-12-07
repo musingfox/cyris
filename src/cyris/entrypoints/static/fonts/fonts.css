@@ -1,7 +1,7 @@
-/* The two faces every page served from here draws with, so the page requests no third party for
-   a font. Variable files, so one file per family holds every weight the pages use; the OFL
-   licence is beside them (Geist.LICENSE). The published digest pages are standalone files on
-   Pages that cannot link /static/, so they keep their own font link. */
+/* The two faces every page draws with, so the page requests no third party for a font. Variable
+   files, so one file per family holds every weight the pages use; the OFL licence is beside them
+   (Geist.LICENSE). A reader's page carries these rules inline, with the directory its own site
+   serves the files from (`SiteLinks.font_faces`). */
 @font-face {
     font-family: 'Geist';
     font-style: normal;

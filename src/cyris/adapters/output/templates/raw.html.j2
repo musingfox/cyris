@@ -7,10 +7,8 @@
     <title>CYRIS // {{ issue_name(date, started_at) }} · {{ t("raw.title") }}</title>
     <meta name="description" content="{{ t("raw.description", issue=issue_name(date, started_at)) }}">
     <link rel="icon" href="{{ links.favicon }}" type="image/svg+xml">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@300;400;500&display=swap">
     <style>
+        {{ links.font_faces() }}
         {% include "_tokens.css.j2" %}
 
         {% include "_components.css.j2" %}

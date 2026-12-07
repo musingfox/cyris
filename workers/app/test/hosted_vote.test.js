@@ -183,6 +183,7 @@ describe("a tenant page's vote token", () => {
     expect(token).toBeTruthy();
     expect(served.headers.get("Content-Security-Policy")).toBe(votePolicy(ORIGIN));
     expect(votePolicy(ORIGIN)).toContain(`connect-src ${ORIGIN}/api/vote;`);
+    expect(votePolicy(ORIGIN)).toContain(`font-src ${ORIGIN}/static/fonts/;`);
     expect(votePolicy(ORIGIN)).not.toContain("allow-same-origin");
     // Every other answer of the site keeps connect-src 'none', and the cookie is not in the page.
     expect((await call("/20200101-1", { session })).headers.get("Content-Security-Policy")).toBe(SITE_POLICY);

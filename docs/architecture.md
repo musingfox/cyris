@@ -778,7 +778,8 @@ site's, and every other path is one of the Worker's routes or the 404:
                            hosted page's Inbox and Account categories are its alone: the
                            tenant's newsletter address and waiting mail (ADR-0062), the account
                            (ADR-0061) with the tenant's MCP token (ADR-0067); /settings
-                           sends a tenant with no source to /onboarding
+                           sends a tenant with no source to /onboarding; the fonts,
+                           /static/fonts/*.woff2, need no session
 /onboarding · /api/onboarding/* · POST /run?period=&date=
                            the shared onboarding wizard, without notify and model, its JSON, and
                            its start of the first issue, queued in the registry (ADR-0064)

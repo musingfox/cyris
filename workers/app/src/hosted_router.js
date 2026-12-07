@@ -60,7 +60,8 @@
 //                                                           (hosted_onboarding.js)
 //   GET  /settings                                          the settings page every edition shares
 //   /api/settings, /api/settings/values, /api/{sources,topics}, /api/account/..., /static/...
-//                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043)
+//                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043);
+//                                                           its fonts, /static/fonts/*.woff2, to anyone
 //   POST /account/cancel                                    the end of a pending deletion (hosted_account.js, ADR-0061)
 //   while the tenant's deletion is pending, every page above is the page that cancels it, and
 //   every JSON route and file is refused
@@ -83,7 +84,7 @@ import { ONBOARDING_PAGE, isOnboardingApi } from "./hosted_onboarding.js";
 import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
 import { ARCHIVE_PAGE, INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
-import { SHARED_PAGE, isSharedPath } from "./hosted_shared_settings.js";
+import { SHARED_PAGE, isFontPath, isSharedPath, serveFont } from "./hosted_shared_settings.js";
 import { MCP_PATH, connectCommand, handleMcp, newMcpToken } from "./hosted_mcp.js";
 import { handleVote } from "./hosted_vote.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
@@ -421,6 +422,7 @@ const isPage = (path) =>
 async function readerRoute(request, url, env, deps) {
   if (isPage(url.pathname)) return siteRequest(request, url.pathname, deps);
   if (isOnboardingApi(url.pathname)) return onboardingRequest(request, url.pathname, deps);
+  if (isFontPath(url.pathname)) return serveFont(request, url.pathname);
   if (isSharedPath(url.pathname)) return sharedRequest(request, url.pathname, deps);
   if (LOGIN_PATHS.has(url.pathname)) return handleLogin(request, deps.login);
   if (ACCOUNT_PATHS.has(url.pathname)) return accountRequest(request, url.pathname, deps);

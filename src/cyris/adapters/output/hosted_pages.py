@@ -72,6 +72,11 @@ class ReaderSiteLinks(SiteLinks):
 
     archive = ARCHIVE_PAGE
     favicon = f"/{FAVICON.name}"
+    # The hosted Worker's own copy, which every tenant's pages share.
+    fonts = "/static/fonts/"
+
+    def assets(self) -> dict[str, bytes]:
+        return {FAVICON.name: FAVICON.read_bytes()}
 
     def issue(self, date: str, period: str) -> str:
         """`/<YYYYMMDD>-<n>`. Raises ValueError for a period with no number: no URL serves it."""

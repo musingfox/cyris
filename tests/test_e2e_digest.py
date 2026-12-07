@@ -14,9 +14,8 @@ parser, and ids the model rewrote. `TestSelfChecks` proves the checks can fail.
 import copy
 import hashlib
 import json
-import mimetypes
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -46,6 +45,7 @@ pytestmark = pytest.mark.e2e
 TIMEZONE = "Asia/Taipei"
 WINDOW_HOURS = 24
 MODEL = default_model("gemini")
+PAGE_TYPES = {".html": "text/html", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
 DEEP = SourceConfig(name="E2E Deep", url="https://deep.e2e.test/feed", lane=Lane.READ, tags=["ai"])
 WIRE = SourceConfig(
@@ -746,6 +746,8 @@ def test_pages_receives_every_file_of_the_site_once(receipts) -> None:
         f"/{receipts.slug}-raw.html",
         "/index.html",
         "/favicon.svg",
+        "/fonts/Geist-Variable.woff2",
+        "/fonts/GeistMono-Variable.woff2",
     }
     deployment = only(receipts.records, "pages_deployment_create")
     assert deployment["form"]["branch"] == "main"
@@ -758,8 +760,7 @@ def test_pages_receives_every_file_of_the_site_once(receipts) -> None:
     for asset in json_body(upload):
         path = path_of[asset["key"]]
         assert asset["base64"] is True, path
-        assert asset["metadata"] == {"contentType": mimetypes.guess_type(path)[0]}, path
-    assert {mimetypes.guess_type(p)[0] for p in manifest} == {"text/html", "image/svg+xml"}
+        assert asset["metadata"] == {"contentType": PAGE_TYPES[PurePosixPath(path).suffix]}, path
     upsert = only(receipts.records, "pages_upsert_hashes")
     assert sorted(json_body(upsert)["hashes"]) == sorted(manifest.values())
     # The manifest D1 keeps for the next deploy is the one this deploy named.

@@ -183,9 +183,10 @@ export async function signOutAll(account) {
 
 // The account pages: the pending page and the page a link opens with no session. Neither is the
 // settings page, so each carries the built style.css itself, inline, with its own layout after it
-// (docs/design/ui-language.md §6 *account*), and loads nothing but the fonts every page loads.
+// (docs/design/ui-language.md §6 *account*), and loads nothing but this Worker's fonts.
 
 const STYLE =
+  BUILT.files["/static/fonts/fonts.css"].body +
   BUILT.files["/static/style.css"].body +
   "\nbody { font-size: calc(14px * var(--type-scale)); line-height: 1.6; min-height: 100vh; }" +
   "\na { color: inherit; }" +
@@ -254,25 +255,21 @@ const sha256Base64 = async (text) =>
 let hashes;
 
 // Each account page's policy: its one style block and, on the link page, its one script, by their
-// hashes; the fonts as every page loads them; fetches and form posts to this origin alone.
+// hashes; the fonts, fetches and form posts to this origin alone.
 export async function accountPolicy() {
   hashes ??= Promise.all([sha256Base64(STYLE), sha256Base64(LINK_SCRIPT)]);
   const [style, script] = await hashes;
   return [
     "default-src 'none'",
     `script-src 'sha256-${script}'`,
-    `style-src 'sha256-${style}' https://fonts.googleapis.com`,
-    "font-src https://fonts.gstatic.com",
+    `style-src 'sha256-${style}'`,
+    "font-src 'self'",
     "connect-src 'self'",
     "form-action 'self'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
   ].join("; ");
 }
-
-const FONTS =
-  '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
-  '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">';
 
 // One account page: the site bar, whose one link is `nav`, the page head and `body`. Its forms
 // post with this origin: every response is `Referrer-Policy: no-referrer`, under which a browser
@@ -283,7 +280,7 @@ async function accountPage({ tag, t, title, body, nav, script = false, status = 
     '<meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="dark">' +
     '<meta name="referrer" content="same-origin">' +
     `<title>${escape(title)}</title><meta name="description" content="${escape(t("account.intro"))}">` +
-    `${FONTS}<style>${STYLE}</style></head><body>` +
+    `<style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +
     '<a class="brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span class="brand-name">Cyris</span></a>' +
     `<nav class="site-nav" aria-label="${escape(t("site.nav"))}">${nav}</nav></div></header>` +

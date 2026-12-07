@@ -63,6 +63,9 @@ INTEREST_PATH = "/interest"
 # A copy of website/assets/favicon.svg, because the image ships `src/` only.
 # grade A: the upstream project's icon, which a fork's pages still carry.
 FAVICON = Path(__file__).parent / "favicon.svg"
+# The two faces and the stylesheet that declares them; `TriageServer` serves them as /static/fonts/.
+FONTS = Path(__file__).parents[2] / "entrypoints" / "static" / "fonts"
+FONT_FILES = (FONTS / "Geist-Variable.woff2", FONTS / "GeistMono-Variable.woff2")
 TEMPLATES = Path(__file__).parent / "templates"
 
 
@@ -83,6 +86,12 @@ def _href(url: str) -> str | None:
 def _html_lang(value: str) -> str:
     """`value` as a `lang` attribute: the tag itself, or "" (HTML's unknown) for anything else."""
     return value if value and _LANGUAGE_TAG.fullmatch(value) else ""
+
+
+@functools.cache
+def _font_faces(directory: str) -> Markup:
+    css = (FONTS / "fonts.css").read_text(encoding="utf-8")
+    return Markup(css[css.index("@font-face") :].replace("/static/fonts/", directory))
 
 
 @functools.cache
@@ -226,6 +235,18 @@ class SiteLinks:
 
     archive = "index.html"
     favicon = "favicon.svg"
+    # Not `/static/fonts/`: the app Worker sends `/static/` to the container, which no page view
+    # may wake, so a Pages site carries its own copy here, and the local server answers it too.
+    fonts = "fonts/"
+
+    def font_faces(self) -> Markup:
+        """The `@font-face` rules of a page, from this site's own fonts."""
+        return _font_faces(self.fonts)
+
+    def assets(self) -> dict[str, bytes]:
+        """Files every deployment of the site carries beside its pages, by file name."""
+        published = {FAVICON.name: FAVICON, **{f"{self.fonts}{f.name}": f for f in FONT_FILES}}
+        return {name: path.read_bytes() for name, path in published.items()}
 
     def issue(self, date: str, period: str) -> str:
         return HtmlDigestWriter.digest_filename(date, period)
@@ -357,10 +378,9 @@ class HtmlDigestWriter:
         """The environment of the pages about the deployment, worded in the current setting."""
         return environment(self.language)
 
-    @staticmethod
-    def site_assets() -> dict[str, bytes]:
+    def site_assets(self) -> dict[str, bytes]:
         """Files every deployment of the site carries beside its pages, by file name."""
-        return {FAVICON.name: FAVICON.read_bytes()}
+        return self.links.assets()
 
     def render(self, content: DigestContent, raw_page: bool = False, degraded: bool = False) -> str:
         """Transform DigestContent into complete HTML document.
@@ -441,7 +461,9 @@ class HtmlDigestWriter:
 
         self.write_index(self.output_dir, content=content)
         for name, data in self.site_assets().items():
-            (self.output_dir / name).write_bytes(data)
+            asset = self.output_dir / name
+            asset.parent.mkdir(exist_ok=True)
+            asset.write_bytes(data)
 
         return file_path
 

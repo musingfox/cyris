@@ -13,5 +13,6 @@ SHA-256, so a replacement is a visible change:
 - `GeistMono-Variable.woff2`: `5d93ee62680bbec1abc5405c2658311f9396f6f9a821ef8551ec463887e600d4`
 
 `fonts.css` declares the two faces; `onboarding.html.j2`, `settings.html.j2` and `labels.html.j2`
-link it before `style.css`. Replace a file only by taking a new pinned version of the package and
+link it before `style.css`, and the published pages and the hosted account page carry its rules
+inline (`SiteLinks.font_faces` in `html_digest.py`, `hosted_account.js`). Replace a file only by taking a new pinned version of the package and
 updating the version and hashes here.

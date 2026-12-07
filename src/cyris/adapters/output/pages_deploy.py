@@ -37,6 +37,8 @@ import httpx
 from blake3 import blake3
 
 logger = logging.getLogger(__name__)
+# Python knows no type for it before 3.14, and the image has no /etc/mime.types to read one from.
+mimetypes.add_type("font/woff2", ".woff2")
 
 API_ROOT = "https://api.cloudflare.com/client/v4"
 # ponytail: every deploy names every file, and the upload token caps a deployment

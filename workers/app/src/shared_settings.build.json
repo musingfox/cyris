@@ -43,8 +43,8 @@
  "files": {
   "/static/fonts/fonts.css": {
    "type": "text/css; charset=utf-8",
-   "body": "/* The two faces every page served from here draws with, so the page requests no third party for\n   a font. Variable files, so one file per family holds every weight the pages use; the OFL\n   licence is beside them (Geist.LICENSE). The published digest pages are standalone files on\n   Pages that cannot link /static/, so they keep their own font link. */\n@font-face {\n    font-family: 'Geist';\n    font-style: normal;\n    font-weight: 100 900;\n    font-display: swap;\n    src: url(/static/fonts/Geist-Variable.woff2) format('woff2');\n}\n@font-face {\n    font-family: 'Geist Mono';\n    font-style: normal;\n    font-weight: 100 900;\n    font-display: swap;\n    src: url(/static/fonts/GeistMono-Variable.woff2) format('woff2');\n}\n",
-   "etag": "\"8a0a2193d6b6c2daa3650da323e5a263\""
+   "body": "/* The two faces every page draws with, so the page requests no third party for a font. Variable\n   files, so one file per family holds every weight the pages use; the OFL licence is beside them\n   (Geist.LICENSE). A reader's page carries these rules inline, with the directory its own site\n   serves the files from (`SiteLinks.font_faces`). */\n@font-face {\n    font-family: 'Geist';\n    font-style: normal;\n    font-weight: 100 900;\n    font-display: swap;\n    src: url(/static/fonts/Geist-Variable.woff2) format('woff2');\n}\n@font-face {\n    font-family: 'Geist Mono';\n    font-style: normal;\n    font-weight: 100 900;\n    font-display: swap;\n    src: url(/static/fonts/GeistMono-Variable.woff2) format('woff2');\n}\n",
+   "etag": "\"797d914737da1b781169d0e2f720012e\""
   },
   "/static/i18n.js": {
    "type": "text/javascript; charset=utf-8",

@@ -508,8 +508,19 @@ function servePage(request, tag, token, form) {
   });
 }
 
+// The fonts every page draws in, to anyone: a tenant's page is sandboxed to an opaque origin
+// (ADR-0033), so its browser asks for them cross-origin and with no cookie. They are public files.
+export const isFontPath = (path) => Object.hasOwn(FONTS.files, path);
+
+export function serveFont(request, path) {
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ error: `${path} takes GET` }, 405);
+  const response = serveStatic(request, path);
+  response.headers.set("Access-Control-Allow-Origin", "*");
+  return response;
+}
+
 // One built /static/ file, kept by the browser and asked for again each time, as TriageServer
-// serves /static/ (`no-cache` with an ETag); private, since only a session reaches it.
+// serves /static/ (`no-cache` with an ETag); private, since only a session reaches all but the fonts.
 function serveStatic(request, path) {
   const file = [BUILT.files, FONTS.files].find((files) => Object.hasOwn(files, path))?.[path];
   if (!file) return json({ error: "not found" }, 404);

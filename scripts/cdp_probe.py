@@ -446,7 +446,8 @@ const settled = async (condition) => {
   }
   throw new Error(`page never settled: ${condition}`);
 };
-// Fonts come from Google; a driver reads layout or state, not type, and waits on nothing.
+// A page published before the fonts were Cyris's own asks Google for them.
+// A driver reads layout or state, not type, and waits on nothing.
 const blockFonts = () => call('Network.setBlockedURLs',
   { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] });
 await new Promise((resolve, reject) => {
@@ -720,7 +721,7 @@ def require_node() -> None:
 
 
 @contextlib.contextmanager
-def chromium(browser: str) -> Iterator[str]:
+def chromium(browser: str, web_fonts: bool = False) -> Iterator[str]:
     with (
         tempfile.TemporaryDirectory(prefix="cdp-probe-chromium-") as profile,
         tempfile.TemporaryFile() as log,
@@ -732,7 +733,7 @@ def chromium(browser: str) -> Iterator[str]:
                 "--headless",
                 f"--user-data-dir={profile_dir}",
                 "--remote-debugging-port=0",
-                "--disable-remote-fonts",
+                *([] if web_fonts else ["--disable-remote-fonts"]),
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--disable-gpu",
