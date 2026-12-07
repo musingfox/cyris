@@ -695,7 +695,10 @@ Preview*.
 **The container's stdout is the only log, and it is kept for seven days.** `[observability]` in
 `wrangler.toml` sends it to Workers Logs; without that block a finished run's output exists
 nowhere. `run_digest` emits one `run_summary` JSON line per run on every path, the exception one
-included, so "what happened last night" is one query rather than an inference. A longer retention
+included, so "what happened last night" is one query rather than an inference. Its
+`stage_seconds` holds the seconds of each stage the run reached (a stage it skipped has no key),
+and `llm_timings` each model call's seconds and output tokens in call order, so the 900 second
+limit can be read stage by stage (`service_layer/stage_clock.py`, `adapters/llm_timing.py`). A longer retention
 can read this stream later without changing what writes it. Every hosted tenant's line names its
 tenant, since all of them share one stream (ADR-0035). The `run` role prints one `egress_probe`
 line before every tick because placement moves between runs: from 2026-09-08 every Gemini call

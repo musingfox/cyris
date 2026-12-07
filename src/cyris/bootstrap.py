@@ -493,6 +493,10 @@ class Deps:
     # optional callable: takes nothing and returns `cpu_seconds` and `peak_rss_bytes`,
     # which the run adds to its summary as it ends. None leaves the summary without them.
     process_usage: Callable[[], dict[str, float | int]] | None = None
+    # optional callable: takes nothing and returns each model call's seconds and output tokens,
+    # in call order, which the run adds to its summary as `llm_timings`. None where there is no
+    # model; None changes nothing.
+    llm_timings: Callable[[], list[dict[str, float | int | None]]] | None = None
     # optional callable: a hosted run's AI spend (ADR-0038): charges what the run's metered
     # LLM, embedder and Clef spent to the tenant's month as the run ends, failed or not, and
     # returns it for the summary. None outside a hosted tenant's run, which changes nothing.
@@ -834,6 +838,14 @@ def build_deps(
     if paused:
         # The plain list, by the path a missing client takes; the issue says why (`ai_paused`).
         llm = embedder = ask_clef = None
+    llm_timings = None
+    if llm is not None:
+        # Under the meter, which a hosted run's wiring is held to (ADR-0038): the meter's own
+        # bookkeeping is not model time.
+        from cyris.adapters.llm_timing import TimedLLM
+
+        llm = TimedLLM(llm)
+        llm_timings = llm.timings
     if ledger is not None:
         # Every model call, embedding and Clef question the tenant's run makes is metered as
         # it is made and charged to the tenant's month as the run ends (ADR-0038).
@@ -887,6 +899,7 @@ def build_deps(
         ask_clef=ask_clef,
         lengthen_articles=lengthen_articles,
         process_usage=process_usage.read_process_usage if process_usage.available() else None,
+        llm_timings=llm_timings,
         record_spend=record_spend,
         ai_paused=paused or None,
         publish_interest=publish_interest,

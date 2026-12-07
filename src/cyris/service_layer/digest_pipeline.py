@@ -2,7 +2,7 @@
 
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, MutableMapping, Sequence
 from datetime import datetime
 
 from cyris.domain.models import (
@@ -30,6 +30,7 @@ from cyris.service_layer.filtering import filter_articles, sections_by_topic
 from cyris.service_layer.ports import LLMClient
 from cyris.service_layer.sand_lines import write_sand_lines
 from cyris.service_layer.schedule import Period
+from cyris.service_layer.stage_clock import timed
 from cyris.service_layer.summarize import (
     build_follow_sections,
     explain_follow_articles,
@@ -102,6 +103,7 @@ class DigestPipeline:
         date: str | None = None,
         recent_topics: Sequence[TopicSummary] = (),
         recent_expires: Mapping[str, datetime] | None = None,
+        stage_seconds: MutableMapping[str, float] | None = None,
     ) -> ProcessResult:
         """Process articles through lane-based pipeline.
 
@@ -122,10 +124,13 @@ class DigestPipeline:
             recent_topics: The earlier topics an article of this issue may join.
             recent_expires: When each of `recent_topics` leaves the recent list, by id;
                 None means none has a vote, so the newest leaves last.
+            stage_seconds: Takes the seconds of each stage that runs: filter, sand_line,
+                summarize, explain and preference. Added to as each stage ends or raises.
 
         Returns:
             ProcessResult with content and URL classification.
         """
+        seconds = stage_seconds if stage_seconds is not None else {}
         today = date or now_in_timezone(timezone).strftime("%Y-%m-%d")
         source_names = {a.source_name for a in articles}
 
@@ -163,49 +168,53 @@ class DigestPipeline:
 
         topics = TopicBook(recent_topics, date=today, period=period, expires=recent_expires)
         # Every lane, since every article needs a topic; only the skim lane can be left out.
-        filtered = await filter_articles(
-            [*skim_lane, *read_lane, *follow_lane],
-            self._llm,
-            usage=usage,
-            article_scores=article_scores,
-            topics=topics,
-            filter_snippet_length=self.filter_snippet_length,
-            output_language=self.output_language,
-            style_prompt=self.style_prompt,
-        )
+        with timed(seconds, "filter"):
+            filtered = await filter_articles(
+                [*skim_lane, *read_lane, *follow_lane],
+                self._llm,
+                usage=usage,
+                article_scores=article_scores,
+                topics=topics,
+                filter_snippet_length=self.filter_snippet_length,
+                output_language=self.output_language,
+                style_prompt=self.style_prompt,
+            )
         news_clusters, headlines = sections_by_topic(filtered, topics, skim_lane, article_scores)
         for article in (*read_lane, *follow_lane):
             topics.ensure(article.url, article.title)
-        sand_lines = await write_sand_lines(
-            news_clusters,
-            self._llm,
-            usage,
-            output_language=self.output_language,
-            style_prompt=self.style_prompt,
-        )
+        with timed(seconds, "sand_line"):
+            sand_lines = await write_sand_lines(
+                news_clusters,
+                self._llm,
+                usage,
+                output_language=self.output_language,
+                style_prompt=self.style_prompt,
+            )
 
-        summaries = await summarize_articles(
-            read_lane,
-            self._llm,
-            usage=usage,
-            snippet_length=self.summarize_snippet_length,
-            article_scores=article_scores,
-            output_language=self.output_language,
-            style_prompt=self.style_prompt,
-        )
+        with timed(seconds, "summarize"):
+            summaries = await summarize_articles(
+                read_lane,
+                self._llm,
+                usage=usage,
+                snippet_length=self.summarize_snippet_length,
+                article_scores=article_scores,
+                output_language=self.output_language,
+                style_prompt=self.style_prompt,
+            )
 
         # Follow lane: grouped by source, never scored or filtered; explained only when
         # the reader asked for it.
         explanations = None
         if self.summarize_follow and self._llm is not None and follow_lane:
-            explanations = await explain_follow_articles(
-                follow_lane,
-                self._llm,
-                usage=usage,
-                snippet_length=self.summarize_snippet_length,
-                output_language=self.output_language,
-                style_prompt=self.style_prompt,
-            )
+            with timed(seconds, "explain"):
+                explanations = await explain_follow_articles(
+                    follow_lane,
+                    self._llm,
+                    usage=usage,
+                    snippet_length=self.summarize_snippet_length,
+                    output_language=self.output_language,
+                    style_prompt=self.style_prompt,
+                )
         follow_sections = build_follow_sections(follow_lane, explanations)
 
         _stamp_tags(summaries, article_tags or {})
@@ -273,7 +282,10 @@ class DigestPipeline:
                 )
                 for url in entry.urls
             )
-            scores = await preference([by_url[u] for u in kept_urls if u in by_url], issue_topics)
+            with timed(seconds, "preference"):
+                scores = await preference(
+                    [by_url[u] for u in kept_urls if u in by_url], issue_topics
+                )
         content = order_by_preference(laid_out, scores)
         moves = None if scores is None else preference_moves(laid_out, content)
         # Stories show a picture, on the sections `layer_by_lane` makes pebbles of, and
