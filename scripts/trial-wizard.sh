@@ -475,7 +475,7 @@ receipts() {
     echo "CYRIS_STORE_BACKEND=d1"
     echo "CYRIS_HTML_OUTPUT_ENABLED=true"
     echo "CYRIS_PROMOTE_PUBLISH_ENABLED=true"
-    grep -E '^(CYRIS_STORE_DATABASE_ID|CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_API_TOKEN|CYRIS_PROMOTE_PAGES_PROJECT|GEMINI_API_KEY|CYRIS_RSS_WORKER_URL|CYRIS_NEWSLETTER_WORKER_URL|CYRIS_WORKER_TOKEN|CYRIS_PROMOTE_WORKER_URL|CYRIS_PROMOTE_TOKEN)=' "$APP_ENV"
+    grep -E '^(CYRIS_STORE_DATABASE_ID|CLOUDFLARE_ACCOUNT_ID|CLOUDFLARE_API_TOKEN|CYRIS_PROMOTE_PAGES_PROJECT|GEMINI_API_KEY|CYRIS_RSS_WORKER_URL|CYRIS_NEWSLETTER_WORKER_URL|CYRIS_WORKER_TOKEN|CYRIS_PROMOTE_WORKER_URL|CYRIS_PROMOTE_SYNC_TOKEN)=' "$APP_ENV"
     grep -E '^(CYRIS_ACCESS_CLIENT_ID|CYRIS_ACCESS_CLIENT_SECRET)=' "$ACCESS_ENV"
   } > "$dir/.env"
   (cd "$dir" && env -i HOME="$HOME" PATH="$PATH" uv run --project "$REPO" cyris doctor --deployment "https://$SLUG.$DOMAIN") || warn "doctor exited non-zero; read the lines above"
@@ -697,13 +697,11 @@ stage_9() {
 # ── 10 ────────────────────────────────────────────────────────────────────
 stage_10() {
   stage "Deploy the vote Worker"
-  TRIAL_PROMOTE_TOKEN=$(fileval "$PROMOTE_ENV" PROMOTE_TOKEN)
-  if [[ -z "$TRIAL_PROMOTE_TOKEN" ]]; then
-    TRIAL_PROMOTE_TOKEN=$(openssl rand -hex 32)
-    printf 'PROMOTE_TOKEN=%s\n' "$TRIAL_PROMOTE_TOKEN" > "$PROMOTE_ENV"
-    printf '  %s✓%s new vote token → %s\n' "$GREEN" "$RESET" "$PROMOTE_ENV"
+  if [[ -z "$(fileval "$PROMOTE_ENV" PROMOTE_VOTE_TOKEN)" || -z "$(fileval "$PROMOTE_ENV" PROMOTE_SYNC_TOKEN)" ]]; then
+    printf 'PROMOTE_VOTE_TOKEN=%s\nPROMOTE_SYNC_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > "$PROMOTE_ENV"
+    printf '  %s✓%s new vote and sync tokens → %s\n' "$GREEN" "$RESET" "$PROMOTE_ENV"
   else
-    note "Keeping the vote token in $PROMOTE_ENV."
+    note "Keeping the vote and sync tokens in $PROMOTE_ENV."
   fi
   local rc=0
   gated promote "Deploy the vote Worker with $PROMOTE_CFG?" \
@@ -743,8 +741,9 @@ stage_11() {
   in_file "$APP_ENV" write_env CLOUDFLARE_ACCOUNT_ID "$ACCOUNT_ID"
   in_file "$APP_ENV" write_env CYRIS_PROMOTE_PAGES_PROJECT "$TRIAL_PAGES_PROJECT"
   in_file "$APP_ENV" write_env CYRIS_PROMOTE_WORKER_URL "$TRIAL_PROMOTE_URL"
-  in_file "$APP_ENV" write_env CYRIS_PROMOTE_TOKEN "$(fileval "$PROMOTE_ENV" PROMOTE_TOKEN)"
-  for k in CLOUDFLARE_API_TOKEN GEMINI_API_KEY CYRIS_PROMOTE_TOKEN CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD; do
+  in_file "$APP_ENV" write_env CYRIS_PROMOTE_VOTE_TOKEN "$(fileval "$PROMOTE_ENV" PROMOTE_VOTE_TOKEN)"
+  in_file "$APP_ENV" write_env CYRIS_PROMOTE_SYNC_TOKEN "$(fileval "$PROMOTE_ENV" PROMOTE_SYNC_TOKEN)"
+  for k in CLOUDFLARE_API_TOKEN GEMINI_API_KEY CYRIS_PROMOTE_VOTE_TOKEN CYRIS_PROMOTE_SYNC_TOKEN CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD; do
     [[ -n "$(fileval "$APP_ENV" "$k")" ]] || die "$k is empty in $APP_ENV."
   done
   grep -qx "CYRIS_STORE_DATABASE_ID=$TRIAL_D1_ID" "$APP_ENV" || die "CYRIS_STORE_DATABASE_ID mismatch in $APP_ENV."

@@ -221,7 +221,9 @@ def rig(tmp_path: Path):
         (repo / f".env.trial-{SLUG}").write_text(
             f"CLOUDFLARE_API_TOKEN={TOKEN}\nGEMINI_API_KEY=g\nCYRIS_STORE_DATABASE_ID={D1_ID}\n"
         )
-        (repo / f".env.trial-{SLUG}-promote").write_text("PROMOTE_TOKEN=p\n")
+        (repo / f".env.trial-{SLUG}-promote").write_text(
+            "PROMOTE_VOTE_TOKEN=v\nPROMOTE_SYNC_TOKEN=s\n"
+        )
         (repo / f".env.trial-{SLUG}.access").write_text(
             "CYRIS_ACCESS_CLIENT_ID=cid\nCYRIS_ACCESS_CLIENT_SECRET=sek-9f3\n"
         )

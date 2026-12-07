@@ -323,7 +323,7 @@ def test_a_publishing_rerun_with_nothing_pending_publishes_nothing_and_fails(
 def test_the_regenerate_wiring_has_no_vote_sync(tmp_path: Path, monkeypatch) -> None:
     db = RecordingD1()
     cfg = _config(tmp_path, promote=True)
-    monkeypatch.setenv("CYRIS_PROMOTE_TOKEN", "promote-tok")
+    monkeypatch.setenv("CYRIS_PROMOTE_SYNC_TOKEN", "promote-tok")
     monkeypatch.setattr(bootstrap, "build_d1_client", lambda _cfg: db)
     monkeypatch.setattr(bootstrap, "load_effective_config", lambda *_: cfg)
     real_build_deps = bootstrap.build_deps

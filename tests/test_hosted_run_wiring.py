@@ -82,7 +82,7 @@ EVERY_CHANNEL = {
     "CYRIS_NEWSLETTER_WORKER_URL": "https://newsletter.test",
     "CYRIS_RSS_WORKER_URL": "https://rss.test",
     "CYRIS_WORKER_TOKEN": "worker-tok",
-    "CYRIS_PROMOTE_TOKEN": "promote-tok",
+    "CYRIS_PROMOTE_SYNC_TOKEN": "promote-tok",
     "CYRIS_STORE_DATABASE_ID": "someones-d1",
     "CLOUDFLARE_ACCOUNT_ID": "acct",
     "CLOUDFLARE_API_TOKEN": "api-tok",

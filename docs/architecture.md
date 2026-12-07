@@ -479,9 +479,9 @@ No table here lists the settings; each grade's own home is the list.
   ([ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md)). Neither stands in
   for the other.
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
-  `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, and why the line is
-  published versus secret:
-  [ADR-0008](decisions/0008-worker-bearers-split-by-published-versus-secret.md). The hosted
+  `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, why the promote Worker takes
+  one per route, and why a published one is rotated:
+  [ADR-0072](decisions/0072-a-published-promote-token-is-rotated.md). The hosted
   Worker's secrets stay in that Worker, and a tenant's run container is handed none of them: the
   model keys its model gateway adds to a run's calls are `MODEL_SECRETS` in
   `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets.
@@ -862,8 +862,8 @@ asset, so `<project>.pages.dev` has no copy of it.
 the waiting-for-onboarding state, so `/settings` sends such a deployment to the guided setup; the
 routes are `entrypoints/triage_server.py`'s, and the first issue's key is `first_issue_key` in
 `service_layer/schedule.py`. Votes go through the Worker's same-origin `POST /api/vote`, which
-attaches the promote bearer server-side, so no page carries it
-([ADR-0008](decisions/0008-worker-bearers-split-by-published-versus-secret.md)). How the reader's
+attaches the promote Worker's vote bearer server-side, so no page carries it
+([ADR-0072](decisions/0072-a-published-promote-token-is-rotated.md)). How the reader's
 type size reaches every page:
 [ADR-0013](decisions/0013-reader-type-size-is-injected-by-the-worker.md).
 

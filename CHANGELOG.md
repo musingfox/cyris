@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- The promote Worker takes one bearer per route, compares it in constant time and sends no CORS
+  header. `PROMOTE_VOTE_TOKEN`
+  opens `POST /promote` and `PROMOTE_SYNC_TOKEN` opens `GET /promotions` and `POST /ack`; the
+  single `PROMOTE_TOKEN` opens nothing. On the app Worker they are `CYRIS_PROMOTE_VOTE_TOKEN` and
+  `CYRIS_PROMOTE_SYNC_TOKEN`, in place of `CYRIS_PROMOTE_TOKEN`. A Cloudflare deployment that uses
+  the promote Worker must redeploy it by hand and set the four secrets, which `scripts/rotate_promote_token.sh` does (ADR-0072).
+- `scripts/rotate_promote_token.sh` rotates the promote tokens: it sets a new vote value and a new
+  sync value on the promote Worker and the app Worker, on stdin, and prints them nowhere. The value
+  that pages published before 2026-09-01 carry could queue, read and delete votes, so a Cloudflare
+  deployment that published such pages should run it. Those pages' vote buttons stop working
+  (ADR-0072).
 - `cyris triage-ui` refuses a request that does not name the server, and a write
   from a page it did not serve: another site open in your browser could read your
   settings, spend your LLM key and, on a writable store, save settings through it.

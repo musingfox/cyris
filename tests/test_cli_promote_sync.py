@@ -20,7 +20,7 @@ runner = CliRunner()
 @pytest.fixture
 def config_without_promote(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     monkeypatch.delenv("CYRIS_PROMOTE_WORKER_URL", raising=False)
-    monkeypatch.delenv("CYRIS_PROMOTE_TOKEN", raising=False)
+    monkeypatch.delenv("CYRIS_PROMOTE_SYNC_TOKEN", raising=False)
 
     config_path = tmp_path / "cyris.toml"
     config_path.write_text(

@@ -35,9 +35,9 @@ worker_url = ""                         # or CYRIS_PROMOTE_WORKER_URL
 publish_enabled = false                 # or CYRIS_PROMOTE_PUBLISH_ENABLED
 pages_project = ""                      # or CYRIS_PROMOTE_PAGES_PROJECT
 custom_domain = ""                      # or CYRIS_PROMOTE_CUSTOM_DOMAIN
-# Token via env: CYRIS_PROMOTE_TOKEN — deliberately not CYRIS_WORKER_TOKEN.
-# It stays server-side: readers vote through the app Worker's POST /api/vote,
-# which attaches the token and forwards the vote to the promote Worker.
+# Token via env: CYRIS_PROMOTE_SYNC_TOKEN — deliberately not CYRIS_WORKER_TOKEN.
+# It is the run's bearer for pulling votes. Readers vote through the app Worker's
+# POST /api/vote, which attaches a different bearer (CYRIS_PROMOTE_VOTE_TOKEN).
 
 [newsletter]
 # Optional Cloudflare email-ingestion Worker (see workers/newsletter/).

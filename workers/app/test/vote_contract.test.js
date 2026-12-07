@@ -5,13 +5,14 @@
 import { describe, it, expect } from "vitest";
 import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet } from "jose";
 import { handleRequest } from "../src/router.js";
+import "./timing_safe_equal_stub.js";
 import promote from "../../promote/src/index.js";
 import contract from "./vote_cases.json" with { type: "json" };
 
 const TEAM = "team.example";
 const AUD = "AUD1";
 const PROMOTE_URL = "https://promote.example";
-const PROMOTE_TOKEN = "promote-tok";
+const PROMOTE_VOTE_TOKEN = "promote-vote-tok";
 const { privateKey, publicKey } = await generateKeyPair("RS256");
 const JWK = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "sig" };
 const ACCESS_KEYS = { keySet: createLocalJWKSet({ keys: [JWK] }), issuer: `https://${TEAM}` };
@@ -39,7 +40,7 @@ function deps(queue) {
   return {
     accessKeys: ACCESS_KEYS,
     fetchImpl: (url, init) =>
-      promote.fetch(new Request(url, init), { PROMOTE_TOKEN, PROMOTIONS: queue }),
+      promote.fetch(new Request(url, init), { PROMOTE_VOTE_TOKEN, PROMOTE_SYNC_TOKEN: "promote-sync-tok", PROMOTIONS: queue }),
   };
 }
 
@@ -48,7 +49,7 @@ const ENV = {
   CYRIS_ACCESS_AUD: AUD,
   DIGEST_ORIGIN: "https://p.pages.dev",
   CYRIS_PROMOTE_WORKER_URL: PROMOTE_URL,
-  CYRIS_PROMOTE_TOKEN: PROMOTE_TOKEN,
+  CYRIS_PROMOTE_VOTE_TOKEN: PROMOTE_VOTE_TOKEN,
 };
 
 // A probe carries no body; every other case sends its body as JSON, `null` included.

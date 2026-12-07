@@ -99,7 +99,7 @@ CF = "https://api.cloudflare.com/client/v4"
 D1_URL = f"{CF}/accounts/{harness.ACCOUNT_ID}/d1/database/{harness.DATABASE_ID}/query"
 CF_AUTH = {"Authorization": f"Bearer {harness.CF_TOKEN}"}
 WORKER_AUTH = {"Authorization": f"Bearer {harness.WORKER_TOKEN}"}
-PROMOTE_AUTH = {"Authorization": f"Bearer {harness.PROMOTE_TOKEN}"}
+PROMOTE_AUTH = {"Authorization": f"Bearer {harness.PROMOTE_SYNC_TOKEN}"}
 RSS_URL = f"https://{harness.HOSTS['rss_host']}/articles"
 RSS_CASES = json.loads(
     (Path(__file__).parents[1] / "workers" / "rss" / "test" / "articles-window.json").read_text()
