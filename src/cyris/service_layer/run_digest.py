@@ -26,6 +26,7 @@ from cyris.service_layer.fetching import fetch_all_articles
 from cyris.service_layer.ports import EmbeddingRejectedError
 from cyris.service_layer.schedule import PERIOD_ORDER, Period, is_latest_issue
 from cyris.service_layer.scoring import score_in_batches, select_scorable
+from cyris.service_layer.stage_clock import timed
 from cyris.service_layer.topic_order import recent_topic_list
 from cyris.service_layer.vote_order import VoteOrder
 from cyris.utils.timezone import now_in_timezone
@@ -310,6 +311,9 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
         "dry_run": options.dry_run,
         # The key D1 `vote_similarity_shadow` rows are stamped with, so the two join.
         "started_at": started_at.isoformat(timespec="seconds"),
+        # Seconds per stage, filled as each stage ends, so a run that died or was cancelled
+        # still says where it was. A stage the run did not reach or skip has no key.
+        "stage_seconds": {},
     }
     # Held here, not read back off `summary["status"]`: a SIGTERM is a
     # CancelledError, which is not an Exception, and that run's status is also
@@ -322,6 +326,14 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
         raise
     finally:
         summary["wall_seconds"] = round(time.monotonic() - started, 2)
+        summary["stage_seconds"] = {
+            stage: round(seconds, 2) for stage, seconds in summary["stage_seconds"].items()
+        }
+        if deps.llm_timings is not None:
+            try:
+                summary["llm_timings"] = deps.llm_timings()
+            except Exception as e:  # noqa: BLE001 - a failed read must not replace the run's result
+                logger.error("Failed to read the model call timings: %s", e)
         if deps.process_usage is not None:
             try:
                 summary.update(deps.process_usage())
@@ -512,6 +524,9 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     store = deps.store
     progress = deps.on_progress
 
+    def stage(name: str):
+        return timed(summary["stage_seconds"], name)
+
     tz = cfg.app.general.timezone
     notify = cfg.app.notify
     now = now_in_timezone(tz)
@@ -537,14 +552,16 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     # is often one with nothing new, and it still owes the site that issue.
     if not options.dry_run and options.rerun_of is None:
         try:
-            _republish_missing(deps, summary, chooses_no_llm=llm_cfg.chooses_no_llm)
+            with stage("republish"):
+                _republish_missing(deps, summary, chooses_no_llm=llm_cfg.chooses_no_llm)
         except Exception as e:
             logger.error("Failed to check for unpublished issues: %s", e)
 
     # Pull promote-button clicks from the cloud Worker (non-blocking on failure)
     if deps.sync_promotions is not None and options.rerun_of is None:
         try:
-            synced = await asyncio.to_thread(deps.sync_promotions)
+            with stage("sync"):
+                synced = await asyncio.to_thread(deps.sync_promotions)
             if synced.votes:
                 progress(f"Synced {synced.votes} digest vote(s).")
             if synced.topic_votes_failed:
@@ -574,12 +591,13 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         load_end = datetime.now(UTC)
     else:
         # Fetch
-        articles, failed_sources = await fetch_all_articles(
-            fetch_sources=deps.fetch_sources,
-            after=window_start,
-            before=now,
-            sources=cfg.sources,
-        )
+        with stage("fetch"):
+            articles, failed_sources = await fetch_all_articles(
+                fetch_sources=deps.fetch_sources,
+                after=window_start,
+                before=now,
+                sources=cfg.sources,
+            )
 
         summary["fetched"] = len(articles)
         summary["failed_sources"] = failed_sources
@@ -590,9 +608,13 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         # An empty fetch still leaves the window's stored rows to process: a local
         # install's hourly `cyris ingest` stores what a feed dropped before this hour.
         state_filter = None if options.force else ArticleState.PENDING
-        if not articles and not store.load_by_time_range(
-            start=window_start, end=datetime.now(UTC), state_filter=state_filter
-        ):
+        stored_in_window = None
+        if not articles:
+            with stage("load"):
+                stored_in_window = store.load_by_time_range(
+                    start=window_start, end=datetime.now(UTC), state_filter=state_filter
+                )
+        if not articles and not stored_in_window:
             logger.warning("No articles found in time window")
             progress("No articles found. Nothing to process.")
             summary["status"] = "no_articles"
@@ -600,7 +622,8 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
 
         # Save articles to store
         if articles and not options.dry_run:
-            save_result = store.save(articles)
+            with stage("save"):
+                save_result = store.save(articles)
             logger.info(
                 "Saved %d new articles to store (%d skipped duplicates)",
                 save_result.saved_count,
@@ -612,10 +635,13 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         # take a fresh end bound so this run's own articles are included.
         load_end = datetime.now(UTC)
         # Score unscored PENDING non-news articles
-        pending_articles = _newest(
-            store.load_by_time_range(start=window_start, end=load_end, state_filter=state_filter),
-            cfg.app.digest.max_articles_per_digest,
-        )
+        with stage("load"):
+            pending_articles = _newest(
+                store.load_by_time_range(
+                    start=window_start, end=load_end, state_filter=state_filter
+                ),
+                cfg.app.digest.max_articles_per_digest,
+            )
 
         scorable = select_scorable(pending_articles, force=options.force)
 
@@ -642,14 +668,15 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     if scorable and deps.llm is not None:
         progress(f"Scoring {len(scorable)} articles...")
         try:
-            usage = await score_in_batches(
-                scorable,
-                deps.llm,
-                snippet_length=cfg.app.digest.scoring_snippet_length,
-                progress=progress,
-                persist=persist_scores,
-                persist_tags=persist_tags,
-            )
+            with stage("scoring"):
+                usage = await score_in_batches(
+                    scorable,
+                    deps.llm,
+                    snippet_length=cfg.app.digest.scoring_snippet_length,
+                    progress=progress,
+                    persist=persist_scores,
+                    persist_tags=persist_tags,
+                )
             total_usage.merge(usage)
         except Exception:
             logger.warning("Scoring failed; continuing without scores", exc_info=True)
@@ -664,10 +691,13 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
             for a in pending_articles
         ]
     else:
-        pending_articles = _newest(
-            store.load_by_time_range(start=window_start, end=load_end, state_filter=state_filter),
-            cfg.app.digest.max_articles_per_digest,
-        )
+        with stage("load"):
+            pending_articles = _newest(
+                store.load_by_time_range(
+                    start=window_start, end=load_end, state_filter=state_filter
+                ),
+                cfg.app.digest.max_articles_per_digest,
+            )
 
     # Vote similarity runs over every candidate, not just the scored ones: the
     # scorer skips news, and the class that drew the first downvote is news-tagged.
@@ -675,13 +705,14 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     if cfg.app.vote_similarity.enabled and deps.embedder is not None:
         from cyris.service_layer.vote_similarity import judge_by_votes
 
-        similarity = await judge_by_votes(
-            store,
-            deps.embedder,
-            pending_articles,
-            max_seeds=cfg.app.vote_similarity.max_seeds,
-            topics=deps.topic_store,
-        )
+        with stage("similarity"):
+            similarity = await judge_by_votes(
+                store,
+                deps.embedder,
+                pending_articles,
+                max_seeds=cfg.app.vote_similarity.max_seeds,
+                topics=deps.topic_store,
+            )
         # `Embedder.usage` exists because `embed-compare` needs it; until this
         # line a digest run embedded ~600 texts and reported none of it.
         summary["embedding"] = deps.embedder.usage.as_dict()
@@ -765,14 +796,15 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         from cyris.service_layer.tracking import track_topics
 
         try:
-            tracking = await track_topics(
-                deps.embedder,
-                deps.embedding_model,
-                cfg.tracked_topics,
-                pending_articles,
-                # The titles vote similarity already embedded this run, by URL.
-                known=similarity.candidate_vectors if similarity else {},
-            )
+            with stage("tracking"):
+                tracking = await track_topics(
+                    deps.embedder,
+                    deps.embedding_model,
+                    cfg.tracked_topics,
+                    pending_articles,
+                    # The titles vote similarity already embedded this run, by URL.
+                    known=similarity.candidate_vectors if similarity else {},
+                )
         except Exception as e:
             logger.error("Topic tracking failed, digest continues without it: %s", e)
             summary["tracking_error"] = str(e)
@@ -806,10 +838,11 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     # the score stays on the feed's text; the longer text is never saved.
     if deps.lengthen_articles is not None:
         try:
-            digest_articles = await deps.lengthen_articles(
-                digest_articles,
-                summarize_snippet_length=cfg.app.digest.summarize_snippet_length,
-            )
+            with stage("lengthen"):
+                digest_articles = await deps.lengthen_articles(
+                    digest_articles,
+                    summarize_snippet_length=cfg.app.digest.summarize_snippet_length,
+                )
         except Exception as e:
             logger.error("Reading article pages failed, the run keeps feed text: %s", e)
             summary["article_pages_error"] = str(e)
@@ -851,6 +884,7 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         preference=order,
         recent_topics=recent_topics,
         recent_expires=recent_expires,
+        stage_seconds=summary["stage_seconds"],
     )
     content = result.content
     content.ai_paused = deps.ai_paused
@@ -872,13 +906,15 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     # window's rows, not leave a previous run's stories looking current.
     if not options.dry_run and deps.story_store is not None:
         try:
-            deps.story_store.save(content.date, content.period, result.story_records)
+            with stage("persist"):
+                deps.story_store.save(content.date, content.period, result.story_records)
         except Exception as e:
             logger.warning("Failed to persist story membership: %s", e)
     if not options.dry_run and deps.topic_store is not None:
         try:
             seen_at = datetime.fromisoformat(summary["started_at"])
-            deps.topic_store.save_topics(content.date, content.period, result.topics, seen_at)
+            with stage("persist"):
+                deps.topic_store.save_topics(content.date, content.period, result.topics, seen_at)
         except Exception as e:
             logger.warning("Failed to persist topics: %s", e)
             summary["topics_error"] = str(e)
@@ -909,7 +945,8 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     # hiccup here cost the period its digest rather than its usage row.
     if not options.dry_run:
         try:
-            deps.log_usage(content)
+            with stage("persist"):
+                deps.log_usage(content)
         except Exception as e:
             logger.error("Failed to log usage: %s", e)
 
@@ -918,9 +955,10 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     publish_failed = False
     raw_page = False
     if options.dry_run:
-        report.rendered = (
-            deps.html_writer.render(content, degraded=degraded) if deps.html_writer else ""
-        )
+        with stage("render"):
+            report.rendered = (
+                deps.html_writer.render(content, degraded=degraded) if deps.html_writer else ""
+            )
     else:
         # Update article states in store — before the raw outputs, so they show
         # this run's verdicts rather than a store snapshot taken one step early.
@@ -930,7 +968,8 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         for url in result.rejected_urls:
             url_to_state[url] = (ArticleState.REJECTED, RejectReason.FILTERED)
 
-        updated_count = store.update_states(url_to_state, digest_date=content.date)
+        with stage("persist"):
+            updated_count = store.update_states(url_to_state, digest_date=content.date)
         logger.info("Updated states for %d articles", updated_count)
 
         # The raw page: what this run judged, plus what is still pending. The 24h
@@ -945,18 +984,20 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
             # Re-read after update_states, as the normal path reloads its window, so the
             # raw page shows this run's verdicts rather than the rows read before scoring.
             try:
-                fresh = {a.url: a for a in store.get_by_urls([a.url for a in inputs])}
+                with stage("load"):
+                    fresh = {a.url: a for a in store.get_by_urls([a.url for a in inputs])}
                 collected = [fresh[a.url] for a in inputs if a.url in fresh]
             except Exception as e:
                 logger.error("Failed to reload the rerun's articles: %s", e)
                 collected = inputs
         else:
             try:
-                collected = [
-                    a
-                    for a in store.load_by_time_range(start=window_start, end=load_end)
-                    if a.url in url_to_state or a.state == ArticleState.PENDING
-                ]
+                with stage("load"):
+                    collected = [
+                        a
+                        for a in store.load_by_time_range(start=window_start, end=load_end)
+                        if a.url in url_to_state or a.state == ArticleState.PENDING
+                    ]
             except Exception as e:
                 logger.error("Failed to load the window's collected articles: %s", e)
 
@@ -966,13 +1007,14 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
             # already sees it and offers its All articles entry. Own try/except:
             # a broken raw page must not cost the digest its publish.
             try:
-                raw = deps.html_writer.write_raw(
-                    content.date,
-                    content.period,
-                    collected,
-                    content.output_language,
-                    started_at=content.started_at,
-                )
+                with stage("render"):
+                    raw = deps.html_writer.write_raw(
+                        content.date,
+                        content.period,
+                        collected,
+                        content.output_language,
+                        started_at=content.started_at,
+                    )
                 progress(f"Raw page written to {raw}")
             except Exception as e:
                 logger.error("Failed to write raw HTML page: %s", e)
@@ -983,7 +1025,8 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         # gets, and a failed publish must not cost the period its content.
         if deps.digest_store is not None:
             try:
-                deps.digest_store.save(content, raw_page=raw_page)
+                with stage("persist"):
+                    deps.digest_store.save(content, raw_page=raw_page)
             except Exception as e:
                 logger.error("Failed to store the digest content: %s", e)
                 summary["digest_store_error"] = str(e)
@@ -992,9 +1035,10 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         # cap and the suppression. Its own guard, so losing it costs the run nothing.
         if deps.digest_input_store is not None and options.rerun_of is None:
             try:
-                deps.digest_input_store.save(
-                    content.date, content.period, [a.url for a in pending_articles]
-                )
+                with stage("persist"):
+                    deps.digest_input_store.save(
+                        content.date, content.period, [a.url for a in pending_articles]
+                    )
             except Exception as e:
                 logger.error("Failed to store the digest inputs: %s", e)
                 summary["digest_inputs_error"] = str(e)
@@ -1008,22 +1052,25 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
                 # No local archive: the pages are built in memory and the site's
                 # file list comes from D1. Nothing here touches the filesystem.
                 try:
-                    pages = _render_site(
-                        deps, content, collected, raw_page=raw_page, degraded=degraded
-                    )
-                    published = (
-                        _publish_verified(deps, pages, slug)
-                        if rerun
-                        else deps.publish_site(pages, slug)
-                    )
+                    with stage("render"):
+                        pages = _render_site(
+                            deps, content, collected, raw_page=raw_page, degraded=degraded
+                        )
+                    with stage("publish"):
+                        published = (
+                            _publish_verified(deps, pages, slug)
+                            if rerun
+                            else deps.publish_site(pages, slug)
+                        )
                     report.html_path = Path(filename)  # published, not written
                 except Exception as e:
                     logger.error("Failed to publish the HTML digest: %s", e)
             else:
                 try:
-                    report.html_path = deps.html_writer.write(
-                        content, raw_page=raw_page, degraded=degraded
-                    )
+                    with stage("render"):
+                        report.html_path = deps.html_writer.write(
+                            content, raw_page=raw_page, degraded=degraded
+                        )
                     progress(f"HTML digest written to {report.html_path}")
                 except Exception as e:
                     logger.error("Failed to write HTML digest: %s", e)
@@ -1054,13 +1101,14 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
             # everybody, from the log. Say which one it was.
             logger.info("No Discord webhook configured — skipping the digest notification")
 
-        summary["discord_notification"] = await deps.send_discord(
-            notify.discord_webhook_url,
-            content,
-            digest_url=digest_url,
-            publish_failed=publish_failed,
-            degraded=degraded,
-        )
+        with stage("notify"):
+            summary["discord_notification"] = await deps.send_discord(
+                notify.discord_webhook_url,
+                content,
+                digest_url=digest_url,
+                publish_failed=publish_failed,
+                degraded=degraded,
+            )
 
         if not notify.email_to:
             logger.info("No email address configured — skipping the digest mail")
@@ -1070,15 +1118,16 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
             logger.warning("An email address is set, but %s, so no mail can be sent", missing)
             summary["mail_notification"] = {"status": "failed", "reason": missing}
         else:
-            summary["mail_notification"] = await deps.send_email(
-                notify.email_to,
-                notify.email_from,
-                content,
-                digest_url=digest_url,
-                publish_failed=publish_failed,
-                raw_page=raw_page,
-                degraded=degraded,
-            )
+            with stage("notify"):
+                summary["mail_notification"] = await deps.send_email(
+                    notify.email_to,
+                    notify.email_from,
+                    content,
+                    digest_url=digest_url,
+                    publish_failed=publish_failed,
+                    raw_page=raw_page,
+                    degraded=degraded,
+                )
 
     summary["status"] = "publish_failed" if publish_failed else "ok"
     if rerun and publish_failed:
