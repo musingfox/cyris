@@ -273,6 +273,7 @@
   "onboarding.key_missing": "{$variable} missing",
   "onboarding.key_ready": "Key ready",
   "onboarding.language_heading": "Language and timezone",
+  "onboarding.language_needed": "Choose the language your digest is written in.",
   "onboarding.loading_feeds": "Loading feeds…",
   "onboarding.loading_settings": "Loading settings…",
   "onboarding.model_heading": "Model",

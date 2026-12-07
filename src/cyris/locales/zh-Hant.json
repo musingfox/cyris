@@ -623,6 +623,7 @@
   "onboarding.key_missing": {"text": "缺少 {$variable}", "source": "{$variable} missing"},
   "onboarding.key_ready": {"text": "金鑰已就緒", "source": "Key ready"},
   "onboarding.language_heading": {"text": "語言與時區", "source": "Language and timezone"},
+  "onboarding.language_needed": {"text": "請選擇摘要的撰寫語言。", "source": "Choose the language your digest is written in."},
   "onboarding.loading_feeds": {"text": "正在載入資訊來源…", "source": "Loading feeds…"},
   "onboarding.loading_settings": {"text": "正在載入設定…", "source": "Loading settings…"},
   "onboarding.model_heading": {"text": "模型", "source": "Model"},
