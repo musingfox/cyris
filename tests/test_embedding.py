@@ -1,5 +1,6 @@
 """Tests for the embedding adapters."""
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -673,6 +674,7 @@ async def test_texts_past_one_batch_are_all_embedded(patched_client, backoff_sle
     assert sent == [embedder.BATCH_SIZE, 1]
     assert vectors == [[1.0, 0.0]] * len(texts)
     assert embedder.usage.embedded == len(texts)
+    assert backoff_sleeps == []  # nothing waits between batches unless the API says 429
 
 
 @pytest.mark.parametrize(
@@ -811,3 +813,96 @@ async def test_a_workers_ai_answer_whose_rows_do_not_match_its_shape_fails(patch
         await embedder.embed(["one", "two"])
 
     assert embedder.usage.embedded == 0
+
+
+class _HeldGemini:
+    """A Gemini handler that answers a one-text batch only when the test says so."""
+
+    def __init__(self) -> None:
+        self.sent: list[str] = []
+        self.held: dict[str, asyncio.Future[httpx.Response]] = {}
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        [item] = json.loads(request.content)["requests"]
+        text = item["content"]["parts"][0]["text"]
+        self.sent.append(text)
+        self.held[text] = asyncio.get_running_loop().create_future()
+        return await self.held[text]
+
+    def answer(self, text: str, vector: list[float]) -> None:
+        self.held[text].set_result(httpx.Response(200, json={"embeddings": [{"values": vector}]}))
+
+    def refuse(self, text: str) -> None:
+        self.held[text].set_result(httpx.Response(403, json={"error": "no"}))
+
+
+async def _settle() -> None:
+    """Let every task run until it waits on an answer; no time passes."""
+    for _ in range(50):
+        await asyncio.sleep(0)
+
+
+@pytest.fixture
+def held_gemini(patched_client, monkeypatch):
+    """A Gemini embedder with one text per batch and three in flight, and its held handler."""
+    handler = _HeldGemini()
+    patched_client(handler)
+    embedder = GeminiEmbedder("k")
+    monkeypatch.setattr(embedder, "BATCH_SIZE", 1)
+    monkeypatch.setattr(embedder, "CONCURRENCY", 3, raising=False)
+    return embedder, handler
+
+
+async def test_gemini_batches_overlap_up_to_the_cap_and_answer_in_input_order(held_gemini):
+    embedder, api = held_gemini
+    vectors = {"a": [1.0, 0.0], "b": [0.0, 1.0], "c": [-1.0, 0.0], "d": [0.0, -1.0]}
+    run = asyncio.create_task(embedder.embed(["a", "b", "c", "d", "a"]))
+    await _settle()
+
+    assert api.sent == ["a", "b", "c"]
+
+    api.answer("c", vectors["c"])
+    await _settle()
+
+    assert api.sent == ["a", "b", "c", "d"]
+
+    for text in ("d", "b", "a"):
+        api.answer(text, vectors[text])
+
+    assert await run == [vectors[t] for t in ("a", "b", "c", "d", "a")]
+    assert embedder.usage.requests == 4
+    assert embedder.usage.embedded == 4
+
+
+async def test_a_failed_gemini_batch_cancels_the_others_and_starts_no_more(held_gemini):
+    embedder, api = held_gemini
+    run = asyncio.create_task(embedder.embed(["a", "b", "c", "d", "e", "f"]))
+    await _settle()
+    api.answer("a", [1.0, 0.0])
+    await _settle()
+
+    api.refuse("b")
+    await _settle()
+
+    assert run.done()
+    assert type(run.exception()) is EmbeddingRejectedError
+    assert api.sent == ["a", "b", "c", "d"]
+    assert api.held["c"].cancelled()
+    assert api.held["d"].cancelled()
+    assert embedder.usage.requests == 2
+    assert embedder.usage.embedded == 1
+
+
+async def test_an_answer_arriving_with_the_failure_starts_no_further_batch(held_gemini):
+    """It resumes before the cancel reaches it, so cancelling alone would let it send "d"."""
+    embedder, api = held_gemini
+    run = asyncio.create_task(embedder.embed(["a", "b", "c", "d"]))
+    await _settle()
+
+    api.refuse("b")
+    api.answer("a", [1.0, 0.0])
+    await _settle()
+
+    assert type(run.exception()) is EmbeddingRejectedError
+    assert api.sent == ["a", "b", "c"]
+    assert embedder.usage.embedded == 1

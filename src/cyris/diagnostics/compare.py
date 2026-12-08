@@ -137,9 +137,9 @@ async def compare_embedders(
 ) -> EmbedComparison:
     results = []
     for name, embedder in arms:
-        # Wall-clock, not just api_seconds: Gemini sleeps 1.5s between batches of 50
-        # where bge-m3 batches 100 with no pause, and that gap is the throughput
-        # difference the per-request timer cannot see.
+        # Wall-clock, not just api_seconds: that one sums each request's duration, and
+        # Gemini's requests overlap while bge-m3's run one at a time, so only this says
+        # which arm is faster.
         started = time.monotonic()
         report = await judge_by_votes(store, embedder, candidates, max_seeds=max_seeds)
         elapsed = time.monotonic() - started

@@ -231,8 +231,9 @@ class MeteredLLM:
 
 class MeteredEmbedder:
     """An `Embedder` that counts on `meter` what each `embed` call got embedded, even one that
-    raised after some of its batches: the adapters count a batch as it succeeds, unique texts
-    in order, so the texts embedded are the first that many."""
+    raised after some of its batches: the adapters count a batch as it succeeds, and this takes
+    that many unique texts from the front. Gemini's batches overlap, so after a failure those
+    that succeeded may not be the first: the count is right, the token estimate approximate."""
 
     def __init__(self, inner: Any, meter: SpendMeter, provider: str) -> None:
         self._inner = inner
