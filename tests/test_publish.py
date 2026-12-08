@@ -168,7 +168,7 @@ def test_the_publish_time_budget_fits_inside_the_containers_sleep_after():
     p, d = publish_mod, pages_deploy
     # The verify window is two minutes of sleeps; the stage wait is half a minute.
     assert (p.VERIFY_POLLS - 1) * p.VERIFY_INTERVAL_SECONDS == 120
-    assert p.STAGE_POLLS * p.STAGE_INTERVAL_SECONDS == 30
+    assert sum(p.STAGE_WAITS_SECONDS) == 30
     # The worst prefix (first-publish probe, or the live-index read), one attempt
     # and one verdict read always fit, so the budget never skips the first try.
     prefix = max(
@@ -176,7 +176,7 @@ def test_the_publish_time_budget_fits_inside_the_containers_sleep_after():
         p.LIVE_INDEX_POLLS * p.VERIFY_TIMEOUT_SECONDS
         + (p.LIVE_INDEX_POLLS - 1) * p.VERIFY_INTERVAL_SECONDS,
     )
-    first_try = d.DEPLOY_WORST_CASE_SECONDS + p.STAGE_INTERVAL_SECONDS + d.TIMEOUT_SECONDS
+    first_try = d.DEPLOY_WORST_CASE_SECONDS + p.STAGE_WAITS_SECONDS[0] + d.TIMEOUT_SECONDS
     assert prefix + first_try <= p.PUBLISH_BUDGET_SECONDS
     index_js = Path(__file__).parents[1] / "workers" / "app" / "src" / "index.js"
     sleep_after = _sleep_after_seconds(index_js.read_text())
@@ -539,7 +539,7 @@ def test_a_missing_token_stops_the_publish_before_any_read(monkeypatch):
     assert (manifest.loads, runs) == (0, [])
 
 
-def _spend_on_deploy(monkeypatch, left: float, record: DeploymentRecord = LANDED) -> None:
+def _spend_on_deploy(monkeypatch, left: float, record: DeploymentRecord = LANDED) -> list[float]:
     """A deploy that leaves `left` seconds of the publish budget, on a clock the test holds."""
     now = [0.0]
     monkeypatch.setattr(publish_mod, "_clock", lambda: now[0])
@@ -551,12 +551,13 @@ def _spend_on_deploy(monkeypatch, left: float, record: DeploymentRecord = LANDED
         return deploy(*args, **kwargs)
 
     monkeypatch.setattr(publish_mod.PagesClient, "deploy_manifest", spending)
+    return now
 
 
 def test_no_stage_poll_starts_without_budget_for_its_worst_case(monkeypatch):
     active = DeploymentRecord("dep-1", "https://ab12.cyris-digest.pages.dev", "deploy", "active")
     # One second short of a poll's worst case: its wait, then a request that times out.
-    worst_case = publish_mod.STAGE_INTERVAL_SECONDS + pages_deploy.TIMEOUT_SECONDS
+    worst_case = publish_mod.STAGE_WAITS_SECONDS[0] + pages_deploy.TIMEOUT_SECONDS
     _spend_on_deploy(monkeypatch, left=worst_case - 1, record=active)
     polled = []
     monkeypatch.setattr(
@@ -567,6 +568,27 @@ def test_no_stage_poll_starts_without_budget_for_its_worst_case(monkeypatch):
     _publish()
 
     assert polled == []
+
+
+def test_stage_reads_leave_a_tight_budget_its_live_page_check(monkeypatch):
+    """Shortening a wait to fit let the reads spend the last of the budget, and a page that
+    was already live was then never checked."""
+    active = DeploymentRecord("dep-1", "https://ab12.cyris-digest.pages.dev", "deploy", "active")
+    now = _spend_on_deploy(monkeypatch, left=24, record=active)
+
+    def sleep(seconds):
+        now[0] += seconds
+
+    def get_deployment(_self, _id):
+        now[0] += 0.1
+        return active
+
+    monkeypatch.setattr(publish_mod.time, "sleep", sleep)
+    monkeypatch.setattr(publish_mod.PagesClient, "get_deployment", get_deployment)
+    calls = _pages_answer(monkeypatch, LIVE_PAGE.encode())
+
+    assert _publish() is True
+    assert calls
 
 
 @pytest.mark.parametrize(("short_by", "live"), [(1, False), (0, True)], ids=["short", "exact"])
