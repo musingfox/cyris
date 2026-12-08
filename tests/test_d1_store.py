@@ -19,9 +19,10 @@ from cyris.adapters.output.usage_log import append_usage_d1
 from cyris.adapters.store import d1
 from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, D1Client, D1Error, chunk_rows
 from cyris.adapters.store.d1_store import D1ArticleStore
+from cyris.adapters.store.topics import D1TopicStore
 from cyris.bootstrap import build_store
 from cyris.config import Config, StoreConfig
-from cyris.domain.models import Article, ArticleState, Lane, StoredArticle
+from cyris.domain.models import Article, ArticleState, Lane, StoredArticle, TopicRecord
 from cyris.service_layer.vote_similarity import judge_by_votes
 
 pytestmark = pytest.mark.integration
@@ -146,6 +147,19 @@ class _ReadRowsD1(SqliteD1):
         return result
 
 
+class _ReadsD1(BoundParamsLimitedD1):
+    """BoundParamsLimitedD1 that keeps each query's SQL and the columns it answered with."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reads: list[tuple[str, set[str]]] = []
+
+    def query(self, sql, params=None):
+        result = super().query(sql, params)
+        self.reads.append((sql, {column for row in result.rows for column in row}))
+        return result
+
+
 class _TitleAxisEmbedder:
     async def embed(self, texts: list[str]) -> list[list[float]]:
         return [[1.0, 0.0] for _ in texts]
@@ -185,6 +199,44 @@ async def test_vote_similarity_reads_no_unstamped_row(store_rows: None = None) -
         "https://example.com/up",
         "https://example.com/down",
     }
+
+
+async def test_vote_seeds_are_three_reads_however_many_votes_and_no_article_text() -> None:
+    db = _ReadsD1()
+    topics = D1TopicStore(db)
+    now = datetime.now(UTC)
+
+    def _row(url: str, state: ArticleState, age: int) -> StoredArticle:
+        row = StoredArticle.from_article(_article(url, url), first_seen_at=now)
+        row.state = state
+        row.triaged_at = now - timedelta(minutes=age)
+        return row
+
+    # More votes than one statement can bind. `down0` and `down150` share a topic, so
+    # one seed stands for both; `down1` left its old topic for another one, alone.
+    down = [f"https://example.com/down{i}" for i in range(200)]
+    insert_stored(db, [_row(url, ArticleState.REJECTED, i) for i, url in enumerate(down)])
+    insert_stored(db, [_row("https://example.com/up", ArticleState.ACCEPTED, 0)])
+    old = TopicRecord(id="old", name="Old", urls=[down[1], down[2]], tags=[])
+    shared = TopicRecord(id="shared", name="Shared", urls=[down[0], down[150]], tags=[])
+    moved = TopicRecord(id="moved", name="Moved", urls=[down[1]], tags=[])
+    topics.save_topics("2026-10-29", "morning", [old], now - timedelta(days=1))
+    topics.save_topics("2026-10-30", "morning", [shared, moved], now)
+    db.reads.clear()
+
+    report = await judge_by_votes(
+        D1ArticleStore(db),
+        _TitleAxisEmbedder(),
+        [StoredArticle.from_article(_article("https://example.com/new"), first_seen_at=now)],
+        max_seeds=500,
+        topics=topics,
+    )
+
+    assert not report.topic_dedup_skipped
+    assert list(report.down_seed_vectors) == [url for url in down if url != down[150]]
+    assert list(report.up_seed_vectors) == ["https://example.com/up"]
+    assert len(db.reads) == 3
+    assert not any("content" in sql or "content" in columns for sql, columns in db.reads)
 
 
 def test_list_stamped_is_one_state_newest_stamp_first(store: D1ArticleStore) -> None:

@@ -278,8 +278,8 @@ class FakeTopics:
     def __init__(self, topic_of: dict[str, str]) -> None:
         self._topic_of = topic_of
 
-    def topics_of_urls(self, urls: list[str]) -> dict[str, str]:
-        return {u: self._topic_of[u] for u in urls if u in self._topic_of}
+    def topics_of_stamped(self) -> dict[str, str]:
+        return dict(self._topic_of)
 
 
 async def test_a_voted_topic_is_one_seed_however_many_articles_it_holds():
@@ -303,7 +303,7 @@ async def test_a_voted_topic_is_one_seed_however_many_articles_it_holds():
 
 
 class BrokenTopics:
-    def topics_of_urls(self, urls: list[str]) -> dict[str, str]:
+    def topics_of_stamped(self) -> dict[str, str]:
         raise ValueError("topics.json is not JSON")
 
 
