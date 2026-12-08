@@ -270,6 +270,7 @@ SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "mcp_token.held",
     "mcp_token.held_read_only",
     "mcp_token.load_failed",
+    "mcp_token.loading",
     "mcp_token.none",
     "mcp_token.replace",
     "mcp_token.replace_warning",
@@ -364,6 +365,13 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "onboarding.added_some",
     "onboarding.added_some_next",
     "onboarding.adding",
+    "onboarding.agent_imported",
+    "onboarding.agent_remove",
+    "onboarding.agent_remove_confirm",
+    "onboarding.agent_remove_in_settings",
+    "onboarding.agent_see_imported",
+    "onboarding.agent_sources_unread",
+    "onboarding.agent_token_taken",
     "onboarding.answered",
     "onboarding.building",
     "onboarding.cards_empty",
@@ -448,6 +456,7 @@ def _render_page(
     links: html_digest.SiteLinks = html_digest.SITE_LINKS,
     account: Mapping[str, str] | None = None,
     hidden_steps: tuple[str, ...] = (),
+    agent_import: bool = False,
 ) -> str:
     """Render one of this server's pages, worded in `language`, with the digest pages' site bar.
 
@@ -455,12 +464,17 @@ def _render_page(
     environment also reads the digest templates, where the site bar partial is. `links` is where
     the page links the site's archive and icon (`html_digest.SiteLinks`), `account` the
     hosted edition's account terms, which only its page has (`render_settings_page`), and
-    `hidden_steps` the wizard's steps an edition leaves out (`render_onboarding_page`).
+    `hidden_steps` the wizard's steps an edition leaves out and `agent_import` whether it has the
+    import from the reader's AI tool (`render_onboarding_page`).
     """
     env = html_digest.environment(language, TEMPLATES_DIR)
     url = BROWSER_MESSAGES_URL.format(tag=env.globals["ui_lang"])
     return env.get_template(template).render(
-        i18n_catalog=url, links=links, account=account, hidden_steps=hidden_steps
+        i18n_catalog=url,
+        links=links,
+        account=account,
+        hidden_steps=hidden_steps,
+        agent_import=agent_import,
     )
 
 
@@ -489,12 +503,20 @@ def render_onboarding_page(
     language: str = ENGLISH,
     links: html_digest.SiteLinks = html_digest.SITE_LINKS,
     hidden_steps: tuple[str, ...] = (),
+    agent_import: bool = False,
 ) -> str:
     """The onboarding wizard; the hosted Worker's is built with the reader site's `links` and
     without `hidden_steps`, the steps whose keys its operator holds
     (scripts/build_shared_settings.py, ADR-0064). A hidden step is left off the step list, which
-    the wizard's script walks, and its panel stays shut."""
-    return _render_page("onboarding.html.j2", language, links, hidden_steps=hidden_steps)
+    the wizard's script walks, and its panel stays shut. `agent_import`, the hosted Worker's too,
+    is the import of sources from the reader's AI tool, which needs its MCP endpoint (ADR-0076)."""
+    return _render_page(
+        "onboarding.html.j2",
+        language,
+        links,
+        hidden_steps=hidden_steps,
+        agent_import=agent_import,
+    )
 
 
 # The answers /labels takes; a skip is kept on the sample alone.

@@ -56,6 +56,40 @@
       /* The card's padding leaves 316px at 390px: 160px tiles would fall to one column. */
       .tiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 148px), 1fr)); }
     }
+    .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--s-3); }
+    .way { display: grid; align-content: start; gap: var(--s-2); padding: var(--s-5); border: 1px solid var(--border-strong); border-radius: var(--r-card); background: var(--bg); text-align: left; cursor: pointer; transition: background-color var(--t-fast), opacity var(--t-fast); }
+    .way:hover { background: var(--surface); }
+    .way:active { opacity: .7; }
+    .way .name, .agent h3, .agent .list-row .name { font-weight: 600; font-size: calc(18px * var(--type-scale)); line-height: 1.3; }
+    .more-sources { display: grid; gap: var(--s-3); padding-top: var(--s-5); border-top: 1px solid var(--border); }
+    .more-sources > div { display: flex; flex-wrap: wrap; gap: var(--s-3); }
+    /* The import dialog: the digest's source dialog, with a sticky foot that holds its buttons and
+       its notice, so neither is scrolled away (ui-language.md §4 import dialog). */
+    .agent { margin: auto; width: calc(100% - 2 * var(--s-4)); max-width: var(--measure); max-height: calc(100dvh - 2 * var(--s-6)); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: var(--s-20); padding: 0; border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent); border-radius: var(--r-step); background: var(--bg-elev); color: var(--text); box-shadow: var(--shadow-card); }
+    .agent::backdrop { background: color-mix(in srgb, var(--bg) 72%, transparent); }
+    html:has(.agent[open]) { overflow: hidden; }
+    .agent-head, .agent-foot { position: sticky; z-index: 1; display: flex; gap: var(--s-3); padding: var(--s-4) var(--s-6); background: var(--bg-elev); }
+    .agent-head { top: 0; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--border); }
+    .agent-head .btn { flex: none; }
+    .agent-foot { bottom: 0; flex-wrap: wrap; border-top: 1px solid var(--border); }
+    .agent-foot .notice { flex: 1 1 100%; }
+    .agent-body { padding: var(--s-5) var(--s-6); }
+    .agent-view, .agent-stack { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-4); }
+    .agent-view .panel, .agent-view > .agent-stack { width: 100%; }
+    .agent .panel { background: var(--bg); }
+    .agent .panel-body, .agent .panel-body .block { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+    .agent code { font-family: var(--font-mono); overflow-wrap: anywhere; }
+    .agent .seg > [aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
+    .agent-prompt { width: 100%; padding: var(--s-4) var(--s-5); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); line-height: 1.65; }
+    #o-agent-count { color: var(--accent); }
+    #o-agent-count:not(:empty) { margin-bottom: var(--s-3); }
+    #o-agent-list { list-style: none; }
+    #o-agent-list .list-row { grid-template-columns: minmax(0, 1fr) auto; }
+    #o-agent-list .list-row .name { overflow-wrap: anywhere; }
+    @media (max-width: 720px) {
+      .agent-head, .agent-foot { padding: var(--s-3) var(--s-5); }
+      .agent-body { padding: var(--s-4) var(--s-5); }
+    }
     .vote-card { gap: var(--s-2); }
     .vote-card .title { font-weight: 600; font-size: calc(18px * var(--type-scale)); line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
     .vote-card .title:hover { text-decoration: underline; }
@@ -175,17 +209,26 @@
     </section>
 
     {# The list is the server's (GET /api/onboarding/feeds), offered only while the
-       sources table is empty, in two screens of this one step: its topics, then
+       sources table is empty (until the first issue on the hosted edition, ADR-0076), in two
+       screens of this one step: its topics, then
        the chosen topics' feeds, one checklist per topic. The hash names the
-       screen: #sources, then #sources/feeds. Each pick is posted to
+       screen: #sources, then #sources/feeds. With `agent_import`, the hosted edition's, #sources
+       is the choice between the list, at #sources/topics, and the import dialog. Each pick is posted to
        POST /api/sources as listed, less the list's own topics. #}
     <section class="step" data-step="sources" hidden>
       <div class="step-head">
         <h2 class="heading">{{ t("onboarding.sources_heading") }}</h2>
+        {% if agent_import %}<p class="small" data-screen="ways">{{ t("onboarding.ways_lede") }}</p>{% endif %}
         <p class="small" data-screen="topics">{{ t("onboarding.sources_topics_lede") }}</p>
         <p class="small" data-screen="feeds" hidden>{{ t("onboarding.sources_feeds_lede") }}</p>
         <p class="small" id="o-feeds-loading">{{ t("onboarding.loading_feeds") }}</p>
       </div>
+      {% if agent_import %}
+      <div class="ways" data-screen="ways" id="o-ways">
+        <button class="way" type="button" id="o-way-self"><span class="name">{{ t("onboarding.way_self") }}</span><span class="small">{{ t("onboarding.way_self_help") }}</span></button>
+        <button class="way" type="button" id="o-way-agent" aria-haspopup="dialog"><span class="name">{{ t("onboarding.way_agent") }}</span><span class="small">{{ t("onboarding.way_agent_help") }}</span></button>
+      </div>
+      {% endif %}
       <div class="field" data-screen="topics" id="o-topics-screen" hidden>
         <span class="label" id="o-topics-label">{{ t("onboarding.topics") }}</span>
         <p class="small" id="o-feeds-hint">{{ t("onboarding.topics_hint") }}</p>
@@ -371,6 +414,16 @@
       </div>
       <p class="small" id="o-issue-plan" hidden></p>
       <p class="small" id="o-vote-similarity" hidden></p>
+      {% if agent_import %}
+      <div class="more-sources" id="o-more" hidden>
+        <p class="small" id="o-more-line">{{ t("onboarding.agent_more") }}</p>
+        <p class="small" id="o-none-line">{{ t("onboarding.agent_none") }}</p>
+        <div>
+          <button class="btn secondary" type="button" id="o-more-self">{{ t("onboarding.way_self") }}</button>
+          <button class="btn secondary" type="button" id="o-more-agent" aria-haspopup="dialog">{{ t("onboarding.way_agent") }}</button>
+        </div>
+      </div>
+      {% endif %}
     </section>
 
     <div class="step-nav">
@@ -385,6 +438,85 @@
       <a class="btn primary" id="o-finish" href="/settings?from=onboarding" hidden>{{ t("onboarding.finish") }}</a>
       <div class="notice" id="o-result" role="status" hidden></div>
     </div>
+    {% if agent_import %}
+    {# The import from the reader's AI tool (static/onboarding_agent.js, ADR-0076). The token is in
+       this dialog's text alone, filled from the answer that made it and emptied as it closes. #}
+    <dialog class="agent" id="o-agent" aria-labelledby="o-agent-title">
+      <div class="agent-head">
+        <h2 class="heading" id="o-agent-title">{{ t("onboarding.way_agent") }}</h2>
+        <button class="btn secondary sm" type="button" id="o-agent-close">{{ t("digest.close") }}</button>
+      </div>
+      <div class="agent-body">
+        {# Outside the views, so it is in the page before it has anything to announce. #}
+        <p class="data" id="o-agent-count" role="status"></p>
+        <section class="agent-view" data-view="connect">
+          <div class="step-head"><span class="label">{{ t("onboarding.progress", step=1, steps=3) }}</span><h3 tabindex="-1">{{ t("onboarding.agent_connect") }}</h3></div>
+          <div class="seg" role="group" aria-label="{{ t("onboarding.agent_connect") }}">
+            <button type="button" data-tool="web" aria-pressed="true">{{ t("onboarding.agent_tool_web") }}</button>
+            <button type="button" data-tool="code" aria-pressed="false">Claude Code</button>
+          </div>
+          <div class="agent-stack" id="o-agent-ask">
+            <p class="small">{{ t("mcp_token.help") }}</p>
+            <p class="small">{{ t("onboarding.agent_privacy") }}</p>
+            <p class="small">{{ t("mcp_token.help_caution") }}</p>
+            <p class="small" data-for="web">{{ t("mcp_token.help_org") }}</p>
+            <p id="o-agent-state">{{ t("mcp_token.loading") }}</p>
+            <p class="small" id="o-agent-held" hidden>{{ t("onboarding.agent_held") }}</p>
+            <button class="btn primary" type="button" id="o-agent-create" hidden>{{ t("mcp_token.create") }}</button>
+            <button class="btn danger" type="button" id="o-agent-replace" hidden>{{ t("mcp_token.replace") }}</button>
+            <button class="btn secondary" type="button" id="o-agent-retry" hidden>{{ t("onboarding.try_again") }}</button>
+          </div>
+          <div class="panel" id="o-agent-issued" tabindex="-1" hidden>
+            <div class="panel-head"><span class="label">{{ t("mcp_token.issued_title") }}</span></div>
+            <div class="panel-body">
+              <p class="small">{{ t("onboarding.agent_token_once") }}</p>
+              <div class="block" data-for="web">
+                <code id="o-agent-token"></code>
+                <button class="btn secondary" type="button" data-copy="o-agent-token">{{ t("mcp_token.copy") }}</button>
+              </div>
+              <div class="block" data-for="web">
+                <span class="label">{{ t("mcp_token.connector_label") }}</span>
+                <p class="small" id="o-agent-readd" hidden>{{ t("mcp_token.help_connector") }}</p>
+                <p class="small">{{ t("onboarding.agent_open_help") }}</p>
+                <a class="btn secondary" id="o-agent-open" target="_blank" rel="noopener noreferrer">{{ t("onboarding.agent_open") }}</a>
+                <p class="small">{{ t("mcp_token.connector_key") }}</p>
+                <p class="small">{{ t("mcp_token.connector_header") }}</p>
+              </div>
+              <div class="block" data-for="code" hidden>
+                <span class="label">{{ t("mcp_token.command_label") }}</span>
+                <p class="small">{{ t("mcp_token.command_help") }}</p>
+                <code id="o-agent-command"></code>
+                <button class="btn secondary" type="button" data-copy="o-agent-command">{{ t("mcp_token.copy") }}</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="agent-view" data-view="prompt" hidden>
+          <div class="step-head"><span class="label">{{ t("onboarding.progress", step=2, steps=3) }}</span><h3 tabindex="-1">{{ t("onboarding.agent_ask") }}</h3></div>
+          <p class="small">{{ t("onboarding.agent_ask_help") }}</p>
+          <p class="agent-prompt" id="o-agent-prompt-first" data-entry="sources">{{ t("onboarding.agent_prompt_first") }}</p>
+          <p class="agent-prompt" id="o-agent-prompt-more" data-entry="first-issue" hidden>{{ t("onboarding.agent_prompt_more") }}</p>
+          <button class="btn secondary" type="button" data-copy>{{ t("mcp_token.copy") }}</button>
+        </section>
+        <section class="agent-view" data-view="wait" hidden>
+          <div class="step-head"><span class="label">{{ t("onboarding.progress", step=3, steps=3) }}</span><h3 tabindex="-1">{{ t("onboarding.agent_wait") }}</h3></div>
+          <p class="small" aria-busy="true">{{ t("onboarding.agent_wait_help") }}</p>
+        </section>
+        <section class="agent-view" data-view="confirm" hidden>
+          <h3 tabindex="-1">{{ t("onboarding.agent_confirm_heading") }}</h3>
+          <ul class="panel" id="o-agent-list"></ul>
+        </section>
+      </div>
+      <div class="agent-foot">
+        <div class="notice" id="o-agent-result" role="status" hidden></div>
+        <button class="btn secondary" type="button" id="o-agent-back" hidden>{{ t("onboarding.back") }}</button>
+        <button class="btn primary" type="button" id="o-agent-next">{{ t("onboarding.next") }}</button>
+        <button class="btn secondary" type="button" id="o-agent-see" hidden></button>
+        <button class="btn secondary" type="button" id="o-agent-more" hidden>{{ t("onboarding.agent_find_more") }}</button>
+        <button class="btn primary" type="button" id="o-agent-confirm" hidden>{{ t("onboarding.agent_confirm") }}</button>
+      </div>
+    </dialog>
+    {% endif %}
   </main>
 <script type="module" src="/static/onboarding.js"></script>
 {% include "_probe_script.html.j2" %}

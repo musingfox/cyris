@@ -18,6 +18,7 @@
 // the key GET /api/onboarding/first-issue picks, and reads the run's outcome back
 // from that same route.
 import { t } from "./i18n.js";
+import { agentImport, readSources } from "./onboarding_agent.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -85,11 +86,15 @@ let REGISTRY = {};
 // first-issue step turns vote similarity on with the embedder stored here.
 let VALUES = null;
 
-// The sources step's second screen has a hash of its own (FEEDS_SCREEN), so a
-// reload keeps the screen as well as the step.
+// The sources step's later screens have hashes of their own, so a
+// reload keeps the screen as well as the step; so has the hosted import dialog, over its step.
+const FEEDS_SCREEN = "sources/feeds";
+const TOPICS_SCREEN = "sources/topics";
+const IMPORT_DIALOGS = ["sources/agent", "first-issue/agent"];
+const SCREENS = [FEEDS_SCREEN, ...($("o-agent") ? [TOPICS_SCREEN, ...IMPORT_DIALOGS] : [])];
 const stepOf = () => {
   const hash = location.hash.slice(1);
-  const step = hash === FEEDS_SCREEN ? "sources" : hash;
+  const step = SCREENS.includes(hash) ? hash.split("/")[0] : hash;
   return STEPS.includes(step) ? step : STEPS[0];
 };
 
@@ -600,9 +605,21 @@ $("o-show").addEventListener("click", () => {
   location.hash = STEPS[0];
 });
 
+function focusHeading(step) {
+  const heading = document.querySelector(`.step[data-step="${step}"] h2`);
+  heading.tabIndex = -1;
+  heading.focus();
+}
+
 const STEP_CHROME = [".page-head", "#o-steps", ".step-nav"];
 
+// The hash of what the page shows under the import dialog: opening or closing that dialog changes
+// only itself, so it never redraws a step whose run is out.
+const underDialog = () => location.hash.replace(/\/agent$/, "");
+let routed = null;
+
 function route() {
+  routed = underDialog();
   const opening = onOpening();
   $("o-opening").hidden = !opening;
   STEP_CHROME.forEach((selector) => { document.querySelector(selector).hidden = opening; });
@@ -640,15 +657,16 @@ function route() {
   drawScreen();
   if (focusStep) {
     focusStep = false;
-    const heading = document.querySelector(`.step[data-step="${step}"] h2`);
-    heading.tabIndex = -1;
-    heading.focus();
+    focusHeading(step);
   }
   if (step === "votes") loadCards();
   if (last) loadIssue();
 }
 
-addEventListener("hashchange", route);
+addEventListener("hashchange", () => {
+  if (underDialog() !== routed) route();
+  AGENT?.sync();
+});
 
 // A refusal pinned to a field is marked there until it is edited; the reason
 // itself goes in the notice beside the buttons.
@@ -668,13 +686,13 @@ const SESSION_EXPIRED = new Error(t("onboarding.session_expired"));
 
 // Rejects with what the reader needs: the server's own explanation when it
 // gives one, otherwise what happened and what to do next.
-async function post(url, body) {
+async function post(url, body, method = "POST") {
   let res;
   try {
     res = await fetch(url, {
-      method: "POST",
+      method,
       headers: {"Content-Type": "application/json", ...(FORM_TOKEN ? {"X-Cyris-Form-Token": FORM_TOKEN} : {})},
-      body: JSON.stringify(body),
+      body: body ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
     throw new Error(t("onboarding.unreachable", {reason: err.message}));
@@ -1144,25 +1162,57 @@ function drawFeeds() {
 // How many feeds Next sends, and past SLOW_PICKS, how long the next step waits
 // for them. It warns; it does not stop the reader.
 function drawPicked() {
-  const count = pickedFeeds().length;
+  const count = pickedFeeds().filter((row) => !(AGENT && row.box.disabled)).length;
   const lines = [t("onboarding.picked", {count})];
   if (count > SLOW_PICKS) lines.push(t("onboarding.picked_slow", {slow: SLOW_PICKS}));
   $("o-picked").textContent = lines.join(" ");
 }
 
-// The sources step's two screens, by the hash: its topics, then their feeds.
-const FEEDS_SCREEN = "sources/feeds";
+// The sources step's two screens, by the hash: its topics, then their feeds; on the hosted
+// edition, the choice of ways before them.
+const onWays = () => !!AGENT && ["sources", IMPORT_DIALOGS[0]].includes(location.hash.slice(1));
 const onFeeds = () => location.hash.slice(1) === FEEDS_SCREEN;
 
 // Shows the screen the hash names, once the list is drawn. Next on the topics
 // screen never waits for a topic: the feeds screen also holds the reader's own
 // feed, which needs none.
 function drawScreen() {
-  if (stepOf() !== "sources" || !TOPICS.length) return;
-  const screen = onFeeds() ? "feeds" : "topics";
+  if (stepOf() !== "sources" || !(AGENT || TOPICS.length)) return;
+  const ways = onWays();
+  const screen = ways ? "ways" : onFeeds() ? "feeds" : "topics";
   document.querySelectorAll('.step[data-step="sources"] [data-screen]').forEach((el) => {
-    el.hidden = el.dataset.screen !== screen;
+    el.hidden = el.dataset.screen !== screen || !(ways || TOPICS.length);
   });
+  if (!AGENT) return;
+  $("o-next").hidden = ways;
+  if ($("o-feeds-loading")) $("o-feeds-loading").hidden = ways;
+  $("o-feeds-had").hidden = ways || !listClosed;
+}
+
+// The names the sources table held when last read, on the hosted edition; null until it is.
+let HELD = null;
+let heldList = null;
+// Whether a read found the table changed since the page drew what it made of it.
+let heldChanged = false;
+
+// Each listed feed the table holds shows as added, so Next never posts it again, and one no longer
+// held may be picked again.
+function showHeld(listed) {
+  const names = new Set(listed.map((source) => source.name));
+  const urls = new Set(listed.map((source) => source.url));
+  if (HELD && (HELD.size !== names.size || [...names].some((name) => !HELD.has(name)))) {
+    heldChanged = true;
+    dealAgain();
+  }
+  HELD = names;
+  heldList = listed;
+  const moved = FEEDS.filter((row) =>
+    (names.has(row.entry.name) || urls.has(row.entry.url)) !== (row.state === "added"));
+  for (const row of moved) {
+    row.box.checked = row.state !== "added";
+    setState(row, row.box.checked ? "added" : "");
+  }
+  if (moved.length) drawFeeds();
 }
 
 // A row's state, "added", "not_added" or "", shown by its name on its right before
@@ -1180,6 +1230,9 @@ function setState(row, state) {
   else row.box.removeAttribute("aria-invalid");
 }
 
+// Whether the server offered no list.
+let listClosed = false;
+
 // The loading line goes only once the step is drawn, so a list that fails to
 // draw leaves it in place for the reason.
 function renderFeeds(data) {
@@ -1189,6 +1242,8 @@ function renderFeeds(data) {
       el.hidden = true;
     });
     $("o-feeds-had").hidden = false;
+    listClosed = true;
+    drawScreen();
     return;
   }
   FEEDS = data.feeds.map((entry) => {
@@ -1325,6 +1380,8 @@ async function saveSources() {
       await post("/api/sources", row.source);
       setState(row, "added");
       added.push(row.entry.name);
+      HELD?.add(row.source.name);
+      AGENT?.addedByHand(row.source.name);
     } catch (err) {
       setState(row, "not_added");
       failed.push(t("onboarding.feed_refused", {name: row.entry.name, reason: err.message}));
@@ -1340,7 +1397,7 @@ async function saveSources() {
     ].join("\n"));
   }
   // The cards were dealt from the feeds there were; these are new.
-  if (added.length) cardsDealt = false;
+  if (added.length) dealAgain();
   return "";
 }
 
@@ -1352,6 +1409,13 @@ let CARDS = [];
 // a sources save that adds a feed clears it, and the next visit deals again.
 let cardsDealt = false;
 let dealing = false;
+// Whether the feeds changed while a deal was out, which then answers for the old ones.
+let dealStale = false;
+
+function dealAgain() {
+  cardsDealt = false;
+  dealStale = dealing;
+}
 
 const VOTE_WORDS = {up: t("onboarding.vote_up"), down: t("onboarding.vote_down")};
 
@@ -1472,6 +1536,10 @@ async function loadCards() {
     loading.textContent = t("onboarding.cards_failed", {reason: err.message});
   } finally {
     dealing = false;
+    if (dealStale) {
+      dealStale = cardsDealt = false;
+      if (stepOf() === "votes") loadCards();
+    }
   }
 }
 
@@ -1525,6 +1593,11 @@ function drawIssueNav() {
   $("o-start").hidden = !["ready", "failed"].includes(issueState);
   $("o-start").textContent = issueState === "failed" ? t("onboarding.try_again") : t("onboarding.start");
   $("o-finish").hidden = open;
+  if (!AGENT) return;
+  const none = issueState === "closed" && ISSUE?.sources === 0;
+  $("o-more").hidden = open || !(none || ISSUE);
+  $("o-more-line").hidden = none;
+  $("o-none-line").hidden = $("o-more-self").hidden = !none;
 }
 
 function setIssue(state, notice = () => {}) {
@@ -1565,7 +1638,8 @@ async function getJson(url) {
 // to start. A retry may replace the issue its own failed run stored.
 function planIssue(data, retry) {
   if (!data.sources) {
-    plan(t("onboarding.plan_no_sources"));
+    // The hosted step's own block says so, with the two ways to add some.
+    plan(AGENT ? "" : t("onboarding.plan_no_sources"));
     return false;
   }
   if (data.published && !retry) {
@@ -1839,8 +1913,13 @@ $("o-start").addEventListener("click", startIssue);
 
 $("o-back").addEventListener("click", () => {
   unmark(FIELDS);
-  // The feeds screen's Back returns to the topics, every check kept.
+  // The feeds screen's Back returns to the topics, every check kept, and the hosted topics
+  // screen's to the choice of ways.
   if (onFeeds()) {
+    location.hash = AGENT ? TOPICS_SCREEN : "sources";
+    return;
+  }
+  if (location.hash.slice(1) === TOPICS_SCREEN && AGENT) {
     location.hash = "sources";
     return;
   }
@@ -2057,8 +2136,43 @@ try {
   sessionStorage.removeItem(PENDING_KEY);
 } catch {}
 
-route();
+const AGENT = agentImport({
+  post,
+  expired: SESSION_EXPIRED,
+  held: () => HELD,
+  onSources: showHeld,
+  onShut({entry, opener, confirmed}) {
+    if (confirmed && entry === "sources") {
+      dealAgain();
+      focusStep = true;
+      location.hash = "votes";
+      return;
+    }
+    if (entry === "first-issue" && (confirmed || heldChanged)) loadIssue();
+    heldChanged = false;
+    if (!confirmed && opener?.matches("main button") && opener.offsetParent) opener.focus();
+    else focusHeading(entry);
+  },
+});
 
+if (AGENT) {
+  const pickMyself = () => {
+    focusStep = true;
+    location.hash = TOPICS_SCREEN;
+  };
+  $("o-way-self").addEventListener("click", pickMyself);
+  $("o-more-self").addEventListener("click", pickMyself);
+  $("o-way-agent").addEventListener("click", () => { location.hash = IMPORT_DIALOGS[0]; });
+  $("o-more-agent").addEventListener("click", () => { location.hash = IMPORT_DIALOGS[1]; });
+}
+
+route();
+AGENT?.sync();
+
+const SOURCES_READ = AGENT ? readSources(SESSION_EXPIRED).then((listed) => {
+  HELD ??= new Set(listed.map((source) => source.name));
+  return listed;
+}).catch(() => null) : null;
 const SETTINGS_LOADED = fetch("/api/settings")
   .then((r) => (r.status === 401 ? Promise.reject(SESSION_EXPIRED) : r.json()))
   .then(render)
@@ -2078,10 +2192,12 @@ fetch("/api/onboarding/feeds")
     }
     return r.json();
   })
-  .then((data) => {
+  .then(async (data) => {
+    const listed = await SOURCES_READ;
     renderFeeds(data);
-    // The list is offered only while the deployment has no source.
-    return data.feeds.length > 0;
+    // The dialog may have read them since.
+    if (heldList ?? listed) showHeld(heldList ?? listed);
+    return data.awaiting;
   })
   .catch((e) => {
     $("o-feeds-loading").textContent = e === SESSION_EXPIRED ? e.message

@@ -85,10 +85,20 @@ def test_every_catalog_has_the_wizard_triageserver_renders_without_the_operators
     assert set(built["onboarding"]) == set(catalogs())
     for tag, page in built["onboarding"].items():
         hidden = build_script.ONBOARDING_HIDDEN_STEPS
-        assert page["html"] == render_onboarding_page(tag, READER_SITE_LINKS, hidden)
+        hosted = render_onboarding_page(tag, READER_SITE_LINKS, hidden, agent_import=True)
+        assert page["html"] == hosted
         assert _steps(page["html"]) == HOSTED_STEPS
         local = [*HOSTED_STEPS[:3], "notify", "model", HOSTED_STEPS[3]]
         assert _steps(render_onboarding_page(tag)) == local
+
+
+def test_only_the_hosted_wizard_has_the_import_from_an_ai_tool_and_holds_no_token(built) -> None:
+    """It connects the tool over the hosted edition's MCP endpoint (ADR-0076)."""
+    for tag, page in built["onboarding"].items():
+        assert 'id="o-agent"' in page["html"] and 'id="o-ways"' in page["html"]
+        assert "cyris_mcp_" not in page["html"]
+        local = render_onboarding_page(tag)
+        assert 'id="o-agent"' not in local and 'id="o-ways"' not in local
 
 
 def test_the_hidden_steps_write_only_what_the_operator_holds() -> None:
