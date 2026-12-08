@@ -24,6 +24,7 @@ dependencies = [
     "messageformat2==1.1.0",
     "langcodes==3.5.1",
     "babel>=2.18",
+    "numpy>=2.5.5",
 ]
 
 [project.scripts]
