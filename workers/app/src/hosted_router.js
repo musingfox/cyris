@@ -2,7 +2,7 @@
 // host serves the readers, at its root: a tenant's site takes a tenant session and never an
 // Access JWT, and serves the tenant that session names, which no URL does (ADR-0029); the sign-in
 // takes neither; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
-// ADR-0039); /mcp takes a tenant's MCP token and neither either (hosted_mcp.js, ADR-0067); /help, /privacy and /terms need no credential, and word their site bar from a live session's
+// ADR-0039), and /api/read the same token in its body (hosted_read.js); /mcp takes a tenant's MCP token and neither either (hosted_mcp.js, ADR-0067); /help, /privacy and /terms need no credential, and word their site bar from a live session's
 // tenant when they get one, else from Accept-Language (hosted_legal.js); every page a signed-in
 // reader gets carries the feedback link in its site bar (hosted_feedback.js); every other path there, a
 // /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
@@ -73,6 +73,7 @@
 //   POST /waitlist                                          join the hosted waitlist (hosted_waitlist.js)
 //   POST /api/vote   {url, vote}                            a reader's vote, by a vote token (hosted_vote.js)
 //   POST /api/vote   {source, decision}                     a reader's source decision, the same way
+//   POST /api/read   {token, view, visible_ms, clicks, layers}  a page's reading report, by a vote token in the body
 //   POST /mcp                                               the tenant's digest, and for a token that manages
 //                                                           sources its sources, for its reader's own AI tool, by the
 //                                                           tenant's MCP token, no cookie (hosted_mcp.js, ADR-0067, ADR-0076)
@@ -84,9 +85,10 @@ import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
 import { ONBOARDING_PAGE, isOnboardingApi } from "./hosted_onboarding.js";
 import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
-import { ARCHIVE_PAGE, INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
+import { ARCHIVE_PAGE, INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, READ_PATH, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
 import { SHARED_PAGE, isFontPath, isSharedPath, serveFont } from "./hosted_shared_settings.js";
 import { MCP_PATH, connectCommand, handleMcp, newMcpToken } from "./hosted_mcp.js";
+import { handleRead } from "./hosted_read.js";
 import { handleVote } from "./hosted_vote.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
 import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
@@ -390,7 +392,7 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // registry's `cancelDeletion`,
 // `voteToken(sessionHash)`, the token that session's pages vote with, `voteSession(token)`, the
 // live session a vote token names or null, `voteTokenExpired(token)`, whether a refused token is
-// one made here, past its lifetime, for a session still live, `recordVote(tenant, {url, vote})`, which queues the
+// one made here, past its lifetime, for a session still live, `recordRead(tenant, {view, visible_ms, clicks, layers})`, which raises the reading a page's view id names (hosted_read.js), `recordVote(tenant, {url, vote})`, which queues the
 // vote in that tenant's object and answers `{queued}` or `{refused, status}`, and `login`, what
 // handleLogin takes.
 export async function handleHostedRequest(request, env, deps) {
@@ -437,6 +439,8 @@ async function readerRoute(request, url, env, deps) {
   // The vote route takes a vote token, which a page served to a session carries; no Access JWT, no
   // cookie, and no operator route is reached through it.
   if (url.pathname === VOTE_PATH) return handleVote(request, deps);
+  // The reading route takes the same token in the body, which a beacon can send, and nothing else.
+  if (url.pathname === READ_PATH) return handleRead(request, deps);
   // The MCP endpoint takes a tenant's MCP token, and nothing else: no cookie, no Access JWT, and
   // no argument names a tenant (ADR-0067).
   if (url.pathname === MCP_PATH) return handleMcp(request, deps.mcp);

@@ -21,8 +21,10 @@
 // tenant's digest. A missing, malformed, unknown or revoked token, and the token of a tenant that is
 // not active, all get one 401, the same bytes. The token is never logged, and no answer carries it.
 // get_digest reads the tenant's object and the tenant's schedule in the registry, and nothing else:
-// it writes no row, wakes no container and calls no model; add_sources is the one write, to the
-// tenant's `sources` and no other table, and it fetches nothing. get_digest takes one optional time, `at`, and reads
+// it wakes no container and calls no model, and its one write is a row of the tenant's own
+// `reading_views`, channel `mcp`, when it answers an issue (ADR-0077); a call that answers none
+// writes nothing, and a record that fails changes nothing the caller sees. add_sources is the one
+// other write, to the tenant's `sources` and no other table, and it fetches nothing. get_digest takes one optional time, `at`, and reads
 // the newest issue saved at or before it, now when it is left out; an issue is named by a date and a
 // time, never a period, and every answer opens with a block of the instant it is as of, the issue and
 // its link, the tenant's schedule and the next issue, and nothing else of the registry row
@@ -123,7 +125,8 @@ const UNAUTHORIZED = () => answer({ error: "unauthorized" }, 401, { "WWW-Authent
 // null (the registry's `mcpTenant`); `sources`, what hosted_mcp_sources.js's tools take; `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
 // the catalog tag the tenant's language reaches; `issue(tenant, {at})`, the
 // tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `schedule(tenant)`, the registry's schedule the hourly tick reads,
-// `{times, timeZone}` or null (`registrySchedule`); and `log(what, fields)`, a log line that names
+// `{times, timeZone}` or null (`registrySchedule`); `read(tenant, {date, period})`, optional, the
+// tenant's object's `recordMcpReading`, called once an issue is answered; and `log(what, fields)`, a log line that names
 // no token.
 export async function handleMcp(request, deps) {
   // A request a browser sent from another site, or from a sandboxed page, which says `Origin:
@@ -321,6 +324,18 @@ async function tool(tenant, deps) {
   };
 }
 
+// Records that `issue`, a `digests` row, was answered to the tenant's agent (ADR-0077). A record that
+// fails, or has nowhere to go, is an answer with no record, never an answer that changes: the
+// reader's agent asked for the digest, not for this.
+async function recordReading(tenant, issue, deps) {
+  if (typeof deps.read !== "function") return;
+  try {
+    await deps.read(tenant, { date: issue.date, period: issue.period });
+  } catch (error) {
+    deps.log("mcp reading not recorded", { tenant, error: String(error?.message ?? error) });
+  }
+}
+
 // get_digest: the issue that was newest at `at`, or now, as text under the answer's block. An
 // argument the tool does not take, or an `at` it cannot read, is a tool error the agent can correct;
 // so is a time before the first issue, which gives the block as an answer that finds no issue. A
@@ -389,5 +404,6 @@ async function toolCall({ request, tenant, manages, id, params, deps, done }) {
   }
   const text = [block(found.issue), digestText({ ...content, date: found.issue.date }, t, savedTime(found.issue.saved_at, zone))].join("\n");
   deps.log("mcp get_digest", { tenant, issue: issueLabel(found.issue, zone), found: true, chars: text.length });
+  await recordReading(tenant, found.issue, deps);
   return done({ content: [{ type: "text", text }], isError: false });
 }

@@ -5,7 +5,8 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type:
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { SITE_POLICY, VOTE_TOKEN_META, votePolicy } from "../src/hosted_pages.js";
+import { MAX_PAGE_VIEWS_PER_DAY, PAGE_CHANNEL, READ_PATH, SITE_POLICY, VIEW_META, VOTE_TOKEN_META, votePolicy } from "../src/hosted_pages.js";
+import { MAX_CLICKS, MAX_VISIBLE_MS, handleRead } from "../src/hosted_read.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, VOTE_TOKEN_TTL_MS } from "../src/hosted_session.js";
 import { MAX_BODY_BYTES, handleVote } from "../src/hosted_vote.js";
@@ -182,7 +183,9 @@ describe("a tenant page's vote token", () => {
 
     expect(token).toBeTruthy();
     expect(served.headers.get("Content-Security-Policy")).toBe(votePolicy(ORIGIN));
-    expect(votePolicy(ORIGIN)).toContain(`connect-src ${ORIGIN}/api/vote;`);
+    // The two routes a page sends to, the reading report's beside the vote's, and no third.
+    expect(votePolicy(ORIGIN)).toContain(`connect-src ${ORIGIN}/api/vote ${ORIGIN}/api/read;`);
+    expect(READ_PATH).toBe("/api/read");
     expect(votePolicy(ORIGIN)).toContain(`font-src ${ORIGIN}/static/fonts/;`);
     expect(votePolicy(ORIGIN)).not.toContain("allow-same-origin");
     // Every other answer of the site keeps connect-src 'none', and the cookie is not in the page.
@@ -542,5 +545,459 @@ describe("the registry's vote token", () => {
     const sql = bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql;
     sql.exec("UPDATE vote_key SET key = 'rotated'");
     expect(await registry.voteSession(token)).toBeNull();
+  });
+});
+
+// The reading record: the row a signed-in reader's GET of an issue page writes, and the report the
+// page beacons back. The page's own script is the template's (tests/test_html_digest.py); here the
+// request it sends is made by hand, as a sandboxed page's beacon is: text/plain, Origin "null", the
+// token in the body.
+const viewsOf = async (tenant) =>
+  (await bound.TENANT_DB.getByName(tenant).query("SELECT * FROM reading_views ORDER BY opened_at, id", [])).rows;
+
+const viewOf = (html) => new RegExp(`<meta name="${VIEW_META}" content="([^"]+)">`).exec(html)?.[1];
+
+// A page view: the page served to `session`, with the token and the view id it carries.
+async function openPage(session, path = "/") {
+  const served = await call(path, { session });
+  const text = await served.text();
+  return { served, text, token: new RegExp(`<meta name="${VOTE_TOKEN_META}" content="([^"]+)">`).exec(text)?.[1], view: viewOf(text) };
+}
+
+// What `navigator.sendBeacon('/api/read', JSON.stringify(...))` sends.
+const beacon = (report, { headers = {}, raw } = {}) =>
+  call(READ_PATH, {
+    method: "POST",
+    headers: { Origin: "null", "Sec-Fetch-Site": "cross-site", "Content-Type": "text/plain;charset=UTF-8", ...headers },
+    raw: raw ?? JSON.stringify(report),
+  });
+
+const REPORT = { visible_ms: 42000, clicks: 0, layers: {} };
+
+describe("a reader's opening of an issue page", () => {
+  it("writes one reading row, copied from the issue's digests row, and puts its id in the page", async () => {
+    const session = await signIn("ana@example.com");
+    // A rerun overwrites saved_at; the row keeps the one the reader saw.
+    const db = bound.TENANT_DB.getByName("alpha");
+    expect((await viewsOf("alpha"))).toEqual([]);
+
+    const { view, served } = await openPage(session);
+
+    expect(served.status).toBe(200);
+    expect(view).toMatch(/^[0-9a-f]{32}$/);
+    expect(await viewsOf("alpha")).toEqual([
+      {
+        id: view,
+        channel: PAGE_CHANNEL,
+        issue_date: "2026-11-21",
+        issue_period: "morning",
+        issue_saved_at: "2026-11-21T05:05:00+00:00",
+        opened_at: AT.toISOString(),
+        visible_ms: 0,
+        clicks: 0,
+        layers: "{}",
+        updated_at: AT.toISOString(),
+        copied_at: null,
+      },
+    ]);
+    // The row's saved_at is its own copy: a rerun of the issue leaves it.
+    await db.query("UPDATE digests SET saved_at = ?", ["2026-11-21T09:00:00+00:00"]);
+    expect((await viewsOf("alpha"))[0].issue_saved_at).toBe("2026-11-21T05:05:00+00:00");
+    expect(await viewsOf("bravo")).toEqual([]);
+  });
+
+  it("is written for the latest issue at / and for an issue by its URL, a row each time, with a fresh id", async () => {
+    const session = await signIn("ana@example.com");
+
+    const latest = await openPage(session, "/");
+    const byUrl = await openPage(session, "/20261121-1");
+    const again = await openPage(session, "/20261121-1");
+
+    expect(new Set([latest.view, byUrl.view, again.view]).size).toBe(3);
+    expect((await viewsOf("alpha")).map((row) => row.id).sort()).toEqual([latest.view, byUrl.view, again.view].sort());
+  });
+
+  it("is written by a signed-in GET of an issue page and by nothing else", async () => {
+    const session = await signIn("ana@example.com");
+    const db = bound.TENANT_DB.getByName("alpha");
+    await db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, ?, ?)", [
+      "/2026-11-21-morning-raw.html",
+      "<html><head></head><body>raw</body></html>",
+      HTML,
+      "2026-11-21T05:05:00+00:00",
+    ]);
+    await db.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, ?, ?)", [
+      "/index.html",
+      "<html><head></head><body>archive</body></html>",
+      HTML,
+      "2026-11-21T05:05:00+00:00",
+    ]);
+
+    // The archive and the raw page are pages with a token and no view: nothing is written.
+    for (const path of ["/issues", "/20261121-1-raw"]) {
+      const opened = await openPage(session, path);
+      expect([path, opened.served.status, Boolean(opened.token), opened.view]).toEqual([path, 200, true, undefined]);
+    }
+    // A HEAD request, the operator's copy of the page and a request with no session write none.
+    expect((await call("/", { method: "HEAD", session })).status).toBe(200);
+    const operatorCopy = await call("/hosted/tenants/alpha/page", { operator: true });
+    expect(operatorCopy.status).toBe(200);
+    expect(await operatorCopy.text()).not.toContain(VIEW_META);
+    expect((await call("/")).status).toBe(302);
+    // A page that does not exist, and a path no issue has, write none either.
+    expect((await call("/20200101-1", { session })).status).toBe(404);
+    expect(await viewsOf("alpha")).toEqual([]);
+  });
+
+  it("writes into the tenant the session names, never another's", async () => {
+    const ana = await signIn("ana@example.com");
+    const bea = await signIn("bea@example.com");
+
+    const { view } = await openPage(bea);
+
+    expect(await viewsOf("alpha")).toEqual([]);
+    expect((await viewsOf("bravo")).map((row) => row.id)).toEqual([view]);
+    expect(await viewOf(await (await call("/", { session: ana })).text())).not.toBe(view);
+  });
+
+  it("leaves the page as it was, with no view meta, when the table is not there yet", async () => {
+    const session = await signIn("ana@example.com");
+    await bound.TENANT_DB.getByName("alpha").query("DROP TABLE reading_views", []);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { served, text, token, view } = await openPage(session);
+
+    expect(served.status).toBe(200);
+    expect(text).toContain("alpha");
+    expect(token).toBeTruthy();
+    expect(view).toBeUndefined();
+    expect(served.headers.get("Content-Security-Policy")).toBe(votePolicy(ORIGIN));
+  });
+});
+
+describe("the day's cap on a tenant's page readings", () => {
+  // Rows written straight into alpha's table, each opened at `at` on `channel`.
+  async function fill(count, { at = AT.toISOString(), channel = PAGE_CHANNEL } = {}) {
+    const db = bound.TENANT_DB.getByName("alpha");
+    for (let i = 0; i < count; i += 1) {
+      await db.query(
+        "INSERT INTO reading_views (id, channel, issue_date, issue_period, issue_saved_at, opened_at, updated_at) VALUES (?, ?, '2026-11-21', 'morning', ?, ?, ?)",
+        [`${channel}-${at}-${i}`, channel, at, at, at],
+      );
+    }
+  }
+
+  it("serves the page as ever, and writes no row and no cyris-view meta, once the day holds 50", async () => {
+    const session = await signIn("ana@example.com");
+    await fill(MAX_PAGE_VIEWS_PER_DAY - 1);
+
+    const last = await openPage(session);
+    const over = await openPage(session);
+
+    expect(MAX_PAGE_VIEWS_PER_DAY).toBe(50);
+    expect(last.view).toMatch(/^[0-9a-f]{32}$/);
+    expect(over.served.status).toBe(200);
+    expect(over.text).toContain("alpha");
+    expect(over.token).toBeTruthy();
+    expect(over.view).toBeUndefined();
+    expect(over.text).not.toContain(VIEW_META);
+    expect(await viewsOf("alpha")).toHaveLength(MAX_PAGE_VIEWS_PER_DAY);
+  });
+
+  it("is counted apart from the MCP channel: a day full of agent reads leaves the page open", async () => {
+    const session = await signIn("ana@example.com");
+    await fill(MAX_PAGE_VIEWS_PER_DAY, { channel: "mcp" });
+
+    expect((await openPage(session)).view).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("is counted per tenant: one tenant's full day leaves another's open", async () => {
+    const ana = await signIn("ana@example.com");
+    const bea = await signIn("bea@example.com");
+    await fill(MAX_PAGE_VIEWS_PER_DAY);
+
+    expect((await openPage(ana)).view).toBeUndefined();
+    expect((await openPage(bea)).view).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("counts the UTC day only: yesterday's rows, and other channels' rows, are not today's", async () => {
+    const session = await signIn("ana@example.com");
+    await fill(MAX_PAGE_VIEWS_PER_DAY, { at: "2026-11-20T23:59:59.999Z" });
+    await fill(MAX_PAGE_VIEWS_PER_DAY, { channel: "mail" });
+    expect((await openPage(session)).view).toBeTruthy();
+
+    // Today's rows fill the day; the next UTC day starts again at midnight.
+    await fill(MAX_PAGE_VIEWS_PER_DAY - 1);
+    expect((await openPage(session)).view).toBeUndefined();
+    vi.setSystemTime(new Date("2026-11-22T00:00:00Z"));
+    expect((await openPage(session)).view).toBeTruthy();
+    // The last instant of a day is that day's, not the next's.
+    vi.setSystemTime(new Date("2026-11-21T23:59:59.999Z"));
+    expect((await openPage(session)).view).toBeUndefined();
+  });
+
+  it("holds under concurrent openings: a day with one place left takes one of ten at once", async () => {
+    const session = await signIn("ana@example.com");
+    await fill(MAX_PAGE_VIEWS_PER_DAY - 1);
+
+    const opened = await Promise.all(Array.from({ length: 10 }, () => openPage(session)));
+
+    expect(opened.filter((page) => page.view)).toHaveLength(1);
+    expect(opened.every((page) => page.served.status === 200)).toBe(true);
+    expect(await viewsOf("alpha")).toHaveLength(MAX_PAGE_VIEWS_PER_DAY);
+  });
+
+  it("judges the cap in the statement that writes the row, never in one before it", async () => {
+    const TENANT_DB = namespace();
+    const statements = [];
+    const alpha = TENANT_DB.getByName("alpha");
+    await seedTenant({ db: alpha, tenant: "alpha", schemaSql: SCHEMA_SQL, hostedSchemaSql: HOSTED_SCHEMA_SQL, startingValues: STARTING_VALUES, seed: SEED, catalog: FEED_CATALOG, schedule: SEEDED_SCHEDULE });
+    await alpha.query("INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES ('2026-11-21', 'morning', '{}', 1, '2026-11-21T05:05:00+00:00')", []);
+    await alpha.query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES ('/2026-11-21-morning.html', ?, ?, '2026-11-21T05:05:00+00:00')", [page("alpha"), HTML]);
+    const db = {
+      query: (sql, params) => {
+        if (/reading_views/.test(sql)) statements.push(sql);
+        return alpha.query(sql, params);
+      },
+    };
+
+    const { serveTenantPage } = await import("../src/hosted_pages.js");
+    await serveTenantPage(new Request(`${ORIGIN}/`), {
+      tenant: "alpha",
+      rest: "/",
+      db,
+      deps: { typeScale: { current: async () => 1 }, injectStyle: (response) => response },
+      voteToken: async () => "token-1",
+    });
+
+    expect(statements).toHaveLength(1);
+    expect(statements[0]).toMatch(/^INSERT INTO reading_views[\s\S]*count\(\*\) FROM reading_views[\s\S]*< \?$/);
+  });
+});
+
+describe("a reading report", () => {
+  it("raises the row the page's view id names, with the Worker's own clock, and answers 204 to the sandboxed page", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+    vi.setSystemTime(new Date(AT.getTime() + 60_000));
+
+    const answer = await beacon({ token, view, ...REPORT });
+
+    expect(answer.status).toBe(204);
+    expect(answer.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    const [row] = await viewsOf("alpha");
+    expect(row).toMatchObject({ id: view, visible_ms: 42000, clicks: 0, layers: "{}", opened_at: AT.toISOString() });
+    expect(row.updated_at).toBe(new Date(AT.getTime() + 60_000).toISOString());
+    // One row: the report updated the one the page's opening wrote.
+    expect(await viewsOf("alpha")).toHaveLength(1);
+  });
+
+  it("keeps the larger of a value sent twice, and never adds them", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+
+    await beacon({ token, view, visible_ms: 30000, clicks: 3, layers: {} });
+    await beacon({ token, view, visible_ms: 30000, clicks: 3, layers: {} });
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 30000, clicks: 3 }]);
+    // A report that arrives late, with less, lowers nothing.
+    await beacon({ token, view, visible_ms: 10000, clicks: 1, layers: {} });
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 30000, clicks: 3 }]);
+    await beacon({ token, view, visible_ms: 31000, clicks: 2, layers: {} });
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 31000, clicks: 3 }]);
+  });
+
+  it("takes the credential from the body's vote token alone: a cookie and a header are no credential", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+
+    // The reader's cookie with no token in the body: refused as signed out. A cookie and a header
+    // of the vote route beside a token that is not valid change nothing.
+    const cookieOnly = await call(READ_PATH, { method: "POST", session, headers: { Origin: "null" }, raw: JSON.stringify({ view, ...REPORT }) });
+    expect(cookieOnly.status).toBe(400);
+    const cookieAndHeader = await beacon({ token: "made-up", view, ...REPORT }, { headers: { "X-Cyris-Vote": token, Cookie: `${SESSION_COOKIE}=${session}` } });
+    expect(cookieAndHeader.status).toBe(401);
+    expect(await cookieAndHeader.json()).toEqual({ error: "sign in again to report", code: "vote_session_ended" });
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 0 }]);
+  });
+
+  it("is refused from another site, and let through from the sandboxed page's own Origin null", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+    const report = { token, view, ...REPORT };
+
+    expect((await beacon(report, { headers: { Origin: "https://evil.example" } })).status).toBe(403);
+    // No Origin, but a browser's Sec-Fetch-Site says cross-site.
+    const noOrigin = await call(READ_PATH, { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" }, raw: JSON.stringify(report) });
+    expect(noOrigin.status).toBe(403);
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 0 }]);
+    expect((await beacon(report)).status).toBe(204);
+    // A client that names no origin, such as a script, is no browser's and takes the token.
+    expect((await call(READ_PATH, { method: "POST", raw: JSON.stringify(report) })).status).toBe(204);
+  });
+
+  it("answers 401 to a token that is none, ended or past its lifetime, and writes nothing", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+
+    const none = await beacon({ token: `${token}x`, view, ...REPORT });
+    expect(none.status).toBe(401);
+    expect((await none.json()).code).toBe("vote_session_ended");
+    vi.setSystemTime(new Date(AT.getTime() + VOTE_TOKEN_TTL_MS));
+    const stale = await beacon({ token, view, ...REPORT });
+    expect(stale.status).toBe(401);
+    expect((await stale.json()).code).toBe("vote_token_expired");
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 0 }]);
+  });
+
+  it("writes into the token's own tenant only: another tenant's view id names no row there", async () => {
+    const ana = await signIn("ana@example.com");
+    const bea = await signIn("bea@example.com");
+    const { token: alphaToken, view: alphaView } = await openPage(ana);
+    const { token: bravoToken, view: bravoView } = await openPage(bea);
+
+    // Alpha's token names bravo's view id, and bravo's token alpha's: each is a 204 that writes nothing.
+    expect((await beacon({ token: alphaToken, view: bravoView, ...REPORT })).status).toBe(204);
+    expect((await beacon({ token: bravoToken, view: alphaView, visible_ms: 9000, clicks: 9, layers: {} })).status).toBe(204);
+    expect(await viewsOf("alpha")).toMatchObject([{ id: alphaView, visible_ms: 0, clicks: 0 }]);
+    expect(await viewsOf("bravo")).toMatchObject([{ id: bravoView, visible_ms: 0, clicks: 0 }]);
+    // Each token reaches its own view.
+    expect((await beacon({ token: alphaToken, view: alphaView, ...REPORT })).status).toBe(204);
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 42000 }]);
+    expect(await viewsOf("bravo")).toMatchObject([{ visible_ms: 0 }]);
+  });
+
+  it("answers 204 and writes nothing for a view the table does not hold, or no table at all", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+
+    expect((await beacon({ token, view: "0".repeat(32), ...REPORT })).status).toBe(204);
+    await bound.TENANT_DB.getByName("alpha").query("DROP TABLE reading_views", []);
+    expect((await beacon({ token, view, ...REPORT })).status).toBe(204);
+  });
+
+  it("takes whole non-negative numbers up to a bound, and a small JSON string of the shape", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+    const bad = [
+      { token, view, visible_ms: -1, clicks: 0, layers: {} },
+      { token, view, visible_ms: 1.5, clicks: 0, layers: {} },
+      { token, view, visible_ms: "5", clicks: 0, layers: {} },
+      { token, view, visible_ms: 5, clicks: -1, layers: {} },
+      { token, view, visible_ms: 5, clicks: null, layers: {} },
+      { token, view, visible_ms: 5, clicks: 0, layers: [] },
+      { token, view, visible_ms: 5, clicks: 0 },
+      { token, visible_ms: 5, clicks: 0, layers: {} },
+      { token, view: 5, visible_ms: 5, clicks: 0, layers: {} },
+      { token, view: "x".repeat(65), visible_ms: 5, clicks: 0, layers: {} },
+      { view, visible_ms: 5, clicks: 0, layers: {} },
+      [token, view],
+      null,
+      "text",
+    ];
+    for (const report of bad) expect((await beacon(report)).status, JSON.stringify(report)).toBe(400);
+    expect((await beacon(null, { raw: "{not json" })).status).toBe(400);
+    expect((await beacon({ token, view, ...REPORT, pad: "x".repeat(MAX_BODY_BYTES) })).status).toBe(413);
+    expect((await call(READ_PATH, { method: "GET", headers: { Origin: "null" } })).status).toBe(405);
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 0, clicks: 0 }]);
+
+    // Past the bound is kept as the bound, not refused: the report is still a reading.
+    expect((await beacon({ token, view, visible_ms: MAX_VISIBLE_MS * 5, clicks: MAX_CLICKS * 5, layers: {} })).status).toBe(204);
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: MAX_VISIBLE_MS, clicks: MAX_CLICKS }]);
+  });
+
+  it("keeps the union of the layers it is sent: a true flag is never taken back, and later reports add", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+    const layersOf = async () => JSON.parse((await viewsOf("alpha"))[0].layers);
+    const send = async (layers) => expect((await beacon({ token, view, visible_ms: 1, clicks: 0, layers })).status).toBe(204);
+
+    await send({ stories: { reached: true, finished: false } });
+    expect(await layersOf()).toEqual({ stories: { reached: true, finished: false } });
+    // A report with false, or with nothing, for what an earlier one set true changes nothing.
+    await send({ stories: { reached: false, finished: false } });
+    await send({});
+    expect(await layersOf()).toEqual({ stories: { reached: true, finished: false } });
+    // A later report adds a flag and a layer; an earlier layer it leaves out stays.
+    await send({ stories: { reached: true, finished: true }, topics: { reached: true } });
+    expect(await layersOf()).toEqual({
+      stories: { reached: true, finished: true },
+      topics: { reached: true, finished: false },
+    });
+    await send({ glance: { reached: false, finished: true } });
+    expect(await layersOf()).toEqual({
+      stories: { reached: true, finished: true },
+      topics: { reached: true, finished: false },
+      glance: { reached: false, finished: true },
+    });
+  });
+
+  it("takes only the keys stories, topics and glance and boolean flags, and stores nothing of a refused report", async () => {
+    const session = await signIn("ana@example.com");
+    const { token, view } = await openPage(session);
+    const yes = { reached: true, finished: true };
+    const bad = [
+      { Stories: yes },
+      { tracking: yes },
+      { "Top Stories": yes },
+      { __proto__x: yes },
+      { stories: { reached: 1, finished: false } },
+      { stories: { reached: "true" } },
+      { stories: { finished: null } },
+      { stories: { reached: true, finished: true, skipped: true } },
+      { stories: true },
+      { stories: [true, true] },
+      { stories: null },
+      { stories: yes, tracking: yes },
+    ];
+    for (const layers of bad) {
+      const answer = await beacon({ token, view, visible_ms: 9000, clicks: 4, layers });
+      expect(answer.status, JSON.stringify(layers)).toBe(400);
+    }
+    expect(await viewsOf("alpha")).toMatchObject([{ visible_ms: 0, clicks: 0, layers: "{}" }]);
+  });
+
+  it("is a preflight-free request: a simple POST of text/plain, and the route answers an OPTIONS all the same", async () => {
+    const preflight = await call(READ_PATH, { method: "OPTIONS", headers: { Origin: "null", "Access-Control-Request-Method": "POST" } });
+
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("*");
+  });
+
+  it("is refused 409 for a tenant whose deletion is pending, and writes nothing", async () => {
+    const recordRead = vi.fn();
+    const deps = {
+      voteSession: async () => ({ tenant_id: "alpha", status: "pending_deletion" }),
+      voteTokenExpired: async () => false,
+      recordRead,
+    };
+
+    const answer = await handleRead(
+      new Request(`${ORIGIN}${READ_PATH}`, { method: "POST", headers: { Origin: "null" }, body: JSON.stringify({ token: "t", view: "v", ...REPORT }) }),
+      deps,
+    );
+
+    expect(answer.status).toBe(409);
+    expect((await answer.json()).code).toBe("deletion_pending");
+    expect(recordRead).not.toHaveBeenCalled();
+  });
+
+  it("reads an oversized body only as far as its bound, before any token is checked", async () => {
+    const CHUNK = 1024;
+    const sent = { bytes: 0 };
+    const endless = () =>
+      new ReadableStream({
+        pull(controller) {
+          if (sent.bytes >= 8 << 20) return controller.close();
+          sent.bytes += CHUNK;
+          controller.enqueue(new Uint8Array(CHUNK).fill(0x78));
+        },
+      });
+    const deps = { voteSession: vi.fn(async () => null), recordRead: vi.fn() };
+
+    const answer = await handleRead(new Request(`${ORIGIN}${READ_PATH}`, { method: "POST", body: endless(), duplex: "half" }), deps);
+
+    expect(answer.status).toBe(413);
+    expect(sent.bytes).toBeLessThanOrEqual(MAX_BODY_BYTES + 2 * CHUNK);
+    expect(deps.voteSession).not.toHaveBeenCalled();
   });
 });

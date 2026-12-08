@@ -15,6 +15,7 @@ import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed
 import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE, addressKey, distinctName } from "./hosted_settings_rules.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
+import { recordMcpReading, recordRead, takeReadings } from "./tenant_reads.js";
 import { queueVote } from "./tenant_votes.js";
 import { reviewsOf } from "./source_review.js";
 import { MIGRATIONS, migrateTenant } from "./tenant_migrations.js";
@@ -180,6 +181,34 @@ export class TenantDb extends DurableObject {
     const unmigrated = this.#unmigratedReason();
     if (unmigrated) return { refused: unmigrated.message, status: 503 };
     return queueVote(this.ctx.storage, vote, { buffered });
+  }
+
+  // One reading report the hosted Worker took from a page whose token names this tenant, into the
+  // reading the page's own view id names (tenant_reads.js); the object checks that the view is its
+  // own, and writes nothing for one it does not hold.
+  recordRead(read) {
+    if (this.#erased) return { refused: ERASED_REFUSAL, status: 410 };
+    const unmigrated = this.#unmigratedReason();
+    if (unmigrated) return { refused: unmigrated.message, status: 503 };
+    return recordRead(this.ctx.storage, read);
+  }
+
+  // The reading of the issue `{date, period}` a get_digest over MCP answered, as tenant_reads.js
+  // `recordMcpReading` writes it, at the Worker's clock. Throws for an erased or unmigrated tenant;
+  // hosted_mcp.js swallows whatever this throws.
+  recordMcpReading(issue) {
+    this.#refuseErased();
+    this.#refuseUnmigrated();
+    return recordMcpReading(this.ctx.storage, issue);
+  }
+
+  // The readings opened a day or more ago and not copied before, for the daily copy to R2
+  // (hosted_reading_export.js), as tenant_reads.js `takeReadings` answers them on `timeZone`'s
+  // clock. Each is marked copied as it is read: a row comes out of here once.
+  takeReadings({ timeZone = null, now = new Date() } = {}) {
+    this.#refuseErased();
+    this.#refuseUnmigrated();
+    return takeReadings(this.ctx.storage, { timeZone, now });
   }
 
   // A tenant's database as its onboarding needs it, set up at its reader's sign-in (ADR-0064): both
@@ -373,7 +402,7 @@ export class TenantDb extends DurableObject {
   }
 
   // The issue of the tenant's digest that was newest at the instant `at`, for its MCP endpoint
-  // (hosted_mcp.js, ADR-0067, ADR-0068), only ever read: of the issues its reader's site shows
+  // (hosted_mcp.js, ADR-0067, ADR-0068), only ever read (the reading it leaves is `recordMcpReading`): of the issues its reader's site shows
   // (hosted_pages.js PUBLISHED_ISSUES), the most recently saved of those saved at or before `at`,
   // whole seconds since the epoch, as `{date, period, saved_at, content}`: its `DigestContent`,
   // its storage keys and `saved_at` as stored. `next` is the first issue saved after `at` and

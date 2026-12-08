@@ -118,13 +118,17 @@ export function issueRoute(date, period) {
 // Whether `path` is a page of a tenant's site, which the router hands this module.
 export const isSitePath = (path) => storedPath(path) !== undefined;
 
-// The one route a tenant's page may send to (hosted_vote.js). The vote buttons post here.
+// The routes a tenant's page may send to: the vote route (hosted_vote.js), which the vote buttons
+// post to, and the reading route (hosted_read.js), which the page's reading report is beaconed to.
 export const VOTE_PATH = "/api/vote";
+export const READ_PATH = "/api/read";
 
-// A page served to a signed-in reader may send its votes, to one URL and no other (ADR-0039):
-// the vote route's own, on this Worker's origin. It also draws in this Worker's fonts, named by
-// origin because the sandboxed page has none of its own. Everything else in the policy is unchanged.
-export const votePolicy = (origin) => sitePolicy(`${origin}${VOTE_PATH}`, `${origin}/static/fonts/`);
+// A page served to a signed-in reader may send to two URLs and no other: the vote route's own
+// (ADR-0039) and the reading route's, on this Worker's origin. It also draws in this Worker's
+// fonts, named by origin because the sandboxed page has none of its own. Everything else in the
+// policy is unchanged.
+export const votePolicy = (origin) =>
+  sitePolicy(`${origin}${VOTE_PATH} ${origin}${READ_PATH}`, `${origin}/static/fonts/`);
 
 function sitePolicy(connect, fonts) {
   return [
@@ -179,6 +183,13 @@ const isHtml = (contentType) => String(contentType).split(";")[0].trim().toLower
 // The <meta> the page's vote buttons read their token from (_promote_script.html.j2).
 export const VOTE_TOKEN_META = "cyris-vote-token";
 
+// The <meta> an issue page's reading script reads its view's id from (_reading_script.html.j2). A
+// page served without a row for its view carries none, and its script does nothing.
+export const VIEW_META = "cyris-view";
+
+// The channel a row of `reading_views` has for an issue read as a page of the site.
+export const PAGE_CHANNEL = "page";
+
 const PAGE_SQL = "SELECT path, body FROM hosted_pages WHERE path = ?";
 
 // The issues a reader's site shows: each issue in `digests` whose digest page the site holds, the
@@ -200,6 +211,68 @@ export async function sha256Hex(text) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+// The most rows of channel `page` a tenant's `reading_views` takes in one UTC day. A reader's cookie
+// reloading an issue page again and again would otherwise grow the table without end, and the
+// tenant's backup and export (MAX_DUMP_BYTES) would one day exceed their bound; past the cap a page
+// is served as before, with no `cyris-view`, and so reports nothing.
+// grade A: rows live and die with the account and are never pruned, and the dump is bounded
+// (MAX_DUMP_BYTES, 32 MiB less 64 KiB, compressed; about 40 to 60 bytes a row measured on random-id
+// rows, 64 taken). The two channels summed, a tenant takes at most this many of `page` and, reading
+// its latest issue, 2 of `mcp` (tenant_reads.js) a day, 52: ten years of that are about 190
+// thousand rows, about 12 MB compressed, over a third of the bound. 50 openings is well above a
+// reader's day, which is one or two issues, a few times each.
+export const MAX_PAGE_VIEWS_PER_DAY = 50;
+
+// The row a view of the issue `path` names is written from: its `digests` row, so the date, the
+// period and the save the reader saw are the issue's own (a rerun overwrites `saved_at`). One
+// statement, so a path no `digests` row names writes nothing; `changes` says whether it did. The
+// day's cap is judged in this same statement, over the rows of the channel opened from the day's
+// first instant to the next day's, so two openings at once cannot both take the last place.
+const OPEN_SQL =
+  "INSERT INTO reading_views (id, channel, issue_date, issue_period, issue_saved_at, opened_at, updated_at) " +
+  "SELECT ?, ?, d.date, d.period, d.saved_at, ?, ? FROM digests d WHERE d.date = ? AND d.period = ? " +
+  "AND (SELECT count(*) FROM reading_views v WHERE v.channel = ? AND v.opened_at >= ? AND v.opened_at < ?) < ?";
+
+// The UTC day `at`, an ISO instant, falls in, and the day after it, as the dates the day's rows
+// are bounded by: "2026-12-08T10:00:00.000Z" sorts between "2026-12-08" and "2026-12-09".
+export function dayBounds(at) {
+  const day = at.slice(0, 10);
+  return [day, new Date(Date.parse(`${day}T00:00:00Z`) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)];
+}
+
+// The date and the period of an issue's stored path, "/2026-11-18-morning.html"; the raw page's,
+// which ends `-raw.html`, is none.
+const ISSUE_FILE = /^\/(\d{4}-\d{2}-\d{2})-([a-z]+)\.html$/;
+
+// Whether the reader URL `rest` is an issue's own page: the latest issue, or one by its URL, and
+// not its raw page.
+const isIssuePage = (rest) => rest === LATEST || (ISSUE_ROUTE.test(rest) && !ISSUE_ROUTE.exec(rest)[5]);
+
+// A random value no reader can guess: 128 bits, hex.
+function newViewId() {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// Records that a reader opened the issue stored at `path`, and answers the new row's id, or null.
+// A record that fails, for want of the table in a tenant not migrated yet or for any other reason,
+// is a page with no record, never a page that fails: the reader's page is what they came for.
+async function recordOpen(db, path, now) {
+  const issue = ISSUE_FILE.exec(path);
+  if (!issue) return null;
+  try {
+    const id = newViewId();
+    const at = now().toISOString();
+    const [from, until] = dayBounds(at);
+    const { changes } = await db.query(OPEN_SQL, [
+      id, PAGE_CHANNEL, at, at, issue[1], issue[2], PAGE_CHANNEL, from, until, MAX_PAGE_VIEWS_PER_DAY,
+    ]);
+    return changes === 1 ? id : null;
+  } catch (error) {
+    console.warn("reading view not recorded:", String(error?.message ?? error));
+    return null;
+  }
+}
+
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
@@ -208,8 +281,12 @@ const json = (body, status = 200) =>
 // object alone, so no path here can reach another tenant's pages. `deps`: typeScale (type_scale.js, this tenant's own)
 // and injectStyle, as router.js takes them. `voteToken`, from a reader's session, is a function
 // answering the token this page's votes carry (hosted_vote.js), or null; with it, an HTML page
-// is served with the token in a <meta> and a policy that lets it post its votes. The operator's
-// copy of a page is read with none.
+// is served with the token in a <meta> and a policy that lets it post its votes and its reading report. The operator's
+// copy of a page is read with none. A signed-in reader's GET of an issue page, the latest or one by
+// its URL, also writes the row of that reading (`recordOpen`) and carries its id in a <meta>, unless
+// the tenant's day already holds MAX_PAGE_VIEWS_PER_DAY of them, when the page has none; the
+// archive, the raw page, the interest map, a HEAD and the operator's copy write none. `deps.now`,
+// the clock, is the Worker's own by default.
 export async function serveTenantPage(request, { tenant, rest, db, deps, voteToken }) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return json({ error: "a page takes GET or HEAD" }, 405);
@@ -243,7 +320,12 @@ export async function serveTenantPage(request, { tenant, rest, db, deps, voteTok
   };
   const token = voteToken && request.method === "GET" && isHtml(contentType) ? await voteToken() : null;
   if (token) headers["Content-Security-Policy"] = votePolicy(new URL(request.url).origin);
+  // Only a page served with a vote token is a reader's, and only the latest issue and one by its
+  // URL are issue pages (the archive, the raw page and the icon have none to name).
+  const view = token && isIssuePage(rest) ? await recordOpen(db, row.path, deps.now ?? (() => new Date())) : null;
   const page = new Response(request.method === "HEAD" ? null : row.body, { status: 200, headers });
   const sizedPage = await sized(page, await deps.typeScale.current(), deps);
-  return token ? deps.injectStyle(sizedPage, `<meta name="${VOTE_TOKEN_META}" content="${token}">`) : sizedPage;
+  if (!token) return sizedPage;
+  const viewMeta = view ? `<meta name="${VIEW_META}" content="${view}">` : "";
+  return deps.injectStyle(sizedPage, `<meta name="${VOTE_TOKEN_META}" content="${token}">${viewMeta}`);
 }

@@ -448,21 +448,69 @@ describe("changes and disputes", () => {
     expect(chinese).toContain("資料庫查詢只記錄其結構，其中的值會被遮蔽，但營運者寫成單一字詞的值可能留在紀錄中。");
   });
 
-  it("lets the operator use a de-identified record of what readers follow, for two purposes, in the use section", async () => {
+  it("lets the operator use a de-identified record of what readers follow and how they read, in the use section", async () => {
     const html = await (await call("/privacy")).text();
     // The section "What we use it for" opens with its heading, in each language's block.
     const section = (tag, heading) => new RegExp(`<section><h2 class="heading">${heading}</h2>(.*?)</section>`, "s").exec(block(html, tag))?.[1];
     const [chinese, english] = [section("zh-Hant", "資料的用途"), section("en", "What we use it for")];
 
+    expect(english).toContain("to learn how each issue is read so as to improve the service, and to answer you.");
     expect(english).toContain(
-      "We may also keep a de-identified record of what readers follow: the sources and topics their digests hold, never linked to a reader&#39;s email address, to a digest&#39;s newsletter address or to a digest&#39;s id.",
+      "We may also keep a de-identified record of what readers follow and how they read: the sources and topics their digests hold, and the reading record (the date and time of day an issue is opened, how many hours after the issue was made, whether an AI tool read it, how long it is read, which layers are reached and finished, how many links are opened), never linked to a reader&#39;s email address, to a digest&#39;s newsletter address or to a digest&#39;s id.",
     );
     expect(english).toContain(
-      "We may use it for two purposes only: to analyse how the service is used, and to fetch a public source once for everyone who follows it, so that public sites receive fewer requests.",
+      "This record is used to analyse how the service is used, and may be handed to analytics tools; the source record may also be used to fetch a public source once for everyone who follows it.",
     );
-    expect(chinese).toContain("我們也可能保存讀者所追蹤內容的去識別化紀錄");
-    expect(chinese).toContain("分析服務的使用情形");
-    expect(chinese).toContain("公開來源只抓取一次");
+    expect(english).not.toContain("for two purposes only");
+    expect(chinese).toContain("了解各期怎麼被閱讀，用來改善服務，以及回覆您的詢問");
+    expect(chinese).toContain(
+      "我們也可能保存讀者所追蹤內容與閱讀情形的去識別化紀錄：精選摘要所含的來源與主題，以及閱讀紀錄（打開的日期與時段、距該期產出幾小時、是否由 AI 工具讀取、看了多久、到過與看完哪幾層、點開幾個連結），絕不與讀者的電子郵件地址、精選摘要的電子報地址或精選摘要代號連結。",
+    );
+    expect(chinese).toContain("這份紀錄用於分析服務的使用情形，可能交給分析工具處理；來源紀錄另可用於讓同一個公開來源只抓取一次、供所有追蹤者共用。");
+  });
+
+  it("says in What we keep how a reader's reading of each issue is recorded, and what the record leaves out", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain(
+      "and how you read each issue: when you open it, how long the page is in the foreground, which layers you reach and finish, how many links you open, and the times an AI tool reads it; this record holds no IP address, device or link address.",
+    );
+    expect(chinese).toContain(
+      "以及您怎麼閱讀每一期：何時打開、頁面在前景多久、到過與看完哪幾層、點開幾個連結、用 AI 工具讀取的時間；這份紀錄不含 IP、裝置與連結網址。",
+    );
+  });
+
+  it("says the operator routinely queries the reading record, after the routine report, not as part of it", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("but not their bodies. The operator also routinely queries the reading record of each issue.");
+    expect(chinese).toContain("但不含內文。營運者也會例行查詢各期的閱讀紀錄。");
+  });
+
+  it("lists the de-identified record among what remains after a deletion, before the operator's access record", async () => {
+    const html = await (await call("/privacy")).text();
+
+    for (const [tag, runs, record, access] of [
+      ["zh-Hant", "以精選摘要代號記錄的執行紀錄", "去識別化的紀錄，其中不含您的電子郵件地址、電子報地址或精選摘要代號，不隨帳號刪除；", "以及營運者工具每次存取的紀錄"],
+      ["en", "the run records, AI spend and schedule", "the de-identified record, which holds none of your email address, newsletter address or digest id and is not deleted with your account;", "and the record of each access"],
+    ]) {
+      const page = block(html, tag);
+      const items = [...page.matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
+      const at = (start) => items.findIndex((item) => item.startsWith(start));
+      expect(at(record), tag).toBeGreaterThan(-1);
+      expect(at(record), tag).toBe(at(runs) + 1);
+      expect(at(access), tag).toBe(at(record) + 1);
+    }
+  });
+
+  it("dates the pages by hosted_legal.json, and the date moved with the reading record's text", async () => {
+    const html = await (await call("/privacy")).text();
+
+    expect(LEGAL.updated).toBe("2026-12-09");
+    expect(html).toContain(`最後更新：${LEGAL.updated}`);
+    expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });
 
   it("discloses waitlist signups and the check of the waitlist form in both languages", async () => {
@@ -483,8 +531,14 @@ describe("changes and disputes", () => {
   it("speaks for the service's own tools and points to the sites a digest page contacts", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(block(html, "en")).toContain("uses no analytics, advertising or tracking tools. The other sites a digest page contacts");
-    expect(block(html, "zh-Hant")).toContain("也不使用分析、廣告或追蹤工具。精選摘要頁面會連線到的其他網站");
+    expect(block(html, "en")).toContain(
+      "Its pages carry no third-party analytics, advertising or tracking tools; the service itself records how you read, see “What we keep”. The other sites a digest page contacts",
+    );
+    expect(block(html, "zh-Hant")).toContain(
+      "頁面上不放第三方的分析、廣告或追蹤工具；本服務自己記錄您怎麼閱讀，見「我們保存的資料」。精選摘要頁面會連線到的其他網站",
+    );
+    expect(block(html, "en")).not.toContain("uses no analytics");
+    expect(block(html, "zh-Hant")).not.toContain("也不使用分析、廣告或追蹤工具");
     expect(block(html, "en")).toContain("A digest page loads each article&#39;s picture from other sites");
     expect(block(html, "zh-Hant")).toContain("精選摘要頁面會從其他網站載入每篇文章的圖片");
     expect(block(html, "en")).toContain("The sign-in pages, this page and the settings page load nothing from any other site.");

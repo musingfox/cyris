@@ -6,6 +6,10 @@ decision-makers: ""
 
 # A hosted tenant's digest is read over MCP, with one bearer token per tenant
 
+> Superseded in part by [ADR-0077](0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)
+> (2026-12-08). `get_digest` is no longer a call that writes nothing: when it answers an issue it
+> leaves one row of channel `mcp` in the tenant's `reading_views`.
+
 > Superseded in part by [ADR-0068](0068-get-digest-answers-the-newest-issue-as-of-a-time-with-its-link.md)
 > (2026-12-06). `get_digest` takes one optional time, `at`, not `date` and `period`, and reads the
 > newest issue saved at or before it; every answer opens with a block of the instant, the issue and

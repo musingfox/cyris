@@ -188,14 +188,21 @@ def test_the_sign_in_sender_is_one_name_from_the_runbook_to_the_worker() -> None
     )
 
 
-def test_the_backups_go_to_one_bucket_only_the_hosted_file_binds() -> None:
-    """The daily backup's R2 copy (ADR-0041) is the hosted Worker's; production writes none."""
+def test_the_backups_and_the_reading_copy_go_to_two_buckets_only_the_hosted_file_binds() -> None:
+    """The daily backup's R2 copy (ADR-0041) and the daily copy of readings are the hosted
+    Worker's; production writes none, and the two never share a bucket."""
     default, hosted = _toml("wrangler.toml"), _toml("wrangler.hosted.toml")
-    backup = _js("hosted_backup.js")
-    [binding] = re.findall(r'^export const BACKUP_BINDING = "(\w+)";', backup, re.M)
+    backup, reading = _js("hosted_backup.js"), _js("hosted_reading_export.js")
+    [backup_binding] = re.findall(r'^export const BACKUP_BINDING = "(\w+)";', backup, re.M)
+    [reading_binding] = re.findall(r'^export const READING_BINDING = "(\w+)";', reading, re.M)
 
     assert "r2_buckets" not in default
-    assert hosted["r2_buckets"] == [{"binding": binding, "bucket_name": "cyris-hosted-backup"}]
+    assert hosted["r2_buckets"] == [
+        {"binding": backup_binding, "bucket_name": "cyris-hosted-backup"},
+        {"binding": reading_binding, "bucket_name": "cyris-hosted-reading"},
+    ]
+    # One cron serves both: the copy adds none.
+    assert hosted["triggers"]["crons"] == ["0 * * * *"]
 
 
 def test_the_backup_runs_from_the_hourly_tick_and_never_a_second_cron() -> None:
@@ -506,6 +513,43 @@ def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() ->
         ROOT / "src/cyris/adapters/output/templates/_source_review_script.html.j2"
     ).read_text()
     assert f"body.code === '{expired}'" in source_review
+
+
+def test_the_reading_script_and_the_reading_route_agree_on_path_and_metas() -> None:
+    """The page beacons to the Worker's route, with the ids the Worker put in its <meta> tags."""
+    script = (ROOT / "src/cyris/adapters/output/templates/_reading_script.html.j2").read_text()
+    [path] = re.findall(r'^export const READ_PATH = "([^"]+)";', _js("hosted_pages.js"), re.M)
+    [view] = re.findall(r'^export const VIEW_META = "([^"]+)";', _js("hosted_pages.js"), re.M)
+    [token] = re.findall(
+        r'^export const VOTE_TOKEN_META = "([^"]+)";', _js("hosted_pages.js"), re.M
+    )
+
+    assert f"sendBeacon('{path}'" in script
+    assert f"meta('{view}')" in script
+    assert f"meta('{token}')" in script
+    # A Blob of application/json is preflighted, and a beacon does not wait for one.
+    assert "new Blob" not in script
+    assert "navigator.sendBeacon('/api/read', JSON.stringify(" in script
+    assert "'visibilitychange'" in script
+    assert "'pagehide'" in script
+
+
+def test_the_layer_keys_are_one_set_in_the_digest_the_script_and_the_route() -> None:
+    """The digest's `data-layer` keys, the Worker's LAYER_KEYS and the stored flags agree."""
+    digest = (ROOT / "src/cyris/adapters/output/templates/digest.html.j2").read_text()
+    layers = (ROOT / "src/cyris/adapters/output/templates/_layers_script.html.j2").read_text()
+    reading = (ROOT / "src/cyris/adapters/output/templates/_reading_script.html.j2").read_text()
+    [keys] = re.findall(r"^export const LAYER_KEYS = \[(.*)\];$", _js("hosted_read.js"), re.M)
+    [flags] = re.findall(r"^export const LAYER_FLAGS = \[(.*)\];$", _js("tenant_reads.js"), re.M)
+
+    template_keys = re.findall(r'<section class="section" data-layer="(\w+)"', digest)
+    assert re.findall(r'"(\w+)"', keys) == template_keys == ["stories", "topics", "glance"]
+    assert re.findall(r'"(\w+)"', flags) == ["reached", "finished"]
+    # The two scripts speak by one event, and the report sends the flags the route takes.
+    assert "new CustomEvent('cyris:layer'" in layers
+    assert "addEventListener('cyris:layer'" in reading
+    assert "[what]: true" in layers
+    assert "const {layer, reached, finished} = e.detail;" in reading
 
 
 def _host_name(const: str) -> str:

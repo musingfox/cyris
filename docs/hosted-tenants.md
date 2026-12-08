@@ -94,7 +94,7 @@ These hold whatever a step below does; the code named with each is where it is e
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
   (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`,
   `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
-  `/api/vote`, `/mcp`, the fonts, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
+  `/api/vote`, `/api/read`, `/mcp`, the fonts, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
   `/waitlist`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
@@ -153,7 +153,8 @@ These hold whatever a step below does; the code named with each is where it is e
   A missing, malformed, unknown or revoked token, and the token of a tenant that is not active, all
   get one and the same 401. The registry keeps the token's SHA-256 alone, and no log line or answer
   but the issuing one holds the token. `get_digest` reads the issues the tenant's site shows, writes
-  nothing, starts no run and calls no model. A token made since ADR-0076 carries a mark
+  only a row of the tenant's own `reading_views`, channel `mcp`, when it answers an issue
+  (ADR-0077), starts no run and calls no model. A token made since ADR-0076 carries a mark
   (`mcp_tokens.manages_sources`) and also has `list_sources` and `add_sources`, which read and add
   the tenant's RSS sources by the settings page's own rules, all of a call or none, fetching nothing;
   a token from before has no mark, reads issues only, and a source tool called with it is a tool
@@ -239,12 +240,15 @@ acts as, since none of them reads `.env`.
 
 ## 1. Deploy
 
-The Worker binds the R2 bucket its daily backup writes to (`BACKUP` in `wrangler.hosted.toml`),
-and a deploy that binds a bucket the account does not have fails. Create it once, on the trial
-account, before the first deploy (step 11 sets its lifecycle rule):
+The Worker binds two R2 buckets (`BACKUP` and `READING` in `wrangler.hosted.toml`): the one its
+daily backup writes to, and the one its daily copy of readings writes to (step 11.6). A deploy that
+binds a bucket the account does not have fails, and `scripts/hosted.sh deploy` creates neither.
+Create both once, on the trial account, before the first deploy (step 11 sets the backup bucket's
+lifecycle rule; the readings' bucket gets none):
 
 ```bash
 CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create cyris-hosted-backup --config wrangler.hosted.toml --env-file /dev/null
+CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create cyris-hosted-reading --config wrangler.hosted.toml --env-file /dev/null
 ```
 
 ```bash
@@ -277,7 +281,7 @@ CYRIS_STORE_HOSTED_DOMAIN --config wrangler.hosted.toml --env-file /dev/null`.
 
 The deploy ships the Worker, its three Durable Object classes
 (`TenantContainer`, `TenantDb` and `TenantRegistry`), its `MAIL` Email Sending binding and the
-container application `cyris-hosted-tenantcontainer` and its `BACKUP` R2 binding. It never reads `.env`. A first deploy's registry is empty, so
+container application `cyris-hosted-tenantcontainer` and its `BACKUP` and `READING` R2 bindings. It never reads `.env`. A first deploy's registry is empty, so
 until step 5 the Worker has no tenant: the hourly tick queues nothing, and every tenant route
 answers 404.
 
@@ -310,7 +314,8 @@ dashboard now uses.
    answers 403 on the operator host, and every other path there, and `/hosted/` on the reader
    host, answers 404. The vote route, on the reader host, takes neither the JWT nor the session
    cookie, only the vote token a page served to a signed-in reader carries, and reaches no page
-   and no operator route (ADR-0039).
+   and no operator route (ADR-0039). The reading route, `/api/read`, takes the same token in its body
+   and nothing else.
 2. In Zero Trust > Access > Service credentials *(label unverified)*, create a service token, or
    reuse the trial's. Note its Client ID and Client Secret. The secret is shown once.
 3. In the step-1 application, add a policy whose action is Service Auth *(label unverified)* and
@@ -1072,17 +1077,121 @@ as the operator (`GET /hosted/tenants/alpha/report` with the service token): its
 the row, zero rows. *Unverified in a browser:* that the page's `fetch` passes the route's preflight and
 the buttons appear; look in the browser's console for a blocked request if they do not.
 
+An issue page opened by a signed-in reader also writes one row of the tenant's `reading_views`
+(the latest issue and an issue by its URL only; not the archive, a raw page, a HEAD or the
+operator's copy), and the page beacons its reading to `POST /api/read` as it is hidden or
+closed, which raises that row. `visible_ms` is the time the page was visible and its reader had not
+been quiet for five minutes (the fifth minute of a quiet stretch is counted, the rest is not, and the
+next scroll, key, pointer or touch starts the count again; coming back to a tab is not an input).
+`clicks` is the number of distinct external links opened from the issue's own `<main>`, by click or
+middle click, in the topic dialogs too; the addresses stay in the page and only the count is sent.
+`layers` holds `stories`, `topics` and `glance`, each with `reached` (the layer was shown) and
+`finished` (the window's bottom reached the layer's bottom while it was shown; leaving by Skip, the
+N key or a link to a later layer is not finishing, and neither is a Back, which shows the previous layer
+with the window already at its bottom: that showing tells no finish, and a showing from above
+does once its bottom is reached), and the row keeps the union of what it is sent.
+A `get_digest` over MCP that answers an issue writes one row of channel `mcp` in the same table, copied
+from that issue's `digests` row, with the Worker's clock as `opened_at` and `visible_ms`, `clicks` and
+`layers` left at 0, 0 and `{}`; a call that answers none (an error, no issue as of the time, a token that
+opens nothing, a paused or pending-deletion tenant) and every other MCP tool and method write none, and a row
+that cannot be written leaves the MCP answer exactly as it would be without the record. A tenant has at
+most one row of channel `mcp` for the same issue in the same UTC day, judged in the statement that
+writes it: a second `get_digest` of that issue that day answers as before and writes nothing. A tenant
+has at most 50 rows of channel `page` a UTC day: past that the page is served as ever,
+with no `cyris-view` tag, and reports nothing (a reader's cookie reloading a page cannot make the
+table, and so the backup and the export, grow without bound).
+A tenant seeded before the table existed gets it at its next wake or hourly poll. A row that
+cannot be written leaves the page as it was, with no `cyris-view` tag, and the page then sends
+nothing. To check a trial tenant, open its latest issue as its reader, close the tab, and read
+the report: `reading_views` lists one row. *Unverified in a browser:* that Chrome, Firefox and
+Safari each deliver the beacon from a sandboxed page, which needs a deployed hosted Worker.
+
+### Reading how issues are read
+
+The policy tells a reader that you query the reading record of each issue routinely
+(`privacy.operator`, ADR-0077). Do it with the fixed statements below and no others, each sent as
+`POST /hosted/tenants/<id>/query` with `{"sql": "<the statement>"}`, once for each tenant (the
+route answers one tenant's object, as *Reading or changing one tenant from the CLI* above). Each is
+a single read-only `SELECT` over `reading_views`, and each groups by `channel`: `page` is a reader's
+browser, `mcp` the reader's AI tool, and the two are never added up, because an agent's read says
+the issue was fetched and not that anyone saw it. The table holds no address of an article or a
+link, no IP address and no device, so no statement can ask for one; do not add a statement that
+joins a row to a reader.
+
+When an issue was opened, by hour of the day. `opened_at` is UTC, so as written the hour is UTC;
+to read it on the tenant's own clock, put the tenant's UTC offset in the modifier, `'+8 hours'` for
+UTC+8, `'-5 hours'` for UTC-5, `'+5 hours', '+30 minutes'` for UTC+5:30 (the tenant's zone is in its
+registry row, `timezone`). The offset is one number for every row, so a zone that changes its clocks
+needs the statement run once for each offset, over the rows of its own dates (add
+`WHERE opened_at >= '<from>' AND opened_at < '<until>'`):
+
+```sql
+SELECT channel, strftime('%H', opened_at, '+0 hours') AS hour, count(*) AS opens
+FROM reading_views GROUP BY channel, hour ORDER BY channel, hour
+```
+
+How long after the issue was made it was opened (`issue_saved_at` is the save the reader saw):
+
+```sql
+SELECT channel, issue_date, issue_period, count(*) AS opens,
+       round(min(julianday(opened_at) - julianday(issue_saved_at)) * 24, 1) AS first_open_hours,
+       round(avg(julianday(opened_at) - julianday(issue_saved_at)) * 24, 1) AS mean_open_hours
+FROM reading_views GROUP BY channel, issue_date, issue_period
+ORDER BY issue_date DESC, issue_period, channel
+```
+
+How long it was read (`visible_ms` is the time the page was in the foreground, and is 0 for a row
+that never reported, an `mcp` row and an issue rendered before the page could report; leave those
+out):
+
+```sql
+SELECT channel, issue_date, issue_period, count(*) AS reported_opens,
+       round(avg(visible_ms) / 1000.0, 1) AS mean_seconds, round(max(visible_ms) / 1000.0, 1) AS max_seconds
+FROM reading_views WHERE visible_ms > 0 GROUP BY channel, issue_date, issue_period
+ORDER BY issue_date DESC, issue_period, channel
+```
+
+How many links were opened. A row that never reported back has `updated_at` equal to `opened_at`, and
+its 0 clicks mean nothing was heard, not that none were made, so it is left out of the denominator as
+in the two statements above and below:
+
+```sql
+SELECT channel, issue_date, issue_period, count(*) AS reported_opens, sum(clicks) AS clicks,
+       round(avg(clicks), 2) AS clicks_per_reported_open
+FROM reading_views WHERE updated_at != opened_at GROUP BY channel, issue_date, issue_period
+ORDER BY issue_date DESC, issue_period, channel
+```
+
+How far down it was read, as the share of reporting opens that reached and finished each layer.
+`layers` is a JSON object with the keys `stories`, `topics` and `glance`, each holding `reached` and
+`finished`; a row with `{}` reported none, so it is left out of the denominator:
+
+```sql
+SELECT channel, count(*) AS reporting_opens,
+       round(avg(coalesce(json_extract(layers, '$.stories.reached'), 0)), 3) AS stories_reached,
+       round(avg(coalesce(json_extract(layers, '$.stories.finished'), 0)), 3) AS stories_finished,
+       round(avg(coalesce(json_extract(layers, '$.topics.reached'), 0)), 3) AS topics_reached,
+       round(avg(coalesce(json_extract(layers, '$.topics.finished'), 0)), 3) AS topics_finished,
+       round(avg(coalesce(json_extract(layers, '$.glance.reached'), 0)), 3) AS glance_reached,
+       round(avg(coalesce(json_extract(layers, '$.glance.finished'), 0)), 3) AS glance_finished
+FROM reading_views WHERE layers != '{}' GROUP BY channel ORDER BY channel
+```
+
+An issue published before the page could report has its opening row and nothing else (ADR-0077),
+so its figures for time, clicks and layers are not comparable with a later issue's. Each query is
+recorded by its shape in the audit log like any `/query` (*The audit log*).
+
 ### The privacy policy and terms
 
 `/privacy` and `/terms` are the Worker's own pages, read by anyone before signing in
 (`workers/app/src/hosted_legal.js`). The Traditional Chinese text is the authoritative one, and the
 English a translation. What they say is what this deployment does, each recipient named by its
-category and never by its provider, product or model: what it keeps of a reader, that the cloud host
+category and never by its provider, product or model: what it keeps of a reader, how they read each issue included, that the cloud host
 keeps it, that a language model receives the articles' text for the summaries, that an embedding model
 receives article titles at each run while a reader has vote similarity on and whenever you run
 `vote-sim`, `topic-sim` or `embed-compare` with `--tenant`, that a failed run's alert reaches you
 through a message notification service, that what services outside cyris received is retained outside
-your control, that you may look at a tenant only for support, an incident or abuse, that an export
+your control, that you may look at a tenant only for support, an incident or abuse, and query its reading record routinely, that an export
 lives `backup_days` days in the cloud host's storage, and that its copy on your own computer is on
 an encrypted disk and deleted by the `backup_days`th day after its date (11.5). The categories are this deployment's Cloudflare,
 Anthropic, Workers AI and Discord webhook. So a change to any of those changes the pages: the
@@ -1122,11 +1231,20 @@ The pages also make promises that only you keep; nothing in the code does it for
   the beta ends, and send a copy to each reader who asks until it ends. Only an urgent case, such
   as a security incident or a legal requirement, may stop it at once, and then you mail the
   readers afterwards.
-- **A record of what readers follow stays de-identified.** The policy lets you keep a record of the
-  sources and topics digests hold, for two purposes only: analysing how the service is used, and
-  fetching a public source once for everyone who follows it (`privacy.use_followed`). Nothing in the
-  code keeps one yet. Whatever does must never link it to a reader's email address, a digest's
-  newsletter address or a tenant id; a use beyond those two is a change to the policy.
+- **A record of what readers follow and how they read stays de-identified.** The policy lets you
+  keep a de-identified record of the sources and topics digests hold and of the reading record (the
+  date and time of day an issue was opened, how many hours after the issue was made, whether an AI tool read it, how long it was read, which layers were reached and
+  finished, how many links were opened), used to analyse how the service is used and, for the
+  sources, to fetch a public source once for everyone who follows it (`privacy.use_followed`). The
+  reading rows of each tenant are copied once a day to a separate R2 bucket without anything that
+  names the tenant, the reader, their address or the digest's id, and that copy is the only reading
+  a BI platform ever receives (ADR-0077); a tenant's own object is never opened to one. Never link a
+  record to a reader's email address, a digest's newsletter address or a tenant id, and never put
+  an article's address, an IP address or a device into it. The copy is what stays after a
+  deletion (`privacy.deletion_left_deidentified`), so what it holds is what the policy says it
+  leaves out (no email address, newsletter address or digest id of the reader's), and the policy does
+  not claim it cannot be traced back to them; a use beyond the two, or a field that could name one, is a change to
+  the policy.
 - **The local copies stay where the policy says.** The policy says a copy of each daily backup is
   kept on your own computer, encrypted, and deleted by the `backup_days`th day after its date.
   `scripts/pull_hosted_backup.py` checks that the disk is encrypted (FileVault on a Mac, dm-crypt
@@ -1134,7 +1252,10 @@ The pages also make promises that only you keep; nothing in the code does it for
   (11.5), but only while its LaunchAgent or systemd timer runs it. Copy nothing out of that folder
   to another disk or service, and delete a file you took from it for a request once you are done.
 - **No new category or provider without notice.** The policy names a category, not a provider: the
-  cloud host, a language model, an embedding model, message notifications. Before you add a category,
+  cloud host, a language model, an embedding model, message notifications, and, for the de-identified
+  record only, analytics tools (`privacy.use_followed`). The recipients list does not name analytics
+  tools yet, so before a BI platform is handed the daily copy, add them there and mail the readers
+  as below. Before you add a category,
   such as a backup destination off the cloud host, or change the provider behind one, such as another
   model provider or notification service, change the policy if its words no longer hold and mail the
   readers at least `notice_days` (7) days ahead, as above. Whether a change of provider within a
@@ -1408,7 +1529,8 @@ reader host's `/mcp`. Its read-only tool `get_digest(at?)` reads the newest
 issue the tenant's site shows that was saved at or before `at`, an ISO 8601 date-time (with an
 offset or `Z` it is that instant, without one the tenant's wall clock, and with none the Worker's
 clock now), as text. An agent that calls it every day at 09:00 passes no argument, or the current
-time, and gets that day's issue and the link to its page. It writes nothing, starts no run and calls
+time, and gets that day's issue and the link to its page. When it answers an issue it writes one row of the tenant's `reading_views`, channel `mcp`, the
+first time that issue is answered in a UTC day (see *Reading how issues are read*), and a call that answers none writes nothing; it starts no run and calls
 no model. An issue is named by a date and a time, the time being when it was saved on the clock of
 the tenant's zone, never by a period; `date`, `time` and `period` are refused, and the tool is not
 for reading history, which is for a later tool or an API. Every answer opens with a `key: value`
@@ -1633,6 +1755,45 @@ prefix is left empty, so it covers every date's folder. The flags are the
 command was not run when this was written, so check the rule with
 `bun x wrangler r2 bucket lifecycle list cyris-hosted-backup` afterwards. In the dashboard, the same rule
 is R2 > `cyris-hosted-backup` > Settings > Object Lifecycle Rules (*label unverified*).
+
+### 11.6 The daily copy of readings
+
+In the same 04:00 UTC tick, after the backup, the Worker copies the readings of every tenant that
+is not pending deletion or deleted (paused ones too) to the R2 bucket `cyris-hosted-reading`
+(`READING`, `workers/app/src/hosted_reading_export.js`). It adds no cron. Create the bucket before
+the deploy (step 1); it has no lifecycle rule, so its objects stay until you delete them, and
+`scripts/r2_backup_lifecycle.sh` does not touch it.
+
+A reading is a row of a tenant's `reading_views`, copied once it has been open 24 hours and not
+copied before. A day writes at most one object, `<random UUID>.ndjson`, holding every tenant's rows
+of that day in a random order; a day with no row due writes none. A line has these fields and no
+others:
+
+```
+{"opened_date":"2026-11-21","opened_hour":6,"hours_after_issue":5,"visible_minutes":2,"channel":"page","layers":{},"clicks":0}
+```
+
+`opened_date` and `opened_hour` (0-23) are on the tenant's registry time zone, UTC when it has
+none; `hours_after_issue` is whole hours from the issue's save to the open; `visible_minutes` is
+the visible time rounded to a whole minute; `layers` and `clicks` are the row's, as the page
+reported them. The object's name, its content and its metadata (a content type only) hold no tenant,
+address, issue, row id or exact time. R2 itself records when it was uploaded.
+
+A row is marked copied (`copied_at`, in the tenant's own database) before the object is written, so
+in normal running no row is copied twice, and a rerun of the tick copies nothing again. A restore of a
+backup into a tenant (the restore runbook) brings back the `copied_at` the backup held; the backup is
+taken before the tick copies, so a row the backup held unmarked is copied again after a restore. A write to R2 that fails loses
+that day's rows rather than repeating them: it is logged as `hosted reading copy failed` with
+`step: "write"` and the number lost, and posts no alert. A tenant whose rows cannot be read is logged
+the same way, with its id, and the others go on; the backup is unaffected. Without a `READING`
+binding nothing is read, so nothing is marked. A tenant's `reading_views` rows are in its backup
+as before; the copy is kept after the tenant is deleted.
+
+To read a day's object:
+
+```bash
+CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 object get cyris-hosted-reading/<uuid>.ndjson --file reading.ndjson --remote --config wrangler.hosted.toml --env-file /dev/null
+```
 
 ### 11.2 Run a backup now, and read it
 
