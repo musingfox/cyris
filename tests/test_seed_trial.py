@@ -101,7 +101,7 @@ def test_save_exports_only_the_cleared_tables_from_production(seed, seeds: Path)
     assert "--no-schema" in export and "--remote" in export
     assert export[export.index("--config") + 1] == "workers/rss/wrangler.toml"
     assert export[export.index("--env-file") + 1] == "/dev/null"
-    assert export[4] == "cyris-rss"
+    assert export[4] == "cyris-rss-enam"
 
 
 def test_save_skips_a_cleared_table_production_lacks(seed, seeds: Path) -> None:

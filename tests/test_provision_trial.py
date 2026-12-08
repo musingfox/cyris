@@ -526,7 +526,7 @@ def test_second_d1_table_names_the_rss_template(tree: Path) -> None:
 
 
 def test_commented_database_name_exits_1(tree: Path) -> None:
-    _edit(tree, RSS, 'database_name = "cyris-rss"', 'database_name = "cyris-rss" # x')
+    _edit(tree, RSS, 'database_name = "cyris-rss-enam"', 'database_name = "cyris-rss-enam" # x')
     done = render(tree)
 
     assert done.returncode == 1
