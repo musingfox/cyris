@@ -55,11 +55,11 @@ VERIFY_INTERVAL_SECONDS = 5
 # grade A: the archive already live waits on no propagation, so a few short polls suffice.
 LIVE_INDEX_POLLS = 3
 VERIFY_TIMEOUT_SECONDS = 15
-# A direct upload reached `success` within 2s on 2026-09-24, so 30s of polling is
-# generous; a deployment still without a verdict after it goes to the alias check.
-# grade A: a direct upload reached success within 2s (2026-09-24), so 30s of polling is generous.
-STAGE_POLLS = 6
-STAGE_INTERVAL_SECONDS = 5
+# A direct upload reached `success` within 2s on 2026-09-24, so the first read comes early
+# and the waits grow: six reads over 30s, and a deployment still without a verdict after
+# them goes to the alias check.
+# grade A: success within 2s was observed (2026-09-24), so waits start short and still total 30s.
+STAGE_WAITS_SECONDS = (0.5, 1, 2, 4, 8, 14.5)
 # The run instance is stopped 15 minutes after it starts (`RUN_SLEEP_AFTER` in
 # workers/app/src/index.js), whatever it is doing. Publishing keeps to 180s of
 # that, the budget it had under the old 5-minute timer; the slowest run in
@@ -86,6 +86,9 @@ class _Deadline:
 
     def fits(self, worst_case: float) -> bool:
         return _clock() + worst_case <= self._at
+
+    def left(self) -> float:
+        return self._at - _clock()
 
 
 # The receipt a digest page carries in its head, naming its issue by slug: the title names it
@@ -433,12 +436,14 @@ def _await_verdict(
         deployment.status,
         deployment.url,
     )
-    for poll in range(1, STAGE_POLLS + 1):
+    for poll, wait in enumerate(STAGE_WAITS_SECONDS, start=1):
         if deployment.landed or deployment.failed:
             break
-        if not deadline.fits(STAGE_INTERVAL_SECONDS + pages_deploy.TIMEOUT_SECONDS):
+        # Shortened, not skipped: the read after it must still fit if it times out.
+        wait = min(wait, deadline.left() - pages_deploy.TIMEOUT_SECONDS)
+        if wait <= 0:
             break
-        time.sleep(STAGE_INTERVAL_SECONDS)
+        time.sleep(wait)
         try:
             deployment = client.get_deployment(deployment.id)
         except (PagesDeployError, httpx.HTTPError) as e:

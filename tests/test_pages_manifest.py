@@ -238,7 +238,19 @@ def test_a_deployment_that_never_reports_a_verdict_is_reread_a_bounded_number_of
         monkeypatch, created=(QUEUED,), stages=(ACTIVE,)
     )
 
-    assert len(asked) == publish_mod.STAGE_POLLS == 6
+    assert len(asked) == 6
+
+
+def test_stage_reads_start_early_and_back_off_to_the_same_half_minute(monkeypatch):
+    """A direct upload lands within seconds, so a fixed 5s before the first read was
+    most of the publish stage on a normal day (run 179, 2026-12-08)."""
+    slept = []
+    monkeypatch.setattr(publish_mod.time, "sleep", slept.append)
+
+    _publish_with_stages(monkeypatch, created=(QUEUED,), stages=(ACTIVE,))
+
+    assert slept == [0.5, 1, 2, 4, 8, 14.5]
+    assert sum(slept) == 30
 
 
 FAILED = DeploymentRecord("dep-1", "https://ab12.proj.pages.dev", "deploy", "failure")
