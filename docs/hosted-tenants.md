@@ -534,15 +534,15 @@ each on one line `[<tenant>] <headline>` and then its detail in a code block:
   `Digest run could not start`. This holds for a scheduled, catch-up or manual run.
 - From the Worker, a start that failed reads `Digest run could not start`, with the period, the
   date, the run's state and starts, and the error. The queue sends it once it stops trying: at
-  once for a start error such as no reader host or no `ANTHROPIC_API_KEY`, and after the fourth
-  start that found no free instance, since each of the first three goes back in the queue and
-  sends nothing.
+  once for a start error such as no reader host or no `ANTHROPIC_API_KEY`, and after the
+  thirtieth start that found no free instance, since each one before it goes back in the queue and
+  sends nothing (ADR-0074).
 - From the Worker, a container that exited non-zero or was killed reads `Digest run stopped
   before it reported`, with its exit code. That covers an OOM kill, or the 15-minute
   inactivity cap. It is not sent when the run already posted why it ended.
 - From the Worker, a run whose container reported no stop within 20 minutes reads `Digest run lost:
-  no stop report, queued again`, or `Digest run lost on its last start` after its fourth start.
-  It is not sent when the run, or the Worker, already posted why that start ended.
+  no stop report, queued again`, or `Digest run lost on its last start` the fourth
+  time the issue's run is lost. It is not sent when the run, or the Worker, already posted why that start ended.
 
 The hourly tick posts these too, each `[<tenant>] <headline>` with the stage and the error's
 class, never its message, which is in the Worker's logs under the tenant

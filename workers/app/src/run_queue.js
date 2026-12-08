@@ -10,7 +10,7 @@
 // - The tenant that started a run least recently goes first, then the run queued first.
 // - A tenant starts at most its own `daily_run_cap` runs in 24 hours, a registry column.
 // - A run whose container got no instance goes back in the queue, and so does one whose lease ran
-//   out with no stop report, within MAX_START_ATTEMPTS; any other end is recorded.
+//   out with no stop report, within MAX_WAITING_STARTS and MAX_LOST_STARTS; any other end is recorded.
 // - While a run is held, the registry's alarm is set for its lease's end, so a stop report that
 //   never comes cannot hold the issue live for good. A stop report ends only the row and start
 //   it names, so one that comes after the lease cannot end the run queued in its place.
@@ -56,11 +56,16 @@ export const DEFAULT_DAILY_RUN_CAP = DEFAULT_MAX_DIGEST_TIMES * CATCH_UP_HOURS;
 // grade A: one run an hour is the tick's own cadence, so a cap above it is a typo.
 export const MAX_DAILY_RUN_CAP = 24;
 
-// How many starts a run gets in all when its container is given no instance; each start already
-// retried for START_RETRY's 90 s (hosted_container.js).
-// grade A: each start already retried for START_RETRY's 90 s, so four in all bounds a run with no
-// instance (ADR-0032).
-export const MAX_START_ATTEMPTS = 4;
+// How many starts an issue's run may lose to its lease before it is failed.
+// grade A: four 20-minute leases bound a run whose stops are never reported (ADR-0032).
+export const MAX_LOST_STARTS = 4;
+
+// How many starts a run gets in all while its container is given no instance. Every stop report
+// passes the queue again at once, so a waiting run can be refused every few seconds while the
+// platform releases an instance: three starts in 11 seconds, measured on 2026-12-07.
+// grade A: at those few seconds a start, thirty outlast the release several times over, and they
+// still end a run the platform never gives an instance (ADR-0074).
+export const MAX_WAITING_STARTS = 30;
 
 // While a run waits, the registry's alarm looks for a free slot again this often.
 // grade A: the alarm looks again every minute while a run waits (ADR-0032).
@@ -237,10 +242,10 @@ export function queueRun(sql, tenant, { period, date, origin }, nowMs) {
   return { queued: run };
 }
 
-// A run back in the queue for another start, or failed once it has had MAX_START_ATTEMPTS, which
+// A run back in the queue for another start, or failed once it has had MAX_WAITING_STARTS, which
 // `tell` hears of as a start that ended it.
 function requeue(sql, run, why, nowMs, tell) {
-  if (run.attempts >= MAX_START_ATTEMPTS) {
+  if (run.attempts >= MAX_WAITING_STARTS) {
     const ended = end(sql, run, FAILED, `${why}, after ${run.attempts} starts`, nowMs);
     tell(ended, "start");
     return ended;
@@ -256,12 +261,25 @@ function end(sql, run, state, outcome, nowMs) {
   return { ...run, state, ended_at: stamp(nowMs), outcome };
 }
 
+// How many starts of `run`'s issue ended as `lost`. Not its attempts, which also count the starts
+// that waited for an instance.
+const lostStarts = (sql, run) =>
+  one(
+    sql.exec(
+      "SELECT count(*) AS n FROM runs WHERE tenant_id = ? AND period = ? AND date = ? AND state = ?",
+      run.tenant_id,
+      run.period,
+      run.date,
+      LOST,
+    ),
+  ).n;
+
 // Ends each held run whose lease is over, and answers how many it queued again. `finished(run)`
 // answers whether the tenant's digest_runs holds an ok run of that period since the run started:
 // then the run made its issue and only its report was lost, and it is `done`. Otherwise it is
-// `lost` and a new row of the same issue is queued in its place, with its attempts, unless it has
-// had MAX_START_ATTEMPTS, when it is `failed`; `tell` hears of either as a lease that ended it.
-// The lost row keeps its start, so it counts against the cap and the tenant waits behind those
+// `lost` and a new row of the same issue is queued in its place, with its attempts, unless its
+// issue has lost MAX_LOST_STARTS with this one, when it is `failed`; `tell` hears of either as a
+// lease that ended it. The lost row keeps its start, so it counts against the cap and the tenant waits behind those
 // that have not run. A row that changed while `finished` was awaited is left to whoever changed it.
 export async function expireLeases(sql, nowMs, finished = async () => false, tell = () => {}) {
   const minutes = RUN_LEASE_MS / 60_000;
@@ -278,7 +296,7 @@ export async function expireLeases(sql, nowMs, finished = async () => false, tel
     if (!still) continue;
     if (made) {
       end(sql, still, DONE, `its ${run.period} run is in digest_runs; no stop was reported`, nowMs);
-    } else if (still.attempts >= MAX_START_ATTEMPTS) {
+    } else if (lostStarts(sql, still) + 1 >= MAX_LOST_STARTS) {
       tell(end(sql, still, FAILED, `no stop reported within ${minutes} minutes, after ${still.attempts} starts`, nowMs), "lease");
     } else {
       tell(end(sql, still, LOST, `no stop reported within ${minutes} minutes; queued again`, nowMs), "lease");
