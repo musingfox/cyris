@@ -376,6 +376,7 @@ const hosted = {
         cancel: (tenant) => registry().cancelDeletion(tenant),
       },
       backup: () => backupAll(env),
+      overview: () => registry().overview(),
       waitlist: {
         recordAttempt: (ipHash) => registry().recordWaitlistAttempt(ipHash),
         join: (entry) => registry().joinWaitlist(entry),

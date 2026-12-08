@@ -16,6 +16,8 @@
 //
 // On the operator host:
 //   GET  /hosted/spend[?month=YYYY-MM]                      every tenant's AI spend in a UTC month
+//   GET  /hosted/dashboard                                  a read-only page of every tenant, the pending
+//                                                           invitations and the waitlist (hosted_dashboard.js)
 //   POST /hosted/backup                                     today's backup, now (hosted_backup.js)
 //   GET  /hosted/waitlist                                   hosted waitlist entries in signup order
 //   POST /hosted/waitlist/remove {"email": E}               remove an address from the waitlist
@@ -79,6 +81,7 @@
 //                                                           tenant's MCP token, no cookie (hosted_mcp.js, ADR-0067, ADR-0076)
 
 import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./hosted_account.js";
+import { dashboardPage } from "./hosted_dashboard.js";
 import { hostRole } from "./hosted_hosts.js";
 import { DOCUMENT_PATHS, handleLegal } from "./hosted_legal.js";
 import { LOGIN_PATHS, handleLogin } from "./hosted_login.js";
@@ -155,8 +158,8 @@ const METHOD = {
 // nothing and is left to Access.
 
 // The operator routes that reach every tenant at once, which the audit log records under no one
-// tenant: every tenant's spend, and the backup, which reads every tenant's database.
-const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/backup"]);
+// tenant: every tenant's spend, the dashboard, and the backup, which reads every tenant's database.
+const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/dashboard", "/hosted/backup"]);
 
 // What a run the registry would not queue is answered with: an issue already queued or running,
 // or a tenant no longer active, is a conflict; a tenant at its daily cap is told to wait.
@@ -357,7 +360,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // which answers `{tenant}` or `{refused}`, `tenant(tenant)`, its registry row or null,
 // `schedule(tenant, { times, timeZone, dailyRunCap, maxDigestTimes })`, which answers `{tenant, settings}` or
 // `{refused}`, `setBudget(tenant, usd)`, which answers `{tenant}` or `{refused}`, `spend(month)`,
-// every tenant's month (tenant_registry.js `spend`), `seed(tenant)`, `report(tenant)`, `queueRun(tenant, { period, date, origin })`,
+// every tenant's month (tenant_registry.js `spend`), `overview()`, what the dashboard shows
+// (tenant_registry.js `overview`), `seed(tenant)`, `report(tenant)`, `queueRun(tenant, { period, date, origin })`,
 // which answers `{queued}` or `{refused, code}`, `poll(tenant)`, which answers what the poll did
 // or `{error}`, `query(tenant, request)`, which answers the request's `{sql, params}` from that
 // tenant's object as its run's gateway does, `inboundAddress(tenant)`, `rotateAddress(tenant)`
@@ -477,6 +481,12 @@ async function operatorRoute(request, url, env, deps) {
     const month = url.searchParams.get("month");
     if (month !== null && !MONTH.test(month)) return json({ error: `month is YYYY-MM, not ${month}` }, 400);
     return json(await deps.spend(month ?? undefined));
+  }
+
+  // The operator's overview page, from the registry alone: no tenant's database is read.
+  if (url.pathname === "/hosted/dashboard") {
+    if (request.method !== "GET") return json({ error: "dashboard takes GET" }, 405);
+    return dashboardPage(await deps.overview());
   }
 
   // Today's backup run now, as the tick runs it at its hour, for the operator's restore drill.

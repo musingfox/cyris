@@ -698,6 +698,19 @@ export class TenantRegistry extends DurableObject {
     return { member: { email, tenant_id: null, created_at } };
   }
 
+  // What the operator's dashboard shows (hosted_dashboard.js), in one call: each tenant's row with
+  // this month's spend and its newest run, the pending invitations and the waitlist.
+  overview({ now = new Date() } = {}) {
+    const sql = this.ctx.storage.sql;
+    const month = spendMonth(now);
+    const tenants = this.tenants().map((row) => ({
+      ...row,
+      spend: monthSpend(sql, row, month),
+      run: recentRuns(sql, row.id, 1)[0] ?? null,
+    }));
+    return { month, tenants, invites: this.pendingInvites(), waitlist: this.waitlistEntries().entries };
+  }
+
   // The addresses invited with no tenant that have not signed in yet, oldest first.
   pendingInvites() {
     return this.ctx.storage.sql
