@@ -316,6 +316,13 @@ class ArticleState(StrEnum):
     AWAITING_TRIAGE = "awaiting_triage"
 
 
+class StampedArticle(BaseModel):
+    """What a vote pass reads of a human-stamped article: never its full text."""
+
+    url: str
+    title: str
+
+
 class StoredArticle(BaseModel):
     """Persistent article with lifecycle state. Wraps Article data."""
 

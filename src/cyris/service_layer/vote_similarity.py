@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 
-from cyris.domain.models import ArticleState, StoredArticle
+from cyris.domain.models import ArticleState, StampedArticle, StoredArticle
 from cyris.domain.similarity import SimilarityVerdict, commonest_length, judge, nearest_k
 from cyris.service_layer.ports import (
     ArticleRepository,
@@ -21,9 +21,6 @@ from cyris.service_layer.ports import (
 )
 
 logger = logging.getLogger(__name__)
-
-# URLs per topic lookup: a page of the store's URL batch, so each costs one D1 query.
-_TOPIC_PAGE = 90
 
 # Left-out vectors named by URL in the warning and the run summary; the counts cover the rest.
 # grade A: enough to find the titles that drew a malformed answer, few enough for one log line.
@@ -80,7 +77,7 @@ def _voted(
     state: ArticleState,
     limit: int,
     topics: TopicRepository | None = None,
-) -> list[StoredArticle]:
+) -> list[StampedArticle]:
     """The most recently human-stamped articles in a state, one per topic.
 
     `triaged_at` is what separates a reader's decision from the pipeline's own
@@ -89,42 +86,31 @@ def _voted(
     Seeding from unstamped rows would teach the filter the mistake it exists to fix.
 
     Every stamped row is read, and only those: a recency-limited page of 3,000+
-    pipeline verdicts would contain no human votes at all, and loading them whole
-    would outgrow a D1 answer and the container's memory.
+    pipeline verdicts would contain no human votes at all, and loading them with
+    their text would outgrow a D1 answer and the container's memory.
 
     One vote on a topic stamps every member, so a 15-article topic would take 15
     seeds for one judgment; its newest-stamped member stands for it. A row no topic
-    holds is its own seed. Topics are looked up a page at a time, newest first,
-    until `limit` seeds are found.
+    holds is its own seed.
     """
-    return _seeds(_stamped(store, state), limit, topics)
+    rows = _stamped(store, state)
+    topic_of = topics.topics_of_stamped() if topics is not None else {}
+    return _seeds(rows, limit, topic_of)
 
 
-def _stamped(store: ArticleRepository, state: ArticleState) -> list[StoredArticle]:
+def _stamped(store: ArticleRepository, state: ArticleState) -> list[StampedArticle]:
     """Every human-stamped article in a state, newest stamp first."""
     return store.list_stamped(state)
 
 
 def _seeds(
-    rows: list[StoredArticle], limit: int, topics: TopicRepository | None
-) -> list[StoredArticle]:
+    rows: list[StampedArticle], limit: int, topic_of: dict[str, str]
+) -> list[StampedArticle]:
     """The first `limit` of `rows`, one per topic (`_voted`)."""
-    if topics is None:
-        return rows[:limit]
-    seeds: list[StoredArticle] = []
-    taken: set[str] = set()
-    for i in range(0, len(rows), _TOPIC_PAGE):
-        page = rows[i : i + _TOPIC_PAGE]
-        topic_of = topics.topics_of_urls([a.url for a in page])
-        for article in page:
-            key = topic_of.get(article.url, article.url)
-            if key in taken:
-                continue
-            taken.add(key)
-            seeds.append(article)
-            if len(seeds) == limit:
-                return seeds
-    return seeds
+    seeds: dict[str, StampedArticle] = {}
+    for article in rows:
+        seeds.setdefault(topic_of.get(article.url, article.url), article)
+    return list(seeds.values())[:limit]
 
 
 async def judge_by_votes(
@@ -146,19 +132,19 @@ async def judge_by_votes(
 
     up_rows = _stamped(store, ArticleState.ACCEPTED)
     down_rows = _stamped(store, ArticleState.REJECTED)
+    voted = [a.url for a in up_rows + down_rows]
+    topic_of: dict[str, str] = {}
     dedup_skipped = ""
-    try:
-        up = _seeds(up_rows, max_seeds, topics)
-        down = _seeds(down_rows, max_seeds, topics)
-    except Exception as e:
-        if topics is None:
-            raise
-        # Counting a topic once only evens out the seeds: losing it costs their balance,
-        # not the pass.
-        logger.warning("Topic store unreadable, every voted URL is its own seed: %s", e)
-        dedup_skipped = f"topic store failed: {type(e).__name__}: {e}"
-        up = _seeds(up_rows, max_seeds, None)
-        down = _seeds(down_rows, max_seeds, None)
+    if topics is not None and voted:
+        try:
+            topic_of = topics.topics_of_stamped()
+        except Exception as e:
+            # Counting a topic once only evens out the seeds: losing it costs their
+            # balance, not the pass.
+            logger.warning("Topic store unreadable, every voted URL is its own seed: %s", e)
+            dedup_skipped = f"topic store failed: {type(e).__name__}: {e}"
+    up = _seeds(up_rows, max_seeds, topic_of)
+    down = _seeds(down_rows, max_seeds, topic_of)
     if not down and not up:
         return VoteSimilarityReport(
             skipped_reason="no human-voted articles yet", topic_dedup_skipped=dedup_skipped
@@ -168,7 +154,7 @@ async def judge_by_votes(
     # it would match its own seed at cosine 1.0 and report a decision that was
     # already made, drowning out the generalisation that is the point here. Every
     # voted URL, not only the seeds: a topic's other members were ruled on too.
-    voted_urls = {a.url for a in up_rows + down_rows}
+    voted_urls = set(voted)
     candidates = [a for a in candidates if a.url not in voted_urls]
     if not candidates:
         return VoteSimilarityReport(

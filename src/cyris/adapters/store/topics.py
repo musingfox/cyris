@@ -17,6 +17,16 @@ def _iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat(timespec="microseconds")
 
 
+def _newest_topics(rows: list[dict]) -> dict[str, str]:
+    """Each URL's topic among its membership rows: the one seen last."""
+    found: dict[str, tuple[str, str]] = {}
+    for row in rows:
+        url = row["article_url"]
+        if url not in found or row["seen_at"] > found[url][0]:
+            found[url] = (row["seen_at"], row["topic_id"])
+    return {url: topic for url, (_, topic) in found.items()}
+
+
 class D1TopicStore:
     """TopicRepository over Cloudflare D1."""
 
@@ -77,7 +87,7 @@ class D1TopicStore:
         return written
 
     def topics_of_urls(self, urls: list[str]) -> dict[str, str]:
-        found: dict[str, tuple[str, str]] = {}
+        rows: list[dict] = []
         unique = list(dict.fromkeys(urls))
         for i in range(0, len(unique), _URLS_PER_STATEMENT):
             batch = unique[i : i + _URLS_PER_STATEMENT]
@@ -85,11 +95,16 @@ class D1TopicStore:
                 "SELECT article_url, topic_id, seen_at FROM topic_members "
                 f"WHERE article_url IN ({', '.join('?' * len(batch))})"
             )
-            for row in self._db.query(sql, batch).rows:
-                url = row["article_url"]
-                if url not in found or row["seen_at"] > found[url][0]:
-                    found[url] = (row["seen_at"], row["topic_id"])
-        return {url: topic for url, (_, topic) in found.items()}
+            rows += self._db.query(sql, batch).rows
+        return _newest_topics(rows)
+
+    def topics_of_stamped(self) -> dict[str, str]:
+        # A join, not the URLs bound back: no parameter or string limit grows with the votes.
+        sql = (
+            "SELECT m.article_url, m.topic_id, m.seen_at FROM topic_members m "
+            "JOIN stored_articles a ON a.url = m.article_url WHERE a.triaged_at IS NOT NULL"
+        )
+        return _newest_topics(self._db.query(sql).rows)
 
     def record_topic_votes(self, votes: list[TopicVote]) -> int:
         rows = [[v.topic_id, v.direction, _iso(v.clicked_at)] for v in votes]

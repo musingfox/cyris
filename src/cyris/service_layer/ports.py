@@ -23,6 +23,7 @@ from cyris.domain.models import (
     Article,
     ArticleState,
     SourceConfig,
+    StampedArticle,
     StoredArticle,
     TopicRecord,
     TopicSummary,
@@ -115,12 +116,12 @@ class ArticleRepository(Protocol):
         descending: bool = True,
     ) -> list[StoredArticle]: ...
 
-    def list_stamped(self, state: ArticleState) -> list[StoredArticle]:
+    def list_stamped(self, state: ArticleState) -> list[StampedArticle]:
         """Every human-stamped article in a state, newest stamp first.
 
-        The stamp is tested where the rows live, so an unstamped row, full text
-        included, never crosses the boundary: they are most of the table and grow
-        with every run, while a D1 answer is capped and the container's memory is not.
+        The stamp is tested where the rows live, and no full text is read: unstamped
+        rows are most of the table and grow with every run, and the stamped ones grow
+        with every vote, while a D1 answer is capped and the container's memory is not.
         """
         ...
 
@@ -169,6 +170,10 @@ class TopicRepository(Protocol):
 
     def topics_of_urls(self, urls: list[str]) -> dict[str, str]:
         """Each URL's topic id, from the newest save that holds it; absent if none does."""
+        ...
+
+    def topics_of_stamped(self) -> dict[str, str]:
+        """`topics_of_urls` for every human-stamped article, in one query."""
         ...
 
     def record_topic_votes(self, votes: list[TopicVote]) -> int:
