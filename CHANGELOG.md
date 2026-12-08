@@ -182,6 +182,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- With the Anthropic provider, the filter's second and later batches read the start of their prompt
+  from Anthropic's prompt cache: the system prompt and the topic list the run began with. The model
+  reads the same text as before. A run's cost counts the cache as Anthropic bills it (a write at
+  1.25 times the input rate, a read at 0.1 times), in `usage_log`, `run_summary` and a hosted
+  tenant's spend; the `llm` entry of `run_summary` adds `cache_write_tokens` and
+  `cache_read_tokens`, and `input_tokens` still counts all the input. The provider ignores the
+  cache for a start too short to cache, and the run is billed what the response says.
 - On a hosted deployment, the operator's invitation is its own mail: `Your invitation to the cyris
   hosted closed beta`. It says what cyris does, that the closed beta is free and invite-only and may be
   unstable while features change, gives a Sign in button with the link, says the link works once

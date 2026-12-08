@@ -91,6 +91,7 @@ class GeminiClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        cache_prefix: str | None = None,
     ) -> LLMResponse:
         # Every cyris LLM call expects JSON (complete_json); JSON mode stops Gemini
         # from emitting markdown fences or unescaped quotes that break parsing.

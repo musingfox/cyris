@@ -144,7 +144,13 @@ class SpendMeter:
         self.clef_tokens = 0
 
     def count_llm(self, response: Any) -> None:
-        self.llm.add(response.input_tokens, response.output_tokens, response.neurons)
+        self.llm.add(
+            response.input_tokens,
+            response.output_tokens,
+            response.neurons,
+            cache_write_tokens=getattr(response, "cache_creation_input_tokens", 0),
+            cache_read_tokens=getattr(response, "cache_read_input_tokens", 0),
+        )
 
     def count_embedding(
         self,

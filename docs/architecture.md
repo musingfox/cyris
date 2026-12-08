@@ -301,7 +301,15 @@ embedding model than the run's is skipped, never judged, and its hits live only 
 
 **The filter assigns the topics** (`service_layer/filtering.py`, `domain/topics.py`, ADR-0023).
 Every article the run keeps goes through the filter's batches, and each prompt numbers the topics
-on offer, the recent list first, so a number names the same topic in every batch. **Assignment is
+on offer, the recent list first, so a number names the same topic in every batch: the list only
+grows at its end. That is what lets the Anthropic provider cache the filter's start. A run of two
+batches or more with topics on offer at its start sends `LLMClient.complete` a `cache_prefix`, the
+heading and opening topic lines of the user prompt, the same text in every batch; the Anthropic
+adapter splits the user turn there in two text blocks, with a cache breakpoint ending the first
+(the system prompt before it is cached with it), and every other provider ignores it. `usage.input_tokens`
+stays all the input; `cache_write_tokens` and `cache_read_tokens` say how much of it the cache
+wrote (1.25 times the input rate) and read (0.1 times), and `estimated_cost` bills them so
+(`CACHE_*_INPUT_MULTIPLIER` in `domain/models.py`). **Assignment is
 the LLM's alone**: it is handed no embedding candidates and no call merges topics after the last
 batch, since both lost in the feasibility rounds (ADR-0023, *Known weakness*), which
 `tests/test_topic_assignment_guard.py` holds. A topic name is made one line before it is stored or

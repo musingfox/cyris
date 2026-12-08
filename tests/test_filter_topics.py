@@ -35,12 +35,14 @@ from cyris.service_layer.filtering import (
     filter_articles,
     sections_by_topic,
 )
-from cyris.service_layer.prompts import build_filter_prompt
+from cyris.service_layer.prompts import build_filter_prompt, build_filter_system_prompt
 from cyris.service_layer.run_digest import RunOptions, run_digest
 
 pytestmark = pytest.mark.integration
 
 TIMEZONE = TEST_SETTINGS["general.timezone"]
+BOOK_ISSUE = {"date": "2026-10-30", "period": "evening"}
+SNIPPET_LENGTH = 200
 STRIKE = "Harbour strike"
 LOTTERY = "Lottery draw"
 
@@ -93,6 +95,9 @@ class ReplayModel(FakeLLM):
 
     def filter_prompts(self) -> list[str]:
         return [c["prompt"] for c in self.calls if '"selected"' in c["system"]]
+
+    def filter_cache_prefixes(self) -> list[str | None]:
+        return [c["cache_prefix"] for c in self.calls if '"selected"' in c["system"]]
 
 
 class Source:
@@ -325,6 +330,73 @@ async def test_each_batch_keeps_the_positions_the_earlier_ones_saw() -> None:
     third = model.filter_prompts()[2]
     assert "0: Old story\n1: Story of 0\n2: Story of 1\n" in third
     assert "Story of 2" not in third.split("Articles:")[0]
+
+
+async def _filter_batches(model, articles: list[Article], names: list[str]) -> TopicBook:
+    book = TopicBook([_recent(f"t{n}", name) for n, name in enumerate(names)], **BOOK_ISSUE)
+    await filter_articles(
+        articles,
+        model,
+        UsageStats(),
+        topics=book,
+        filter_snippet_length=SNIPPET_LENGTH,
+        output_language="English",
+        style_prompt="",
+    )
+    return book
+
+
+async def test_every_batch_shares_the_cache_prefix_that_ends_the_opening_topic_list() -> None:
+    articles = [_article(n, f"Report {n}") for n in range(2 * BATCH_SIZE + 1)]
+    stories = {a.title: f"Story of {n // BATCH_SIZE}" for n, a in enumerate(articles)}
+    model = ReplayModel(stories)
+
+    await _filter_batches(model, articles, ["Old story", "Older story"])
+
+    prompts, prefixes = model.filter_prompts(), model.filter_cache_prefixes()
+    assert len(prompts) == 3
+    assert len(set(prefixes)) == 1
+    (prefix,) = set(prefixes)
+    assert prefix == "Recent topics, by number:\n0: Old story\n1: Older story"
+    assert all(p.startswith(prefix) for p in prompts)
+    # Beyond the breakpoint: the topics the earlier batches opened, then the articles.
+    assert prompts[0][len(prefix) :].startswith("\n\nArticles:")
+    assert prompts[2][len(prefix) :].startswith("\n2: Story of 0\n3: Story of 1\n\nArticles:")
+
+
+async def test_the_cache_prefix_changes_nothing_the_model_reads() -> None:
+    """What each batch sends is what `build_filter_prompt` made before the breakpoint existed."""
+    articles = [_article(n, f"Report {n}") for n in range(BATCH_SIZE + 1)]
+    model = ReplayModel({a.title: STRIKE for a in articles})
+    names = ["Old story"]
+
+    await _filter_batches(model, articles, names)
+
+    first, second = model.filter_prompts()
+    assert first == build_filter_prompt(
+        articles[:BATCH_SIZE], snippet_length=SNIPPET_LENGTH, topic_names=names
+    )
+    assert second == build_filter_prompt(
+        articles[BATCH_SIZE:], snippet_length=SNIPPET_LENGTH, topic_names=[*names, STRIKE]
+    )
+    assert {c["system"] for c in model.calls} == {
+        build_filter_system_prompt("English", style_prompt="")
+    }
+
+
+@pytest.mark.parametrize(
+    ("names", "count"),
+    [([], 2 * BATCH_SIZE), (["Old story"], BATCH_SIZE)],
+    ids=["no topic at the start", "one batch"],
+)
+async def test_a_run_with_no_opening_topic_or_one_batch_sets_no_breakpoint(names, count) -> None:
+    articles = [_article(n, f"Report {n}") for n in range(count)]
+    model = ReplayModel({a.title: STRIKE for a in articles})
+
+    await _filter_batches(model, articles, names)
+
+    assert model.filter_cache_prefixes() == [None] * len(model.filter_prompts())
+    assert model.filter_prompts()
 
 
 async def test_every_batch_is_offered_the_capped_recent_list_and_what_earlier_ones_opened():

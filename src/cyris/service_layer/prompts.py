@@ -288,6 +288,20 @@ Respond in JSON format:
 )
 
 
+def _topic_lines(topic_names: Sequence[str]) -> list[str]:
+    # Numbered without brackets and one line each, so a topic line never reads as an article line.
+    numbered = [f"{i}: {topic_name(name)}" for i, name in enumerate(topic_names)]
+    return ["Recent topics, by number:", *(numbered or ["(none yet)"])]
+
+
+def build_filter_cache_prefix(topic_names: Sequence[str]) -> str:
+    """The start of every `build_filter_prompt` whose topics begin with `topic_names`, however many
+    topics follow them and whatever its articles: the heading and the lines of these topics. Topics
+    only ever join the end of the list, so it is the same text in each batch of a run.
+    """
+    return "\n".join(_topic_lines(topic_names))
+
+
 def build_filter_prompt(
     articles: list[Article], *, snippet_length: int, topic_names: Sequence[str] = ()
 ) -> str:
@@ -298,9 +312,7 @@ def build_filter_prompt(
         snippet_length: Maximum length of content snippet to include.
         topic_names: The topics an article may join, by the number the model picks them with.
     """
-    # Numbered without brackets and one line each, so a topic line never reads as an article line.
-    lines = ["Recent topics, by number:"]
-    lines += [f"{i}: {topic_name(name)}" for i, name in enumerate(topic_names)] or ["(none yet)"]
+    lines = _topic_lines(topic_names)
     lines += ["", "Articles:"]
     # Positional ids, as in build_summarize_prompt: see the reason there.
     for i, a in enumerate(articles):

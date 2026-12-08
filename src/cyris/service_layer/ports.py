@@ -43,6 +43,11 @@ class LLMResponse:
     # provider that does not bill this way has nothing to report, and a zero would
     # read as a measurement.
     neurons: float | None = None
+    # Anthropic's prompt cache: tokens of `input_tokens` that were written to it, and tokens that
+    # were read from it. `input_tokens` stays everything sent to the model, these two included.
+    # 0 from a provider whose response has no such field.
+    cache_creation_input_tokens: int = 0
+    cache_read_input_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -58,7 +63,12 @@ AskClef = Callable[[dict, str], Awaitable[NoulAnswer]]
 
 
 class LLMClient(Protocol):
-    """Single-turn LLM completion boundary."""
+    """Single-turn LLM completion boundary.
+
+    `cache_prefix` is the leading part of `prompt` that the next calls repeat character for
+    character. A provider with a prompt cache may mark the end of it as a breakpoint; the model
+    still reads `system` and `prompt` exactly as sent. The others ignore it.
+    """
 
     model: str
 
@@ -69,6 +79,7 @@ class LLMClient(Protocol):
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        cache_prefix: str | None = None,
     ) -> LLMResponse: ...
 
 
@@ -276,15 +287,24 @@ async def complete_json(
     max_tokens: int | None = None,
     temperature: float | None = None,
     usage: UsageStats | None = None,
+    cache_prefix: str | None = None,
 ) -> dict:
     """Call the LLM and parse a JSON object from its response, accumulating usage.
 
     max_tokens=None lets each adapter default to its provider's output limit —
     thinking tokens count against the cap, so callers should not guess a number.
     """
+    # Passed only when there is one, so a client that does not know it is called as before.
+    extra = {"cache_prefix": cache_prefix} if cache_prefix else {}
     response = await llm.complete(
-        prompt, system=system, max_tokens=max_tokens, temperature=temperature
+        prompt, system=system, max_tokens=max_tokens, temperature=temperature, **extra
     )
     if usage is not None:
-        usage.add(response.input_tokens, response.output_tokens, response.neurons)
+        usage.add(
+            response.input_tokens,
+            response.output_tokens,
+            response.neurons,
+            cache_write_tokens=response.cache_creation_input_tokens,
+            cache_read_tokens=response.cache_read_input_tokens,
+        )
     return extract_json(response.text)
