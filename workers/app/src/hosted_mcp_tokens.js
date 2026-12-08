@@ -3,7 +3,7 @@
 // operator's routes do the same from the operator host (hosted_router.js `mcp-token`,
 // `mcp-revoke`). No workerd-only imports: vitest runs this under Node.
 //
-//   GET    /api/account/mcp                 {token: {created_at} | null, time_zone, endpoint}
+//   GET    /api/account/mcp                 {token: {created_at, manages_sources} | null, time_zone, endpoint}
 //   POST   /api/account/mcp  {replace}      a new token, shown in this answer alone, with the line
 //                                           that connects Claude Code; `replace: true` is needed
 //                                           when the tenant holds one, which stops at once

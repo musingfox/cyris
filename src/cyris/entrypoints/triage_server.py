@@ -268,6 +268,7 @@ SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "mcp_token.copy_failed",
     "mcp_token.creating",
     "mcp_token.held",
+    "mcp_token.held_read_only",
     "mcp_token.load_failed",
     "mcp_token.none",
     "mcp_token.replace",

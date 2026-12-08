@@ -1382,7 +1382,10 @@ if (accountTab) {
     };
     const showHeld = (token, tenantZone) => {
       held = token;
-      $("mcp-state").textContent = token ? t("mcp_token.held", {date: madeAt(token.created_at, tenantZone)}) : t("mcp_token.none");
+      // A token from before sources were managed over MCP reads issues only, and says so.
+      const made = token && madeAt(token.created_at, tenantZone);
+      $("mcp-state").textContent = !token ? t("mcp_token.none")
+        : token.manages_sources ? t("mcp_token.held", {date: made}) : t("mcp_token.held_read_only", {date: made});
       $("mcp-create").hidden = Boolean(token);
       $("mcp-replace").hidden = !token;
       $("mcp-revoke").hidden = !token;
@@ -1421,7 +1424,7 @@ if (accountTab) {
         $("mcp-url").textContent = made.endpoint;
         $("mcp-issued").hidden = false;
         $("mcp-issued").focus();
-        showHeld({created_at: made.created_at}, made.time_zone);
+        showHeld({created_at: made.created_at, manages_sources: true}, made.time_zone);
         show("ok", made.note, "mcp-result");
       } catch (err) {
         show("err", err.message, "mcp-result");

@@ -73,7 +73,7 @@ from cyris.service_layer.prompts import _language_names
 
 PAGE = "/onboarding"
 # The first step by its own hash: with none the page opens on the opening.
-FIRST = f"{PAGE}#language"
+FIRST = f"{PAGE}#basics"
 SETTINGS = "/settings"
 
 KINDS = (
@@ -112,6 +112,7 @@ NEW_MAIL_TO_OTHER = "typed@example.org"
 # the header the Worker sets, so the server answers it as it does on the cloud edition.
 READER_EMAIL = "reader@example.com"
 UNKNOWN_TIMEZONE = "Mars/Base"
+SCHEDULE_FIELD = "general.digest_schedule"
 # The zone the probe's browser reports as its own (`PIN_ZONE`), so a check knows
 # what a field with no stored zone opens on: not the probe's stored Asia/Taipei.
 BROWSER_ZONE = "America/Halifax"
@@ -158,7 +159,7 @@ _VALUES = {
     "vote_similarity.max_seeds": 200,
 }
 PROBE_VALUES = {key: _VALUES[key] for key in GRADE_D_KEYS}
-# What the first two steps store: the issue's language, its clock and its hours.
+# What the first step stores: the issue's language, its clock and its hours.
 ANSWERED_FIRST = ("digest.output_language", "general.timezone", "general.digest_schedule")
 # A store whose earlier steps were answered and whose model step was not: what the
 # model step's fold and the first-issue step's switch then start from.
@@ -267,12 +268,12 @@ TWO_TOPICS, SHARED = next(
 KEPT_PICK = next(entry for entry in FEEDS if len(entry["topics"]) == 1)
 # What the `zh-hant` deployment shows on the sources step: its progress line and
 # its topic tiles, from the zh-Hant catalog.
-ZH_PROGRESS = translator("zh-Hant")("onboarding.progress", step=3, steps=7)
+ZH_PROGRESS = translator("zh-Hant")("onboarding.progress", step=2, steps=6)
 ZH_TOPICS = [translator("zh-Hant")(f"onboarding_topic.{topic['id']}") for topic in TOPICS]
 # What a browser asking for Chinese gets on a store with no language saved: the
 # zh-Hant catalog's first step, which `Accept-Language` picks until onboarding saves one.
 ZH_BROWSER = "zh-TW"
-ZH_FIRST_STEP = translator("zh-Hant")("onboarding.progress", step=1, steps=7)
+ZH_FIRST_STEP = translator("zh-Hant")("onboarding.progress", step=1, steps=6)
 # The step's heading over such picks (onboarding.js KEPT, worded in English
 # from the catalog), and the key the chosen topics are kept under for a reload
 # (onboarding.js TOPICS_KEY).
@@ -563,14 +564,14 @@ def build_fixture(kind: str) -> Fixture:
     `cards-slow` takes `SLOW_SECONDS` to read its feeds, as `own-feed-slow`
     takes them to check a pasted address. The `first-issue`
     ones hold `A_SOURCE` and a clock pinned at `BETWEEN`, and their runs end as
-    `RUN_ENDS` says; `first-issue-early`'s clock is at `EARLY`. The language step
+    `RUN_ENDS` says; `first-issue-early`'s clock is at `EARLY`. The basics step
     opens on the browser's own values where a setting is unset or the table has no
     source, so the stored values win only on a fixture with one: `no-timezone` is
     `has-sources` with no zone stored, `unlisted` is it storing a language and a zone
     neither list holds (`FIXTURE_VALUES`), and `empty-english` is `empty` storing
     English, which a browser asking for another language is offered over. `fresh`
     stores no setting at all, and `fresh-largest` is it at the largest type size; `answered`
-    stores only what the first two steps save, so the first-issue step can read its key;
+    stores only what the first step saves, so the first-issue step can read its key;
     `trial` has every step but the
     model step answered and `TRIAL_PUSHED` stored, as a trial's first boot leaves it;
     `model-skipped` has the same answers, none of the tuned settings and `A_SOURCE`.
@@ -718,13 +719,61 @@ window.fetch = async (input, init) => {
 }"""
 
 
-# The browser reports `BROWSER_ZONE` as its own zone, whatever the machine's is.
-PIN_ZONE = f"""{{
+def pin_zone(zone: str) -> str:
+    """A preload: the browser reports `zone` as its own zone, whatever the machine's is."""
+    return f"""{{
 const realOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
 Intl.DateTimeFormat.prototype.resolvedOptions = function () {{
-  return {{...realOptions.call(this), timeZone: {json.dumps(BROWSER_ZONE)}}};
+  return {{...realOptions.call(this), timeZone: {json.dumps(zone)}}};
 }};
 }}"""
+
+
+# The browser reports `BROWSER_ZONE` as its own zone, whatever the machine's is.
+PIN_ZONE = pin_zone(BROWSER_ZONE)
+
+# The UTC hours the hosted operator's backup keeps clear (`backupHours()` in
+# workers/app/src/hosted_backup.js), as the hosted Worker names them in GET /api/settings.
+BACKUP_HOURS = [4, 5, 6]
+
+
+def hosted_tenant(*, stored_hour: int, zone: str, fail_first_schedule: bool = False) -> str:
+    """A preload: this page is a hosted tenant's, whose one publish hour is `stored_hour`.
+
+    GET /api/settings answers the hosted edition's limits, with one hour and the backup's hours,
+    and the stored schedule is that one hour. POST /api/settings/schedule never reaches the
+    server, which holds a self-hosted two, but is answered here and each body kept in
+    `window.__schedules`; the first is refused when `fail_first_schedule`. The browser's own
+    zone is `zone`.
+    """
+    refused = json.dumps(
+        {"ok": False, "error": "cyris-probe: the schedule was refused", "field": SCHEDULE_FIELD}
+    )
+    return (
+        pin_zone(zone)
+        + f"""{{
+const realFetch = window.fetch;
+window.__schedules = [];
+window.fetch = async (input, init) => {{
+  const url = String(input);
+  if (url.endsWith("/api/settings") && !(init && init.method)) {{
+    const body = await (await realFetch(input, init)).json();
+    body.limits = {{...body.limits, digest_times_min: 1, digest_times_max: 1,
+      backup_hours_utc: {json.dumps(BACKUP_HOURS)}}};
+    body.values[{json.dumps(SCHEDULE_FIELD)}] = [{json.dumps(f"{stored_hour:02d}:00")}];
+    return new Response(JSON.stringify(body), {{status: 200}});
+  }}
+  if (url.endsWith("/api/settings/schedule") && init && init.method === "POST") {{
+    window.__schedules.push(JSON.parse(init.body).times);
+    const refuse = {json.dumps(fail_first_schedule)} && window.__schedules.length === 1;
+    return new Response(refuse ? {json.dumps(refused)} : JSON.stringify({{ok: true}}),
+      {{status: refuse ? 400 : 200}});
+  }}
+  return realFetch(input, init);
+}};
+}}"""
+    )
+
 
 # A sabotage: Skip presses Next, so a step the reader skipped is saved after all.
 SKIP_SAVES = """{
@@ -1011,7 +1060,7 @@ const poolDrawn = async () => {
     .some((e) => e.name.endsWith("/api/onboarding/headlines")), "the headlines");
   await sleep(100);
 };
-// The language step's reading of the browser has run: it waits on the feed list,
+// The basics step's reading of the browser has run: it waits on the feed list,
 // whose answer says whether the table has a source, and the settings.
 const detected = async () => {
   await loaded();
@@ -1258,13 +1307,13 @@ _CHECKS: list[Check] = [
         """,
         # After the act: the progress line is written in English, as a script that
         # formats from no catalog would write it.
-        sabotage="""$("#o-progress").textContent = "Step 3 of 7";""",
+        sabotage="""$("#o-progress").textContent = "Step 2 of 6";""",
         receipt=_both_untouched,
     ),
     Check(
         id="a-browser-asking-for-chinese-opens-a-fresh-store-in-chinese",
         fixture="fresh",
-        path=f"{PAGE}#language",
+        path=f"{PAGE}#basics",
         language=ZH_BROWSER,
         act="""
             await loaded();
@@ -1277,7 +1326,7 @@ _CHECKS: list[Check] = [
         """,
         # After the act: the progress line is written in English, as a page that
         # ignored the browser's language would write it.
-        sabotage="""$("#o-progress").textContent = "Step 1 of 7";""",
+        sabotage="""$("#o-progress").textContent = "Step 1 of 6";""",
         receipt=_both_untouched,
     ),
     Check(
@@ -1288,19 +1337,19 @@ _CHECKS: list[Check] = [
             await loaded();
             press("o-skip-intro");
             press("o-show");
-            await onStep("language");
+            await onStep("basics");
         """,
         script="""
-            expect(same(shownSteps(), ["language"]), `shown: ${shownSteps()}`);
-            expect(location.hash === "#language", `hash: ${location.hash}`);
-            expect(same(marked(), ["language"]), `marked: ${marked()}`);
-            expect(progress() === "Step 1 of 7", `progress: ${progress()}`);
+            expect(same(shownSteps(), ["basics"]), `shown: ${shownSteps()}`);
+            expect(location.hash === "#basics", `hash: ${location.hash}`);
+            expect(same(marked(), ["basics"]), `marked: ${marked()}`);
+            expect(progress() === "Step 1 of 6", `progress: ${progress()}`);
             expect(!visible($("#o-opening")), "the opening still shows");
             expect(!visible($("#o-back")), "Back shows on the first step");
             expect(visible($("#o-next")) && visible($("#o-skip")), "Next or Skip is hidden");
             expect(!visible($("#o-finish")), "Finish shows before the last step");
         """,
-        sabotage="""$('.step[data-step="schedule"]').hidden = false;""",
+        sabotage="""$('.step[data-step="sources"]').hidden = false;""",
         receipt=lambda fixture: _calls()(fixture) or _both_untouched(fixture),
     ),
     Check(
@@ -1311,10 +1360,10 @@ _CHECKS: list[Check] = [
             await toClaim();
             $("#o-show").focus();
             press("o-show");
-            await onStep("language");
+            await onStep("basics");
         """,
         script="""
-            const heading = $('.step[data-step="language"] h2');
+            const heading = $('.step[data-step="basics"] h2');
             expect(document.activeElement === heading, `focus on ${named(document.activeElement)}`);
         """,
         sabotage="""document.activeElement.blur();""",
@@ -1590,7 +1639,7 @@ _CHECKS: list[Check] = [
             act="""
                 await toClaim();
                 press("o-show");
-                await waitFor(() => visible($(`.step[data-step="language"]`)), "the first step");
+                await waitFor(() => visible($(`.step[data-step="basics"]`)), "the first step");
             """,
             script=f"""
                 const text = $("#o-result").textContent;
@@ -1720,7 +1769,7 @@ _CHECKS: list[Check] = [
         script="""
             const names = $$("#o-steps li").filter(visible).map((li) => li.dataset.step);
             const wanted = [
-              "language", "schedule", "sources", "votes", "notify", "model", "first-issue",
+              "basics", "sources", "votes", "notify", "model", "first-issue",
             ];
             expect(same(names, wanted), `listed: ${names}`);
             const words = $$("#o-steps li").map((li) => li.textContent.trim());
@@ -2324,7 +2373,7 @@ _CHECKS: list[Check] = [
             expect(!topicsScreen(), "the topics screen is still shown");
             expect(location.hash === "#sources/feeds", `hash: ${{location.hash}}`);
             expect(same(marked(), ["sources"]), `marked: ${{marked()}}`);
-            expect(progress() === "Step 3 of 7", `progress: ${{progress()}}`);
+            expect(progress() === "Step 2 of 6", `progress: ${{progress()}}`);
             const wanted = {json.dumps(shown_feeds([ONE_TOPIC]), ensure_ascii=False)};
             expect(same(shownFeeds(), wanted), `listed: ${{shownFeeds().join("|")}}`);
         """,
@@ -2787,17 +2836,17 @@ _CHECKS: list[Check] = [
         act="""
             await detected();
             press("o-next");
-            await onStep("schedule");
+            await onStep("sources");
         """,
         script="""
-            expect(same(marked(), ["schedule"]), `marked: ${marked()}`);
-            expect(progress() === "Step 2 of 7", `progress: ${progress()}`);
-            expect(location.hash === "#schedule", `hash: ${location.hash}`);
+            expect(same(marked(), ["sources"]), `marked: ${marked()}`);
+            expect(progress() === "Step 2 of 6", `progress: ${progress()}`);
+            expect(location.hash === "#sources", `hash: ${location.hash}`);
             expect(visible($("#o-back")), "Back is hidden off the first step");
             const done = $$("#o-steps li.done").map((li) => li.dataset.step);
-            expect(same(done, ["language"]), `done: ${done}`);
+            expect(same(done, ["basics"]), `done: ${done}`);
         """,
-        sabotage="""location.hash = "#language";""",
+        sabotage="""location.hash = "#basics";""",
         # Nothing was typed, and the stored values win on a deployment with a source,
         # so walking past a step stores nothing.
         receipt=_calls(),
@@ -2805,17 +2854,17 @@ _CHECKS: list[Check] = [
     Check(
         id="back-returns-to-the-previous-step",
         fixture="empty",
-        path=f"{PAGE}#schedule",
+        path=f"{PAGE}#sources",
         act="""
             await loaded();
             press("o-back");
-            await onStep("language");
+            await onStep("basics");
         """,
         script="""
-            expect(progress() === "Step 1 of 7", `progress: ${progress()}`);
+            expect(progress() === "Step 1 of 6", `progress: ${progress()}`);
             expect(!visible($("#o-back")), "Back shows on the first step");
         """,
-        sabotage="""$("#o-progress").textContent = "Step 2 of 7";""",
+        sabotage="""$("#o-progress").textContent = "Step 2 of 6";""",
         receipt=_calls(),
     ),
     Check(
@@ -2829,7 +2878,7 @@ _CHECKS: list[Check] = [
             await voteSimilaritySaved();
         """,
         script="""
-            expect(progress() === "Step 7 of 7", `progress: ${progress()}`);
+            expect(progress() === "Step 6 of 6", `progress: ${progress()}`);
             expect(!visible($("#o-next")), "Next still shows on the last step");
             expect(visible($("#o-start")) && visible($("#o-skip")),
               "Start or Skip is hidden on the last step");
@@ -2846,7 +2895,7 @@ _CHECKS: list[Check] = [
             await loaded();
             {TYPE_LANGUAGE}
             press("o-skip");
-            await onStep("schedule");
+            await onStep("sources");
         """,
         script="""expect(!visible(notice()), `a notice: ${notice().textContent}`);""",
         sabotage_preload=SKIP_SAVES,
@@ -2860,7 +2909,7 @@ _CHECKS: list[Check] = [
             await loaded();
             {TYPE_LANGUAGE}
             press("o-next");
-            await onStep("schedule");
+            await onStep("sources");
         """,
         script=NO_ERROR,
         sabotage_preload=rewrite_post(
@@ -2876,7 +2925,7 @@ _CHECKS: list[Check] = [
             await detected();
             setValue($("#o-timezone"), {json.dumps(NEW_TIMEZONE)});
             press("o-next");
-            await onStep("schedule");
+            await onStep("sources");
         """,
         script=NO_ERROR,
         sabotage_preload=rewrite_post(
@@ -2927,7 +2976,7 @@ _CHECKS: list[Check] = [
             await loaded();
             {TYPE_LANGUAGE}
             press("o-next");
-            await onStep("schedule");
+            await onStep("sources");
             // Past the delay a busy notice waits before it shows.
             await sleep(600);
         """,
@@ -2947,15 +2996,15 @@ _CHECKS: list[Check] = [
         # After the act, so the value is not one the page loaded with.
         sabotage=f"""setValue($("#o-timezone"), {json.dumps(NEW_TIMEZONE)});""",
         gestures=({"press": "#o-next", "pointer": "mouse"}, {"release": True}),
-        script="""await onStep("schedule");""",
+        script="""await onStep("sources");""",
         receipt=_calls(),
     ),
     Check(
         id="hours-step-saves-the-schedule",
-        fixture="empty",
-        path=f"{PAGE}#schedule",
+        fixture="has-sources",
+        path=FIRST,
         act=f"""
-            await loaded();
+            await detected();
             {TYPE_HOURS}
             press("o-next");
             await onStep("sources");
@@ -2967,7 +3016,7 @@ _CHECKS: list[Check] = [
     Check(
         id="hours-step-refuses-an-empty-hour",
         fixture="empty",
-        path=f"{PAGE}#schedule",
+        path=FIRST,
         act="""
             await loaded();
             setValue($("#o-morning"), "");
@@ -2979,7 +3028,7 @@ _CHECKS: list[Check] = [
             expect(visible(notice()), "the refusal is not shown");
             expect(notice().classList.contains("err"), `not an error: ${text}`);
             expect(text.includes("whole hour from 0 to 23"), `notice: ${text}`);
-            expect(same(shownSteps(), ["schedule"]), `shown: ${shownSteps()}`);
+            expect(same(shownSteps(), ["basics"]), `shown: ${shownSteps()}`);
             expect(same(marks(), ["o-morning"]), `marked: ${marks()}`);
         """,
         sabotage="""notice().hidden = true;""",
@@ -2989,9 +3038,9 @@ _CHECKS: list[Check] = [
     Check(
         id="hours-step-refuses-hours-never-set",
         fixture="fresh",
-        path=f"{PAGE}#schedule",
+        path=FIRST,
         act="""
-            await loaded();
+            await detected();
             press("o-next");
             await waitFor(settled, "the refusal");
         """,
@@ -3000,10 +3049,340 @@ _CHECKS: list[Check] = [
             expect(visible(notice()), "the refusal is not shown");
             expect(notice().classList.contains("err"), `not an error: ${text}`);
             expect(text.includes("need a whole hour from 0 to 23"), `notice: ${text}`);
-            expect(same(shownSteps(), ["schedule"]), `shown: ${shownSteps()}`);
+            expect(same(shownSteps(), ["basics"]), `shown: ${shownSteps()}`);
             expect(same(marks(), ["o-morning", "o-evening"]), `marked: ${marks()}`);
         """,
         sabotage="""notice().hidden = true;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-hosted-reader-who-changes-nothing-reaches-sources-with-a-morning-hour",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="""
+            await detected();
+            press("o-next");
+            await onStep("sources");
+        """,
+        script="""
+            expect(progress() === "Step 2 of 6", `progress: ${progress()}`);
+            const sent = JSON.stringify(window.__schedules);
+            expect(sent === '[["07:00"]]', `schedules: ${sent}`);
+        """,
+        # After the act: the stored hour went out, as a page that suggested none would send it.
+        sabotage="""window.__schedules = [["13:00"]];""",
+        # Only the zone was changed on the page; the language already is the browser's.
+        receipt=_calls({"general.timezone": "Asia/Tokyo"}),
+    ),
+    Check(
+        id="a-hosted-reader-is-suggested-an-hour-spread-over-the-three-morning-hours-low",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=12, zone="Asia/Tokyo"),
+        act="await detected();",
+        script="""
+            const field = $("#o-morning"), line = $("#o-hour-suggested");
+            expect(field.value === "6", `hour: ${field.value}`);
+            expect(visible(line) && line.textContent.startsWith("Suggested"),
+              "the hour is not marked as a suggestion");
+        """,
+        sabotage="""$("#o-hour-suggested").hidden = true;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-hosted-reader-is-suggested-an-hour-spread-over-the-three-morning-hours-high",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=14, zone="Asia/Tokyo"),
+        act="await detected();",
+        script="""
+            const field = $("#o-morning"), line = $("#o-hour-suggested");
+            expect(field.value === "8", `hour: ${field.value}`);
+            expect(visible(line) && line.textContent.startsWith("Suggested"),
+              "the hour is not marked as a suggestion");
+        """,
+        sabotage="""$("#o-hour-suggested").hidden = true;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-hosted-reader-is-suggested-an-hour-skips-a-morning-hour-in-the-backups-window",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=12, zone="Africa/Lagos"),
+        act="await detected();",
+        script="""
+            const field = $("#o-morning"), line = $("#o-hour-suggested");
+            expect(field.value === "8", `hour: ${field.value}`);
+            expect(visible(line) && line.textContent.startsWith("Suggested"),
+              "the hour is not marked as a suggestion");
+        """,
+        sabotage="""$("#o-hour-suggested").hidden = true;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-hosted-reader-is-suggested-an-hour-falls-to-late-morning-when-the-backup-takes-all-three",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Africa/Johannesburg"),
+        act="await detected();",
+        script="""
+            const field = $("#o-morning"), line = $("#o-hour-suggested");
+            expect(field.value === "10", `hour: ${field.value}`);
+            expect(visible(line) && line.textContent.startsWith("Suggested"),
+              "the hour is not marked as a suggestion");
+        """,
+        sabotage="""$("#o-hour-suggested").hidden = true;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-hosted-hour-follows-the-zone-until-the-reader-sets-it",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="""
+            await detected();
+            setValue($("#o-timezone"), "Africa/Johannesburg");
+            ctx.followed = $("#o-morning").value;
+            setValue($("#o-morning"), "9");
+            setValue($("#o-timezone"), "Asia/Tokyo");
+        """,
+        script="""
+            expect(ctx.followed === "10", `after the zone: ${ctx.followed}`);
+            expect($("#o-morning").value === "9", `hour: ${$("#o-morning").value}`);
+            expect(!visible($("#o-hour-suggested")), "a typed hour is marked as a suggestion");
+        """,
+        sabotage="""setValue($("#o-morning"), "10");""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-hosted-deployment-with-a-source-keeps-its-stored-hour",
+        fixture="has-sources",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="await detected();",
+        script="""
+            expect($("#o-morning").value === "13", `hour: ${$("#o-morning").value}`);
+            expect(!visible($("#o-hour-suggested")), "a stored hour is marked as a suggestion");
+        """,
+        sabotage="""$("#o-hour-suggested").hidden = false;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-self-hosted-deployment-is-suggested-no-hour",
+        fixture="empty-english",
+        path=FIRST,
+        preload=pin_zone("Asia/Tokyo"),
+        act="await detected();",
+        script=f"""
+            const hours = [$("#o-morning").value, $("#o-evening").value];
+            const stored = {json.dumps([t[:2].lstrip("0") for t in PROBE_VALUES[SCHEDULE_FIELD]])};
+            expect(same(hours, stored), `hours: ${{hours}}`);
+            expect(!visible($("#o-hour-suggested")), "an hour is marked as a suggestion");
+        """,
+        sabotage="""$("#o-hour-suggested").hidden = false;""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="basics-sends-nothing-while-a-needed-hour-is-empty",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="""
+            await detected();
+            setValue($("#o-output-language"), "zh-Hant");
+            setValue($("#o-morning"), "");
+            press("o-next");
+            await waitFor(settled, "the refusal");
+        """,
+        script="""
+            const text = notice().textContent;
+            expect(notice().classList.contains("err"), `not an error: ${text}`);
+            expect(text.includes("whole hour from 0 to 23"), `notice: ${text}`);
+            expect(same(shownSteps(), ["basics"]), `shown: ${shownSteps()}`);
+            expect(same(marks(), ["o-morning"]), `marked: ${marks()}`);
+            expect(!window.__schedules.length, `schedules: ${JSON.stringify(window.__schedules)}`);
+        """,
+        sabotage="""notice().classList.remove("err");""",
+        # The language and the zone were changed too, and neither reached the server.
+        receipt=_calls(),
+    ),
+    Check(
+        id="basics-sends-nothing-while-the-language-is-empty",
+        fixture="fresh",
+        path=FIRST,
+        language="tlh",
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="""
+            await detected();
+            press("o-next");
+            await waitFor(settled, "the refusal");
+        """,
+        script="""
+            const text = notice().textContent;
+            expect(notice().classList.contains("err"), `not an error: ${text}`);
+            expect(text.includes("Choose the language"), `notice: ${text}`);
+            expect(same(marks(), ["o-output-language"]), `marked: ${marks()}`);
+            expect(!window.__schedules.length, `schedules: ${JSON.stringify(window.__schedules)}`);
+        """,
+        sabotage="""notice().classList.remove("err");""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="basics-stays-when-the-hours-are-refused-and-a-retry-sends-only-them",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo", fail_first_schedule=True),
+        act="""
+            await detected();
+            press("o-next");
+            await waitFor(settled, "the refusal");
+            window.__first = {
+              shown: shownSteps(), marked: marks(), text: notice().textContent,
+              err: notice().classList.contains("err"),
+            };
+            press("o-next");
+            await onStep("sources");
+        """,
+        script="""
+            const first = window.__first;
+            expect(same(first.shown, ["basics"]), `stayed: ${first.shown}`);
+            const refused = first.text.includes("the schedule was refused");
+            expect(first.err && refused, `reason: ${first.text}`);
+            expect(same(first.marked, ["o-morning"]), `marked: ${first.marked}`);
+            const sent = JSON.stringify(window.__schedules);
+            expect(sent === '[["07:00"],["07:00"]]', `schedules: ${sent}`);
+        """,
+        sabotage="""window.__first.shown = ["sources"];""",
+        # The zone went once: the retry sent only the hours.
+        receipt=_calls({"general.timezone": "Asia/Tokyo"}),
+    ),
+    Check(
+        id="basics-does-not-reload-into-the-new-language-while-the-hours-are-refused",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo", fail_first_schedule=True),
+        act="""
+            await detected();
+            window.__same_page = true;
+            setValue($("#o-output-language"), "zh-Hant");
+            press("o-next");
+            await waitFor(settled, "the refusal");
+            await sleep(500);
+        """,
+        script="""
+            expect(window.__same_page === true, "the page reloaded");
+            const lang = document.documentElement.lang;
+            expect(lang === "en", `lang: ${lang}`);
+            expect(same(shownSteps(), ["basics"]), `shown: ${shownSteps()}`);
+        """,
+        sabotage="""location.reload();""",
+        receipt=_calls({"digest.output_language": "zh-Hant", "general.timezone": "Asia/Tokyo"}),
+    ),
+    Check(
+        id="a-hosted-hour-the-reader-saved-is-not-suggested-over-again",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="""
+            await detected();
+            setValue($("#o-morning"), "20");
+            press("o-next");
+            await onStep("sources");
+            press("o-back");
+            await onStep("basics");
+            setValue($("#o-timezone"), "Europe/Paris");
+            press("o-next");
+            await onStep("sources");
+        """,
+        script="""
+            const sent = JSON.stringify(window.__schedules);
+            expect(sent === '[["20:00"]]', `schedules: ${sent}`);
+            expect($("#o-morning").value === "20", `hour: ${$("#o-morning").value}`);
+        """,
+        # After the act: the suggestion goes out after the saved hour, as a page would send it
+        # that took a saved hour for an untouched one.
+        sabotage="""window.__schedules.push(["08:00"]);""",
+        receipt=_calls({"general.timezone": "Asia/Tokyo"}, {"general.timezone": "Europe/Paris"}),
+    ),
+    Check(
+        id="a-hosted-hour-typed-equal-to-the-stored-one-is-not-suggested-over",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="""
+            await detected();
+            setValue($("#o-morning"), "13");
+            setValue($("#o-timezone"), "Europe/Paris");
+        """,
+        script="""
+            expect($("#o-morning").value === "13", `hour: ${$("#o-morning").value}`);
+            expect(!visible($("#o-hour-suggested")), "a typed hour is marked as a suggestion");
+        """,
+        sabotage="""setValue($("#o-timezone"), "Asia/Tokyo"); $("#o-morning").value = "8";""",
+        receipt=_calls(),
+    ),
+    Check(
+        id="a-hosted-hour-is-suggested-after-a-reload-when-the-hours-were-refused",
+        fixture="empty-english",
+        # The same tab twice: the first load saves the zone and has its hours refused, the
+        # second is the reload, with this tab's sessionStorage.
+        path=(FIRST, FIRST),
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo", fail_first_schedule=True),
+        act="""
+            await detected();
+            if (!sessionStorage.getItem("probe-pressed")) {
+              sessionStorage.setItem("probe-pressed", "1");
+              press("o-next");
+              await waitFor(settled, "the refusal");
+            }
+        """,
+        script="""
+            const field = $("#o-morning");
+            expect(field.value === "7", `hour: ${field.value}`);
+            expect(visible($("#o-hour-suggested")), "the hour is not marked as a suggestion");
+        """,
+        sabotage="""sessionStorage.setItem("cyris-onboarding-hour-saved", "1");
+            $("#o-morning").value = "13"; $("#o-hour-suggested").hidden = true;""",
+        receipt=_calls({"general.timezone": "Asia/Tokyo"}),
+    ),
+    Check(
+        id="a-hosted-hour-kept-as-stored-is-not-suggested-over-after-a-reload",
+        fixture="empty-english",
+        path=(FIRST, FIRST),
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tokyo"),
+        act="""
+            await detected();
+            if (!sessionStorage.getItem("probe-pressed")) {
+              sessionStorage.setItem("probe-pressed", "1");
+              const field = $("#o-morning");
+              field.value = "13";
+              field.dispatchEvent(new Event("input", {bubbles: true}));
+              press("o-next");
+              await waitFor(() => location.hash === "#sources", "the sources step");
+            }
+        """,
+        script="""
+            const field = $("#o-morning");
+            expect(field.value === "13", `hour: ${field.value}`);
+            expect(!visible($("#o-hour-suggested")), "the hour is marked as a suggestion");
+        """,
+        sabotage="""$("#o-morning").value = "7";""",
+        receipt=_calls({"general.timezone": "Asia/Tokyo"}),
+    ),
+    Check(
+        id="a-hosted-hour-in-a-half-hour-zone-is-judged-by-the-tick-it-runs-at",
+        fixture="empty-english",
+        path=FIRST,
+        preload=hosted_tenant(stored_hour=13, zone="Asia/Tehran"),
+        act="await detected();",
+        # 07:00 and 08:00 in Tehran are 03:30 and 04:30 UTC, which run at the 04:00 and 05:00
+        # ticks, in the backup's window.
+        script="""
+            const field = $("#o-morning");
+            expect(field.value === "6", `hour: ${field.value}`);
+        """,
+        sabotage="""$("#o-morning").value = "7";""",
         receipt=_calls(),
     ),
     Check(
@@ -3020,7 +3399,7 @@ _CHECKS: list[Check] = [
             const text = notice().textContent;
             expect(notice().classList.contains("err"), `not an error: ${text}`);
             expect(text.includes("is not a timezone this server knows"), `notice: ${text}`);
-            expect(same(shownSteps(), ["language"]), `shown: ${shownSteps()}`);
+            expect(same(shownSteps(), ["basics"]), `shown: ${shownSteps()}`);
             expect(same(marks(), ["o-timezone"]), `marked: ${marks()}`);
         """,
         sabotage="""$("#o-timezone").removeAttribute("aria-invalid");""",
@@ -3041,8 +3420,10 @@ _CHECKS: list[Check] = [
             expect(visible(notice()), "the refusal is not shown");
             expect(notice().classList.contains("err"), `not an error: ${text}`);
             expect(text.includes("Choose the language"), `notice: ${text}`);
-            expect(same(shownSteps(), ["language"]), `shown: ${shownSteps()}`);
-            expect(same(marks(), ["o-output-language"]), `marked: ${marks()}`);
+            expect(same(shownSteps(), ["basics"]), `shown: ${shownSteps()}`);
+            // A fresh store holds no hours either: the refusal marks every empty field.
+            const wanted = ["o-output-language", "o-morning", "o-evening"];
+            expect(same(marks(), wanted), `marked: ${marks()}`);
         """,
         sabotage="""notice().hidden = true;""",
         receipt=_calls(),
@@ -3097,7 +3478,7 @@ _CHECKS: list[Check] = [
             await detected();
             setValue($("#o-timezone"), {json.dumps(NEW_TIMEZONE)});
             press("o-next");
-            await onStep("schedule");
+            await onStep("sources");
         """,
         script=NO_ERROR,
         # The page sends the language too, as one that lost the unlisted value would.
@@ -3163,7 +3544,7 @@ _CHECKS: list[Check] = [
         act="""
             await detected();
             press("o-next");
-            await onStep("schedule");
+            await onStep("sources");
         """,
         script=NO_ERROR,
         sabotage_preload=rewrite_post(
@@ -3179,7 +3560,7 @@ _CHECKS: list[Check] = [
         act="""
             await detected();
             press("o-skip");
-            await onStep("schedule");
+            await onStep("sources");
         """,
         script="""expect(!visible(notice()), `a notice: ${notice().textContent}`);""",
         sabotage_preload=SKIP_SAVES,
@@ -3891,7 +4272,7 @@ _CHECKS: list[Check] = [
     Check(
         id="tap-steps-375",
         fixture="empty",
-        path=f"{PAGE}#schedule",
+        path=f"{PAGE}#sources",
         width=375,
         act="await loaded();",
         script="""expectTapTargets(".step-nav .btn");""",

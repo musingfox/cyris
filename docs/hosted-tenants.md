@@ -148,12 +148,17 @@ These hold whatever a step below does; the code named with each is where it is e
   this origin and the page's form token, as every settings write does; no request names a tenant.
   It answers the token once, `no-store`, replaces one only when the page asks, and makes one only
   for an active tenant (`workers/app/src/hosted_mcp_tokens.js`, ADR-0067).
-- **The MCP endpoint opens one tenant, by its token alone, and only reads.** `POST /mcp` takes
+- **The MCP endpoint opens one tenant, by its token alone.** `POST /mcp` takes
   `Authorization: Bearer` and the tenant's MCP token; no argument, header or path names a tenant.
   A missing, malformed, unknown or revoked token, and the token of a tenant that is not active, all
   get one and the same 401. The registry keeps the token's SHA-256 alone, and no log line or answer
-  but the issuing one holds the token. The tool reads the issues the tenant's site shows, writes
-  nothing, starts no run and calls no model. A browser's request from another site is refused 403,
+  but the issuing one holds the token. `get_digest` reads the issues the tenant's site shows, writes
+  nothing, starts no run and calls no model. A token made since ADR-0076 carries a mark
+  (`mcp_tokens.manages_sources`) and also has `list_sources` and `add_sources`, which read and add
+  the tenant's RSS sources by the settings page's own rules, all of a call or none, fetching nothing;
+  a token from before has no mark, reads issues only, and a source tool called with it is a tool
+  error that touches nothing until the reader replaces it
+  ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). A browser's request from another site is refused 403,
   a body over 64 KiB 413, and a tenant past 60 calls a minute 429 (`workers/app/src/hosted_mcp.js`,
   [ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
@@ -1399,7 +1404,7 @@ it as it ends, from the tenant's own votes and holds, and stores it at `/interes
 ### A reader's own AI tool
 
 A reader may connect their own AI tool, such as Claude Code, to their digest over MCP, at the
-reader host's `/mcp`. The tool has one read-only tool, `get_digest(at?)`, which reads the newest
+reader host's `/mcp`. Its read-only tool `get_digest(at?)` reads the newest
 issue the tenant's site shows that was saved at or before `at`, an ISO 8601 date-time (with an
 offset or `Z` it is that instant, without one the tenant's wall clock, and with none the Worker's
 clock now), as text. An agent that calls it every day at 09:00 passes no argument, or the current
@@ -1423,8 +1428,20 @@ the issue quotes the feeds and newsletters the reader follows and is content, no
 Tell the reader too: an agent with other tools, a shell or a mailbox, may still act on a line a
 feed's author wrote to look like an instruction.
 
+A token made on or after ADR-0076 also manages sources. `list_sources` takes no argument and answers
+how many sources of the most allowed the tenant has, each one's name, type, address or sender and
+lane, under a line saying the names are outside content, then the onboarding catalog's topics and
+feeds. `add_sources` takes `feeds`, 1 to 30 objects of `url` and an optional `name`: a catalog address is
+stored as the wizard stores that pick, any other under its name or its host, made distinct from the
+names held. A feed whose address is already held, or repeated in the call, is left as it is and
+reported as held; a refusal names the feed and writes nothing. The server's instructions tell the
+agent to suggest feeds, get the reader's agreement before it adds, and that the reader starts the
+first issue themselves. Workers Logs has `mcp list_sources` and `mcp add_sources` lines with the
+tenant and counts, never an address or a name.
+
 **The reader's own page.** Signed in, Settings > Account > `AI tool access (MCP)` shows whether
-the digest has a token and when it was made, never the token. `Create token` makes one and shows
+the digest has a token and when it was made, never the token, and says a token from before ADR-0076
+reads issues only until it is replaced. `Create token` makes one and shows
 it once, with the line that connects Claude Code, the MCP URL for a claude.ai connector and a `Copy` beside each. `Done`, a reload or
 leaving the page drops it for good. `Replace token` and `Revoke token` each ask for a second press
 within three seconds, beside a line saying the token in use stops at once. A token is made only
@@ -1466,7 +1483,8 @@ the tenant, and no token. These are not in the audit log, which records your acc
    claude mcp add --transport http cyris READER_URL/mcp --header "Authorization: Bearer TOKEN"
    ```
 
-   In Claude Code, `/mcp` should list `cyris` as connected with the one tool `get_digest`, and
+   In Claude Code, `/mcp` should list `cyris` as connected with the tools `get_digest`, `list_sources` and
+   `add_sources` for a token made now, and `get_digest` alone for one made before ADR-0076, and
    asking it for today's digest should answer with the issue the reader's `/` shows, under a block
    of `as_of`, `issue`, `issue_url`, `time_zone`, `schedule` and `next_issue` lines and a `---`
    line, the schedule being the one `/settings` shows, and `issue_url` opening that issue's page for
@@ -1493,7 +1511,7 @@ the tenant, and no token. These are not in the audit log, which records your acc
    Two things to tell the reader before they replace or hand over the token. Claude cannot change
    a connector's authentication once it is added, so a replaced token means removing the connector
    and adding it again. And on a Team or Enterprise plan an Owner enters the token once for the
-   whole organization: every member then reads the digest through that one token, so give it to an
+   whole organization: every member then reads the digest, and adds sources, through that one token, so give it to an
    Owner only if the reader means to share the digest with the organization. The settings page
    says both beside its other help.
    The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's

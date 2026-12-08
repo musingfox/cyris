@@ -451,7 +451,7 @@ class TestOneInstall:
     def _confirm(
         self, monkeypatch: pytest.MonkeyPatch, saved: dict = SAVED_TIMEZONE, wrote=lambda: None
     ) -> list[str]:
-        """Runs main with a walk whose language step saves, the site having done `wrote` to the
+        """Runs main with a walk whose basics step saves, the site having done `wrote` to the
         store; returns what the check answered."""
         answers: list[str] = []
 
@@ -522,7 +522,7 @@ class TestOneInstall:
         ]
 
 
-# The language and schedule steps' own programs, on a page whose fields opened on what the
+# The basics step's own program, on a page whose fields opened on what the
 # site holds. Next records each field as it stands when pressed, which the page compares with
 # what it loaded to decide what to send, and opens the step after.
 STEP_PAGE = """
@@ -611,7 +611,8 @@ def _store_holds(d1: SqliteD1, values: dict) -> None:
 
 
 class TestTheWalksOwnAnswers:
-    """The language step's save is always sent, and holds what neither side held before."""
+    """The basics step's language and timezone save is always sent, and holds what neither side
+    held before."""
 
     def _job(self, monkeypatch: pytest.MonkeyPatch) -> dict:
         jobs: list[dict] = []
@@ -637,13 +638,12 @@ class TestTheWalksOwnAnswers:
 
         job = self._job(monkeypatch)
 
-        language = _pressed(job, "language", "schedule", site["values"])
-        assert language["#o-output-language"] not in ("", RESET["digest.output_language"])
-        assert language["#o-timezone"] not in ("", RESET["general.timezone"])
+        basics = _pressed(job, "basics", "sources", site["values"])
+        assert basics["#o-output-language"] not in ("", RESET["digest.output_language"])
+        assert basics["#o-timezone"] not in ("", RESET["general.timezone"])
         if side == "site":
-            assert language["#o-output-language"] != site["values"]["digest.output_language"]
-        schedule = _pressed(job, "schedule", "sources", site["values"])
-        hours = [f"{int(schedule[f'#o-{name}']):02d}:00" for name in ("morning", "evening")]
+            assert basics["#o-output-language"] != site["values"]["digest.output_language"]
+        hours = [f"{int(basics[f'#o-{name}']):02d}:00" for name in ("morning", "evening")]
         assert hours != RESET["general.digest_schedule"]
 
     def test_the_page_is_answered_with_the_next_choice_when_both_sides_hold_the_first(
@@ -662,11 +662,10 @@ class TestTheWalksOwnAnswers:
 
         assert choice.language != walker.READER_LANGUAGE
         assert choice.timezone != walker.READER_TIMEZONE
-        language = _pressed(job, "language", "schedule", site["values"])
-        assert language["#o-output-language"] == choice.language
-        assert language["#o-timezone"] == choice.timezone
-        schedule = _pressed(job, "schedule", "sources", site["values"])
-        assert (int(schedule["#o-morning"]), int(schedule["#o-evening"])) == choice.hours
+        basics = _pressed(job, "basics", "sources", site["values"])
+        assert basics["#o-output-language"] == choice.language
+        assert basics["#o-timezone"] == choice.timezone
+        assert (int(basics["#o-morning"]), int(basics["#o-evening"])) == choice.hours
 
     def test_what_neither_side_holds_is_the_first_choice(self) -> None:
         assert walker.choose(SITE_LANGUAGES, {}, {}, "--d1 x") == walker.Choice(
@@ -703,7 +702,7 @@ class TestTheWalksOwnAnswers:
 
         assert capsys.readouterr().err == (
             'REFUSED: the walk needs an output language that neither --url ("en") nor '
-            f'--d1 {DATABASE_ID} ("zh-Hant") holds, so that the store can show the language '
+            f'--d1 {DATABASE_ID} ("zh-Hant") holds, so that the store can show the basics '
             "step's save as this run's, and the page offers no other (2 offered)\n"
         )
         assert browser == []
@@ -1022,8 +1021,8 @@ PAUSED_FEED_CHECK = {
 }
 PAGE_HEADERS = {"Accept": "text/html", "User-Agent": "HeadlessChrome"}
 LOGIN = "https://team.example/login"
-# The language step's save and the run are held at the response, on the deployment's own origin
-# only.
+# The basics step's language and timezone save and the run are held at the response, on the
+# deployment's own origin only.
 HELD = [
     {"urlPattern": f"{URL}/api/settings/values", "requestStage": "Response"},
     {"urlPattern": f"{URL}/run?*", "requestStage": "Response"},
@@ -1242,7 +1241,7 @@ class TestDriver:
         walk, calls = await drive(plan={"failOn": "#o-own-add"})
 
         assert walk.failure == "step sources: it failed"
-        assert walk.passed == ["open", "opening", "language", "schedule"]
+        assert walk.passed == ["open", "opening", "basics"]
         evaluated = [c["params"]["expression"] for c in calls if c["method"] == "Runtime.evaluate"]
         assert not any("#o-cards-loading" in expression for expression in evaluated)
 
@@ -1256,7 +1255,7 @@ class TestDriver:
         walk, _ = await drive(plan={"hangOn": "#o-own-add"}, budget_s=2)
 
         assert walk.failure == "step sources: no end after 2 seconds"
-        assert walk.passed == ["open", "opening", "language", "schedule"]
+        assert walk.passed == ["open", "opening", "basics"]
 
     async def test_a_driver_that_dies_says_where_and_why(self, drive) -> None:
         plan = {"exitOn": "#o-own-add", "exitCode": 3, "exitSays": "the socket went away"}
@@ -1282,7 +1281,7 @@ class TestDriver:
 
     @staticmethod
     def _saves(answer: dict, *then: dict, response: dict | None = None) -> dict:
-        """A plan whose language step saves, answered `answer` with a compressed response, or
+        """A plan whose basics step saves, answered `answer` with a compressed response, or
         as `response` says, and whose page then makes the requests `then`."""
         response = response or {
             "responseStatusCode": 200 if answer.get("ok") else 400,
@@ -1321,8 +1320,8 @@ class TestDriver:
         methods = [c["method"] for c in calls]
         assert methods.index("Fetch.continueRequest") < methods.index("Fetch.getResponseBody")
         evaluated = [c["params"].get("expression", "") for c in calls]
-        schedule = next(i for i, e in enumerate(evaluated) if 'await next("sources",' in e)
-        assert methods.index("Fetch.fulfillRequest") < schedule
+        sources = next(i for i, e in enumerate(evaluated) if 'await next("sources/feeds",' in e)
+        assert methods.index("Fetch.fulfillRequest") < sources
 
     async def test_a_held_answer_without_its_headers_reaches_the_page(self, drive) -> None:
         # CDP marks the response's headers optional.
@@ -1348,7 +1347,7 @@ class TestDriver:
         started = time.monotonic()
         walk, calls = await drive(plan=self._saves(answer), confirm=confirm)
 
-        assert walk.failure == "step language: two installs"
+        assert walk.failure == "step basics: two installs"
         assert walk.passed == ["open", "opening"]
         methods = [c["method"] for c in calls]
         assert "Fetch.fulfillRequest" not in methods
@@ -1373,7 +1372,7 @@ class TestDriver:
         walk, _ = await drive(plan=self._saves({"ok": True, "values": TIMEZONE}), confirm=confirm)
 
         assert walk.failure == (
-            "step language: --url and --d1 x are not one install: the walk saved "
+            "step basics: --url and --d1 x are not one install: the walk saved "
             'digest.output_language = "en" at --url, and --d1 x holds a value that is not JSON, '
             "'not json'"
         )
@@ -1406,7 +1405,7 @@ class TestDriver:
         walk, calls = await drive(plan=plan, headers=headers, budget_s=5)
 
         assert walk.failure == (
-            f"step language: --url answered POST {URL}/api/settings/values with {status}, a "
+            f"step basics: --url answered POST {URL}/api/settings/values with {status}, a "
             f"redirect to {where}: the walk follows no redirect of an answer it holds, so it "
             "stopped there"
         )
@@ -1442,11 +1441,9 @@ class TestDriver:
         assert [c["requestId"] for c in continued] == ["save-1", "save-1"]
         assert continued[1] == {"requestId": "save-1"}
 
-    async def test_a_reload_under_the_language_step_walks_on_in_the_new_document(
-        self, drive
-    ) -> None:
+    async def test_a_reload_under_the_basics_step_walks_on_in_the_new_document(self, drive) -> None:
         # Once its save changes the catalog the page is worded from, the page opens the
-        # schedule step in a reload, and the language step's program dies with its document.
+        # sources step in a reload, and the basics step's program dies with its document.
         walk, calls = await drive(plan={"navigatesOn": "#o-timezone"})
 
         assert walk.finished
@@ -1459,18 +1456,16 @@ class TestDriver:
             evaluated.index("window.__walkLeft = true")
             < first("#o-timezone")
             < first('window.__walkLeft === undefined && location.pathname === "/onboarding"')
-            < first('await arrive("schedule",')
-            < first('await next("sources",')
+            < first('await arrive("sources",')
+            < first('await next("sources/feeds",')
         )
 
-    async def test_a_reload_that_opens_no_schedule_step_fails_the_language_step(
-        self, drive
-    ) -> None:
-        plan = {"navigatesOn": "#o-timezone", "failOn": 'await arrive("schedule",'}
+    async def test_a_reload_that_opens_no_sources_step_fails_the_basics_step(self, drive) -> None:
+        plan = {"navigatesOn": "#o-timezone", "failOn": 'await arrive("sources",'}
 
         walk, _ = await drive(plan=plan)
 
-        assert walk.failure == "step language: it failed"
+        assert walk.failure == "step basics: it failed"
         assert walk.passed == ["open", "opening"]
 
     async def test_a_reload_under_any_other_step_fails_it(self, drive) -> None:
@@ -1479,7 +1474,7 @@ class TestDriver:
         assert walk.failure == (
             "step sources: Runtime.evaluate: Inspected target navigated or closed"
         )
-        assert walk.passed == ["open", "opening", "language", "schedule"]
+        assert walk.passed == ["open", "opening", "basics"]
         evaluated = [c["params"]["expression"] for c in calls if c["method"] == "Runtime.evaluate"]
         assert "window.__walkLeft === undefined" not in "".join(evaluated)
 
@@ -1507,7 +1502,7 @@ class TestDriver:
                 id="a source, with no save before it",
             ),
             pytest.param(
-                "schedule",
+                "basics",
                 {
                     "saveOn": 'await next("sources",',
                     "saved": _paused("write", f"{URL}/api/settings/schedule", "POST"),
@@ -1515,14 +1510,14 @@ class TestDriver:
                 id="the publish hours, with no save before them",
             ),
             pytest.param(
-                "language",
+                "basics",
                 _saves({"ok": True}, _paused("write", f"{URL}/api/settings/values", "POST")),
                 id="a second save while the first is checked",
             ),
             pytest.param(
-                "language",
+                "basics",
                 {"saveOn": "#o-timezone", "saved": _paused("write", f"{URL}/api/x", "DELETE")},
-                id="a delete in the language step",
+                id="a delete in the basics step",
             ),
             pytest.param(
                 "model",
@@ -1545,7 +1540,7 @@ class TestDriver:
 
         assert walk.failure == (
             f"step {step}: the page sent {request['method']} {request['url']} before the store "
-            "was found to hold the language step's save, the one write let through until then, "
+            "was found to hold the basics step's save, the one write let through until then, "
             "so it was stopped there and never sent"
         )
         assert walk.passed == list(walker.STEP_IDS[: walker.STEP_IDS.index(step)])
@@ -1753,9 +1748,7 @@ class TestTheTieOnAResetTrial:
             one_said = capsys.readouterr().out
 
         assert two == walker.EXIT_FAILED, two_said
-        assert (
-            f"FAIL step language: --url and --sqlite {other_store} are not one install" in two_said
-        )
+        assert f"FAIL step basics: --url and --sqlite {other_store} are not one install" in two_said
         assert {name: rows for name, rows in after.items() if name != "settings"} == {
             name: rows for name, rows in before.items() if name != "settings"
         }
@@ -2029,7 +2022,7 @@ class TestTheStepsMatchThePage:
         assert {name for name in named if f'id="{name}"' not in template} == set()
 
     def test_every_step_a_next_waits_for_is_one_the_page_opens(self) -> None:
-        """The script walks the steps its page lists (ADR-0064): on a local install, all seven."""
+        """The script walks the steps its page lists (ADR-0064): on a local install, all six."""
         script = (ROOT / "src/cyris/entrypoints/static/onboarding.js").read_text(encoding="utf-8")
         page = render_onboarding_page()
         feeds_screen = re.search(r'const FEEDS_SCREEN = "(.*?)";', script).group(1)
@@ -2037,19 +2030,19 @@ class TestTheStepsMatchThePage:
         waited_for = re.findall(r'await next\("([^"]+)"', self._steps_source())
 
         listed = re.findall(r'<li class="label" data-step="([^"]+)">', page)
-        language, schedule, sources, *rest = listed
-        assert language == "language"
-        assert waited_for == [schedule, sources, feeds_screen, *rest]
+        basics, sources, *rest = listed
+        assert basics == "basics"
+        assert waited_for == [sources, feeds_screen, *rest]
 
-    def test_the_language_step_arrives_in_a_reload_where_its_next_goes(self) -> None:
+    def test_the_basics_step_arrives_in_a_reload_where_its_next_goes(self) -> None:
         script = (ROOT / "src/cyris/entrypoints/static/onboarding.js").read_text(encoding="utf-8")
-        [language] = [step.script for step in walker.STEPS if step.id == "language"]
+        [basics] = [step.script for step in walker.STEPS if step.id == "basics"]
 
         # The page reloads only from advance(), on the step its Next would have opened.
         assert "if (relanguage) return reloadOn(STEPS[index + 1]);" in script
-        assert set(walker.ARRIVALS) == {"language"}
-        assert re.findall(r'await arrive\("([^"]+)", (\S+),', walker.ARRIVALS["language"]) == (
-            re.findall(r'await next\("([^"]+)", (\S+)\)', language)
+        assert set(walker.ARRIVALS) == {"basics"}
+        assert re.findall(r'await arrive\("([^"]+)", (\S+),', walker.ARRIVALS["basics"]) == (
+            re.findall(r'await next\("([^"]+)", (\S+)\)', basics)
         )
 
     def test_the_first_issue_waits_past_the_pages_own_limit(self) -> None:

@@ -1621,6 +1621,7 @@ STATE_LINES = {
     "timezone-detected",
     "o-timezone-detected",
     "o-language-detected",
+    "o-hour-suggested",
     "notify-state",
     "o-no-key",
 }

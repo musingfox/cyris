@@ -73,8 +73,9 @@
 //   POST /waitlist                                          join the hosted waitlist (hosted_waitlist.js)
 //   POST /api/vote   {url, vote}                            a reader's vote, by a vote token (hosted_vote.js)
 //   POST /api/vote   {source, decision}                     a reader's source decision, the same way
-//   POST /mcp                                               the tenant's digest for its reader's own AI tool, by the
-//                                                           tenant's MCP token, no cookie (hosted_mcp.js, ADR-0067)
+//   POST /mcp                                               the tenant's digest, and for a token that manages
+//                                                           sources its sources, for its reader's own AI tool, by the
+//                                                           tenant's MCP token, no cookie (hosted_mcp.js, ADR-0067, ADR-0076)
 
 import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./hosted_account.js";
 import { hostRole } from "./hosted_hosts.js";
@@ -146,7 +147,7 @@ const METHOD = {
 // Every POST route changes a tenant or the registry: its status (register), its tables (seed, or
 // any SQL by query, or a restored export), its runs and their spend (run, poll), its schedule,
 // its AI allowance (budget), its newsletter address and sources, and who may sign in to it
-// (invite, revoke), which agent may read it (mcp-token, mcp-revoke), or all of its data at once
+// (invite, revoke), which agent may read it and manage its sources (mcp-token, mcp-revoke), or all of its data at once
 // (delete); and POST /hosted/backup writes every
 // tenant's export. So none takes another site's request (`crossSite`); a GET route changes
 // nothing and is left to Access.

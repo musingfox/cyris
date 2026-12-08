@@ -159,7 +159,7 @@ describe("GET /onboarding", () => {
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(untokened(html)).toBe(BUILT.onboarding.en.html);
     expect(FORM_META.exec(html)[1]).toBe(await formToken(session));
-    expect([...html.matchAll(/<li class="label" data-step="([^"]+)">/g)].map((m) => m[1])).toEqual(["language", "schedule", "sources", "votes", "first-issue"]);
+    expect([...html.matchAll(/<li class="label" data-step="([^"]+)">/g)].map((m) => m[1])).toEqual(["basics", "sources", "votes", "first-issue"]);
     const policy = response.headers.get("Content-Security-Policy");
     for (const hash of [...BUILT.onboarding.en.script_hashes, ...BUILT.onboarding.en.style_hashes]) expect(policy).toContain(`'${hash}'`);
     expect(policy).toContain("form-action 'none'");

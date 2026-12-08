@@ -173,17 +173,39 @@ export function urlRefusal(raw, ownHosts = []) {
 // carries the catalog's own tags and language, which are the project's and not the reader's, as
 // the operator's seed writes them (hosted_seed.js `seedSources`, ADR-0064).
 export function catalogFeed(url) {
-  let href;
+  const key = addressKey(url);
+  return key === null ? null : (FEED_CATALOG.feeds.find((feed) => addressKey(feed.url) === key) ?? null);
+}
+
+// One address as a key two spellings of it share: the URL's own form, its host in lower case and
+// a trailing slash dropped; null for what is not one.
+export function addressKey(raw) {
   try {
-    href = new URL(String(url).trim()).href;
+    const url = new URL(String(raw).trim());
+    return `${url.protocol}//${url.host.toLowerCase()}${url.pathname.replace(/\/$/, "")}${url.search}`;
   } catch {
     return null;
   }
-  return FEED_CATALOG.feeds.find((feed) => new URL(feed.url).href === href) ?? null;
+}
+
+// `name`, made distinct from every name in `taken`, as `unique_name` in feed_check.py makes a
+// feed's: a name is a source's key, so a second source under one name would replace the first.
+export function distinctName(name, taken) {
+  const used = new Set(taken.map((held) => String(held).toLowerCase()));
+  if (!used.has(name.toLowerCase())) return name;
+  for (let n = 2; ; n++) {
+    const suffix = ` ${n}`;
+    // The base is cut so the whole stays a name, and never through a surrogate pair.
+    let base = name.slice(0, NAME_MAX - suffix.length);
+    const last = base.charCodeAt(base.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) base = base.slice(0, -1);
+    if (!used.has(`${base}${suffix}`.toLowerCase())) return `${base}${suffix}`;
+  }
 }
 
 // As newsletterSource's (hosted_seed.js): what a source's name may be.
-const NAME = /^[^\u0000-\u001f\u007f]{1,80}$/;
+const NAME_MAX = 80;
+const NAME = new RegExp(`^[^\\x00-\\x1f\\x7f]{1,${NAME_MAX}}$`);
 
 // The `sources` row an RSS source a tenant adds or rewrites is, from its JSON `{name, url, lane}`:
 // lane `skim` unless named, as `SourceConfig` defaults it. Its config names the lane alone, so a
@@ -199,3 +221,10 @@ export function rssSource(body, ownHosts = []) {
   if (wrong) return { refused: wrong };
   return { row: { name, url: new URL(body.url.trim()).href, type: "rss", config: { lane } } };
 }
+
+// `row`, an RSS source's row, with the catalog entry's tags and language under its lane, as a pick
+// from the onboarding catalog is saved (the wizard's, the settings page's and the MCP tool's).
+export const withCatalog = (row, entry) => ({
+  ...row,
+  config: { ...(entry.tags ? { tags: entry.tags } : {}), ...(entry.language ? { language: entry.language } : {}), ...row.config },
+});

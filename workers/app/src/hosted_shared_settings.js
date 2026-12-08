@@ -49,7 +49,7 @@ import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
 import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource } from "./hosted_settings_rules.js";
+import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource, withCatalog } from "./hosted_settings_rules.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { NEWSLETTER, SOURCE_DECISIONS, isDecision } from "./source_review.js";
 import { DEFAULT_MAX_DIGEST_TIMES, checkSchedule, registrySchedule } from "./run_queue.js";
@@ -128,11 +128,13 @@ const lockRefusal = (t, locks, key) =>
 
 // What the tenant may set, as `GET /api/settings` names it: as few digest times a day as a hosted
 // schedule holds, and as many as the registry's most, which the operator sets; and the policy's
-// article cap.
-const limitsOf = (row) => ({
+// article cap, and the UTC hours the operator's backup keeps clear, which the onboarding page
+// leaves out when it suggests a publish hour.
+const limitsOf = (row, backupHours) => ({
   digest_times_min: Math.min(...HOSTED_TIMES),
   digest_times_max: row?.max_digest_times ?? DEFAULT_MAX_DIGEST_TIMES,
   max_articles_per_digest_max: POLICY.max_articles_per_digest,
+  backup_hours_utc: backupHours,
 });
 
 // A provider's entry in TriageServer's shape: its key is ready only when every variable its run
@@ -178,7 +180,7 @@ export function hostedValues(stored, schedule) {
 // only the provider and embedder the run uses, ready when the operator set their keys; every
 // choice of them is locked.
 // Clef is offered by no tenant.
-function settingsAnswer(t, stored, row, secrets, locks) {
+function settingsAnswer(t, stored, row, secrets, locks, backupHours) {
   const values = hostedValues(stored, registrySchedule(row));
   const absent = Object.keys(FIELDS).filter((key) => values[key] === null);
   const embedder = values["vote_similarity.provider"];
@@ -198,7 +200,7 @@ function settingsAnswer(t, stored, row, secrets, locks) {
     languages: BUILT.languages,
     writable: stored !== null,
     locked: locks,
-    limits: limitsOf(row),
+    limits: limitsOf(row, backupHours),
   };
 }
 
@@ -411,8 +413,8 @@ async function saveSource(t, request, db, listed, ownHosts) {
   const made = rssSource(body, ownHosts);
   if (made.refused) return refused(refusalText(t, made.refused), sourceFieldOf(made.refused.reason));
   // A catalog feed is saved with the catalog's tags and language under the lane the body names.
-  if (entry) made.row.config = { ...(entry.tags ? { tags: entry.tags } : {}), ...(entry.language ? { language: entry.language } : {}), ...made.row.config };
-  const saved = await db.saveSource(made.row, POLICY.max_sources);
+  const row = entry ? withCatalog(made.row, entry) : made.row;
+  const saved = await db.saveSource(row, POLICY.max_sources);
   if (saved.refused) {
     const refusal = { reason: saved.refused, name: made.row.name, max: String(POLICY.max_sources) };
     return refused(refusalText(t, refusal), sourceFieldOf(saved.refused), saved.status);
@@ -536,7 +538,8 @@ function serveStatic(request, path) {
 // shows; `setSchedule({times, timeZone})`, which writes the registry's schedule and its copy and
 // answers `{refused}` or not; `secrets`, the names of the operator's keys the Worker holds, which
 // its model gateway adds to a run's calls and no container is handed (hosted_model.js `heldSecrets`);
-// `ownHosts`, this Worker's host names, which no feed may name; `locks`, the policy's
+// `backupHours`, the UTC hours the operator's backup keeps clear (hosted_backup.js `backupHours`), which the
+// onboarding page leaves out of a suggested publish hour; `ownHosts`, this Worker's host names, which no feed may name; `locks`, the policy's
 // (`tenantLocks`) unless a test names others; `voteToken()`, the session's vote token for the
 // page, or none; `formToken`, the session's form token (hosted_session.js `formToken`), which
 // the page carries and every write must send back: with none, every write is refused; `account`,
@@ -553,6 +556,7 @@ export async function handleSharedSettings(
     registryRow,
     setSchedule,
     secrets = new Set(),
+    backupHours = [],
     ownHosts = [],
     locks = tenantLocks(),
     voteToken = null,
@@ -587,7 +591,7 @@ export async function handleSharedSettings(
   const tag = catalogTag(stored?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS));
   if (path === SHARED_PAGE) return servePage(request, tag, voteToken && request.method === "GET" ? await voteToken() : null, formToken);
   const t = translator(tag);
-  if (path === SETTINGS_API) return json(settingsAnswer(t, stored, await registryRow(), secrets, locks));
+  if (path === SETTINGS_API) return json(settingsAnswer(t, stored, await registryRow(), secrets, locks, backupHours));
   if (path === SOURCES_API && method === "GET") return json(sourcesAnswer(t, await db.sourceList()));
   if (path === MCP_TOKEN_API && !mcpTokens) return json({ error: "not found" }, 404);
   if (path === MCP_TOKEN_API && method === "GET") return handleMcpTokens(t, request, mcpTokens);

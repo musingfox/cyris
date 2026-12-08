@@ -31,7 +31,7 @@ from cyris.entrypoints.triage_server import STATIC_DIR
 
 pytestmark = pytest.mark.e2e
 
-# What the reader answers on the steps that ask: the language step's two fields, the
+# What the reader answers on the steps that ask: the basics step's language and timezone and its
 # publish hours, None on the Model step, and in its fold the embedder whose key the
 # install's .env holds. Every other setting is the starting value the wizard opens on.
 LANGUAGE = {"digest.output_language": "en", "general.timezone": "Asia/Taipei"}
@@ -213,7 +213,7 @@ def install(tmp_path_factory) -> Install:
             state = browser.ok("GET", "/api/settings")
             starting = state["starting"]
             browser.ok("GET", "/api/onboarding/feeds")
-            # Language and timezone, the publish hours, a feed, its cards and votes.
+            # Language, timezone and publish hours, a feed, its cards and votes.
             browser.ok("POST", "/api/settings/values", {"values": LANGUAGE})
             browser.ok("POST", "/api/settings/schedule", {"times": HOURS})
             browser.ok("POST", "/api/sources", SOURCE)

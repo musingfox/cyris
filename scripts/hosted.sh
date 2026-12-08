@@ -821,7 +821,7 @@ case "${1:-}" in
     ;;
   mcp-token | mcp-revoke)
     # mcp-token TENANT: a new MCP token for TENANT, which its reader's own AI tool reads the digest
-    # with at the reader host's /mcp (ADR-0067). The Worker keeps only its hash, so this answer is
+    # with at the reader host's /mcp (ADR-0067), and manages its sources (ADR-0076). The Worker keeps only its hash, so this answer is
     # the one place the token is ever shown: hand it to the reader, and keep no copy. A tenant has
     # one token; a new one stops the old at once. The answer's file is deleted as the script ends.
     # mcp-revoke TENANT: TENANT's token revoked; it opens nothing from its next request.
