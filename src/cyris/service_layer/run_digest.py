@@ -324,7 +324,7 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
     # CancelledError, which is not an Exception, and that run's status is also
     # "error". Alerting on the status would page somebody for a deploy.
     failure: Exception | None = None
-    # What `_run_digest` started beside itself: whatever ended it, nothing it started runs on.
+    # What `_run_digest` started beside itself; nothing it started runs on after it ends.
     background: list[asyncio.Task] = []
     try:
         return await _run_digest(deps, options, summary, background)
@@ -332,9 +332,14 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
         failure = exc
         raise
     finally:
-        for task in background:
-            task.cancel()
-        await asyncio.gather(*background, return_exceptions=True)
+        # A run that raised lets them finish, so scoring stores what it scored, as it did when
+        # it ran before the filter; a cancelled run (a SIGTERM) stops them.
+        if failure is None:
+            for task in background:
+                task.cancel()
+        for outcome in await asyncio.gather(*background, return_exceptions=True):
+            if isinstance(outcome, Exception) and outcome is not failure:
+                logger.error("Work the run started beside itself failed: %r", outcome)
         summary["wall_seconds"] = round(time.monotonic() - started, 2)
         for timing in ("stage_seconds", "stage_waits"):
             summary[timing] = {

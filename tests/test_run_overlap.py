@@ -253,3 +253,44 @@ async def test_the_summary_says_what_ran_beside_the_run_and_which_stage_made_eac
     assert {"scoring", "summarize"} <= set(summary["stage_waits"])
     # One article a topic, so no sand and no sand line call.
     assert {call["stage"] for call in summary["llm_timings"]} == {"scoring", "filter", "summarize"}
+
+
+async def test_a_run_that_raises_lets_scoring_finish_and_store_its_scores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken_filter(*args, **kwargs):
+        raise RuntimeError("filter bug")
+
+    monkeypatch.setattr("cyris.service_layer.digest_pipeline.filter_articles", broken_filter)
+    deps, _, _ = _run_deps(tmp_path, RoutedLLM())
+
+    with pytest.raises(RuntimeError, match="filter bug"):
+        await run_digest(deps, RunOptions())
+
+    stored = deps.store.get_by_urls([a.url for a in _articles()])
+    assert [a.score for a in stored] == [85.0, 85.0]
+
+
+async def test_scoring_that_fails_after_the_run_raised_is_logged_and_the_runs_error_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def broken_filter(*args, **kwargs):
+        raise RuntimeError("filter bug")
+
+    monkeypatch.setattr("cyris.service_layer.digest_pipeline.filter_articles", broken_filter)
+    deps, _, _ = _run_deps(tmp_path, RoutedLLM())
+    loads = deps.store.load_by_time_range
+    calls: list[int] = []
+
+    def second_load_fails(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise ConnectionError("D1 down")
+        return loads(*args, **kwargs)
+
+    deps.store.load_by_time_range = second_load_fails
+
+    with pytest.raises(RuntimeError, match="filter bug"):
+        await run_digest(deps, RunOptions())
+
+    assert "D1 down" in caplog.text
