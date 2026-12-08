@@ -31,7 +31,13 @@ ENV PATH="/app/.venv/bin:$PATH"
 # deps layer — cached unless manifest/lock change
 COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
+# uv writes no .pyc by default, and a fresh instance then compiles every dependency it imports
+# before the run starts, on a fraction of a vCPU.
+ENV UV_COMPILE_BYTECODE=1
 RUN uv sync --frozen --no-dev
+# What uv does not compile: cyris itself, which is installed editable, and the stdlib, which
+# the base image ships as source only.
+RUN python -m compileall -q -j 0 src "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
 
 COPY docker/crontab /app/crontab
 COPY docker/entrypoint.sh /app/entrypoint.sh
