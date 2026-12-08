@@ -71,7 +71,7 @@ def test_every_catalog_has_the_page_triageserver_renders_in_it(built) -> None:
 
 # The wizard's steps on the hosted edition: the local wizard's, but the two whose keys the
 # operator holds (ADR-0064).
-HOSTED_STEPS = ["language", "schedule", "sources", "votes", "first-issue"]
+HOSTED_STEPS = ["basics", "sources", "votes", "first-issue"]
 
 
 def _steps(html: str) -> list[str]:
@@ -87,7 +87,7 @@ def test_every_catalog_has_the_wizard_triageserver_renders_without_the_operators
         hidden = build_script.ONBOARDING_HIDDEN_STEPS
         assert page["html"] == render_onboarding_page(tag, READER_SITE_LINKS, hidden)
         assert _steps(page["html"]) == HOSTED_STEPS
-        local = [*HOSTED_STEPS[:4], "notify", "model", HOSTED_STEPS[4]]
+        local = [*HOSTED_STEPS[:3], "notify", "model", HOSTED_STEPS[3]]
         assert _steps(render_onboarding_page(tag)) == local
 
 

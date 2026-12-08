@@ -19,7 +19,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 project="cyris-probe-$$"
 work=""
-# What the wizard's Language step saves through /api/settings/values, as
+# What the wizard's Basics step saves through /api/settings/values, as
 # tests/test_e2e_local_install.py sends it (`browser.ok("POST", "/api/settings/values",
 # {"values": LANGUAGE})`) and as `static/onboarding.js` posts it.
 setting_key="digest.output_language"

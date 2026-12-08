@@ -325,7 +325,7 @@ uv run python scripts/e2e_onboarding.py --url https://cyris-app.<subdomain>.work
 Point it only at a deployment you can leave changed. The walk does what a reader does: it stores
 settings, the feeds, one vote and a real issue, which publishes and notifies as any run does, and a
 provider whose key is present is called. When the language it saves is not the one the page is
-worded in, the page opens the schedule step in a reload, in the saved language, and the walk
+worded in, the page opens the sources step in a reload, in the saved language, and the walk
 carries on in the new document; a reload under any other step fails the walk.
 
 - **The store** is `--d1 <database id>`, with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` set,
@@ -334,7 +334,7 @@ carries on in the new document; a reload under any other step fails the walk.
   has sources, and names which. Before the browser opens it reads the store's settings and the
   site's own `/api/settings`, and picks a language, timezone and publish hours that neither holds:
   `en`, `UTC`, 08:00 and 20:00 first, else the next one along. With none left it refuses, naming
-  the setting. So the language step always saves, on a trial cleared by `reset_trial.py` too, where
+  the setting. So the basics step always saves a language and timezone, on a trial cleared by `reset_trial.py` too, where
   the shipped defaults are stored. Until the store holds exactly that language and timezone, that
   save is the one write the site receives. The walk fails at any other non-GET request to the
   `--url` origin, which it never sends, naming its method and URL; at a redirect in answer to the

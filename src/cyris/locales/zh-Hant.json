@@ -223,8 +223,8 @@
     "source": "The run did not start. Check the server log, then press Try again."
   },
   "first_issue_error.schedule_unreadable": {
-    "text": "無法讀取發送時間或時區。請在前兩步修正後再回來。",
-    "source": "The publish hours or the time zone cannot be read. Fix them on the first two steps, then come back."
+    "text": "無法讀取發送時間或時區。請在「基本設定」步驟修正後再回來。",
+    "source": "The publish hours or the time zone cannot be read. Fix them on the Basics step, then come back."
   },
   "first_issue_error.state_unreadable": {
     "text": "無法讀取第一期的狀態。請重新載入頁面再試一次；原因在伺服器日誌。",
@@ -622,6 +622,8 @@
     "text": "選擇收到精選的時間。",
     "source": "Choose when your digest arrives."
   },
+  "onboarding.hour_suggested": {"text": "建議設在你的早晨；按「下一步」才會儲存。", "source": "Suggested for your morning; Next saves it."},
+  "onboarding.basics_heading": {"text": "基本設定", "source": "Basics"},
   "onboarding.intro": {
     "text": "每一步都能略過，略過的步驟會保留目前的值。這裡的設定之後都能在「設定」修改。",
     "source": "Skip any step: it keeps its current value, and everything here can be changed later in Settings."
@@ -637,7 +639,6 @@
   "onboarding.kept": {"text": "已勾選，但不在所選主題", "source": "Picked, outside the chosen topics"},
   "onboarding.key_missing": {"text": "缺少 {$variable}", "source": "{$variable} missing"},
   "onboarding.key_ready": {"text": "金鑰已就緒", "source": "Key ready"},
-  "onboarding.language_heading": {"text": "語言與時區", "source": "Language and timezone"},
   "onboarding.language_needed": {"text": "請選擇摘要的撰寫語言。", "source": "Choose the language your digest is written in."},
   "onboarding.loading_feeds": {"text": "正在載入資訊來源…", "source": "Loading feeds…"},
   "onboarding.loading_settings": {"text": "正在載入設定…", "source": "Loading settings…"},
@@ -766,7 +767,6 @@
     "source": "No run has ended in {$minutes} minutes: this one did not start, or stopped without a record. Check the app Worker's logs."
   },
   "onboarding.saving": {"text": "儲存中…", "source": "Saving…"},
-  "onboarding.schedule_heading": {"text": "發布時間", "source": "Publish hours"},
   "onboarding.sending_test": {"text": "正在寄送測試信…", "source": "Sending a test message…"},
   "onboarding.session_expired": {
     "text": "登入已過期。請重新載入頁面並再次登入。",
@@ -798,11 +798,10 @@
   "onboarding.state_added": {"text": "已新增", "source": "Added"},
   "onboarding.state_not_added": {"text": "未新增", "source": "Not added"},
   "onboarding.step_first_issue": {"text": "第一期", "source": "First issue"},
-  "onboarding.step_language": {"text": "語言", "source": "Language"},
   "onboarding.step_model": {"text": "模型", "source": "Model"},
   "onboarding.step_notify": {"text": "通知", "source": "Notifications"},
-  "onboarding.step_schedule": {"text": "發布時間", "source": "Publish hours"},
   "onboarding.step_sources": {"text": "來源", "source": "Sources"},
+  "onboarding.step_basics": {"text": "基本設定", "source": "Basics"},
   "onboarding.step_votes": {"text": "投票", "source": "Votes"},
   "onboarding.detected": {
     "text": "從這個瀏覽器偵測到；按「下一步」才會儲存。",
@@ -837,7 +836,7 @@
   },
   "onboarding.your_feeds": {"text": "你的資訊來源", "source": "Your feeds"},
   "onboarding_api.first_issue_made": {"text": "你的第一期已經做好了，下一期會在你設定的時間送到。", "source": "Your first issue is already made. The next one comes at your digest hour."},
-  "onboarding_api.no_schedule": {"text": "你還沒設定發布時間。請在「發布時間」步驟設定後再回來。", "source": "Your publish hours are not set yet. Set them on the Publish hours step, then come back."},
+  "onboarding_api.no_schedule": {"text": "你還沒設定發布時間。請在「基本設定」步驟設定後再回來。", "source": "Your publish hours are not set yet. Set them on the Basics step, then come back."},
   "onboarding_api.onboarding_done": {"text": "你的精選已經設定好了。請在設定頁面加入來源，並在每一期上投票。", "source": "Your digest is already set up. Add feeds on your settings page, and vote on your issues."},
   "onboarding_api.poll_failed": {"text": "細節只留給營運者", "source": "the details are kept for the operator"},
   "onboarding_api.run_cap": {"text": "這份精選在過去一天內已經啟動太多次，請稍後再試。", "source": "Too many runs were started for this digest in the last day. Try again later."},

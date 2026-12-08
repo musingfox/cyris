@@ -272,6 +272,7 @@ const hosted = {
       sharedSettings: (request, tenant, path, { voteToken, formToken, session } = {}) =>
         handleSharedSettings(request, {
           path,
+          backupHours: backupHours(),
           voteToken,
           formToken,
           account: session ? account(tenant, session) : null,

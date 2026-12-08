@@ -1,4 +1,4 @@
-"""/onboarding: who is sent to the wizard, its seven steps, and what its six saves write.
+"""/onboarding: who is sent to the wizard, its six steps, and what its six saves write.
 
 The last step starts no write of its own: it starts a run through the app
 Worker's `POST /run?period=&date=`, with the key `GET /api/onboarding/first-issue`
@@ -56,11 +56,11 @@ def _as_posted(entry: dict) -> dict:
     return {key: value for key, value in entry.items() if key != "topics"}
 
 
-# The seven steps, in the order the milestones set: the two that write settings,
+# The six steps, in the order the milestones set: the one that writes settings,
 # the one that writes sources, the one that writes votes, the two more that write
 # settings, the model last so its fold is the final say before a run, and the one
 # that starts the first issue.
-STEPS = ["language", "schedule", "sources", "votes", "notify", "model", "first-issue"]
+STEPS = ["basics", "sources", "votes", "notify", "model", "first-issue"]
 
 
 class FakeSettings:
@@ -233,7 +233,7 @@ class TestTheFrame:
     def page(self) -> str:
         return render_onboarding_page()
 
-    def test_the_step_list_names_the_seven_steps_in_order(self, page: str) -> None:
+    def test_the_step_list_names_the_six_steps_in_order(self, page: str) -> None:
         listed = re.findall(r'<li class="label" data-step="([^"]+)">', page)
 
         assert listed == STEPS
@@ -257,7 +257,7 @@ class TestTheFrame:
         listed = re.findall(r'<li class="label" data-step="([^"]+)">', page)
         assert listed == [step for step in STEPS if step not in ("notify", "model")]
         assert re.findall(r'<section class="step" data-step="([^"]+)" hidden>', page) == STEPS
-        assert 'id="o-progress">Step 1 of 5<' in page
+        assert 'id="o-progress">Step 1 of 4<' in page
 
     def test_no_step_is_a_placeholder_any_more(self, page: str) -> None:
         assert "data-coming-next" not in page
@@ -469,7 +469,7 @@ class TestItWritesWhatTheSettingsFormWrites:
             body = re.search(rf"{fn}.*?\n\}}", ONBOARDING_JS, re.S)[0]
             assert sent in body, fn
 
-    def test_the_schedule_step_offers_the_hours_the_deployment_allows(self) -> None:
+    def test_the_basics_step_offers_the_hours_the_deployment_allows(self) -> None:
         """A hosted tenant holds one hour unless its operator allows two; a local install two."""
         offered = "const offeredHours = () => HOURS.slice(0, LIMITS.digest_times_max);"
         assert offered in ONBOARDING_JS
@@ -478,7 +478,7 @@ class TestItWritesWhatTheSettingsFormWrites:
             "Math.min(LIMITS.digest_times_min, LIMITS.digest_times_max));" in ONBOARDING_JS
         )
         save = re.search(r"async function saveSchedule\(\) \{(.*?)\n\}", ONBOARDING_JS, re.S)[1]
-        assert "offeredHours()" in save and "neededHours()" in save
+        assert "offeredHours()" in save and "neededHours()" in _function("saveBasics")
 
     def test_the_hours_are_padded_as_the_settings_form_pads_them(self) -> None:
         padded = 'padStart(2, "0")}:00'
@@ -487,17 +487,52 @@ class TestItWritesWhatTheSettingsFormWrites:
 
     def test_next_refuses_hours_never_set_before_it_asks_what_changed(self) -> None:
         """Hours left as loaded and still empty would pass the step and fail the last one."""
-        save = _function("saveSchedule")
+        save = _function("saveBasics")
 
         assert 't("onboarding.hour_needed"' in save
-        assert save.index("neededHours()") < save.index("changed(offered)")
+        assert save.index("neededHours()") < save.index("saveLanguage()")
 
     def test_next_refuses_a_language_never_set_before_it_asks_what_changed(self) -> None:
-        save = _function("saveLanguage")
+        save = _function("saveBasics")
 
         assert 't("onboarding.language_needed")' in save
-        assert save.index('$("o-output-language").value === ""') < save.index("changed(")
-        assert save.index("language_needed") < save.index("post(")
+        assert save.index('$("o-output-language").value === ""') < save.index("saveLanguage()")
+        assert "language_needed" not in _function("saveLanguage")
+
+    def test_next_checks_every_field_before_either_route_is_sent_and_sends_the_values_first(
+        self,
+    ) -> None:
+        """An empty language or hour blocks both writes; the hours follow the values, and each
+        part sends only what is still unsaved, so a retry after the second fails sends the
+        second."""
+        save = _function("saveBasics")
+
+        assert save.index("saveLanguage()") < save.index("saveSchedule()")
+        assert "post(" not in save
+        assert save.index("language_needed") < save.index("saveLanguage()")
+        assert save.index("hour_needed") < save.index("saveLanguage()")
+        values = _function("saveLanguage")
+        assert values.index("changed(") < values.index('"/api/settings/values"')
+        assert values.index('"/api/settings/values"') < values.index("keep(ids)")
+        assert values.index("keep(ids)") < values.index("relanguage =")
+        assert _function("saveSchedule").index("changed(offered)") < _function(
+            "saveSchedule"
+        ).index('"/api/settings/schedule"')
+
+    def test_the_hour_is_suggested_only_on_a_fresh_hosted_deployment(self) -> None:
+        """One hour is the hosted edition's, and fresh is the zone's own test (no source yet,
+        nothing saved in this tab)."""
+        pattern = r"function detectFromBrowser\(fresh\) \{(.*?)\n\}\n"
+        detect = re.search(pattern, ONBOARDING_JS, re.S)[1]
+
+        assert "fresh && !wasSaved(HOUR_SAVED_KEY) && LIMITS.digest_times_max === 1" in detect
+        assert "suggestHour()" in detect
+        suggest = _function("suggestHour")
+        assert "LIMITS.backup_hours_utc" in suggest
+        assert "% 3" in suggest
+        assert "MORNING_HOURS = [6, 7, 8]" in ONBOARDING_JS
+        assert "LATE_MORNING_HOURS = [9, 10, 11]" in ONBOARDING_JS
+        assert re.search(r"// grade A: [^\n]*\n(?://[^\n]*\n)*const MORNING_HOURS", ONBOARDING_JS)
 
     def test_skipping_a_step_sends_only_what_its_skip_names(self) -> None:
         handler = re.search(SKIP_HANDLER, ONBOARDING_JS, re.S)

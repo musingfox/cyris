@@ -1,5 +1,5 @@
 // The onboarding wizard: one step at a time, moved through with Back, Next and
-// Skip, ending back on /settings. Four steps write settings, each through the
+// Skip, ending back on /settings. Three steps write settings, each through the
 // route /settings saves that field with, so what lands in the store is what the
 // settings form would have stored. The model step also checks a provider
 // through POST /api/diagnostics/llm, which stores nothing, and opens each tuned
@@ -25,7 +25,7 @@ const $ = (id) => document.getElementById(id);
 const listOf = (items, type = "conjunction") =>
   new Intl.ListFormat(document.documentElement.lang, {type}).format(items);
 
-// The steps the page lists, in order: the seven, less any an edition leaves off, as the hosted
+// The steps the page lists, in order: the six, less any an edition leaves off, as the hosted
 // one leaves notify and model (ADR-0064). Each one's hash opens it, so a reload keeps the place.
 const STEPS = [...document.querySelectorAll("#o-steps [data-step]")].map((item) => item.dataset.step);
 
@@ -696,11 +696,6 @@ const fieldOf = (ids, keys, field) => ids.filter((id) => keys[id] === field);
 // Each save answers the line to show when it stored something, "" when the step
 // was left as it was loaded, or throws with what to tell the reader.
 async function saveLanguage() {
-  // Left unset it would pass this step and fail the first issue's run on the last.
-  if ($("o-output-language").value === "") {
-    mark(["o-output-language"]);
-    throw new Error(t("onboarding.language_needed"));
-  }
   const ids = changed(Object.keys(PLAIN));
   if (!ids.length) return "";
   // Trimmed, as the settings form's own plain fields are.
@@ -711,9 +706,7 @@ async function saveLanguage() {
     relanguage = data.ui_lang != null && data.ui_lang !== document.documentElement.lang;
     // Stored now, so no longer only detected, and never offered over again in this tab.
     for (const id of ids) $(DETECTED[id]).hidden = true;
-    try {
-      sessionStorage.setItem(LANGUAGE_SAVED_KEY, "1");
-    } catch {}
+    rememberSaved();
     return "";
   } catch (err) {
     mark(err.field ? fieldOf(ids, PLAIN, err.field) : ids);
@@ -723,26 +716,43 @@ async function saveLanguage() {
 
 async function saveSchedule() {
   const offered = offeredHours();
-  // An empty hour the deployment needs is refused here, even one left as loaded: padded, it
-  // would reach the server as 00:00, and unsent it fails the first issue's run. One it may
-  // leave out is not sent.
-  const empty = neededHours().filter((id) => $(id).value === "");
-  if (empty.length) {
-    mark(empty);
-    const which = empty.length > 1 ? "both" : empty[0] === "o-morning" ? "morning" : "evening";
-    throw new Error(t("onboarding.hour_needed", {which}));
+  // An hour left as stored is as much the reader's as a sent one: a reload suggests none over it.
+  if (!changed(offered).length) {
+    rememberSaved(HOUR_SAVED_KEY);
+    return "";
   }
-  if (!changed(offered).length) return "";
   const sent = offered.filter((id) => $(id).value !== "");
   const times = sent.map((id) => `${String($(id).value).padStart(2, "0")}:00`);
   try {
     const data = await post("/api/settings/schedule", {times});
     keep(offered);
+    $(DETECTED["o-morning"]).hidden = true;
+    HOUR_CHOSEN = true;
+    rememberSaved(HOUR_SAVED_KEY);
     return "";
   } catch (err) {
     mark(sent);
     throw err;
   }
+}
+
+// Both parts are checked before either route is sent, so a refusal never leaves one saved
+// beside an unsent other. The language part goes first and the hours after it; a retry sends
+// only the part still unsaved, and the reload into a new language waits for both.
+async function saveBasics() {
+  // Left unset, a language would pass this step and fail the first issue's run on the last. An
+  // empty hour the deployment needs is refused even one left as loaded: padded, it would reach
+  // the server as 00:00, and unsent it fails that run. One it may leave out is not sent.
+  const noLanguage = $("o-output-language").value === "";
+  const emptyHours = neededHours().filter((id) => $(id).value === "");
+  if (noLanguage || emptyHours.length) {
+    mark([...(noLanguage ? ["o-output-language"] : []), ...emptyHours]);
+    if (noLanguage) throw new Error(t("onboarding.language_needed"));
+    const which = emptyHours.length > 1 ? "both" : emptyHours[0] === "o-morning" ? "morning" : "evening";
+    throw new Error(t("onboarding.hour_needed", {which}));
+  }
+  await saveLanguage();
+  return saveSchedule();
 }
 
 // Two routes, as the settings form's Notifications has: the webhook and the
@@ -1747,8 +1757,7 @@ function endIssue(row, run) {
 }
 
 const SAVES = {
-  language: saveLanguage,
-  schedule: saveSchedule,
+  basics: saveBasics,
   sources: saveSources,
   votes: saveVotes,
   notify: saveNotify,
@@ -1914,11 +1923,31 @@ function render(state) {
   LANGUAGES = state.languages;
 }
 
-// Each language-step field, and the line that marks it as read from this browser.
-const DETECTED = {"o-output-language": "o-language-detected", "o-timezone": "o-timezone-detected"};
-// Set in this tab once the reader has saved the language step, so a reload
+// Each basics-step field, and the line that marks it as read from this browser, or for the hour
+// as suggested.
+const DETECTED = {
+  "o-output-language": "o-language-detected",
+  "o-timezone": "o-timezone-detected",
+  "o-morning": "o-hour-suggested",
+};
+// Set in this tab once the reader has saved the basics step, so a reload
 // never offers the browser's values over what the reader just chose.
 const LANGUAGE_SAVED_KEY = "cyris-onboarding-language-saved";
+// Set in this tab once the hours save has succeeded, apart from the language's, which a refused
+// hours save must not set: the hour would then never be suggested after a reload.
+const HOUR_SAVED_KEY = "cyris-onboarding-hour-saved";
+function rememberSaved(key = LANGUAGE_SAVED_KEY) {
+  try {
+    sessionStorage.setItem(key, "1");
+  } catch {}
+}
+const wasSaved = (key) => {
+  try {
+    return sessionStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+};
 let LANGUAGES = [];
 
 // A value the reader picked is no longer the detected one.
@@ -1946,17 +1975,14 @@ function browserLanguage(languages) {
   return "";
 }
 
-// Each language-step field opens on this browser's own value, marked as detected
+// Each basics-step field opens on this browser's own value, marked as detected
 // rather than stored, where the setting is unset, or where the deployment still
 // waits for onboarding (`fresh`: no source yet), since a hosted tenant starts on
 // its operator's defaults rather than a choice of the reader's. It differs from
 // what was loaded, so Next saves it and Skip leaves the setting as it was. A
 // field the reader has already changed is left alone.
 function detectFromBrowser(fresh) {
-  let saved = false;
-  try {
-    saved = sessionStorage.getItem(LANGUAGE_SAVED_KEY) === "1";
-  } catch {}
+  const saved = wasSaved(LANGUAGE_SAVED_KEY);
   const browser = {"o-output-language": browserLanguage(LANGUAGES), "o-timezone": browserZone()};
   for (const [id, value] of Object.entries(browser)) {
     const stored = VALUES[PLAIN[id]];
@@ -1965,7 +1991,65 @@ function detectFromBrowser(fresh) {
     $(id).value = value;
     $(DETECTED[id]).hidden = false;
   }
+  if (fresh && !wasSaved(HOUR_SAVED_KEY) && LIMITS.digest_times_max === 1) {
+    SUGGESTING = true;
+    suggestHour();
+  }
 }
+
+// A hosted tenant's one hour opens on a local-morning one, not the stored hour the seed spread
+// over all the day's UTC hours, so a reader who changes nothing gets a digest at breakfast.
+let SUGGESTING = false;
+// Set once the reader types an hour or an hours save succeeds: the field is then theirs, whatever
+// it equals, and no zone change moves it.
+let HOUR_CHOSEN = false;
+$("o-morning").addEventListener("input", () => { HOUR_CHOSEN = true; });
+// grade A: the three hours before most readers' work starts; the stored hour picks one of them
+// (stored % 3), so tenants stay spread without new state. The later three are the fallback when
+// the operator's backup window rules out all of the first.
+const MORNING_HOURS = [6, 7, 8];
+const LATE_MORNING_HOURS = [9, 10, 11];
+
+// The zone's offset from UTC in minutes, now; UTC when the zone is not one the browser knows.
+function offsetMinutes(zone) {
+  try {
+    const now = new Date();
+    now.setSeconds(0, 0);
+    const part = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+      timeZone: zone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+      hour: "numeric", minute: "numeric",
+    }).formatToParts(now).map(({type, value}) => [type, value]));
+    return Math.round((Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute) - now.getTime()) / 60000);
+  } catch {
+    return 0;
+  }
+}
+
+// The hour a reader who has not chosen one opens on, marked as a suggestion; kept in step
+// with the zone until the reader chooses. Nothing is marked when it is the stored hour.
+function suggestHour() {
+  const field = $("o-morning");
+  const line = $(DETECTED["o-morning"]);
+  if (HOUR_CHOSEN) return;
+  const offset = offsetMinutes($("o-timezone").value);
+  const backup = LIMITS.backup_hours_utc || [];
+  // A run starts at the first UTC hour tick at or after the hour: a half-hour zone's 07:00 is
+  // 03:30 UTC and runs at 04:00.
+  const clear = (hour) => !backup.includes(Math.ceil((((hour * 60 - offset) % 1440) + 1440) % 1440 / 60) % 24);
+  const start = (parseInt(loaded.get("o-morning"), 10) || 0) % 3;
+  const pick = [MORNING_HOURS, LATE_MORNING_HOURS]
+    .map((hours) => [...hours.slice(start), ...hours.slice(0, start)].find(clear))
+    .find((hour) => hour != null);
+  if (pick == null || String(pick) === loaded.get("o-morning")) {
+    field.value = loaded.get("o-morning");
+    line.hidden = true;
+    return;
+  }
+  field.value = pick;
+  line.hidden = false;
+}
+
+$("o-timezone").addEventListener("change", () => { if (SUGGESTING) suggestHour(); });
 
 // A save's line a reload carried over (reloadOn), shown on the step it opened.
 try {

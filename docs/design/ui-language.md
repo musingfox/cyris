@@ -675,13 +675,13 @@ waiting-for-onboarding state (`Config.awaiting_onboarding`), so /settings sends 
 A deployment that already has a source can still open it, because the sources step writes one and a
 reload on a later step must keep the reader in the wizard. The same container serves it as serves settings, behind the same sign-in.
 
-- **Seven steps, in order:** language and timezone, publish hours, sources, votes, notifications,
-  model, first issue. The step a hash opens is the step shown, as settings' categories are, so a reload keeps the
+- **Six steps, in order:** basics (output language, timezone and the publish hour or hours),
+  sources, votes, notifications, model, first issue. The step a hash opens is the step shown, as settings' categories are, so a reload keeps the
   place: the Worker's `PROTECTED` matches `/onboarding` exactly, and a hash never leaves the browser.
   With no hash the opening (below) shows instead.
 - **Opening** (owner, 2026-12-06). Before asking anything, the page shows what cyris does: a flood of
   headlines flows into the logo, and the digest's three layers come out of it.
-  - It is not a step. The page head, the step list and `Step N of 7` are not on it, and no hash
+  - It is not a step. The page head, the step list and `Step N of 6` are not on it, and no hash
     names it, so a reload on a step keeps that step. Its primary button, `Show me how`, opens the
     first step and saves nothing; the first step still has no `Back`. Focus then goes to that step's
     heading, so it is not left on a button that has gone.
@@ -727,7 +727,7 @@ reload on a later step must keep the reader in the wizard. The same container se
     Headlines are `--text` and `--text-dim`; `--accent` is the logo, the beam and `Show me how`.
     The cards are rounded (`--r-card`) and the logo glows; the glow is the opening's alone.
 - The page is `--measure` wide, one column, with settings' gutters. Below the page head (the label
-  `Step N of 7`, the display title and a small description) the step list names every step in order,
+  `Step N of 6`, the display title and a small description) the step list names every step in order,
   each a pill (`--r-tag`, label role, 1px `--border-strong` at 70% on `--bg-elev` at 78%) with a
   6px dot: the step open now is filled `--accent` with `--bg` text and dot, one already passed has a
   `--text` name and a `--text-dim` dot, and one still to come a 1px `--border-strong` ring
@@ -743,12 +743,21 @@ reload on a later step must keep the reader in the wizard. The same container se
   role.
 - Each step is a heading, a one-sentence description and the fields of the settings it writes, in the
   field component (§4), with the same names and help text as the settings category it shares them
-  with. The description is left out when the heading and the fields already say it: Language and
-  Publish hours have none (owner, 2026-11-17). Output language and Timezone are the selects settings has (§6 *settings*). Each opens on
+  with. The description is left out when the heading and the fields already say it: Basics has none
+  (owner, 2026-11-17). Output language and Timezone are the selects settings has (§6 *settings*). Each opens on
   the browser's own value, the language its preference list reaches first by language and script, where the
   setting is unset or the deployment has no source yet (a hosted tenant starts on its operator's defaults,
   not the reader's choice); such a field says `Detected from this browser; Next saves it`,
-  and `Skip` leaves the setting as it was (owner, 2026-12-06). A step writes through the route `/settings` saves those fields with, so the store
+  and `Skip` leaves the setting as it was (owner, 2026-12-06). Basics' hour opens, where the
+  deployment holds one hour a day (a hosted tenant) and is still fresh by that same test, on a
+  local-morning one rather than the stored hour the operator's seed spread over the day's UTC hours:
+  one of 6, 7 and 8 picked from the stored hour (stored hour modulo 3), skipping any whose run
+  would start, at the first UTC hour at or after it, in the operator's backup window, and 9, 10 and 11
+  when the window rules out all three. Its line says `Suggested for your morning; Next saves it`, it follows the zone
+  while the reader leaves the hour alone, and a field the reader has changed is left as typed.
+  `Next` on Basics checks every field before it sends either write, then sends the language and
+  timezone, then the hours, each only if changed; when the second is refused the reader stays, sees
+  the reason and a later `Next` sends only what is still unsaved. A step writes through the route `/settings` saves those fields with, so the store
   cannot tell the two pages apart.
 - **Back, Skip and Next** sit below the step in that order, two secondary buttons and one primary.
   `Next` saves what changed on this step and moves on; `Skip` moves on and saves nothing, so a
@@ -767,7 +776,7 @@ reload on a later step must keep the reader in the wizard. The same container se
   publish hour is refused on the page, because padded it would reach the server as `00:00`.
 - **Sources** offers the project's feed list (`src/cyris/onboarding_feeds.json`), which the server
   sends with its topics (`GET /api/onboarding/feeds`), in two screens of the one step: topics, then
-  the chosen topics' feeds. The step list, `Step 3 of 7` and the heading stay the same on both; the
+  the chosen topics' feeds. The step list, `Step 2 of 6` and the heading stay the same on both; the
   description under the heading says what the open screen asks for. The hash names the screen,
   `#sources` for topics and `#sources/feeds` for feeds, so a reload keeps it, as it keeps the step.
   A topic is what a feed is about, never its form.

@@ -12,7 +12,7 @@ issue's `digest_runs` row has `status=ok`. Anything else exits non-zero and name
 the step or receipt, with the last browser console errors. It refuses to start
 on a store whose `sources` is not empty, or a site that says its own are not,
 because the wizard would not be walking a new install. The walk writes to the
-site and the verdict reads the store, so its language step saves a language and
+site and the verdict reads the store, so its basics step saves a language and
 timezone neither held, and no other write reaches the site until the store holds
 them. It judges page actions and store receipts, never what a model wrote.
 
@@ -81,9 +81,9 @@ HALT_S = 10
 CONSOLE_ERRORS_KEPT = 10
 CONSOLE_ERROR_MAX_CHARS = 500
 
-# What the reader answers first on the language and schedule steps. Each is passed over for
-# the next the page offers while --url or the store already holds it, so the language step's
-# save is always sent, and what it writes is this run's own on both sides.
+# What the reader answers first on the basics step. Each is passed over for
+# the next the page offers while --url or the store already holds it, so the basics step's
+# language and timezone save is always sent, and what it writes is this run's own on both sides.
 READER_LANGUAGE = "en"
 READER_TIMEZONE = "UTC"
 READER_HOURS = (8, 20)
@@ -102,8 +102,9 @@ FEED_CHECK_PATH = "/api/onboarding/feed-check"
 SITE_SOURCES_PATH = "/api/onboarding/feeds"
 # What it reads the stored settings and the languages it offers from.
 SITE_SETTINGS_PATH = "/api/settings"
-# The language step's save, the one write let through before the store is found to hold it.
-LANGUAGE_SAVE = {"step": "language", "path": "/api/settings/values"}
+# The basics step's language and timezone save, the one write let through before the store is
+# found to hold it; the hours it saves next wait on the answer to that one.
+LANGUAGE_SAVE = {"step": "basics", "path": "/api/settings/values"}
 # Where `--skip-feed-checker` is allowed: the addresses the real check refuses and this
 # machine answers. Anything else can reach the real check, so nothing may stand in for it.
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -121,7 +122,7 @@ BREAKS = {
 
 @dataclass(frozen=True)
 class Choice:
-    """What the walk answers on the language and schedule steps."""
+    """What the walk answers on the basics step."""
 
     language: str
     timezone: str
@@ -129,7 +130,7 @@ class Choice:
 
     @property
     def saved(self) -> dict[str, str]:
-        """What the language step's save writes."""
+        """What the basics step's language and timezone save writes."""
         return {LANGUAGE_KEY: self.language, TIMEZONE_KEY: self.timezone}
 
 
@@ -157,7 +158,7 @@ def choose(
                 return option
         raise ValueError(
             f"the walk needs {label} that neither --url ({json.dumps(held[0])}) nor {flag} "
-            f"({json.dumps(held[1])}) holds, so that the store can show the language step's "
+            f"({json.dumps(held[1])}) holds, so that the store can show the basics step's "
             f"save as this run's, and the page offers no other ({len(offered)} offered)"
         )
 
@@ -227,11 +228,11 @@ STEPS = (
 expect(location.pathname === "/onboarding", `the page is ${location.href}`);
 if (!visible($("#o-show"))) await press("#o-skip-intro");
 await press("#o-show");
-await waitFor(() => visible($('.step[data-step="language"]')), "the language step");
+await waitFor(() => visible($('.step[data-step="basics"]')), "the basics step");
 """,
     ),
     _step(
-        "language",
+        "basics",
         """
 await waitFor(() => !$(".step [data-loading]"), "the settings to load", LOAD_MS);
 expect(!refusal("#o-result"), refusal("#o-result"));
@@ -241,12 +242,6 @@ const answer = (selector, value, what) => {
 };
 answer("#o-output-language", READER_LANGUAGE, "language");
 answer("#o-timezone", READER_TIMEZONE, "timezone");
-await next("schedule", '.step[data-step="schedule"]');
-""",
-    ),
-    _step(
-        "schedule",
-        """
 for (const [selector, hour] of Object.entries(READER_HOURS)) enter($(selector), hour);
 await next("sources", '.step[data-step="sources"]');
 """,
@@ -303,7 +298,7 @@ await press("#o-start");
     _step(
         "first-issue-ends",
         """
-// Read from the controls the page shows, not their words: past the language step the page
+// Read from the controls the page shows, not their words: past the basics step the page
 // is worded in the language it saved. A failed issue alone shows Start beside Finish.
 const ending = await waitFor(() => {
   const start = $("#o-start"), notice = $("#o-result");
@@ -322,11 +317,11 @@ STEP_IDS = ("open", *(step.id for step in STEPS))
 
 # What a step the page reloads under must show in the document that replaces its own, which
 # its program died with. A language save that changes the catalog the page is worded from
-# opens the next step in a reload (`reloadOn` in static/onboarding.js), so the language step
-# arrives at the schedule step there. A reload under any other step fails it.
+# opens the next step in a reload (`reloadOn` in static/onboarding.js), so the basics step
+# arrives at the sources step there. A reload under any other step fails it.
 ARRIVALS = {
-    "language": """
-await arrive("schedule", '.step[data-step="schedule"]', LOAD_MS);
+    "basics": """
+await arrive("sources", '.step[data-step="sources"]', LOAD_MS);
 """,
 }
 
@@ -342,9 +337,9 @@ const lines = input[Symbol.asyncIterator]();
 const job = JSON.parse((await lines.next()).value);
 const deployment = new URL(job.url).origin;
 const brief = (text) => String(text).slice(0, job.consoleMaxChars);
-// Until the caller has found the language step's save in the store the verdict reads, that
-// save is the one write let through to the site, so a --url and a store naming two installs
-// stop there with nothing else written.
+// Until the caller has found the basics step's language and timezone save in the store the
+// verdict reads, that save is the one write let through to the site, so a --url and a store
+// naming two installs stop there with nothing else written.
 let walking = null;
 let saveSent = false;
 let checked = false;
@@ -547,7 +542,7 @@ class Walk:
             self.fail(
                 self.waiting_on,
                 f"the page sent {blocked['method']} {blocked['url']} before the store was found "
-                "to hold the language step's save, the one write let through until then, so it "
+                "to hold the basics step's save, the one write let through until then, so it "
                 "was stopped there and never sent",
             )
         elif event["ok"]:
@@ -615,7 +610,7 @@ async def drive_walk(
     walk: Walk,
     confirm: Callable[[dict], str] = lambda saved: "",
 ) -> None:
-    """Walk the job; `confirm` is shown the language step's save and answers why the walk must
+    """Walk the job; `confirm` is shown the basics step's save and answers why the walk must
     stop there."""
     process = await asyncio.create_subprocess_exec(
         "node",
@@ -794,7 +789,7 @@ def store_flag(args: argparse.Namespace) -> str:
 
 
 def store_mismatch(store: D1Queryable, flag: str, choice: Choice) -> str:
-    """Why the store does not hold what the language step saved; empty when it does.
+    """Why the store does not hold what the basics step saved; empty when it does.
 
     Neither side held those values before the walk, so a store that holds them now is the
     one the site wrote them to.
@@ -802,7 +797,7 @@ def store_mismatch(store: D1Queryable, flag: str, choice: Choice) -> str:
     try:
         held, undecodable = store_settings(store)
     except D1Error as e:
-        return f"could not read {flag} for the language step's save: {e}"
+        return f"could not read {flag} for the basics step's save: {e}"
     for key, value in choice.saved.items():
         if key not in held or held[key] != value:
             found = json.dumps(held[key]) if key in held else "nothing"

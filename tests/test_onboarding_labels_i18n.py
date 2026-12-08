@@ -257,13 +257,13 @@ def test_onboarding_is_worded_in_the_saved_language(catalog) -> None:
     assert _html_lang(html) == catalog
     assert _named_file(html) == f"/static/i18n/{catalog}.json"
     assert re.search(r"<title>([^<]*)</title>", html)[1] == _text(catalog, "onboarding.page_title")
-    step_keys = ["language", "schedule", "sources", "votes", "notify", "model", "first_issue"]
+    step_keys = ["basics", "sources", "votes", "notify", "model", "first_issue"]
     assert _steps(html) == [_text(catalog, f"onboarding.step_{step}") for step in step_keys]
     assert _nav(html) == [
         _text(catalog, f"onboarding.{key}") for key in ("back", "skip", "next", "start", "finish")
     ]
     progress = _text(catalog, "onboarding.progress").replace("{$step}", "1")
-    assert re.search(r'id="o-progress">([^<]*)<', html)[1] == progress.replace("{$steps}", "7")
+    assert re.search(r'id="o-progress">([^<]*)<', html)[1] == progress.replace("{$steps}", "6")
     heading = re.search(r'<h1 class="display">(.*?)</h1>', html)[1]
     assert heading == re.sub(
         r"\{#em\}(.*?)\{/em\}", r"<em>\1</em>", _text(catalog, "onboarding.title")
@@ -278,7 +278,7 @@ def test_with_no_saved_language_onboarding_follows_the_browser(header, catalog) 
     html = _serve(server, "/onboarding", {"Accept-Language": header})
 
     assert _html_lang(html) == catalog
-    assert _steps(html)[0] == _text(catalog, "onboarding.step_language")
+    assert _steps(html)[0] == _text(catalog, "onboarding.step_basics")
     assert _served(server, html)["onboarding.progress"]["tag"] == catalog
 
 
