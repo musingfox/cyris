@@ -36,9 +36,9 @@ async def test_each_call_gets_its_seconds_and_output_tokens_in_call_order(now) -
         await timed.complete(prompt)
 
     assert timed.timings() == [
-        {"seconds": 1.5, "output_tokens": 7},
-        {"seconds": 0.25, "output_tokens": 7},
-        {"seconds": 3.0, "output_tokens": 7},
+        {"seconds": 1.5, "output_tokens": 7, "stage": None},
+        {"seconds": 0.25, "output_tokens": 7, "stage": None},
+        {"seconds": 3.0, "output_tokens": 7, "stage": None},
     ]
 
 
@@ -68,7 +68,7 @@ async def test_a_call_that_raised_raises_the_same_error_and_is_timed_with_no_tok
         await timed.complete("p")
 
     assert raised.value is failure
-    assert timed.timings() == [{"seconds": 2.0, "output_tokens": None}]
+    assert timed.timings() == [{"seconds": 2.0, "output_tokens": None, "stage": None}]
 
 
 async def test_what_the_client_has_beyond_the_protocol_is_still_reachable(now) -> None:

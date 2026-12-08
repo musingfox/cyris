@@ -312,23 +312,39 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
         # The key D1 `vote_similarity_shadow` rows are stamped with, so the two join.
         "started_at": started_at.isoformat(timespec="seconds"),
         # Seconds per stage, filled as each stage ends, so a run that died or was cancelled
-        # still says where it was. A stage the run did not reach or skip has no key.
+        # still says where it was. A stage the run did not reach or skip has no key. Some
+        # stages run beside others, so these can add up to more than `wall_seconds`.
         "stage_seconds": {},
+        # Seconds the run waited, where it first needed them, for what ran beside it: scoring
+        # (its read-back included) and summarize. That wait, not their `stage_seconds`, is
+        # what `wall_seconds` paid for them.
+        "stage_waits": {},
     }
     # Held here, not read back off `summary["status"]`: a SIGTERM is a
     # CancelledError, which is not an Exception, and that run's status is also
     # "error". Alerting on the status would page somebody for a deploy.
     failure: Exception | None = None
+    # What `_run_digest` started beside itself; nothing it started runs on after it ends.
+    background: list[asyncio.Task] = []
     try:
-        return await _run_digest(deps, options, summary)
+        return await _run_digest(deps, options, summary, background)
     except Exception as exc:
         failure = exc
         raise
     finally:
+        # A run that raised lets them finish, so scoring stores what it scored, as it did when
+        # it ran before the filter; a cancelled run (a SIGTERM) stops them.
+        if failure is None:
+            for task in background:
+                task.cancel()
+        for outcome in await asyncio.gather(*background, return_exceptions=True):
+            if isinstance(outcome, Exception) and outcome is not failure:
+                logger.error("Work the run started beside itself failed: %r", outcome)
         summary["wall_seconds"] = round(time.monotonic() - started, 2)
-        summary["stage_seconds"] = {
-            stage: round(seconds, 2) for stage, seconds in summary["stage_seconds"].items()
-        }
+        for timing in ("stage_seconds", "stage_waits"):
+            summary[timing] = {
+                stage: round(seconds, 2) for stage, seconds in summary[timing].items()
+            }
         if deps.llm_timings is not None:
             try:
                 summary["llm_timings"] = deps.llm_timings()
@@ -518,8 +534,13 @@ def _worker_domain(deps: "Deps") -> str:
     return hosts[0] if hosts else ""
 
 
-async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunReport:
-    """Run the full pipeline: fetch → store → score → digest → output."""
+async def _run_digest(
+    deps: "Deps", options: RunOptions, summary: dict, background: list[asyncio.Task]
+) -> RunReport:
+    """Run the full pipeline: fetch → store → score → digest → output.
+
+    Each task it starts beside itself goes in `background`, which the caller cancels.
+    """
     cfg = deps.cfg
     store = deps.store
     progress = deps.on_progress
@@ -665,39 +686,39 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
     if rerun:
         persist_scores = _keeping_scores(fresh_scores, persist_scores)
 
-    if scorable and deps.llm is not None:
-        progress(f"Scoring {len(scorable)} articles...")
-        try:
-            with stage("scoring"):
-                usage = await score_in_batches(
-                    scorable,
-                    deps.llm,
-                    snippet_length=cfg.app.digest.scoring_snippet_length,
-                    progress=progress,
-                    persist=persist_scores,
-                    persist_tags=persist_tags,
-                )
-            total_usage.merge(usage)
-        except Exception:
-            logger.warning("Scoring failed; continuing without scores", exc_info=True)
-            total_usage.fell_back_to_excerpts = True
-    elif scorable:
-        logger.info("No LLM configured; skipping scoring for %d articles", len(scorable))
+    async def score(pending: list[StoredArticle]) -> dict[str, float]:
+        """Score `scorable`, then each of `pending`'s scores by URL, this run's included."""
+        if scorable and deps.llm is not None:
+            progress(f"Scoring {len(scorable)} articles...")
+            try:
+                with stage("scoring"):
+                    usage = await score_in_batches(
+                        scorable,
+                        deps.llm,
+                        snippet_length=cfg.app.digest.scoring_snippet_length,
+                        progress=progress,
+                        persist=persist_scores,
+                        persist_tags=persist_tags,
+                    )
+                total_usage.merge(usage)
+            except Exception:
+                logger.warning("Scoring failed; continuing without scores", exc_info=True)
+                total_usage.fell_back_to_excerpts = True
+        elif scorable:
+            logger.info("No LLM configured; skipping scoring for %d articles", len(scorable))
 
-    # Reload pending articles after scoring
-    if rerun:
-        pending_articles = [
-            a.model_copy(update={"score": fresh_scores[a.url]}) if a.url in fresh_scores else a
-            for a in pending_articles
-        ]
-    else:
-        with stage("load"):
-            pending_articles = _newest(
-                store.load_by_time_range(
+        # Read back what scoring stored: a dry run stores none, so its issue has no new score.
+        if rerun:
+            scored = [
+                a.model_copy(update={"score": fresh_scores[a.url]}) if a.url in fresh_scores else a
+                for a in pending
+            ]
+        else:
+            with stage("load"):
+                scored = store.load_by_time_range(
                     start=window_start, end=load_end, state_filter=state_filter
-                ),
-                cfg.app.digest.max_articles_per_digest,
-            )
+                )
+        return {a.url: a.score for a in scored if a.score is not None}
 
     # Vote similarity runs over every candidate, not just the scored ones: the
     # scorer skips news, and the class that drew the first downvote is news-tagged.
@@ -788,6 +809,14 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
                 logger.error("Failed to record suppressions: %s", e)
                 summary["suppression_record_error"] = str(e)
 
+    # Beside the rest of the run up to the filter's answer, which is where the scores are
+    # first read. Over the same articles as before the holds: a held article is scored too.
+    scoring = asyncio.create_task(score(pending_articles))
+    background.append(scoring)
+    # One turn of the loop, so the scoring calls start ahead of the filter's, in the order a
+    # run made them before the two overlapped.
+    await asyncio.sleep(0)
+
     # Over what vote similarity left: a candidate close to a downvote is not in
     # this issue, so it is not listed as a hit either. No LLM call; its spend is
     # embedding only, and `summary["embedding"]` is the embedder's running total.
@@ -826,10 +855,12 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         lifetime_days=cfg.app.digest.topic_lifetime_days,
         snippet_length=cfg.app.digest.scoring_snippet_length,
     )
-    article_scores = {a.url: a.score for a in pending_articles if a.score is not None}
     digest_articles = [a.to_article() for a in pending_articles]
 
     if not digest_articles:
+        # Scoring still stores what it scored: the held articles stay pending, scored.
+        with timed(summary["stage_waits"], "scoring"):
+            await scoring
         progress("No pending articles to process.")
         summary["status"] = "no_pending"
         return RunReport(status="no_pending", failed_sources=failed_sources)
@@ -879,12 +910,13 @@ async def _run_digest(deps: "Deps", options: RunOptions, summary: dict) -> RunRe
         period=options.period,
         timezone=tz,
         date=options.rerun_of or options.date,
-        article_scores=article_scores,
+        article_scores=scoring,
         article_tags=scoring_tags,
         preference=order,
         recent_topics=recent_topics,
         recent_expires=recent_expires,
         stage_seconds=summary["stage_seconds"],
+        stage_waits=summary["stage_waits"],
     )
     content = result.content
     content.ai_paused = deps.ai_paused

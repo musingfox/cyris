@@ -1,4 +1,4 @@
-"""Seconds and output tokens of every model call a run makes, for `run_summary["llm_timings"]`."""
+"""Each model call's seconds, output tokens and stage, for `run_summary["llm_timings"]`."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ class TimedLLM:
     """An `LLMClient` that notes how long each call took and hands back exactly what it got.
 
     The calls go through unchanged and in the order they were made; this only adds an entry
-    to `timings()`. A call that raised has an entry too, with no output tokens.
+    to `timings()`, as the call answers, naming the stage it was made in. A call that raised has
+    an entry too, with no output tokens.
     """
 
     def __init__(self, inner: Any) -> None:
@@ -21,6 +22,7 @@ class TimedLLM:
 
     async def complete(self, prompt: str, **kwargs: Any) -> Any:
         started = stage_clock.clock()
+        stage = stage_clock.current_stage.get()
         output_tokens = None
         try:
             response = await self._inner.complete(prompt, **kwargs)
@@ -31,6 +33,7 @@ class TimedLLM:
                 {
                     "seconds": round(stage_clock.clock() - started, 2),
                     "output_tokens": output_tokens,
+                    "stage": stage,
                 }
             )
 
