@@ -249,4 +249,4 @@ async def test_a_rerun_reads_the_record_in_as_many_statements_as_it_needs(tmp_pa
     report = await run_digest(deps, RunOptions(dry_run=True, rerun_of=RERUN))
 
     assert report.status == "no_inputs"
-    assert sum("WHERE url IN" in sql for sql in db.statements) == 5
+    assert sum("WHERE url IN" in sql for sql in db.statements) == 1

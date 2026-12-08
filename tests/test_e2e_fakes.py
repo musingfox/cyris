@@ -158,6 +158,25 @@ def test_d1_refuses_a_sixth_compound_select_term_however_it_is_written(service) 
     assert _d1(service, six).status_code == 400
 
 
+def test_a_d1_batch_answers_each_statement_or_undoes_them_all(service) -> None:
+    """As a throwaway D1 answered on 2026-12-08: one transaction, a 400 with the error alone."""
+    _d1(service, "CREATE TABLE batch_probe (k TEXT PRIMARY KEY)")
+    insert = "INSERT INTO batch_probe VALUES (?)"
+
+    def batch(*keys):
+        statements = [{"sql": insert, "params": [k]} for k in keys]
+        return service.post(D1_URL, json={"batch": statements}, headers=CF_AUTH)
+
+    answer = batch("a", "b")
+    assert answer.status_code == 200
+    assert [s["meta"]["changes"] for s in answer.json()["result"]] == [1, 1]
+    refused = batch("c", "a")
+    assert refused.status_code == 400
+    assert "UNIQUE" in refused.json()["errors"][0]["message"]
+    read = _d1(service, "SELECT k FROM batch_probe ORDER BY k").json()["result"][0]["results"]
+    assert read == [{"k": "a"}, {"k": "b"}]
+
+
 def test_d1_refuses_a_wrong_token(service) -> None:
     answer = service.post(D1_URL, json={"sql": "SELECT 1"}, headers={"Authorization": "Bearer x"})
     assert answer.status_code == 401

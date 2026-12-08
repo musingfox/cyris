@@ -25,6 +25,7 @@ from e2e.receipts import (
     assert_no_unclaimed,
     assert_route_counts,
     by_route,
+    d1_requests,
     d1_statements,
     json_body,
     only,
@@ -351,7 +352,7 @@ EXPECTED_ROUTES = {
 
 # Derived from the code paths of one first publish, in the order they run:
 # load_effective_config, then run_digest: the republish check, the vote sync, the digest,
-# publish_site and the run record.
+# publish_site and the run record. One entry a request; a list is one batch.
 EXPECTED_D1 = [
     "schema",
     # The lane step and the image step are pending on a first boot, so the runner reads
@@ -377,9 +378,9 @@ EXPECTED_D1 = [
     # The voted URL's topic; a first run holds none, so no topic vote is written.
     "SELECT topic_members",
     # The save: the newsletter dedup read, then 11 articles at 17 columns, five rows a
-    # statement under D1's 100 bound parameters.
+    # statement under D1's 100 bound parameters, in one batch.
     "SELECT stored_articles",
-    *["INSERT OR IGNORE INTO stored_articles"] * 3,
+    ["INSERT OR IGNORE INTO stored_articles"] * 3,
     "SELECT stored_articles",
     "UPDATE stored_articles SET score",
     "SELECT stored_articles",
@@ -388,23 +389,27 @@ EXPECTED_D1 = [
     # (ADR-0026), read whether or not a topic is recent.
     "SELECT topics",
     "SELECT topic_votes",
-    "INSERT OR REPLACE INTO stories",
-    "INSERT OR IGNORE INTO story_members",
-    "DELETE FROM story_members",
-    "DELETE FROM stories",
+    [
+        "INSERT OR REPLACE INTO stories",
+        "INSERT OR IGNORE INTO story_members",
+        "DELETE FROM story_members",
+        "DELETE FROM stories",
+    ],
     # The issue's topics: insert, then drop the members and tags this save did not
     # write, then orphans.
-    "INSERT INTO topics",
-    "INSERT OR REPLACE INTO topic_members",
-    "INSERT OR REPLACE INTO topic_tags",
-    "DELETE FROM topic_members",
-    "DELETE FROM topic_tags",
-    "DELETE FROM topic_tags",
-    "DELETE FROM topics",
+    [
+        "INSERT INTO topics",
+        "INSERT OR REPLACE INTO topic_members",
+        "INSERT OR REPLACE INTO topic_tags",
+        "DELETE FROM topic_members",
+        "DELETE FROM topic_tags",
+        "DELETE FROM topic_tags",
+        "DELETE FROM topics",
+    ],
     "INSERT INTO usage_log",
-    # One per verdict: accepted, then rejected; then the window's collected articles.
-    "UPDATE stored_articles SET state",
-    "UPDATE stored_articles SET state",
+    # One per verdict, accepted then rejected, in one batch; then the window's collected
+    # articles.
+    ["UPDATE stored_articles SET state"] * 2,
     "SELECT stored_articles",
     "INSERT OR REPLACE INTO digests",
     "INSERT OR REPLACE INTO digest_inputs",
@@ -437,7 +442,8 @@ def test_every_route_receives_exactly_its_requests(receipts) -> None:
 
 
 def test_d1_receives_exactly_these_statements_in_this_order(receipts) -> None:
-    assert [statement_kind(s["sql"]) for s in d1_statements(receipts.records)] == EXPECTED_D1
+    received = [[statement_kind(s["sql"]) for s in r] for r in d1_requests(receipts.records)]
+    assert received == [e if isinstance(e, list) else [e] for e in EXPECTED_D1]
 
 
 def test_each_rss_teasers_page_is_asked_once_under_cyris_own_name(receipts) -> None:
@@ -877,7 +883,7 @@ def check_nothing_kept_is_cut(r: Receipts) -> None:
         for s in d1_statements(r.records)
         if statement_kind(s["sql"]) == "UPDATE stored_articles SET state"
     ][-2:]  # the first one is the vote's
-    assert [(p[0], p[1], p[2], set(p[3:])) for p in updates] == [
+    assert [(p[0], p[1], p[2], set(json.loads(p[3]))) for p in updates] == [
         ("accepted", r.date, None, {URL[k] for k in SHOWN}),
         ("rejected", r.date, "filtered", {URL["f2"]}),
     ]

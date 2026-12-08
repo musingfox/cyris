@@ -80,6 +80,39 @@ def test_a_script_that_fails_part_way_writes_nothing(client):
     assert client.query("SELECT k FROM t").rows == [{"k": "b"}]
 
 
+def test_a_batch_answers_each_statement_with_its_own_parameters(client):
+    insert = "INSERT INTO t (k, v) VALUES (?, ?)"
+    results = client.batch(
+        [
+            (insert, ["a", 1]),
+            (insert + ", (?, ?)", ["b", 2, "c", 3]),
+            ("SELECT k FROM t WHERE v > ? ORDER BY k", [1]),
+        ]
+    )
+
+    assert [r.changes for r in results] == [1, 2, 0]
+    assert results[2].rows == [{"k": "b"}, {"k": "c"}]
+
+
+def test_a_batch_that_fails_part_way_writes_nothing(client):
+    """D1 runs a batch as one transaction (a throwaway database, 2026-12-08), so the file does."""
+    insert = "INSERT INTO t (k, v) VALUES (?, ?)"
+
+    with pytest.raises(D1Error, match="UNIQUE"):
+        client.batch([(insert, ["a", 1]), (insert, ["a", 2])])
+
+    assert client.query("SELECT COUNT(*) AS n FROM t").rows == [{"n": 0}]
+    client.query("INSERT INTO t (k, v) VALUES ('b', 1)")
+    assert client.query("SELECT k FROM t").rows == [{"k": "b"}]
+
+
+def test_a_batch_refuses_transaction_control_before_anything_runs(client):
+    with pytest.raises(D1Error, match="transaction"):
+        client.batch([("INSERT INTO t (k, v) VALUES ('a', 1)", []), ("COMMIT", [])])
+
+    assert client.query("SELECT COUNT(*) AS n FROM t").rows == [{"n": 0}]
+
+
 @pytest.mark.parametrize(
     "sql",
     [

@@ -48,8 +48,8 @@ COLUMNS = (
     "image_url",
 )
 
-# `WHERE url IN (?, ?, ...)` plus whatever the statement sets, kept under 100.
-_URLS_PER_STATEMENT = 90
+# A URL list as one bound JSON array, so no list is chunked against D1's 100 parameters.
+_IN_LIST = "IN (SELECT value FROM json_each(?))"
 
 _LANGUAGE_CASE = " ".join(f"WHEN '{code}' THEN {i}" for i, code in enumerate(LANGUAGE_SORT_ORDER))
 
@@ -134,13 +134,15 @@ class D1ArticleStore:
         ]
 
         placeholders = "(" + ", ".join("?" * len(COLUMNS)) + ")"
-        saved = 0
-        for chunk in chunk_rows(rows, len(COLUMNS)):
-            sql = (
+        statements = [
+            (
                 f"INSERT OR IGNORE INTO stored_articles ({', '.join(COLUMNS)}) "
-                f"VALUES {', '.join(placeholders for _ in chunk)}"
+                f"VALUES {', '.join(placeholders for _ in chunk)}",
+                [v for row in chunk for v in row],
             )
-            saved += self._db.query(sql, [v for row in chunk for v in row]).changes
+            for chunk in chunk_rows(rows, len(COLUMNS))
+        ]
+        saved = sum(result.changes for result in self._db.batch(statements))
 
         logger.info("Saved %d new articles to D1 (%d skipped)", saved, len(articles) - saved)
         return SaveResult(saved_count=saved, skipped_count=len(articles) - saved)
@@ -184,15 +186,15 @@ class D1ArticleStore:
         for url, verdict in url_to_state.items():
             by_verdict.setdefault(verdict, []).append(url)
 
-        updated = 0
-        for (state, reason), urls in by_verdict.items():
-            for i in range(0, len(urls), _URLS_PER_STATEMENT):
-                batch = urls[i : i + _URLS_PER_STATEMENT]
-                sql = (
-                    "UPDATE stored_articles SET state = ?, digest_date = ?, rejection_reason = ? "
-                    f"WHERE triaged_at IS NULL AND url IN ({', '.join('?' * len(batch))})"
-                )
-                updated += self._db.query(sql, [str(state), digest_date, reason, *batch]).changes
+        sql = (
+            "UPDATE stored_articles SET state = ?, digest_date = ?, rejection_reason = ? "
+            f"WHERE triaged_at IS NULL AND url {_IN_LIST}"
+        )
+        statements = [
+            (sql, [str(state), digest_date, reason, json.dumps(urls)])
+            for (state, reason), urls in by_verdict.items()
+        ]
+        updated = sum(result.changes for result in self._db.batch(statements))
 
         logger.info("Updated states for %d articles", updated)
         return updated
@@ -232,8 +234,8 @@ class D1ArticleStore:
         with no stamp, so it replaced the reader's verdict and the stamp that followed
         froze the wrong state as a human decision. Stamping first is no better: a kill
         between the two leaves a stamped row still `pending`, which `update_states`
-        never touches. D1 has no `batch()` from Python, so this is one `UPDATE` per
-        chunk. It has no `triaged_at IS NULL` guard: a re-vote overwrites a stamped row.
+        never touches. Both states go in one batch. It has no `triaged_at IS NULL` guard: a
+        re-vote overwrites a stamped row.
 
         A URL in both lists is accepted, as the last write wins in the two-step order.
         Returns how many distinct URLs the store holds.
@@ -242,21 +244,19 @@ class D1ArticleStore:
         voted_up = set(accepted)
         rejected = [url for url in dict.fromkeys(rejected) if url not in voted_up]
         digest_date = date.today().isoformat()
-        found = 0
-        for state, why, urls in (
-            (ArticleState.REJECTED, reason, rejected),
-            (ArticleState.ACCEPTED, None, accepted),
-        ):
-            for i in range(0, len(urls), _URLS_PER_STATEMENT):
-                batch = urls[i : i + _URLS_PER_STATEMENT]
-                sql = (
-                    "UPDATE stored_articles "
-                    "SET state = ?, digest_date = ?, rejection_reason = ?, triaged_at = ? "
-                    f"WHERE url IN ({', '.join('?' * len(batch))})"
-                )
-                found += self._db.query(
-                    sql, [str(state), digest_date, why, _iso(at), *batch]
-                ).changes
+        sql = (
+            "UPDATE stored_articles SET state = ?, digest_date = ?, rejection_reason = ?, "
+            f"triaged_at = ? WHERE url {_IN_LIST}"
+        )
+        statements = [
+            (sql, [str(state), digest_date, why, _iso(at), json.dumps(urls)])
+            for state, why, urls in (
+                (ArticleState.REJECTED, reason, rejected),
+                (ArticleState.ACCEPTED, None, accepted),
+            )
+            if urls
+        ]
+        found = sum(result.changes for result in self._db.batch(statements))
         logger.info("Recorded verdicts for %d articles", found)
         return found
 
@@ -289,14 +289,8 @@ class D1ArticleStore:
         """Stamp rows as human-decided. This is what vote similarity seeds from."""
         if not urls:
             return 0
-        updated = 0
-        for i in range(0, len(urls), _URLS_PER_STATEMENT):
-            batch = urls[i : i + _URLS_PER_STATEMENT]
-            sql = (
-                "UPDATE stored_articles SET triaged_at = ? "
-                f"WHERE url IN ({', '.join('?' * len(batch))})"
-            )
-            updated += self._db.query(sql, [_iso(triaged_at), *batch]).changes
+        sql = f"UPDATE stored_articles SET triaged_at = ? WHERE url {_IN_LIST}"
+        updated = self._db.query(sql, [_iso(triaged_at), json.dumps(urls)]).changes
         logger.info("Updated triage timestamps for %d articles", updated)
         return updated
 
@@ -375,15 +369,8 @@ class D1ArticleStore:
     def get_by_urls(self, urls: list[str]) -> list[StoredArticle]:
         if not urls:
             return []
-        found: list[StoredArticle] = []
-        for i in range(0, len(urls), _URLS_PER_STATEMENT):
-            batch = urls[i : i + _URLS_PER_STATEMENT]
-            sql = (
-                f"SELECT {', '.join(COLUMNS)} FROM stored_articles "
-                f"WHERE url IN ({', '.join('?' * len(batch))})"
-            )
-            found.extend(article_from_row(r) for r in self._db.query(sql, batch).rows)
-        return found
+        sql = f"SELECT {', '.join(COLUMNS)} FROM stored_articles WHERE url {_IN_LIST}"
+        return [article_from_row(r) for r in self._db.query(sql, [json.dumps(urls)]).rows]
 
     def count_by_state(self) -> dict[ArticleState, int]:
         sql = "SELECT state, COUNT(*) AS n FROM stored_articles GROUP BY state"
