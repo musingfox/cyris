@@ -87,9 +87,6 @@ class _Deadline:
     def fits(self, worst_case: float) -> bool:
         return _clock() + worst_case <= self._at
 
-    def left(self) -> float:
-        return self._at - _clock()
-
 
 # The receipt a digest page carries in its head, naming its issue by slug: the title names it
 # for a reader, by the hour its run started, and no longer holds the date (digest.html.j2).
@@ -439,9 +436,7 @@ def _await_verdict(
     for poll, wait in enumerate(STAGE_WAITS_SECONDS, start=1):
         if deployment.landed or deployment.failed:
             break
-        # Shortened, not skipped: the read after it must still fit if it times out.
-        wait = min(wait, deadline.left() - pages_deploy.TIMEOUT_SECONDS)
-        if wait <= 0:
+        if not deadline.fits(wait + pages_deploy.TIMEOUT_SECONDS):
             break
         time.sleep(wait)
         try:

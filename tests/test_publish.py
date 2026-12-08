@@ -556,8 +556,9 @@ def _spend_on_deploy(monkeypatch, left: float, record: DeploymentRecord = LANDED
 
 def test_no_stage_poll_starts_without_budget_for_its_worst_case(monkeypatch):
     active = DeploymentRecord("dep-1", "https://ab12.cyris-digest.pages.dev", "deploy", "active")
-    # No wait fits once what is left cannot even hold the request's own timeout.
-    _spend_on_deploy(monkeypatch, left=pages_deploy.TIMEOUT_SECONDS, record=active)
+    # One second short of a poll's worst case: its wait, then a request that times out.
+    worst_case = publish_mod.STAGE_WAITS_SECONDS[0] + pages_deploy.TIMEOUT_SECONDS
+    _spend_on_deploy(monkeypatch, left=worst_case - 1, record=active)
     polled = []
     monkeypatch.setattr(
         publish_mod.PagesClient, "get_deployment", lambda _self, _id: polled.append(1) or active
@@ -569,25 +570,25 @@ def test_no_stage_poll_starts_without_budget_for_its_worst_case(monkeypatch):
     assert polled == []
 
 
-@pytest.mark.parametrize("beyond", [5, 12], ids=["tightest", "between-reads"])
-def test_a_tight_budget_still_waits_out_all_of_it_for_a_verdict(monkeypatch, beyond):
-    """A wait longer than what is left is shortened rather than skipped, so growing waits
-    give up on a verdict no sooner than even 5s ones did."""
+def test_stage_reads_leave_a_tight_budget_its_live_page_check(monkeypatch):
+    """Shortening a wait to fit let the reads spend the last of the budget, and a page that
+    was already live was then never checked."""
     active = DeploymentRecord("dep-1", "https://ab12.cyris-digest.pages.dev", "deploy", "active")
-    now = _spend_on_deploy(monkeypatch, left=pages_deploy.TIMEOUT_SECONDS + beyond, record=active)
-    slept = []
+    now = _spend_on_deploy(monkeypatch, left=24, record=active)
 
     def sleep(seconds):
-        slept.append(seconds)
         now[0] += seconds
 
+    def get_deployment(_self, _id):
+        now[0] += 0.1
+        return active
+
     monkeypatch.setattr(publish_mod.time, "sleep", sleep)
-    monkeypatch.setattr(publish_mod.PagesClient, "get_deployment", lambda _self, _id: active)
-    monkeypatch.setattr(publish_mod, "_page_is_live", lambda *_a, **_k: False)
+    monkeypatch.setattr(publish_mod.PagesClient, "get_deployment", get_deployment)
+    calls = _pages_answer(monkeypatch, LIVE_PAGE.encode())
 
-    _publish()
-
-    assert sum(slept) == beyond
+    assert _publish() is True
+    assert calls
 
 
 @pytest.mark.parametrize(("short_by", "live"), [(1, False), (0, True)], ids=["short", "exact"])
