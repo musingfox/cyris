@@ -2914,6 +2914,50 @@ def test_the_layers_are_drawn_by_script_alone_so_without_it_every_layer_shows() 
     assert _markers(markup) == ["Tracking", "Features", "Topics", "Briefs"]
 
 
+def test_each_layer_carries_its_fixed_key_and_tracking_carries_none() -> None:
+    """The reading report names a layer by its `data-layer` key, never by the translated title."""
+    html, root = _three_layer_dom()
+
+    sections = [n for n in root.find_all(lambda n: n.tag == "section")]
+    keyed = {n.attrs["data-layer"]: n for n in sections if "data-layer" in n.attrs}
+    assert list(keyed) == ["stories", "topics", "glance"]
+    assert [bool(_by_class(keyed[key], cls)) for key, cls in _LAYER_GRIDS] == [True, True, True]
+    (tracking,) = [
+        n for n in sections if "Tracking" in n.text_content() and "data-layer-words" not in n.attrs
+    ]
+    assert "data-layer" not in tracking.attrs
+    assert html.count("data-layer=") == 3
+
+
+_LAYER_GRIDS = [
+    ("stories", "featured-grid"),
+    ("topics", "sand-grid"),
+    ("glance", "headlines-compact"),
+]
+
+
+def test_the_keys_do_not_follow_the_page_language(tmp_path) -> None:
+    issue = _three_layer_issue().model_copy(update={"output_language": "zh-Hant"})
+
+    html = HtmlDigestWriter(tmp_path, language="zh-Hant").render(issue)
+
+    assert re.findall(r' data-layer="([^"]+)"', html) == ["stories", "topics", "glance"]
+    assert "Features" not in re.findall(r' data-layer="([^"]+)"', html)
+
+
+def test_the_reading_script_comes_before_the_layers_script_that_tells_it_of_the_first_layer() -> (
+    None
+):
+    """The layers script shows its first layer as it runs, and the report hears the event only if
+    its listener is already there."""
+    html, _ = _three_layer_dom()
+
+    assert html.index("// Reading report.") < html.index("// The digest's layers (UI spec")
+    assert html.index("document.addEventListener('cyris:layer'") < html.index(
+        "document.dispatchEvent(new CustomEvent('cyris:layer'"
+    )
+
+
 def test_tracking_sits_above_the_pebbles_and_lists_links_without_votes() -> None:
     html, root = _three_layer_dom()
 
@@ -3279,3 +3323,20 @@ def test_the_marks_open_only_where_the_probe_opens_the_votes(tmp_path):
     assert "document.addEventListener('cyris:signed-in'" in html
     # Rendered as a plain tag: only the signed-in event makes it a button.
     assert '<button type="button" class="pill source-mark"' not in html
+
+
+def test_only_the_digest_page_carries_the_reading_script(tmp_path):
+    """The reading report is an issue page's: not the raw page's, the archive's or an email's.
+
+    Whether it does anything is the page's <meta name="cyris-view"> a hosted Worker puts there
+    (workers/app/test/reading_script.test.js runs the script itself); a page rendered here has none.
+    """
+    writer = HtmlDigestWriter(tmp_path)
+    content = _issue()
+
+    digest = writer.render(content)
+
+    assert "navigator.sendBeacon('/api/read'" in digest
+    assert '<meta name="cyris-view" content=' not in digest
+    assert "navigator.sendBeacon" not in writer.render_raw("2026-04-15", "evening", [], "en")
+    assert "navigator.sendBeacon" not in writer.render_index([])

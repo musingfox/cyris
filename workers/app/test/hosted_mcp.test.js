@@ -505,10 +505,14 @@ describe("the reader host's MCP endpoint", () => {
     }
     const reached = new Set(bound.TENANT_DB.gets.map((get) => get.name));
     expect(reached).toEqual(new Set(["alpha", "bravo"]));
-    expect(bound.TENANT_DB.gets.filter((get) => get.name === "bravo")).toHaveLength(2);
+    // Its language, its issue and the reading row of the one issue answered. Alpha's two answers
+    // (by header, by URL) are its one latest issue in one day, so one row.
+    expect(bound.TENANT_DB.gets.filter((get) => get.name === "bravo")).toHaveLength(3);
+    const rows = (tenant) => bound.TENANT_DB.getByName(tenant).ctx.storage.sql.exec("SELECT count(*) AS n FROM reading_views").one().n;
+    expect([rows("alpha"), rows("bravo")]).toEqual([1, 1]);
   });
 
-  it("writes nothing to the tenant and starts no run", async () => {
+  it("writes only a reading row to the tenant and starts no run", async () => {
     const token = await issue("alpha");
     const sql = bound.TENANT_DB.getByName("alpha").ctx.storage.sql;
     const changes = () => sql.exec("SELECT total_changes() AS n").one().n;
@@ -519,7 +523,10 @@ describe("the reader host's MCP endpoint", () => {
     await getDigest(token, { at: "2026-12-01T00:00:00Z" });
     await modern("tools/list", {}, { token });
 
-    expect(changes()).toBe(before);
+    // Two of the three calls answered an issue and each left one row of channel `mcp` (ADR-0077);
+    // the call that found none and the listing left nothing, so no other row of any table changed.
+    expect(changes()).toBe(before + 2);
+    expect(sql.exec("SELECT channel, count(*) AS n FROM reading_views GROUP BY channel").toArray()).toEqual([{ channel: "mcp", n: 2 }]);
     // TENANT_RUN, the run container's binding, is not bound here: a call to it would have thrown.
     expect(env.TENANT_RUN).toBeUndefined();
     expect(registryRows("runs")).toEqual([]);
@@ -1090,7 +1097,7 @@ describe("the block an MCP answer opens with", () => {
     }
   });
 
-  it("writes nothing to the registry or the tenant, and starts no run", async () => {
+  it("writes nothing to the registry and only a reading row to the tenant, and starts no run", async () => {
     await schedule("alpha", ["08:00"], "UTC");
     const token = await issue("alpha");
     const tenant = bound.TENANT_DB.getByName("alpha").ctx.storage.sql;
@@ -1101,7 +1108,9 @@ describe("the block an MCP answer opens with", () => {
     await getDigest(token, { at: "2026-12-05T08:00:00" });
 
     expect(registryChanges()).toBe(before);
-    expect(tenant.exec("SELECT total_changes() AS n").one().n).toBe(held);
+    // The first and the third call answered an issue, and each left one row; the second found none.
+    expect(tenant.exec("SELECT total_changes() AS n").one().n).toBe(held + 2);
+    expect(tenant.exec("SELECT count(*) AS n FROM reading_views WHERE channel = 'mcp'").one().n).toBe(2);
     expect(env.TENANT_RUN).toBeUndefined();
     expect(registryRows("runs")).toEqual([]);
   });
@@ -1233,5 +1242,224 @@ describe("an issue as text", () => {
     const content = { date: "2026-12-05", featured_articles: [{ heading: "h", items: [{ title: "a\n## b", summary: "c\n\nd", sources: [], urls: [] }] }] };
 
     expect(digestText(content, t, "08:05")).toContain("### a ## b\nc d");
+  });
+});
+
+// The reading row a get_digest leaves (ADR-0077): one row of channel `mcp` per issue answered, copied
+// from the issue's own `digests` row, and none for a call that answers no issue.
+describe("the reading record of a get_digest", () => {
+  const sqlOf = (tenant) => bound.TENANT_DB.getByName(tenant).ctx.storage.sql;
+  const readings = (tenant = "alpha") => sqlOf(tenant).exec("SELECT * FROM reading_views ORDER BY opened_at, id").toArray();
+  const DAY = "2026-12-05";
+
+  // One row of `channel` for the issue `date`, `period`, opened at `at`.
+  function fillIssue(tenant, channel, date, period, at) {
+    sqlOf(tenant).exec(
+      "INSERT INTO reading_views (id, channel, issue_date, issue_period, issue_saved_at, opened_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      `${channel}-${date}-${period}-${at}`, channel, date, period, "2026-12-05T08:05:00+00:00", at, at,
+    );
+  }
+
+  it("writes one row copied from the issue answered, stamped with the Worker's clock", async () => {
+    const token = await issue("alpha");
+
+    const { text } = await getDigest(token);
+
+    expect(parts(text).rest[0]).toBe("# Cyris digest, 2026-12-05 08:05");
+    expect(readings()).toEqual([
+      {
+        id: expect.stringMatching(/^[0-9a-f]{32}$/),
+        channel: "mcp",
+        issue_date: "2026-12-05",
+        issue_period: "morning",
+        issue_saved_at: "2026-12-05T08:05:00+00:00",
+        opened_at: AT.toISOString(),
+        visible_ms: 0,
+        clicks: 0,
+        layers: "{}",
+        updated_at: AT.toISOString(),
+        copied_at: null,
+      },
+    ]);
+    expect(readings("bravo")).toEqual([]);
+  });
+
+  it("names the issue the call answered, not the newest", async () => {
+    const token = await issue("alpha");
+
+    await getDigest(token, { at: "2026-12-04T21:00:00Z" });
+    await legacy("tools/call", { name: "get_digest", arguments: {} }, { token });
+
+    expect(readings().map((row) => [row.channel, row.issue_date, row.issue_period, row.issue_saved_at]).sort()).toEqual([
+      ["mcp", "2026-12-04", "evening", "2026-12-04T20:05:00+00:00"],
+      ["mcp", "2026-12-05", "morning", "2026-12-05T08:05:00+00:00"],
+    ]);
+  });
+
+  it("writes nothing for a call that answers no issue", async () => {
+    const token = await issue("alpha");
+    const content = (date, period) => sqlOf("alpha").exec("UPDATE digests SET content = 'not json' WHERE date = ? AND period = ?", date, period);
+
+    const refused = [
+      await getDigest(token, { at: "2026-12-01T00:00:00Z" }), // before the first issue
+      await getDigest(token, { at: "not a time" }),
+      await getDigest(token, { date: "2026-12-05" }),
+      await modern("tools/call", { name: "get_digest", arguments: [] }, { token }),
+      await modern("tools/call", { name: "no_such_tool", arguments: {} }, { token }),
+      await modern("tools/call", { name: "list_sources", arguments: {} }, { token }),
+      await modern("tools/call", { name: "add_sources", arguments: { feeds: [] } }, { token }),
+      await modern("tools/list", {}, { token }),
+      await modern("server/discover", {}, { token }),
+      await modern("ping", {}, { token }),
+      await legacy("initialize", { protocolVersion: "2025-11-25" }, { token }),
+      await legacy("tools/list", {}, { token }),
+      await legacy("ping", {}, { token }),
+      await getDigest(`${MCP_TOKEN_PREFIX}${"A".repeat(43)}`),
+      await getDigest(null),
+    ];
+    // An issue whose stored content cannot be read is not an issue answered.
+    content("2026-12-05", "morning");
+    const unreadable = await getDigest(token);
+    expect(unreadable.result.isError).toBe(true);
+    // A tenant with no issue at all.
+    const charlie = await issue("charlie");
+    const empty = await getDigest(charlie);
+
+    expect(refused.length).toBeGreaterThan(10);
+    expect(empty.result.isError).toBe(true);
+    expect(readings()).toEqual([]);
+    expect(readings("charlie")).toEqual([]);
+  });
+
+  it("writes nothing when the token's tenant is paused or pending deletion", async () => {
+    const token = await issue("alpha");
+    const registry = bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql;
+
+    registry.exec("UPDATE tenants SET status = 'paused' WHERE id = 'alpha'");
+    const paused = await getDigest(token);
+    registry.exec("UPDATE tenants SET status = 'pending_deletion', status_before_deletion = 'active' WHERE id = 'alpha'");
+    const pending = await getDigest(token);
+
+    expect([paused.status, pending.status]).toEqual([401, 401]);
+    expect(readings()).toEqual([]);
+  });
+
+  it("answers as it would with no record when the row cannot be written or the table is gone", async () => {
+    const token = await issue("alpha");
+    const request = () => modern("tools/call", { name: "get_digest", arguments: {} }, { token }).then((response) => response.text());
+    const recorded = await request();
+    expect(readings()).toHaveLength(1);
+
+    // The table is gone, as for a tenant not migrated yet.
+    sqlOf("alpha").exec("DROP TABLE reading_views");
+    const noTable = await request();
+    // The table is there and refuses the row.
+    sqlOf("alpha").exec("CREATE TABLE reading_views (id TEXT PRIMARY KEY, channel TEXT, issue_date TEXT, issue_period TEXT, issue_saved_at TEXT, opened_at TEXT, visible_ms INTEGER, clicks INTEGER, layers TEXT, updated_at TEXT, copied_at TEXT)");
+    sqlOf("alpha").exec("CREATE TRIGGER refuse BEFORE INSERT ON reading_views BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    const refusing = await request();
+
+    expect(noTable).toBe(recorded);
+    expect(refusing).toBe(recorded);
+    expect(readings()).toEqual([]);
+    expect(JSON.stringify(logged)).not.toContain("cyris_mcp_");
+  });
+
+  it("answers as it would with no record when the record's own call throws or is not given", async () => {
+    const base = {
+      tenantFor: async () => ({ tenant: "alpha" }),
+      limit: async () => true,
+      language: async () => "en",
+      schedule: async () => null,
+      issue: async () => ({ issue: { date: "2026-12-05", period: "morning", saved_at: "2026-12-05T08:05:00+00:00", content: "{}" }, next: null, first: null }),
+      log: () => {},
+    };
+    const call = (deps) =>
+      handleMcp(
+        new Request(MCP, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${MCP_TOKEN_PREFIX}${"A".repeat(43)}`, "MCP-Protocol-Version": "2025-11-25" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_digest", arguments: {} } }),
+        }),
+        deps,
+      ).then((response) => response.text());
+    const calls = [];
+
+    const without = await call(base);
+    const throwing = await call({ ...base, read: async (tenant, issue) => { calls.push([tenant, issue]); throw new Error("boom"); } });
+
+    expect(throwing).toBe(without);
+    expect(calls).toEqual([["alpha", { date: "2026-12-05", period: "morning" }]]);
+  });
+
+  it("takes one row of channel mcp for one issue in one UTC day, however often it is asked for, and no cap of a count", async () => {
+    const token = await issue("alpha");
+    // Rows of the same issue the day before and the day after, and of another issue today, are not today's.
+    fillIssue("alpha", "mcp", "2026-12-05", "morning", "2026-12-04T23:59:59.999Z");
+    fillIssue("alpha", "mcp", "2026-12-05", "morning", "2026-12-06T00:00:00.000Z");
+    fillIssue("alpha", "mcp", "2026-12-04", "evening", "2026-12-05T00:00:00.000Z");
+    // Today's page rows of this very issue are the reader's own, counted apart.
+    fillIssue("alpha", "page", "2026-12-05", "morning", "2026-12-05T01:00:00.000Z");
+    const today = (date, period) =>
+      sqlOf("alpha")
+        .exec(
+          "SELECT count(*) AS n FROM reading_views WHERE channel = 'mcp' AND issue_date = ? AND issue_period = ? AND opened_at >= '2026-12-05' AND opened_at < '2026-12-06'",
+          date,
+          period,
+        )
+        .one().n;
+
+    const answers = [];
+    for (let n = 0; n < 5; n += 1) answers.push((await getDigest(token)).text);
+
+    expect(today("2026-12-05", "morning")).toBe(1);
+    expect(today("2026-12-04", "evening")).toBe(1);
+    // The calls after the first answer as the first did.
+    expect(new Set(answers).size).toBe(1);
+  });
+
+  it("takes one row for each issue answered in the day: another issue is another row", async () => {
+    const token = await issue("alpha");
+
+    await getDigest(token);
+    await getDigest(token, { at: "2026-12-04T21:00:00Z" });
+    await getDigest(token);
+    await getDigest(token, { at: "2026-12-04T21:00:00Z" });
+
+    expect(readings().map((row) => [row.issue_date, row.issue_period]).sort()).toEqual([
+      ["2026-12-04", "evening"],
+      ["2026-12-05", "morning"],
+    ]);
+  });
+
+  it("is counted per tenant: another tenant's row of the same issue and day does not close it", async () => {
+    const token = await issue("alpha");
+    await issue("bravo");
+    fillIssue("bravo", "mcp", "2026-12-05", "morning", "2026-12-05T00:00:00.000Z");
+
+    await getDigest(token);
+
+    expect(readings()).toHaveLength(1);
+  });
+
+  it("judges the day in the statement that writes the row: ten calls at once leave one row", async () => {
+    const token = await issue("alpha");
+
+    const answers = await Promise.all(Array.from({ length: 10 }, () => getDigest(token)));
+
+    expect(answers.every((answer) => answer.result?.isError !== true)).toBe(true);
+    expect(readings()).toHaveLength(1);
+  });
+
+  it("takes a row again on the next UTC day, the last instant of a day being that day's", async () => {
+    const token = await issue("alpha");
+
+    await getDigest(token);
+    vi.setSystemTime(new Date("2026-12-05T23:59:59.999Z"));
+    await getDigest(token);
+    expect(readings()).toHaveLength(1);
+
+    vi.setSystemTime(new Date("2026-12-06T00:00:00Z"));
+    await getDigest(token);
+    expect(readings()).toHaveLength(2);
   });
 });

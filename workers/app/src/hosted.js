@@ -32,6 +32,7 @@ import { injectFeedback } from "./hosted_feedback.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { checkIssues } from "./hosted_issues.js";
+import { dailyReadingCopy } from "./hosted_reading_export.js";
 import { createSignIn } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
@@ -320,6 +321,7 @@ const hosted = {
       voteSession: (token) => registry().voteSession(token),
       voteTokenExpired: (token) => registry().voteTokenExpired(token),
       recordVote: (tenant, vote) => tenantDb(env, tenant).recordVote(vote),
+      recordRead: (tenant, read) => tenantDb(env, tenant).recordRead(read),
       sourceReviews: (tenant) => tenantDb(env, tenant).sourceReviews(),
       reviewSource: (tenant, name, review) => tenantDb(env, tenant).setSourceReview(name, review),
       restore: (tenant, { date, from }) => restoreExport(env, { date, from, into: tenant }),
@@ -333,8 +335,9 @@ const hosted = {
       revokeMcpToken: (tenant) => registry().revokeMcpToken(tenant),
       // The MCP endpoint (ADR-0067): the token's tenant from the registry, then reads of that
       // tenant's object alone, its language and one issue, and of the registry its schedule and
-      // nothing else of its row (ADR-0068); no container, no model, and the one write is a source
-      // added by a token that manages sources (ADR-0076). Its calls are limited per
+      // nothing else of its row (ADR-0068); no container, no model, and two writes: a source added by
+      // a token that manages sources (ADR-0076), and the reading row of an issue get_digest answers
+      // (ADR-0077). Its calls are limited per
       // tenant by the MCP_LIMIT binding (wrangler.hosted.toml), which counts per Cloudflare
       // location; a Worker without the binding, as in a test, is not limited.
       mcp: {
@@ -348,6 +351,7 @@ const hosted = {
         limit: async (tenant) => (env[MCP_LIMIT] ? (await env[MCP_LIMIT].limit({ key: tenant })).success : true),
         language: tenantLanguage,
         issue: (tenant, which) => tenantDb(env, tenant).digestIssue(which),
+        read: (tenant, issue) => tenantDb(env, tenant).recordMcpReading(issue),
         schedule: async (tenant) => registrySchedule(await registry().tenant(tenant)),
         log: (what, fields) => console.log(what, fields),
       },
@@ -530,8 +534,9 @@ async function settleEach(rows, what, settle) {
 // The handlers above, with the hourly tick followed by the daily backup or, later that day, its
 // check (hosted_backup.js): after the tick, so no poll or queued run waits on it, and even when
 // the tick threw. A backup that throws is logged, so the tick's own failure is what the invocation
-// reports. The daily check that each tenant's issues came out (hosted_issues.js) follows the backup,
-// and a check that throws is logged the same way.
+// reports. The daily copy of the day's readings to R2 (hosted_reading_export.js) follows the backup
+// at the same hour, and the daily check that each tenant's issues came out (hosted_issues.js) follows
+// that; each that throws is logged the same way.
 export default {
   ...hosted,
   async scheduled(controller, ctx) {
@@ -541,6 +546,9 @@ export default {
     } finally {
       await dailyBackup(env, { now: at }).catch((error) => {
         console.log("hosted backup failed", { error: String(error?.message ?? error) });
+      });
+      await dailyReadingCopy(env, { now: at }).catch((error) => {
+        console.log("hosted reading copy failed", { error: String(error?.message ?? error) });
       });
       await checkIssues(env, { now: at }).catch((error) => {
         console.log("hosted issue check failed", { error: String(error?.message ?? error) });

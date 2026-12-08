@@ -100,7 +100,7 @@ describe("a hosted tenant's schema, brought to this build's as its object wakes"
 
     new TenantDb(objectContext(storage), {});
 
-    expect(tableNames(storage.sql)).toEqual(expect.arrayContaining(["articles", "hosted_pages", "hosted_votes", "newsletters"]));
+    expect(tableNames(storage.sql)).toEqual(expect.arrayContaining(["articles", "hosted_pages", "hosted_votes", "newsletters", "reading_views"]));
   });
 
   it("leaves an object that holds no tenant's schema as it is: one never seeded, one erased", async () => {

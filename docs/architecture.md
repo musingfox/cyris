@@ -364,7 +364,7 @@ A hosted run whose tenant's AI allowance is spent or 0 is not: the issue stores 
 (`DigestContent.ai_paused`) and says the allowance did it, on every re-render too.
 
 ## 4. Data residency
-<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_buffer.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, scripts/r2_backup_lifecycle.sh, scripts/pull_hosted_backup.py -->
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_buffer.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, workers/app/src/hosted_reading_export.js, workers/app/src/tenant_reads.js, scripts/r2_backup_lifecycle.sh, scripts/pull_hosted_backup.py -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -379,7 +379,13 @@ home nobody added.
   file (§2) and a hosted tenant's Durable Object
   ([ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md)).
 - `src/cyris/adapters/store/hosted_schema.sql`: the tables only a hosted tenant's object holds,
-  its pages, RSS buffer, votes and newsletter queue.
+  its pages, RSS buffer, votes, newsletter queue and reading record (`reading_views`, one row for
+  each time its reader opened an issue page, or its AI tool was answered an issue by `get_digest`
+  (channel `page` or `mcp`), at most 200 a UTC day of each channel, raised when the page reports
+  back with its visible time, its count of distinct external links opened, and which of the three
+  layers it showed and read to the end, and marked `copied_at` when the daily copy below takes it;
+  it lives and dies with the tenant, and what leaves it is that de-identified daily copy,
+  [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)).
 - `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
   exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
   (`workers/app/src/tenant_migrations.js`,
@@ -422,6 +428,15 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
   How long it is kept, `backup_days` (30), is the bucket's lifecycle rule, which
   `scripts/r2_backup_lifecycle.sh` sets.
+- **R2 `cyris-hosted-reading`**: the hosted daily copy of readings, apart from the backup and kept
+  with no expiry. Once a day, in the backup's tick, the rows of every tenant's `reading_views` that
+  have been open 24 hours and not copied are written as one NDJSON object under a random name,
+  shuffled across tenants, with only the open's date and hour (on the tenant's time zone), hours
+  since the issue, visible minutes, channel, layers and clicks: no tenant, address, issue, row id or
+  exact time. Each row is marked copied before the write, so in normal running and on a rerun it is copied
+  once and a failed write loses it; a restore of a backup into a tenant copies again the rows the
+  backup held unmarked. Pending-deletion and deleted tenants are not copied, but what was already copied
+  stays. `workers/app/src/hosted_reading_export.js`; the privacy policy's wording is its own change.
 - **The operator's own machine**: the second copy of R2 `cyris-hosted-backup`, outside the
   Cloudflare account (ADR-0066). `scripts/pull_hosted_backup.py`, run once a day by a LaunchAgent on a Mac or a systemd timer on Linux
   (`docs/hosted-tenants.md` §11.5), downloads the newest day's exports into one folder per UTC date
@@ -774,12 +789,12 @@ and every path on any other host, is a 404. The Worker has separate doors, each 
 credential, and none opens another: the operator's routes take the Access JWT of an identity
 `CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session, for the
 one reader a tenant has, and a settings write also the form token its page was served with
-(ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); a mailed account
+(ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039), in a header, and `POST /api/read` the same token in its body, the one a beacon can carry; a mailed account
 link's page and press take the link alone, which confirms an export or a deletion for the tenant
 it was mailed for (ADR-0061); `POST /mcp` takes the tenant's MCP token, a bearer the reader makes
 on their settings page or the operator issues, which opens a read-only tool over the tenant's issues to the reader's own AI tool, which
 starts no run and calls no model (ADR-0067), and, for a token marked as managing sources, lists the tenant's sources and adds RSS
-sources by the settings page's rules, the one write the endpoint makes (ADR-0076); `get_digest` takes one optional time, `at`, and reads the newest issue saved at or before it; each answer
+sources by the settings page's rules, the one write to a tenant's settings the endpoint makes (ADR-0076); a `get_digest` that answers an issue also leaves one `reading_views` row of channel `mcp` (ADR-0077); `get_digest` takes one optional time, `at`, and reads the newest issue saved at or before it; each answer
 opens with a block of that instant, the issue and its link, the registry's schedule the tick reads and the
 next issue, and nothing else of the tenant's row (ADR-0068); and the help page, the privacy policy, the terms and the waitlist
 signup take none. **The reader site is at the reader host's root, and no URL names a
@@ -804,9 +819,13 @@ site's, and every other path is one of the Worker's routes or the 404:
                            the shared onboarding wizard, without notify and model, its JSON, and
                            its start of the first issue, queued in the registry (ADR-0064)
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
+POST /api/read             an issue page's reading report, by the vote token in its body, no cookie;
+                           raises the `reading_views` row the page's own `cyris-view` names
+                           (visible time and clicks the larger, layers the union)
 POST /mcp                  the tenant's issues, and for a marked token its sources, for the reader's
                            own AI tool, by the tenant's MCP token, no cookie; stateless Streamable
-                           HTTP (ADR-0067, ADR-0076)
+                           HTTP; an issue answered leaves a `reading_views` row (ADR-0067, ADR-0076,
+                           ADR-0077)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it

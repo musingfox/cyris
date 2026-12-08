@@ -1,0 +1,87 @@
+    <script>
+    // Reading report. A hosted tenant's issue page is served with the id of this reading in a
+    // <meta name="cyris-view">, beside the vote token; a page on Pages, the local server or a
+    // self-hosted Worker has none, and this script then does nothing at all. The report is sent as
+    // the page is hidden or closed, with what it holds so far: the time the reader was there, the
+    // number of distinct external links opened, and the layers shown and read to the end. Every value
+    // is a running total: the server keeps the larger (or, for the layers, the union) of a report
+    // sent twice, so the two events below can both send.
+    (() => {
+        const meta = (name) => document.querySelector('meta[name="' + name + '"]')?.content;
+        if (!meta('cyris-view')) return;
+        // The time the reader was there to read, not the time the page was open: counting runs
+        // while the page is visible and the reader has not gone quiet, and a hidden page adds
+        // nothing. Five minutes with no scroll, key, pointer or touch ends the count at the fifth
+        // minute (that quiet stretch's first five minutes are counted, the rest are not), and the
+        // next input starts it again.
+        // grade A: a reader of a digest item reads for a few minutes between scrolls, and a page
+        // left on screen while its reader is away should not be counted past that.
+        const IDLE_MS = 5 * 60 * 1000;
+        let visibleMs = 0;
+        let shownAt = document.visibilityState === 'visible' ? performance.now() : null;
+        let activeAt = performance.now();
+        // The segment from shownAt, up to the end of the idle allowance that the last input began.
+        const counted = (now) => Math.max(0, Math.min(now, activeAt + IDLE_MS) - shownAt);
+        const pause = () => {
+            if (shownAt === null) return;
+            visibleMs += counted(performance.now());
+            shownAt = null;
+        };
+        const active = () => {
+            const now = performance.now();
+            if (shownAt !== null && now - activeAt > IDLE_MS) {
+                visibleMs += counted(now);
+                shownAt = now;
+            }
+            activeAt = now;
+        };
+        for (const type of ['scroll', 'keydown', 'pointerdown', 'pointermove', 'touchstart', 'touchmove', 'wheel']) {
+            window.addEventListener(type, active, {capture: true, passive: true});
+        }
+        // The external links opened from the page, as the page's own set of addresses: a link
+        // opened twice is one, and the addresses go no further than this set, only its size.
+        // A link of the page's own site (the archive, the settings) is not one, nor is one outside
+        // the issue's <main>, such as the project's link in the footer.
+        const opened = new Set();
+        const open = (e) => {
+            if (e.type === 'auxclick' && e.button !== 1) return;
+            const a = e.target?.closest?.('main a[href]');
+            if (a && /^https?:$/.test(a.protocol) && a.host !== location.host) opened.add(a.href);
+        };
+        document.addEventListener('click', open, true);
+        document.addEventListener('auxclick', open, true);
+        // The layers the page showed and read to the end, told by the layers script by the keys of
+        // its sections (data-layer), which the server takes as they are.
+        const layers = {};
+        document.addEventListener('cyris:layer', (e) => {
+            const {layer, reached, finished} = e.detail;
+            const was = layers[layer] ?? {reached: false, finished: false};
+            layers[layer] = {reached: was.reached || !!reached || !!finished, finished: was.finished || !!finished};
+        });
+        function report() {
+            pause();
+            const view = meta('cyris-view');
+            const token = meta('cyris-vote-token');
+            if (!view || !token) return;
+            try {
+                // A plain string body goes as text/plain, a request the browser sends with no
+                // preflight. A Blob of application/json would be preflighted, and a beacon does not
+                // wait for one, so the report would be lost with no sign of it.
+                navigator.sendBeacon('/api/read', JSON.stringify({
+                    token: token,
+                    view: view,
+                    visible_ms: Math.round(visibleMs),
+                    clicks: opened.size,
+                    layers: layers,
+                }));
+            } catch {}
+        }
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') report();
+            else if (shownAt === null) shownAt = performance.now();
+        });
+        // Firefox fires only visibilitychange when a tab is closed, and a page leaving by a
+        // navigation fires pagehide: both are heard, and the server keeps the larger of what they send.
+        window.addEventListener('pagehide', report);
+    })();
+    </script>

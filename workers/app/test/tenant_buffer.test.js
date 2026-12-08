@@ -331,6 +331,19 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
     expect(urls(bound.TENANT_DB, "alpha")).toEqual(["https://north.test/one"]);
   });
 
+  it("gives a tenant seeded before the reading record existed its reading_views table at the next tick", async () => {
+    await register("alpha");
+    const db = seeded(bound.TENANT_DB, "alpha", ["north"]);
+    db.query("DROP TABLE reading_views");
+    const held = () => db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reading_views'").rows.length === 1;
+    expect(held()).toBe(false);
+    serve({});
+
+    await tick(bound);
+
+    expect(held()).toBe(true);
+  });
+
   it("keeps workers/rss's rules: the retention window, INSERT OR IGNORE and the prune", async () => {
     await register("alpha");
     const db = seeded(bound.TENANT_DB, "alpha", ["north"]);

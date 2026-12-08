@@ -119,6 +119,14 @@ name = "MAIL"
 binding = "BACKUP"
 bucket_name = "cyris-hosted-backup"
 
+# The daily copy of readings (workers/app/src/hosted_reading_export.js): one NDJSON object a day of
+# the readings every tenant's reader opened a day ago, with nothing in it that names a tenant, an
+# issue or a moment. Its own bucket, apart from the backup's, with no lifecycle rule: the copy is kept.
+# The operator creates it before the deploy (docs/hosted-tenants.md).
+[[r2_buckets]]
+binding = "READING"
+bucket_name = "cyris-hosted-reading"
+
 # The MCP endpoint's cap on one tenant's calls (workers/app/src/hosted_mcp.js, ADR-0067), keyed by
 # the tenant its token opens. Cloudflare counts it in each location apart, so it bounds a flood
 # from one place, not a worldwide total. The namespace id is any positive integer no other

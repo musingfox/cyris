@@ -425,3 +425,82 @@ describe("the hosted Worker's page wiring", () => {
     expect(await (await get("bravo")).text()).toBe(page("bravo", "2026-11-18-evening"));
   });
 });
+
+describe("a page's reading record", () => {
+  // A signed-in reader's page: the router's own wiring passes `voteToken`, and a test of the page
+  // alone passes one by hand. `db` wraps alpha's object, its writes of `reading_views` thrown.
+  async function served({ failing, path = "/", method = "GET", voteToken = async () => "token-1" } = {}) {
+    const TENANT_DB = namespace();
+    await seed(TENANT_DB, "alpha");
+    const alpha = TENANT_DB.getByName("alpha");
+    await publish(alpha, "2026-11-18", "morning", { savedAt: "2026-11-18T08:05:00+00:00", tenant: "alpha" });
+    const db = {
+      query: (sql, params) => {
+        if (failing && /reading_views/.test(sql)) throw new Error(failing);
+        return alpha.query(sql, params);
+      },
+    };
+    const request = new Request(`${ORIGIN}${path}`, { method });
+    const response = await serveTenantPage(request, {
+      tenant: "alpha",
+      rest: path,
+      db,
+      deps: { typeScale: { current: async () => 1 }, injectStyle, now: () => new Date("2026-11-19T07:00:00Z") },
+      voteToken,
+    });
+    return { response, text: await response.text(), views: async () => (await alpha.query("SELECT * FROM reading_views", [])).rows };
+  }
+
+  it("is written with the clock the page's deps name, and the page carries its id", async () => {
+    const { response, text, views } = await served();
+
+    const [row] = await views();
+    expect(response.status).toBe(200);
+    expect(text).toContain(`<meta name="cyris-view" content="${row.id}">`);
+    expect(text).toContain('<meta name="cyris-vote-token" content="token-1">');
+    expect(row).toMatchObject({ opened_at: "2026-11-19T07:00:00.000Z", issue_date: "2026-11-18", issue_period: "morning" });
+  });
+
+  it("never fails the page when the write throws: the page is served as it was, with no view meta", async () => {
+    for (const failing of ["SQLITE_FULL: database or disk is full", "no such table: reading_views"]) {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+
+      const { response, text, views } = await served({ failing });
+
+      expect(response.status, failing).toBe(200);
+      expect(text, failing).toContain("<body><a href=");
+      expect(text, failing).toContain('<meta name="cyris-vote-token" content="token-1">');
+      expect(text, failing).not.toContain("cyris-view");
+      expect(await views(), failing).toEqual([]);
+    }
+  });
+
+  it("is not written for a HEAD, a page with no vote token, the archive or a raw page", async () => {
+    for (const options of [{ method: "HEAD" }, { voteToken: null }, { path: "/issues" }, { path: "/20261118-1-raw" }]) {
+      const { response, text, views } = await served(options);
+
+      expect(response.status, JSON.stringify(options)).toBe(200);
+      expect(text).not.toContain("cyris-view");
+      expect(await views(), JSON.stringify(options)).toEqual([]);
+    }
+  });
+
+  it("is not written for an issue with no digests row, though its page is stored", async () => {
+    const TENANT_DB = namespace();
+    await seed(TENANT_DB, "alpha");
+    const alpha = TENANT_DB.getByName("alpha");
+    await alpha.query(UPSERT, ["/2026-11-18-morning.html", page("alpha", "2026-11-18-morning"), HTML, "2026-11-18T08:05:00+00:00"]);
+
+    const response = await serveTenantPage(new Request(`${ORIGIN}/20261118-1`), {
+      tenant: "alpha",
+      rest: "/20261118-1",
+      db: alpha,
+      deps: { typeScale: { current: async () => 1 }, injectStyle },
+      voteToken: async () => "token-1",
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain("cyris-view");
+    expect((await alpha.query("SELECT * FROM reading_views", [])).rows).toEqual([]);
+  });
+});

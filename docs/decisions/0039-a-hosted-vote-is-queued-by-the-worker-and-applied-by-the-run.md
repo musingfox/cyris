@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted vote is queued by the Worker from a page token, and applied by the tenant's run
 
+> Amended by [ADR-0077](0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md) (2026-12-08): a page with a token may reach two URLs, `/api/vote` and `/api/read`, not one, and the token also authenticates the page's reading report.
+
 > Superseded in part by [ADR-0065](0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)
 > (2026-12-02). A vote from the onboarding wizard's votes step may name an article only the
 > tenant's RSS buffer holds, which the run stores before it applies the vote, so *The article must

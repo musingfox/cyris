@@ -65,7 +65,8 @@ const page = (tenant, slug) =>
 
 // A page served to a session carries its vote token in a <meta> (hosted_vote.test.js); the page
 // itself is what a test compares.
-const withoutVoteToken = (html) => html.replace(/<meta name="cyris-vote-token" content="[^"]+">/, "");
+// So does the reading record's id, <meta name="cyris-view"> (hosted_vote.test.js).
+const withoutVoteToken = (html) => html.replace(/<meta name="cyris-(?:vote-token|view)" content="[^"]+">/g, "");
 
 const UPSERT =
   "INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, ?, ?) " +

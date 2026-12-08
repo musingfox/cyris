@@ -27,6 +27,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, each tenant keeps a record of how its reader reads: when an issue was
+  opened, how long it was on screen, which of the three layers were reached and finished, how many
+  links were opened, and each issue an AI tool read over MCP. It holds no address. A de-identified
+  copy goes to a second R2 bucket, `cyris-hosted-reading`, which must exist before a deploy. The
+  privacy policy says so. A self-hosted or local install records nothing (ADR-0077).
 - On a hosted deployment, a reader's own AI tool can read their digest over MCP at the reader
   host's `/mcp`, with their tenant's token. The reader makes, replaces and revokes it under
   Settings > Account > `AI tool access (MCP)`, which shows a new token once with the line that

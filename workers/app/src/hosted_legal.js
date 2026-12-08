@@ -151,6 +151,7 @@ function privacyBody(t) {
           t("privacy.deletion_left_logs"),
           t("privacy.deletion_left_outside"),
           t("privacy.deletion_left_runs"),
+          t("privacy.deletion_left_deidentified"),
           t("privacy.deletion_left_access"),
         ]) +
         paragraph(t("privacy.deletion_copy")) +

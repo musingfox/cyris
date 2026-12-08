@@ -659,7 +659,7 @@
             {#- Pebble: one card per read or follow article, the one place a source is named. -#}
             {%- if layers.pebbles %}
 
-            <section class="section" data-layer-words='{{ layer_words(t("layer.stories"), t("digest.count_stories", count=layers.pebbles | length)) }}'>
+            <section class="section" data-layer="stories" data-layer-words='{{ layer_words(t("layer.stories"), t("digest.count_stories", count=layers.pebbles | length)) }}'>
                 <h2 class="section-tag"><span class="label">{{ t("layer.stories") }}</span></h2>
                 <div class="featured-grid" lang="{{ content_lang }}">
                     {% for pebble in layers.pebbles %}{% set item = pebble.item %}
@@ -706,7 +706,7 @@
                 the dialog repeats the card's vote, so either one votes on the same topic. -#}
             {%- if layers.sand %}
 
-            <section class="section" data-layer-words='{{ layer_words(t("layer.topics"), t("digest.count_topics", count=layers.sand | length)) }}'>
+            <section class="section" data-layer="topics" data-layer-words='{{ layer_words(t("layer.topics"), t("digest.count_topics", count=layers.sand | length)) }}'>
                 <h2 class="section-tag"><span class="label">{{ t("layer.topics") }}</span></h2>
                 <div class="sand-grid">
                 {% for sand in layers.sand %}
@@ -751,7 +751,7 @@
             {#- Water: one row per topic of one article and per headline. -#}
             {%- if layers.water %}
 
-            <section class="section" data-layer-words='{{ layer_words(t("layer.glance"), t("digest.count_glance", count=layers.water | length)) }}'>
+            <section class="section" data-layer="glance" data-layer-words='{{ layer_words(t("layer.glance"), t("digest.count_glance", count=layers.water | length)) }}'>
                 <h2 class="section-tag"><span class="label">{{ t("layer.glance") }}</span></h2>
                 <div class="headlines-compact" lang="{{ content_lang }}">
                     {% for water in layers.water %}{% set item = water.item %}
@@ -772,6 +772,8 @@
     </div>
     {% include "_promote_script.html.j2" %}
     {% if source_marks %}{% include "_source_review_script.html.j2" %}{% endif %}
+    {#- The reading script goes before the layers script, which tells it of the layer shown on load. -#}
+    {% include "_reading_script.html.j2" %}
     {% include "_layers_script.html.j2" %}
     {% include "_topic_dialog_script.html.j2" %}
     {% include "_probe_script.html.j2" %}

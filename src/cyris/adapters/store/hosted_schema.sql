@@ -67,3 +67,40 @@ CREATE TABLE IF NOT EXISTS hosted_votes (
     vote TEXT NOT NULL,
     ts TEXT NOT NULL
 );
+
+-- The tenant's reading record: one row for each time its reader opened one of its issue pages, which
+-- the hosted Worker writes as it serves the page (workers/app/src/hosted_pages.js), and for each
+-- time its AI tool was answered an issue by get_digest over MCP (tenant_reads.js
+-- `recordMcpReading`, which keeps `visible_ms`, `clicks` and `layers` at their defaults). A page's row is updated when
+-- the page reports back (workers/app/src/hosted_read.js, POST /api/read). `id` is a random value the
+-- page carries in its <meta name="cyris-view">, so a report names its own row and no other.
+-- `channel` is where the issue was read ('page' or 'mcp'). `issue_date`, `issue_period` and `issue_saved_at`
+-- are copied from the issue's `digests` row as the page was served: a rerun overwrites that row's
+-- `saved_at`, so a row that only pointed at it would lose which save the reader saw. `opened_at` and
+-- `updated_at` are the Worker's clock (UTC ISO), never the page's. `visible_ms` is the time the
+-- page was on screen with its reader not idle for five minutes; `clicks` is how many distinct
+-- external links the reader opened from it, a count that holds no address. Both only grow: a report
+-- resent keeps the larger value. `layers` is a JSON object, `{}` until the page reports one, keyed
+-- by the digest's three layers (`stories`, `topics`, `glance`), each `{"reached": bool,
+-- "finished": bool}`: shown at all, and read to its bottom. A flag set true stays true, as the
+-- Worker keeps the union of its reports. A Worker writes at most 50 rows of channel 'page' for a
+-- tenant in a UTC day (hosted_pages.js), and at most one row of channel 'mcp' for the same tenant,
+-- issue and UTC day (tenant_reads.js). `copied_at` is when the daily copy to R2 took the row
+-- (tenant_reads.js `takeReadings`), NULL until then; it is set before the copy is written, so in
+-- normal running, and when the tick is run again, a row is copied once and a failed write loses it
+-- rather than repeating it. A restore of a backup into a tenant brings back the `copied_at` the
+-- backup held, so a row the backup took before it was marked is copied again. Only a hosted tenant's
+-- object holds it.
+CREATE TABLE IF NOT EXISTS reading_views (
+    id TEXT PRIMARY KEY,
+    channel TEXT NOT NULL,
+    issue_date TEXT NOT NULL,
+    issue_period TEXT NOT NULL,
+    issue_saved_at TEXT NOT NULL,
+    opened_at TEXT NOT NULL,
+    visible_ms INTEGER NOT NULL DEFAULT 0,
+    clicks INTEGER NOT NULL DEFAULT 0,
+    layers TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    copied_at TEXT
+);
