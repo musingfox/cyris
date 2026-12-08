@@ -1,0 +1,34 @@
+{
+  "title": "Operator dashboard · Cyris",
+  "heading": "Operator dashboard",
+  "intro": "AI spend and allowance of {month}, a UTC month. Digest times are in each tenant's own zone; invitation and waitlist times are UTC.",
+  "none": "None.",
+  "tenants": {
+    "name": "Tenants",
+    "columns": [
+      "Tenant",
+      "Status",
+      "Digest times",
+      "Time zone",
+      "Last run",
+      "Result",
+      "AI spend / allowance"
+    ]
+  },
+  "invites": {
+    "name": "Pending invitations",
+    "columns": [
+      "Email",
+      "Invited"
+    ]
+  },
+  "waitlist": {
+    "name": "Waitlist",
+    "columns": [
+      "Email",
+      "Note",
+      "Language",
+      "Joined"
+    ]
+  }
+}

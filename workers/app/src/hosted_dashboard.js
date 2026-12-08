@@ -4,6 +4,7 @@
 // it, with no script, form or write. Every value is escaped: the waitlist's are outsiders' own.
 // No workerd-only imports: vitest runs this under Node.
 
+import TEXT from "./hosted_dashboard.json";
 import { registrySchedule } from "./run_queue.js";
 import BUILT from "./shared_settings.build.json";
 
@@ -32,10 +33,10 @@ let styleHash;
 // A registry stamp, `YYYY-MM-DDTHH:MM:SS+00:00`, to the minute.
 const minute = (stamp) => stamp.slice(0, 16).replace("T", " ");
 
-function table(name, columns, rows) {
+function table({ name, columns }, rows) {
   const body = rows.length
     ? rows.map((row) => `<tr>${row.map((value) => `<td>${escape(value)}</td>`).join("")}</tr>`).join("")
-    : `<tr><td colspan="${columns.length}">None.</td></tr>`;
+    : `<tr><td colspan="${columns.length}">${TEXT.none}</td></tr>`;
   return (
     `<section><h2 class="heading">${name} (${rows.length})</h2><div class="panel"><table>` +
     `<thead><tr>${columns.map((column) => `<th class="label" scope="col">${column}</th>`).join("")}</tr></thead>` +
@@ -61,22 +62,16 @@ export async function dashboardPage({ month, tenants, invites, waitlist }) {
   const html =
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">' +
-    `<title>Operator dashboard · Cyris</title><style>${STYLE}</style></head><body><main class="page">` +
-    '<div class="page-head"><h1 class="display">Operator dashboard</h1>' +
-    `<p class="small">AI spend and allowance of ${escape(month)}, a UTC month. Digest times are in each tenant's own zone; invitation and waitlist times are UTC.</p></div>` +
+    `<title>${TEXT.title}</title><style>${STYLE}</style></head><body><main class="page">` +
+    `<div class="page-head"><h1 class="display">${TEXT.heading}</h1>` +
+    `<p class="small">${TEXT.intro.replace("{month}", escape(month))}</p></div>` +
+    table(TEXT.tenants, tenants.map(tenantRow)) +
     table(
-      "Tenants",
-      ["Tenant", "Status", "Digest times", "Time zone", "Last run", "Result", "AI spend / allowance"],
-      tenants.map(tenantRow),
-    ) +
-    table(
-      "Pending invitations",
-      ["Email", "Invited"],
+      TEXT.invites,
       invites.map((invite) => [invite.email, minute(invite.created_at)]),
     ) +
     table(
-      "Waitlist",
-      ["Email", "Note", "Language", "Joined"],
+      TEXT.waitlist,
       waitlist.map((entry) => [entry.email, entry.note, entry.language, minute(entry.created_at)]),
     ) +
     "</main></body></html>";
