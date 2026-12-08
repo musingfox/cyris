@@ -49,6 +49,7 @@ KEYS = (
     "PageDown",
     "End",
     "n",
+    "Escape",
 )
 HEIGHT = 900
 # The UI spec's tap area (§4): the least a target takes taps over, each way.
@@ -492,6 +493,7 @@ const KEY_EVENTS = {
   'PageDown': { code: 'PageDown', windowsVirtualKeyCode: 34 },
   'End': { code: 'End', windowsVirtualKeyCode: 35 },
   'n': { code: 'KeyN', windowsVirtualKeyCode: 78, text: 'n' },
+  'Escape': { code: 'Escape', windowsVirtualKeyCode: 27 },
 };
 // A held key repeats about this often, as a desktop's default auto-repeat does.
 const REPEAT_MS = 33;

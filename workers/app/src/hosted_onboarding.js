@@ -7,7 +7,8 @@
 //
 //   GET  /onboarding                    the wizard, in the catalog the tenant's output language reaches
 //   GET  /api/onboarding/headlines      the opening's sample headlines
-//   GET  /api/onboarding/feeds          the catalog and its topics, while the tenant has no source
+//   GET  /api/onboarding/feeds          the catalog and its topics, while the tenant has no issue
+//                                       yet, or no source
 //   POST /api/onboarding/feed-check     {url, taken}: a feed the catalog lacks, checked and named,
 //                                       while the tenant has no issue yet
 //   POST /api/onboarding/cards          the tenant's feeds polled now, and the vote cards dealt from its buffer
@@ -138,14 +139,19 @@ function servePage(request, tag, form, token) {
 }
 
 // `GET /api/onboarding/feeds` in TriageServer's shape (`_handle_get_onboarding_feeds`): the catalog
-// and its topics, labelled in the tenant's words, only while the tenant waits for onboarding. Once
-// it has a source, more are added one at a time on the settings page.
-function feedsAnswer(t, listed) {
+// and its topics, labelled in the tenant's words, until the tenant's first issue, so a reader
+// can pick by hand after their AI tool has added some (ADR-0076), and whenever it waits for
+// onboarding. After it, more are added one at a time on the settings page.
+async function feedsAnswer(t, db) {
+  const listed = await db.sourceList();
   const awaiting = awaitingOnboarding(listed);
+  const closed = awaiting || listed === null ? null : await onboardingClosed(t, db);
+  if (closed?.status === 503) return closed;
+  const offered = listed !== null && !closed;
   return json({
     awaiting,
-    topics: awaiting ? FEED_CATALOG.topics.map(({ id }) => ({ id, label: t(`onboarding_topic.${id}`) })) : [],
-    feeds: awaiting ? FEED_CATALOG.feeds : [],
+    topics: offered ? FEED_CATALOG.topics.map(({ id }) => ({ id, label: t(`onboarding_topic.${id}`) })) : [],
+    feeds: offered ? FEED_CATALOG.feeds : [],
   });
 }
 
@@ -433,7 +439,7 @@ export async function handleOnboarding(
   if (pending) return refused(t("account.refused_pending"), 409, { reason: "deletion_pending" });
   if (path === ONBOARDING_PAGE) return servePage(request, tag, formToken, voteToken && request.method === "GET" ? await voteToken() : null);
   if (path === HEADLINES_API) return json({ headlines: HEADLINES.headlines });
-  if (path === FEEDS_API) return feedsAnswer(t, await db.sourceList());
+  if (path === FEEDS_API) return feedsAnswer(t, db);
   if (path === FIRST_ISSUE_API) return firstIssue(t, db, await registryRow(), now());
   // A same-origin fetch only, with the page's form token, as every settings write (ADR-0060).
   if (!sameOrigin(request)) return refused(refusalText(t, { reason: "cross_origin" }), STATUS.cross_origin, { reason: "cross_origin" });

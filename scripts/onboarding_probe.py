@@ -59,6 +59,7 @@ from css_computed import find_browser
 from cyris.adapters.fetch.feed_check import FeedChecker
 from cyris.adapters.fetch.onboarding_cards import OnboardingArticles, draw_cards
 from cyris.adapters.fetch.rss_worker_source import POLL_CONCURRENCY, POLL_FEED_TIMEOUT_SECONDS
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.config import GRADE_D_KEYS, SETTINGS_FIELDS, STARTING_VALUES
 from cyris.diagnostics.doctor import Check as DoctorCheck
 from cyris.domain.models import Article, ArticleState, Lane, SourceConfig
@@ -67,6 +68,7 @@ from cyris.entrypoints.triage_server import (
     TriageServer,
     load_onboarding_feeds,
     load_onboarding_topics,
+    render_onboarding_page,
 )
 from cyris.i18n import translator
 from cyris.service_layer.prompts import _language_names
@@ -99,6 +101,13 @@ KINDS = (
     "trial",
     "model-skipped",
     "zh-hant",
+    "hosted",
+    "hosted-largest",
+    "hosted-held",
+    "hosted-read-only",
+    "hosted-has-pick",
+    "hosted-first-issue",
+    "hosted-zh",
 )
 
 # What the reader types, and what each step must then store.
@@ -186,6 +195,7 @@ FIXTURE_VALUES = {
     "trial": _ANSWERED | {"llm_provider.provider": "none", "llm_provider.model": ""} | TRIAL_PUSHED,
     "model-skipped": _ANSWERED,
     "zh-hant": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
+    "hosted-zh": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
 }
 # The LLM key the probe's environment holds, and the ones it clears, so which
 # provider the model step offers does not depend on the reviewer's own shell.
@@ -323,6 +333,7 @@ RUN_ENDS = {
     "first-issue-slow": [],
     "first-issue-fails": ["error", "ok"],
     "first-issue-early": ["ok"],
+    "hosted-first-issue": ["ok"],
 }
 # How long a check waits for the page to read a run's row: the page reads every
 # 5 seconds (POLL_MS in onboarding.js).
@@ -443,6 +454,9 @@ class FakeSourceStore:
         self.writes.append(source)
         self.sources[source.name] = source
 
+    def delete(self, name: str) -> bool:
+        return self.sources.pop(name, None) is not None
+
 
 class FakeArticleStore:
     """Stands in for `D1ArticleStore`, keeping each row's state and stamp by URL.
@@ -550,6 +564,88 @@ class Fixture:
     runs: list[str] = field(default_factory=list)
     # The body of each POST /api/sources, as the page sent it, in order.
     posted: list[dict] = field(default_factory=list)
+    # The body of each POST /api/account/mcp, on a `hosted` one.
+    tokens: list[dict] = field(default_factory=list)
+
+
+# An MCP token as the hosted Worker would make one, which no page may keep.
+MCP_TOKEN = "cyris_mcp_probe_secret"
+MCP_ENDPOINT = "https://app.cyris.example/mcp"
+
+
+def add_hosted_routes(app: web.Application, fixture: Fixture, kind: str) -> None:
+    """The hosted Worker's answers the wizard reads there and TriageServer has none of: the MCP
+    token, and the feed list offered beside a source. `POST /probe/agent` stands in for the
+    reader's AI tool, adding list entries, by name, or others, whole, to the table over MCP;
+    `POST /probe/session` ends the reader's session or begins it again, and a GET without one is
+    sent to sign in."""
+    held = {"hosted-held": True, "hosted-read-only": False}
+    token = (
+        {"created_at": "2026-10-19T02:00:00+00:00", "manages_sources": held[kind]}
+        if kind in held
+        else None
+    )
+
+    async def read_token(request: web.Request) -> web.Response:
+        return web.json_response(
+            {"ok": True, "token": token, "time_zone": "Asia/Taipei", "endpoint": MCP_ENDPOINT}
+        )
+
+    async def make_token(request: web.Request) -> web.Response:
+        nonlocal token
+        body = await request.json()
+        fixture.tokens.append(body)
+        if token and not body["replace"]:
+            refusal = {"ok": False, "reason": "mcp_held", "error": "Reload this page."}
+            return web.json_response(refusal, status=409)
+        replaced = token is not None
+        token = {"created_at": "2026-10-20T02:00:00+00:00", "manages_sources": True}
+        command = (
+            f'claude mcp add cyris {MCP_ENDPOINT} --header "Authorization: Bearer {MCP_TOKEN}"'
+        )
+        return web.json_response(
+            {
+                "ok": True,
+                "token": MCP_TOKEN,
+                "endpoint": MCP_ENDPOINT,
+                "command": command,
+                "replaced": replaced,
+                "note": "Token made.",
+            }
+        )
+
+    async def agent_adds(request: web.Request) -> web.Response:
+        for added in await request.json():
+            entry = added if isinstance(added, dict) else {e["name"]: e for e in FEEDS}[added]
+            fixture.sources.sources[entry["name"]] = SourceConfig.model_validate(entry)
+        return web.json_response({"ok": True})
+
+    signed_in = True
+
+    async def sign(request: web.Request) -> web.Response:
+        nonlocal signed_in
+        signed_in = await request.json()
+        return web.json_response({"ok": True})
+
+    @web.middleware
+    async def ask_sign_in(request: web.Request, handler):
+        if not signed_in and request.method == "GET" and request.path.startswith("/api/"):
+            raise web.HTTPFound("/login")
+        return await handler(request)
+
+    @web.middleware
+    async def offer_feeds(request: web.Request, handler):
+        if request.path != "/api/onboarding/feeds":
+            return await handler(request)
+        topics = [{"id": key, "label": label} for key, label in LABELS.items()]
+        awaiting = not fixture.sources.sources
+        return web.json_response({"awaiting": awaiting, "topics": topics, "feeds": FEEDS})
+
+    app.middlewares.extend([offer_feeds, ask_sign_in])
+    app.router.add_post("/probe/session", sign)
+    app.router.add_get("/api/account/mcp", read_token)
+    app.router.add_post("/api/account/mcp", make_token)
+    app.router.add_post("/probe/agent", agent_adds)
 
 
 def build_fixture(kind: str) -> Fixture:
@@ -576,7 +672,11 @@ def build_fixture(kind: str) -> Fixture:
     model step answered and `TRIAL_PUSHED` stored, as a trial's first boot leaves it;
     `model-skipped` has the same answers, none of the tuned settings and `A_SOURCE`.
     `zh-hant` is `empty` storing zh-Hant, the one language here with a UI catalog
-    of its own, so its page is worded in Chinese.
+    of its own, so its page is worded in Chinese. The `hosted` ones serve the hosted Worker's
+    wizard with its import from an AI tool (`add_hosted_routes`), over an empty table:
+    `hosted-largest` at the largest type size, `hosted-held` with an MCP token that manages
+    sources and `hosted-read-only` with one that does not, `hosted-has-pick` with the first of
+    `PICKS` in the table, `hosted-first-issue` as `first-issue`, and `hosted-zh` as `zh-hant`.
     """
     if kind not in KINDS:
         raise ValueError(f"unknown fixture {kind!r}")
@@ -584,7 +684,13 @@ def build_fixture(kind: str) -> Fixture:
     table = {"Simon Willison": A_SOURCE} if kind == "has-sources" else {}
     if kind.startswith("cards"):
         table = dict(CARDS_TABLE)
-    if kind.startswith("first-issue") or kind in ("model-skipped", "no-timezone", "unlisted"):
+    if kind == "hosted-has-pick":
+        table = {PICKS[0]["name"]: SourceConfig.model_validate(PICKS[0])}
+    if kind.startswith(("first-issue", "hosted-first-issue")) or kind in (
+        "model-skipped",
+        "no-timezone",
+        "unlisted",
+    ):
         table = {A_SOURCE.name: A_SOURCE}
     run_log = None if kind == "partial" else FakeRunLog()
     refuse = {REFUSED["name"]} if kind == "refuses-one" else set()
@@ -606,6 +712,10 @@ def build_fixture(kind: str) -> Fixture:
         # The wizard runs on a local install, whose store is the SQLite file (ADR-0044).
         store_is_local=articles is not None,
     )
+    if kind.startswith("hosted"):
+        server._onboarding_page = lambda language: render_onboarding_page(
+            language, READER_SITE_LINKS, ("notify", "model"), agent_import=True
+        )
     if kind.endswith("-largest"):
         render = server._onboarding_page
         server._onboarding_page = lambda language: at_largest_type_scale(render(language))
@@ -621,6 +731,8 @@ def build_fixture(kind: str) -> Fixture:
         return await handler(request)
 
     server._app.middlewares.append(record_posts)
+    if kind.startswith("hosted"):
+        add_hosted_routes(server._app, fixture, kind)
     ends = list(RUN_ENDS.get(kind, []))
 
     # The app Worker's `POST /run?period=&date=`, which the container does not
@@ -1102,6 +1214,40 @@ const voteSimilaritySaved = async () => {
   await waitFor(() => performance.getEntriesByType("resource")
     .some((e) => e.name.endsWith("/api/settings/vote-similarity")), "the vote similarity save");
   await sleep(100);
+};
+// The hosted import dialog: the view it shows, what it lists, and the AI tool adding sources.
+const BASELINE = "cyris-onboarding-agent-baseline";
+const agentView = () => $$("#o-agent [data-view]").find(visible)?.dataset.view;
+const onView = (name, ms) => waitFor(() => agentView() === name, `the ${name} view`, ms);
+const waysShown = () => visible($("#o-ways"));
+const dialogOpen = () => $("#o-agent").open;
+// Open, its sources read once, so an import is told from what was held.
+const openImport = async (id = "o-way-agent") => {
+  await waitFor(() => visible($(`#${id}`)), id);
+  press(id);
+  await waitFor(() => dialogOpen() && sessionStorage.getItem(BASELINE), "the import dialog");
+};
+const tokenRead = () => waitFor(() => ["create", "replace"]
+  .some((one) => visible($(`#o-agent-${one}`))), "the token's state");
+const makeToken = async () => {
+  await tokenRead();
+  press("o-agent-create");
+  await waitFor(() => $("#o-agent-token").textContent, "the token");
+};
+const tell = (url, body) => fetch(url, {method: "POST",
+  headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+const agentAdds = (...entries) => tell("/probe/agent", entries);
+const agentSays = () => visible($("#o-agent-result")) ? $("#o-agent-result").textContent : "";
+const rowOf = (name) => $$("#o-agent-list li").find((li) => $(".name", li).textContent === name);
+const removeRow = (name) => [1, 2].forEach(() => $("button", rowOf(name)).click());
+const comeBack = () => window.dispatchEvent(new Event("focus"));
+const imported = () => $$("#o-agent-list .name").map((el) => el.textContent);
+const importOf = async (...entries) => {
+  await agentAdds(...entries);
+  // A read already out may have left before the tool added them.
+  await sleep(100);
+  comeBack();
+  await onView("confirm", 8000);
 };
 """.replace("RUN_READ_MS", str(RUN_READ_MS))
 )
@@ -4355,6 +4501,1133 @@ _CHECKS += [
     largest_twin(check, check.id + "-largest", "empty-largest")
     for check in _CHECKS
     if check.id in ("the-opening-fits-390", "the-opening-fits-1280x800")
+]
+
+A_PICK, B_PICK = json.dumps(PICKS[0]["name"]), json.dumps(PICKS[1]["name"])
+# The dialog's timer never fires, so only a return to the tab reads the sources.
+NO_TIMER = """{
+const real = window.setInterval;
+window.setInterval = (fn, ms, ...rest) => ms === 5000 ? 0 : real(fn, ms, ...rest);
+}"""
+# The tab can be put behind another: `window.__hide(true)`.
+HIDEABLE = """{
+let hidden = false;
+Object.defineProperty(document, "hidden", {get: () => hidden});
+window.__hide = (on) => { hidden = on; document.dispatchEvent(new Event("visibilitychange")); };
+}"""
+# A sabotage: the page hears nothing of the tab coming back.
+DEAF_TO_RETURN = """{
+const drop = new Set(["visibilitychange", "focus"]);
+for (const target of [document, window]) {
+  const real = target.addEventListener;
+  target.addEventListener = (type, ...rest) => {
+    if (!drop.has(type)) real.call(target, type, ...rest);
+  };
+}
+}"""
+
+
+def sources_answer(how: str) -> str:
+    """A preload: GET /api/sources answers `how`, a promise or null for the server's own."""
+    return f"""{{
+const realFetch = window.fetch;
+window.fetch = (input, init) => {{
+  const read = String(input) === "/api/sources" && !(init && init.method);
+  return (read && ({how})) || realFetch(input, init);
+}};
+}}"""
+
+
+# A sabotage: a removal is answered as done and never sent.
+DELETE_UNSENT = """{
+const realFetch = window.fetch;
+window.fetch = (input, init) => init && init.method === "DELETE"
+  ? Promise.resolve(new Response('{"ok": true}')) : realFetch(input, init);
+}"""
+
+
+def _tokens(*bodies: dict) -> Callable[[Fixture], str | None]:
+    """A receipt: POST /api/account/mcp took exactly these bodies."""
+    return lambda fixture: (
+        None if fixture.tokens == list(bodies) else f"token posts: {fixture.tokens}"
+    )
+
+
+def _table(*entries: dict) -> Callable[[Fixture], str | None]:
+    """A receipt: the table holds exactly these sources."""
+    wanted = {entry["name"] for entry in entries}
+    return lambda fixture: (
+        None if set(fixture.sources.sources) == wanted else f"table: {set(fixture.sources.sources)}"
+    )
+
+
+_EN = translator("en")
+_CHECKS += [
+    Check(
+        id="hosted-sources-opens-on-two-equal-ways",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="await loaded(); await feedsDrawn();",
+        script="""
+            const ways = $$("#o-ways .way").filter(visible).map((el) => el.getBoundingClientRect());
+            expect(ways.length === 2, `ways: ${ways.length}`);
+            expect(ways[0].width === ways[1].width && ways[0].height === ways[1].height
+              && ways[0].top === ways[1].top, "the two differ in size or place");
+            expect(!topicsScreen() && !feedsScreen(), "the list shows too");
+            expect(!visible($("#o-next")) && visible($("#o-skip")), "Next shows or Skip does not");
+            press("o-skip");
+            await onStep("votes");
+        """,
+        sabotage="""$("#o-way-agent").style.padding = "40px";
+            $("#o-way-self").style.alignSelf = "start";""",
+    ),
+    Check(
+        id="a-local-sources-step-has-no-ways-and-no-import",
+        fixture="empty",
+        path=f"{PAGE}#sources",
+        act="await loaded(); await feedsDrawn();",
+        script="""
+            expect(!$("#o-ways") && !$("#o-agent") && !$("#o-more"), "an import is in the page");
+            expect(topicsScreen() && visible($("#o-next")), "the topics are not the first screen");
+            const asked = performance.getEntriesByType("resource").map((e) => e.name);
+            expect(!asked.some((url) => /api\\/(account|sources)/.test(url)), `asked: ${asked}`);
+            location.hash = "sources/topics";
+            await onStep("basics");
+        """,
+        sabotage="""const planted = document.createElement("p");
+            planted.id = "o-agent";
+            document.body.append(planted);""",
+    ),
+    Check(
+        id="hosted-pick-myself-walks-to-the-feeds-and-back",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await loaded(); await feedsDrawn();
+            press("o-way-self");
+            await waitFor(topicsScreen, "the topics");
+            ctx.hashes = [location.hash];
+            ctx.focus = document.activeElement.tagName;
+            press("o-next");
+            await waitFor(feedsScreen, "the feeds");
+            ctx.hashes.push(location.hash);
+            press("o-back");
+            await waitFor(topicsScreen, "the topics");
+            ctx.hashes.push(location.hash);
+            press("o-back");
+            await waitFor(waysShown, "the ways");
+            ctx.hashes.push(location.hash);
+        """,
+        script="""
+            const wanted = ["#sources/topics", "#sources/feeds", "#sources/topics", "#sources"];
+            expect(same(ctx.hashes, wanted), `hashes: ${ctx.hashes}`);
+            expect(ctx.focus === "H2", `focus: ${ctx.focus}`);
+            expect(!topicsScreen(), "the topics still show");
+        """,
+        sabotage="""$("#o-topics-screen").hidden = false;""",
+    ),
+    Check(
+        id="hosted-shows-a-held-feed-as-added-and-does-not-post-it",
+        fixture="hosted-has-pick",
+        path=f"{PAGE}#sources/topics",
+        act=f"""
+            await loaded(); await feedsDrawn();
+            {_feeds_of(*dict.fromkeys(e["topics"][0] for e in PICKS))}
+            ctx.held = rowNamed({A_PICK}).textContent;
+            ctx.disabled = $("input", rowNamed({A_PICK})).disabled;
+            ctx.none = $("#o-picked").textContent;
+            pick({B_PICK});
+            ctx.one = $("#o-picked").textContent;
+            press("o-next");
+            await onStep("votes");
+        """,
+        script="""
+            expect(ctx.none.startsWith("0 ") && ctx.one.startsWith("1 "), `${ctx.none} ${ctx.one}`);
+            expect(ctx.disabled && ctx.held.includes("Added"), `held row: ${ctx.held}`);
+        """,
+        sabotage_preload=sources_answer("""Promise.resolve(new Response('{"sources": []}'))"""),
+        receipt=lambda fixture: (
+            None if fixture.posted == [as_posted(PICKS[1])] else f"posted: {fixture.posted}"
+        ),
+    ),
+    Check(
+        id="import-with-no-token-makes-one-and-links-without-it",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            ctx.before = [$("#o-agent-state").textContent, $("#o-agent-next").disabled];
+            await makeToken();
+        """,
+        script=f"""
+            expect(same(ctx.before, [{json.dumps(_EN("mcp_token.none"))}, true]),
+              `${{ctx.before}}`);
+            expect($("#o-agent-token").textContent === {json.dumps(MCP_TOKEN)}, "no token shown");
+            const link = $("#o-agent-open");
+            const url = new URL(link.href);
+            expect(url.origin + url.pathname === "https://claude.ai/customize/connectors"
+              && url.searchParams.get("connectorUrl") === {json.dumps(MCP_ENDPOINT)}
+              && url.searchParams.get("connectorName") === "Cyris"
+              && url.searchParams.get("modal") === "add-custom-connector", link.href);
+            expect(!link.href.includes("cyris_mcp_"), "the link holds the token");
+            expect(link.target === "_blank" && link.rel.includes("noopener"), "not a new tab");
+            expect(!$("#o-agent-next").disabled, "Next is shut");
+            expect(!visible($("#o-agent-command")), "the Claude Code line shows on Claude web");
+            $('[data-tool="code"]').click();
+            expect($("#o-agent-command").textContent.includes({json.dumps(MCP_TOKEN)})
+              && visible($("#o-agent-command")) && !visible(link), "no Claude Code line");
+        """,
+        sabotage="""$("#o-agent-open").href += "&token=cyris_mcp_x";""",
+        receipt=_tokens({"replace": False}),
+    ),
+    Check(
+        id="import-with-a-token-goes-straight-on",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            press("o-agent-replace");
+            ctx.warned = $("#o-agent-result").textContent;
+        """,
+        script=f"""
+            expect(ctx.warned === {json.dumps(_EN("mcp_token.replace_warning"))}, ctx.warned);
+            expect(!visible($("#o-agent-create")) && visible($("#o-agent-held")), "wrong state");
+            press("o-agent-next");
+            await onView("prompt");
+            expect(visible($("#o-agent-prompt-first")) && !visible($("#o-agent-prompt-more")),
+              "not the first import's prompt");
+            press("o-agent-next");
+            await onView("wait");
+            press("o-agent-back");
+            await onView("prompt");
+        """,
+        sabotage="""$("#o-agent-next").disabled = true;""",
+        receipt=_tokens(),
+    ),
+    Check(
+        id="import-with-a-read-only-token-must-replace-it-by-two-presses",
+        fixture="hosted-read-only",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            ctx.shut = $("#o-agent-next").disabled;
+            ctx.state = $("#o-agent-state").textContent;
+            press("o-agent-replace");
+            ctx.armed = $("#o-agent-replace").textContent;
+            await sleep(100);
+            ctx.early = $("#o-agent-token").textContent;
+            press("o-agent-replace");
+            await waitFor(() => $("#o-agent-token").textContent, "the token");
+        """,
+        script=f"""
+            expect(ctx.shut && ctx.early === "", `next shut: ${{ctx.shut}}, token: ${{ctx.early}}`);
+            expect(ctx.state.includes("read issues only"), ctx.state);
+            expect(ctx.armed === {json.dumps(_EN("mcp_token.confirm_replace"))}, ctx.armed);
+            expect(!$("#o-agent-next").disabled, "Next is still shut");
+            expect(visible($("#o-agent-readd")), "nothing says to add the connector again");
+        """,
+        sabotage_preload=rewrite_post("/api/account/mcp", "body.replace = false;"),
+        receipt=_tokens({"replace": True}),
+    ),
+    Check(
+        id="import-token-is-gone-once-the-dialog-closes",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        focused=True,
+        act="await openImport(); await makeToken();",
+        gestures=({"key": "Escape"}, {"wait": 200}),
+        script="""
+            const kept = [document.documentElement.outerHTML, location.href, document.cookie,
+              ...[localStorage, sessionStorage].map((store) => JSON.stringify({...store}))];
+            expect(!kept.some((text) => text.includes("cyris_mcp_")), "the token is kept");
+            expect(!dialogOpen() && location.hash === "#sources", location.hash);
+        """,
+        sabotage="""sessionStorage.setItem("kept", $("#o-agent-token").textContent);""",
+    ),
+    Check(
+        id="import-token-answered-after-the-close-is-dropped",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload="""{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {
+  const answer = await realFetch(input, init);
+  if (init && init.method === "POST" && String(input) === "/api/account/mcp") {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    window.__answered = true;
+  }
+  return answer;
+};
+}""",
+        act="""
+            await openImport();
+            await tokenRead();
+            press("o-agent-create");
+            press("o-agent-close");
+            await waitFor(() => window.__answered, "the late token");
+            await sleep(100);
+        """,
+        script="""
+            expect(!document.documentElement.outerHTML.includes("cyris_mcp_"), "the token is kept");
+        """,
+        sabotage="""$("#o-agent-token").textContent = "cyris_mcp_x";""",
+    ),
+    Check(
+        id="import-is-found-by-the-poll-with-the-token-on-screen",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await openImport();
+            await makeToken();
+            await agentAdds({A_PICK}, {B_PICK});
+            await onView("confirm", 9000);
+        """,
+        script=f"""
+            expect(same(imported().sort(), [{A_PICK}, {B_PICK}].sort()), `${{imported()}}`);
+            const count = $("#o-agent-count");
+            expect(count.textContent === {json.dumps(_EN("onboarding.agent_imported", count=2))},
+              count.textContent);
+            expect(count.getAttribute("role") === "status" && visible(count), "not announced");
+            expect($('[data-view="confirm"]').contains(document.activeElement), "focus was lost");
+        """,
+        sabotage_preload=NO_TIMER,
+    ),
+    Check(
+        id="import-is-found-on-coming-back-to-the-tab-and-not-read-behind-it",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=NO_TIMER + HIDEABLE,
+        act=f"""
+            await openImport();
+            __hide(true);
+            await agentAdds({A_PICK});
+            comeBack();
+            await sleep(400);
+            ctx.behind = agentView();
+            __hide(false);
+            await onView("confirm", 2000);
+        """,
+        script=f"""
+            expect(ctx.behind === "connect", `read behind another tab: ${{ctx.behind}}`);
+            expect(same(imported(), [{A_PICK}]), `${{imported()}}`);
+        """,
+        sabotage_preload=DEAF_TO_RETURN,
+    ),
+    Check(
+        id="import-baseline-survives-a-reload",
+        fixture="hosted-held",
+        path=(f"{PAGE}#sources/agent", f"{PAGE}#sources/agent"),
+        act=f"""
+            await waitFor(() => dialogOpen() && sessionStorage.getItem(BASELINE), "the dialog");
+            if (!sessionStorage.getItem("probe-added")) {{
+              sessionStorage.setItem("probe-added", "1");
+              await agentAdds({A_PICK});
+              await sleep(100);
+              comeBack();
+            }}
+            await onView("confirm", 8000);
+        """,
+        script=f"""expect(same(imported(), [{A_PICK}]), `${{imported()}}`);""",
+        sabotage_preload="""if (sessionStorage.getItem("probe-added"))
+            sessionStorage.removeItem("cyris-onboarding-agent-baseline");""",
+    ),
+    Check(
+        id="import-does-not-count-a-source-added-by-hand",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await loaded(); await feedsDrawn();
+            await openImport();
+            press("o-agent-close");
+            press("o-way-self");
+            await waitFor(topicsScreen, "the topics");
+            {_pick(PICKS[0])}
+            press("o-next");
+            await onStep("votes");
+            location.hash = "sources";
+            await openImport();
+            await sleep(300);
+            ctx.before = agentView();
+            await importOf({B_PICK});
+        """,
+        script=f"""
+            expect(ctx.before === "connect", `${{ctx.before}}`);
+            expect(same(imported(), [{B_PICK}]), `${{imported()}}`);
+        """,
+        # Stored under a name the page did not note as the reader's own.
+        sabotage_preload=rewrite_post("/api/sources", 'body.name += " other";'),
+    ),
+    Check(
+        id="import-lists-later-additions-after-find-more",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await openImport();
+            await importOf({A_PICK});
+            press("o-agent-more");
+            await onView("prompt");
+            comeBack();
+            await sleep(300);
+            ctx.stayed = agentView();
+            await importOf({B_PICK});
+        """,
+        script=f"""
+            expect(ctx.stayed === "prompt", "an import already seen took the prompt away");
+            expect(same(imported(), [{A_PICK}, {B_PICK}]), `${{imported()}}`);
+        """,
+        sabotage="""$("#o-agent-list").lastElementChild.remove();""",
+    ),
+    Check(
+        id="import-removes-a-source-by-two-presses-and-waits-again-with-none-left",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await openImport();
+            await importOf({A_PICK}, {B_PICK});
+            const button = () => $("#o-agent-list button");
+            button().focus();
+            button().click();
+            ctx.armed = button().textContent;
+            await sleep(200);
+            ctx.one = imported().length;
+            button().click();
+            await waitFor(() => imported().length === 1, "the removal");
+            ctx.focus = document.activeElement === button();
+            button().click();
+            button().click();
+            await onView("wait");
+            comeBack();
+            await sleep(500);
+        """,
+        script=f"""
+            expect(ctx.armed === {json.dumps(_EN("onboarding.agent_remove_confirm"))}, ctx.armed);
+            expect(ctx.one === 2, "one press removed it");
+            expect(ctx.focus, "focus did not go to the next source");
+            expect(agentView() === "wait" && !imported().length,
+              `${{agentView()}}: ${{imported()}}`);
+        """,
+        sabotage_preload=DELETE_UNSENT,
+        receipt=_table(),
+    ),
+    Check(
+        id="import-confirmed-from-sources-deals-the-votes-afresh",
+        fixture="hosted-held",
+        path=f"{PAGE}#votes",
+        act=f"""
+            await loaded();
+            await cardsDrawn();
+            ctx.none = cardRows().length;
+            location.hash = "sources";
+            await openImport();
+            await importOf({A_PICK});
+            press("o-agent-confirm");
+            await onStep("votes");
+            await waitFor(() => cardRows().length, "the cards");
+        """,
+        script=f"""
+            expect(ctx.none === 0, "cards were dealt with no source");
+            expect(cardSource(cardRows()[0]) === {A_PICK}, "the import is not dealt");
+            expect(!dialogOpen() && location.hash === "#votes", location.hash);
+            expect(!sessionStorage.getItem(BASELINE), "the import is not over");
+            expect(document.activeElement.tagName === "H2", "focus was lost");
+        """,
+        sabotage="""cardRows()[0].querySelector(".label").textContent = "";""",
+    ),
+    Check(
+        id="import-confirmed-from-a-first-issue-with-no-source-reads-its-plan-again",
+        fixture="hosted-held",
+        path=f"{PAGE}#first-issue",
+        act=f"""
+            await loaded();
+            await waitFor(() => visible($("#o-more")), "the block");
+            ctx.none = [visible($("#o-none-line")), visible($("#o-more-line")),
+              visible($("#o-more-self")), visible($("#o-start"))];
+            await openImport("o-more-agent");
+            ctx.prompt = [$("#o-agent-prompt-first").hidden, $("#o-agent-prompt-more").hidden];
+            ctx.hash = location.hash;
+            await importOf({A_PICK});
+            press("o-agent-confirm");
+            await waitFor(() => visible($("#o-start")), "Start");
+        """,
+        script="""
+            expect(same(ctx.none, [true, false, true, false]), `${ctx.none}`);
+            expect(same(ctx.prompt, [true, false]), "not the prompt for more");
+            expect(ctx.hash === "#first-issue/agent" && location.hash === "#first-issue",
+              `${ctx.hash} ${location.hash}`);
+            expect(!visible($("#o-more")) && visible($("#o-issue-plan")), "the plan is not read");
+            expect(same(shownSteps(), ["first-issue"]), `${shownSteps()}`);
+        """,
+        sabotage="""$("#o-more").hidden = false;""",
+    ),
+    Check(
+        id="first-issue-with-no-source-offers-picking-by-hand",
+        fixture="hosted",
+        path=f"{PAGE}#first-issue",
+        act="""
+            await loaded();
+            await waitFor(() => visible($("#o-more-self")), "the block");
+            press("o-more-self");
+            await waitFor(topicsScreen, "the topics");
+        """,
+        script="""expect(location.hash === "#sources/topics", location.hash);""",
+        sabotage="""location.hash = "votes"; await sleep(50);""",
+    ),
+    Check(
+        id="import-leaves-a-running-first-issue-alone",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act="""
+            await loaded();
+            await waitFor(() => visible($("#o-start")), "Start");
+            ctx.ready = visible($("#o-more"));
+            press("o-start");
+            await waitFor(() => notice().textContent.startsWith(BUILDING), "the run");
+            await openImport("o-more-agent");
+            ctx.running = notice().textContent;
+            press("o-agent-close");
+            await sleep(100);
+            $("#o-more-agent").focus();
+            await openImport("o-more-agent");
+            press("o-agent-close");
+            await sleep(100);
+            ctx.closed = [notice().textContent.startsWith(BUILDING) && visible(notice()),
+              document.activeElement.id, visible($("#o-start"))];
+            press("o-more-agent");
+            await waitFor(dialogOpen, "the dialog");
+            ctx.out = notice().textContent.startsWith(BUILDING);
+            await waitFor(() => notice().textContent.includes("published"), "the end", RUN_READ);
+            ctx.ended = dialogOpen();
+            press("o-agent-close");
+        """.replace("BUILDING", json.dumps(BUILDING)).replace("RUN_READ", str(RUN_READ_MS)),
+        script="""
+            expect(!ctx.ready, "the block shows before the run");
+            expect(ctx.running.startsWith("Building"), ctx.running);
+            expect(same(ctx.closed, [true, "o-more-agent", false]), `${ctx.closed}`);
+            expect(ctx.out, "the run ended before the dialog opened again");
+            expect(ctx.ended, "the run's end shut the dialog");
+            expect(visible(notice()) && visible($("#o-more-line")), "the end or the block is gone");
+        """,
+        sabotage="""notice().hidden = true;""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="import-outlives-a-failed-read",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload="window.__fail = 0;"
+        + sources_answer(
+            """window.__fail === 1 ? Promise.reject(new TypeError("offline"))
+            : window.__fail === 2 ? Promise.resolve(new Response("<html>", {status: 503})) : null"""
+        ),
+        act=f"""
+            await openImport();
+            await tokenRead();
+            for (const how of [1, 2]) {{
+              window.__fail = how;
+              comeBack();
+              await sleep(200);
+            }}
+            ctx.quiet = !visible($("#o-agent-result"));
+            window.__fail = 0;
+            await importOf({A_PICK});
+        """,
+        script=f"""
+            expect(ctx.quiet, "a failed read is shown");
+            expect(same(imported(), [{A_PICK}]), `${{imported()}}`);
+        """,
+        sabotage="""$("#o-agent-list").replaceChildren();""",
+    ),
+    Check(
+        id="import-says-the-session-expired",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=sources_answer(
+            """window.__lapsed ? Promise.resolve(new Response("{}", {status: 401})) : null"""
+        ),
+        act="""
+            await openImport();
+            await tokenRead();
+            window.__lapsed = true;
+            comeBack();
+            await waitFor(() => visible($("#o-agent-result")), "the notice");
+            ctx.said = $("#o-agent-result").textContent;
+            window.__lapsed = false;
+            comeBack();
+            await waitFor(() => !visible($("#o-agent-result")), "the notice going");
+        """,
+        script=f"""
+            expect(ctx.said === {json.dumps(_EN("onboarding.session_expired"))}, ctx.said);
+            expect(dialogOpen(), "the dialog closed");
+        """,
+        sabotage="""ctx.said = "";""",
+    ),
+    Check(
+        id="import-opens-and-closes-by-keyboard-with-focus-handed-both-ways",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        focused=True,
+        act="""
+            await waitFor(waysShown, "the ways");
+            $("#o-way-agent").focus();
+            new MutationObserver(() => {
+              if (dialogOpen()) setTimeout(() => { ctx.at = document.activeElement.id; });
+            }).observe($("#o-agent"), {attributeFilter: ["open"]});
+        """,
+        gestures=({"key": "Enter"}, {"wait": 400}, {"key": "Escape"}, {"wait": 200}),
+        script="""
+            expect(ctx.at === "o-agent-close", `focus on opening: ${ctx.at}`);
+            expect(!dialogOpen() && location.hash === "#sources", location.hash);
+            expect(document.activeElement.id === "o-way-agent", "focus did not come back");
+        """,
+        sabotage="""$("#o-way-agent").blur();""",
+    ),
+    Check(
+        id="fits-import-375",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        width=375,
+        act=f"""
+            await waitFor(waysShown, "the ways");
+            ctx.problems = [];
+            const look = (what) => {{
+              const box = $("#o-agent");
+              const r = box.getBoundingClientRect();
+              if (box.scrollWidth > box.clientWidth)
+                ctx.problems.push(`${{what}}: ${{box.scrollWidth}}`);
+              if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight)
+                ctx.problems.push(`${{what}}: outside the window`);
+              $$("#o-agent .btn").filter(visible).map(tapProblem).filter(Boolean)
+                .forEach((problem) => ctx.problems.push(`${{what}}: ${{problem}}`));
+            }};
+            const page = overflow("the ways");
+            if (page) ctx.problems.push(page);
+            await openImport();
+            await tokenRead();
+            ctx.look = look;
+            look("connect");
+            await makeToken();
+            look("token");
+            $('[data-tool="code"]').click();
+            look("command");
+            press("o-agent-next");
+            look("prompt");
+            press("o-agent-next");
+            look("wait");
+            await importOf({A_PICK}, {B_PICK});
+        """,
+        script="""
+            ctx.look("confirm");
+            expect(!ctx.problems.length, ctx.problems.join("; "));
+            $("#o-agent [data-view='connect']").hidden = false;
+            $$("#o-agent .seg button").forEach((b) => {
+              const { height } = b.getBoundingClientRect();
+              expect(height >= 44, `the tool choice is ${height}px high`);
+            });
+        """,
+        sabotage="""$("#o-agent").style.minWidth = "600px";""",
+    ),
+]
+# The page's calls, by method and path, in `window.__calls`.
+CALLS = """{
+window.__calls = [];
+const realFetch = window.fetch;
+window.fetch = (input, init) => {
+  window.__calls.push(`${(init && init.method) || "GET"} ${input}`);
+  return realFetch(input, init);
+};
+}"""
+# A removal's answer waits half a second.
+DELETE_SLOW = """{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {
+  if (init && init.method === "DELETE") await new Promise((resolve) => setTimeout(resolve, 500));
+  return realFetch(input, init);
+};
+}"""
+# A sabotage: no button can be disabled.
+NEVER_DISABLED = """Object.defineProperty(HTMLButtonElement.prototype, "disabled",
+  {get: () => false, set: () => {}});"""
+CLIPBOARD = """{
+window.__copied = [];
+Object.defineProperty(navigator, "clipboard", {value: {writeText: async (text) => {
+  if (window.__deny) throw new Error("denied");
+  window.__copied.push(text);
+}}});
+}"""
+# The visits of one tab, counted: the third is a reload.
+THIRD_IS_RELOAD = """try {
+  const visit = Number(sessionStorage.getItem("probe-visit")) + 1;
+  sessionStorage.setItem("probe-visit", visit);
+  window.__visit = visit;
+  const real = performance.getEntriesByType.bind(performance);
+  performance.getEntriesByType = (type) => type === "navigation"
+    ? [{type: visit === 3 ? "reload" : "navigate"}] : real(type);
+} catch {}"""
+A_LETTER = json.dumps({"name": "A letter", "type": "newsletter", "email_match": "a@example.com"})
+
+_CHECKS += [
+    Check(
+        id="import-find-more-leads-back-to-the-imported-and-asks-for-more",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await openImport();
+            await importOf({A_PICK});
+            press("o-agent-more");
+            await onView("prompt");
+            ctx.prompts = [visible($("#o-agent-prompt-first")), visible($("#o-agent-prompt-more"))];
+            ctx.offered = [visible($("#o-agent-see")) && $("#o-agent-see").textContent];
+            press("o-agent-next");
+            await onView("wait");
+            ctx.offered.push(visible($("#o-agent-see")) && $("#o-agent-see").textContent);
+        """,
+        script=f"""
+            const words = {json.dumps(_EN("onboarding.agent_see_imported", count=1))};
+            expect(same(ctx.offered, [words, words]), `${{ctx.offered}}`);
+            expect(same(ctx.prompts, [false, true]), "the first import's prompt again");
+            press("o-agent-see");
+            await onView("confirm");
+            expect(same(imported(), [{A_PICK}]) && visible($("#o-agent-confirm")), "no list");
+        """,
+        sabotage=dead("o-agent-see"),
+    ),
+    Check(
+        id="import-does-not-count-a-source-added-by-hand-on-a-later-visit",
+        fixture="hosted-held",
+        path=(f"{PAGE}#sources", f"{PAGE}#sources/topics", f"{PAGE}#sources"),
+        preload=THIRD_IS_RELOAD,
+        act=f"""
+            await loaded(); await feedsDrawn();
+            if (window.__visit === 1) {{
+              await openImport();
+              press("o-agent-close");
+            }} else if (window.__visit === 2) {{
+              {_pick(PICKS[0])}
+              press("o-next");
+              await onStep("votes");
+            }} else {{
+              await openImport();
+              await sleep(500);
+              ctx.view = agentView();
+            }}
+        """,
+        script="""
+            if (window.__visit === 3) expect(ctx.view === "connect", `${ctx.view}: ${imported()}`);
+        """,
+        # The first visit's empty baseline, kept as it was.
+        sabotage_preload="""try {
+          if (window.__visit === 3) sessionStorage.setItem("cyris-onboarding-agent-baseline", "[]");
+        } catch {}""",
+        receipt=_table(PICKS[0]),
+    ),
+    Check(
+        id="import-first-opened-after-a-hand-pick-does-not-count-it",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources/topics",
+        act=f"""
+            await loaded(); await feedsDrawn();
+            {_pick(PICKS[0])}
+            press("o-next");
+            await onStep("votes");
+            location.hash = "#sources";
+            await openImport();
+            await sleep(500);
+            ctx.view = agentView();
+        """,
+        script="""expect(ctx.view === "connect", `${ctx.view}: ${imported()}`);""",
+        sabotage="""ctx.view = "confirm";""",
+        receipt=_table(PICKS[0]),
+    ),
+    Check(
+        id="import-does-not-start-until-the-sources-are-read",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload="window.__fail = true;"
+        + sources_answer("""window.__fail ? Promise.reject(new TypeError("offline")) : null"""),
+        act=f"""
+            await loaded();
+            press("o-way-agent");
+            await tokenRead();
+            await waitFor(agentSays, "the notice");
+            ctx.shut = [$("#o-agent-next").disabled, agentSays()];
+            $("#o-agent-result").textContent = "Copied.";
+            comeBack();
+            await sleep(500);
+            ctx.again = agentSays();
+            window.__fail = false;
+            comeBack();
+            await waitFor(() => !$("#o-agent-next").disabled, "Next");
+            ctx.quiet = agentSays();
+            await importOf({A_PICK});
+        """,
+        script=f"""
+            const words = {json.dumps(_EN("onboarding.agent_sources_unread"))};
+            expect(same(ctx.shut, [true, words]), `${{ctx.shut}}`);
+            expect(ctx.again === words, `another notice hides why Next is shut: ${{ctx.again}}`);
+            expect(ctx.quiet === "", ctx.quiet);
+        """,
+        sabotage_preload="window.__fail = false;",
+    ),
+    Check(
+        id="import-is-told-from-the-sources-the-page-loaded-with",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=NO_TIMER
+        + sources_answer("""window.__fail ? Promise.reject(new TypeError("offline")) : null"""),
+        act=f"""
+            await loaded(); await feedsDrawn();
+            window.__fail = true;
+            press("o-way-agent");
+            await tokenRead();
+            await agentAdds({A_PICK});
+            window.__fail = false;
+            comeBack();
+            await onView("confirm", 3000);
+        """,
+        script=f"""expect(same(imported(), [{A_PICK}]), `${{imported()}}`);""",
+        sabotage_preload="window.__fail = true;",
+    ),
+    Check(
+        id="import-remove-is-disabled-while-its-removal-is-out",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CALLS + DELETE_SLOW,
+        act=f"""
+            await openImport();
+            await importOf({A_PICK}, {B_PICK});
+            $("button", rowOf({A_PICK})).focus();
+            removeRow({A_PICK});
+            ctx.disabled = $("button", rowOf({A_PICK})).disabled;
+            removeRow({A_PICK});
+            await waitFor(() => imported().length === 1, "the removal");
+            await sleep(600);
+        """,
+        script=f"""
+            expect(ctx.disabled, "Remove can be pressed again");
+            const sent = window.__calls.filter((call) => call.startsWith("DELETE")).length;
+            expect(sent === 1, `${{sent}} removals sent`);
+            expect(document.activeElement === $("button", rowOf({B_PICK})), "focus was lost");
+        """,
+        sabotage_preload=NEVER_DISABLED,
+        receipt=_table(PICKS[1]),
+    ),
+    Check(
+        id="import-drops-a-read-a-removal-overtook",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=NO_TIMER
+        + """{
+const realFetch = window.fetch;
+const gate = new Promise((resolve) => { window.__release = resolve; });
+window.fetch = async (input, init) => {
+  const hold = window.__hold && String(input) === "/api/sources" && !(init && init.method);
+  if (hold) window.__hold = false;
+  const answer = await realFetch(input, init);
+  if (hold) {
+    window.__held = true;
+    await gate;
+  }
+  return answer;
+};
+}""",
+        act=f"""
+            await openImport();
+            await importOf({A_PICK}, {B_PICK});
+            await sleep(200);
+            window.__hold = true;
+            comeBack();
+            await waitFor(() => window.__held, "a read out");
+            removeRow({A_PICK});
+            await waitFor(() => imported().length === 1, "the removal");
+            await sleep(300);
+            window.__release();
+            await sleep(300);
+        """,
+        script=f"""
+            expect(same(imported(), [{B_PICK}]), `${{imported()}}`);
+        """,
+        sabotage_preload=DELETE_UNSENT,
+        receipt=_table(PICKS[1]),
+    ),
+    Check(
+        id="import-remove-armed-and-left-disarms",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await openImport();
+            await importOf({A_PICK});
+            const button = $("button", rowOf({A_PICK}));
+            button.click();
+            ctx.words = [button.textContent];
+            await sleep(3300);
+            ctx.words.push(button.textContent);
+            button.click();
+            await sleep(300);
+            ctx.words.push(button.textContent);
+        """,
+        script=f"""
+            const [arm, rest] = {
+            json.dumps([_EN("onboarding.agent_remove_confirm"), _EN("onboarding.agent_remove")])
+        };
+            expect(same(ctx.words, [arm, rest, arm]), `${{ctx.words}}`);
+        """,
+        sabotage_preload="""{
+const real = window.setTimeout;
+window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest);
+}""",
+        receipt=_table(PICKS[0]),
+    ),
+    Check(
+        id="import-copies-the-token-the-command-and-the-prompt",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload=CLIPBOARD,
+        act="""
+            await openImport();
+            await makeToken();
+            const copy = async () => {
+              $$("#o-agent [data-copy]").find(visible).click();
+              await sleep(50);
+              return agentSays();
+            };
+            ctx.said = [await copy()];
+            $('[data-tool="code"]').click();
+            ctx.said.push(await copy());
+            press("o-agent-next");
+            await onView("prompt");
+            ctx.said.push(await copy());
+            window.__deny = true;
+            ctx.said.push(await copy());
+        """,
+        script=f"""
+            const [ok, no] = {json.dumps([_EN("mcp_token.copied"), _EN("mcp_token.copy_failed")])};
+            expect(same(ctx.said, [ok, ok, ok, no]), `${{ctx.said}}`);
+            const wanted = [{json.dumps(MCP_TOKEN)}, $("#o-agent-command").textContent,
+              {json.dumps(_EN("onboarding.agent_prompt_first"))}];
+            expect(same(window.__copied, wanted), `${{window.__copied}}`);
+        """,
+        sabotage_preload="""addEventListener("click", (event) => {
+          if (event.target.dataset?.copy) event.stopImmediatePropagation();
+        }, true);""",
+    ),
+    Check(
+        id="import-does-not-count-a-newsletter",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await openImport();
+            await tokenRead();
+            await agentAdds({A_LETTER});
+            await sleep(100);
+            comeBack();
+            await sleep(400);
+            ctx.view = agentView();
+            await importOf({A_PICK});
+        """,
+        script=f"""
+            expect(ctx.view === "connect", `${{ctx.view}}`);
+            expect(same(imported(), [{A_PICK}]), `${{imported()}}`);
+        """,
+        sabotage_preload="""{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {
+  const answer = await realFetch(input, init);
+  if (String(input) !== "/api/sources") return answer;
+  return new Response((await answer.text()).replaceAll('"newsletter"', '"rss"'));
+};
+}""",
+    ),
+    Check(
+        id="import-makes-one-token-on-a-double-press",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            press("o-agent-create");
+            press("o-agent-create");
+            await waitFor(() => $("#o-agent-token").textContent, "the token");
+            await sleep(300);
+        """,
+        script="""expect(visible($("#o-agent-issued")), "no token shown");""",
+        sabotage_preload=NEVER_DISABLED,
+        receipt=_tokens({"replace": False}),
+    ),
+    Check(
+        id="import-deals-cards-already-dealt-again",
+        fixture="hosted-has-pick",
+        path=f"{PAGE}#votes",
+        act=f"""
+            await loaded();
+            await cardsDrawn();
+            ctx.before = [...new Set(cardRows().map(cardSource))];
+            location.hash = "sources";
+            await openImport();
+            await importOf({B_PICK});
+            press("o-agent-confirm");
+            await onStep("votes");
+            await sleep(1500);
+        """,
+        script=f"""
+            expect(same(ctx.before, [{A_PICK}]), `before: ${{ctx.before}}`);
+            const now = [...new Set(cardRows().map(cardSource))];
+            expect(now.includes({B_PICK}), `cards from: ${{now}}`);
+        """,
+        sabotage_preload="""{
+const realFetch = window.fetch;
+let first = null;
+window.fetch = async (input, init) => {
+  if (String(input) !== "/api/onboarding/cards") return realFetch(input, init);
+  first ??= realFetch(input, init);
+  return (await first).clone();
+};
+}""",
+    ),
+    Check(
+        id="import-reads-nothing-once-closed",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CALLS,
+        act="""
+            await loaded(); await feedsDrawn();
+            const reads = () => window.__calls.filter((call) => call === "GET /api/sources").length;
+            await openImport();
+            await sleep(5500);
+            ctx.open = reads();
+            press("o-agent-close");
+            await sleep(100);
+            ctx.closed = reads();
+            comeBack();
+            await sleep(5500);
+            ctx.after = reads();
+        """,
+        # One read as the page loaded, one on opening and at least one by the timer.
+        script="""
+            expect(ctx.open >= 3, `${ctx.open} reads while open`);
+            expect(ctx.after === ctx.closed, `${ctx.after - ctx.closed} reads once closed`);
+        """,
+        sabotage="""ctx.after += 1;""",
+    ),
+    Check(
+        id="import-says-the-session-expired-on-the-hosted-redirect",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            await tell("/probe/session", false);
+            comeBack();
+            await waitFor(agentSays, "the notice");
+            ctx.said = agentSays();
+            await tell("/probe/session", true);
+            comeBack();
+            await waitFor(() => !agentSays(), "the notice going");
+        """,
+        script=f"""
+            expect(ctx.said === {json.dumps(_EN("onboarding.session_expired"))}, ctx.said);
+        """,
+        sabotage_preload="""{
+const realFetch = window.fetch;
+window.fetch = (input, init) => realFetch(input, {...init, redirect: "follow"});
+}""",
+    ),
+    Check(
+        id="import-with-a-token-made-in-another-tab-offers-to-replace-it",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            await tell("/api/account/mcp", {replace: false});
+            press("o-agent-create");
+            await waitFor(() => visible($("#o-agent-replace")) && agentSays(), "the refusal");
+        """,
+        script=f"""
+            expect(agentSays() === {json.dumps(_EN("onboarding.agent_token_taken"))}, agentSays());
+        """,
+        sabotage="""$("#o-agent-result").textContent = "Reload this page.";""",
+    ),
+    Check(
+        id="import-hash-for-the-other-step-opens-it-there",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            location.hash = "first-issue/agent";
+            await sleep(300);
+            ctx.on = [dialogOpen(), $("#o-agent-prompt-more").hidden, shownSteps()[0],
+              location.hash];
+            press("o-agent-close");
+            await sleep(100);
+        """,
+        script="""
+            expect(same(ctx.on, [true, false, "first-issue", "#first-issue/agent"]), `${ctx.on}`);
+            expect(location.hash === "#first-issue", location.hash);
+        """,
+        # The page hears of no new hash.
+        sabotage_preload="""addEventListener("hashchange",
+          (event) => {
+            if (location.hash === "#first-issue/agent") event.stopImmediatePropagation();
+          }, true);""",
+    ),
+    Check(
+        id="import-sends-no-removal-of-a-name-a-path-cannot-hold",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CALLS,
+        act=f"""
+            await openImport();
+            await importOf({{...{json.dumps(PICKS[0])}, name: ".."}});
+            removeRow("..");
+            await sleep(200);
+        """,
+        script=f"""
+            const sent = window.__calls.filter((call) => call.startsWith("DELETE"));
+            expect(!sent.length, `sent: ${{sent}}`);
+            expect(agentSays() === {json.dumps(_EN("onboarding.agent_remove_in_settings"))},
+              agentSays());
+        """,
+        sabotage="""await fetch("/api/sources/..", {method: "DELETE"});""",
+    ),
+    Check(
+        id="import-rows-name-their-own-source",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=sources_answer(
+            """window.__list
+            ? Promise.resolve(new Response(JSON.stringify({sources: window.__list}))) : null"""
+        ),
+        act="""
+            await openImport();
+            const list = (...names) => {
+              window.__list = names.map((name) => ({name, type: "rss", url: `https://e.test/${name}`}));
+            };
+            list("a", "b", "c");
+            await sleep(100);
+            comeBack();
+            await onView("confirm", 8000);
+            list("b", "c", "d");
+            await sleep(100);
+            comeBack();
+            await waitFor(() => rowOf("d"), "the new row");
+        """,
+        script="""
+            for (const name of ["b", "c", "d"]) {
+              const told = $("button", rowOf(name)).getAttribute("aria-describedby");
+              expect(document.getElementById(told).textContent === name, `${name}: ${told}`);
+            }
+        """,
+        sabotage="""$(".name", rowOf("d")).id = $(".name", rowOf("c")).id;
+            $("button", rowOf("d")).setAttribute("aria-describedby", $(".name", rowOf("c")).id);""",
+    ),
+]
+_CHECKS += [
+    largest_twin(check, "fits-largest-import-375", "hosted-largest")
+    for check in _CHECKS
+    if check.id == "fits-import-375"
 ]
 
 CHECKS = _CHECKS

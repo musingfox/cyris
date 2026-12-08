@@ -18,7 +18,8 @@ What the file holds, so the Worker serves the page exactly as the local edition 
   `workers/app/src/hosted_legal.json` (`account_terms`, ADR-0062, ADR-0061): the two ways it
   differs from the local page.
 * `onboarding`: each catalog's wizard, as `pages` holds each page, with the reader site's links and
-  without the steps whose keys the operator holds (`ONBOARDING_HIDDEN_STEPS`, ADR-0064).
+  without the steps whose keys the operator holds (`ONBOARDING_HIDDEN_STEPS`, ADR-0064), and with
+  the import from the reader's AI tool, which only this edition's MCP endpoint serves (ADR-0076).
 * `files`: each `/static/` path a page loads and each module those import, with its type and its
   ETag; and each catalog's browser messages, `/static/i18n/<tag>.json`, as `TriageServer` serves
   them.
@@ -163,7 +164,9 @@ def build() -> dict:
     for tag in catalogs():
         html = render_settings_page(tag, READER_SITE_LINKS, account)
         pages[tag] = _page(html)
-        wizard = render_onboarding_page(tag, READER_SITE_LINKS, ONBOARDING_HIDDEN_STEPS)
+        wizard = render_onboarding_page(
+            tag, READER_SITE_LINKS, ONBOARDING_HIDDEN_STEPS, agent_import=True
+        )
         onboarding[tag] = _page(wizard)
         loaded += [path for path in LOADS.findall(html + wizard) if path not in loaded]
         served = browser_file(tag, BROWSER_MESSAGES)

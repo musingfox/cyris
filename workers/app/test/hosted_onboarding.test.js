@@ -183,22 +183,29 @@ describe("GET /onboarding", () => {
 });
 
 describe("the wizard's sources step", () => {
-  it("is offered the catalog and its topics, in the tenant's words, while the tenant has no source, and none once it has one", async () => {
-    const { session } = await newReader();
+  it("is offered the catalog and its topics, in the tenant's words, until the tenant's first issue, whether or not it has a source", async () => {
+    const { session, db } = await newReader();
 
     const before = await json(await call("/api/onboarding/feeds", { session }));
     await call("/api/sources", { method: "POST", session, body: pick("Hacker News") });
+    const held = await json(await call("/api/onboarding/feeds", { session }));
+    db.query(ISSUE, ["2026-12-01", "morning", "2026-12-01T08:05:00+00:00"]);
     const after = await json(await call("/api/onboarding/feeds", { session }));
 
-    expect(before).toEqual({
-      status: 200,
-      body: {
-        awaiting: true,
-        topics: FEED_CATALOG.topics.map(({ id }) => ({ id, label: EN[`onboarding_topic.${id}`] })),
-        feeds: FEED_CATALOG.feeds,
-      },
-    });
+    const offered = {
+      topics: FEED_CATALOG.topics.map(({ id }) => ({ id, label: EN[`onboarding_topic.${id}`] })),
+      feeds: FEED_CATALOG.feeds,
+    };
+    expect(before).toEqual({ status: 200, body: { awaiting: true, ...offered } });
+    expect(held).toEqual({ status: 200, body: { awaiting: false, ...offered } });
     expect(after).toEqual({ status: 200, body: { awaiting: false, topics: [], feeds: [] } });
+  });
+
+  it("is offered the catalog after the first issue too while the tenant has no source left, which sends it back to the wizard", async () => {
+    const { session, db } = await newReader();
+    db.query(ISSUE, ["2026-12-01", "morning", "2026-12-01T08:05:00+00:00"]);
+
+    expect((await json(await call("/api/onboarding/feeds", { session }))).body).toMatchObject({ awaiting: true, feeds: FEED_CATALOG.feeds });
   });
 
   it("saves a pick with the catalog's own tags and language, as the operator's seed saves one", async () => {
@@ -593,12 +600,13 @@ describe("a tenant whose deletion is pending", () => {
 
 // The operator's seeded tenants are untouched by any of it: they have sources and issues.
 describe("an operator's seeded tenant", () => {
-  it("is offered no catalog, and its first issue is no reader's to start once it has one", async () => {
+  it("is offered no catalog once it has an issue, and its first issue is no reader's to start once it has one", async () => {
     await tenantRegistry(env).register("alpha");
     const db = bound.TENANT_DB.getByName("alpha");
     await seedTenant({ db, tenant: "alpha", schemaSql: SCHEMA_SQL, hostedSchemaSql: HOSTED_SCHEMA_SQL, startingValues: STARTING_VALUES, seed: SEED, catalog: FEED_CATALOG, schedule: { times: ["08:00"], timeZone: "UTC" } });
     await tenantRegistry(env).invite("alpha", "ana@example.com");
     const session = await signIn("ana@example.com");
+    db.query(ISSUE, ["2026-12-01", "morning", "2026-12-01T08:05:00+00:00"]);
 
     expect((await json(await call("/api/onboarding/feeds", { session }))).body).toEqual({ awaiting: false, topics: [], feeds: [] });
   });

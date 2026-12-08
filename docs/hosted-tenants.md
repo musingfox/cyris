@@ -1373,10 +1373,13 @@ wizard a local install serves, built per catalog into the committed
 `workers/app/src/shared_settings.build.json` that step 1 deploys, without its Notifications and
 Model steps, whose keys are yours
 ([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). Its steps
-are Language, Schedule, Sources, Votes and First issue. The first two save through the settings
+are Basics, Sources, Votes and First issue. Basics saves through the settings
 page's own routes: the output language into the tenant, the time zone and the hours into the
-registry, one hour unless you allowed the tenant two. Sources offers the onboarding catalog's topics
-and then their feeds while the tenant has no source, and saves each pick with the catalog's own tags
+registry, one hour unless you allowed the tenant two. Sources first asks how to
+find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
+Claude in a dialog and confirms what it added over MCP
+([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Picking by hand stays open until the
+tenant's first issue; First issue offers the dialog too, while the issue is made and after it. A pick by hand is saved with the catalog's own tags
 and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
 one by, with no fetch, and named by its host. Votes polls the tenant's feeds now, by the tick's own
 poll, unless each was polled in the last ten minutes, and deals up to twelve of their older articles
@@ -1397,15 +1400,14 @@ To check it in a browser, on the trial, after a deploy that built the page:
 1. Run `scripts/hosted.sh invite <step 0's external inbox>`, open the invitation's link and press
    Sign in. The browser lands on `READER_URL/onboarding`, through `/`, and the opening plays: Skip
    intro, then Show me how.
-2. The step list shows five steps, Language, Schedule, Sources, Votes and First issue, and the
-   progress line reads `Step 1 of 5`.
-3. On Language, choose `繁體中文 (Traditional Chinese)` and your time zone, then Next: the page
-   reloads in Traditional Chinese, on Schedule.
-4. On Schedule, only the morning hour is offered. Change it and press Next: the notice names the
-   hour. As the operator, `POST /hosted/tenants/<id>/query` with
+2. The step list shows four steps, Basics, Sources, Votes and First issue, and the
+   progress line reads `Step 1 of 4`.
+3. On Basics, only the morning hour is offered. Choose `繁體中文 (Traditional Chinese)`, your time
+   zone and an hour, then Next: the page reloads in Traditional Chinese, on Sources.
+4. As the operator, `POST /hosted/tenants/<id>/query` with
    `{"sql": "SELECT value FROM settings WHERE key = 'general.digest_schedule'"}` answers that hour,
    where `<id>` is the id `tenant made at its reader's first sign-in` logged.
-5. On Sources, choose a topic, press Next, check two feeds, then paste a feed's address under the
+5. On Sources, press Pick them myself, choose a topic, press Next, check two feeds, then paste a feed's address under the
    own-feed field and press Add: it is listed under Your feeds, named by its host. Paste
    `http://localhost/feed`: it is refused with `A feed URL names a public domain, not a local or
    internal one.` Press Next: the notice says the feeds were added, and the tenant's report lists
@@ -1423,7 +1425,10 @@ To check it in a browser, on the trial, after a deploy that built the page:
 8. Press Finish: `/settings?from=onboarding` opens, Sources lists the picks, and `READER_URL/` now
    shows the first issue. Open `READER_URL/onboarding` again and press Start: it is refused with
    `Your first issue is already made. The next one comes at your digest hour.`
-9. In the browser's console, no script, style or fetch of the page was refused by its policy.
+9. As another new reader, on Sources press Discover from the AI tool I use, make a token, connect
+   Claude with it and send it the prompt. When Claude has added the feeds, the dialog lists them
+   within a few seconds; Confirm opens Votes.
+10. In the browser's console, no script, style or fetch of the page was refused by its policy.
 
 ### The reader's settings page
 

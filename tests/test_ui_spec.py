@@ -686,6 +686,7 @@ def test_onboarding_has_no_breakpoint_but_the_specs_phone_one() -> None:
 WIZARD_SHADOWS = frozenset(
     {
         (".step", "box-shadow: var(--shadow-card)"),
+        (".agent", "box-shadow: var(--shadow-card)"),
         (
             ".step .btn.primary, .step-nav .btn.primary, .opening-nav .btn.primary",
             "box-shadow: var(--glow-primary)",
