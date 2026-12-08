@@ -13,9 +13,13 @@ The absolute cutoff measured there does not carry to another model, so the cutof
 now relative to the window. See
 docs/decisions/0006-embedding-thresholds-are-per-model-calibrations.md.
 
-ponytail: pure-stdlib dot products. ~400 candidates x a handful of seeds is a few
-million multiply-adds, which Python does in about a second. Reach for numpy only
-when the whole corpus needs embedding, not for one digest's candidates.
+`judge` takes every candidate-by-seed cosine from one numpy float64 matrix product: in
+pure Python (a `math.fsum` per pair), 101 candidates against 400 seeds at 3,072 dimensions
+took it 83.9 s on the production container's 1/4 vCPU. The product sums in an order that
+depends on where a vector sits in the matrix, so on x86_64 two equal vectors can come out
+ulps apart, which would move a tie, the returned order and a zero spread. Each distinct
+vector therefore enters it once. numpy is imported where it is used, because processes
+that never judge import this module.
 """
 
 from __future__ import annotations
@@ -25,6 +29,10 @@ import statistics
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import numpy as np
 
 # A candidate is an outlier when its robust z-score against the window's down
 # similarities exceeds this (Iglewicz and Hoaglin's recommended cut for the modified
@@ -72,27 +80,6 @@ def commonest_length(vectors: Iterable[list[float]]) -> int | None:
     return counts.most_common(1)[0][0] if counts else None
 
 
-def max_similarity(candidate: list[float], seeds: list[list[float]]) -> float:
-    """Closeness to the nearest seed, not to their average.
-
-    A reader's downvotes do not form one blob: lottery draws and, say, sports
-    recaps are separate neighbourhoods, and averaging them lands the centroid
-    between the two where it matches neither. Nearest-seed keeps each vote acting
-    on its own region.
-    """
-    if not seeds:
-        return 0.0
-    return max(cosine(candidate, seed) for seed in seeds)
-
-
-def nearest(candidate: list[float], seeds: dict[str, list[float]]) -> tuple[str | None, float]:
-    """The nearest seed's key and its cosine; `max_similarity` with the winner named."""
-    if not seeds:
-        return None, 0.0
-    scored = ((url, cosine(candidate, seed)) for url, seed in seeds.items())
-    return max(scored, key=lambda pair: pair[1])
-
-
 def nearest_k(vector: list[float], seeds: dict[str, list[float]], k: int) -> list[str]:
     """The `k` closest seed keys, closest first; ties keep the seeds' order."""
     scored = [(key, cosine(vector, seed)) for key, seed in seeds.items()]
@@ -135,7 +122,7 @@ def judge(
     specific signal, and a reader who liked something very like it should not lose it
     to a rejection of a broader neighbourhood.
 
-    Every vector must share one length: `cosine` raises on two that differ. The caller
+    Every vector must share one length: two that differ raise ValueError. The caller
     leaves out a vector of another length (`commonest_length`).
 
     Args:
@@ -149,11 +136,19 @@ def judge(
     Returns:
         One verdict per candidate, ordered by descending net preference.
     """
-    rows = []
-    for url, vector in candidates.items():
-        down_url, down = _closest(vector, downvoted, downvoted_urls)
-        up_url, up = _closest(vector, upvoted, upvoted_urls)
-        rows.append((url, down_url, down, up_url, up))
+    if not candidates:
+        return []
+    # One product for both sides, so a seed vector voted both ways ties exactly.
+    cosines = _cosines(list(candidates.values()), [*downvoted, *upvoted])
+    rows = [
+        (url, down_url, down, up_url, up)
+        for url, (down_url, down), (up_url, up) in zip(
+            candidates,
+            _closest(cosines[:, : len(downvoted)], downvoted_urls),
+            _closest(cosines[:, len(downvoted) :], upvoted_urls),
+            strict=True,
+        )
+    ]
     scores = _outlier_scores([down for _, _, down, _, _ in rows])
     verdicts = [
         SimilarityVerdict(
@@ -184,9 +179,40 @@ def _outlier_scores(values: list[float]) -> list[float | None]:
     return [_MAD_SCALE * (v - middle) / spread for v in values]
 
 
-def _closest(
-    vector: list[float], seeds: list[list[float]], urls: list[str] | None
-) -> tuple[str | None, float]:
-    if urls is None:
-        return None, max_similarity(vector, seeds)
-    return nearest(vector, dict(zip(urls, seeds, strict=True)))
+def _cosines(candidates: list[list[float]], seeds: list[list[float]]) -> np.ndarray:
+    """Candidates by seeds; equal vectors share one row or column, so one value."""
+    import numpy as np
+
+    if not seeds:
+        return np.zeros((len(candidates), 0))
+    rows, row_of = _distinct(candidates)
+    columns, column_of = _distinct(seeds)
+    products = np.array(rows, dtype=np.float64) @ np.array(columns, dtype=np.float64).T
+    return products[np.ix_(row_of, column_of)]
+
+
+def _distinct(vectors: list[list[float]]) -> tuple[list[tuple[float, ...]], list[int]]:
+    """The different vectors, first seen first, and each input's position among them."""
+    positions: dict[tuple[float, ...], int] = {}
+    of = [positions.setdefault(tuple(v), len(positions)) for v in vectors]
+    return list(positions), of
+
+
+def _closest(cosines: np.ndarray, urls: list[str] | None) -> list[tuple[str | None, float]]:
+    """Each candidate's nearest seed: its URL, when `urls` names the seeds, and its cosine.
+
+    The nearest seed, not the seeds' average. A reader's downvotes do not form one blob:
+    lottery draws and, say, sports recaps are separate neighbourhoods, and averaging them
+    lands the centroid between the two where it matches neither. Nearest-seed keeps each
+    vote acting on its own region. On a tie the first seed wins; with no seed the cosine
+    is 0.0.
+    """
+    count, seeds = cosines.shape
+    if urls is not None and len(urls) != seeds:
+        raise ValueError(f"{len(urls)} URLs for {seeds} seeds")
+    if not seeds:
+        return [(None, 0.0)] * count
+    return [
+        (None if urls is None else urls[i], float(row[i]))
+        for row, i in zip(cosines, cosines.argmax(axis=1).tolist(), strict=True)
+    ]

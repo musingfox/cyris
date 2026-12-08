@@ -2,6 +2,10 @@
 
 import inspect
 import math
+import random
+import statistics
+import subprocess
+import sys
 
 import pytest
 
@@ -11,8 +15,6 @@ from cyris.domain.similarity import (
     OUTLIER_MARGIN,
     cosine,
     judge,
-    max_similarity,
-    nearest,
     nearest_k,
     normalize,
 )
@@ -39,16 +41,13 @@ def test_cosine_of_identical_vectors_is_one():
     assert math.isclose(cosine(v, v), 1.0, abs_tol=1e-9)
 
 
-def test_max_similarity_takes_the_nearest_seed_not_the_average():
+def test_judge_takes_the_nearest_seed_not_the_average():
     """Averaging two distant seeds lands between them, matching neither."""
-    candidate = unit(1.0, 0.0)
     seeds = [unit(1.0, 0.0), unit(0.0, 1.0)]
 
-    assert math.isclose(max_similarity(candidate, seeds), 1.0, abs_tol=1e-9)
+    [verdict] = judge({"u": unit(1.0, 0.0)}, upvoted=seeds, downvoted=[])
 
-
-def test_max_similarity_without_seeds_is_zero():
-    assert max_similarity(unit(1.0, 0.0), []) == 0.0
+    assert math.isclose(verdict.up_similarity, 1.0, abs_tol=1e-9)
 
 
 def _window(cosines: list[float]) -> dict[str, list[float]]:
@@ -183,26 +182,6 @@ def test_verdicts_are_ordered_by_net_preference():
     assert [v.url for v in verdicts] == ["good", "bad"]
 
 
-def test_nearest_names_the_closest_seed_and_its_cosine():
-    candidate = unit(1.0, 0.2)
-    seeds = {"far": unit(0.0, 1.0), "near": unit(1.0, 0.0)}
-
-    url, similarity = nearest(candidate, seeds)
-
-    assert url == "near"
-    assert similarity == max_similarity(candidate, list(seeds.values()))
-
-
-def test_nearest_names_the_closest_seed_even_when_a_farther_one_sorts_after_it():
-    seeds = {"a-close": unit(1.0, 0.0), "b-far": unit(0.0, 1.0)}
-
-    assert nearest(unit(1.0, 0.0), seeds) == ("a-close", 1.0)
-
-
-def test_nearest_without_seeds_names_nothing():
-    assert nearest(unit(1.0, 0.0), {}) == (None, 0.0)
-
-
 def test_a_verdict_built_without_seed_urls_names_none():
     [verdict] = judge({"u": unit(1.0, 0.0)}, upvoted=[unit(1.0, 0.0)], downvoted=[])
 
@@ -229,6 +208,119 @@ def test_seed_urls_name_each_side_s_nearest_without_changing_the_verdict():
         plain.down_similarity,
         plain.suppressed,
     )
+
+
+def _random_units(rng: random.Random, count: int, dims: int = 768) -> list[list[float]]:
+    return [normalize([rng.gauss(0.0, 1.0) for _ in range(dims)]) for _ in range(count)]
+
+
+def _by_hand(candidates, up: dict, down: dict) -> list[tuple]:
+    """`judge` in plain loops: (url, up url, up, down url, down, suppressed), ordered."""
+
+    def closest(vector, seeds):
+        best_url, best = None, None
+        for url, seed in seeds.items():
+            score = math.fsum(x * y for x, y in zip(vector, seed, strict=True))
+            if best is None or score > best:
+                best_url, best = url, score
+        return best_url, 0.0 if best is None else best
+
+    rows = [(url, *closest(v, up), *closest(v, down)) for url, v in candidates.items()]
+    middle = statistics.median(row[4] for row in rows)
+    spread = statistics.median(abs(row[4] - middle) for row in rows)
+    judged = [
+        (*row, bool(spread) and 0.6745 * (row[4] - middle) / spread > 3.5 and row[2] < row[4])
+        for row in rows
+    ]
+    return sorted(judged, key=lambda row: row[2] - row[4], reverse=True)
+
+
+@pytest.mark.parametrize("empty_side", [None, "up", "down"])
+def test_judge_matches_a_plain_loop_over_every_pair(empty_side):
+    rng = random.Random(20261208)
+    up = {f"up{i}": v for i, v in enumerate(_random_units(rng, 23))}
+    down = {f"down{i}": v for i, v in enumerate(_random_units(rng, 31))}
+    candidates = {f"c{i}": v for i, v in enumerate(_random_units(rng, 40))}
+    # Two seeds with one vector tie for every candidate, and these three sit near them.
+    down["down-again"] = down["down4"]
+    for i, noise in enumerate(_random_units(rng, 3)):
+        near = [x + 0.5 * y for x, y in zip(down["down4"], noise, strict=True)]
+        candidates[f"near{i}"] = normalize(near)
+    # Two candidates with one vector tie on net, so they keep their order.
+    candidates["c7-again"] = candidates["c7"]
+    up = {} if empty_side == "up" else up
+    down = {} if empty_side == "down" else down
+
+    verdicts = judge(
+        candidates,
+        list(up.values()),
+        list(down.values()),
+        upvoted_urls=list(up),
+        downvoted_urls=list(down),
+    )
+
+    expected = _by_hand(candidates, up, down)
+    assert [(v.url, v.nearest_up_url, v.nearest_down_url, v.suppressed) for v in verdicts] == [
+        (url, up_url, down_url, suppressed) for url, up_url, _, down_url, _, suppressed in expected
+    ]
+    assert [s for v in verdicts for s in (v.up_similarity, v.down_similarity)] == pytest.approx(
+        [s for row in expected for s in (row[2], row[4])], rel=0, abs=1e-12
+    )
+    if empty_side != "down":
+        assert {v.url for v in verdicts if v.suppressed} >= {"near0", "near1", "near2"}
+        assert {v.nearest_down_url for v in verdicts if v.url.startswith("near")} == {"down4"}
+
+
+def test_judge_makes_no_per_pair_cosine_call(monkeypatch):
+    """A `cosine` per candidate and seed took 84 s in production."""
+    monkeypatch.setattr(similarity, "cosine", None)
+
+    [verdict] = judge({"c": [1.0, 0.0]}, [[1.0, 0.0]], [[0.0, 1.0]])
+
+    assert (verdict.up_similarity, verdict.down_similarity) == (1.0, 0.0)
+
+
+def test_equal_vectors_get_one_cosine_wherever_they_sit():
+    """A BLAS product can part two equal vectors by an ulp, which would break each tie."""
+    rng = random.Random(2)
+    shared, *others = _random_units(rng, 9)
+    candidates = {f"c{i}": list(shared) for i in range(13)}
+    down = [shared, *others, shared]
+    up = [*others[:2], shared]
+
+    verdicts = judge(
+        candidates,
+        up,
+        down,
+        upvoted_urls=["a", "b", "up-shared"],
+        downvoted_urls=["first", *(f"d{i}" for i in range(8)), "last"],
+    )
+
+    assert [v.url for v in verdicts] == list(candidates)
+    assert len({s for v in verdicts for s in (v.up_similarity, v.down_similarity)}) == 1
+    assert {v.nearest_down_url for v in verdicts} == {"first"}
+
+
+def test_numpy_is_imported_by_judging_and_not_by_importing_the_module():
+    script = (
+        "import sys\n"
+        "from cyris.domain.similarity import judge\n"
+        "assert 'numpy' not in sys.modules\n"
+        "judge({'c': [1.0]}, [[1.0]], [])\n"
+        "assert 'numpy' in sys.modules\n"
+    )
+
+    subprocess.run([sys.executable, "-c", script], check=True)
+
+
+@pytest.mark.parametrize("seeds", [[[1.0]], [[1.0, 0.0], [1.0]]])
+def test_judge_rejects_a_vector_of_another_length(seeds):
+    with pytest.raises(ValueError):
+        judge({"c": [1.0, 0.0]}, seeds, [])
+
+
+def test_judge_without_candidates_is_empty():
+    assert judge({}, [[1.0]], [], upvoted_urls=["u"], downvoted_urls=[]) == []
 
 
 _K_SEEDS = {"a": [1.0, 0.0], "b": [0.0, 1.0], "c": [0.8, 0.6]}
