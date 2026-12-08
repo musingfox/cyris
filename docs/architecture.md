@@ -288,8 +288,10 @@ starts after the holds and its scores are first read once the filter has answere
 reads the read lane alone. An item takes its score as those answers arrive, so the issue is the one
 a sequential run makes from the same answers (`tests/test_run_overlap.py`).
 
-After the holds a run reads each **teaser's page** (`Deps.lengthen_articles`,
-`adapters/fetch/article_page.py`) for this run only; the page's text is never stored. A link with a `#fragment` is not read: it points into a page
+Beside scoring, vote similarity and the holds, a run reads each **teaser's page**
+(`Deps.lengthen_articles`, `adapters/fetch/article_page.py`) for this run only, and waits for it
+before the filter; the page's text is never stored, and scoring reads the feed's. It reads the window
+as loaded, so the page of an article the holds keep out is read for nothing. A link with a `#fragment` is not read: it points into a page
 of many items, so the feed's text stays. Which
 addresses it refuses, and why it resolves no name:
 [ADR-0053](decisions/0053-a-teasers-page-read-does-not-resolve-names.md).

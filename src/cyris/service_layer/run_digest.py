@@ -316,8 +316,8 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
         # stages run beside others, so these can add up to more than `wall_seconds`.
         "stage_seconds": {},
         # Seconds the run waited, where it first needed them, for what ran beside it: scoring
-        # (its read-back included) and summarize. That wait, not their `stage_seconds`, is
-        # what `wall_seconds` paid for them.
+        # (its read-back included), summarize and lengthen. That wait, not their
+        # `stage_seconds`, is what `wall_seconds` paid for them.
         "stage_waits": {},
     }
     # Held here, not read back off `summary["status"]`: a SIGTERM is a
@@ -661,6 +661,20 @@ async def _run_digest(
 
         scorable = select_scorable(pending_articles, force=options.force)
 
+    # The teasers' pages are read beside scoring, vote similarity and the holds, from the window
+    # as loaded: a page of an article the holds keep out is read for nothing.
+    lengthening = None
+    if deps.lengthen_articles is not None:
+
+        async def lengthen(articles: list) -> list:
+            with stage("lengthen"):
+                return await deps.lengthen_articles(
+                    articles, summarize_snippet_length=cfg.app.digest.summarize_snippet_length
+                )
+
+        lengthening = asyncio.create_task(lengthen([a.to_article() for a in pending_articles]))
+        background.append(lengthening)
+
     total_usage = UsageStats(model=cfg.app.llm_provider.model or NO_LLM_MODEL)
 
     # Kept in memory for the page whether or not anything stores them: a dry run, or
@@ -860,15 +874,13 @@ async def _run_digest(
         summary["status"] = "no_pending"
         return RunReport(status="no_pending", failed_sources=failed_sources)
 
-    # After scoring and the holds, so only what this issue summarizes is fetched and
-    # the score stays on the feed's text; the longer text is never saved.
-    if deps.lengthen_articles is not None:
+    # Waited for where the text is first read, by the filter and summarize; scoring reads the
+    # feed's text, and the longer text is never saved.
+    if lengthening is not None:
         try:
-            with stage("lengthen"):
-                digest_articles = await deps.lengthen_articles(
-                    digest_articles,
-                    summarize_snippet_length=cfg.app.digest.summarize_snippet_length,
-                )
+            with timed(summary["stage_waits"], "lengthen"):
+                lengthened = {a.url: a for a in await lengthening}
+            digest_articles = [lengthened.get(a.url, a) for a in digest_articles]
         except Exception as e:
             logger.error("Reading article pages failed, the run keeps feed text: %s", e)
             summary["article_pages_error"] = str(e)

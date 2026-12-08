@@ -1,4 +1,8 @@
-"""Scoring and summarize run beside the filter: the issue is the one a sequential run makes."""
+"""What a run does beside its main path leaves the issue a sequential run makes.
+
+Scoring and summarize run beside the filter; the teasers' pages are read beside scoring, vote
+similarity and the holds.
+"""
 
 import asyncio
 import json
@@ -62,6 +66,7 @@ class RoutedLLM:
     def __init__(self, *, yields: int = YIELDS, hang: frozenset[str] = frozenset()) -> None:
         self.model = "test-model"
         self.events: list[tuple[str, str]] = []
+        self.prompts: dict[str, list[str]] = {}
         self.cancelled: list[str] = []
         self._yields = yields
         self._hang = hang
@@ -69,6 +74,7 @@ class RoutedLLM:
     async def complete(self, prompt, *, system=None, max_tokens=None, temperature=None):
         kind = next((k for k, key in PROMPT_KINDS if key in (system or "")), "other")
         self.events.append(("start", kind))
+        self.prompts.setdefault(kind, []).append(prompt)
         try:
             if kind in self._hang:
                 await asyncio.Event().wait()
@@ -253,3 +259,89 @@ async def test_the_summary_says_what_ran_beside_the_run_and_which_stage_made_eac
     assert {"scoring", "summarize"} <= set(summary["stage_waits"])
     # One article a topic, so no sand and no sand line call.
     assert {call["stage"] for call in summary["llm_timings"]} == {"scoring", "filter", "summarize"}
+
+
+def _reading_pages(llm: RoutedLLM, *, hang: bool = False):
+    """A `lengthen_articles` that puts PAGE BODY before each text, noting its start and end among
+    the model calls; it takes as many turns of the loop as a model call, or never ends."""
+    handed: list[list[str]] = []
+
+    async def lengthen(articles, *, summarize_snippet_length):
+        handed.append([a.url for a in articles])
+        llm.events.append(("start", "lengthen"))
+        try:
+            if hang:
+                await asyncio.Event().wait()
+            for _ in range(YIELDS):
+                await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            llm.cancelled.append("lengthen")
+            raise
+        llm.events.append(("end", "lengthen"))
+        return [a.model_copy(update={"content": f"PAGE BODY {a.content}"}) for a in articles]
+
+    return lengthen, handed
+
+
+async def test_the_pages_are_still_being_read_when_scoring_starts(tmp_path: Path) -> None:
+    llm = RoutedLLM()
+    lengthen, _ = _reading_pages(llm)
+    deps, _, recorded = _run_deps(tmp_path, llm)
+    deps = replace(deps, lengthen_articles=lengthen)
+
+    report = await run_digest(deps, RunOptions())
+
+    assert report.status == "ok"
+    assert llm.started_during("lengthen", "scoring")
+    # Waited for before the filter: the filter and summarize read the page, scoring the feed.
+    assert all("PAGE BODY" in prompt for prompt in llm.prompts["filter"] + llm.prompts["summarize"])
+    assert all("PAGE BODY" not in prompt for prompt in llm.prompts["scoring"])
+    [summary] = recorded
+    assert "lengthen" in summary["stage_waits"]
+
+
+async def test_a_held_article_has_its_page_read_and_stays_out_of_the_issue(tmp_path: Path) -> None:
+    llm = RoutedLLM()
+    lengthen, handed = _reading_pages(llm)
+    deps, contents, _ = _run_deps(tmp_path, llm)
+    deps.cfg.app.vote_similarity.enabled = True
+
+    class HoldChips:
+        def active(self, at):
+            return {"https://example.com/chips": object()}
+
+    deps = replace(deps, lengthen_articles=lengthen, suppressions=HoldChips())
+
+    await run_digest(deps, RunOptions())
+
+    assert sorted(handed[0]) == ["https://example.com/ai", "https://example.com/chips"]
+    [content] = contents
+    assert "https://example.com/chips" not in {
+        url
+        for section in (*content.featured_articles, *content.news_clusters)
+        for item in section.items
+        for url in item.urls
+    } | {url for item in content.filtered_headlines for url in item.urls}
+    assert all("Chip plant" not in prompt for prompt in llm.prompts["filter"])
+
+
+async def test_a_run_with_every_article_held_cancels_the_pages_it_was_reading(
+    tmp_path: Path,
+) -> None:
+    llm = RoutedLLM()
+    lengthen, _ = _reading_pages(llm, hang=True)
+    deps, _, _ = _run_deps(tmp_path, llm)
+    deps.cfg.app.vote_similarity.enabled = True
+
+    class HoldAll:
+        def active(self, at):
+            return {a.url: object() for a in _articles()}
+
+    deps = replace(deps, lengthen_articles=lengthen, suppressions=HoldAll())
+
+    report = await run_digest(deps, RunOptions())
+
+    assert report.status == "no_pending"
+    assert llm.cancelled == ["lengthen"]
+    left = [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]
+    assert left == []

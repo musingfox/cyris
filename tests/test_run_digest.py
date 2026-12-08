@@ -4163,7 +4163,7 @@ async def test_a_teaser_is_summarized_from_its_page_but_scored_and_stored_as_its
     assert stored.content == "Enterprises accelerate AI adoption."
 
 
-async def test_only_the_articles_left_after_the_cap_and_the_holds_are_lengthened(
+async def test_the_articles_left_after_the_cap_are_lengthened_a_held_one_included(
     tmp_path: Path,
 ) -> None:
     articles = [
@@ -4183,7 +4183,12 @@ async def test_only_the_articles_left_after_the_cap_and_the_holds_are_lengthened
 
     await run_digest(deps, RunOptions())
 
-    assert [urls for urls, _ in handed] == [["https://example.com/newest"]]
+    # Read beside the holds, so the held article's page is read too; it stays out of the issue.
+    assert [urls for urls, _ in handed] == [
+        ["https://example.com/newest", "https://example.com/held"]
+    ]
+    [held] = deps.store.get_by_urls(["https://example.com/held"])
+    assert held.state == ArticleState.PENDING
 
 
 async def test_a_failed_lengthening_keeps_the_feed_text_and_the_run(tmp_path: Path) -> None:
