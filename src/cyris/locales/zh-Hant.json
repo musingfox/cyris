@@ -287,6 +287,7 @@
   "onboarding.agent_sources_unread": {"text": "讀不到你現有的來源，還不能開始匯入。正在重試。", "source": "Your sources could not be read, so the import cannot start yet. Trying again."},
   "onboarding.agent_token_taken": {"text": "你的精選已經有一把 token。確定要換再按「更換 token」。", "source": "Your digest already has a token. Replace it if you mean to."},
   "onboarding.agent_token_once": {"text": "請現在複製：關閉這個視窗後就不會再顯示。遺失的 token 只能更換。", "source": "Copy it now: closing this window clears it. A lost token can only be replaced."},
+  "onboarding.agent_tool_code": {"text": "Claude Code", "source": "Claude Code"},
   "onboarding.agent_tool_web": {"text": "Claude 網頁版", "source": "Claude web"},
   "onboarding.agent_wait": {"text": "等候 Claude 加入來源", "source": "Waiting for Claude to add sources"},
   "onboarding.agent_wait_help": {"text": "在 Claude 選好來源後回到這裡，加入的來源會自動出現。", "source": "Choose the sources in Claude, then come back here. The ones it adds show up by themselves."},

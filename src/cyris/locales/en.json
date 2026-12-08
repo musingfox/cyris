@@ -296,6 +296,7 @@
   "onboarding.agent_sources_unread": "Your sources could not be read, so the import cannot start yet. Trying again.",
   "onboarding.agent_token_taken": "Your digest already has a token. Replace it if you mean to.",
   "onboarding.agent_token_once": "Copy it now: closing this window clears it. A lost token can only be replaced.",
+  "onboarding.agent_tool_code": "Claude Code",
   "onboarding.agent_tool_web": "Claude web",
   "onboarding.agent_wait": "Waiting for Claude to add sources",
   "onboarding.agent_wait_help": "Choose the sources in Claude, then come back here. The ones it adds show up by themselves.",
