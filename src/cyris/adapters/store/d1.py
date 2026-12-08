@@ -9,6 +9,7 @@ docs/decisions/0002-article-repository-stays-synchronous.md.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Sequence
@@ -30,6 +31,10 @@ TIMEOUT_SECONDS = 60
 # is chunked against this budget rather than sent as one statement.
 MAX_BOUND_PARAMS = 100
 
+# grade A: one POST carried 1000 statements and 5 MB on a throwaway database (2026-12-08), so a
+# batch stays under that and a larger one goes in several POSTs.
+MAX_BATCH_BYTES = 4_000_000
+
 MAX_ATTEMPTS = 4
 RETRY_BACKOFF_SECONDS = 2
 
@@ -50,10 +55,22 @@ class QueryResult:
     changes: int
 
 
+# One statement and its own bound parameters.
+Statement = tuple[str, list[Any]]
+
+
 class D1Queryable(Protocol):
     """The one seam the store talks through, so tests can run real SQL locally."""
 
     def query(self, sql: str, params: list[Any] | None = None) -> QueryResult: ...
+
+    def batch(self, statements: Sequence[Statement]) -> list[QueryResult]:
+        """Run `statements` in order and answer each one's result.
+
+        A store batches only statements that leave the same rows when they run twice: a
+        retried batch runs every statement again (`D1Client.batch`).
+        """
+        ...
 
 
 class D1Client:
@@ -68,23 +85,45 @@ class D1Client:
         )
 
     def query(self, sql: str, params: list[Any] | None = None) -> QueryResult:
+        results = self._post({"sql": sql, "params": params or []})
+        return QueryResult(
+            rows=[row for result in results for row in result.rows],
+            changes=sum(result.changes for result in results),
+        )
+
+    def batch(self, statements: Sequence[Statement]) -> list[QueryResult]:
+        """Send `statements` in one POST, which D1 runs as one transaction, or in several
+        when they pass `MAX_BATCH_BYTES`, each its own transaction.
+
+        Measured on a throwaway database on 2026-12-08: a statement that fails undoes the ones
+        before it, and the POST answers 400 with that statement's error alone; the 100 bound
+        parameters are each statement's own, not the POST's. A lost answer is retried like any
+        other, after D1 may have committed it, so every statement runs again.
+        """
+        results: list[QueryResult] = []
+        for group in _by_size(statements):
+            answered = self._post({"batch": group})
+            if len(answered) != len(group):
+                raise D1Error(f"D1 answered {len(answered)} results for {len(group)} statements")
+            results += answered
+        return results
+
+    def _post(self, payload: dict[str, Any]) -> list[QueryResult]:
         body = post_with_retries(
-            self._http,
-            self._url,
-            {"sql": sql, "params": params or []},
-            retried_client_errors=D1_RETRIED_CLIENT_ERRORS,
+            self._http, self._url, payload, retried_client_errors=D1_RETRIED_CLIENT_ERRORS
         )
 
         if not body.get("success"):
             errors = body.get("errors") or [{"message": "unknown error"}]
             raise D1Error("; ".join(str(e.get("message", e)) for e in errors))
 
-        rows: list[dict[str, Any]] = []
-        changes = 0
-        for statement in body.get("result", []):
-            rows.extend(statement.get("results") or [])
-            changes += (statement.get("meta") or {}).get("changes", 0) or 0
-        return QueryResult(rows=rows, changes=changes)
+        return [
+            QueryResult(
+                rows=statement.get("results") or [],
+                changes=(statement.get("meta") or {}).get("changes", 0) or 0,
+            )
+            for statement in body.get("result", [])
+        ]
 
     def close(self) -> None:
         self._http.close()
@@ -129,6 +168,21 @@ def post_with_retries(
             logger.warning("%s request failed (%s); retrying", what, last)
             time.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
     raise error(f"{what} request failed after {MAX_ATTEMPTS} attempts: {last}")
+
+
+def _by_size(statements: Sequence[Statement]) -> list[list[dict[str, Any]]]:
+    """`statements` as D1's batch items, cut into groups of at most `MAX_BATCH_BYTES` of JSON."""
+    groups: list[list[dict[str, Any]]] = []
+    size = 0
+    for sql, params in statements:
+        item = {"sql": sql, "params": params}
+        item_size = len(json.dumps(item))
+        if not groups or (groups[-1] and size + item_size > MAX_BATCH_BYTES):
+            groups.append([])
+            size = 0
+        groups[-1].append(item)
+        size += item_size
+    return groups
 
 
 def _message(resp: httpx.Response) -> str:

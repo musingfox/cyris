@@ -95,6 +95,25 @@ def test_a_query_goes_to_this_tenants_path_on_the_intercepted_host() -> None:
     assert json.loads(request.content) == {"sql": "SELECT 1 AS one", "params": []}
 
 
+def test_a_batch_is_one_request_a_statement_in_order() -> None:
+    """The gateway takes one statement a request, so a batch is that many, not one transaction."""
+    gateway = FakeGateway("alpha")
+    write = "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)"
+
+    results = _client(gateway).batch(
+        [(write, ["general.timezone", '"UTC"', "2026-11-18"]), ("SELECT key FROM settings", [])]
+    )
+
+    assert [json.loads(r.content)["sql"] for r in gateway.requests] == [
+        write,
+        "SELECT key FROM settings",
+    ]
+    assert results == [
+        QueryResult(rows=[], changes=1),
+        QueryResult(rows=[{"key": "general.timezone"}], changes=0),
+    ]
+
+
 def test_rows_and_changes_come_back_as_d1_hands_them_over() -> None:
     gateway = FakeGateway("alpha")
     client = _client(gateway)

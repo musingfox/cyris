@@ -10,7 +10,8 @@ The APIs mirrored here, by route name:
 
 - `d1_query`: Cloudflare D1's REST query endpoint, over a sqlite file the test owns.
   It refuses what D1 refuses and sqlite would not: more than 100 bound parameters,
-  and a compound SELECT of more than five terms (see tests/fakes.py).
+  and a compound SELECT of more than five terms (see tests/fakes.py), each statement's
+  own. A `batch` runs as one transaction and a refused statement undoes it, as D1 did.
 - `pages_*`: Cloudflare Pages direct upload, the steps `adapters/output/pages_deploy.py`
   takes, for a project that exists and has no deployment yet. A new deployment can be
   scripted to answer "active" until it is re-read. `pages_site` serves what the last
@@ -275,6 +276,8 @@ class Fakes:
 
     def d1_query(self, request, entry):
         payload = json.loads(request.get_text())
+        if "batch" in payload:
+            return self._d1_batch(payload["batch"])
         sql, params = payload["sql"], payload.get("params") or []
         if len(params) > D1_MAX_BOUND_PARAMS:
             return _cf_error(400, "too many SQL variables: SQLITE_ERROR")
@@ -300,6 +303,31 @@ class Fakes:
             return _cf_error(400, f"{e}: SQLITE_ERROR")
         meta = {"changes": self.db.total_changes - before}
         return _cf([{"results": rows, "success": True, "meta": meta}])
+
+    def _d1_batch(self, statements):
+        """Every statement or none, answering each one's result in order."""
+        refused = None
+        for statement in statements:
+            params = statement.get("params") or []
+            if len(params) > D1_MAX_BOUND_PARAMS:
+                refused = "too many SQL variables: SQLITE_ERROR"
+            elif len(_UNION_ALL.findall(statement["sql"])) >= D1_COMPOUND_SELECT_TERMS:
+                refused = "too many terms in compound SELECT: SQLITE_ERROR"
+        if refused:
+            return _cf_error(400, refused)
+        results = []
+        try:
+            for statement in statements:
+                before = self.db.total_changes
+                cursor = self.db.execute(statement["sql"], statement.get("params") or [])
+                rows = [dict(row) for row in cursor.fetchall()]
+                meta = {"changes": self.db.total_changes - before}
+                results.append({"results": rows, "success": True, "meta": meta})
+        except sqlite3.Error as e:
+            self.db.rollback()
+            return _cf_error(400, f"{e}: SQLITE_ERROR")
+        self.db.commit()
+        return _cf(results)
 
     # ---- Pages -------------------------------------------------------------
 

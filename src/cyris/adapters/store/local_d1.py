@@ -24,17 +24,18 @@ import re
 import sqlite3
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-from cyris.adapters.store.d1 import D1Error, QueryResult
+from cyris.adapters.store.d1 import D1Error, QueryResult, Statement
 
 logger = logging.getLogger(__name__)
 
 # How long a statement waits on another process's write lock before failing. A
-# run's writes are single statements of at most 100 bound parameters, so a lock
-# is held for milliseconds; five seconds is far past any wait a healthy file sees.
+# run's writes are statements of at most 100 bound parameters, alone or a store
+# call's batch of them, so a lock is held for milliseconds; five seconds is far
+# past any wait a healthy file sees.
 # grade A: a run's lock lasts milliseconds, so five seconds is far past a healthy wait.
 BUSY_TIMEOUT_SECONDS = 5
 
@@ -133,19 +134,36 @@ class LocalD1Client:
                     raise LocalD1Error(
                         self.path, "parameters cannot be bound to several statements"
                     )
-                return self._run_script(statements)
+                results = self._transaction([(statement, []) for statement in statements])
+            except sqlite3.Error as e:
+                raise LocalD1Error(self.path, str(e)) from e
+        return QueryResult(
+            rows=[row for result in results for row in result.rows],
+            changes=sum(result.changes for result in results),
+        )
+
+    def batch(self, statements: Sequence[Statement]) -> list[QueryResult]:
+        """Each statement with its own parameters, all or none, as D1 runs one batch POST."""
+        if any(_controls_transaction(sql) for sql, _ in statements):
+            raise LocalD1Error(
+                self.path, "transaction control is not allowed: each call is one transaction"
+            )
+        with self._lock:
+            try:
+                return self._transaction(list(statements))
             except sqlite3.Error as e:
                 raise LocalD1Error(self.path, str(e)) from e
 
-    def _run_script(self, statements: list[str]) -> QueryResult:
+    def _transaction(self, statements: list[Statement]) -> list[QueryResult]:
         """Several statements in one call, all or none, as D1 runs one POST."""
-        rows: list[dict[str, Any]] = []
-        before = self._conn.total_changes
+        results: list[QueryResult] = []
         self._conn.execute("BEGIN IMMEDIATE")
         try:
-            for statement in statements:
-                cursor = self._conn.execute(statement)
-                rows.extend(dict(row) for row in cursor.fetchall())
+            for sql, params in statements:
+                before = self._conn.total_changes
+                cursor = self._conn.execute(sql, params)
+                rows = [dict(row) for row in cursor.fetchall()]
+                results.append(QueryResult(rows=rows, changes=self._conn.total_changes - before))
         except BaseException:
             # The failed statement is the answer; a rollback that fails too (the
             # transaction already gone, a disk error) must not replace it.
@@ -155,7 +173,7 @@ class LocalD1Client:
                 logger.warning("ROLLBACK after a failed script failed too", exc_info=True)
             raise
         self._conn.execute("COMMIT")
-        return QueryResult(rows=rows, changes=self._conn.total_changes - before)
+        return results
 
     def close(self) -> None:
         self._conn.close()
