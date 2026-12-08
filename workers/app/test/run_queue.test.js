@@ -13,7 +13,8 @@ import {
   DEFAULT_MAX_DIGEST_TIMES,
   DISPATCH_EVERY_MS,
   checkSchedule,
-  MAX_START_ATTEMPTS,
+  MAX_LOST_STARTS,
+  MAX_WAITING_STARTS,
   RUN_LEASE_MS,
   RUN_SLOTS,
 } from "../src/run_queue.js";
@@ -25,6 +26,8 @@ import { SCHEMA_SQL, alarmStorage, drainAlarms, namespace, registryNamespace, sq
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const NO_INSTANCE_ERROR = "Error: There is no container instance that can be provided to this Durable Object, try again later";
+const MAX_INSTANCES_ERROR =
+  "Error: Maximum number of running container instances exceeded. Try again later, or try configuring a higher value for max_instances";
 
 const stamp = (ms) => `${new Date(ms).toISOString().slice(0, 19)}+00:00`;
 const at = (iso) => vi.setSystemTime(new Date(iso));
@@ -249,6 +252,40 @@ describe("the hosted run queue", () => {
     expect(runsOf(bound, "bravo").map((run) => [run.state, run.attempts])).toEqual([["done", 2]]);
   });
 
+  it("queues a run again when its container stops for want of an instance, in either of the platform's wordings", async () => {
+    at("2026-11-18T07:00:00Z");
+    await tenant(bound, "alpha", ["08:00"], "UTC");
+    at("2026-11-18T08:00:00Z");
+    await tick(bound);
+
+    for (const reason of [NO_INSTANCE_ERROR, MAX_INSTANCES_ERROR]) {
+      const ended = await registryOf(bound).runEnded("alpha", { reason, run: ran(bound, "alpha") });
+      expect(ended, reason).toMatchObject({ state: "queued", outcome: "no container instance" });
+      await drainAlarms(registryOf(bound));
+    }
+
+    await finish(bound, "alpha");
+    expect(runsOf(bound, "alpha").map((run) => [run.state, run.attempts])).toEqual([["done", 3]]);
+  });
+
+  it("starts a run again after a lost lease, however many of its starts waited for an instance", async () => {
+    use(bindings({ refuse: (_id, attempt) => (attempt <= MAX_LOST_STARTS ? new Error(NO_INSTANCE_ERROR) : null) }));
+    at("2026-11-18T07:00:00Z");
+    await tenant(bound, "alpha", ["08:00"], "UTC");
+    at("2026-11-18T08:00:00Z");
+    await tick(bound);
+    for (let wait = 1; wait <= MAX_LOST_STARTS; wait++) {
+      vi.setSystemTime(Date.now() + DISPATCH_EVERY_MS);
+      await drainAlarms(registryOf(bound));
+    }
+    expect(held(bound, "alpha")).toMatchObject({ attempts: MAX_LOST_STARTS + 1 });
+
+    vi.setSystemTime(Date.now() + RUN_LEASE_MS + 1_000);
+    await drainAlarms(registryOf(bound));
+
+    expect(runsOf(bound, "alpha").map((run) => run.state)).toEqual(["running", "lost"]);
+  });
+
   it("records a run whose starts never get an instance as failed, in the report, after its last start", async () => {
     use(bindings({ refuse: (id) => (id === "bravo" ? new Error(NO_INSTANCE_ERROR) : null) }));
     at("2026-11-18T07:00:00Z");
@@ -257,22 +294,25 @@ describe("the hosted run queue", () => {
     at("2026-11-18T08:00:00Z");
     await tick(bound);
 
+    // alpha's end passes the queue again, so bravo is refused a second time at once.
+    await finish(bound, "alpha");
+
     // Each refused start goes back in the queue, and the alarm tries again a minute on.
-    for (let pass = 1; pass < MAX_START_ATTEMPTS; pass++) {
+    for (let pass = 2; pass < MAX_WAITING_STARTS; pass++) {
       expect(runsOf(bound, "bravo")[0]).toMatchObject({ state: "queued", attempts: pass, outcome: "no container instance" });
       vi.setSystemTime(Date.now() + DISPATCH_EVERY_MS);
       await drainAlarms(registryOf(bound));
     }
 
-    expect(bound.starts.filter((start) => start.tenant === "bravo")).toHaveLength(MAX_START_ATTEMPTS);
+    expect(bound.starts.filter((start) => start.tenant === "bravo")).toHaveLength(MAX_WAITING_STARTS);
     expect(runsOf(bound, "bravo")[0]).toMatchObject({
       state: "failed",
-      outcome: `no container instance, after ${MAX_START_ATTEMPTS} starts`,
+      outcome: `no container instance, after ${MAX_WAITING_STARTS} starts`,
     });
     expect(logs.filter(([line]) => line === "run failed").map(([, detail]) => detail.tenant)).toEqual(["bravo"]);
-    // Nothing is left queued; alpha was never held up, and the alarm waits for its lease's end.
-    expect(held(bound, "alpha")).toMatchObject({ period: "morning" });
-    expect(registryOf(bound).ctx.storage.alarm).toBe(Date.parse("2026-11-18T08:00:00Z") + RUN_LEASE_MS + 1_000);
+    // Nothing is left queued or held, and alpha was never held up.
+    expect(runsOf(bound, "alpha")[0]).toMatchObject({ state: "done", attempts: 1 });
+    expect(registryOf(bound).ctx.storage.alarm).toBeNull();
   });
 
   it("refuses a second trigger of one tenant's issue while it is live, and queues another issue behind it", async () => {
@@ -328,7 +368,7 @@ describe("the hosted run queue", () => {
 
   it("dates a run that waited past midnight by the issue it was queued for", async () => {
     // No instance can be had for an hour; 23:00 in Taipei is 15:00 UTC, and 16:15 UTC is the next day there.
-    use(bindings({ refuse: (id, attempt) => (attempt < MAX_START_ATTEMPTS ? new Error(NO_INSTANCE_ERROR) : null) }));
+    use(bindings({ refuse: (id, attempt) => (attempt < 4 ? new Error(NO_INSTANCE_ERROR) : null) }));
     at("2026-11-18T14:00:00Z");
     await tenant(bound, "delta", ["08:00", "23:00"], "Asia/Taipei");
     at("2026-11-18T15:00:00Z");
@@ -499,16 +539,16 @@ describe("the hosted run queue", () => {
     await tenant(bound, "alpha", ["08:00", "20:00"], "UTC", { dailyRunCap: 24 });
     at("2026-11-18T08:00:00Z");
     await tick(bound);
-    for (let lease = 1; lease <= MAX_START_ATTEMPTS; lease++) {
+    for (let lease = 1; lease <= MAX_LOST_STARTS; lease++) {
       vi.setSystemTime(Date.parse("2026-11-18T08:00:00Z") + lease * (RUN_LEASE_MS + 1_000));
       await drainAlarms(registryOf(bound));
     }
 
-    expect(bound.starts).toHaveLength(MAX_START_ATTEMPTS);
+    expect(bound.starts).toHaveLength(MAX_LOST_STARTS);
     expect(runsOf(bound, "alpha")[0]).toMatchObject({
       state: "failed",
-      attempts: MAX_START_ATTEMPTS,
-      outcome: `no stop reported within 20 minutes, after ${MAX_START_ATTEMPTS} starts`,
+      attempts: MAX_LOST_STARTS,
+      outcome: `no stop reported within 20 minutes, after ${MAX_LOST_STARTS} starts`,
     });
     expect(registryOf(bound).ctx.storage.alarm).toBeNull();
   });

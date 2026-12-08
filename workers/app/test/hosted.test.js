@@ -11,7 +11,7 @@ import { ownHosts } from "../src/hosted_hosts.js";
 import { handleHostedRequest } from "../src/hosted_router.js";
 import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
-import { DISPATCH_EVERY_MS, MAX_START_ATTEMPTS, RUN_LEASE_MS } from "../src/run_queue.js";
+import { DISPATCH_EVERY_MS, MAX_WAITING_STARTS, RUN_LEASE_MS } from "../src/run_queue.js";
 import { DB_HOST } from "../src/tenant_db.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
@@ -517,19 +517,19 @@ describe("a queued run's end reaches the operator once, from the run queue or th
     container.destroy = async () => {};
 
     await registry.queueRun("alpha", morning);
-    for (let start = 1; start <= MAX_START_ATTEMPTS; start++) {
+    for (let start = 1; start <= MAX_WAITING_STARTS; start++) {
       // Each start gives up after its 90 s retry; the queue holds it, so the run object alerts nobody.
       const pass = drainAlarms(registry);
       await vi.runAllTimersAsync();
       await pass;
-      if (start < MAX_START_ATTEMPTS) expect(posted, `start ${start}`).toEqual([]);
+      if (start < MAX_WAITING_STARTS) expect(posted, `start ${start}`).toEqual([]);
       vi.setSystemTime(Date.now() + DISPATCH_EVERY_MS);
     }
 
-    expect(registry.runs("alpha")[0]).toMatchObject({ state: "failed", attempts: MAX_START_ATTEMPTS });
+    expect(registry.runs("alpha")[0]).toMatchObject({ state: "failed", attempts: MAX_WAITING_STARTS });
     expect(posted).toEqual([
-      "[alpha] Digest run could not start\n```\nperiod=morning date=2026-11-20 run=failed starts=4\n" +
-        "no container instance, after 4 starts\n```",
+      "[alpha] Digest run could not start\n```\nperiod=morning date=2026-11-20 run=failed starts=30\n" +
+        "no container instance, after 30 starts\n```",
     ]);
   });
 

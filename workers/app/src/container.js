@@ -13,7 +13,9 @@ const PING_MS = 5_000;
 // What start(), or the container's port, answers while every instance the container
 // application may run is held: for about 10 s after a destroy(), measured on the trial
 // account on 2026-11-18 (docs/decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md).
-export const NO_INSTANCE = /no container instance that can be provided/i;
+// The second wording was met on 2026-12-07, as the reason a start that looked granted stopped (ADR-0074).
+export const NO_INSTANCE =
+  /no container instance that can be provided|maximum number of running container instances exceeded/i;
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

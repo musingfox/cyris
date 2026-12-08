@@ -253,7 +253,7 @@ describe("a start with interception and a retry (the hosted run)", () => {
 
   // The fake container refuses `refusals` starts in turn, each as start() itself (`"start"`) or
   // as the port's first answer (`"port"`), then grants one; `order` logs what was called.
-  function held(refusals = []) {
+  function held(refusals = [], error = NO_INSTANCE_ERROR) {
     const ctx = fakeContext();
     const order = [];
     const container = ctx.container;
@@ -262,7 +262,7 @@ describe("a start with interception and a retry (the hosted run)", () => {
     container.start = (options) => {
       order.push("start");
       const refusal = refusals.shift();
-      if (refusal === "start") throw new Error(NO_INSTANCE_ERROR);
+      if (refusal === "start") throw new Error(error);
       start(options);
       pending = refusal ?? null;
     };
@@ -272,7 +272,7 @@ describe("a start with interception and a retry (the hosted run)", () => {
     };
     container.getTcpPort = () => ({
       fetch: async () => {
-        if (pending === "port") throw new Error(`Network connection lost. ${NO_INSTANCE_ERROR}`);
+        if (pending === "port") throw new Error(`Network connection lost. ${error}`);
         throw new Error("connection refused: the run listens on no port");
       },
     });
@@ -324,6 +324,14 @@ describe("a start with interception and a retry (the hosted run)", () => {
     const starts = order.filter((step) => step !== "intercept");
     expect(starts).toEqual(["start", "start", "destroy", "start", "start"]);
     expect(ctx.container.timeouts).toEqual([900_000]);
+  });
+
+  it("starts again too when the platform words it as every running instance being taken", async () => {
+    const { ctx, order } = held(["start", "port"], "Maximum number of running container instances exceeded. Try again later");
+    const { lifecycle, slept } = clocked(ctx, order);
+
+    expect(await lifecycle.start(ENV)).toBe(true);
+    expect(slept).toEqual([1_000, 2_000]);
   });
 
   it("gives up once the next wait would pass 90 seconds", async () => {
