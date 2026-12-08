@@ -58,6 +58,17 @@ def test_git_sha_directives_reject_bad_placement() -> None:
     assert not git_sha_directives_are_placed_after_dependencies(arg_above_dependency_layer)
 
 
+def test_dockerfile_bakes_bytecode_so_a_cold_instance_compiles_nothing() -> None:
+    lines = (ROOT / "Dockerfile").read_text(encoding="utf-8").splitlines()
+    uv_sync = lines.index("RUN uv sync --frozen --no-dev")
+    assert lines.index("ENV UV_COMPILE_BYTECODE=1") < uv_sync
+    # uv compiles only what it installs into site-packages: the editable `src` and the base
+    # image's stdlib need their own pass.
+    (compile_all,) = (i for i, line in enumerate(lines) if "-m compileall" in line)
+    assert compile_all > uv_sync
+    assert " src " in lines[compile_all] and 'get_path("stdlib")' in lines[compile_all]
+
+
 def _release_job() -> dict:
     workflow = yaml.safe_load((ROOT / ".github/workflows/release-image.yml").read_text())
     return workflow["jobs"]["release"]
