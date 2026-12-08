@@ -39,6 +39,11 @@ class RunAfterEveryStatement:
                 self._running = False
         return result
 
+    def batch(self, statements):
+        # A run may land between any two of them, as on the hosted gateway, which runs a
+        # batch one statement at a time.
+        return [self.query(sql, params) for sql, params in statements]
+
 
 def _article(url: str) -> Article:
     return Article(

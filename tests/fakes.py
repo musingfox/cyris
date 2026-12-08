@@ -4,6 +4,8 @@ import json
 from collections.abc import Iterable
 from typing import Any
 
+import httpx
+
 from cyris.config import GRADE_D_KEYS
 from cyris.service_layer.ports import LLMResponse
 
@@ -245,6 +247,86 @@ class SqliteD1:
         # Not `cursor.rowcount`: sqlite3 leaves it at -1 for a statement that opens with
         # `WITH`, where D1 counts the rows `update_scores` wrote.
         return QueryResult(rows=rows, changes=self._conn.total_changes - before)
+
+    def batch(self, statements):
+        # One `query` each, so a subclass's limits and records see every statement. Not one
+        # transaction, as D1's is: `D1Rest` is the stand-in that holds that.
+        return [self.query(sql, params) for sql, params in statements]
+
+
+class D1Rest(SqliteD1):
+    """D1's REST query endpoint over the stand-in's SQL, as an httpx transport.
+
+    It answers as a throwaway database did on 2026-12-08: a `batch` is one transaction, so a
+    statement that fails undoes the ones before it and the POST answers 400 with only the error;
+    the 100 bound parameters and the five compound-SELECT terms are each statement's own.
+    `lose_next_answer()` makes the next POST commit and then fail in transit, as an answer lost
+    on the way back does, so the client's retry sends it again. Each POST's body is in `posts`.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._conn.isolation_level = None
+        self.posts: list[dict] = []
+        self._lose_next = False
+
+    def client(self):
+        from cyris.adapters.store.d1 import D1Client
+
+        client = D1Client(account_id="a", database_id="b", api_token="c")
+        client._http = httpx.Client(transport=httpx.MockTransport(self.handle))
+        return client
+
+    def lose_next_answer(self) -> None:
+        self._lose_next = True
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        self.posts.append(payload)
+        try:
+            results = self.execute(payload)
+        except Exception as e:  # noqa: BLE001 - D1 answers any refused statement with 400
+            return httpx.Response(400, json={"success": False, "errors": [{"message": str(e)}]})
+        if self._lose_next:
+            self._lose_next = False
+            raise httpx.ReadError("the answer was lost on its way back", request=request)
+        answer = [
+            {"results": r.rows, "success": True, "meta": {"changes": r.changes}} for r in results
+        ]
+        return httpx.Response(200, json={"success": True, "errors": [], "result": answer})
+
+    def execute(self, payload: dict):
+        """Run one POST's body, all of it or none of it."""
+        from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, QueryResult
+
+        statements = payload.get("batch") or [payload]
+        self._conn.execute("BEGIN")
+        try:
+            results = []
+            for statement in statements:
+                sql, params = statement["sql"], statement.get("params") or []
+                if len(params) > MAX_BOUND_PARAMS:
+                    raise ValueError(f"too many SQL variables ({len(params)}): SQLITE_ERROR")
+                CompoundSelectLimitedD1.refuse_compound(sql)
+                # Not `SqliteD1.query`: its commit would end this transaction part-way.
+                before = self._conn.total_changes
+                rows = [dict(row) for row in self._conn.execute(sql, params).fetchall()]
+                results.append(QueryResult(rows=rows, changes=self._conn.total_changes - before))
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
+        self._conn.execute("COMMIT")
+        return results
+
+    def dump(self) -> dict[str, list[tuple]]:
+        """Every table's rows, sorted, to compare two databases by what they hold."""
+        names = [
+            r["name"]
+            for r in self._conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+        ]
+        return {
+            n: sorted(tuple(r) for r in self._conn.execute(f"SELECT * FROM {n}")) for n in names
+        }
 
 
 class RecordingD1(SqliteD1):

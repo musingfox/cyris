@@ -69,9 +69,15 @@ def statement_kind(sql: str) -> str:
     raise AssertionError(f"unrecognised D1 statement: {sql[:120]}")
 
 
+def d1_requests(records: list[dict]) -> list[list[dict]]:
+    """Each D1 request's statements, each a {"sql", "params"}, in order."""
+    bodies = [json_body(r) for r in by_route(records, "d1_query")]
+    return [body.get("batch", [body]) for body in bodies]
+
+
 def d1_statements(records: list[dict]) -> list[dict]:
-    """Each D1 request's {"sql", "params"}, in order."""
-    return [json_body(r) for r in by_route(records, "d1_query")]
+    """Every statement D1 received, each a {"sql", "params"}, in order."""
+    return [statement for request in d1_requests(records) for statement in request]
 
 
 def pages_site(records: list[dict]) -> dict[str, bytes]:

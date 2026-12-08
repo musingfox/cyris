@@ -10,6 +10,7 @@ import respx
 from fakes import (
     BoundParamsLimitedD1,
     CompoundSelectLimitedD1,
+    D1Rest,
     SqliteD1,
     insert_stored,
     make_config,
@@ -19,10 +20,20 @@ from cyris.adapters.output.usage_log import append_usage_d1
 from cyris.adapters.store import d1
 from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, D1Client, D1Error, chunk_rows
 from cyris.adapters.store.d1_store import D1ArticleStore
+from cyris.adapters.store.stories import D1StoryStore
 from cyris.adapters.store.topics import D1TopicStore
 from cyris.bootstrap import build_store
 from cyris.config import Config, StoreConfig
-from cyris.domain.models import Article, ArticleState, Lane, StoredArticle, TopicRecord
+from cyris.domain.models import (
+    Article,
+    ArticleState,
+    Lane,
+    StoredArticle,
+    StoryRecord,
+    TopicKind,
+    TopicRecord,
+    TopicTag,
+)
 from cyris.service_layer.vote_similarity import judge_by_votes
 
 pytestmark = pytest.mark.integration
@@ -607,3 +618,175 @@ def test_the_default_listing_is_newest_first(store: D1ArticleStore) -> None:
     store.save([_article("https://a.test/new", 2)], now=SAVED_AT)
 
     assert [a.url for a in store.list_articles()] == ["https://a.test/new", "https://a.test/old"]
+
+
+# ---- one POST a call: D1's batch, as a throwaway database answered it on 2026-12-08 ----
+
+T = datetime(2026, 12, 8, tzinfo=UTC)
+SAVED = [f"https://example.com/saved/{i}" for i in range(120)]
+TOPIC_IDS = [f"t{i}" for i in range(len(SAVED))]
+
+
+@pytest.fixture
+def rest(monkeypatch) -> D1Rest:
+    monkeypatch.setattr(d1, "RETRY_BACKOFF_SECONDS", 0)
+    return D1Rest()
+
+
+def _seed(db) -> None:
+    """120 stored articles, each the one member of its own tagged topic."""
+    articles = [
+        _article(url, i).model_copy(update={"published_at": T}) for i, url in enumerate(SAVED)
+    ]
+    D1ArticleStore(db).save(articles, now=T)
+    D1TopicStore(db).save_topics(
+        "2026-12-07",
+        "morning",
+        [
+            TopicRecord(
+                id=tid, name=tid, urls=[url], tags=[TopicTag(tag="x", kind=TopicKind.ENTITY)]
+            )
+            for tid, url in zip(TOPIC_IDS, SAVED, strict=True)
+        ],
+        T,
+    )
+
+
+def test_a_batch_is_one_post_answering_each_statement_in_order(rest: D1Rest) -> None:
+    results = rest.client().batch([("SELECT ? AS n", [1]), ("SELECT ? AS n, ? AS m", [2, 3])])
+
+    assert [r.rows for r in results] == [[{"n": 1}], [{"n": 2, "m": 3}]]
+    assert rest.posts == [
+        {
+            "batch": [
+                {"sql": "SELECT ? AS n", "params": [1]},
+                {"sql": "SELECT ? AS n, ? AS m", "params": [2, 3]},
+            ]
+        }
+    ]
+
+
+def test_a_batch_past_the_byte_budget_goes_in_several_posts_in_order(
+    rest: D1Rest, monkeypatch
+) -> None:
+    monkeypatch.setattr(d1, "MAX_BATCH_BYTES", 250)
+    statements = [("SELECT ? AS n", [str(i) * 60]) for i in range(5)]
+
+    results = rest.client().batch(statements)
+
+    assert [r.rows for r in results] == [[{"n": params[0]}] for _, params in statements]
+    assert len(rest.posts) == 3
+    assert [s for post in rest.posts for s in post["batch"]] == [
+        {"sql": sql, "params": params} for sql, params in statements
+    ]
+    assert all(len(json.dumps(post["batch"])) <= 250 for post in rest.posts)
+
+
+def test_an_empty_batch_sends_nothing(rest: D1Rest) -> None:
+    assert rest.client().batch([]) == []
+    assert rest.posts == []
+
+
+def test_a_refused_batch_raises_what_d1_said_and_is_not_retried(rest: D1Rest) -> None:
+    write = "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)"
+
+    with pytest.raises(D1Error, match="no such table"):
+        rest.client().batch([(write, ["k", "1", "t"]), ("SELECT * FROM nowhere", [])])
+
+    assert len(rest.posts) == 1
+    assert rest.query("SELECT COUNT(*) AS n FROM settings").rows == [{"n": 0}]
+
+
+@respx.mock
+def test_an_answer_short_of_a_statement_is_an_error_not_an_empty_result() -> None:
+    route = respx.post(D1_URL).mock(return_value=_d1_answer(200))
+    client = D1Client(account_id="a", database_id="b", api_token="c")
+
+    with pytest.raises(D1Error, match="2 statements"):
+        client.batch([("SELECT 1", []), ("SELECT 2", [])])
+    assert route.call_count == 1
+
+
+WRITES = {
+    "save": lambda db: D1ArticleStore(db).save(
+        [_article(f"https://example.com/new/{i}", i) for i in range(50)], now=T
+    ),
+    "story save": lambda db: D1StoryStore(db).save(
+        "2026-12-08",
+        "morning",
+        [StoryRecord(id=f"s{i}", heading="H", urls=SAVED[i * 10 : i * 10 + 10]) for i in range(12)],
+    ),
+    "topic save": lambda db: D1TopicStore(db).save_topics(
+        "2026-12-08",
+        "morning",
+        [
+            TopicRecord(
+                id=f"n{i}",
+                name="N",
+                urls=SAVED[i * 10 : i * 10 + 10],
+                tags=[TopicTag(tag=f"tag{i}", kind=TopicKind.ENTITY)],
+            )
+            for i in range(12)
+        ],
+        T,
+    ),
+    "update_states": lambda db: D1ArticleStore(db).update_states(
+        {
+            url: (ArticleState.ACCEPTED, None) if i % 2 else (ArticleState.REJECTED, "filtered")
+            for i, url in enumerate(SAVED)
+        },
+        "2026-12-08",
+    ),
+    "record_verdicts": lambda db: D1ArticleStore(db).record_verdicts(
+        accepted=SAVED[:100], rejected=SAVED[100:], at=T
+    ),
+}
+
+
+@pytest.mark.parametrize("write", WRITES.values(), ids=WRITES)
+def test_each_write_is_one_post_however_many_statements_it_takes(rest: D1Rest, write) -> None:
+    _seed(rest)
+
+    write(rest.client())
+
+    assert len(rest.posts) == 1
+
+
+@pytest.mark.parametrize("write", WRITES.values(), ids=WRITES)
+def test_a_write_resent_after_its_answer_was_lost_leaves_what_one_post_leaves(
+    rest: D1Rest, write
+) -> None:
+    """The retry sends the whole batch again after D1 already committed it.
+
+    So every statement a write batches must leave the same rows when it runs twice.
+    """
+    _seed(rest)
+    rest.lose_next_answer()
+
+    write(rest.client())
+
+    first, resent = rest.posts
+    assert resent == first
+    once = D1Rest()
+    _seed(once)
+    once.execute(first)
+    assert rest.dump() == once.dump()
+
+
+READS = {
+    "get_by_urls": (lambda db: D1ArticleStore(db).get_by_urls(SAVED), 1),
+    "topics_of_urls": (lambda db: D1TopicStore(db).topics_of_urls(SAVED), 1),
+    # The topics, then their tags.
+    "topics_by_ids": (lambda db: D1TopicStore(db).topics_by_ids(TOPIC_IDS), 2),
+    "recent_topics": (lambda db: D1TopicStore(db).recent_topics(T - timedelta(days=1), T), 2),
+}
+
+
+@pytest.mark.parametrize(("read", "posts"), READS.values(), ids=READS)
+def test_a_list_of_any_length_is_read_without_chunks(rest: D1Rest, read, posts: int) -> None:
+    _seed(rest)
+
+    found = read(rest.client())
+
+    assert len(found) == len(SAVED)
+    assert len(rest.posts) == posts

@@ -13,6 +13,7 @@ Blocking for the same reason `D1Client` is (ADR-0002), and with the same retry r
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ from cyris.adapters.store.d1 import (
     D1Error,
     D1Queryable,
     QueryResult,
+    Statement,
     post_with_retries,
 )
 
@@ -70,6 +72,10 @@ class GatewayD1Client:
         if not isinstance(rows, list) or not isinstance(changes, int):
             raise TenantDbError(f"tenant {self.tenant_id} database answered no rows and changes")
         return QueryResult(rows=rows, changes=changes)
+
+    def batch(self, statements: Sequence[Statement]) -> list[QueryResult]:
+        """One request a statement, in order: the gateway takes one, so this is no transaction."""
+        return [self.query(sql, params) for sql, params in statements]
 
     def close(self) -> None:
         self._http.close()
