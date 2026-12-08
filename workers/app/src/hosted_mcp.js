@@ -1,7 +1,11 @@
 // The reader host's MCP endpoint, `POST /mcp`: a tenant's reader connects their own AI tool to it
-// with the tenant's MCP token and reads their digest through one read-only tool, get_digest. Why a
-// bearer per tenant, and what the endpoint answers and refuses:
-// docs/decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md.
+// with the tenant's MCP token and reads their digest through the read-only tool get_digest. A token
+// made since ADR-0076 also manages the tenant's sources, through list_sources and add_sources
+// (hosted_mcp_sources.js): a token made before it has no mark and keeps to get_digest, and a call
+// of a source tool by it is a tool error that writes and reads nothing. Why a bearer per tenant,
+// and what the endpoint answers and refuses:
+// docs/decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md,
+// docs/decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md.
 // No workerd-only imports: vitest runs this under Node.
 //
 // It is Streamable HTTP without state, and serves both eras of the protocol on one path: a request
@@ -16,8 +20,9 @@
 // The token alone names the tenant: no argument, header or path does, so no request reaches another
 // tenant's digest. A missing, malformed, unknown or revoked token, and the token of a tenant that is
 // not active, all get one 401, the same bytes. The token is never logged, and no answer carries it.
-// The tool reads the tenant's object and the tenant's schedule in the registry, and nothing else: it
-// writes no row, wakes no container and calls no model. It takes one optional time, `at`, and reads
+// get_digest reads the tenant's object and the tenant's schedule in the registry, and nothing else:
+// it writes no row, wakes no container and calls no model; add_sources is the one write, to the
+// tenant's `sources` and no other table, and it fetches nothing. get_digest takes one optional time, `at`, and reads
 // the newest issue saved at or before it, now when it is left out; an issue is named by a date and a
 // time, never a period, and every answer opens with a block of the instant it is as of, the issue and
 // its link, the tenant's schedule and the next issue, and nothing else of the registry row
@@ -25,16 +30,19 @@
 
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
+import { ADD_TOOL, callSourceTool, SOURCE_TOOLS, sourceTools } from "./hosted_mcp_sources.js";
 import { answerBlock, answerZone, instantLabel, issueLabel, parseAt, savedTime } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
 
 export const MCP_PATH = "/mcp";
 
-// The most bytes a request's body may hold. A get_digest call with its `_meta` is under 2 KB; the
-// cap only refuses a body sent to make the Worker read and parse megabytes.
-// grade A: thirty times the largest request this endpoint has a use for, far under a Worker's
-// memory (ADR-0067).
+// The most bytes a request's body may hold. A get_digest call with its `_meta` is under 2 KB, and an
+// add_sources call of the most feeds with ordinary addresses is a few KB; the cap only refuses a body
+// sent to make the Worker read and parse megabytes, so a call of many addresses near the policy's
+// longest is refused 413 and goes in two.
+// grade A: far over any ordinary request this endpoint has a use for, far under a Worker's
+// memory (ADR-0067, ADR-0076).
 export const MCP_BODY_LIMIT = 64 * 1024;
 
 // How long a client may keep the answer of `tools/list` or `server/discover` fresh, the caching
@@ -111,8 +119,8 @@ const rpcError = (id, code, message, { status = 200, data } = {}) =>
 // active tenant from a paused one.
 const UNAUTHORIZED = () => answer({ error: "unauthorized" }, 401, { "WWW-Authenticate": 'Bearer realm="cyris"' });
 
-// `deps`: `tenantFor(tokenHash)`, the tenant an active token opens or null (the registry's
-// `mcpTenant`); `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
+// `deps`: `tenantFor(tokenHash)`, `{tenant, manages_sources}` for the tenant an active token opens, or
+// null (the registry's `mcpTenant`); `sources`, what hosted_mcp_sources.js's tools take; `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
 // the catalog tag the tenant's language reaches; `issue(tenant, {at})`, the
 // tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `schedule(tenant)`, the registry's schedule the hourly tick reads,
 // `{times, timeZone}` or null (`registrySchedule`); and `log(what, fields)`, a log line that names
@@ -131,8 +139,11 @@ export async function handleMcp(request, deps) {
   // for a token of the right shape, one read of the registry.
   const token = bearerToken(request);
   if (!isMcpToken(token)) return UNAUTHORIZED();
-  const tenant = await deps.tenantFor(await tokenHash(token));
-  if (!tenant) return UNAUTHORIZED();
+  const opened = await deps.tenantFor(await tokenHash(token));
+  // Anything but a tenant id fails closed, as a registry from before the mark answers a bare id.
+  if (typeof opened?.tenant !== "string" || opened.tenant === "") return UNAUTHORIZED();
+  const { tenant } = opened;
+  const manages = opened.manages_sources === true;
 
   const text = await boundedText(request);
   if (text === null) return tooLarge();
@@ -163,7 +174,7 @@ export async function handleMcp(request, deps) {
   if (!(await deps.limit(tenant))) {
     return answer({ error: "too many calls; try again in a minute" }, 429, { "Retry-After": "60" });
   }
-  const call = { request, tenant, id, method, params, deps };
+  const call = { request, tenant, manages, id, method, params, deps };
   if (method === "initialize") return initialize(call);
   return params._meta && Object.hasOwn(params._meta, META_VERSION) ? modern(call) : legacy(call);
 }
@@ -198,7 +209,7 @@ async function boundedText(request) {
 
 // A request of the current revision: its version, its capabilities and its mirrored headers are
 // checked as the transport says, and the result carries `resultType` and the server's identity.
-async function modern({ request, tenant, id, method, params, deps }) {
+async function modern({ request, tenant, manages, id, method, params, deps }) {
   const meta = params._meta;
   const version = meta[META_VERSION];
   if (typeof version !== "string") return rpcError(id, INVALID_PARAMS, `${META_VERSION} is a string`, { status: 400 });
@@ -226,12 +237,12 @@ async function modern({ request, tenant, id, method, params, deps }) {
       ...CACHE_HINT,
       supportedVersions: [...MODERN_VERSIONS, ...LEGACY_VERSIONS],
       capabilities: { tools: {} },
-      instructions: t("mcp.instructions"),
+      instructions: instructions(t, manages),
     });
   }
   if (method === "ping") return complete({});
-  if (method === "tools/list") return complete({ ...CACHE_HINT, tools: [await tool(tenant, deps)] });
-  if (method === "tools/call") return toolCall({ request, tenant, id, params, deps, done: complete });
+  if (method === "tools/list") return complete({ ...CACHE_HINT, tools: await tools(tenant, manages, deps) });
+  if (method === "tools/call") return toolCall({ request, tenant, manages, id, params, deps, done: complete });
   return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method}`, { status: 404 });
 }
 
@@ -248,22 +259,26 @@ function headerValue(raw) {
 
 // `initialize`, which only a client of an earlier revision sends: the revision it named when this
 // endpoint serves it, else the newest earlier one, and no session.
-async function initialize({ tenant, id, params, deps }) {
+async function initialize({ tenant, manages, id, params, deps }) {
   const asked = params.protocolVersion;
   const t = translator(await deps.language(tenant));
   return rpcResult(id, {
     protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_VERSIONS[0],
     capabilities: { tools: {} },
     serverInfo: SERVER_INFO,
-    instructions: t("mcp.instructions"),
+    instructions: instructions(t, manages),
   });
 }
+
+// What the server tells the agent: the digest's caution, and for a token that manages sources how
+// to use that (ADR-0076).
+const instructions = (t, manages) => (manages ? `${t("mcp.instructions")} ${t("mcp.instructions_sources")}` : t("mcp.instructions"));
 
 // A request after `initialize`: its revision is its MCP-Protocol-Version header. One with no header
 // is a 2025-03-26 client's, which this endpoint does not serve, and is refused as 2026-07-28's
 // server validation refuses a missing header. A header that names the current revision belongs to
 // a request with `_meta`, so one without it is malformed.
-async function legacy({ request, tenant, id, method, params, deps }) {
+async function legacy({ request, tenant, manages, id, method, params, deps }) {
   const version = request.headers.get("MCP-Protocol-Version");
   if (version === null) {
     const data = { supported: [...MODERN_VERSIONS, ...LEGACY_VERSIONS] };
@@ -277,12 +292,18 @@ async function legacy({ request, tenant, id, method, params, deps }) {
     return rpcError(id, INVALID_REQUEST, "Unsupported protocol version", { status: 400, data });
   }
   if (method === "ping") return rpcResult(id, {});
-  if (method === "tools/list") return rpcResult(id, { tools: [await tool(tenant, deps)] });
-  if (method === "tools/call") return toolCall({ request, tenant, id, params, deps, done: (result) => rpcResult(id, result) });
+  if (method === "tools/list") return rpcResult(id, { tools: await tools(tenant, manages, deps) });
+  if (method === "tools/call") return toolCall({ request, tenant, manages, id, params, deps, done: (result) => rpcResult(id, result) });
   return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method}`);
 }
 
-// The one tool, worded in the tenant's language.
+// The tools `manages` lets the token call, worded in the tenant's language.
+async function tools(tenant, manages, deps) {
+  const t = translator(await deps.language(tenant));
+  return manages ? [await tool(tenant, deps), ...sourceTools(t)] : [await tool(tenant, deps)];
+}
+
+// get_digest, worded in the tenant's language.
 async function tool(tenant, deps) {
   const t = translator(await deps.language(tenant));
   return {
@@ -305,12 +326,25 @@ async function tool(tenant, deps) {
 // so is a time before the first issue, which gives the block as an answer that finds no issue. A
 // tenant whose object cannot be read is told to try again, and the reason is logged with the tenant,
 // never the token.
-async function toolCall({ request, tenant, id, params, deps, done }) {
-  if (params.name !== TOOL_NAME) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
+async function toolCall({ request, tenant, manages, id, params, deps, done }) {
+  const isSourceTool = SOURCE_TOOLS.includes(params.name);
+  if (params.name !== TOOL_NAME && !isSourceTool) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
   const args = params.arguments ?? {};
   if (args === null || typeof args !== "object" || Array.isArray(args)) return rpcError(id, INVALID_PARAMS, "arguments is an object");
   const t = translator(await deps.language(tenant));
   const failed = (text) => done({ content: [{ type: "text", text }], isError: true });
+  if (isSourceTool) {
+    if (!manages) return failed(t("mcp.sources_old_token"));
+    try {
+      return done(await callSourceTool(params.name, args, { tenant, t, deps }));
+    } catch (error) {
+      // A write's error can carry a feed address or a name, which no log line holds (ADR-0076): only
+      // its class. A read's cannot, so its message is logged.
+      const why = params.name === ADD_TOOL ? String(error?.name ?? "Error") : String(error?.message ?? error);
+      deps.log("mcp source tool failed", { tenant, tool: params.name, error: why });
+      return failed(t("mcp.sources_unreadable"));
+    }
+  }
   const extra = Object.keys(args).find((name) => name !== "at");
   if (extra !== undefined) return failed(t("mcp.refused_argument", { name: extra }));
   const now = new Date();

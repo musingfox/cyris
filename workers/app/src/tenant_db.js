@@ -12,7 +12,7 @@ import FIELDS from "../../../src/cyris/settings_fields.json";
 import { dumpObject, restoreObject } from "./sqlite_dump.js";
 import { NEWEST_SAVED_FIRST, PUBLISHED_ISSUES, oldIssuePages } from "./hosted_pages.js";
 import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
-import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE } from "./hosted_settings_rules.js";
+import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE, addressKey, distinctName } from "./hosted_settings_rules.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
 import { queueVote } from "./tenant_votes.js";
@@ -282,6 +282,55 @@ export class TenantDb extends DurableObject {
       storage.sql.exec(SOURCE_UPSERT, row.name, row.url, row.type, JSON.stringify(config));
       return { source: { ...row, config } };
     });
+  }
+
+  // Adds the RSS sources `items`, each `{name, url, config, distinct}` already held to the settings
+  // page's rules, all or none: the held sources are read, the cap counted and every row written in
+  // one synchronous turn, so two calls at once cannot both pass the cap or half-write. A source
+  // whose address (addressKey) is held, or repeats an earlier item's, is left as it is and answered
+  // `held`; a name another source holds is made distinct when `distinct`, else refused
+  // (`source_taken`, with the item's `index` and the `holder`). A catalog pick, which is not
+  // `distinct`, takes its name before any other item can. A row is only ever inserted: names JS
+  // tells apart and SQLite does not (lone surrogates) fail the insert, which undoes the whole call
+  // and is answered `source_taken` too. `{added, held}`, each `[{index, name, url}]` in the call's
+  // order, or `{refused, status}`; a cap refusal carries the sources `held` and the new ones `asked`.
+  addSources(items, cap) {
+    this.#refuseUnmigrated();
+    const storage = this.ctx.storage;
+    if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
+    try {
+      return storage.transactionSync(() => {
+        const rows = storage.sql.exec("SELECT name, url, type FROM sources").toArray();
+        const holders = new Map(rows.map((row) => [row.name, { name: row.name, url: row.url, type: row.type }]));
+        const byAddress = new Map(rows.filter((row) => row.url).map((row) => [addressKey(row.url), row.name]));
+        const added = [];
+        const held = [];
+        const catalogFirst = items.map((_, index) => index).sort((a, b) => Number(items[a].distinct) - Number(items[b].distinct));
+        for (const index of catalogFirst) {
+          const item = items[index];
+          const key = addressKey(item.url);
+          if (byAddress.has(key)) {
+            held.push({ index, name: byAddress.get(key), url: item.url });
+            continue;
+          }
+          if (!item.distinct && holders.has(item.name)) return { refused: "source_taken", status: 409, index, holder: holders.get(item.name) };
+          const name = item.distinct ? distinctName(item.name, [...holders.keys()]) : item.name;
+          holders.set(name, { name, url: item.url, type: "rss" });
+          byAddress.set(key, name);
+          added.push({ index, name, url: item.url, config: item.config });
+        }
+        const counted = storage.sql.exec(COUNTED_SOURCES).one().n;
+        if (added.length && counted + added.length > cap) return { refused: "source_cap", status: 409, held: counted, asked: added.length };
+        for (const source of added) {
+          storage.sql.exec("INSERT INTO sources (name, url, type, config) VALUES (?, ?, 'rss', ?)", source.name, source.url, JSON.stringify(source.config));
+        }
+        const inOrder = (list) => list.sort((a, b) => a.index - b.index).map(({ index, name, url }) => ({ index, name, url }));
+        return { added: inOrder(added), held: inOrder(held) };
+      });
+    } catch (error) {
+      if (/constraint/i.test(String(error?.message))) return { refused: "source_taken", status: 409 };
+      throw error;
+    }
   }
 
   // Sets the newsletter source `name`'s review, keeping the rest of its

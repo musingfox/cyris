@@ -136,7 +136,7 @@ describe("the reader's own MCP token", () => {
     expect(answer).toMatchObject({ ok: true, replaced: 0, endpoint: `${ORIGIN}/mcp`, note: t("mcp_token.created") });
     expect(isMcpToken(answer.token)).toBe(true);
     expect(answer.command).toBe(`claude mcp add --transport http cyris ${ORIGIN}/mcp --header "Authorization: Bearer ${answer.token}"`);
-    expect(tokenRows()).toEqual([{ tenant_id: "alpha", token_hash: await tokenHash(answer.token), created_at: answer.created_at }]);
+    expect(tokenRows()).toEqual([{ tenant_id: "alpha", token_hash: await tokenHash(answer.token), created_at: answer.created_at, manages_sources: 1 }]);
     expect(await opens(answer.token)).toBe(200);
   });
 
@@ -151,7 +151,7 @@ describe("the reader's own MCP token", () => {
       later.push(JSON.stringify([...response.headers]) + (await response.text()));
     }
 
-    expect(JSON.parse(later[0].slice(later[0].indexOf("{\"ok\"")))).toEqual({ ok: true, token: { created_at }, time_zone: "UTC", endpoint: `${ORIGIN}/mcp` });
+    expect(JSON.parse(later[0].slice(later[0].indexOf("{\"ok\"")))).toEqual({ ok: true, token: { created_at, manages_sources: true }, time_zone: "UTC", endpoint: `${ORIGIN}/mcp` });
     expect(later.filter((text) => text.includes(secret))).toEqual([]);
     expect(logged.filter((args) => JSON.stringify(args).includes(secret))).toEqual([]);
     expect(logged.some((args) => args[0] === "mcp token issued by its reader" && args[1].tenant === "alpha")).toBe(true);
@@ -298,7 +298,7 @@ describe("the reader's own MCP token", () => {
     const script = BUILT.files["/static/settings.js"].body;
     const field = script.slice(script.indexOf('if ($("mcp-field"))'), script.indexOf("// The day a deletion confirmed now is due"));
     expect(field).toContain("showHeld(answer.token, answer.time_zone)");
-    expect(field).toContain("showHeld({created_at: made.created_at}, made.time_zone)");
+    expect(field).toContain("showHeld({created_at: made.created_at, manages_sources: true}, made.time_zone)");
     expect(field).toContain("const zone = tenantZone || browserZone()");
     expect(field).not.toContain("state.values");
   });

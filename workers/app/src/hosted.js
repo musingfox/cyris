@@ -333,11 +333,18 @@ const hosted = {
       revokeMcpToken: (tenant) => registry().revokeMcpToken(tenant),
       // The MCP endpoint (ADR-0067): the token's tenant from the registry, then reads of that
       // tenant's object alone, its language and one issue, and of the registry its schedule and
-      // nothing else of its row (ADR-0068); no write, no container, no model. Its calls are limited per
+      // nothing else of its row (ADR-0068); no container, no model, and the one write is a source
+      // added by a token that manages sources (ADR-0076). Its calls are limited per
       // tenant by the MCP_LIMIT binding (wrangler.hosted.toml), which counts per Cloudflare
       // location; a Worker without the binding, as in a test, is not limited.
       mcp: {
         tenantFor: (tokenHash) => registry().mcpTenant(tokenHash),
+        // The tenant's own sources and the one write a token that manages them makes (ADR-0076).
+        sources: {
+          list: (tenant) => tenantDb(env, tenant).sourceList(),
+          add: (tenant, items, cap) => tenantDb(env, tenant).addSources(items, cap),
+          ownHosts: () => ownHosts(env),
+        },
         limit: async (tenant) => (env[MCP_LIMIT] ? (await env[MCP_LIMIT].limit({ key: tenant })).success : true),
         language: tenantLanguage,
         issue: (tenant, which) => tenantDb(env, tenant).digestIssue(which),

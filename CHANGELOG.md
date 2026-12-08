@@ -31,8 +31,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   host's `/mcp`, with their tenant's token. The reader makes, replaces and revokes it under
   Settings > Account > `AI tool access (MCP)`, which shows a new token once with the line that
   connects Claude Code, and asks for a second press before replacing or revoking one; the
-  operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). Its one tool, `get_digest`, reads the newest issue as of a time,
-  as text: each section, and each story's title, summary and link. It changes nothing. Claude Code connects with `claude mcp add --transport http cyris
+  operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). `get_digest` reads the newest issue as of a time,
+  as text: each section, and each story's title, summary and link. It changes nothing. A token made
+  from the release that adds `list_sources` and `add_sources` also lists the tenant's sources and the
+  catalog, and adds RSS feeds, all of a call or none; an older token reads issues only until it is
+  replaced. Claude Code connects with `claude mcp add --transport http cyris
   https://<reader host>/mcp --header "Authorization: Bearer <token>"`. The new-token panel also
   gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
   field says, before a token is replaced, that a connector must then be removed and added again and

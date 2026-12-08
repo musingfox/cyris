@@ -26,7 +26,7 @@ import HEADLINES from "../../../src/cyris/onboarding_headlines.json";
 import BUILT from "./shared_settings.build.json";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { catalogTag, urlRefusal } from "./hosted_settings_rules.js";
+import { addressKey, catalogTag, distinctName, urlRefusal } from "./hosted_settings_rules.js";
 import { sharedPagePolicy } from "./hosted_shared_settings.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { RUN_PERIODS, dayBefore, dayIn } from "./router.js";
@@ -147,27 +147,6 @@ function feedsAnswer(t, listed) {
     topics: awaiting ? FEED_CATALOG.topics.map(({ id }) => ({ id, label: t(`onboarding_topic.${id}`) })) : [],
     feeds: awaiting ? FEED_CATALOG.feeds : [],
   });
-}
-
-// One address as a key two spellings of it share: the URL's own form, its host in lower case and
-// a trailing slash dropped; null for what is not one.
-function addressKey(raw) {
-  try {
-    const url = new URL(String(raw).trim());
-    return `${url.protocol}//${url.host.toLowerCase()}${url.pathname.replace(/\/$/, "")}${url.search}`;
-  } catch {
-    return null;
-  }
-}
-
-// `host`, made distinct from every name in `taken`, as `unique_name` in feed_check.py makes a
-// feed's: a name is a source's key, so a second source under one name would replace the first.
-function distinctName(host, taken) {
-  const used = new Set(taken.map((name) => String(name).toLowerCase()));
-  if (!used.has(host)) return host;
-  let n = 2;
-  while (used.has(`${host} ${n}`)) n += 1;
-  return `${host} ${n}`;
 }
 
 // `POST /api/onboarding/feed-check` in TriageServer's shape (`_handle_post_feed_check`): a feed the

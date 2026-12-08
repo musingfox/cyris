@@ -49,7 +49,7 @@ import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
 import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource } from "./hosted_settings_rules.js";
+import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource, withCatalog } from "./hosted_settings_rules.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { NEWSLETTER, SOURCE_DECISIONS, isDecision } from "./source_review.js";
 import { DEFAULT_MAX_DIGEST_TIMES, checkSchedule, registrySchedule } from "./run_queue.js";
@@ -413,8 +413,8 @@ async function saveSource(t, request, db, listed, ownHosts) {
   const made = rssSource(body, ownHosts);
   if (made.refused) return refused(refusalText(t, made.refused), sourceFieldOf(made.refused.reason));
   // A catalog feed is saved with the catalog's tags and language under the lane the body names.
-  if (entry) made.row.config = { ...(entry.tags ? { tags: entry.tags } : {}), ...(entry.language ? { language: entry.language } : {}), ...made.row.config };
-  const saved = await db.saveSource(made.row, POLICY.max_sources);
+  const row = entry ? withCatalog(made.row, entry) : made.row;
+  const saved = await db.saveSource(row, POLICY.max_sources);
   if (saved.refused) {
     const refusal = { reason: saved.refused, name: made.row.name, max: String(POLICY.max_sources) };
     return refused(refusalText(t, refusal), sourceFieldOf(saved.refused), saved.status);

@@ -394,7 +394,7 @@ written before the route acts, kept `AUDIT_KEPT_DAYS` days and exported with the
 daily backup; no route changes a row, and `/query` reaches only a tenant's own object
 ([ADR-0056](decisions/0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)).
 Workers Logs below is not that record. Each tenant's MCP token is a row of the registry's
-`mcp_tokens`, the token's SHA-256 alone: the token itself is in no table, log or export, and the
+`mcp_tokens`, the token's SHA-256 and whether it manages sources (ADR-0076) alone: the token itself is in no table, log or export, and the
 tenant's deletion removes the row
 ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)). The article
 store and the RSS buffer share one database on purpose, with different lifecycles
@@ -777,8 +777,9 @@ one reader a tenant has, and a settings write also the form token its page was s
 (ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039); a mailed account
 link's page and press take the link alone, which confirms an export or a deletion for the tenant
 it was mailed for (ADR-0061); `POST /mcp` takes the tenant's MCP token, a bearer the reader makes
-on their settings page or the operator issues, which opens one read-only tool over the tenant's issues to the reader's own AI tool, and
-writes nothing, starts no run and calls no model (ADR-0067); it takes one optional time, `at`, and reads the newest issue saved at or before it; each answer
+on their settings page or the operator issues, which opens a read-only tool over the tenant's issues to the reader's own AI tool, which
+starts no run and calls no model (ADR-0067), and, for a token marked as managing sources, lists the tenant's sources and adds RSS
+sources by the settings page's rules, the one write the endpoint makes (ADR-0076); `get_digest` takes one optional time, `at`, and reads the newest issue saved at or before it; each answer
 opens with a block of that instant, the issue and its link, the registry's schedule the tick reads and the
 next issue, and nothing else of the tenant's row (ADR-0068); and the help page, the privacy policy, the terms and the waitlist
 signup take none. **The reader site is at the reader host's root, and no URL names a
@@ -803,8 +804,9 @@ site's, and every other path is one of the Worker's routes or the 404:
                            the shared onboarding wizard, without notify and model, its JSON, and
                            its start of the first issue, queued in the registry (ADR-0064)
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
-POST /mcp                  the tenant's issues for the reader's own AI tool, by the tenant's MCP
-                           token, no cookie; stateless Streamable HTTP (ADR-0067)
+POST /mcp                  the tenant's issues, and for a marked token its sources, for the reader's
+                           own AI tool, by the tenant's MCP token, no cookie; stateless Streamable
+                           HTTP (ADR-0067, ADR-0076)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it

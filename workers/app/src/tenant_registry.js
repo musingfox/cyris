@@ -104,8 +104,8 @@ export const REGISTRY_NAME = "cyris:registry";
 // or download an export, keyed by its token's SHA-256 as `invites` is, bound to its purpose, its
 // tenant and the address it was mailed to, and kept a day so the cap on asking can count it.
 // `mcp_tokens` is each tenant's one bearer for its MCP endpoint (hosted_mcp.js, ADR-0067), keyed by
-// its tenant and holding the token's SHA-256 alone, never the token: the operator's route hands the
-// token out once, as it is made.
+// its tenant and holding the token's SHA-256 and whether it manages sources (ADR-0076), never the
+// token: the operator's route hands the token out once, as it is made.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -193,7 +193,8 @@ CREATE INDEX IF NOT EXISTS idx_waitlist_attempts_ip ON waitlist_attempts(ip_hash
 CREATE TABLE IF NOT EXISTS mcp_tokens (
   tenant_id TEXT PRIMARY KEY,
   token_hash TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  manages_sources INTEGER NOT NULL DEFAULT 0
 );
 ${SPEND_ROLLUP_SCHEMA}
 ${SPEND_REPORTS_SCHEMA}
@@ -213,6 +214,8 @@ const ADDED_COLUMNS = [
   ...SPEND_COLUMNS,
   ...DELETION_COLUMNS.map((column) => ["tenants", column, "TEXT"]),
   ["tenants", "erased_at", "TEXT"],
+  // Only a token made after ADR-0076 manages sources: a row from before it keeps the default 0.
+  ["mcp_tokens", "manages_sources", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 const TENANT_COLUMNS =
@@ -811,8 +814,8 @@ export class TenantRegistry extends DurableObject {
     if (replaced && !replace) return { refused: `${tenant} holds an MCP token; replacing it must be asked for`, status: 409, code: "held" };
     const at = stamp(now);
     sql.exec(
-      "INSERT INTO mcp_tokens (tenant_id, token_hash, created_at) VALUES (?, ?, ?) " +
-        "ON CONFLICT(tenant_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at",
+      "INSERT INTO mcp_tokens (tenant_id, token_hash, created_at, manages_sources) VALUES (?, ?, ?, 1) " +
+        "ON CONFLICT(tenant_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at, manages_sources = 1",
       tenant,
       tokenHash,
       at,
@@ -820,11 +823,11 @@ export class TenantRegistry extends DurableObject {
     return { tenant, created_at: at, replaced };
   }
 
-  // Whether `tenant` holds an MCP token, as `{created_at}`, or null: all the reader's page shows of
-  // it, since the token itself is kept nowhere.
+  // Whether `tenant` holds an MCP token, as `{created_at, manages_sources}`, or null: all the
+  // reader's page shows of it, since the token itself is kept nowhere.
   mcpToken(tenant) {
-    const [row] = this.ctx.storage.sql.exec("SELECT created_at FROM mcp_tokens WHERE tenant_id = ?", tenant).toArray();
-    return row ? { created_at: row.created_at } : null;
+    const [row] = this.ctx.storage.sql.exec("SELECT created_at, manages_sources FROM mcp_tokens WHERE tenant_id = ?", tenant).toArray();
+    return row ? { created_at: row.created_at, manages_sources: row.manages_sources === 1 } : null;
   }
 
   // Revokes `tenant`'s MCP token, if it holds one; answers `{revoked}`, how many, 0 or 1.
@@ -835,14 +838,18 @@ export class TenantRegistry extends DurableObject {
     return { revoked };
   }
 
-  // The tenant the MCP token keyed by `tokenHash` opens, or null: for a token no tenant holds, and
+  // The tenant the MCP token keyed by `tokenHash` opens, as `{tenant, manages_sources}`, or null: for a token no tenant holds, and
   // for a tenant that is not active, paused or pending its deletion, which keeps its token for when
   // it is active again. Read on every request, never cached, so a revoke ends the token at once.
   mcpTenant(tokenHash) {
     const [row] = this.ctx.storage.sql
-      .exec("SELECT k.tenant_id FROM mcp_tokens k JOIN tenants t ON t.id = k.tenant_id WHERE k.token_hash = ? AND t.status = ?", tokenHash, ACTIVE)
+      .exec(
+        "SELECT k.tenant_id, k.manages_sources FROM mcp_tokens k JOIN tenants t ON t.id = k.tenant_id WHERE k.token_hash = ? AND t.status = ?",
+        tokenHash,
+        ACTIVE,
+      )
       .toArray();
-    return row ? row.tenant_id : null;
+    return row ? { tenant: row.tenant_id, manages_sources: row.manages_sources === 1 } : null;
   }
 
   // `tenant`'s invite list in address order, each with its live session count.
