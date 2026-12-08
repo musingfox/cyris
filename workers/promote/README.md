@@ -1,7 +1,8 @@
 # cyris-promote — the digest's vote queue
 
 The 👍/👎 buttons under each digest item write here, and `cyris` drains the
-queue on its hourly tick (`adapters/promotions.py`). A vote is what marks an
+queue after each of its runs (`adapters/promotions.py`): on Cloudflare that is at the digest
+hours and their catch-ups only. A vote is what marks an
 article's state as a *human* decision rather than the pipeline's own, which is
 also what seeds vote similarity — so this is the one Worker whose writes change
 what future digests select.
