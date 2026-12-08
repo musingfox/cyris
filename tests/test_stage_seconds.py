@@ -220,9 +220,11 @@ async def test_the_model_calls_reach_the_stored_row_and_are_made_as_without_the_
 
     assert inner.calls == bare.calls
     [row] = db.query("SELECT summary FROM digest_runs").rows
-    assert json.loads(row["summary"])["llm_timings"] == [
-        {"seconds": 2.0, "output_tokens": 33}
-    ] * len(inner.calls)
+    timings = json.loads(row["summary"])["llm_timings"]
+    assert [(call["seconds"], call["output_tokens"]) for call in timings] == [(2.0, 33)] * len(
+        inner.calls
+    )
+    assert [call["stage"] for call in timings] == ["scoring", "filter", "summarize"]
 
 
 def test_build_deps_times_the_model_it_builds(tmp_path: Path, monkeypatch) -> None:

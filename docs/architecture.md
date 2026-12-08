@@ -257,7 +257,7 @@ Each source carries a **lane**, which decides how much attention it gets:
 | `read` | Scored by the LLM, then every one summarized; the score orders them, and each is a pebble on the page. |
 | `follow` | Passthrough: never scored or discarded, each a pebble on the page. |
 
-Between scoring and the pipeline one optional filter runs. **Vote similarity** suppresses
+Before the pipeline one optional filter runs. **Vote similarity** suppresses
 candidates sitting close to a downvoted article. It runs over *every* candidate, not just scored
 ones, because the scorer skips news. A candidate is flagged when its cosine to its nearest downvote
 is an outlier among this run's candidates, so the cut is relative to the window and more votes do
@@ -282,6 +282,11 @@ left out, not compared: the length is the one most of the run's vectors share, s
 together, and the pass judges with the rest. The run summary's `vote_similarity_length_mismatch`
 counts what it left out, with the lengths and the first few URLs; with no seed left the pass is
 skipped. On 2026-12-02 one such vector ended a hosted run.
+
+**Scoring and summarize run beside the filter.** Neither reads the filter's answer: scoring
+starts after the holds and its scores are first read once the filter has answered, and summarize
+reads the read lane alone. An item takes its score as those answers arrive, so the issue is the one
+a sequential run makes from the same answers (`tests/test_run_overlap.py`).
 
 After the holds a run reads each **teaser's page** (`Deps.lengthen_articles`,
 `adapters/fetch/article_page.py`) for this run only; the page's text is never stored. A link with a `#fragment` is not read: it points into a page
@@ -697,8 +702,10 @@ Preview*.
 nowhere. `run_digest` emits one `run_summary` JSON line per run on every path, the exception one
 included, so "what happened last night" is one query rather than an inference. Its
 `stage_seconds` holds the seconds of each stage the run reached (a stage it skipped has no key),
-and `llm_timings` each model call's seconds and output tokens in call order, so the 900 second
-limit can be read stage by stage (`service_layer/stage_clock.py`, `adapters/llm_timing.py`). A longer retention
+and `llm_timings` each model call's seconds, output tokens and stage, so the 900 second
+limit can be read stage by stage. Stages that run beside others add up to more than
+`wall_seconds`; `stage_waits` holds how long the run waited for each of them where it first
+needed it, which is what the wall paid (`service_layer/stage_clock.py`, `adapters/llm_timing.py`). A longer retention
 can read this stream later without changing what writes it. Every hosted tenant's line names its
 tenant, since all of them share one stream (ADR-0035). The `run` role prints one `egress_probe`
 line before every tick because placement moves between runs: from 2026-09-08 every Gemini call

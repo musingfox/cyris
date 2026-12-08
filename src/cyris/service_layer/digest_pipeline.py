@@ -1,14 +1,16 @@
 """DigestPipeline - stage-based digest processing pipeline."""
 
+import asyncio
 import hashlib
 import logging
-from collections.abc import Awaitable, Callable, Mapping, MutableMapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping, Sequence
 from datetime import datetime
 
 from cyris.domain.models import (
     NO_LLM_MODEL,
     Article,
     DigestContent,
+    DigestItem,
     DigestSection,
     Lane,
     ProcessResult,
@@ -56,6 +58,13 @@ def _story_id(date: str, period: str, member_urls: list[str]) -> str:
     return f"{date}-{period}-{membership}"
 
 
+def _stamp_scores(items: Iterable[DigestItem], scores: Mapping[str, float]) -> None:
+    """Give each item its article's score, as the filter and summarize would have, had the scores
+    been known when they ran: every item they make holds one article, or none."""
+    for item in items:
+        item.score = scores.get(item.urls[0]) if item.urls else None
+
+
 def _stamp_tags(sections: list[DigestSection], article_tags: Mapping[str, list[str]]) -> None:
     """Give each item the tags of its articles, in order, each tag once."""
     for section in sections:
@@ -97,13 +106,14 @@ class DigestPipeline:
         period: Period = "morning",
         *,
         timezone: str,
-        article_scores: dict[str, float] | None = None,
+        article_scores: Mapping[str, float] | Awaitable[Mapping[str, float]] | None = None,
         article_tags: Mapping[str, list[str]] | None = None,
         preference: PreferenceSource | None = None,
         date: str | None = None,
         recent_topics: Sequence[TopicSummary] = (),
         recent_expires: Mapping[str, datetime] | None = None,
         stage_seconds: MutableMapping[str, float] | None = None,
+        stage_waits: MutableMapping[str, float] | None = None,
     ) -> ProcessResult:
         """Process articles through lane-based pipeline.
 
@@ -115,8 +125,11 @@ class DigestPipeline:
             sources: Source configs keyed by name.
             period: Digest period ("morning" or "evening").
             timezone: IANA timezone for date formatting.
+            article_scores: Each article's score by URL, or an awaitable of them, awaited once
+                the filter has answered, so scoring can run beside the filter.
             article_tags: The tags scoring gave each article this run, by URL; each
-                read-lane item carries its articles' tags.
+                read-lane item carries its articles' tags. Read only after `article_scores`
+                is awaited, so scoring may still be filling it when this starts.
             preference: Scores the articles this issue kept, by URL, given the
                 issue's topics, to order the Features, the news clusters and the
                 headlines; None keeps the order of the score and the model.
@@ -126,11 +139,16 @@ class DigestPipeline:
                 None means none has a vote, so the newest leaves last.
             stage_seconds: Takes the seconds of each stage that runs: filter, sand_line,
                 summarize, explain and preference. Added to as each stage ends or raises.
+                Summarize runs beside the filter and sand_line, so these can add up to more
+                than the time `process` takes.
+            stage_waits: Takes the seconds this waited for what ran beside it: summarize,
+                and scoring when `article_scores` is an awaitable.
 
         Returns:
             ProcessResult with content and URL classification.
         """
         seconds = stage_seconds if stage_seconds is not None else {}
+        waits = stage_waits if stage_waits is not None else {}
         today = date or now_in_timezone(timezone).strftime("%Y-%m-%d")
         source_names = {a.source_name for a in articles}
 
@@ -167,40 +185,57 @@ class DigestPipeline:
         )
 
         topics = TopicBook(recent_topics, date=today, period=period, expires=recent_expires)
-        # Every lane, since every article needs a topic; only the skim lane can be left out.
-        with timed(seconds, "filter"):
-            filtered = await filter_articles(
-                [*skim_lane, *read_lane, *follow_lane],
-                self._llm,
-                usage=usage,
-                article_scores=article_scores,
-                topics=topics,
-                filter_snippet_length=self.filter_snippet_length,
-                output_language=self.output_language,
-                style_prompt=self.style_prompt,
-            )
-        news_clusters, headlines = sections_by_topic(filtered, topics, skim_lane, article_scores)
-        for article in (*read_lane, *follow_lane):
-            topics.ensure(article.url, article.title)
-        with timed(seconds, "sand_line"):
-            sand_lines = await write_sand_lines(
-                news_clusters,
-                self._llm,
-                usage,
-                output_language=self.output_language,
-                style_prompt=self.style_prompt,
-            )
 
-        with timed(seconds, "summarize"):
-            summaries = await summarize_articles(
-                read_lane,
-                self._llm,
-                usage=usage,
-                snippet_length=self.summarize_snippet_length,
-                article_scores=article_scores,
-                output_language=self.output_language,
-                style_prompt=self.style_prompt,
-            )
+        async def summarize() -> list[DigestSection]:
+            with timed(seconds, "summarize"):
+                return await summarize_articles(
+                    read_lane,
+                    self._llm,
+                    usage=usage,
+                    snippet_length=self.summarize_snippet_length,
+                    output_language=self.output_language,
+                    style_prompt=self.style_prompt,
+                )
+
+        # Beside the filter: it reads the read lane alone, and none of the filter's answer.
+        summarizing = asyncio.create_task(summarize())
+        try:
+            # Every lane, since every article needs a topic; only the skim lane can be left out.
+            with timed(seconds, "filter"):
+                filtered = await filter_articles(
+                    [*skim_lane, *read_lane, *follow_lane],
+                    self._llm,
+                    usage=usage,
+                    topics=topics,
+                    filter_snippet_length=self.filter_snippet_length,
+                    output_language=self.output_language,
+                    style_prompt=self.style_prompt,
+                )
+            if isinstance(article_scores, Awaitable):
+                with timed(waits, "scoring"):
+                    scores = await article_scores
+            else:
+                scores = article_scores or {}
+            _stamp_scores(filtered, scores)
+            news_clusters, headlines = sections_by_topic(filtered, topics, skim_lane, scores)
+            for article in (*read_lane, *follow_lane):
+                topics.ensure(article.url, article.title)
+            with timed(seconds, "sand_line"):
+                sand_lines = await write_sand_lines(
+                    news_clusters,
+                    self._llm,
+                    usage,
+                    output_language=self.output_language,
+                    style_prompt=self.style_prompt,
+                )
+            with timed(waits, "summarize"):
+                summaries = await summarizing
+        finally:
+            # A no-op once it has answered; gathered either way, so an error it raised while
+            # something else raised is retrieved, not left for asyncio to log.
+            summarizing.cancel()
+            await asyncio.gather(summarizing, return_exceptions=True)
+        _stamp_scores((item for section in summaries for item in section.items), scores)
 
         # Follow lane: grouped by source, never scored or filtered; explained only when
         # the reader asked for it.
