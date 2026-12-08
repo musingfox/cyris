@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 
 import httpx
 
@@ -139,8 +140,11 @@ class _Usage:
     """`ports.EmbeddingUsage` — see there for what the fields mean and why None."""
 
     def __init__(self) -> None:
+        # Answered requests: one cancelled in flight because a sibling failed is not counted.
         self.requests = 0
         self.embedded = 0
+        # Summed over requests, not elapsed time: Gemini's requests overlap, so this can
+        # exceed what `embed` took. A caller who wants that times the call.
         self.api_seconds = 0.0
         self.input_tokens: int | None = None
         self.neurons: float | None = None
@@ -166,10 +170,12 @@ class GeminiEmbedder:
     returns non-unit vectors, which `normalize` fixes.
     """
 
-    # grade A: 429s appear well before 100 per batch — on the paid tier, so this is the
-    # client being polite rather than a tier to upgrade out of.
+    # grade A: 429s appear well before 100 per batch, on the paid tier too.
     BATCH_SIZE = 50
-    PAUSE_SECONDS = 1.5
+    # grade A: the measured figure. On 2026-12-08, 10 batches of 50 titles in flight took
+    # about 2 s with no 429 (paid tier, from a developer machine). One batch at a time with
+    # a 1.5 s pause between them took production 25 s for 500 titles.
+    CONCURRENCY = 10
 
     def __init__(
         self,
@@ -183,22 +189,42 @@ class GeminiEmbedder:
         self.usage = _Usage()
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
-        """Return a unit-length vector per input."""
+        """Return a unit-length vector per input.
+
+        Up to `CONCURRENCY` batches are in flight. The first to fail cancels the rest, no
+        further batch starts, and its own exception is raised, not the group's.
+        """
         unique = list(dict.fromkeys(texts))
         if not unique:
             return []
         logger.info("Embedding %d text(s)", len(unique))
         vectors: dict[str, list[float]] = {}
-        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as http:
-            for start in range(0, len(unique), self.BATCH_SIZE):
+        pending = deque(range(0, len(unique), self.BATCH_SIZE))
+
+        async def send_pending(http: httpx.AsyncClient) -> None:
+            while pending:
+                start = pending.popleft()
                 batch = unique[start : start + self.BATCH_SIZE]
-                for text, vector in zip(
-                    batch, await self._post_batch(http, batch, start), strict=True
-                ):
-                    vectors[text] = normalize(vector)
+                try:
+                    rows = await self._post_batch(http, batch, start)
+                    for text, vector in zip(batch, rows, strict=True):
+                        vectors[text] = normalize(vector)
+                except Exception:
+                    # Emptied here, not left to the group's cancel: a sibling whose answer
+                    # is already in runs before that cancel lands, and would take another.
+                    pending.clear()
+                    raise
                 self.usage.embedded += len(batch)
-                if start + self.BATCH_SIZE < len(unique):
-                    await asyncio.sleep(self.PAUSE_SECONDS)
+
+        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as http:
+            try:
+                async with asyncio.TaskGroup() as group:
+                    for _ in range(self.CONCURRENCY):
+                        group.create_task(send_pending(http))
+            except ExceptionGroup as failed:
+                # `vote_similarity` reads the exception's type, which a group would hide.
+                first = failed.exceptions[0]
+                raise first from first.__cause__
         return [vectors[t] for t in texts]
 
     async def _post_batch(
