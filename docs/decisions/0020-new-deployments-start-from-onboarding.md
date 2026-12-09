@@ -6,6 +6,8 @@ decision-makers: ""
 
 # New deployments start from onboarding, not from default feeds
 
+> Amended by [ADR-0076](0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md) (2026-12-08): the hosted wizard's sources step offers the catalog until the first issue, not only while the tenant has no source.
+
 ## Context and Problem Statement
 
 A new deployment used to start with feeds someone else chose. The trial wizard

@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant's digest is read over MCP, with one bearer token per tenant
 
+> Amended by [ADR-0076](0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md) (2026-12-08): a token made from then on also manages the tenant's sources, so it no longer changes nothing; a token made before stays read-only.
+
 > Superseded in part by [ADR-0077](0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)
 > (2026-12-08). `get_digest` is no longer a call that writes nothing: when it answers an issue it
 > leaves one row of channel `mcp` in the tenant's `reading_views`.
