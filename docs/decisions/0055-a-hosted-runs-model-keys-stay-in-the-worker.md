@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted run's model keys stay in the Worker, which adds them on an intercepted host
 
+> Superseded in part by [ADR-0078](0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md) (2026-12-09). When the operator names an AI Gateway, a Messages call goes to it with the Worker's gateway token, not to Anthropic with the Worker's key.
+
 ## Context and Problem Statement
 
 When this was written, every hosted tenant's run container was started with the operator's model
