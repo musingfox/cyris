@@ -56,7 +56,7 @@ CYRIS_HOSTED_INBOUND_DOMAIN = "readcyris.com"
 # Messages call goes through it, with its stored Anthropic key and its spend cap, and no run starts without
 # CLOUDFLARE_AIG_TOKEN. Unset, calls go to Anthropic with the Worker's key (ADR-0078). Set the
 # gateway up first: docs/hosted-tenants.md, step 3.
-# CYRIS_HOSTED_AI_GATEWAY_ID = "cyris-hosted"
+CYRIS_HOSTED_AI_GATEWAY_ID = "cyris-hosted"
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]
