@@ -16,7 +16,7 @@ crons = ["0 * * * *"]
 [[d1_databases]]
 binding = "DB"
 database_name = "cyris-rss-enam"
-database_id = "FILL-IN-AT-CUTOVER-cyris-rss-enam-database-id"
+database_id = "6fef864a-b75a-4431-be04-a53f6d0f2e0c"
 
 # Requires Workers Paid. On Free the scheduled handler died with "Exceeded CPU
 # Limit" on every tick — parsing ~50 feeds of XML is far past what Free allows.
