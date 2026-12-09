@@ -1,0 +1,227 @@
+// The hosted wizard's last step. A run waits in the registry's queue and reaches the page through
+// GET /api/onboarding/first-issue alone, so a reload, a new tab and a visit to / all find it. Once
+// there is nothing to choose, the step becomes one quiet page (#o-wait): a run under way, a run that
+// made no issue, an issue ready to read, or a first issue left to the next publish hour, which the
+// hash #first-issue/later names. Only the hosted page has it; on any other this module does nothing.
+import { t } from "./i18n.js";
+import { read } from "./onboarding_agent.js";
+
+const $ = (id) => document.getElementById(id);
+
+const ROUTE = "/api/onboarding/first-issue";
+// grade A: the local wizard's wait for a run reads as often.
+const POLL_MS = 5000;
+const SECOND_MS = 1000;
+// How long a start whose answer was lost may still turn out to have been taken.
+// grade A: three reads; past that the request never arrived, and the reader can press again.
+const LOST_MS = 15000;
+const STEP = "first-issue";
+export const LATER = `${STEP}/later`;
+const QUIET = ["starting", "running", "failed", "later", "done"];
+const WAITING = ["starting", "running"];
+// What a run begun elsewhere, by the tick or another tab, can still change.
+const WATCHED = [...WAITING, "failed", "later"];
+
+// `expired` is the error a lapsed session reads as; `startRun(period, date)` posts the run and
+// `beforeRun()` is what the step turns on first; `ends` words a run's other ends by status;
+// `elapsed(since)` words the time gone by; `show(kind, text)` is the wizard's own notice, and
+// `chrome` selects what a quiet page has none of.
+export function hostedFirstIssue({expired, startRun, beforeRun, ends, elapsed, show, chrome}) {
+  if (!$("o-wait")) return null;
+  let state = "loading";
+  let since = 0;
+  // What the quiet page says of a failure, or of when the first issue comes; and where its link goes.
+  let line = "";
+  let issue = "/";
+  // Why a run under way is no longer read, while its session is over.
+  let lapsed = "";
+  let reading = false;
+  // A start being posted; and one whose answer was lost, when and what that would say.
+  let posting = false;
+  let lost = null;
+  let left = false;
+
+  const under = () => location.hash.slice(1).replace(/\/agent$/, "");
+  const here = () => [STEP, LATER].includes(under());
+  const heading = () => ({
+    failed: t("onboarding.wait_failed"),
+    later: t("onboarding.wait_later"),
+    done: t("onboarding.wait_done"),
+  })[state] ?? t("onboarding.wait_making");
+
+  function draw() {
+    if (!here()) return;
+    const quiet = QUIET.includes(state);
+    document.querySelectorAll(chrome).forEach((el) => { el.hidden = quiet; });
+    document.querySelector(`.step[data-step="${STEP}"]`).hidden = quiet;
+    $("o-wait").hidden = !quiet;
+    $("o-issue-loading").hidden = state !== "loading";
+    $("o-back").hidden = false;
+    $("o-skip").hidden = !["loading", "ready"].includes(state);
+    $("o-start").hidden = state !== "ready";
+    $("o-finish").hidden = true;
+    $("o-more").hidden = state !== "empty";
+    $("o-issue-choice").hidden = state === "empty";
+    if (!quiet) return;
+    const waiting = WAITING.includes(state);
+    if ($("o-wait-heading").textContent !== heading()) $("o-wait-heading").textContent = heading();
+    $("o-wait-line").textContent = waiting ? t("onboarding.wait_elapsed", {elapsed: elapsed(since)}) : line;
+    $("o-wait-line").hidden = state === "done";
+    $("o-wait-mark").hidden = $("o-wait-note").hidden = !waiting;
+    $("o-wait-note").toggleAttribute("aria-busy", false);
+    if (state === "starting") $("o-wait-note").setAttribute("aria-busy", "true");
+    $("o-wait-note").textContent = state === "starting" ? t("onboarding.wait_reading")
+      : lapsed || t("onboarding.wait_close");
+    $("o-wait-go").hidden = !["failed", "later"].includes(state);
+    $("o-wait-go").textContent = state === "later" ? t("onboarding.wait_now") : t("onboarding.try_again");
+    $("o-wait-read").hidden = state !== "done";
+    $("o-wait-read").href = issue;
+  }
+
+  function turn(next) {
+    const moved = state !== next;
+    state = next;
+    draw();
+    // The button pressed is gone with the page it was on, and the new heading is what there is to say.
+    if (moved && here() && QUIET.includes(state) && !$("o-agent").open) $("o-wait-heading").focus();
+  }
+
+  function fail(why) {
+    line = why;
+    turn("failed");
+  }
+
+  // The tenant's next publish hour, in its own zone.
+  function nextHour({hours, timezone}) {
+    const now = new Intl.DateTimeFormat("en-GB", {timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).format(new Date());
+    return hours.find((hour) => hour > now) ?? hours[0];
+  }
+
+  function made(url) {
+    issue = new URL(url ?? "/", location.href).href;
+    const ours = new URL(issue).origin === location.origin;
+    // An import under way is not taken from under the reader: closing it leaves the link.
+    if (ours && here() && !$("o-agent").open && !left) {
+      left = true;
+      location.replace(issue);
+    } else turn("done");
+  }
+
+  const live = ({queue, start}) => Boolean(queue?.live || start?.live);
+
+  // Draws what the route answered.
+  function settle(data) {
+    const {run, queue, start} = data;
+    if (data.made && (run?.status === "ok" || !queue?.live)) return made(run?.status === "ok" ? run.digest_url : null);
+    if (live(data)) {
+      lost = null;
+      if (!since || !WAITING.includes(state)) since = Date.parse(queue?.live ? queue.queued_at : start.at);
+      return turn(queue?.live ? "running" : "starting");
+    }
+    if (lost) return giveUp();
+    if (state === "failed") return;
+    if (!data.sources) return turn("empty");
+    // A run this page watched says why it ended; one that ended before is past once the reader
+    // chose to leave the issue for later.
+    if (WAITING.includes(state) || under() !== LATER) {
+      if (start?.error) return fail(start.error);
+      if (queue) {
+        const row = run && Date.parse(run.finished_at) >= Date.parse(queue.queued_at) ? run : null;
+        return fail(ends[row?.status] ?? ends.error);
+      }
+    }
+    if (data.unpublished) return fail(ends.publish_failed);
+    beforeRun();
+    if (under() !== LATER) return turn("ready");
+    line = t("onboarding.wait_next", {time: nextHour(data)});
+    turn("later");
+  }
+
+  // The lost start is waited for until LOST_MS have passed.
+  function giveUp() {
+    if (Date.now() - lost.at < LOST_MS) return;
+    const {why} = lost;
+    lost = null;
+    fail(why);
+  }
+
+  async function poll() {
+    if (reading || posting) return;
+    reading = true;
+    try {
+      const data = await read(ROUTE, expired);
+      lapsed = "";
+      if (!posting && (here() || WAITING.includes(state))) settle(data);
+    } catch (err) {
+      // While there is a run to wait for, a failed read is read again.
+      if (posting) return;
+      if (lost) giveUp();
+      else if (QUIET.includes(state)) {
+        if (err === expired) lapsed = err.message;
+      } else if (here()) {
+        turn("closed");
+        show("err", err.message);
+      }
+    } finally {
+      reading = false;
+    }
+  }
+
+  // The route is read first, for the key of the time the run starts at; a run begun elsewhere, or an
+  // issue made, is what the page then shows. The server reads the feeds and queues the run after it
+  // has answered.
+  async function start() {
+    if (posting) return;
+    posting = true;
+    lost = null;
+    since = Date.now();
+    turn("starting");
+    if (under() === LATER) history.replaceState(null, "", `#${STEP}`);
+    let failure = null;
+    let sent = false;
+    try {
+      const data = await read(ROUTE, expired);
+      if (!data.made && !live(data) && data.sources) {
+        await beforeRun();
+        sent = true;
+        await startRun(data.period, data.date);
+      }
+    } catch (err) {
+      failure = err;
+    }
+    // What the server holds wins over how the start was answered: a start cut off may have been taken.
+    const data = await read(ROUTE, expired).catch(() => null);
+    posting = false;
+    if (failure && !(data && (data.made || live(data)))) {
+      const why = failure.reason ?? failure.message;
+      if (!sent || failure.reason || failure === expired) return fail(why);
+      lost = {at: Date.now(), why};
+    } else if (data) settle(data);
+  }
+
+  $("o-start").addEventListener("click", start);
+  $("o-wait-go").addEventListener("click", start);
+  const watch = () => { if (WATCHED.includes(state) && !document.hidden) poll(); };
+  setInterval(watch, POLL_MS);
+  setInterval(() => { if (WAITING.includes(state)) draw(); }, SECOND_MS);
+  document.addEventListener("visibilitychange", watch);
+  addEventListener("focus", watch);
+
+  return {
+    // The hash is the step's: what it holds is read again, unless a run's end is being waited on or told.
+    enter() {
+      if (["loading", "ready", "empty", "closed", "later"].includes(state)) {
+        state = "loading";
+        poll();
+      }
+      draw();
+    },
+    leave() { $("o-wait").hidden = true; },
+    quiet: () => !$("o-wait").hidden,
+    // Opens the step over any other while a run is out, as the page is opened.
+    async find(open) {
+      const data = await read(ROUTE, expired).catch(() => null);
+      if (data && live(data) && !data.made && !here()) open();
+    },
+  };
+}

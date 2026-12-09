@@ -8,13 +8,15 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { CARDS_TOTAL, ONBOARDING_PAGE, firstIssueKey } from "../src/hosted_onboarding.js";
+import { firstIssueKey } from "../src/first_issue_key.js";
+import { CARDS_TOTAL, ONBOARDING_PAGE } from "../src/hosted_onboarding.js";
 import { returnTo } from "../src/hosted_login.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
-import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
+import { START_LIMIT_MS } from "../src/tenant_db.js";
+import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
 // The onboarding wizard on the hosted Worker (ADR-0064): an address the operator invited with no
 // tenant signs in, its tenant is made and set up, and the wizard the local edition serves is served
@@ -40,7 +42,7 @@ beforeEach(async () => {
     },
   };
   const TENANT_RUN = { getByName: () => ({ startRun: async () => ({ started: true }) }) };
-  bound = { TENANT_DB: namespace(), TENANT_RUN, MAIL };
+  bound = { TENANT_DB: namespace(() => tenantDb(bound).db), TENANT_RUN, MAIL };
   bound.REGISTRY = registryNamespace(bound);
   Object.assign(env, bound, {
     CYRIS_ACCESS_TEAM_DOMAIN: `${crypto.randomUUID()}.team.example`,
@@ -110,6 +112,7 @@ const pick = (name) => {
   const { topics: _topics, ...source } = FEED_CATALOG.feeds.find((feed) => feed.name === name);
   return source;
 };
+const PAGE = "INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, '<html><head></head><body>First</body></html>', 'text/html', ?)";
 const ISSUE = "INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES (?, ?, '{}', 0, ?)";
 
 describe("where a new reader lands", () => {
@@ -220,6 +223,28 @@ describe("the wizard's sources step", () => {
     expect(JSON.parse(config)).toEqual(catalogConfig);
   });
 
+  it("changes a lane by the source's name alone, keeping the rest of its row, and makes or changes no other source", async () => {
+    const { session, db } = await newReader();
+    const entry = pick("中央社即時新聞 科技新聞");
+    const config = { lane: "skim", tags: ["mine"], language: "ja", review: "kept", homepage: "https://mine.example.org" };
+    const add = (name, url, type) => db.query("INSERT INTO sources (name, url, type, config) VALUES (?, ?, ?, ?)", [name, url, type, JSON.stringify(config)]);
+    add(entry.name, entry.url, "rss");
+    add("Letter", null, "newsletter");
+    const lane = async (name, value) => {
+      const { status, body } = await json(await call("/api/sources", { method: "POST", session, body: { name, lane: value } }));
+      return [status, body.ok, body.reason ?? body.field];
+    };
+
+    const answers = [await lane(entry.name, "read"), await lane("Gone", "read"), await lane("Letter", "read"), await lane(entry.name, "loud")];
+
+    expect(answers).toEqual([[200, true, undefined], [404, false, "source_missing"], [404, false, "source_missing"], [400, false, "lane"]]);
+    const held = db.query("SELECT name, url, config FROM sources ORDER BY type").rows.map((row) => ({ ...row, config: JSON.parse(row.config) }));
+    expect(held).toEqual([
+      { name: "Letter", url: null, config },
+      { name: entry.name, url: entry.url, config: { ...config, lane: "read" } },
+    ]);
+  });
+
   it("still refuses tags on a feed the catalog does not list, or other tags on one it does", async () => {
     const { session } = await newReader();
 
@@ -292,6 +317,7 @@ describe("the wizard's first-issue step", () => {
     await call("/api/sources", { method: "POST", session, body: pick("Hacker News") });
     vi.setSystemTime(new Date("2026-12-02T07:00:00Z"));
     db.query(ISSUE, ["2026-12-02", "morning", "2026-12-02T07:00:00+00:00"]);
+    db.query(PAGE, ["/2026-12-02-morning.html", "2026-12-02T07:00:00+00:00"]);
     db.query("INSERT INTO digest_runs (finished_at, status, period, dry_run, fetched, summary) VALUES (?, 'ok', 'morning', 0, 3, ?)", [
       "2026-12-02T07:00:00+00:00",
       JSON.stringify({ digest_url: `${ORIGIN}/20261202-1`, failed_sources: ["Gone"] }),
@@ -301,7 +327,7 @@ describe("the wizard's first-issue step", () => {
 
     expect(before).toEqual({
       status: 200,
-      body: { ok: true, date: "2026-12-01", period: "morning", today: "2026-12-02", published: false, sources: 0, timezone: "Asia/Taipei", hours: ["15:00"], run: null },
+      body: { ok: true, date: "2026-12-01", period: "morning", today: "2026-12-02", published: false, sources: 0, timezone: "Asia/Taipei", hours: ["15:00"], run: null, made: false, unpublished: false, queue: null, start: null },
     });
     expect(after.body).toEqual({
       ok: true,
@@ -313,6 +339,10 @@ describe("the wizard's first-issue step", () => {
       timezone: "Asia/Taipei",
       hours: ["15:00"],
       run: { id: 1, finished_at: "2026-12-02T07:00:00+00:00", status: "ok", period: "morning", digest_url: `${ORIGIN}/20261202-1`, error: null, failed_sources: ["Gone"] },
+      made: true,
+      unpublished: false,
+      queue: null,
+      start: null,
     });
   });
 
@@ -342,11 +372,33 @@ describe("the wizard's first-issue step", () => {
     const { body: plan } = await json(await call("/api/onboarding/first-issue", { session }));
 
     const started = await json(await call(`/run?period=${plan.period}&date=${plan.date}`, { method: "POST", session }));
+    await drainAlarms(bound.TENANT_DB.getByName(tenant));
     const twice = await json(await call(`/run?period=${plan.period}&date=${plan.date}`, { method: "POST", session }));
 
-    expect(started).toMatchObject({ status: 202, body: { ok: true, started: true, queued: { tenant_id: tenant, period: "morning", date: "2026-12-01", origin: "onboarding" } } });
+    expect(started).toEqual({ status: 202, body: { ok: true, started: true } });
     expect(twice).toEqual({ status: 409, body: { ok: false, error: EN["onboarding_api.run_live"] } });
-    expect((await tenantRegistry(env).runs(tenant)).map((run) => run.origin)).toEqual(["onboarding"]);
+    expect(await tenantRegistry(env).runs(tenant)).toMatchObject([{ tenant_id: tenant, period: "morning", date: "2026-12-01", origin: "onboarding" }]);
+  });
+
+  it("tells a page opened anew of the run the registry has queued, and of its end, which no digest_runs row may tell", async () => {
+    const { session, tenant } = await newReader();
+    await tenantRegistry(env).setSchedule(tenant, { times: ["08:00"], timeZone: "UTC" });
+    await call("/api/sources", { method: "POST", session, body: pick("Hacker News") });
+    const read = async () => (await json(await call("/api/onboarding/first-issue", { session }))).body;
+    const registry = bound.REGISTRY.getByName(REGISTRY_NAME).ctx.storage.sql;
+
+    const before = await read();
+    await call("/run?period=morning&date=2026-12-01", { method: "POST", session });
+    await drainAlarms(bound.TENANT_DB.getByName(tenant));
+    const told = [];
+    for (const state of ["queued", "starting", "running", "failed", "done"]) {
+      registry.exec("UPDATE runs SET state = ? WHERE tenant_id = ?", state, tenant);
+      told.push((await read()).queue);
+    }
+
+    expect(before.queue).toBeNull();
+    expect(told.map((run) => run.live)).toEqual([true, true, true, false, false]);
+    expect(new Set(told.map((run) => Date.parse(run.queued_at)))).toEqual(new Set([AT.getTime()]));
   });
 
   it("starts none once the tenant has an issue, for a date that is not today or yesterday, or without the page's form token", async () => {
@@ -359,6 +411,7 @@ describe("the wizard's first-issue step", () => {
     const noToken = await json(await start("period=morning&date=2026-12-02", { [FORM_TOKEN_HEADER]: "0".repeat(64) }));
     const elsewhere = await json(await start("period=morning&date=2026-12-02", { Origin: "https://evil.example" }));
     db.query(ISSUE, ["2026-12-01", "morning", "2026-12-01T08:05:00+00:00"]);
+    db.query(PAGE, ["/2026-12-01-morning.html", "2026-12-01T08:05:00+00:00"]);
     const made = await json(await start("period=morning&date=2026-12-01"));
 
     expect(stale).toEqual({ status: 400, body: { ok: false, error: EN["onboarding_api.run_stale"] } });
@@ -556,6 +609,333 @@ describe("the wizard's votes step", () => {
       expect(noToken.body, path).toMatchObject({ ok: false, reason: "form_token" });
       expect(elsewhere.body, path).toMatchObject({ ok: false, reason: "cross_origin" });
     }
+  });
+});
+
+// Feeds that answer only once `release()` is called, and what the tenant's buffer held, by the
+// time, each time a run was queued.
+function heldFeeds(db) {
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const fetched = [];
+  vi.stubGlobal("fetch", async (url) => {
+    const host = new URL(url).hostname.split(".")[0];
+    fetched.push(host);
+    await gate;
+    return new Response(rss(host, [["item", 1]]));
+  });
+  const registry = bound.REGISTRY.getByName(REGISTRY_NAME);
+  const real = registry.queueRun.bind(registry);
+  const stored = [];
+  vi.spyOn(registry, "queueRun").mockImplementation((...args) => {
+    stored.push(db.query("SELECT count(*) AS n FROM articles").rows[0].n);
+    return real(...args);
+  });
+  return { release, fetched, stored };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+describe("the first issue's run", () => {
+  const start = (session) => call("/run?period=morning&date=2026-12-01", { method: "POST", session });
+  const readIssue = async (session) => (await json(await call("/api/onboarding/first-issue", { session }))).body;
+  const runsOf = (tenant) => tenantRegistry(env).runs(tenant);
+  const forgetRuns = () => bound.REGISTRY.getByName(REGISTRY_NAME).ctx.storage.sql.exec("DELETE FROM runs");
+  async function tenantWith(...hosts) {
+    const reader = await newReader();
+    await tenantRegistry(env).setSchedule(reader.tenant, { times: ["08:00"], timeZone: "UTC" });
+    for (const host of hosts) await addFeed(reader.session, host);
+    return reader;
+  }
+
+  it("is queued only after the votes step's unfinished poll has stored its articles, which it waits for rather than fetching twice", async () => {
+    const { session, db } = await tenantWith("north", "south");
+    const { release, fetched, stored } = heldFeeds(db);
+
+    const dealt = call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    await settle();
+    const started = await start(session);
+    const polled = drainAlarms(db);
+    await settle();
+    const early = [...stored];
+    release();
+    await Promise.all([dealt, polled]);
+
+    expect(started.status).toBe(202);
+    expect({ early, stored }).toEqual({ early: [], stored: [2] });
+    expect(fetched.sort()).toEqual(["north", "south"]);
+  });
+
+  it("polls the feeds itself for a reader who never opened the votes step, and only those never polled ask for it", async () => {
+    const { session, db } = await tenantWith("north");
+    const { release, fetched, stored } = heldFeeds(db);
+    release();
+
+    await start(session);
+    await drainAlarms(db);
+    forgetRuns();
+    vi.setSystemTime(new Date(AT.getTime() + 60 * 60_000));
+    await start(session);
+    await drainAlarms(db);
+
+    expect({ fetched, stored }).toEqual({ fetched: ["north"], stored: [1, 1] });
+  });
+
+  it("polls again for a feed added while the poll it waited for was out", async () => {
+    const { session, db } = await tenantWith("north");
+    const { release, fetched, stored } = heldFeeds(db);
+
+    const dealt = call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    await settle();
+    await addFeed(session, "south");
+    await start(session);
+    const polled = drainAlarms(db);
+    await settle();
+    release();
+    await Promise.all([dealt, polled]);
+
+    expect(stored).toEqual([2]);
+    expect(fetched).toEqual(["north", "north", "south"]);
+  });
+
+  it("is queued all the same when the poll fails, and at once for a tenant that reads newsletters alone", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    const poll = vi.spyOn(db, "pollRss").mockImplementation(() => {
+      throw new Error("no poll");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = await start(session);
+    await drainAlarms(db);
+    const queued = await runsOf(tenant);
+    forgetRuns();
+    poll.mockClear();
+    db.query("UPDATE sources SET type = 'newsletter', url = NULL");
+    const letters = await start(session);
+    await drainAlarms(db);
+    warn.mockRestore();
+
+    expect([failed.status, letters.status, queued.length, (await runsOf(tenant)).length]).toEqual([202, 202, 1, 1]);
+    expect(poll).not.toHaveBeenCalled();
+  });
+
+  it("polls again, once a start, a feed whose last poll failed, and is queued though it fails again", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    let fetched = 0;
+    vi.stubGlobal("fetch", async () => {
+      fetched += 1;
+      return fetched === 1 ? new Response(rss("north", [["item", 1]])) : new Response("", { status: 500 });
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    vi.setSystemTime(new Date(AT.getTime() + 60 * 60_000));
+    await call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    const dealt = fetched;
+
+    const each = [];
+    for (const _ of [1, 2]) {
+      await start(session);
+      await drainAlarms(db);
+      each.push([fetched, (await runsOf(tenant)).length]);
+      forgetRuns();
+    }
+
+    expect({ dealt, each }).toEqual({ dealt: 2, each: [[3, 1], [4, 1]] });
+  });
+
+  it("goes on without the reader's request, and a page opened meanwhile is told it is under way, over an older run's failure", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    await start(session);
+    await drainAlarms(db);
+    bound.REGISTRY.getByName(REGISTRY_NAME).ctx.storage.sql.exec("UPDATE runs SET state = 'failed'");
+    vi.setSystemTime(new Date(AT.getTime() + 60_000));
+    db.query("DELETE FROM feed_health");
+    const { release } = heldFeeds(db);
+
+    await start(session);
+    const asked = await readIssue(session);
+    const polled = drainAlarms(db);
+    await settle();
+    const polling = await readIssue(session);
+    vi.setSystemTime(new Date(AT.getTime() + 61_000));
+    const again = await start(session);
+    const joined = await readIssue(session);
+    release();
+    await polled;
+    await drainAlarms(db);
+    const queued = await readIssue(session);
+
+    const underWay = { live: true, at: "2026-12-02T06:01:00.000Z", error: null };
+    expect([asked.start, polling.start, joined.start, queued.start]).toEqual([underWay, underWay, underWay, null]);
+    expect([polling.queue.live, queued.queue.live, again.status]).toEqual([false, true, 202]);
+    expect(await runsOf(tenant)).toHaveLength(2);
+  });
+
+  it("is given up past its limit, says so, queues nothing late, and can be started again", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    const { release } = heldFeeds(db);
+    await start(session);
+    const polled = drainAlarms(db);
+    await settle();
+    vi.setSystemTime(new Date(AT.getTime() + START_LIMIT_MS + 1));
+    const late = await readIssue(session);
+    release();
+    await polled;
+    const none = await runsOf(tenant);
+    await start(session);
+    await drainAlarms(db);
+
+    expect(late.start).toMatchObject({ live: false, error: EN["onboarding_api.start_late"] });
+    expect(none).toEqual([]);
+    expect(await runsOf(tenant)).toHaveLength(1);
+  });
+
+  it("tells a page why the registry queued none", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    heldFeeds(db).release();
+    await start(session);
+    bound.REGISTRY.getByName(REGISTRY_NAME).ctx.storage.sql.exec("UPDATE tenants SET daily_run_cap = 0 WHERE id = ?", tenant);
+    await drainAlarms(db);
+
+    expect((await readIssue(session)).start).toMatchObject({ live: false, error: EN["onboarding_api.run_cap"] });
+  });
+
+  it("leaves nothing in an object erased while its run was being queued", async () => {
+    const { session, db } = await tenantWith("north");
+    heldFeeds(db).release();
+    await start(session);
+    const registry = bound.REGISTRY.getByName(REGISTRY_NAME);
+    vi.spyOn(registry, "queueRun").mockImplementation(async () => {
+      await db.erase();
+      return { refused: "deleted", code: "inactive" };
+    });
+    await drainAlarms(db);
+
+    expect(registry.queueRun).toHaveBeenCalled();
+    expect(await db.ctx.storage.get("first_issue_start")).toBeUndefined();
+  });
+
+  it("is not taken by an object erased meanwhile", async () => {
+    const { db } = await tenantWith("north");
+    const real = db.ctx.storage.get.bind(db.ctx.storage);
+    vi.spyOn(db.ctx.storage, "get").mockImplementationOnce(async (key) => {
+      await db.erase();
+      return real(key);
+    });
+
+    await expect(db.startFirstIssue({ tenant: "x" })).rejects.toThrow("deleted");
+    expect(await real("first_issue_start")).toBeUndefined();
+  });
+
+  it("polls nothing for a tenant paused since, and tells its page", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    const { release, fetched } = heldFeeds(db);
+    release();
+    await start(session);
+    tenantRegistry(env).register(tenant, { status: "paused" });
+    await drainAlarms(db);
+
+    expect(fetched).toEqual([]);
+    expect((await readIssue(session)).start).toMatchObject({ live: false, error: EN["onboarding_api.run_inactive"] });
+  });
+
+  it("polls nothing once its alarm comes past the limit", async () => {
+    const { session, db } = await tenantWith("north");
+    const { release, fetched } = heldFeeds(db);
+    release();
+    await start(session);
+    vi.setSystemTime(new Date(AT.getTime() + START_LIMIT_MS + 1));
+    await drainAlarms(db);
+
+    expect(fetched).toEqual([]);
+  });
+
+  it("queues none once its hour has moved the first issue on to another key", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    vi.setSystemTime(new Date("2026-12-02T07:58:00Z"));
+    const { release } = heldFeeds(db);
+    await start(session);
+    const polled = drainAlarms(db);
+    await settle();
+    vi.setSystemTime(new Date("2026-12-02T08:01:00Z"));
+    release();
+    await polled;
+
+    expect(await runsOf(tenant)).toEqual([]);
+    expect((await readIssue(session)).start).toMatchObject({ live: false, error: EN["onboarding_api.run_stale"] });
+  });
+
+  it("queues none after a run queued since, which the page is told of", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    const { release } = heldFeeds(db);
+    await start(session);
+    const polled = drainAlarms(db);
+    await settle();
+    await tenantRegistry(env).queueRun(tenant, { period: "morning", date: "2026-12-02", origin: "tick" });
+    release();
+    await polled;
+
+    expect((await runsOf(tenant)).map((run) => run.origin)).toEqual(["tick"]);
+    expect(await readIssue(session)).toMatchObject({ start: null, queue: { live: true } });
+    expect(await db.firstIssueStart()).toBeNull();
+  });
+
+  it("is queued once when its alarm is run again, though the run it queued has failed", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    heldFeeds(db).release();
+    await start(session);
+    const registry = bound.REGISTRY.getByName(REGISTRY_NAME);
+    const queue = registry.queueRun;
+    registry.queueRun = async (...args) => {
+      await queue(...args);
+      registry.queueRun = queue;
+      throw new Error("cut off");
+    };
+    await expect(db.alarm()).rejects.toThrow("cut off");
+    registry.ctx.storage.sql.exec("UPDATE runs SET state = 'failed'");
+    await db.alarm();
+
+    expect(await runsOf(tenant)).toHaveLength(1);
+    expect(await db.firstIssueStart()).toBeNull();
+  });
+
+  it("can be made again when the issue is stored and its page is not, which / has nothing to show for", async () => {
+    const { session, tenant, db } = await tenantWith("north");
+    heldFeeds(db).release();
+    db.query(ISSUE, ["2026-12-01", "morning", "2026-12-01T08:05:00+00:00"]);
+
+    const read = await readIssue(session);
+    const root = await call("/", { session });
+    const started = await start(session);
+    await drainAlarms(db);
+    const queued = await runsOf(tenant);
+    db.query(PAGE, ["/2026-12-01-morning.html", "2026-12-01T08:05:00+00:00"]);
+
+    expect([read.made, read.unpublished, root.status, root.headers.get("Location")]).toEqual([false, true, 302, "/onboarding#first-issue"]);
+    expect([started.status, queued.length]).toEqual([202, 1]);
+    expect(await readIssue(session)).toMatchObject({ made: true, unpublished: false });
+    expect((await call("/", { session })).status).toBe(200);
+    expect((await start(session)).status).toBe(409);
+  });
+});
+
+describe("the votes step's poll", () => {
+  it("polls again for a feed added after the poll it joined began", async () => {
+    const { session, db } = await newReader();
+    await addFeed(session, "north");
+    const { release, fetched } = heldFeeds(db);
+    const deal = () => call("/api/onboarding/cards", { method: "POST", session, body: {} });
+
+    const first = deal();
+    await settle();
+    await addFeed(session, "south");
+    const second = deal();
+    await settle();
+    release();
+    await first;
+
+    expect((await json(await second)).body).toMatchObject({ sources: 2, empty: [] });
+    expect(fetched).toEqual(["north", "north", "south"]);
   });
 });
 

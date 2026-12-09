@@ -14,8 +14,9 @@
 //   POST /api/onboarding/cards          the tenant's feeds polled now, and the vote cards dealt from its buffer
 //   POST /api/onboarding/votes          {votes: [{url, vote}]}: each queued for the tenant's next run (ADR-0065)
 //                                       both while the tenant has no issue yet
-//   GET  /api/onboarding/first-issue    the first issue's key, and the newest run to wait on
-//   POST /run?period=P&date=D           the first issue, queued in the registry, while the tenant has none
+//   GET  /api/onboarding/first-issue    the first issue's key, the newest run, and the one still queued
+//   POST /run?period=P&date=D           the first issue, started: the tenant's object polls its feeds and
+//                                       then queues it in the registry, while the site shows none
 //
 // The router has checked the session (hosted_router.js); the tenant is the session's, and no
 // path, body or header names one (ADR-0029). Every write carries the form token the page was
@@ -25,14 +26,15 @@
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import HEADLINES from "../../../src/cyris/onboarding_headlines.json";
 import BUILT from "./shared_settings.build.json";
-import { VOTE_TOKEN_META } from "./hosted_pages.js";
+import { PUBLISHED_ISSUES, VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
 import { addressKey, catalogTag, distinctName, urlRefusal } from "./hosted_settings_rules.js";
 import { sharedPagePolicy } from "./hosted_shared_settings.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
-import { RUN_PERIODS, dayBefore, dayIn } from "./router.js";
-import { registrySchedule } from "./run_queue.js";
-import { HOSTED_TIMES, PERIODS, digestHours } from "./schedule.js";
+import { RUN_PERIODS } from "./router.js";
+import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
+import { pollForCards, rssFeeds } from "./onboarding_poll.js";
+import { LIVE_STATES } from "./run_queue.js";
 
 // The wizard's path at the reader site's root: the self-hosted wizard's (`ONBOARDING_PATH` in
 // src/cyris/entrypoints/triage_server.py), which its pages and its Finish link name.
@@ -97,26 +99,6 @@ const reading = (listed) => listed.filter((source) => source.config?.review !== 
 // Whether a tenant whose sources are `listed` waits for onboarding: it is set up and reads from no
 // source (ADR-0020). A tenant not set up, `listed` null, has no table the wizard could write.
 export const awaitingOnboarding = (listed) => listed !== null && reading(listed) === 0;
-
-// The tenant's local date and hour at `now`, in `timeZone`. Throws RangeError on an unknown zone.
-function localNow(timeZone, now) {
-  const hour = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", hourCycle: "h23" }).format(now);
-  return { date: dayIn(timeZone, now), hour: Number(hour) };
-}
-
-// The first issue's key: the issue a run started at `local` ({date, hour}) can take without a tick
-// later that day storing over it, as ADR-0020 dates the wizard's first issue (`first_issue_key` in
-// src/cyris/service_layer/schedule.py), for the one or two hours a hosted tenant holds: the period
-// of the latest of today's hours that has begun, or, before the first of them, yesterday's last
-// period. With one hour that is today's morning once the hour has begun, else yesterday's, so each
-// date keeps one issue (ADR-0042, ADR-0064). Null for hours no tick could keep.
-export function firstIssueKey(local, times) {
-  const hours = digestHours(times, HOSTED_TIMES);
-  if (!hours) return null;
-  const begun = hours.filter((hour) => hour <= local.hour).length;
-  if (begun) return { date: local.date, period: PERIODS[begun - 1] };
-  return { date: dayBefore(local.date), period: PERIODS[hours.length - 1] };
-}
 
 // The built wizard, with the session's form token in a <meta>, which the wizard sends with every
 // write, and its vote token, which its capability probe sends, as the settings page is served
@@ -200,12 +182,14 @@ async function onboardingClosed(t, db) {
 }
 
 // What the first-issue step and the start read of the tenant's own object: whether `key`'s issue,
-// or any issue, is stored, how many sources it reads from, and its newest run that was not a
+// or any issue, is stored, whether the site shows one (a run stores its issue before its page, so a
+// failed publish leaves the one without the other), how many sources it reads from, and its newest run that was not a
 // preview, as `D1RunLog.newest` answers it (src/cyris/adapters/store/runs.py).
 async function tenantState(t, db, key) {
   const rows = async (sql, params = []) => (await db.query(sql, params)).rows;
   const [issue] = key ? await rows("SELECT 1 AS held FROM digests WHERE date = ? AND period = ?", [key.date, key.period]) : [];
   const [{ n: issues }] = await rows("SELECT count(*) AS n FROM digests");
+  const made = (await rows(`SELECT 1 AS held ${PUBLISHED_ISSUES} LIMIT 1`)).length > 0;
   const [newest] = await rows("SELECT id, finished_at, status, period, summary FROM digest_runs WHERE dry_run = 0 ORDER BY id DESC LIMIT 1");
   let run = null;
   if (newest) {
@@ -221,30 +205,26 @@ async function tenantState(t, db, key) {
     // logged it once, tagged with its tenant, and alerted the operator with it.
     run = { ...row, digest_url: said.digest_url ?? null, error: said.error ? t("onboarding_api.run_failed") : null, failed_sources: said.failed_sources ?? [] };
   }
-  return { published: Boolean(issue), issues, sources: reading((await db.sourceList()) ?? []), run };
-}
-
-// The tenant's schedule from the registry, its hours and its local time now, or null when it holds
-// none the tick could keep.
-function scheduleNow(row, now) {
-  const schedule = registrySchedule(row);
-  const hours = schedule && digestHours(schedule.times, HOSTED_TIMES);
-  if (!hours) return null;
-  try {
-    return { ...schedule, hours, local: localNow(schedule.timeZone, now) };
-  } catch {
-    return null;
-  }
+  return { published: Boolean(issue), made, unpublished: issues > 0 && !made, sources: reading((await db.sourceList()) ?? []), run };
 }
 
 // `GET /api/onboarding/first-issue` in TriageServer's shape (`_handle_get_first_issue`): the key the
 // first issue takes now, today's date in the tenant's zone, whether that issue is stored, how many
 // sources the tenant reads, its zone and hours, the registry's, and its newest run, which the page
-// tells the run it starts from by id.
-async function firstIssue(t, db, row, now) {
+// tells the run it starts from by id. Beside that shape: `made`, whether the site shows an issue;
+// `unpublished`, whether one is stored that it does not show; `queue`, the tenant's run the registry
+// is still to end, else its newest, whether it is still to end and when it was queued; and `start`,
+// the reader's start whose run is not queued yet (TenantDb.startFirstIssue), or why it never was. A
+// page opened anew knows a run by the last two, since `digest_runs` gets a row only at a run's end,
+// and none from a run whose container never came up.
+async function firstIssue(t, db, row, runs, now) {
   const held = scheduleNow(row, now);
   if (!held) return refused(t("onboarding_api.no_schedule"), 409);
   const key = firstIssueKey(held.local, held.times);
+  // The start, then the queue, then the tenant's own rows: what moves on to the next between two reads
+  // then reads as under way, not as gone.
+  const started = await db.firstIssueStart();
+  const queue = (await runs()).map(({ state, queued_at }) => ({ live: LIVE_STATES.includes(state), queued_at }));
   let state;
   try {
     state = await tenantState(t, db, key);
@@ -252,6 +232,9 @@ async function firstIssue(t, db, row, now) {
     console.warn("first issue read failed:", String(error?.message ?? error));
     return refused(t("onboarding_api.unreadable"), 503);
   }
+  const last = queue.find((run) => run.live) ?? queue[0] ?? null;
+  // A run queued since is what there is to tell of, not a start before it.
+  const start = started && !(last && Date.parse(last.queued_at) > started.at) ? started : null;
   return json({
     ok: true,
     date: key.date,
@@ -262,23 +245,31 @@ async function firstIssue(t, db, row, now) {
     timezone: held.timeZone,
     hours: held.hours.map((hour) => `${String(hour).padStart(2, "0")}:00`),
     run: state.run,
+    made: state.made,
+    unpublished: state.unpublished,
+    queue: last,
+    start: start && { live: start.live, at: new Date(start.at).toISOString(), error: start.live ? null : (START_REFUSALS[start.code] ?? START_REFUSALS.late)(t) },
   });
 }
 
-// Each refusal of the registry's run queue (run_queue.js `queueRun`), in the reader's words, and the
-// status it is answered with; one literal key each, so tests/test_catalog_coverage.py reads them.
-const RUN_REFUSALS = {
-  live: [(t) => t("onboarding_api.run_live"), 409],
-  cap: [(t) => t("onboarding_api.run_cap"), 429],
-  inactive: [(t) => t("onboarding_api.run_inactive"), 409],
+// Why a start queued no run, in the reader's words: the registry's refusals (its
+// `queueRun`), and START_LIMIT_MS passing; one literal key each, so tests/test_catalog_coverage.py
+// reads them.
+const START_REFUSALS = {
+  cap: (t) => t("onboarding_api.run_cap"),
+  inactive: (t) => t("onboarding_api.run_inactive"),
+  late: (t) => t("onboarding_api.start_late"),
+  stale: (t) => t("onboarding_api.run_stale"),
 };
 
-// `POST /run?period=&date=`, the wizard's start of the first issue: a run the registry queues
-// (ADR-0032) with ONBOARDING_ORIGIN, held to the tenant's daily cap and its AI allowance as any is.
-// Only the key the first-issue step names now is taken, so a page left open past an hour is told
-// to reload rather than start another issue; and only while the tenant has no issue and reads from
-// a source: once its first issue is stored, its runs are its tick's (ADR-0064).
-async function startFirstIssue(t, request, db, row, queueRun, now) {
+// `POST /run?period=&date=`, the wizard's start of the first issue: the tenant's object takes it
+// (TenantDb.startFirstIssue), polls the feeds, since the run reads the buffer as it stands, and then
+// queues the run in the registry (ADR-0032) with ONBOARDING_ORIGIN, held to the tenant's daily cap and
+// its AI allowance as any is. This answers at once. Only the key the first-issue step names now is
+// taken, so a page left open past an hour is told to reload rather than start another issue; and only
+// while the tenant's site shows no issue, the tenant has no run under way and it reads from a source:
+// once its first issue is out, its runs are its tick's (ADR-0064).
+async function startFirstIssue(t, request, { db, tenant, row, runs, ownHosts, now }) {
   const url = new URL(request.url);
   const held = scheduleNow(row, now);
   if (!held) return refused(t("onboarding_api.no_schedule"), 409);
@@ -294,24 +285,13 @@ async function startFirstIssue(t, request, db, row, queueRun, now) {
     console.warn("first issue read failed:", String(error?.message ?? error));
     return refused(t("onboarding_api.unreadable"), 503);
   }
-  if (state.issues > 0) return refused(t("onboarding_api.first_issue_made"), 409);
+  if (state.made) return refused(t("onboarding_api.first_issue_made"), 409);
   if (state.sources === 0) return refused(t("onboarding_api.run_no_sources"), 409);
-  const answer = await queueRun({ ...key, origin: ONBOARDING_ORIGIN });
-  if (answer.refused) {
-    const [words, status] = RUN_REFUSALS[answer.code] ?? RUN_REFUSALS.live;
-    return refused(words(t), status);
-  }
-  return json({ ok: true, started: true, queued: answer.queued }, 202);
+  const had = await runs();
+  if (had.some((run) => LIVE_STATES.includes(run.state))) return refused(t("onboarding_api.run_live"), 409);
+  await db.startFirstIssue({ tenant, ...key, origin: ONBOARDING_ORIGIN, after: had[0]?.id ?? 0, ownHosts });
+  return json({ ok: true, started: true }, 202);
 }
-
-// The tenant's RSS feeds among `listed` (TenantDb.sourceList), in its order: the sources a card can
-// come from, as `rss_sources` in onboarding_cards.py names them.
-const rssFeeds = (listed) => listed.filter((source) => source.type === "rss" && source.url);
-
-// Whether every one of `feeds` was polled, well or not, since `since` (ms): its health record is
-// what a poll writes (tenant_buffer.js), and a feed never polled has none.
-const polledSince = (feeds, since) =>
-  feeds.every(({ health }) => Math.max(Date.parse(health?.last_ok_at ?? "") || 0, Date.parse(health?.last_failed_at ?? "") || 0) >= since);
 
 // The few entities a feed's text keeps after its markup is stripped, decoded as `html.unescape`
 // decodes them.
@@ -353,15 +333,13 @@ async function dealCards(t, db, ownHosts, now) {
   const feeds = rssFeeds((await db.sourceList()) ?? []);
   if (!feeds.length) return json({ ok: true, sources: 0, cards: [], empty: [], poll_error: null });
   let pollError = null;
-  if (!polledSince(feeds, now.getTime() - CARDS_POLL_GAP_MS)) {
-    try {
-      await db.pollRss({ ownHosts });
-    } catch (error) {
-      // The poll's error can carry a feed URL with its credentials (ADR-0035): the reader gets a
-      // catalog line, and the operator's Workers Logs get the text.
-      console.warn("onboarding poll failed:", String(error?.message ?? error));
-      pollError = t("onboarding_api.poll_failed");
-    }
+  try {
+    await pollForCards(db, ownHosts, now.getTime() - CARDS_POLL_GAP_MS);
+  } catch (error) {
+    // The poll's error can carry a feed URL with its credentials (ADR-0035): the reader gets a
+    // catalog line, and the operator's Workers Logs get the text.
+    console.warn("onboarding poll failed:", String(error?.message ?? error));
+    pollError = t("onboarding_api.poll_failed");
   }
   const names = feeds.map((feed) => feed.name);
   const marks = names.map(() => "?").join(", ");
@@ -421,14 +399,14 @@ async function recordVotes(t, request, db) {
 }
 
 // `deps`: `path`, the wizard's page or one of its routes; `db`, the session's tenant's object
-// (TenantDb: settings, sourceList, query, pollRss, recordVote); `registryRow()`, its registry row, whose schedule the
-// first issue is dated by; `queueRun({period, date, origin})`, the registry's `queueRun` for the
-// tenant; `formToken`, the session's form token, which every write must send back; `voteToken()`,
+// (TenantDb), and `tenant`, its id; `registryRow()`, its registry row, whose schedule the
+// first issue is dated by; `runs()`, the registry's runs of the tenant, newest first;
+// `formToken`, the session's form token, which every write must send back; `voteToken()`,
 // the session's vote token for the page, or none; `pending`, whether the tenant's deletion is
 // pending; `ownHosts`, this Worker's host names, which no feed may name; and `now()`.
 export async function handleOnboarding(
   request,
-  { path, db, registryRow, queueRun, formToken = null, voteToken = null, pending = false, ownHosts = [], now = () => new Date() },
+  { path, db, tenant, registryRow, runs, formToken = null, voteToken = null, pending = false, ownHosts = [], now = () => new Date() },
 ) {
   const method = request.method === "HEAD" ? "GET" : request.method;
   const allowed = path === ONBOARDING_PAGE ? "GET" : ROUTES[path];
@@ -440,7 +418,7 @@ export async function handleOnboarding(
   if (path === ONBOARDING_PAGE) return servePage(request, tag, formToken, voteToken && request.method === "GET" ? await voteToken() : null);
   if (path === HEADLINES_API) return json({ headlines: HEADLINES.headlines });
   if (path === FEEDS_API) return feedsAnswer(t, db);
-  if (path === FIRST_ISSUE_API) return firstIssue(t, db, await registryRow(), now());
+  if (path === FIRST_ISSUE_API) return firstIssue(t, db, await registryRow(), runs, now());
   // A same-origin fetch only, with the page's form token, as every settings write (ADR-0060).
   if (!sameOrigin(request)) return refused(refusalText(t, { reason: "cross_origin" }), STATUS.cross_origin, { reason: "cross_origin" });
   if (!formToken || !sameText(request.headers.get(FORM_TOKEN_HEADER) ?? "", formToken)) {
@@ -450,5 +428,5 @@ export async function handleOnboarding(
   if (path === FEED_CHECK_API) return checkFeed(t, request, db, hosts);
   if (path === CARDS_API) return dealCards(t, db, hosts, now());
   if (path === VOTES_API) return recordVotes(t, request, db);
-  return startFirstIssue(t, request, db, await registryRow(), queueRun, now());
+  return startFirstIssue(t, request, { db, tenant, row: await registryRow(), runs, ownHosts: hosts, now: now() });
 }

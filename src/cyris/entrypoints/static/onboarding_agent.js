@@ -1,8 +1,9 @@
 // The hosted wizard's import of sources from the reader's own AI tool (ADR-0076), in one dialog:
-// connect the tool with an MCP token, send it a prompt, wait, and confirm what it added. The hash
+// choose the tool, connect it with an MCP token, send it a message, and confirm what it added. The hash
 // names the dialog (#sources/agent, #first-issue/agent), so a reload reopens it over the step it
 // was opened from. Only the hosted page has the dialog; on any other this module does nothing.
 import { t } from "./i18n.js";
+import { saveLanes, sourceRow } from "./onboarding_lanes.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,14 +16,43 @@ const ARMED_MS = 3000;
 // The names of the sources held when the import began, kept for this tab so a reload still tells
 // what the tool added from them.
 const BASELINE_KEY = "cyris-onboarding-agent-baseline";
-const CONNECTOR_PAGE = "https://claude.ai/customize/connectors";
-const VIEWS = ["connect", "prompt", "wait", "confirm"];
+const VIEWS = ["choose", "connect", "ask", "confirm"];
+// The AI tools the dialog offers: what each one's button says, what the other screens call it, and how it connects.
+// A "page" tool has a page of its own, at `page(endpoint)`, where the token is pasted, and `place`
+// is where it lists what is connected, `next` and `add` its dialog's buttons and `form` that dialog's
+// fields and what goes in each, null for the key; a "command" tool is connected by the line the server answers
+// with the token, and disconnected by `removal`.
+const TOOLS = [
+  {
+    label: t("onboarding.agent_tool_claude_web"),
+    name: t("onboarding.agent_tool_claude"),
+    connects: "page",
+    place: t("onboarding.agent_tool_claude_place"),
+    // https://claude.com/docs/connectors/custom/add-unlisted
+    next: t("onboarding.agent_tool_claude_next"),
+    add: t("onboarding.agent_tool_claude_add"),
+    form: [
+      [t("onboarding.agent_tool_claude_sign_in"), t("onboarding.agent_tool_claude_key")],
+      [t("onboarding.agent_tool_claude_key"), null],
+      [t("onboarding.agent_tool_claude_send"), t("onboarding.agent_tool_claude_bearer")],
+    ],
+    page: (endpoint) => `https://claude.ai/customize/connectors?${new URLSearchParams(
+      {modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: endpoint})}`,
+  },
+  {
+    label: t("onboarding.agent_tool_claude_code"),
+    name: t("onboarding.agent_tool_claude_code"),
+    connects: "command",
+    // The name and the scope of the server's own line (`connectCommand` in hosted_mcp.js), which names no scope.
+    removal: "claude mcp remove cyris",
+  },
+];
 
-const hashEntry = () => /^#(sources|first-issue)\/agent$/.exec(location.hash)?.[1] ?? null;
+const hashEntry = () => /^#(sources|first-issue)(?:\/later)?\/agent$/.exec(location.hash)?.[1] ?? null;
 
 // The hosted Worker sends a read with no session to the sign-in page: followed, it would be read
 // as an answer.
-async function read(url, expired) {
+export async function read(url, expired) {
   const res = await fetch(url, {redirect: "manual", signal: AbortSignal.timeout(READ_TIMEOUT_MS)});
   if (res.type === "opaqueredirect" || res.status === 401) throw expired;
   const data = await res.json();
@@ -62,14 +92,23 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   // Counts what makes a list read already out stale; `reading` is the count of the one out.
   let listAge = 0;
   let reading = null;
+  let saving = false;
   let timer = null;
-  // Whether the reader holds a token that manages sources.
-  let connected = false;
+  let tool = null;
+  // What the server last said of the reader's token, null for none, or undefined while unread; and
+  // the endpoint of the one this dialog made, once it has.
+  let token;
+  let endpoint = null;
+  // The read of it that is out, and the opening whose token is being made.
+  let tokenRead = null;
+  let issuing = null;
+  // Whether a token was asked for and never reached the page: it may be held, yet no tool has it.
+  let lost = false;
+  const connected = () => Boolean(endpoint || token?.manages_sources);
   let baseline = storedBaseline();
   // The imported sources' rows by name, and the names that have already opened the confirm view.
   const rows = new Map();
   const seen = new Set();
-  let rowsMade = 0;
   const armed = new Map();
 
   function keepBaseline(names) {
@@ -113,7 +152,10 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   }
 
   // With no list to tell an import from, a tool's sources would pass for the reader's own.
-  const drawNext = () => { $("o-agent-next").disabled = view === "connect" && !(connected && baseline); };
+  const drawNext = () => {
+    $("o-agent-next").hidden = view !== "connect" || !endpoint;
+    $("o-agent-next").disabled = $("o-agent-go-on").disabled = !(connected() && baseline);
+  };
 
   function drawPrompt() {
     const which = rows.size ? "first-issue" : entry;
@@ -127,13 +169,19 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     $("o-agent-see").textContent = t("onboarding.agent_see_imported", {count: rows.size});
   }
 
-  const focusView = () => views.get(view).querySelector("h3").focus();
+  const title = () => ({
+    choose: t("onboarding.agent_title"),
+    connect: t("onboarding.agent_connect", {tool: tool?.name ?? ""}),
+    ask: t("onboarding.agent_ask", {tool: tool?.name ?? ""}),
+    confirm: t("onboarding.agent_confirm_heading"),
+  })[view];
+  const focusView = () => $("o-agent-title").focus();
 
   function turn(name, focus = true) {
     view = name;
     for (const [each, section] of views) section.hidden = each !== name;
-    $("o-agent-back").hidden = !["prompt", "wait"].includes(name);
-    $("o-agent-next").hidden = !["connect", "prompt"].includes(name);
+    $("o-agent-title").textContent = title();
+    $("o-agent-back").hidden = !["connect", "ask"].includes(name);
     $("o-agent-more").hidden = $("o-agent-confirm").hidden = name !== "confirm";
     drawNext();
     drawPrompt();
@@ -143,83 +191,125 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (focus) focusView();
   }
 
-  function pickTool(tool) {
-    dialog.querySelectorAll("[data-tool]").forEach((button) =>
-      button.setAttribute("aria-pressed", String(button.dataset.tool === tool)));
-    dialog.querySelectorAll("[data-for]").forEach((steps) => { steps.hidden = steps.dataset.for !== tool; });
-  }
-
   function clearToken() {
     $("o-agent-token").textContent = "";
     $("o-agent-command").textContent = "";
-    $("o-agent-issued").hidden = true;
-    $("o-agent-ask").hidden = false;
+    endpoint = null;
   }
 
-  function madeOn(stamp, timeZone) {
-    try {
-      return new Intl.DateTimeFormat(document.documentElement.lang,
-        {dateStyle: "medium", timeZone: timeZone || undefined}).format(new Date(stamp));
-    } catch {
-      return String(stamp).slice(0, 10);
+  function formRow([label, value]) {
+    const row = document.createElement("div");
+    row.className = value ? "" : "key";
+    const [term, entry] = ["dt", "dd"].map((tag) => document.createElement(tag));
+    term.textContent = label;
+    entry.textContent = value ?? t("onboarding.agent_key_paste");
+    row.append(term, entry);
+    return row;
+  }
+
+  function drawConnect() {
+    $("o-agent-issued").hidden = !endpoint;
+    $("o-agent-ask").hidden = Boolean(endpoint);
+    const [goOn, again] = [$("o-agent-go-on"), $("o-agent-replace")];
+    $("o-agent-held").hidden = !token;
+    goOn.hidden = !token?.manages_sources;
+    again.hidden = !token;
+    if (lost !== (again.nextElementSibling === goOn)) {
+      if (lost) goOn.before(again);
+      else again.before(goOn);
     }
-  }
-
-  function drawToken(token, timeZone) {
-    connected = Boolean(token?.manages_sources);
-    const date = token && madeOn(token.created_at, timeZone);
-    $("o-agent-state").textContent = !token ? t("mcp_token.none")
-      : connected ? t("mcp_token.held", {date}) : t("mcp_token.held_read_only", {date});
-    $("o-agent-held").hidden = !connected;
-    $("o-agent-create").hidden = Boolean(token);
-    $("o-agent-replace").hidden = !token;
+    goOn.classList.toggle("primary", !lost);
+    goOn.classList.toggle("secondary", lost);
     drawNext();
+    if (!tool) return;
+    $("o-agent-held").textContent = lost ? t("onboarding.agent_key_lost")
+      : token && !token.manages_sources ? t("onboarding.agent_read_only") : t("onboarding.agent_held", {tool: tool.name});
+    $("o-agent-intro").textContent = t("onboarding.agent_key_intro", {tool: tool.name});
+    dialog.querySelectorAll("[data-connects]").forEach((part) => { part.hidden = part.dataset.connects !== tool.connects; });
+    $("o-agent-again").textContent = t("onboarding.agent_again", {tool: tool.name, place: tool.place ?? ""});
+    $("o-agent-removal").textContent = tool.removal ?? "";
+    $("o-agent-open").textContent = t("onboarding.agent_open", {tool: tool.name});
+    $("o-agent-continue").textContent = t("onboarding.agent_continue", {tool: tool.name, button: tool.next ?? ""});
+    $("o-agent-fill").textContent = t("onboarding.agent_fill", {button: tool.add ?? ""});
+    $("o-agent-form").replaceChildren(...(tool.form ?? []).map(formRow));
+    $("o-agent-run").textContent = t("onboarding.agent_run", {tool: tool.name});
+    if (endpoint && tool.page) $("o-agent-open").href = tool.page(endpoint);
   }
 
   async function loadToken() {
     const mine = opened;
-    connected = false;
-    $("o-agent-state").textContent = t("mcp_token.loading");
-    for (const id of ["o-agent-held", "o-agent-create", "o-agent-replace", "o-agent-retry"]) $(id).hidden = true;
-    drawNext();
+    token = undefined;
+    $("o-agent-retry").hidden = true;
+    drawConnect();
     try {
       const answer = await read("/api/account/mcp", expired);
-      if (mine === opened) drawToken(answer.token, answer.time_zone);
+      if (mine !== opened) return;
+      token = answer.token ?? null;
+      drawConnect();
     } catch (err) {
       if (mine !== opened) return;
-      $("o-agent-state").textContent = "";
       $("o-agent-retry").hidden = false;
-      if (view === "connect") say("err", err === expired ? err.message : t("mcp_token.load_failed", {error: String(err)}));
+      if (view === "connect") say("err", err === expired ? err.message : t("onboarding.agent_key_load_failed", {error: String(err)}));
     }
   }
 
-  async function issue(button, replace) {
+  // The reader's press on a tool is what makes the token, when there is none yet.
+  async function connect() {
     const mine = opened;
-    button.disabled = true;
-    say("busy", t("mcp_token.creating"));
+    if (token === undefined) {
+      say("busy", t("onboarding.agent_key_loading"));
+      await tokenRead;
+      if (mine !== opened || token === undefined) return;
+      hush();
+    }
+    if (view === "connect" && token === null && !endpoint) await issue(false);
+  }
+
+  function choose(chosen) {
+    tool = chosen;
+    drawConnect();
+    turn("connect");
+    if (token === undefined && !$("o-agent-retry").hidden) tokenRead = loadToken();
+    connect();
+  }
+
+  async function issue(replace) {
+    const mine = opened;
+    if (issuing === mine) return;
+    issuing = mine;
+    const before = lost;
+    lost = true;
+    $("o-agent-replace").disabled = true;
+    say("busy", t("onboarding.agent_key_creating"));
     try {
       const made = await post("/api/account/mcp", {replace});
       if (mine !== opened) return;
       $("o-agent-token").textContent = made.token;
       $("o-agent-command").textContent = made.command;
-      $("o-agent-open").href = `${CONNECTOR_PAGE}?${new URLSearchParams(
-        {modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: made.endpoint})}`;
-      $("o-agent-readd").hidden = !made.replaced;
-      $("o-agent-ask").hidden = true;
-      $("o-agent-issued").hidden = false;
-      connected = true;
-      drawNext();
-      if (view !== "connect") return;
-      say("ok", made.note);
-      $("o-agent-issued").focus();
+      $("o-agent-again").hidden = $("o-agent-remove-first").hidden = !made.replaced;
+      lost = false;
+      endpoint = made.endpoint;
+      drawConnect();
+      hush();
+      if (view === "connect" && !focusElsewhere()) focusView();
     } catch (err) {
+      // Refused, so none was made.
+      if (err === expired || err.data?.ok === false) lost = before;
       if (mine !== opened) return;
+      drawConnect();
       // Another tab may have made one since this page asked; the Worker's words say to reload.
       const taken = err.data?.reason === "mcp_held";
+      const inactive = err.data?.reason === "mcp_inactive";
       if (taken) await loadToken();
-      if (mine === opened) say("err", taken ? t("onboarding.agent_token_taken") : err.message);
+      else if (!replace) {
+        token = undefined;
+        $("o-agent-retry").hidden = false;
+      }
+      if (mine === opened) say("err", taken ? t("onboarding.agent_key_taken")
+        : inactive ? t("onboarding.agent_key_inactive") : err.message);
     } finally {
-      button.disabled = false;
+      if (issuing === mine) issuing = null;
+      $("o-agent-replace").disabled = false;
     }
   }
 
@@ -229,50 +319,48 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   function dropRow(name) {
     const {row, button, hadFocus} = rows.get(name);
     const focused = row.contains(document.activeElement) || (hadFocus && !focusElsewhere());
-    const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector("button");
+    const next = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector(".danger");
     disarm(button);
     row.remove();
     rows.delete(name);
     seen.delete(name);
-    if (focused) (next ?? views.get("confirm").querySelector("h3")).focus();
+    if (focused) (next ?? $("o-agent-title")).focus();
   }
 
-  function addRow({name, url}) {
-    const row = document.createElement("li");
-    row.className = "list-row";
-    const title = document.createElement("span");
-    title.className = "name";
-    title.id = `o-agent-source-${rowsMade += 1}`;
-    title.lang = "";
-    title.textContent = name;
+  function addRow(source) {
+    const {name} = source;
+    const made = sourceRow(source);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn danger sm";
     button.textContent = t("onboarding.agent_remove");
-    button.setAttribute("aria-describedby", title.id);
+    button.setAttribute("aria-describedby", made.title.id);
     button.addEventListener("click", () => {
       // A path's dot segment is resolved away, so the request would name another route.
       if ([".", ".."].includes(name)) say("err", t("onboarding.agent_remove_in_settings"));
       else if (confirmed(button, t("onboarding.agent_remove_confirm"))) remove(name);
     });
-    row.append(title, button);
-    if (url) title.title = url;
-    list.append(row);
-    rows.set(name, {row, button, hadFocus: false});
+    made.row.append(button);
+    list.append(made.row);
+    rows.set(name, {...made, button, hadFocus: false});
   }
 
   function drawImported(found) {
     const names = new Set(found.map((source) => source.name));
     for (const name of [...rows.keys()]) if (!names.has(name)) dropRow(name);
+    for (const source of found) rows.get(source.name)?.held(source.lane);
     const fresh = found.filter((source) => !seen.has(source.name));
     for (const source of fresh) {
       addRow(source);
       seen.add(source.name);
     }
     if (fresh.length && view !== "confirm") turn("confirm");
-    else if (!rows.size && view === "confirm") turn("wait");
+    else if (!rows.size && view === "confirm") turn(again());
     drawCount();
   }
+
+  // Where the reader asks again: the choice of a tool, on a page reloaded since.
+  const again = () => (tool ? "ask" : "choose");
 
   async function remove(name) {
     const mine = opened;
@@ -292,13 +380,35 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (mine !== opened) return;
     listAge += 1;
     if (rows.has(name)) dropRow(name);
-    if (!rows.size && view === "confirm") turn("wait");
+    if (!rows.size && view === "confirm") turn(again());
     drawCount();
     poll();
   }
 
+  // One being removed is not written back. The list stands still meanwhile: no read changes it.
+  async function confirm() {
+    const mine = opened;
+    const button = $("o-agent-confirm");
+    const kept = [...rows.values()].filter((each) => !each.button.disabled);
+    const lock = (on) => [button, ...kept.map((each) => each.button)].forEach((each) => { each.disabled = on; });
+    saving = true;
+    listAge += 1;
+    lock(true);
+    say("busy", t("onboarding.saving"));
+    try {
+      await saveLanes(kept, {post, expired, dropped: (name) => { if (rows.has(name)) dropRow(name); }});
+      if (mine === opened) shut(true);
+    } catch (err) {
+      if (mine === opened) say("err", err.message);
+    } finally {
+      saving = false;
+      lock(false);
+      drawCount();
+    }
+  }
+
   async function poll() {
-    if (!dialog.open || document.hidden || reading === listAge) return;
+    if (!dialog.open || document.hidden || saving || reading === listAge) return;
     const mine = listAge;
     reading = mine;
     let listed;
@@ -308,7 +418,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
       // Any other failed read is tried again in POLL_MS.
       if (mine !== listAge) return;
       if (err === expired) say("err", err.message);
-      else if (!baseline && (connected || $("o-agent-result").hidden)) say("err", unread);
+      else if (!baseline && (connected() || $("o-agent-result").hidden)) say("err", unread);
       return;
     } finally {
       if (reading === mine) reading = null;
@@ -332,11 +442,11 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     for (const name of [...rows.keys()]) dropRow(name);
     const known = held();
     if (!baseline && known) keepBaseline(new Set(known));
-    pickTool("web");
+    tool = null;
     dialog.showModal();
-    turn("connect", false);
+    turn("choose", false);
     $("o-agent-close").focus();
-    loadToken();
+    tokenRead = loadToken();
     poll();
     timer = setInterval(poll, POLL_MS);
   }
@@ -352,7 +462,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     clearToken();
     if (done) keepBaseline(null);
     if (dialog.open) dialog.close();
-    if (hashEntry()) history.replaceState(null, "", `#${from}`);
+    if (hashEntry()) history.replaceState(null, "", location.hash.replace(/\/agent$/, ""));
     onShut({entry: from, opener, confirmed: done});
   }
 
@@ -360,27 +470,41 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     try {
       await navigator.clipboard.writeText($(id).textContent);
       say("ok", t("mcp_token.copied"));
+      return true;
     } catch {
       say("err", t("mcp_token.copy_failed"));
+      return false;
     }
   }
 
   dialog.addEventListener("close", () => { if (!dialog.open) shut(); });
   $("o-agent-close").addEventListener("click", () => shut());
   $("o-agent-back").addEventListener("click", () => turn(VIEWS[VIEWS.indexOf(view) - 1]));
-  $("o-agent-next").addEventListener("click", () => turn(VIEWS[VIEWS.indexOf(view) + 1]));
+  for (const id of ["o-agent-next", "o-agent-go-on"]) $(id).addEventListener("click", () => turn("ask"));
   $("o-agent-see").addEventListener("click", () => turn("confirm"));
-  $("o-agent-more").addEventListener("click", () => turn("prompt"));
-  $("o-agent-confirm").addEventListener("click", () => shut(true));
-  $("o-agent-retry").addEventListener("click", () => { hush(); loadToken(); });
-  $("o-agent-create").addEventListener("click", () => issue($("o-agent-create"), false));
+  $("o-agent-more").addEventListener("click", () => turn(again()));
+  $("o-agent-confirm").addEventListener("click", confirm);
+  $("o-agent-retry").addEventListener("click", () => {
+    tokenRead = loadToken();
+    connect();
+  });
   $("o-agent-replace").addEventListener("click", () => {
     const button = $("o-agent-replace");
-    if (confirmed(button, t("mcp_token.confirm_replace"), hush)) issue(button, true);
-    else say("err", t("mcp_token.replace_warning"));
+    if (confirmed(button, t("onboarding.agent_reconnect_confirm"), hush)) issue(true);
+    else say("err", t("onboarding.agent_reconnect_warning"));
   });
-  dialog.querySelectorAll("[data-tool]").forEach((button) =>
-    button.addEventListener("click", () => pickTool(button.dataset.tool)));
+  $("o-agent-tools").replaceChildren(...TOOLS.map((each) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn secondary";
+    button.textContent = each.label;
+    button.addEventListener("click", () => choose(each));
+    return button;
+  }));
+  // The link opens its page in a new tab by itself, so the copy never costs the press that opens it.
+  $("o-agent-open").addEventListener("click", async () => {
+    $("o-agent-trouble").open = !await copy("o-agent-token");
+  });
   dialog.querySelectorAll("[data-copy]").forEach((button) =>
     button.addEventListener("click", () => copy(
       button.dataset.copy || dialog.querySelector("[data-entry]:not([hidden])").id)));

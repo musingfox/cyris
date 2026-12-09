@@ -1,3 +1,12 @@
+{% macro lane_help() %}
+<div class="lane-help">
+  <p>{{ t("onboarding.lanes_intro") }}</p>
+  <div>
+    <p class="small"><strong>{{ t("lane.skim") }}</strong> — {{ t("onboarding.lanes_skim") }}</p>
+    <p class="small"><strong>{{ t("lane.read") }}</strong> — {{ t("onboarding.lanes_read") }}</p>
+  </div>
+</div>
+{% endmacro -%}
 <!DOCTYPE html>
 <html lang="{{ ui_lang }}">
 <head>
@@ -44,6 +53,7 @@
     #o-cards .list-row:first-child { border-radius: var(--r-card) var(--r-card) 0 0; }
     #o-cards .list-row:last-child { border-radius: 0 0 var(--r-card) var(--r-card); }
     .step .seg > [aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
+    .agent .seg > [aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
     .step .btn, .step-nav .btn, .opening-nav .btn { height: 46px; padding: 0 var(--s-6); border-radius: var(--r-tag); font-family: var(--font-sans); font-size: calc(13px * var(--type-scale)); letter-spacing: 0; text-transform: none; }
     .step .btn.primary, .step-nav .btn.primary, .opening-nav .btn.primary { font-weight: 600; box-shadow: var(--glow-primary); }
     .step .btn.secondary, .step-nav .btn.secondary, .opening-nav .btn.secondary { background: color-mix(in srgb, var(--surface-2) 75%, transparent); }
@@ -60,7 +70,7 @@
     .way { display: grid; align-content: start; gap: var(--s-2); padding: var(--s-5); border: 1px solid var(--border-strong); border-radius: var(--r-card); background: var(--bg); text-align: left; cursor: pointer; transition: background-color var(--t-fast), opacity var(--t-fast); }
     .way:hover { background: var(--surface); }
     .way:active { opacity: .7; }
-    .way .name, .agent h3, .agent .list-row .name { font-weight: 600; font-size: calc(18px * var(--type-scale)); line-height: 1.3; }
+    .way .name { font-weight: 600; font-size: calc(18px * var(--type-scale)); line-height: 1.3; }
     .more-sources { display: grid; gap: var(--s-3); padding-top: var(--s-5); border-top: 1px solid var(--border); }
     .more-sources > div { display: flex; flex-wrap: wrap; gap: var(--s-3); }
     /* The import dialog: the digest's source dialog, with a sticky foot that holds its buttons and
@@ -72,24 +82,48 @@
     .agent-head { top: 0; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--border); }
     .agent-head .btn { flex: none; }
     .agent-foot { bottom: 0; flex-wrap: wrap; border-top: 1px solid var(--border); }
+    .agent-foot:not(:has(> :not([hidden]))) { display: none; }
     .agent-foot .notice { flex: 1 1 100%; }
     .agent-body { padding: var(--s-5) var(--s-6); }
     .agent-view, .agent-stack { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-4); }
     .agent-view .panel, .agent-view > .agent-stack { width: 100%; }
     .agent .panel { background: var(--bg); }
-    .agent .panel-body, .agent .panel-body .block { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+    .agent-tools { display: grid; gap: var(--s-3); width: 100%; }
+    .agent-steps { display: grid; gap: var(--s-4); padding-left: 1.5em; }
+    .agent-steps > li { padding-left: var(--s-2); }
+    /* A picture of the tool's own form, not a form. */
+    .agent-form { margin-top: var(--s-3); padding: var(--s-1) var(--s-4); border: 1px dashed var(--border-strong); border-radius: var(--r-card); cursor: default; user-select: none; }
+    .agent-form > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); padding: var(--s-2) 0; }
+    .agent-form > div + div { border-top: 1px dashed var(--border); }
+    .agent-form dt { color: var(--text-dim); }
+    .agent-form .key > * { color: var(--accent); font-weight: 600; }
+    .agent-steps code { display: block; margin-bottom: var(--s-3); }
     .agent code { font-family: var(--font-mono); overflow-wrap: anywhere; }
-    .agent .seg > [aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
     .agent-prompt { width: 100%; padding: var(--s-4) var(--s-5); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); line-height: 1.65; }
     #o-agent-count { color: var(--accent); }
     #o-agent-count:not(:empty) { margin-bottom: var(--s-3); }
-    #o-agent-list { list-style: none; }
-    #o-agent-list .list-row { grid-template-columns: minmax(0, 1fr) auto; }
-    #o-agent-list .list-row .name { overflow-wrap: anywhere; }
+    .lane-list { list-style: none; }
+    .lane-list .list-row { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+    .lane-list .name { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+    .lanes { display: grid; gap: var(--s-4); }
+    .lane-help, .lane-help > div { display: grid; gap: var(--s-2); }
+    .lane-help { gap: var(--s-3); }
+    /* However long the list, Next stays in sight. */
+    .page:has(.step:not([hidden]) > .lanes:not([hidden])) .step-nav { position: sticky; bottom: 0; z-index: 1; padding: var(--s-3) 0; background: var(--bg); }
+    html:has(.step:not([hidden]) > .lanes:not([hidden])) { scroll-padding-bottom: var(--s-20); }
     @media (max-width: 720px) {
       .agent-head, .agent-foot { padding: var(--s-3) var(--s-5); }
       .agent-body { padding: var(--s-4) var(--s-5); }
     }
+    /* The last step's quiet page: its words in the middle of the screen, on no card. */
+    .wait { display: grid; align-content: center; justify-items: center; gap: var(--s-4); min-height: calc(100svh - var(--bar-h) - var(--s-12) - var(--s-20)); text-align: center; text-wrap: balance; }
+    .wait-mark { position: relative; display: grid; place-items: center; width: 104px; height: 104px; margin-bottom: var(--s-2); }
+    .wait-mark .brand-mark { width: 48px; height: 48px; }
+    /* The ring is cut from its gradient in a child, since a mask would cut the glow off with it. */
+    .wait-ring { position: absolute; inset: 0; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 45%, transparent)); animation: wait-turn 4s linear infinite; }
+    .wait-ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 30%, var(--accent) 97%, transparent); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), var(--bg) calc(100% - 3px)); }
+    @keyframes wait-turn { to { transform: rotate(1turn); } }
+    .wait .opening-nav { flex-wrap: wrap; margin-top: var(--s-4); }
     .vote-card { gap: var(--s-2); }
     .vote-card .title { font-weight: 600; font-size: calc(18px * var(--type-scale)); line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
     .vote-card .title:hover { text-decoration: underline; }
@@ -213,11 +247,12 @@
        screens of this one step: its topics, then
        the chosen topics' feeds, one checklist per topic. The hash names the
        screen: #sources, then #sources/feeds. With `agent_import`, the hosted edition's, #sources
-       is the choice between the list, at #sources/topics, and the import dialog. Each pick is posted to
+       is the choice between the list, at #sources/topics, and the import dialog, and #sources/confirm
+       follows the feeds: each source held, and the lane it is read in. Each pick is posted to
        POST /api/sources as listed, less the list's own topics. #}
     <section class="step" data-step="sources" hidden>
       <div class="step-head">
-        <h2 class="heading">{{ t("onboarding.sources_heading") }}</h2>
+        <h2 class="heading" id="o-sources-heading">{{ t("onboarding.sources_heading") }}</h2>
         {% if agent_import %}<p class="small" data-screen="ways">{{ t("onboarding.ways_lede") }}</p>{% endif %}
         <p class="small" data-screen="topics">{{ t("onboarding.sources_topics_lede") }}</p>
         <p class="small" data-screen="feeds" hidden>{{ t("onboarding.sources_feeds_lede") }}</p>
@@ -254,6 +289,13 @@
         <p class="small" id="o-picked" aria-live="polite"></p>
       </div>
       <p class="small" id="o-feeds-had" hidden>{{ t("onboarding.sources_had") }}</p>
+      {% if agent_import %}
+      <div class="lanes" data-screen="confirm" hidden>
+        {{ lane_help() }}
+        <p class="small" id="o-lanes-loading">{{ t("onboarding.loading_feeds") }}</p>
+        <ul class="panel lane-list" id="o-lanes" hidden></ul>
+      </div>
+      {% endif %}
     </section>
 
     {# The cards are the server's (POST /api/onboarding/cards), read through the
@@ -409,15 +451,14 @@
     <section class="step" data-step="first-issue" hidden>
       <div class="step-head">
         <h2 class="heading">{{ t("onboarding.first_issue_heading") }}</h2>
-        <p class="small">{{ t("onboarding.first_issue_lede") }}</p>
+        {% if agent_import %}<p class="small" id="o-issue-choice">{{ t("onboarding.first_issue_choice") }}</p>{% else %}<p class="small">{{ t("onboarding.first_issue_lede") }}</p>{% endif %}
         <p class="small" id="o-issue-loading" aria-busy="true">{{ t("onboarding.checking_first_issue") }}</p>
       </div>
       <p class="small" id="o-issue-plan" hidden></p>
       <p class="small" id="o-vote-similarity" hidden></p>
       {% if agent_import %}
       <div class="more-sources" id="o-more" hidden>
-        <p class="small" id="o-more-line">{{ t("onboarding.agent_more") }}</p>
-        <p class="small" id="o-none-line">{{ t("onboarding.agent_none") }}</p>
+        <p class="small">{{ t("onboarding.agent_none") }}</p>
         <div>
           <button class="btn secondary" type="button" id="o-more-self">{{ t("onboarding.way_self") }}</button>
           <button class="btn secondary" type="button" id="o-more-agent" aria-haspopup="dialog">{{ t("onboarding.way_agent") }}</button>
@@ -425,6 +466,22 @@
       </div>
       {% endif %}
     </section>
+
+    {% if agent_import %}
+    {# The last step once there is nothing to choose: one quiet page, with no step list and no
+       step buttons (static/onboarding_first_issue.js). #}
+    <section class="wait" id="o-wait" hidden>
+      <div class="wait-mark" id="o-wait-mark" aria-hidden="true"><span class="wait-ring"></span>{% include "_brand_mark.html.j2" %}</div>
+      <h2 class="display" id="o-wait-heading" tabindex="-1"></h2>
+      <p id="o-wait-line"></p>
+      <p class="small" id="o-wait-note"></p>
+      <div class="opening-nav">
+        <button class="btn primary" type="button" id="o-wait-go" hidden></button>
+        <a class="btn primary" id="o-wait-read" href="/" hidden>{{ t("onboarding.wait_read") }}</a>
+        <button class="btn secondary" type="button" id="o-wait-agent" aria-haspopup="dialog">{{ t("onboarding.wait_more") }}</button>
+      </div>
+    </section>
+    {% endif %}
 
     <div class="step-nav">
       <button class="btn secondary" type="button" id="o-back">{{ t("onboarding.back") }}</button>
@@ -435,7 +492,7 @@
       {# The way out, on the last step alone, once there is no run to start or one
          has been started. The mark is what keeps /settings from sending a
          deployment whose sources table is still empty straight back here. #}
-      <a class="btn primary" id="o-finish" href="/settings?from=onboarding" hidden>{{ t("onboarding.finish") }}</a>
+      <a class="btn primary" id="o-finish" href="{{ "/" if agent_import else "/settings?from=onboarding" }}" hidden>{{ t("onboarding.finish") }}</a>
       <div class="notice" id="o-result" role="status" hidden></div>
     </div>
     {% if agent_import %}
@@ -443,74 +500,77 @@
        this dialog's text alone, filled from the answer that made it and emptied as it closes. #}
     <dialog class="agent" id="o-agent" aria-labelledby="o-agent-title">
       <div class="agent-head">
-        <h2 class="heading" id="o-agent-title">{{ t("onboarding.way_agent") }}</h2>
+        {# The one heading of whichever screen shows. #}
+        <h2 class="heading" id="o-agent-title" tabindex="-1">{{ t("onboarding.agent_title") }}</h2>
         <button class="btn secondary sm" type="button" id="o-agent-close">{{ t("digest.close") }}</button>
       </div>
       <div class="agent-body">
         {# Outside the views, so it is in the page before it has anything to announce. #}
         <p class="data" id="o-agent-count" role="status"></p>
-        <section class="agent-view" data-view="connect">
-          <div class="step-head"><span class="label">{{ t("onboarding.progress", step=1, steps=3) }}</span><h3 tabindex="-1">{{ t("onboarding.agent_connect") }}</h3></div>
-          <div class="seg" role="group" aria-label="{{ t("onboarding.agent_connect") }}">
-            <button type="button" data-tool="web" aria-pressed="true">{{ t("onboarding.agent_tool_web") }}</button>
-            <button type="button" data-tool="code" aria-pressed="false">{{ t("onboarding.agent_tool_code") }}</button>
-          </div>
-          <div class="agent-stack" id="o-agent-ask">
-            <p class="small">{{ t("mcp_token.help") }}</p>
-            <p class="small">{{ t("onboarding.agent_privacy") }}</p>
+        <section class="agent-view" data-view="choose">
+          <p>{{ t("onboarding.agent_intro") }}</p>
+          {# One button for each of TOOLS in onboarding_agent.js. #}
+          <div class="agent-tools" id="o-agent-tools"></div>
+          <p class="small">{{ t("onboarding.agent_privacy") }}</p>
+          <details class="more">
+            <summary>{{ t("onboarding.agent_safety") }}</summary>
             <p class="small">{{ t("mcp_token.help_caution") }}</p>
-            <p class="small" data-for="web">{{ t("mcp_token.help_org") }}</p>
-            <p id="o-agent-state">{{ t("mcp_token.loading") }}</p>
-            <p class="small" id="o-agent-held" hidden>{{ t("onboarding.agent_held") }}</p>
-            <button class="btn primary" type="button" id="o-agent-create" hidden>{{ t("mcp_token.create") }}</button>
-            <button class="btn danger" type="button" id="o-agent-replace" hidden>{{ t("mcp_token.replace") }}</button>
+            <p class="small">{{ t("onboarding.agent_key_org") }}</p>
+          </details>
+        </section>
+        <section class="agent-view" data-view="connect" hidden>
+          <div class="agent-stack" id="o-agent-ask">
+            <p id="o-agent-held" hidden></p>
+            <button class="btn primary" type="button" id="o-agent-go-on" hidden>{{ t("onboarding.agent_go_on") }}</button>
+            <button class="btn danger" type="button" id="o-agent-replace" hidden>{{ t("onboarding.agent_reconnect") }}</button>
             <button class="btn secondary" type="button" id="o-agent-retry" hidden>{{ t("onboarding.try_again") }}</button>
           </div>
-          <div class="panel" id="o-agent-issued" tabindex="-1" hidden>
-            <div class="panel-head"><span class="label">{{ t("mcp_token.issued_title") }}</span></div>
-            <div class="panel-body">
-              <p class="small">{{ t("onboarding.agent_token_once") }}</p>
-              <div class="block" data-for="web">
-                <code id="o-agent-token"></code>
-                <button class="btn secondary" type="button" data-copy="o-agent-token">{{ t("mcp_token.copy") }}</button>
-              </div>
-              <div class="block" data-for="web">
-                <span class="label">{{ t("mcp_token.connector_label") }}</span>
-                <p class="small" id="o-agent-readd" hidden>{{ t("mcp_token.help_connector") }}</p>
-                <p class="small">{{ t("onboarding.agent_open_help") }}</p>
-                <a class="btn secondary" id="o-agent-open" target="_blank" rel="noopener noreferrer">{{ t("onboarding.agent_open") }}</a>
-                <p class="small">{{ t("mcp_token.connector_key") }}</p>
-                <p class="small">{{ t("mcp_token.connector_header") }}</p>
-              </div>
-              <div class="block" data-for="code" hidden>
-                <span class="label">{{ t("mcp_token.command_label") }}</span>
-                <p class="small">{{ t("mcp_token.command_help") }}</p>
+          <div class="agent-stack" id="o-agent-issued" hidden>
+            <p id="o-agent-intro"></p>
+            <ol class="agent-steps" data-connects="page">
+              <li id="o-agent-again"></li>
+              <li><a class="btn primary" id="o-agent-open" target="_blank" rel="noopener noreferrer"></a></li>
+              <li id="o-agent-continue"></li>
+              <li>
+                <p id="o-agent-fill"></p>
+                <dl class="agent-form" id="o-agent-form"></dl>
+              </li>
+            </ol>
+            <ol class="agent-steps" data-connects="command">
+              <li id="o-agent-remove-first">
+                <p>{{ t("onboarding.agent_removal") }}</p>
+                <code id="o-agent-removal"></code>
+                <button class="btn secondary" type="button" data-copy="o-agent-removal">{{ t("mcp_token.copy") }}</button>
+              </li>
+              <li>
                 <code id="o-agent-command"></code>
-                <button class="btn secondary" type="button" data-copy="o-agent-command">{{ t("mcp_token.copy") }}</button>
-              </div>
-            </div>
+                <button class="btn primary" type="button" data-copy="o-agent-command">{{ t("mcp_token.copy") }}</button>
+              </li>
+              <li><p id="o-agent-run"></p><p>{{ t("onboarding.agent_line_key") }}</p></li>
+            </ol>
+            <details class="more" id="o-agent-trouble" data-connects="page">
+              <summary>{{ t("onboarding.agent_trouble") }}</summary>
+              <p class="small"><code id="o-agent-token"></code> <button class="btn secondary sm" type="button" data-copy="o-agent-token">{{ t("mcp_token.copy") }}</button></p>
+              <p class="small">{{ t("onboarding.agent_key_header") }}</p>
+            </details>
           </div>
         </section>
-        <section class="agent-view" data-view="prompt" hidden>
-          <div class="step-head"><span class="label">{{ t("onboarding.progress", step=2, steps=3) }}</span><h3 tabindex="-1">{{ t("onboarding.agent_ask") }}</h3></div>
-          <p class="small">{{ t("onboarding.agent_ask_help") }}</p>
+        <section class="agent-view" data-view="ask" hidden>
+          <p>{{ t("onboarding.agent_ask_help") }}</p>
           <p class="agent-prompt" id="o-agent-prompt-first" data-entry="sources">{{ t("onboarding.agent_prompt_first") }}</p>
           <p class="agent-prompt" id="o-agent-prompt-more" data-entry="first-issue" hidden>{{ t("onboarding.agent_prompt_more") }}</p>
-          <button class="btn secondary" type="button" data-copy>{{ t("mcp_token.copy") }}</button>
-        </section>
-        <section class="agent-view" data-view="wait" hidden>
-          <div class="step-head"><span class="label">{{ t("onboarding.progress", step=3, steps=3) }}</span><h3 tabindex="-1">{{ t("onboarding.agent_wait") }}</h3></div>
+          <button class="btn primary" type="button" data-copy>{{ t("mcp_token.copy") }}</button>
           <p class="small" aria-busy="true">{{ t("onboarding.agent_wait_help") }}</p>
         </section>
         <section class="agent-view" data-view="confirm" hidden>
-          <h3 tabindex="-1">{{ t("onboarding.agent_confirm_heading") }}</h3>
-          <ul class="panel" id="o-agent-list"></ul>
+          {{ lane_help() }}
+          <ul class="panel lane-list" id="o-agent-list"></ul>
         </section>
       </div>
       <div class="agent-foot">
         <div class="notice" id="o-agent-result" role="status" hidden></div>
         <button class="btn secondary" type="button" id="o-agent-back" hidden>{{ t("onboarding.back") }}</button>
-        <button class="btn primary" type="button" id="o-agent-next">{{ t("onboarding.next") }}</button>
+        <button class="btn secondary" type="button" id="o-agent-next" hidden>{{ t("onboarding.next") }}</button>
         <button class="btn secondary" type="button" id="o-agent-see" hidden></button>
         <button class="btn secondary" type="button" id="o-agent-more" hidden>{{ t("onboarding.agent_find_more") }}</button>
         <button class="btn primary" type="button" id="o-agent-confirm" hidden>{{ t("onboarding.agent_confirm") }}</button>

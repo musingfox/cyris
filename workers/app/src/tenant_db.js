@@ -13,12 +13,14 @@ import { dumpObject, restoreObject } from "./sqlite_dump.js";
 import { NEWEST_SAVED_FIRST, PUBLISHED_ISSUES, oldIssuePages } from "./hosted_pages.js";
 import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
 import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE, addressKey, distinctName } from "./hosted_settings_rules.js";
+import { pollForRun } from "./onboarding_poll.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
 import { recordMcpReading, recordRead, takeReadings } from "./tenant_reads.js";
 import { queueVote } from "./tenant_votes.js";
 import { reviewsOf } from "./source_review.js";
 import { MIGRATIONS, migrateTenant } from "./tenant_migrations.js";
+import { ACTIVE } from "./tenant_status.js";
 
 // The host the container queries; `GATEWAY_ORIGIN` in src/cyris/adapters/store/tenant_gateway.py
 // names the same one, and tests/test_hosted_config.py holds the two together.
@@ -40,6 +42,16 @@ export const TENANT = /^[a-z0-9-]{1,40}$/;
 export const LOCATION_HINT = "wnam";
 
 export const tenantDb = (env, tenant) => env.TENANT_DB.getByName(tenant, { locationHint: LOCATION_HINT });
+
+// The registry's name in its namespace. There is one registry, so the name is fixed; it is
+// outside TENANT, so no tenant id can ever name it.
+// grade A: there is one registry per deployment, so its name is fixed, and outside TENANT
+// (ADR-0030).
+export const REGISTRY_NAME = "cyris:registry";
+
+// The registry, from any Worker-side code that holds the binding. Created with the tenant
+// objects' hint: only an object's first get() honours one, and that may be the operator's.
+export const tenantRegistry = (env) => env.REGISTRY.getByName(REGISTRY_NAME, { locationHint: LOCATION_HINT });
 
 // The object's own tables start with "_" (`_cf_KV`, `_cf_METADATA`) and SQLite's with
 // "sqlite_"; neither is the tenant's, so no count of the tenant's tables includes them.
@@ -86,12 +98,21 @@ const EVERY_ROW = { where: "1", params: [] };
 const ERASED = "erased";
 const ERASED_REFUSAL = "this tenant was deleted";
 
+// The key of the reader's start of their first issue in the object's own key-value storage, while
+// its run is not queued yet, and how long it has to be: past it the start is over, and queues none.
+const FIRST_ISSUE_START = "first_issue_start";
+// grade A: 30 feeds polled four at a time at up to 20 seconds each are 160 seconds, twice when the
+// start joins a poll already out; a reader is told it failed soon after that, not left waiting.
+export const START_LIMIT_MS = 6 * 60_000;
+
 export class TenantDb extends DurableObject {
   #erased = false;
   // The error of the step that failed at this object's last migration, or null while its schema is
   // this build's; `#pending` is set when one is due before the next entry, after a restore.
   #unmigrated = null;
   #pending = false;
+  // The poll that is out, or null.
+  #polling = null;
 
   // The schema is brought to this build's first, synchronously, so no event is delivered before
   // it, whatever reached the object first: a run's query, a poll, a mail, a vote or a settings read
@@ -155,11 +176,63 @@ export class TenantDb extends DurableObject {
 
   // One poll of the tenant's RSS feeds into its own buffer (tenant_buffer.js), which the hourly
   // tick asks for: the feed requests are this object's invocation's, not the tick's. `ownHosts`,
-  // the hosted Worker's names, are hosts no feed of the tenant's may be fetched from.
+  // the hosted Worker's names, are hosts no feed of the tenant's may be fetched from. A call while
+  // a poll is out shares it, so a reader's press beside the votes step's poll, or the tick's, fetches
+  // no feed twice.
   pollRss({ ownHosts = [] } = {}) {
     this.#refuseErased();
     this.#refuseUnmigrated();
-    return pollTenantBuffer(this.ctx.storage, { ownHosts });
+    this.#polling ??= pollTenantBuffer(this.ctx.storage, { ownHosts }).finally(() => {
+      this.#polling = null;
+    });
+    return this.#polling;
+  }
+
+  // The reader's start of their first issue (hosted_onboarding.js): `{tenant, period, date, origin,
+  // after, ownHosts}`, `after` the tenant's newest run then, kept, and done by this object's own alarm, which the runtime runs at least once
+  // whatever becomes of the request: the polls can outlast what a Worker's waitUntil is given once its
+  // reader has gone. A start while one is under way is that one. The id is kept with it, since an
+  // alarm is not told the object's name.
+  async startFirstIssue(start, now = Date.now()) {
+    this.#refuseErased();
+    if ((await this.firstIssueStart(now))?.live) return;
+    this.#refuseErased();
+    await this.ctx.storage.put(FIRST_ISSUE_START, { ...start, at: now });
+    await this.ctx.storage.setAlarm(now);
+  }
+
+  // That start, `{at, live, code}`: when it was made (ms), whether its run is still to be queued, and
+  // if not why none was; null once its run is queued.
+  async firstIssueStart(now = Date.now()) {
+    const start = await this.ctx.storage.get(FIRST_ISSUE_START);
+    if (!start) return null;
+    const code = start.code ?? (now - start.at > START_LIMIT_MS ? "late" : null);
+    return { at: start.at, live: !code, code };
+  }
+
+  // Polls the feeds, then queues the run, unless the tenant is no longer active, or the start ran out
+  // of time or was made again meanwhile. A second run of this alarm queues none over the first's, which
+  // the registry refuses as `overtaken`.
+  async alarm() {
+    const start = await this.ctx.storage.get(FIRST_ISSUE_START);
+    if (!start || this.#erased || !(await this.firstIssueStart())?.live) return;
+    const { tenant, period, date, origin, after, at } = start;
+    const registry = tenantRegistry(this.env);
+    if ((await registry.tenant(tenant))?.status !== ACTIVE) return this.#endStart(at, "inactive");
+    if (this.#erased) return;
+    await pollForRun(this, start.ownHosts);
+    const held = await this.firstIssueStart();
+    if (!held?.live || held.at !== at) return;
+    const answer = await registry.queueRun(tenant, { period, date, origin, after });
+    await this.#endStart(at, answer.refused && answer.code !== "overtaken" ? answer.code : null);
+  }
+
+  // The start made at `at` is over: its run is queued, or none is, for `code`. An erased object is
+  // left with nothing.
+  async #endStart(at, code) {
+    const held = await this.ctx.storage.get(FIRST_ISSUE_START);
+    if (this.#erased || held?.at !== at) return;
+    await this.ctx.storage.put(FIRST_ISSUE_START, code ? { at, code } : null);
   }
 
   // One newsletter the hosted Worker's email() handler took at this tenant's address, into its own
@@ -311,6 +384,17 @@ export class TenantDb extends DurableObject {
       storage.sql.exec(SOURCE_UPSERT, row.name, row.url, row.type, JSON.stringify(config));
       return { source: { ...row, config } };
     });
+  }
+
+  // The lane of the RSS source `name`, and nothing else of its row; `{refused}` when there is none, so a
+  // source removed meanwhile is not made again.
+  setSourceLane(name, lane) {
+    this.#refuseUnmigrated();
+    const sql = this.ctx.storage.sql;
+    const held = hasTable(sql, "sources") && sql.exec("SELECT config FROM sources WHERE name = ? AND type = 'rss'", name).toArray()[0];
+    if (!held) return { refused: "source_missing" };
+    sql.exec("UPDATE sources SET config = ? WHERE name = ?", JSON.stringify({ ...stored(held.config), lane }), name);
+    return {};
   }
 
   // Adds the RSS sources `items`, each `{name, url, config, distinct}` already held to the settings

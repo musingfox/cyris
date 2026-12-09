@@ -301,8 +301,9 @@ const hosted = {
         handleOnboarding(request, {
           path,
           db: tenantDb(env, tenant),
+          tenant,
           registryRow: () => registry().tenant(tenant),
-          queueRun: (issue) => registry().queueRun(tenant, issue),
+          runs: () => registry().runs(tenant),
           voteToken,
           formToken,
           pending: session?.status === PENDING_DELETION,

@@ -113,7 +113,9 @@ CREATE INDEX IF NOT EXISTS idx_runs_tenant ON runs(tenant_id, started_at);
 `;
 
 const RUN_COLUMNS = "id, tenant_id, period, date, origin, state, attempts, queued_at, started_at, ended_at, outcome";
-const LIVE = `state IN ('${QUEUED}', '${STARTING}', '${RUNNING}')`;
+// A run still to end.
+export const LIVE_STATES = [QUEUED, STARTING, RUNNING];
+const LIVE = `state IN ('${LIVE_STATES.join("', '")}')`;
 const HELD = `state IN ('${STARTING}', '${RUNNING}')`;
 
 // The time a row is written at, as every registry row is (seconds, UTC offset), so they sort.

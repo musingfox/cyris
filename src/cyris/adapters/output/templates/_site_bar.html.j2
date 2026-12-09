@@ -1,6 +1,6 @@
     <header class="site-bar">
         <div class="site-bar-inner">
-            <a class="brand" {{ "data-gated-href" if current in ("settings", "labels", "onboarding") else "href" }}="{{ links.archive }}"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span class="brand-name">Cyris</span></a>
+            <a class="brand" {{ "data-gated-href" if current in ("settings", "labels", "onboarding") else "href" }}="{{ links.archive }}">{% include "_brand_mark.html.j2" %}<span class="brand-name">Cyris</span></a>
             <nav class="site-nav" aria-label="{{ t("site.nav") }}">
                 <a class="label{{ " archive-link" if current in ("settings", "labels", "onboarding") }}" href="{{ links.archive }}"{% if current in ("settings", "labels", "onboarding") %} hidden{% endif %}{% if current is not defined or current == "archive" %} aria-current="page"{% endif %}>{{ t("site.archive") }}</a>
                 <a class="label settings-link" href="{{ settings_path | default("/settings") }}{{ "?from=onboarding" if current == "onboarding" }}"{% if current == "settings" %} aria-current="page"{% endif %}>{{ t("site.settings") }}</a>
