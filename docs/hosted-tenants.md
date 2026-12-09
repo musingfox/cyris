@@ -411,7 +411,7 @@ It puts a cap on money in front of every tenant's Messages calls, beside each te
    `main` and `scripts/hosted.sh deploy`.
 8. Run one digest (step 7). The gateway's log shows each call with its `tenant`.
 
-A call past the cap is answered 429, and that issue is published as plain excerpts with no alert.
+A call past the cap is answered 429 and that issue is published as plain excerpts. The Worker posts one alert to the operator's webhook per tenant per hour for it (`workers/app/src/hosted_model.js`); the gateway's own message in the alert says whether its cap or the provider refused the call.
 To go back to Anthropic directly, comment the var out and deploy; the Worker's `ANTHROPIC_API_KEY`
 must still be valid.
 
