@@ -65,7 +65,7 @@ instance_type = "basic"
 # Placement is nearest-to-request by default, and from Taiwan that can be Hong
 # Kong, where Gemini and OpenAI both refuse the API ("User location is not
 # supported"). North America is on both providers' lists and prices egress
-# lowest; the cost is D1 round trips across the Pacific, seconds per run.
+# lowest; the production D1 sits in eastern North America beside it (ADR-0075).
 # grade A: Gemini and OpenAI refuse by egress location, and unconstrained placement landed in
 # one of theirs.
 [containers.constraints]

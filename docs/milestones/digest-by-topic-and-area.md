@@ -57,7 +57,7 @@ depends: [value-by-clicks-and-rank]
 | Lm 模型評比 | 用同兩天的候選池，以生產的 filter、評分、Clef prompt 跑 gemini-3.8-flash、claude-haiku-5-5、gpt-6-luna，推理等級設成一樣；對照第二輪盲標算 AUC，連同 MVP 四種呼叫的費用列成一表；另加一臂「主力 LLM 帶同樣 5 篇相近投票標題問同一題」和 Clef 對照，決定 Clef 去留 | Lb，否則 filter 的比較仍是一個大請求；第二輪盲標標完；三個 client 要有共用的推理等級參數（`src/cyris/adapters/openai_client.py:64` 固定 low，Gemini 與 Anthropic client 沒有參數）；確認 AI Gateway 目錄有 `anthropic/claude-haiku-5-5` 與 `openai/gpt-6-luna` 的名字（未驗證） | 一張表：三個模型乘四個指標（filter AUC、評分 AUC、帶投票證據的排序 AUC、每天費用），Clef 列在排序那一欄旁邊；若換，`/settings` 改一個 grade D 值，程式不動；2026-12-31 前做完 | 零：只是量測 |
 
 - **L0 可以現在做。** 密度高文章的分布由人類對正式站 D1 查（資料庫名稱取自 `workers/rss/wrangler.toml:17`）：
-  `cd workers/rss && npx wrangler d1 execute cyris-rss --remote --command "SELECT digest_date, SUM(source_tier='summarize') AS dense, SUM(source_tier='filter') AS news FROM stored_articles WHERE digest_date IS NOT NULL GROUP BY digest_date ORDER BY digest_date DESC LIMIT 30"`
+  `cd workers/rss && npx wrangler d1 execute cyris-rss-enam --remote --command "SELECT digest_date, SUM(source_tier='summarize') AS dense, SUM(source_tier='filter') AS news FROM stored_articles WHERE digest_date IS NOT NULL GROUP BY digest_date ORDER BY digest_date DESC LIMIT 30"`
 - **L1 到 L4 都不碰 `rejected`，可以和那邊的 S1 到 S5 平行。** 新聞的狀態改變是那邊的 S6b，它反過來以這裡的 L3 為前置。
 - **Lb 與 Lm 和版面無關，可以先做。** Lb 改的是 filter 呼叫的切法，不改判斷；Lm 是離線量測。兩者都不等第二輪盲標抽樣，但 Lm 的 AUC 以第二輪盲標為測試集，第一輪 98 題只當開發集。Lb 的第一步是離線重跑工具（repo 外的規劃筆記），它和 Lm 共用。
 

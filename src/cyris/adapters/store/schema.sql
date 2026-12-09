@@ -1,6 +1,6 @@
 -- Persistent article store, the pipeline's system of record.
 --
--- Shares the `cyris-rss` D1 database with the feed buffer (table `articles`, which
+-- Shares the `cyris-rss-enam` D1 database with the feed buffer (table `articles`, which
 -- the Worker creates itself — workers/rss/src/index.js, `SCHEMA`; `feed_health`
 -- below is created by both). Different
 -- lifecycles, same database: the buffer is disposable and retention-pruned, this
@@ -18,7 +18,7 @@
 -- See docs/architecture.md §6, *A first boot creates its own tables*.
 --
 -- To apply it by hand anyway (inspection, or a database cyris never opens):
---   wrangler d1 execute cyris-rss --remote --file=src/cyris/adapters/store/schema.sql
+--   wrangler d1 execute cyris-rss-enam --remote --file=src/cyris/adapters/store/schema.sql
 
 CREATE TABLE IF NOT EXISTS stored_articles (
   url              TEXT PRIMARY KEY,     -- dedup key (newsletter collisions are

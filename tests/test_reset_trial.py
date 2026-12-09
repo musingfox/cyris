@@ -171,7 +171,7 @@ def test_a_slug_never_rendered_is_refused(reset, capsys) -> None:
 @pytest.mark.parametrize(
     "rel,old,new",
     [
-        (RSS_CONFIG, 'database_name = "cyris-app-alice"', 'database_name = "cyris-rss"'),
+        (RSS_CONFIG, 'database_name = "cyris-app-alice"', 'database_name = "cyris-rss-enam"'),
         (RSS_CONFIG, 'name = "cyris-rss-alice"', 'name = "cyris-rss"'),
         (PROMOTE_CONFIG, 'name = "cyris-promote-alice"', 'name = "cyris-promote"'),
     ],
