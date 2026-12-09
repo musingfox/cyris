@@ -1000,14 +1000,14 @@ Both invite routes mail the invitation, which is worded apart from the link a re
 `READER_URL/login` (`workers/app/src/hosted_sign_in_mail.js`). Its subject is `sign_in.invite_subject`
 of `src/cyris/locales/en.json`. It says it comes from the cyris hosted closed beta, what cyris does,
 that the beta is free and invite-only and may be unstable while features change (as `terms.beta`
-says), then gives the Sign in button and its link, says the link works once within 15 minutes and
+says), then gives the Sign in button and its link, says the link works once within 3 days and
 that a new one is asked for at `READER_URL/login` with the same address, and ends with links to
 `/help`, `/privacy` and `/terms`. It has no line telling the reader to ignore a mail they did not
 ask for. A reader's own ask keeps the sign-in mail's words. Each mail is sent as a plain-text part
 and an HTML part that say the same thing. The HTML is light, and dark in a client that asks for dark,
 and loads no image, font or script. Both are in English, as the sign-in pages are: no tenant's language
 is readable before sign-in. The zh-Hant catalog words them too, for when a rule picks it. The link,
-its single use, its 15 minutes and who may be mailed are the same for both (ADR-0033). It registers no tenant and
+its single use and who may be mailed are the same for both (ADR-0033); the invitation's link lasts 3 days, a reader's own ask 15 minutes (ADR-0079). It registers no tenant and
 touches no database: the address waits on the invite list, `scripts/hosted.sh invites` lists it,
 and `scripts/hosted.sh revoke-invite reader@example.net` takes it off with every link mailed to it,
 before it signs in. None of the three reaches a tenant's data, so, like the waitlist's routes, none
@@ -1041,7 +1041,7 @@ Then check each of these, and keep the result:
    token and no tenant, and shows alpha's latest issue: the page's `cyris-issue` receipt names the
    issue `scripts/hosted.sh check` passed for alpha.
 3. Opening the mail's link a second time and pressing Sign in says the link has expired or has
-   already been used. A link expires after 15 minutes in any case.
+   already been used. A link a reader asked for expires after 15 minutes in any case, the invitation's after 3 days.
 4. In the same browser, `READER_URL/t/alpha/`, `READER_URL/t/bravo/` and `READER_URL/index.html`
    answer `{"error":"not found"}`: no URL names a tenant, and the files' own names are no URL.
    Click every link of alpha's pages that stays on the site, and check that each opens alpha's own

@@ -14,10 +14,11 @@
 
 import LIGHT from "../../../src/cyris/adapters/output/email_palette.json";
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
-import { SIGN_IN_TTL_MS } from "./hosted_session.js";
+import { INVITE_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
 
 const MINUTES = String(SIGN_IN_TTL_MS / 60_000);
+const INVITE_DAYS = String(INVITE_TTL_MS / (24 * 60 * 60 * 1000));
 
 // The §2 tokens the mail uses, as _tokens.css.j2 has them (tests/test_hosted_settings_policy.py): the
 // dark colours, and the spacing, radius and measure every theme shares.
@@ -183,7 +184,7 @@ export function signInMessage({ link, domain, invitation = false, tag }) {
     t("sign_in.invite_what"),
     t("sign_in.invite_beta"),
     t("sign_in.invite_open"),
-    t("sign_in.invite_once", { minutes: MINUTES, login }),
+    t("sign_in.invite_once", { days: INVITE_DAYS, login }),
   ];
   const text = [
     heading,

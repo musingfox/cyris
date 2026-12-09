@@ -32,7 +32,7 @@ import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
 import { feedbackHref, feedbackWhen, pageAddress } from "./hosted_feedback.js";
 import LEGAL from "./hosted_legal.json";
 import { ARCHIVE_PAGE, PRIVATE_HEADERS } from "./hosted_pages.js";
-import { SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
+import { INVITE_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
 import { CATALOGS, translator } from "./hosted_settings.js";
 import { POLICY, acceptedCatalogTag } from "./hosted_settings_rules.js";
 
@@ -97,7 +97,7 @@ function privacyBody(t) {
       t("privacy.kept_heading"),
       list([
         t("privacy.kept_account"),
-        t("privacy.kept_sign_in", { minutes: String(SIGN_IN_TTL_MS / 60_000), days: sessionDays }),
+        t("privacy.kept_sign_in", { minutes: String(SIGN_IN_TTL_MS / 60_000), inviteDays: String(INVITE_TTL_MS / (24 * 60 * 60 * 1000)), days: sessionDays }),
         t("privacy.kept_digest"),
         t("privacy.kept_newsletters", { days: String(LEGAL.newsletter_hold_days) }),
         t("privacy.kept_spend"),

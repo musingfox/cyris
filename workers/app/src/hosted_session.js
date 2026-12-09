@@ -21,6 +21,11 @@ export const SESSION_COOKIE = "__Host-reader_session";
 // stranger from filling an inbox (ADR-0033).
 export const SIGN_IN_TTL_MS = 15 * 60 * 1000;
 export const SIGN_IN_GAP_MS = 60 * 1000;
+// How long the link in the operator's invitation mail opens a session. An invitation is read when
+// its reader next looks at that inbox, not within a quarter hour, and a reader can ask for a
+// fresh link at /login with the address at any time. The link stays single-use.
+// grade A: a reader opens an invitation within a few days, or asks again (ADR-0079).
+export const INVITE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 // The most sign-in links readers may ask for at /login: one address in any hour, and one tenant
 // in any 24 hours. Past one, no link is issued and the answer to /login is the one it always is.
 // The operator's invitation counts against neither and is held by neither, so the operator can

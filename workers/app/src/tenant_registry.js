@@ -36,6 +36,7 @@ import {
   SIGN_IN_GAP_MS,
   SIGN_IN_HOUR_MS,
   SIGN_IN_TENANT_DAILY_CAP,
+  INVITE_TTL_MS,
   SIGN_IN_TTL_MS,
   VOTE_TOKEN_TTL_MS,
   isEmail,
@@ -909,7 +910,7 @@ export class TenantRegistry extends DurableObject {
       if (refused) return refused;
       sql.exec("INSERT INTO sign_in_asks (email, tenant_id, asked_at) VALUES (?, ?, ?)", email, tenant ?? NO_TENANT, stamp(now));
     }
-    const expires = after(now, SIGN_IN_TTL_MS);
+    const expires = after(now, invitation ? INVITE_TTL_MS : SIGN_IN_TTL_MS);
     sql.exec(
       "INSERT INTO invites (code, email, tenant_id, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
       codeHash,
