@@ -76,7 +76,8 @@ Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the sa
 host. The file may hold the values the script would otherwise ask for again, one `KEY=value` per
 line: `CYRIS_ACCESS_TEAM_DOMAIN`, `CYRIS_ACCESS_AUD`,
 `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_EMBEDDING_API_TOKEN`,
-`CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM`, and the service token's
+`CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM`, `CLOUDFLARE_AIG_TOKEN`, and the service
+token's
 `CYRIS_ACCESS_CLIENT_ID` and `CYRIS_ACCESS_CLIENT_SECRET`. The file is read line by line, never
 sourced, and any other key in it is ignored. A line is `KEY=value` split at its first `=`, so a
 value may hold more of them. As in a dotenv file, a CR at the end of the line, the whitespace
@@ -172,7 +173,8 @@ These hold whatever a step below does; the code named with each is where it is e
 - **The model gateway adds your key and sends a call nowhere else.** It answers a tenant's
   Messages call and its Workers AI embedding batch alone, sends each to Anthropic's or Cloudflare's
   own API with the Worker's key in headers it builds itself, for the policy's model alone, and
-  follows no redirect. When the tenant's month was already spent as the run started, it answers
+  follows no redirect. A Messages call goes through your AI Gateway instead when you name one
+  (step 3). When the tenant's month was already spent as the run started, it answers
   every call of that run 402 (ADR-0055). A run that passes its allowance part-way keeps its
   calls and finishes with its AI, as ADR-0038 lets it.
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
@@ -349,8 +351,8 @@ scripts/hosted.sh secrets
 
 This first lists the secrets `cyris-hosted` already has, then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
-`CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK` and `CYRIS_HOSTED_MAIL_FROM` one
-by one, and sets each one you answer as a secret of `cyris-hosted` on stdin. For each it says
+`CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
+`CLOUDFLARE_AIG_TOKEN` (Enter skips it) one by one, and sets each one you answer as a secret of `cyris-hosted` on stdin. For each it says
 whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
 `cf` for. `cf` runs from `workers/`, where no `.env` is, with no `CLOUDFLARE_API_TOKEN`, as
@@ -384,7 +386,34 @@ nothing of the Worker's secrets (`hostedContainerEnv` in `workers/app/src/hosted
 It gets no model key, no Cloudflare token or account id, no D1 token, no Pages project, no Worker
 URL, not the operator host and not the webhook: the Worker's model gateway adds the keys to its
 calls ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). A run posts its alerts to the Worker, which forwards them to the webhook.
-The Worker starts no run without the reader host or `ANTHROPIC_API_KEY`.
+The Worker starts no run without the reader host or `ANTHROPIC_API_KEY`; with an AI Gateway named,
+the gateway's token takes the key's place.
+
+### An AI Gateway for the model calls (optional)
+
+It puts a cap on money in front of every tenant's Messages calls, beside each tenant's allowance
+([ADR-0078](decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md)).
+
+1. In the dashboard, AI > AI Gateway, create a gateway for the hosted Worker alone, such as
+   `cyris-hosted`. Leave Cache Responses off, and turn on Settings > Require provider credentials, or
+   a missing key is billed to your Cloudflare credits.
+2. Under Provider Keys, add the Anthropic key with the alias `default`.
+3. Create an API token with AI Gateway Run and no expiry date. It can use every gateway of the
+   account, so give it to this Worker alone.
+4. Under Policies, add one for Everyone on all models and providers, Allow until capped, with your
+   monthly amount, and publish it. It can take 15 minutes to apply.
+5. Check the gateway on its own before the Worker uses it: with the cap set very low, a call to its
+   Anthropic endpoint for the policy's model gets a cost in the log, the next one is answered 429,
+   and the log holds no prompt or answer when the call sends `cf-aig-collect-log-payload: false`.
+   Then set the real cap.
+6. Run `scripts/hosted.sh secrets` and give it the token.
+7. Uncomment `CYRIS_HOSTED_AI_GATEWAY_ID` in `wrangler.hosted.toml`, set the gateway's id, land it on
+   `main` and `scripts/hosted.sh deploy`.
+8. Run one digest (step 7). The gateway's log shows each call with its `tenant`.
+
+A call past the cap is answered 429, and that issue is published as plain excerpts with no alert.
+To go back to Anthropic directly, comment the var out and deploy; the Worker's `ANTHROPIC_API_KEY`
+must still be valid.
 
 ## 4. Wait for the container application
 

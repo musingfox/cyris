@@ -54,7 +54,7 @@ chmod 600 "$STATE"
 STATE_KEYS=(
   CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD CYRIS_HOSTED_OPERATORS ANTHROPIC_API_KEY
   CLOUDFLARE_EMBEDDING_API_TOKEN CYRIS_HOSTED_OPERATOR_WEBHOOK CYRIS_HOSTED_MAIL_FROM
-  CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
+  CLOUDFLARE_AIG_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
 )
 
 # trim TEXT: TEXT without the whitespace around it.
@@ -370,7 +370,8 @@ default_operators() { lookup_app; CF_DEFAULT=$CF_CLIENT_ID; }
 # secret_step VAR KEY PROMPT KIND [DEFAULT_FN]: say whether the Worker already has KEY, then read
 # its value into VAR. A name not yet set is offered .env.hosted's value, else DEFAULT_FN's (a cf
 # lookup), and Enter takes it; a name already set is offered nothing and Enter keeps it (VAR is
-# left empty, so no put). A secret KIND is read without echo and a default for it shown masked.
+# left empty, so no put). A secret KIND is read without echo and a default for it shown masked; an
+# optional_secret is one too, and Enter with nothing to offer skips it.
 secret_step() {
   local var=$1 key=$2 prompt=$3 kind=$4 provider=${5:-} value default= source= shown hint=
   if [[ "$SET_NAMES" == *" $key "* ]]; then
@@ -387,12 +388,12 @@ secret_step() {
     fi
     if [[ -n "$default" ]]; then
       shown=$default
-      [[ "$kind" == secret ]] && shown=$(mask "$default")
+      [[ "$kind" == *secret ]] && shown=$(mask "$default")
       hint="Enter uses $shown from $source"
     fi
   fi
   [[ -z "${hint:-}" ]] || echo "  $hint"
-  if [[ "$kind" == secret ]]; then
+  if [[ "$kind" == *secret ]]; then
     read -rsp "$prompt: " value || true
     echo >&2
   else
@@ -401,7 +402,7 @@ secret_step() {
   if [[ -z "$value" ]]; then
     if [[ -n "$default" ]]; then
       value=$default
-    elif [[ "$SET_NAMES" == *" $key "* ]]; then
+    elif [[ "$SET_NAMES" == *" $key "* || "$kind" == optional_secret ]]; then
       printf -v "$var" '%s' ''
       return 0
     else
@@ -603,6 +604,8 @@ case "${1:-}" in
     secret_step OPERATOR_WEBHOOK CYRIS_HOSTED_OPERATOR_WEBHOOK "CYRIS_HOSTED_OPERATOR_WEBHOOK, the operator's Discord webhook URL" secret
     [[ -z "$OPERATOR_WEBHOOK" || "$OPERATOR_WEBHOOK" == https://* ]] || { echo "CYRIS_HOSTED_OPERATOR_WEBHOOK must be an https:// URL" >&2; exit 1; }
     secret_step MAIL_FROM CYRIS_HOSTED_MAIL_FROM "CYRIS_HOSTED_MAIL_FROM, the sign-in mail's sender, on a domain onboarded to Email Sending (cyris@yourdomain.com)" plain
+    # Only a Worker that names an AI Gateway sends it (ADR-0078), so it may be skipped.
+    secret_step AIG CLOUDFLARE_AIG_TOKEN "CLOUDFLARE_AIG_TOKEN, an AI Gateway Run token of this account (Enter skips it if you use no gateway)" optional_secret
     offer_save
     put_unless_kept CYRIS_ACCESS_TEAM_DOMAIN TEAM_DOMAIN
     put_unless_kept CYRIS_ACCESS_AUD AUD
@@ -614,6 +617,9 @@ case "${1:-}" in
     put_unless_kept CYRIS_HOSTED_OPERATOR_WEBHOOK OPERATOR_WEBHOOK
     # Not a secret either; set the same way, so wrangler.hosted.toml names no one's address.
     put_unless_kept CYRIS_HOSTED_MAIL_FROM MAIL_FROM
+    if [[ -n "$AIG" ]]; then
+      put_secret CLOUDFLARE_AIG_TOKEN "$AIG"
+    fi
     # The reader and operator hosts are no secret: wrangler.hosted.toml's vars set them, beside the
     # routes that attach them (ADR-0033).
     ;;

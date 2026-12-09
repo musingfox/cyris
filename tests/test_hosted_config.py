@@ -594,6 +594,20 @@ def test_the_inbound_domain_is_the_reader_hosts_apex_set_beside_the_hosts() -> N
     assert "INBOUND_DOMAIN" not in _handed()
 
 
+def test_the_ai_gateway_id_is_a_grade_b_var_no_secret_or_container_carries() -> None:
+    """One name from the hosted file, where it may stay commented out, to the model gateway
+    (ADR-0078): the operator's identifier, not a credential, and no run container is told it."""
+    router = _js("router.js").splitlines()
+    [at] = [i for i, line in enumerate(router) if '"CYRIS_HOSTED_AI_GATEWAY_ID"' in line]
+    hosted = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
+
+    assert router[at].startswith("export const HOSTED_AI_GATEWAY_ID = ")
+    assert any(line.startswith("// grade B:") for line in router[at - 4 : at])
+    assert re.search(r"^(# )?CYRIS_HOSTED_AI_GATEWAY_ID = ", hosted, re.M)
+    assert "CYRIS_HOSTED_AI_GATEWAY_ID" not in (ROOT / "scripts/hosted.sh").read_text("utf-8")
+    assert "AI_GATEWAY" not in _handed()
+
+
 def test_the_two_hosts_are_two_hostnames_and_the_container_is_handed_only_the_readers() -> None:
     reader, operator = (
         _toml("wrangler.hosted.toml")["vars"][_host_name(c)]

@@ -52,6 +52,11 @@ CYRIS_STORE_HOSTED_OPERATOR_HOST = "ops.readcyris.com"
 # routes to this Worker (the owner, 2026-11-23): a reader's inbox writes their address with it
 # (ADR-0062). The email() handler does not check it yet.
 CYRIS_HOSTED_INBOUND_DOMAIN = "readcyris.com"
+# The id of the operator's AI Gateway, grade B (workers/app/src/router.js). Set, every tenant's
+# Messages call goes through it, with its stored Anthropic key and its spend cap, and no run starts without
+# CLOUDFLARE_AIG_TOKEN. Unset, calls go to Anthropic with the Worker's key (ADR-0078). Set the
+# gateway up first: docs/hosted-tenants.md, step 3.
+# CYRIS_HOSTED_AI_GATEWAY_ID = "cyris-hosted"
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]
