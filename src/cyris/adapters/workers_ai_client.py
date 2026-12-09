@@ -63,6 +63,7 @@ class WorkersAIClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        cache_prefix: str | None = None,
     ) -> LLMResponse:
         messages = []
         if system is not None:

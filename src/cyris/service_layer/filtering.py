@@ -19,6 +19,7 @@ from cyris.service_layer.degrade import excerpt, headlines_from_articles
 from cyris.service_layer.parse import echoed_position
 from cyris.service_layer.ports import LLMClient, complete_json
 from cyris.service_layer.prompts import (
+    build_filter_cache_prefix,
     build_filter_prompt,
     build_filter_system_prompt,
 )
@@ -77,6 +78,14 @@ async def filter_articles(
     logger.info("Filtering %d articles through the LLM (batches: %d)", len(articles), total_batches)
 
     system_prompt = build_filter_system_prompt(output_language, style_prompt=style_prompt)
+    # The topics on offer as the run starts are the start of every batch's prompt: a topic a batch
+    # opens joins the end of the list (`TopicBook`), so a provider with a prompt cache may keep
+    # the system prompt and this list from the first batch for the others. A run of one batch, or
+    # with no topic yet, has nothing to repeat.
+    opening_topics = topics.names()
+    cache_prefix = (
+        build_filter_cache_prefix(opening_topics) if opening_topics and total_batches > 1 else None
+    )
 
     items: list[DigestItem] = []
     kept = 0
@@ -89,7 +98,12 @@ async def filter_articles(
         )
         try:
             data = await complete_json(
-                llm, user_prompt, system=system_prompt, temperature=1.0, usage=usage
+                llm,
+                user_prompt,
+                system=system_prompt,
+                temperature=1.0,
+                usage=usage,
+                cache_prefix=cache_prefix if user_prompt.startswith(cache_prefix or "") else None,
             )
             selected, placements = _selected_items(data, batch, topics, article_scores)
         except Exception:

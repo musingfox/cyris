@@ -193,12 +193,25 @@ _PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "gpt-5.6-terra": (2.00, 12.00),
 }
 
+# What Anthropic bills a token of its prompt cache at, as a multiple of the model's input rate: a
+# write (the 5-minute lifetime, the only one this repo asks for) and a read. Read off the prompt
+# caching page on 2026-12-08. The page gives a read 0.1 for every model in the table above, and
+# less for newer ones (0.05 for Opus 5.5 and Sonnet 5.5, 0.025 for Fable 5.1 and 5.2): a model with
+# such a rate needs its own multiplier here before it is added to the table.
+# grade A: Anthropic's published cache rates, which the run's spend is metered at (ADR-0038).
+CACHE_WRITE_INPUT_MULTIPLIER = 1.25
+CACHE_READ_INPUT_MULTIPLIER = 0.1
+
 
 class UsageStats(BaseModel):
     """LLM API usage statistics for a digest run."""
 
+    # Everything sent to the model, the cache's tokens below included.
     input_tokens: int = 0
     output_tokens: int = 0
+    # The part of `input_tokens` Anthropic wrote to its prompt cache, and the part it read from it.
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
     api_calls: int = 0
     model: str = ""
     # Cloudflare's own billing unit, summed from the responses that reported one.
@@ -229,12 +242,33 @@ class UsageStats(BaseModel):
         if price is None:
             return None
         input_price, output_price = price
-        return (self.input_tokens * input_price + self.output_tokens * output_price) / 1_000_000
+        # The cache's tokens are inside `input_tokens` and billed at their own multiple of the rate.
+        plain = max(self.input_tokens - self.cache_write_tokens - self.cache_read_tokens, 0)
+        input_cost = (
+            plain
+            + self.cache_write_tokens * CACHE_WRITE_INPUT_MULTIPLIER
+            + self.cache_read_tokens * CACHE_READ_INPUT_MULTIPLIER
+        ) * input_price
+        return (input_cost + self.output_tokens * output_price) / 1_000_000
 
-    def add(self, input_tokens: int, output_tokens: int, neurons: float | None = None) -> None:
-        """Account for one response. `api_calls` counts this as a single call."""
+    def add(
+        self,
+        input_tokens: int,
+        output_tokens: int,
+        neurons: float | None = None,
+        *,
+        cache_write_tokens: int = 0,
+        cache_read_tokens: int = 0,
+    ) -> None:
+        """Account for one response. `api_calls` counts this as a single call.
+
+        `input_tokens` is all of the input; the cache's tokens are the part of it that were written
+        to the prompt cache and read from it.
+        """
         self.input_tokens += input_tokens
         self.output_tokens += output_tokens
+        self.cache_write_tokens += cache_write_tokens
+        self.cache_read_tokens += cache_read_tokens
         self.api_calls += 1
         if neurons is not None:
             self.neurons = (self.neurons or 0.0) + neurons
@@ -250,6 +284,8 @@ class UsageStats(BaseModel):
         """
         self.input_tokens += other.input_tokens
         self.output_tokens += other.output_tokens
+        self.cache_write_tokens += other.cache_write_tokens
+        self.cache_read_tokens += other.cache_read_tokens
         self.api_calls += other.api_calls
         if other.neurons is not None:
             self.neurons = (self.neurons or 0.0) + other.neurons

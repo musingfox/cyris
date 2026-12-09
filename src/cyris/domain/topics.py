@@ -111,6 +111,10 @@ class TopicBook:
     longest, the first listed. `expires` says when each recent topic leaves (`recent_expiry`);
     without it none has a vote, so the newest leaves last. A topic saved again keeps its stored
     tags behind the ones this issue gave it.
+
+    The offered list only grows at its end: a topic this issue opens is appended, none is removed
+    or moved, so a topic's number is the same in every batch. The filter's prompt cache stands on
+    it (`build_filter_cache_prefix`).
     """
 
     def __init__(

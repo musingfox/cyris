@@ -52,8 +52,14 @@ async def test_the_call_reaches_the_client_as_made_and_its_response_comes_back_a
     second = await timed.complete("p2")
 
     assert inner.calls == [
-        {"prompt": "p1", "system": "s", "max_tokens": 9, "temperature": 0.5},
-        {"prompt": "p2", "system": None, "max_tokens": None, "temperature": None},
+        {"prompt": "p1", "system": "s", "max_tokens": 9, "temperature": 0.5, "cache_prefix": None},
+        {
+            "prompt": "p2",
+            "system": None,
+            "max_tokens": None,
+            "temperature": None,
+            "cache_prefix": None,
+        },
     ]
     assert (first.text, second.text) == ("a", "b")
     assert timed.model == inner.model

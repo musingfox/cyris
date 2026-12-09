@@ -104,6 +104,7 @@ class AIGatewayClient:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        cache_prefix: str | None = None,
     ) -> LLMResponse:
         author = self.model.partition("/")[0]
         if author not in _SUPPORTED_AUTHORS:

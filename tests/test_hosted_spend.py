@@ -164,6 +164,28 @@ async def test_the_meter_prices_each_llm_response_at_its_models_rate_as_it_is_ma
     assert llm.model == HAIKU
 
 
+async def test_the_meter_charges_the_cache_at_its_rates_and_counts_all_the_input() -> None:
+    class CachingLLM:
+        model = HAIKU
+
+        async def complete(self, prompt, **kwargs):
+            return LLMResponse(
+                text="{}",
+                input_tokens=1_000_000,
+                output_tokens=0,
+                cache_creation_input_tokens=400_000,
+                cache_read_input_tokens=200_000,
+            )
+
+    meter = SpendMeter(HAIKU)
+
+    await MeteredLLM(CachingLLM(), meter).complete("p")
+
+    report = meter.report()
+    assert report["llm_usd"] == pytest.approx(0.10 * (0.4 + 0.4 * 1.25 + 0.2 * 0.1))
+    assert report["input_tokens"] == 1_000_000
+
+
 async def test_a_model_with_no_rate_card_is_charged_at_the_dearest_rates_and_named_apart() -> None:
     unpriced = SpendMeter("someones-model")
     await MeteredLLM(

@@ -175,6 +175,7 @@ class FakeLLM:
         system: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        cache_prefix: str | None = None,
     ) -> LLMResponse:
         self.calls.append(
             {
@@ -182,6 +183,7 @@ class FakeLLM:
                 "system": system,
                 "max_tokens": max_tokens,
                 "temperature": temperature,
+                "cache_prefix": cache_prefix,
             }
         )
         if self._error is not None:

@@ -162,3 +162,91 @@ async def test_reads_past_a_redacted_thinking_block():
 
     assert route.call_count == 1
     assert response.text == '{"a": 1}'
+
+
+def _usage_ok(usage: dict) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "id": "msg_test",
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-sonnet-4-6",
+            "content": [_text("{}")],
+            "stop_reason": "end_turn",
+            "stop_sequence": None,
+            "usage": usage,
+        },
+    )
+
+
+async def _sent(**kwargs) -> dict:
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_ok([_text("{}")]))
+        await _client().complete(**kwargs)
+    assert route.call_count == 1
+    return json.loads(route.calls.last.request.content)
+
+
+async def test_a_cache_prefix_becomes_a_breakpoint_that_leaves_the_text_as_it_was():
+    prompt = "Recent topics:\n0: A\n1: B\n2: C\n\nArticles:\n[0] one"
+    prefix = "Recent topics:\n0: A\n1: B"
+    body = await _sent(prompt=prompt, system="Be brief.", cache_prefix=prefix)
+
+    (message,) = body["messages"]
+    blocks = message["content"]
+    assert [b["type"] for b in blocks] == ["text", "text"]
+    assert "".join(b["text"] for b in blocks) == prompt
+    assert blocks[0] == {"type": "text", "text": prefix, "cache_control": {"type": "ephemeral"}}
+    assert "cache_control" not in blocks[1]
+    assert body["system"] == "Be brief."
+
+
+@pytest.mark.parametrize(
+    "cache_prefix", [None, "", "Something else", "the whole prompt"], ids=lambda p: repr(p)
+)
+async def test_no_usable_cache_prefix_sends_the_prompt_as_a_plain_string(cache_prefix):
+    body = await _sent(prompt="the whole prompt", cache_prefix=cache_prefix)
+
+    assert body["messages"] == [{"role": "user", "content": "the whole prompt"}]
+
+
+async def test_input_tokens_count_what_the_cache_wrote_and_read():
+    usage = {
+        "input_tokens": 50,
+        "cache_creation_input_tokens": 1_000,
+        "cache_read_input_tokens": 200,
+        "output_tokens": 7,
+    }
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_usage_ok(usage))
+        response = await _client().complete("Hi.")
+
+    assert route.call_count == 1
+    assert response.input_tokens == 1_250
+    assert response.cache_creation_input_tokens == 1_000
+    assert response.cache_read_input_tokens == 200
+    assert response.output_tokens == 7
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {"input_tokens": 50, "output_tokens": 7},
+        {
+            "input_tokens": 50,
+            "cache_creation_input_tokens": None,
+            "cache_read_input_tokens": None,
+            "output_tokens": 7,
+        },
+    ],
+    ids=["fields absent", "fields null"],
+)
+async def test_a_response_with_no_cache_fields_counts_them_as_zero(usage):
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_usage_ok(usage))
+        response = await _client().complete("Hi.")
+
+    assert route.call_count == 1
+    assert (response.input_tokens, response.cache_creation_input_tokens) == (50, 0)
+    assert response.cache_read_input_tokens == 0

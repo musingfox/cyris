@@ -188,3 +188,70 @@ async def test_a_batched_scoring_stage_reports_what_it_spent():
 
     assert usage.api_calls == 3
     assert usage.neurons == 12.0
+
+
+def test_cache_tokens_are_billed_at_their_own_multiple_of_the_input_rate():
+    """`input_tokens` holds all the input: 600k plain, 300k written to the cache, 100k read."""
+    usage = UsageStats(
+        model="claude-sonnet-4-6",
+        input_tokens=1_000_000,
+        output_tokens=1_000_000,
+        cache_write_tokens=300_000,
+        cache_read_tokens=100_000,
+    )
+
+    input_cost = 3.00 * (0.6 + 0.3 * 1.25 + 0.1 * 0.1)
+    assert usage.estimated_cost == pytest.approx(input_cost + 15.00)
+
+
+def test_a_run_with_no_cache_tokens_costs_what_it_did_before_the_cache():
+    assert _usage("claude-haiku-4-5").estimated_cost == 1.00 + 5.00
+
+
+def test_add_and_merge_sum_the_cache_tokens():
+    one = UsageStats(model="claude-haiku-4-5")
+    one.add(1_000, 10, cache_write_tokens=800)
+    other = UsageStats(model="claude-haiku-4-5")
+    other.add(1_000, 10, cache_read_tokens=800)
+    other.add(500, 10)
+
+    one.merge(other)
+
+    assert (one.input_tokens, one.cache_write_tokens, one.cache_read_tokens) == (2_500, 800, 800)
+    assert one.api_calls == 3
+    assert one.model_dump()["cache_read_tokens"] == 800
+
+
+async def test_a_responses_cache_tokens_reach_the_run_total_and_its_usage_record():
+    """Filter calls go through `complete_json`; the record's tokens stay all the input, its cost
+    is the cache's."""
+    from cyris.adapters.output.usage_log import usage_record
+    from cyris.service_layer.ports import LLMResponse, complete_json
+
+    class CachingLLM:
+        model = "claude-haiku-4-5"
+
+        async def complete(self, prompt, **kwargs):
+            return LLMResponse(
+                text="{}",
+                input_tokens=1_000_000,
+                output_tokens=0,
+                cache_creation_input_tokens=200_000,
+                cache_read_input_tokens=500_000,
+            )
+
+    usage = UsageStats(model=CachingLLM.model)
+    await complete_json(CachingLLM(), "p", usage=usage)
+    content = DigestContent(
+        date="2026-08-25",
+        period="morning",
+        sources_processed=1,
+        articles_received=1,
+        articles_included=1,
+        usage=usage,
+    )
+
+    record = usage_record(content)
+    assert record["input_tokens"] == 1_000_000
+    assert record["estimated_cost_usd"] == pytest.approx(1.00 * (0.3 + 0.2 * 1.25 + 0.5 * 0.1))
+    assert (usage.cache_write_tokens, usage.cache_read_tokens) == (200_000, 500_000)

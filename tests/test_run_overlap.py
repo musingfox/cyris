@@ -66,7 +66,9 @@ class RoutedLLM:
         self._yields = yields
         self._hang = hang
 
-    async def complete(self, prompt, *, system=None, max_tokens=None, temperature=None):
+    async def complete(
+        self, prompt, *, system=None, max_tokens=None, temperature=None, cache_prefix=None
+    ):
         kind = next((k for k, key in PROMPT_KINDS if key in (system or "")), "other")
         self.events.append(("start", kind))
         try:
