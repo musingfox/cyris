@@ -10,6 +10,8 @@ decision-makers: ""
 > (2026-12-08). `get_digest` is no longer a call that writes nothing: when it answers an issue it
 > leaves one row of channel `mcp` in the tenant's `reading_views`.
 
+> Amended by [ADR-0076](0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md) (2026-12-08): a token made from then on also manages the tenant's sources, so it no longer changes nothing; a token made before stays read-only.
+
 > Superseded in part by [ADR-0068](0068-get-digest-answers-the-newest-issue-as-of-a-time-with-its-link.md)
 > (2026-12-06). `get_digest` takes one optional time, `at`, not `date` and `period`, and reads the
 > newest issue saved at or before it; every answer opens with a block of the instant, the issue and

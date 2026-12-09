@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted reader's tenant is made at their first sign-in, and they onboard on the hosted Worker
 
+> Amended by [ADR-0076](0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md) (2026-12-08): the sources step also lets the reader's own AI tool add sources over MCP, beside picking them from the catalog.
+
 ## Context and Problem Statement
 
 A hosted tenant was made by hand: the operator registered an id, seeded it with four of the
