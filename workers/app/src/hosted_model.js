@@ -13,6 +13,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
 import POLICY from "./hosted_settings_policy.json";
+import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import { HOSTED_AI_GATEWAY_ID } from "./router.js";
 
 // The host a run container calls. `MODEL_ORIGIN` in src/cyris/adapters/hosted_spend.py names the
@@ -26,6 +27,13 @@ export const MODEL_HOST = "model.cyris";
 const ANTHROPIC_MESSAGES = "https://api.anthropic.com/v1/messages";
 const AI_GATEWAY_ROOT = "https://gateway.ai.cloudflare.com/v1";
 const WORKERS_AI_ACCOUNTS = "https://api.cloudflare.com/client/v4/accounts";
+
+// How long a tenant's 429 from the AI Gateway stays quiet after it was reported: a capped month
+// makes every call and every retry of it answer 429, and one post an hour is enough to act on.
+// A Worker isolate keeps its own count, so a restart may post once more.
+// grade A: an alert pace, not a setting (ADR-0078).
+const LIMIT_ALERT_QUIET_MS = 60 * 60 * 1000;
+const limitAlerted = new Map();
 
 // The model and the embedder every tenant runs, as the policy pins them (ADR-0040, ADR-0049); an
 // empty model is its provider's default, as the run reads it. Null when the policy names a
@@ -105,7 +113,25 @@ export class ModelGateway extends WorkerEntrypoint {
     headers.set("cf-aig-collect-log-payload", "false");
     const account = encodeURIComponent(this.env.CLOUDFLARE_ACCOUNT_ID);
     const gateway = encodeURIComponent(this.env[HOSTED_AI_GATEWAY_ID]);
-    return forward(`${AI_GATEWAY_ROOT}/${account}/${gateway}/anthropic/v1/messages`, headers, body);
+    const response = await forward(`${AI_GATEWAY_ROOT}/${account}/${gateway}/anthropic/v1/messages`, headers, body);
+    if (response.status === 429) await this.#limited(tenant, response);
+    return response;
+  }
+
+  // Tells the operator the gateway answered 429, once an hour per tenant; the gateway's own message
+  // says whether its spend cap or the provider's rate limit refused the call. The call's answer
+  // is handed back unchanged.
+  async #limited(tenant, response) {
+    const last = limitAlerted.get(tenant);
+    if (last !== undefined && Date.now() - last < LIMIT_ALERT_QUIET_MS) return;
+    limitAlerted.set(tenant, Date.now());
+    let said = "";
+    try {
+      said = (await response.clone().json())?.error?.message ?? "";
+    } catch {
+      // A body that is not JSON leaves the alert with its subject alone.
+    }
+    await alertOperator(this.env, tenant, workerAlert("gateway_limited", String(said).slice(0, 200)));
   }
 
   // An embedding batch, whose model is the rest of its path, sent to the operator's account.

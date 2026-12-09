@@ -3,6 +3,7 @@
   "stopped": "Digest run stopped before it reported",
   "lost": "Digest run lost: no stop report, queued again",
   "lost_failed": "Digest run lost on its last start",
+  "gateway_limited": "The AI Gateway answered a model call with 429: its spend cap or the provider's rate limit refused it, and the run's summaries fall back to excerpts",
   "unpriced_model": "Part of a run's AI spend is an estimate: a model has no price in the table, or Workers AI reported no neurons",
   "backup_every_export": "every export",
   "backup_list_failed": "Daily backup could not list the tenants: no tenant was exported",

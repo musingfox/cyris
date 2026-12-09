@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
+import WORDING from "../src/hosted_alerts.json" with { type: "json" };
+import { OPERATOR_WEBHOOK } from "../src/hosted_alerts.js";
 import { MODEL_HOST, MODEL_SECRETS, ModelGateway, heldSecrets, missingModelKey } from "../src/hosted_model.js";
 
 // The operator's keys as `scripts/hosted.sh secrets` sets them on the hosted Worker.
@@ -144,6 +146,45 @@ describe("the model gateway", () => {
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("3");
     expect(await response.json()).toEqual({ type: "error" });
+  });
+
+  describe("when the AI Gateway answers 429", () => {
+    const WEBHOOK = "https://discord.example/api/webhooks/1/token";
+    const capped = () => Response.json({ success: false, error: { message: "Spending limit exceeded" } }, { status: 429 });
+    const posts = () => upstream.filter((sent) => sent.url === WEBHOOK);
+
+    it("tells the operator once an hour per tenant and still hands the 429 back", async () => {
+      vi.useFakeTimers();
+      try {
+        const env = { ...GATEWAY, [OPERATOR_WEBHOOK]: WEBHOOK };
+        answer = () => (upstream.at(-1).url === GATEWAY_URL ? capped() : new Response(null, { status: 204 }));
+
+        for (const tenant of ["alpha", "alpha", "bravo"]) {
+          const response = await gateway({ tenant }, env).fetch(messages(tenant));
+          expect(response.status).toBe(429);
+          expect((await response.json()).error.message).toBe("Spending limit exceeded");
+        }
+        expect(posts()).toHaveLength(2);
+        const content = JSON.parse(posts()[0].body).content;
+        expect(content).toContain("alpha");
+        expect(content).toContain(WORDING.gateway_limited);
+        expect(content).toContain("Spending limit exceeded");
+
+        vi.advanceTimersByTime(60 * 60 * 1000 + 1);
+        await gateway({ tenant: "alpha" }, env).fetch(messages("alpha"));
+        expect(posts()).toHaveLength(3);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("says nothing of a 429 that came straight from Anthropic", async () => {
+      answer = capped;
+      const response = await gateway({ tenant: "charlie" }, { ...KEYS, [OPERATOR_WEBHOOK]: WEBHOOK }).fetch(messages("charlie"));
+
+      expect(response.status).toBe(429);
+      expect(posts()).toHaveLength(0);
+    });
   });
 
   it("goes to its own upstream alone, whatever host or query the call names", async () => {
