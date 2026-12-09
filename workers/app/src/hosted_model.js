@@ -3,23 +3,28 @@
 // each embedding batch to `http://model.cyris/t/<tenant>/workers-ai/ai/run/<model>`; its own Durable
 // Object intercepts that host before start() and hands it to ModelGateway with `props.tenant` set
 // to its name, as it does `db.cyris`, `ops.cyris` and `spend.cyris`. The gateway sends each call to
-// a fixed upstream with the Worker's own key, for the policy's model alone, and follows no
+// a fixed upstream with the Worker's own credential, for the policy's model alone, and follows no
 // redirect. A run object that finds its tenant's month spent registers it with `props.spent`, and
 // it then answers every call 402.
 // docs/decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md.
+// When the operator names an AI Gateway, a Messages call goes through it instead, and the gateway's
+// stored key calls Anthropic: docs/decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
 import POLICY from "./hosted_settings_policy.json";
+import { HOSTED_AI_GATEWAY_ID } from "./router.js";
 
 // The host a run container calls. `MODEL_ORIGIN` in src/cyris/adapters/hosted_spend.py names the
 // same host; tests/test_hosted_config.py holds the two together.
 // grade A: a name the run object intercepts, so it is not a setting (ADR-0055).
 export const MODEL_HOST = "model.cyris";
 
-// Where each route goes: the provider's own API, which neither a tenant nor the operator chooses.
-// grade A: Anthropic's and Cloudflare's own API addresses (ADR-0055).
+// Where each route goes: the provider's own API, or for a Messages call the operator's AI Gateway
+// in front of it. A tenant chooses neither.
+// grade A: Anthropic's and Cloudflare's own API addresses (ADR-0055, ADR-0078).
 const ANTHROPIC_MESSAGES = "https://api.anthropic.com/v1/messages";
+const AI_GATEWAY_ROOT = "https://gateway.ai.cloudflare.com/v1";
 const WORKERS_AI_ACCOUNTS = "https://api.cloudflare.com/client/v4/accounts";
 
 // The model and the embedder every tenant runs, as the policy pins them (ADR-0040, ADR-0049); an
@@ -29,22 +34,33 @@ const LLM_MODEL = POLICY.provider === "anthropic" ? POLICY.model || PROVIDER_DEF
 const EMBEDDING_MODEL =
   POLICY.embedding_provider === "workers_ai" ? POLICY.embedding_model || PROVIDER_DEFAULTS.embedding.workers_ai.model : null;
 
-// The Worker's secrets each route sends with. `scripts/hosted.sh secrets` sets all three; none
-// reaches a container.
+// The Worker's secrets each route sends with. `scripts/hosted.sh secrets` sets them; none reaches
+// a container.
 const ANTHROPIC_SECRETS = ["ANTHROPIC_API_KEY"];
+const AI_GATEWAY_SECRETS = ["CLOUDFLARE_AIG_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
 const WORKERS_AI_SECRETS = ["CLOUDFLARE_EMBEDDING_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
-export const MODEL_SECRETS = [...ANTHROPIC_SECRETS, ...WORKERS_AI_SECRETS];
+export const MODEL_SECRETS = [...new Set([...ANTHROPIC_SECRETS, ...AI_GATEWAY_SECRETS, ...WORKERS_AI_SECRETS])];
 
 const held = (env, name) => env[name] != null && env[name] !== "";
 
+// What a Messages call is sent with. A named gateway never falls back to Anthropic's own key: a
+// call made that way would pass the gateway's spend cap.
+const messagesSecrets = (env) => (held(env, HOSTED_AI_GATEWAY_ID) ? AI_GATEWAY_SECRETS : ANTHROPIC_SECRETS);
+
 // The names of MODEL_SECRETS the Worker holds: the shared settings page names a provider's key
-// ready only when its are among them.
-export const heldSecrets = (env) => MODEL_SECRETS.filter((name) => held(env, name));
+// ready only when its are among them. Through a gateway Anthropic's key is the one it stores, so
+// its name counts as held when the Worker can call the gateway.
+export function heldSecrets(env) {
+  const names = MODEL_SECRETS.filter((name) => held(env, name));
+  if (!held(env, HOSTED_AI_GATEWAY_ID)) return names;
+  const others = names.filter((name) => !ANTHROPIC_SECRETS.includes(name));
+  return AI_GATEWAY_SECRETS.every((name) => held(env, name)) ? [...others, ...ANTHROPIC_SECRETS] : others;
+}
 
 // The model's secrets the Worker lacks, which a run is not started without: every model call it
 // made would be refused. The embedder's are not among them; without them the run's vote
 // similarity fails and the run goes on, as it always has (ADR-0049).
-export const missingModelKey = (env) => (LLM_MODEL ? ANTHROPIC_SECRETS.filter((name) => !held(env, name)) : []);
+export const missingModelKey = (env) => (LLM_MODEL ? messagesSecrets(env).filter((name) => !held(env, name)) : []);
 
 const ROUTES_ANSWERED = "this gateway answers only POST /t/<tenant>/anthropic/v1/messages and POST /t/<tenant>/workers-ai/ai/run/<model>";
 
@@ -64,6 +80,8 @@ export class ModelGateway extends WorkerEntrypoint {
   }
 
   // A Messages call, whose model is in its JSON body. Only its version header goes on with it.
+  // Through the AI Gateway it carries no `x-api-key`, which is what makes the gateway use the key it
+  // stores, and tells the gateway to log whose call it was but neither the prompt nor the answer.
   async #anthropic(request, tenant) {
     const body = await request.text();
     let asked;
@@ -73,12 +91,21 @@ export class ModelGateway extends WorkerEntrypoint {
       return refused(tenant, 400, `the body is not JSON: ${error}`);
     }
     if (!LLM_MODEL || asked !== LLM_MODEL) return refused(tenant, 403, `model ${asked} is not the policy's ${LLM_MODEL}`);
-    const missing = this.#missing(tenant, ANTHROPIC_SECRETS);
+    const missing = this.#missing(tenant, messagesSecrets(this.env));
     if (missing) return missing;
-    const headers = new Headers({ "content-type": "application/json", "x-api-key": this.env.ANTHROPIC_API_KEY });
+    const headers = new Headers({ "content-type": "application/json" });
     const version = request.headers.get("anthropic-version");
     if (version) headers.set("anthropic-version", version);
-    return forward(ANTHROPIC_MESSAGES, headers, body);
+    if (!held(this.env, HOSTED_AI_GATEWAY_ID)) {
+      headers.set("x-api-key", this.env.ANTHROPIC_API_KEY);
+      return forward(ANTHROPIC_MESSAGES, headers, body);
+    }
+    headers.set("cf-aig-authorization", `Bearer ${this.env.CLOUDFLARE_AIG_TOKEN}`);
+    headers.set("cf-aig-metadata", JSON.stringify({ tenant }));
+    headers.set("cf-aig-collect-log-payload", "false");
+    const account = encodeURIComponent(this.env.CLOUDFLARE_ACCOUNT_ID);
+    const gateway = encodeURIComponent(this.env[HOSTED_AI_GATEWAY_ID]);
+    return forward(`${AI_GATEWAY_ROOT}/${account}/${gateway}/anthropic/v1/messages`, headers, body);
   }
 
   // An embedding batch, whose model is the rest of its path, sent to the operator's account.

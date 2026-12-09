@@ -55,6 +55,10 @@ export const PROTECTED = (path) =>
 // the address with: `readcyris.com` (the owner, 2026-11-23; ADR-0062).
 export const HOSTED_INBOUND_DOMAIN = "CYRIS_HOSTED_INBOUND_DOMAIN";
 
+// grade B: Worker-only, the hosted Worker's (hosted_model.js); the id of the operator's AI Gateway,
+// which every tenant's Messages calls then go through. Unset, they go to Anthropic (ADR-0078).
+export const HOSTED_AI_GATEWAY_ID = "CYRIS_HOSTED_AI_GATEWAY_ID";
+
 // grade B: Worker-only; "true" puts the archive behind the Access sign-in, unset is a public
 // archive.
 const privateArchive = (env) => String(env.CYRIS_PRIVATE_ARCHIVE) === "true";

@@ -10,6 +10,12 @@ const KEYS = {
   CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef",
 };
 
+// The same Worker once the operator names an AI Gateway: its token, the var, and no Anthropic key,
+// which the gateway stores (ADR-0078).
+const { ANTHROPIC_API_KEY: _stored, ...OTHERS } = KEYS;
+const GATEWAY = { ...OTHERS, CLOUDFLARE_AIG_TOKEN: "cf-operator-aig-token", CYRIS_HOSTED_AI_GATEWAY_ID: "cyris-hosted" };
+const GATEWAY_URL = `https://gateway.ai.cloudflare.com/v1/${KEYS.CLOUDFLARE_ACCOUNT_ID}/cyris-hosted/anthropic/v1/messages`;
+
 // The model and the embedder every tenant runs, as the policy pins them.
 const MODEL = POLICY.model;
 const EMBEDDER = POLICY.embedding_model || PROVIDER_DEFAULTS.embedding[POLICY.embedding_provider].model;
@@ -76,6 +82,46 @@ describe("the model gateway", () => {
     expect(sent.headers.get("x-api-key")).toBe(KEYS.ANTHROPIC_API_KEY);
     expect(sent.headers.get("anthropic-version")).toBe("2023-06-01");
     expect(JSON.parse(sent.body)).toEqual(MESSAGE);
+  });
+
+  it("sends a Messages call through the operator's AI Gateway when one is named, with no Anthropic key", async () => {
+    // A Worker still holding the key sends it no more than one without it.
+    for (const env of [GATEWAY, { ...GATEWAY, ANTHROPIC_API_KEY: KEYS.ANTHROPIC_API_KEY }]) {
+      upstream = [];
+      expect((await gateway({ tenant: "alpha" }, env).fetch(messages("alpha"))).status).toBe(200);
+
+      const [sent] = upstream;
+      expect(sent.url).toBe(GATEWAY_URL);
+      expect(sent.init.redirect).toBe("manual");
+      expect(Object.fromEntries(sent.headers)).toEqual({
+        "anthropic-version": "2023-06-01",
+        "cf-aig-authorization": "Bearer cf-operator-aig-token",
+        "cf-aig-collect-log-payload": "false",
+        "cf-aig-metadata": '{"tenant":"alpha"}',
+        "content-type": "application/json",
+      });
+      expect(JSON.parse(sent.body)).toEqual(MESSAGE);
+    }
+  });
+
+  it("refuses a Messages call the named AI Gateway cannot be called for, never going to Anthropic instead", async () => {
+    for (const name of ["CLOUDFLARE_AIG_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]) {
+      const env = { ...GATEWAY, ANTHROPIC_API_KEY: KEYS.ANTHROPIC_API_KEY, [name]: "" };
+
+      const response = await gateway({ tenant: "alpha" }, env).fetch(messages("alpha"));
+
+      expect(response.status).toBe(503);
+      expect((await response.json()).error).toContain(name);
+    }
+    expect(upstream).toEqual([]);
+  });
+
+  it("embeds as before while an AI Gateway is named", async () => {
+    await gateway({ tenant: "alpha" }, GATEWAY).fetch(embed("alpha"));
+
+    const [sent] = upstream;
+    expect(sent.url).toBe(`https://api.cloudflare.com/client/v4/accounts/${KEYS.CLOUDFLARE_ACCOUNT_ID}/ai/run/${EMBEDDER}`);
+    expect([...sent.headers.keys()].sort()).toEqual(["authorization", "content-type"]);
   });
 
   it("forwards its tenant's embedding batch to the operator's Workers AI account with the Worker's token", async () => {
@@ -182,7 +228,7 @@ describe("the model gateway", () => {
 
 describe("the model gateway's secrets", () => {
   it("are the keys of the policy's model and embedder, which the Worker alone holds", () => {
-    expect([...MODEL_SECRETS].sort()).toEqual(Object.keys(KEYS).sort());
+    expect([...MODEL_SECRETS].sort()).toEqual([...Object.keys(KEYS), "CLOUDFLARE_AIG_TOKEN"].sort());
   });
 
   it("are named held only when the Worker has a value for them, for the settings page's key ready", () => {
@@ -197,5 +243,17 @@ describe("the model gateway's secrets", () => {
     expect(missingModelKey({ ...KEYS, ANTHROPIC_API_KEY: "" })).toEqual(["ANTHROPIC_API_KEY"]);
     // An embedding token the Worker lacks fails the run's vote similarity, as it always has, not its start.
     expect(missingModelKey({ ANTHROPIC_API_KEY: KEYS.ANTHROPIC_API_KEY })).toEqual([]);
+  });
+
+  it("are the AI Gateway's token and account once one is named, whatever Anthropic key the Worker holds", () => {
+    expect(missingModelKey(GATEWAY)).toEqual([]);
+    expect(missingModelKey({ ...KEYS, CYRIS_HOSTED_AI_GATEWAY_ID: "cyris-hosted" })).toEqual(["CLOUDFLARE_AIG_TOKEN"]);
+    // Unset as an empty var is: the key is Anthropic's again, and the token is not asked for.
+    expect(missingModelKey({ ...KEYS, CYRIS_HOSTED_AI_GATEWAY_ID: "" })).toEqual([]);
+  });
+
+  it("name Anthropic's key held through a gateway only while the Worker can call it", () => {
+    expect(heldSecrets(GATEWAY)).toContain("ANTHROPIC_API_KEY");
+    expect(heldSecrets({ ...KEYS, CYRIS_HOSTED_AI_GATEWAY_ID: "cyris-hosted" })).not.toContain("ANTHROPIC_API_KEY");
   });
 });

@@ -49,7 +49,8 @@ const sameRun = (a, b) => Boolean(a && b && a.id === b.id && a.attempt === b.att
 // no link to give, so it is not started.
 // It holds no secret of the Worker's: no model key and no Cloudflare token. Its model and embedding
 // calls go through the model gateway, which adds the Worker's own (hosted_model.js, ADR-0055), and
-// without the model's key every one of them would be refused, so it is not started either.
+// without what a Messages call is sent with (the model's key, or the AI Gateway's token and account
+// when one is named) every one of them would be refused, so it is not started either.
 export function hostedContainerEnv(env, tenant, members = []) {
   if (!env[READER_HOST]) throw new Error(`${READER_HOST} is not set; set it in wrangler.hosted.toml's vars`);
   for (const name of missingModelKey(env)) throw new Error(`${name} is not set; run: scripts/hosted.sh secrets`);

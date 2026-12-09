@@ -170,6 +170,11 @@ describe("a hosted tenant's run container", () => {
     await expect(keyless.object.startRun({ period: "morning" })).rejects.toThrow("ANTHROPIC_API_KEY is not set");
     expect(keyless.container.starts).toEqual([]);
 
+    // A named AI Gateway without its token starts nothing either, though the Worker holds a key.
+    const tokenless = await runObject("alpha", { ...EVERY_BINDING, CYRIS_HOSTED_AI_GATEWAY_ID: "cyris-hosted", CLOUDFLARE_AIG_TOKEN: "" });
+    await expect(tokenless.object.startRun({ period: "morning" })).rejects.toThrow("CLOUDFLARE_AIG_TOKEN is not set");
+    expect(tokenless.container.starts).toEqual([]);
+
     // Its vote similarity then fails, as it always has without the embedding token (ADR-0049).
     const embedderless = await runObject("alpha", { ...EVERY_BINDING, CLOUDFLARE_EMBEDDING_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "" });
     await embedderless.object.startRun({ period: "morning" });

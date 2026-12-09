@@ -453,6 +453,9 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   the keys recording how a start's run ended, not its SQL (ADR-0032, ADR-0035).
 - **A lock file** beside a local install's SQLite file: the digest-run lock (§3.2), whose state is
   the kernel's lock and not the file's contents.
+- **AI Gateway's log**, only while the hosted Worker names a gateway: each Messages call's tenant id,
+  model, tokens and cost, and no prompt or answer
+  ([ADR-0078](decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md)).
 - **Workers Logs**: the container's stdout for 7 days, an operational window and not a record; a
   run's durable summary is its `digest_runs` row.
 - **Published pages**: a Pages project, uploaded from memory, whose file list is the
@@ -515,7 +518,7 @@ No table here lists the settings; each grade's own home is the list.
   one per route, and why a published one is rotated:
   [ADR-0072](decisions/0072-a-published-promote-token-is-rotated.md). The hosted
   Worker's secrets stay in that Worker, and a tenant's run container is handed none of them: the
-  model keys its model gateway adds to a run's calls are `MODEL_SECRETS` in
+  model keys and the AI Gateway token its model gateway adds to a run's calls are `MODEL_SECRETS` in
   `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets.
   `tests/test_hosted_config.py` holds that `hostedContainerEnv` names none of `SECRETS`, spreads
   nothing and reads no value of the Worker's env but the reader host
@@ -852,7 +855,9 @@ spend ledger and its model and embedder only through gateways its run object bin
 (ADR-0028, ADR-0035, ADR-0038, ADR-0055). The model gateway (`workers/app/src/hosted_model.js`)
 sends each call to Anthropic's or Cloudflare's own API with the Worker's key, for the policy's model
 alone, follows no redirect, and answers every call 402 when the tenant's month was already spent as
-the run started; a run is not started without the model's key. The operator reaches one tenant with
+the run started; a run is not started without the model's key. When the operator names an AI Gateway,
+a Messages call goes through it, with the key stored there, and its token takes the key's place
+([ADR-0078](decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md)). The operator reaches one tenant with
 `cyris --tenant <id>` (ADR-0036). What the Worker refuses, and the procedure, are
 `docs/hosted-tenants.md`.
 
