@@ -706,10 +706,12 @@ refusals:
 ### The dashboard
 
 Open `https://ops.readcyris.com/hosted/dashboard` in a browser, signed in through Access as an
-identity `CYRIS_HOSTED_OPERATORS` names. It is one read-only page of what the registry holds: every
-tenant with its status, digest times, newest run and this UTC month's AI spend and allowance, then
-the pending invitations and the waitlist (`workers/app/src/hosted_dashboard.js`). It reads no
-tenant's database. Each load is a row of the audit log.
+identity `CYRIS_HOSTED_OPERATORS` names. It is one read-only page of what the registry holds: this
+UTC month's totals, every tenant with its schedule, newest run (a failed one marked), AI
+spend, tokens, runs and container time, then the pending invitations and the waitlist
+(`workers/app/src/hosted_dashboard.js`). The container cost is an estimate from the rates in
+`workers/app/src/hosted_dashboard.json`: allocated memory and disk only, no CPU, and no included
+usage deducted. It reads no tenant's database. Each load is a row of the audit log.
 
 ### The audit log
 

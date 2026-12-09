@@ -53,6 +53,7 @@ import {
   endRun,
   expireLeases,
   heldRun,
+  monthRuns,
   nextPassAt,
   queueRun,
   recentRuns,
@@ -699,13 +700,15 @@ export class TenantRegistry extends DurableObject {
   }
 
   // What the operator's dashboard shows (hosted_dashboard.js), in one call: each tenant's row with
-  // this month's spend and its newest run, the pending invitations and the waitlist.
+  // this month's spend, runs and their seconds, and its newest run, the pending invitations and the
+  // waitlist.
   overview({ now = new Date() } = {}) {
     const sql = this.ctx.storage.sql;
     const month = spendMonth(now);
     const tenants = this.tenants().map((row) => ({
       ...row,
       spend: monthSpend(sql, row, month),
+      month_runs: monthRuns(sql, row.id, month),
       run: recentRuns(sql, row.id, 1)[0] ?? null,
     }));
     return { month, tenants, invites: this.pendingInvites(), waitlist: this.waitlistEntries().entries };
