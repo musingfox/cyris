@@ -20,6 +20,7 @@ import {
   SIGN_IN_GAP_MS,
   SIGN_IN_HOUR_MS,
   SIGN_IN_TENANT_DAILY_CAP,
+  INVITE_TTL_MS,
   SIGN_IN_TTL_MS,
   tokenHash,
 } from "../src/hosted_session.js";
@@ -1098,10 +1099,11 @@ describe("the sign-in mail", () => {
         "beta it may be unstable, and features may be added, changed or removed.",
       "Open this link to sign in:",
       `https://${DOMAIN}/login/confirm#${"T".repeat(43)}`,
-      `The link works once, within 15 minutes. After that, ask for a new one at https://${DOMAIN}/login with the address this mail was sent to.`,
+      `The link works once, within 3 days. After that, ask for a new one at https://${DOMAIN}/login with the address this mail was sent to.`,
       `Help: https://${DOMAIN}/help\nPrivacy policy: https://${DOMAIN}/privacy\nTerms of service: https://${DOMAIN}/terms`,
     ]);
     expect(SIGN_IN_TTL_MS).toBe(15 * 60_000);
+    expect(INVITE_TTL_MS).toBe(3 * 24 * 60 * 60_000);
   });
 
   it("sends a text part and an HTML part, the HTML saying each line of the text and its link a button", () => {
@@ -1162,7 +1164,7 @@ describe("the sign-in mail", () => {
       expect(mail.html).toMatch(/^<!doctype html><html lang="zh-Hant">/);
       expect(mail.subject).toBe(invitation ? "你受邀加入 cyris 託管服務的封閉測試版" : "你的 cyris 登入連結");
       expect(mail.text).toContain(link);
-      expect(mail.text).toContain("15 分鐘");
+      expect(mail.text).toContain(invitation ? "3 天" : "15 分鐘");
       expect(mail.text.includes("不用理會")).toBe(!invitation);
     }
   });

@@ -12,6 +12,7 @@ import {
   SIGN_IN_GAP_MS,
   SIGN_IN_HOUR_MS,
   SIGN_IN_TENANT_DAILY_CAP,
+  INVITE_TTL_MS,
   SIGN_IN_TTL_MS,
 } from "../src/hosted_session.js";
 import { REGISTRY_NAME, REGISTRY_SCHEMA, TENANT_ID_LENGTH, TenantRegistry, newTenantId, refuseTenantId, tenantRegistry } from "../src/tenant_registry.js";
@@ -221,6 +222,17 @@ describe("the registry's sign-in", () => {
     expect(rows(registry, "sessions")).toEqual([]);
   });
 
+  it("keeps the operator's invitation link for three days and a reader's own ask for fifteen minutes", () => {
+    const registry = signInRegistry();
+    registry.issueSignIn("ana@example.com", "h-invited", { now: AT, invitation: true });
+    registry.issueSignIn("bea@example.com", "h-asked", { now: AT });
+
+    expect(INVITE_TTL_MS).toBe(3 * 24 * 60 * 60 * 1000);
+    expect(registry.redeemSignIn("h-asked", "s-asked", { now: later(SIGN_IN_TTL_MS + 1000) })).toBeNull();
+    expect(registry.redeemSignIn("h-invited", "s-late", { now: later(INVITE_TTL_MS + 1000) })).toBeNull();
+    expect(registry.redeemSignIn("h-invited", "s-in", { now: later(INVITE_TTL_MS - 1000) })).toMatchObject({ tenant: expect.any(String) });
+  });
+
   it("refuses a session past its time", () => {
     const registry = signInRegistry();
     registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
@@ -290,7 +302,7 @@ describe("an address invited with no tenant", () => {
     expect(registry.pendingInvites()).toEqual([{ email: "ana@example.com", created_at: STAMP }]);
     expect(registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true })).toEqual({
       tenant: null,
-      expires_at: "2026-11-18T06:15:00+00:00",
+      expires_at: "2026-11-21T06:00:00+00:00",
     });
     expect(rows(registry, "invites").find((row) => row.code === "h-ana")).toMatchObject({ email: "ana@example.com", tenant_id: null });
     expect(registry.inviteAddress("not an address")).toMatchObject({ status: 400 });
