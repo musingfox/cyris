@@ -19,6 +19,8 @@
 // from that same route.
 import { t } from "./i18n.js";
 import { agentImport, readSources } from "./onboarding_agent.js";
+import { LATER, hostedFirstIssue } from "./onboarding_first_issue.js";
+import { saveLanes, sourceRow } from "./onboarding_lanes.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -90,8 +92,9 @@ let VALUES = null;
 // reload keeps the screen as well as the step; so has the hosted import dialog, over its step.
 const FEEDS_SCREEN = "sources/feeds";
 const TOPICS_SCREEN = "sources/topics";
-const IMPORT_DIALOGS = ["sources/agent", "first-issue/agent"];
-const SCREENS = [FEEDS_SCREEN, ...($("o-agent") ? [TOPICS_SCREEN, ...IMPORT_DIALOGS] : [])];
+const CONFIRM_SCREEN = "sources/confirm";
+const IMPORT_DIALOGS = ["sources/agent", "first-issue/agent", `${LATER}/agent`];
+const SCREENS = [FEEDS_SCREEN, ...($("o-agent") ? [TOPICS_SCREEN, CONFIRM_SCREEN, LATER, ...IMPORT_DIALOGS] : [])];
 const stepOf = () => {
   const hash = location.hash.slice(1);
   const step = SCREENS.includes(hash) ? hash.split("/")[0] : hash;
@@ -620,6 +623,7 @@ let routed = null;
 
 function route() {
   routed = underDialog();
+  FIRST?.leave();
   const opening = onOpening();
   $("o-opening").hidden = !opening;
   STEP_CHROME.forEach((selector) => { document.querySelector(selector).hidden = opening; });
@@ -660,7 +664,8 @@ function route() {
     focusHeading(step);
   }
   if (step === "votes") loadCards();
-  if (last) loadIssue();
+  if (onConfirm()) loadLanes();
+  if (last) FIRST ? FIRST.enter() : loadIssue();
 }
 
 addEventListener("hashchange", () => {
@@ -1169,9 +1174,10 @@ function drawPicked() {
 }
 
 // The sources step's two screens, by the hash: its topics, then their feeds; on the hosted
-// edition, the choice of ways before them.
+// edition, the choice of ways before them and the sources held, to confirm, after.
 const onWays = () => !!AGENT && ["sources", IMPORT_DIALOGS[0]].includes(location.hash.slice(1));
 const onFeeds = () => location.hash.slice(1) === FEEDS_SCREEN;
+const onConfirm = () => !!AGENT && location.hash.slice(1) === CONFIRM_SCREEN;
 
 // Shows the screen the hash names, once the list is drawn. Next on the topics
 // screen never waits for a topic: the feeds screen also holds the reader's own
@@ -1179,14 +1185,55 @@ const onFeeds = () => location.hash.slice(1) === FEEDS_SCREEN;
 function drawScreen() {
   if (stepOf() !== "sources" || !(AGENT || TOPICS.length)) return;
   const ways = onWays();
-  const screen = ways ? "ways" : onFeeds() ? "feeds" : "topics";
+  const confirming = onConfirm();
+  const screen = ways ? "ways" : confirming ? "confirm" : onFeeds() ? "feeds" : "topics";
   document.querySelectorAll('.step[data-step="sources"] [data-screen]').forEach((el) => {
-    el.hidden = el.dataset.screen !== screen || !(ways || TOPICS.length);
+    el.hidden = el.dataset.screen !== screen || !(ways || confirming || TOPICS.length);
   });
   if (!AGENT) return;
+  $("o-sources-heading").textContent = confirming ? t("onboarding.agent_confirm_heading") : t("onboarding.sources_heading");
   $("o-next").hidden = ways;
-  if ($("o-feeds-loading")) $("o-feeds-loading").hidden = ways;
-  $("o-feeds-had").hidden = ways || !listClosed;
+  if ($("o-feeds-loading")) $("o-feeds-loading").hidden = ways || confirming;
+  $("o-feeds-had").hidden = ways || confirming || !listClosed;
+}
+
+// The confirm screen's rows, by source name; a choice not saved yet stays through a Back and Next.
+let LANES = new Map();
+let lanesRead = 0;
+
+function saveConfirmed() {
+  // A read still out would undo the choices being saved.
+  lanesRead += 1;
+  return saveLanes([...LANES.values()], {post, expired: SESSION_EXPIRED, dropped(name) {
+    LANES.get(name)?.row.remove();
+    LANES.delete(name);
+  }});
+}
+
+// With no feed held there is nothing to confirm.
+async function loadLanes() {
+  const mine = (lanesRead += 1);
+  const current = () => mine === lanesRead && onConfirm();
+  $("o-lanes-loading").hidden = !$("o-lanes").hidden;
+  try {
+    const feeds = (await readSources(SESSION_EXPIRED)).filter((source) => source.type === "rss");
+    if (!current()) return;
+    if (!feeds.length) {
+      location.replace(`#${STEPS[STEPS.indexOf("sources") + 1]}`);
+      return;
+    }
+    LANES = new Map(feeds.map((source) => {
+      const row = LANES.get(source.name) ?? sourceRow(source);
+      row.held(source.lane);
+      return [source.name, row];
+    }));
+    $("o-lanes").replaceChildren(...[...LANES.values()].map(({row}) => row));
+    $("o-lanes").hidden = false;
+  } catch (err) {
+    if (current()) show("err", err === SESSION_EXPIRED ? err.message : t("onboarding.lanes_unread"));
+  } finally {
+    if (mine === lanesRead) $("o-lanes-loading").hidden = true;
+  }
 }
 
 // The names the sources table held when last read, on the hosted edition; null until it is.
@@ -1593,11 +1640,6 @@ function drawIssueNav() {
   $("o-start").hidden = !["ready", "failed"].includes(issueState);
   $("o-start").textContent = issueState === "failed" ? t("onboarding.try_again") : t("onboarding.start");
   $("o-finish").hidden = open;
-  if (!AGENT) return;
-  const none = issueState === "closed" && ISSUE?.sources === 0;
-  $("o-more").hidden = open || !(none || ISSUE);
-  $("o-more-line").hidden = none;
-  $("o-none-line").hidden = $("o-more-self").hidden = !none;
 }
 
 function setIssue(state, notice = () => {}) {
@@ -1638,8 +1680,7 @@ async function getJson(url) {
 // to start. A retry may replace the issue its own failed run stored.
 function planIssue(data, retry) {
   if (!data.sources) {
-    // The hosted step's own block says so, with the two ways to add some.
-    plan(AGENT ? "" : t("onboarding.plan_no_sources"));
+    plan(t("onboarding.plan_no_sources"));
     return false;
   }
   if (data.published && !retry) {
@@ -1736,7 +1777,7 @@ async function startRun(period, date) {
   if (res.ok && data.started) return data;
   if (data.code) throw new Error(t(`first_issue_error.${data.code}`));
   const reason = data.error || t("onboarding.answered", {status: String(res.status)});
-  throw new Error(t("onboarding.run_not_started", {reason}));
+  throw Object.assign(new Error(t("onboarding.run_not_started", {reason})), {reason});
 }
 
 function failIssue(text) {
@@ -1866,12 +1907,19 @@ const moving = (on) => {
 };
 
 $("o-next").addEventListener("click", async () => {
+  const confirming = onConfirm();
   // The topics screen saves nothing: its Next opens the chosen topics' feeds.
-  if (stepOf() === "sources" && TOPICS.length && !onFeeds()) {
+  if (stepOf() === "sources" && TOPICS.length && !onFeeds() && !confirming) {
     location.hash = FEEDS_SCREEN;
     return;
   }
-  const save = SAVES[stepOf()];
+  // The confirm screen's Next, on a list not read yet, reads it.
+  if (confirming && $("o-lanes").hidden) {
+    hideNotice();
+    loadLanes();
+    return;
+  }
+  const save = confirming ? saveConfirmed : SAVES[stepOf()];
   if (!save) return advance();
   moving(true);
   unmark(FIELDS);
@@ -1880,7 +1928,12 @@ $("o-next").addEventListener("click", async () => {
     pending = await save();
     moving(false);
     hideNotice();
-    advance();
+    if (AGENT && TOPICS.length && onFeeds()) {
+      focusStep = true;
+      location.hash = CONFIRM_SCREEN;
+    } else {
+      advance();
+    }
   } catch (err) {
     moving(false);
     drawScreen();
@@ -1890,8 +1943,13 @@ $("o-next").addEventListener("click", async () => {
 
 $("o-skip").addEventListener("click", async () => {
   unmark(FIELDS);
-  // Skipping the last step leaves through Finish itself, starting nothing.
-  if (stepOf() === STEPS[STEPS.length - 1]) return $("o-finish").click();
+  // Skipping the last step leaves through Finish itself, starting nothing; on the hosted edition,
+  // to the page that says when the first issue comes.
+  if (stepOf() === STEPS[STEPS.length - 1]) {
+    if (FIRST) location.hash = LATER;
+    else $("o-finish").click();
+    return;
+  }
   const skip = SKIPS[stepOf()];
   if (skip) {
     moving(true);
@@ -1909,10 +1967,14 @@ $("o-skip").addEventListener("click", async () => {
   advance();
 });
 
-$("o-start").addEventListener("click", startIssue);
+if (!$("o-wait")) $("o-start").addEventListener("click", startIssue);
 
 $("o-back").addEventListener("click", () => {
   unmark(FIELDS);
+  if (onConfirm()) {
+    location.hash = FEEDS_SCREEN;
+    return;
+  }
   // The feeds screen's Back returns to the topics, every check kept, and the hosted topics
   // screen's to the choice of ways.
   if (onFeeds()) {
@@ -2148,11 +2210,22 @@ const AGENT = agentImport({
       location.hash = "votes";
       return;
     }
-    if (entry === "first-issue" && (confirmed || heldChanged)) loadIssue();
+    if (entry === "first-issue" && (confirmed || heldChanged)) FIRST.enter();
     heldChanged = false;
     if (!confirmed && opener?.matches("main button") && opener.offsetParent) opener.focus();
+    else if (FIRST.quiet()) $("o-wait-heading").focus();
     else focusHeading(entry);
   },
+});
+
+const FIRST = hostedFirstIssue({
+  expired: SESSION_EXPIRED,
+  startRun,
+  beforeRun: voteSimilarityOn,
+  ends: RUN_ENDS,
+  elapsed,
+  show,
+  chrome: STEP_CHROME.join(),
 });
 
 if (AGENT) {
@@ -2163,11 +2236,21 @@ if (AGENT) {
   $("o-way-self").addEventListener("click", pickMyself);
   $("o-more-self").addEventListener("click", pickMyself);
   $("o-way-agent").addEventListener("click", () => { location.hash = IMPORT_DIALOGS[0]; });
-  $("o-more-agent").addEventListener("click", () => { location.hash = IMPORT_DIALOGS[1]; });
+  for (const id of ["o-more-agent", "o-wait-agent"]) {
+    $(id).addEventListener("click", () => { location.hash = `${underDialog()}/agent`; });
+  }
 }
 
 route();
 AGENT?.sync();
+const openedOn = location.hash;
+FIRST?.find(() => {
+  // A dialog the reader opened meanwhile stays; one the address opened does not.
+  if (location.hash.endsWith("/agent") && location.hash !== openedOn) return;
+  history.replaceState(null, "", `#${STEPS[STEPS.length - 1]}`);
+  route();
+  AGENT.sync();
+});
 
 const SOURCES_READ = AGENT ? readSources(SESSION_EXPIRED).then((listed) => {
   HELD ??= new Set(listed.map((source) => source.name));

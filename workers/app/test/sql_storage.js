@@ -119,9 +119,9 @@ export function objectContext(storage) {
   return ctx;
 }
 
-export function tenantDb() {
-  const storage = objectStorage();
-  return { db: new TenantDb(objectContext(storage), {}), sql: storage.sql };
+export function tenantDb(env = {}) {
+  const storage = alarmStorage();
+  return { db: new TenantDb(objectContext(storage), env), sql: storage.sql };
 }
 
 // TENANT_DB as the runtime binds it: getByName returns the tenant's own object, made once.
@@ -165,12 +165,12 @@ export const registryObject = (env = {}) => new TenantRegistry(objectContext(ala
 // REGISTRY as the runtime binds it.
 export const registryNamespace = (env = {}) => namespace(() => registryObject(env));
 
-// Runs the registry's alarm while it is set for now or earlier, as the runtime would, clearing
+// Runs an object's alarm, the registry's or a tenant's, while it is set for now or earlier, as the runtime would, clearing
 // it first as the runtime does; at most `limit` passes, so a test that loops fails instead.
 export async function drainAlarms(registry, limit = 50) {
   const storage = registry.ctx.storage;
   for (let pass = 0; storage.alarm !== null && storage.alarm <= Date.now(); pass++) {
-    if (pass >= limit) throw new Error(`the registry's alarm was still due after ${limit} passes`);
+    if (pass >= limit) throw new Error(`the object's alarm was still due after ${limit} passes`);
     storage.alarm = null;
     await registry.alarm();
   }

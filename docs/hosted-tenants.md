@@ -1377,9 +1377,10 @@ are Basics, Sources, Votes and First issue. Basics saves through the settings
 page's own routes: the output language into the tenant, the time zone and the hours into the
 registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
-Claude in a dialog and confirms what it added over MCP
-([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Picking by hand stays open until the
-tenant's first issue; First issue offers the dialog too, while the issue is made and after it. A pick by hand is saved with the catalog's own tags
+their AI tool in a dialog and confirms what it added over MCP
+([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
+the sources and the lane of each, `skim` or `read`. Picking by hand stays open until the
+tenant's first issue; First issue offers the dialog too, while the issue is made. A pick by hand is saved with the catalog's own tags
 and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
 one by, with no fetch, and named by its host. Votes polls the tenant's feeds now, by the tick's own
 poll, unless each was polled in the last ten minutes, and deals up to twelve of their older articles
@@ -1387,12 +1388,17 @@ from its buffer; each vote is queued in `hosted_votes`, and the tenant's next ru
 the buffer and applies the vote as it applies a page's
 ([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)). First issue dates the issue as a self-hosted wizard
 does, for one hour a day: today's morning issue once the tenant's hour has begun today, else
-yesterday's. Start queues it in the registry as a run with `origin` `onboarding`, held to the
-tenant's daily cap and allowance, and the page waits for its `digest_runs` row. A reader may start
+yesterday's. Start is kept in the tenant's object, whose alarm polls the feeds unless each one's last
+poll went well, joining a poll already out, since the run reads the buffer as it stands; then it
+queues the issue in the registry, whatever became of the reader's page, or gives up after
+`START_LIMIT_MS` (`tenant_db.js`), as a run with `origin` `onboarding`, held to the
+tenant's daily cap and allowance. The page waits on that start and the registry's queue, so a reload, a new tab or
+`/` shows the wait while that run is live, and it opens the issue by itself once the site shows it.
+An issue stored whose page is not is offered as a run to try again. A reader may start
 one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
 check, cards and votes are refused too, since the settings page adds a feed and the issues take the
-votes. Finish opens
-`/settings?from=onboarding`; without that mark, `/settings` sends a tenant with no source back to
+votes. Skip on First issue leaves it to the tenant's next hour. Without the mark
+`?from=onboarding`, `/settings` sends a tenant with no source back to
 the wizard. The wizard's writes carry the page's form token, as the settings page's do (ADR-0060).
 
 To check it in a browser, on the trial, after a deploy that built the page:
@@ -1410,23 +1416,23 @@ To check it in a browser, on the trial, after a deploy that built the page:
 5. On Sources, press Pick them myself, choose a topic, press Next, check two feeds, then paste a feed's address under the
    own-feed field and press Add: it is listed under Your feeds, named by its host. Paste
    `http://localhost/feed`: it is refused with `A feed URL names a public domain, not a local or
-   internal one.` Press Next: the notice says the feeds were added, and the tenant's report lists
-   them in `sources`.
+   internal one.` Press Next: Confirm your sources lists the three, each on `瀏覽`, and the tenant's report lists
+   them in `sources`. Choose `必讀` for one and press Next: `POST /hosted/tenants/<id>/query` with
+   `{"sql": "SELECT name, config FROM sources"}` shows that one's lane as `read`, its tags kept.
 6. On Votes, the cards are dealt within a few seconds: each names its feed, and the feeds
    alternate. Mark two cards Interested and one Not interested, and press Next: the notice counts
    the votes. The tenant's report lists `hosted_votes` with 3 rows; after the first issue's run, 0,
    and `POST /hosted/tenants/<id>/query` with `{"sql": "SELECT url, state FROM stored_articles
    WHERE triaged_at IS NOT NULL"}` lists the three cards, two `accepted` and one `rejected`.
-7. On First issue, the plan line says the issue is dated today, or yesterday when the tenant's hour
-   is still to come. Press Start: the page reads `Building…` with the time elapsed. Within about
-   five minutes it says the issue is ready, with a link to `READER_URL/<YYYYMMDD>-1`. The tenant's
+7. On First issue, press Start: the page reads `Making your first issue` with the time elapsed, and
+   says it may be closed once the run is queued. Open `READER_URL/` in a new tab: it shows the same
+   page. Within about five minutes both go to `READER_URL/<YYYYMMDD>-1` by themselves. The tenant's
    report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
    row with `status` `ok`.
-8. Press Finish: `/settings?from=onboarding` opens, Sources lists the picks, and `READER_URL/` now
-   shows the first issue. Open `READER_URL/onboarding` again and press Start: it is refused with
-   `Your first issue is already made. The next one comes at your digest hour.`
-9. As another new reader, on Sources press Discover from the AI tool I use, make a token, connect
-   Claude with it and send it the prompt. When Claude has added the feeds, the dialog lists them
+8. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
+   `READER_URL/onboarding#first-issue` goes to the issue.
+9. As another new reader, on Sources press Discover from my AI tool, choose one, connect
+   it and send it the message. When it has added the feeds, the dialog lists them
    within a few seconds; Confirm opens Votes.
 10. In the browser's console, no script, style or fetch of the page was refused by its policy.
 

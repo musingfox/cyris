@@ -58,7 +58,8 @@ import {
   recentRuns,
   tenantRun,
 } from "./run_queue.js";
-import { LOCATION_HINT, TENANT, tenantRows } from "./tenant_db.js";
+import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
+import { TENANT, tenantRows } from "./tenant_db.js";
 import { ACTIVE, DELETED, PENDING_DELETION, TENANT_STATUSES } from "./tenant_status.js";
 import {
   WAITLIST_DAILY_CAP,
@@ -70,11 +71,7 @@ import {
   normalizeNote,
 } from "./hosted_waitlist.js";
 
-// The registry's name in its namespace. There is one registry, so the name is fixed; it is
-// outside TENANT, so no tenant id can ever name it.
-// grade A: there is one registry per deployment, so its name is fixed, and outside TENANT
-// (ADR-0030).
-export const REGISTRY_NAME = "cyris:registry";
+export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 
 // The registry's own tables: not schema.sql, which is a tenant's. `tenants` is the tenant list,
 // and a tenant's schedule is the registry's, never its own database's, which its run container
@@ -298,10 +295,6 @@ const SESSION_SQL =
   "JOIN members m ON m.email = s.email AND m.tenant_id = s.tenant_id " +
   "JOIN tenants t ON t.id = s.tenant_id WHERE s.token_hash = ? AND s.expires_at > ?";
 
-// The registry, from any Worker-side code that holds the binding. Created with the tenant
-// objects' hint: only an object's first get() honours one, and that may be the operator's.
-export const tenantRegistry = (env) => env.REGISTRY.getByName(REGISTRY_NAME, { locationHint: LOCATION_HINT });
-
 export class TenantRegistry extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -473,14 +466,26 @@ export class TenantRegistry extends DurableObject {
 
   // Queues one run of `id`'s issue `{ period, date, origin }` (run_queue.js `queueRun`) and has
   // the alarm start it as soon as a slot is free. Leases already over are expired first, so an
-  // issue whose stop report never came is queued again rather than refused as live.
+  // issue whose stop report never came is queued again rather than refused as live. With `after`, the
+  // tenant's newest run when a reader started their first issue, in the one turn that would queue it:
+  // refused as `overtaken` once a later run was queued, whatever became of it, and as `stale` once the
+  // first issue's key is another.
   async queueRun(id, issue, { now = new Date() } = {}) {
     const told = [];
     const requeued = await expireLeases(this.ctx.storage.sql, now.getTime(), this.#finished, this.#tell(told));
-    const answer = queueRun(this.ctx.storage.sql, this.tenant(id), issue, now.getTime());
+    const answer = this.#outdated(id, issue, now) ?? queueRun(this.ctx.storage.sql, this.tenant(id), issue, now.getTime());
     await this.#arm(now.getTime(), Boolean(answer.queued || requeued));
     await Promise.all(told);
     return answer;
+  }
+
+  #outdated(id, { period, date, after }, now) {
+    if (after === undefined) return null;
+    if (this.runs(id).some((run) => run.id > after)) return { refused: `${id} has had a run since`, code: "overtaken" };
+    const held = scheduleNow(this.tenant(id), now);
+    const key = held && firstIssueKey(held.local, held.times);
+    if (key?.period === period && key.date === date) return null;
+    return { refused: `${id}'s first issue is no longer the ${period} of ${date}`, code: "stale" };
   }
 
   // `id`'s container stopped, `{ exitCode, reason, run }` as its monitor saw it: the held run its

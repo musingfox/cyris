@@ -102,6 +102,8 @@ KINDS = (
     "model-skipped",
     "zh-hant",
     "hosted",
+    "hosted-refused",
+    "hosted-first-issue-largest",
     "hosted-largest",
     "hosted-held",
     "hosted-read-only",
@@ -333,7 +335,6 @@ RUN_ENDS = {
     "first-issue-slow": [],
     "first-issue-fails": ["error", "ok"],
     "first-issue-early": ["ok"],
-    "hosted-first-issue": ["ok"],
 }
 # How long a check waits for the page to read a run's row: the page reads every
 # 5 seconds (POLL_MS in onboarding.js).
@@ -566,19 +567,38 @@ class Fixture:
     posted: list[dict] = field(default_factory=list)
     # The body of each POST /api/account/mcp, on a `hosted` one.
     tokens: list[dict] = field(default_factory=list)
+    # What the hosted registry holds of the tenant's runs, and whether its site shows an issue.
+    queue: dict | None = None
+    made: bool = False
+    # An issue stored that the site does not show, and a start whose run is not queued yet.
+    unpublished: bool = False
+    start: dict | None = None
+    # How often `/` was asked for.
+    roots: int = 0
 
 
 # An MCP token as the hosted Worker would make one, which no page may keep.
 MCP_TOKEN = "cyris_mcp_probe_secret"
 MCP_ENDPOINT = "https://app.cyris.example/mcp"
+# Where a hosted fixture's first issue is, on its own site, and the hosted first issue's run.
+HOSTED_ISSUE = "/20261020-1"
+RUN_REFUSAL = translator("en")("onboarding_api.run_cap")
 
 
-def add_hosted_routes(app: web.Application, fixture: Fixture, kind: str) -> None:
+def add_hosted_routes(
+    app: web.Application, fixture: Fixture, kind: str, run_log: FakeRunLog
+) -> None:
     """The hosted Worker's answers the wizard reads there and TriageServer has none of: the MCP
-    token, and the feed list offered beside a source. `POST /probe/agent` stands in for the
-    reader's AI tool, adding list entries, by name, or others, whole, to the table over MCP;
+    token, a lane saved by its source's name, and the feed list offered beside a source.
+    `POST /probe/agent` stands in for the reader's AI tool, adding list entries, by name, or
+    others, whole, to the table over MCP;
     `POST /probe/session` ends the reader's session or begins it again, and a GET without one is
-    sent to sign in."""
+    sent to sign in. `POST /run` queues a run the registry then holds, and `POST /probe/run` is what
+    becomes of it: `live` queues one from elsewhere a minute ago, `end` ends it with that status, or
+    with no row at all for "lost", "publish_failed" leaving an issue stored that the site does not
+    show, `hold` keeps a start's run from being queued, as a poll of the feeds does, until it is let
+    go, and `refuse` ends such a start with that reason. `/`, with no issue to show, goes to the
+    first-issue step."""
     held = {"hosted-held": True, "hosted-read-only": False}
     token = (
         {"created_at": "2026-10-19T02:00:00+00:00", "manages_sources": held[kind]}
@@ -627,11 +647,82 @@ def add_hosted_routes(app: web.Application, fixture: Fixture, kind: str) -> None
         signed_in = await request.json()
         return web.json_response({"ok": True})
 
+    holding = False
+
+    def queued(since: timedelta = timedelta()) -> dict:
+        return {"live": True, "queued_at": (datetime.now(UTC) - since).isoformat()}
+
+    async def run_becomes(request: web.Request) -> web.Response:
+        nonlocal holding
+        body = await request.json()
+        if "hold" in body:
+            holding = body["hold"]
+            if fixture.start and not holding:
+                fixture.start, fixture.queue = None, queued()
+        if "refuse" in body:
+            fixture.start = {**fixture.start, "live": False, "error": body["refuse"]}
+        if "live" in body:
+            fixture.queue = queued(timedelta(seconds=65))
+        if status := body.get("end"):
+            fixture.queue = {**fixture.queue, "live": False}
+            if status != "lost":
+                url = f"{request.url.origin()}{HOSTED_ISSUE}" if status == "ok" else None
+                run_log.record(status, ISSUE_PERIOD, digest_url=body.get("url", url))
+            fixture.made = status == "ok"
+            fixture.unpublished = status == "publish_failed"
+        return web.json_response({"ok": True})
+
+    async def start_hosted_run(request: web.Request) -> web.Response:
+        fixture.runs.append((request.query["period"], request.query["date"]))
+        if kind == "hosted-refused":
+            return web.json_response({"ok": False, "error": RUN_REFUSAL}, status=429)
+        if holding:
+            fixture.start = {"live": True, "at": datetime.now(UTC).isoformat(), "error": None}
+        else:
+            fixture.queue = queued()
+        return web.json_response({"ok": True, "started": True}, status=202)
+
+    async def issue_page(request: web.Request) -> web.Response:
+        return web.Response(text="<h1>The first issue</h1>", content_type="text/html")
+
+    @web.middleware
+    async def tell_queue(request: web.Request, handler):
+        response = await handler(request)
+        if request.path != "/api/onboarding/first-issue":
+            return response
+        answer = json.loads(response.text)
+        held = {"made": fixture.made, "unpublished": fixture.unpublished}
+        return web.json_response(answer | held | {"queue": fixture.queue, "start": fixture.start})
+
+    @web.middleware
+    async def root(request: web.Request, handler):
+        if request.path != "/":
+            return await handler(request)
+        fixture.roots += 1
+        raise web.HTTPFound(f"{PAGE}#first-issue")
+
     @web.middleware
     async def ask_sign_in(request: web.Request, handler):
         if not signed_in and request.method == "GET" and request.path.startswith("/api/"):
             raise web.HTTPFound("/login")
         return await handler(request)
+
+    @web.middleware
+    async def save_lane(request: web.Request, handler):
+        if (request.method, request.path) != ("POST", "/api/sources"):
+            return await handler(request)
+        body = await request.json()
+        if set(body) != {"name", "lane"}:
+            return await handler(request)
+        source = fixture.sources.sources.get(body["name"])
+        if not source:
+            refusal = {"ok": False, "reason": "source_missing", "error": "No such source."}
+            return web.json_response(refusal, status=404)
+        try:
+            fixture.sources.upsert(source.model_copy(update={"lane": body["lane"]}))
+        except RuntimeError as error:
+            return web.json_response({"ok": False, "error": str(error)}, status=502)
+        return web.json_response({"ok": True, "name": body["name"]})
 
     @web.middleware
     async def offer_feeds(request: web.Request, handler):
@@ -641,7 +732,10 @@ def add_hosted_routes(app: web.Application, fixture: Fixture, kind: str) -> None
         awaiting = not fixture.sources.sources
         return web.json_response({"awaiting": awaiting, "topics": topics, "feeds": FEEDS})
 
-    app.middlewares.extend([offer_feeds, ask_sign_in])
+    app.middlewares.extend([offer_feeds, ask_sign_in, tell_queue, root, save_lane])
+    app.router.add_post("/run", start_hosted_run)
+    app.router.add_post("/probe/run", run_becomes)
+    app.router.add_get(HOSTED_ISSUE, issue_page)
     app.router.add_post("/probe/session", sign)
     app.router.add_get("/api/account/mcp", read_token)
     app.router.add_post("/api/account/mcp", make_token)
@@ -676,7 +770,8 @@ def build_fixture(kind: str) -> Fixture:
     wizard with its import from an AI tool (`add_hosted_routes`), over an empty table:
     `hosted-largest` at the largest type size, `hosted-held` with an MCP token that manages
     sources and `hosted-read-only` with one that does not, `hosted-has-pick` with the first of
-    `PICKS` in the table, `hosted-first-issue` as `first-issue`, and `hosted-zh` as `zh-hant`.
+    `PICKS` in the table, `hosted-first-issue` as `first-issue`, `hosted-refused` as it with every
+    run refused, and `hosted-zh` as `zh-hant`.
     """
     if kind not in KINDS:
         raise ValueError(f"unknown fixture {kind!r}")
@@ -687,6 +782,7 @@ def build_fixture(kind: str) -> Fixture:
     if kind == "hosted-has-pick":
         table = {PICKS[0]["name"]: SourceConfig.model_validate(PICKS[0])}
     if kind.startswith(("first-issue", "hosted-first-issue")) or kind in (
+        "hosted-refused",
         "model-skipped",
         "no-timezone",
         "unlisted",
@@ -732,7 +828,8 @@ def build_fixture(kind: str) -> Fixture:
 
     server._app.middlewares.append(record_posts)
     if kind.startswith("hosted"):
-        add_hosted_routes(server._app, fixture, kind)
+        add_hosted_routes(server._app, fixture, kind, run_log)
+        return fixture
     ends = list(RUN_ENDS.get(kind, []))
 
     # The app Worker's `POST /run?period=&date=`, which the container does not
@@ -1227,19 +1324,50 @@ const openImport = async (id = "o-way-agent") => {
   press(id);
   await waitFor(() => dialogOpen() && sessionStorage.getItem(BASELINE), "the import dialog");
 };
-const tokenRead = () => waitFor(() => ["create", "replace"]
-  .some((one) => visible($(`#o-agent-${one}`))), "the token's state");
-const makeToken = async () => {
-  await tokenRead();
-  press("o-agent-create");
+const tokenRead = async () => {
+  await waitFor(() => performance.getEntriesByType("resource")
+    .some((e) => e.name.endsWith("/api/account/mcp")), "the token's state");
+  await sleep(100);
+};
+const tool = (index) => $$("#o-agent-tools button")[index].click();
+// With no token held, choosing a tool makes one; with one, it offers to go on.
+const makeToken = async (index = 0) => {
+  tool(index);
   await waitFor(() => $("#o-agent-token").textContent, "the token");
 };
+const chooseHeld = async (index = 0) => {
+  tool(index);
+  await waitFor(() => visible($("#o-agent-replace")), "the held token");
+};
+// The confirm screen, and a source's lanes on it or in the dialog, the chosen one starred.
+const confirmScreen = () => visible($("#o-lanes"));
+const toConfirm = () => waitFor(confirmScreen, "the confirm screen");
+const laneRows = () => $$(".lane-list li").filter(visible);
+const lanesOf = (name) => $$(".seg button",
+  laneRows().find((li) => $(".name", li).textContent === name));
+const lanes = (name) => lanesOf(name)
+  .map((el) => (el.getAttribute("aria-pressed") === "true" ? "*" : "") + el.textContent).join(" ");
+const setLane = (name, lane) => lanesOf(name).find((el) => el.textContent === lane).click();
+const agentTitle = () => $("#o-agent-title").textContent;
+// The last step's quiet page, what it says, and what becomes of the run it waits on.
+const waiting = () => visible($("#o-wait"));
+const waitSays = () => $("#o-wait-heading").textContent;
+const onWait = (words, ms = 8000) => waitFor(() => waiting() && waitSays() === words, words, ms);
+const runDoes = (what) => tell("/probe/run", what);
+// The sentences an element says outright, but for a message to copy: none of a fold's.
+const sentences = (el) => $$("p, li", el)
+  .filter((one) => visible(one) && !one.closest("details") && !one.matches(".agent-prompt"))
+  .filter((one) => !$("code, .btn, .name", one) && !one.closest(".lane-help, .agent-steps"))
+  .flatMap((one) => one.textContent.split(/[.!?](?:\\s|$)/)).filter((one) => one.trim());
+// What the quiet page must not show with it: the wizard's head, its step list, its buttons, a step.
+const loud = () => [".page-head", "#o-steps", ".step-nav", ".step"]
+  .filter((selector) => $$(selector).some(visible));
 const tell = (url, body) => fetch(url, {method: "POST",
   headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
 const agentAdds = (...entries) => tell("/probe/agent", entries);
 const agentSays = () => visible($("#o-agent-result")) ? $("#o-agent-result").textContent : "";
 const rowOf = (name) => $$("#o-agent-list li").find((li) => $(".name", li).textContent === name);
-const removeRow = (name) => [1, 2].forEach(() => $("button", rowOf(name)).click());
+const removeRow = (name) => [1, 2].forEach(() => $(".danger", rowOf(name)).click());
 const comeBack = () => window.dispatchEvent(new Event("focus"));
 const imported = () => $$("#o-agent-list .name").map((el) => el.textContent);
 const importOf = async (...entries) => {
@@ -4562,6 +4690,295 @@ def _table(*entries: dict) -> Callable[[Fixture], str | None]:
 
 
 _EN = translator("en")
+MAKING, CLOSE, READING, FAILED, LATER, DONE = (
+    json.dumps(_EN(f"onboarding.wait_{key}"))
+    for key in ("making", "close", "reading", "failed", "later", "done")
+)
+
+
+def at_clock(moment: datetime) -> str:
+    """A preload: the browser's clock opens at `moment` and runs on from there."""
+    return f"""{{
+const Real = Date;
+const now = () => {int(moment.timestamp() * 1000)} + performance.now();
+window.Date = class extends Real {{
+  constructor(...args) {{ if (args.length) super(...args); else super(now()); }}
+  static now() {{ return now(); }}
+}};
+}}"""
+
+
+def first_issue_answer(change: str) -> str:
+    """A preload: each GET /api/onboarding/first-issue is changed, as `data`, by `change`."""
+    return f"""{{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {{
+  const answer = await realFetch(input, init);
+  if (String(input) !== "/api/onboarding/first-issue") return answer;
+  const data = await answer.json();
+  {change}
+  return new Response(JSON.stringify(data), {{status: answer.status}});
+}};
+}}"""
+
+
+# The start's answer is lost, with the start itself or after it, as `sent` says.
+def start_cut_off(sent: bool) -> str:
+    return f"""{{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {{
+  if (!String(input).startsWith("/run")) return realFetch(input, init);
+  if ({json.dumps(sent)}) await realFetch(input, init);
+  throw new TypeError("cut off");
+}};
+}}"""
+
+
+_TO_START = """
+    await loaded();
+    await waitFor(() => visible($("#o-start")), "Start");
+"""
+_STARTED = (
+    _TO_START
+    + f"""
+    press("o-start");
+    await onWait({MAKING});
+    await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run queued");
+"""
+)
+
+_CHECKS += [
+    Check(
+        id="waiting-page-says-the-sources-are-read-before-the-run",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_TO_START
+        + f"""
+            await runDoes({{hold: true}});
+            press("o-start");
+            await onWait({MAKING});
+            await sleep(1200);
+            const note = $("#o-wait-note");
+            ctx.busy = [note.textContent, note.getAttribute("aria-busy"), visible(note)];
+            await runDoes({{hold: false}});
+            await waitFor(() => note.textContent === {CLOSE}, "the run queued", 8000);
+            ctx.after = note.getAttribute("aria-busy");
+        """,
+        script=f"""
+            expect(same(ctx.busy, [{READING}, "true", true]), `${{ctx.busy}}`);
+            expect(ctx.after === null, "still busy");
+        """,
+        # The start seems answered at once.
+        sabotage_preload=start_cut_off(False)
+        + first_issue_answer("data.queue = {live: true, queued_at: new Date().toISOString()};"),
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="start-becomes-the-waiting-page",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED
+        + """
+            ctx.focus = document.activeElement.id;
+            ctx.lines = [$("#o-wait-line").textContent];
+            await sleep(2100);
+            ctx.lines.push($("#o-wait-line").textContent);
+        """,
+        script="""
+            expect(!loud().length, `still shows: ${loud()}`);
+            expect(visible($(".site-bar")), "the site bar is gone");
+            expect(ctx.focus === "o-wait-heading", `focus: ${ctx.focus}`);
+            expect(ctx.lines.every((line) => /^0m \\d\\ds so far\\.$/.test(line))
+              && ctx.lines[0] !== ctx.lines[1], `${ctx.lines}`);
+            const pressable = $$("#o-wait .btn").filter(visible).map((el) => el.id);
+            expect(same(pressable, ["o-wait-agent"]), `${pressable}`);
+            expect(location.hash === "#first-issue", location.hash);
+            expect($("#o-finish").getAttribute("href") === "/", "Finish goes to Settings");
+        """,
+        sabotage="""$(".step-nav").hidden = false;""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="waiting-page-is-what-a-reload-and-a-new-tab-open",
+        fixture="hosted-first-issue",
+        path=(
+            f"{PAGE}#first-issue",
+            f"{PAGE}#first-issue",
+            PAGE,
+            f"{PAGE}#votes",
+            f"{PAGE}#sources/agent",
+        ),
+        act=f"""
+            if (!sessionStorage.getItem("probe-live")) await runDoes({{live: true}});
+            else await onWait({MAKING});
+            ctx.first = !sessionStorage.getItem("probe-live");
+            // All a new tab has of the one before it.
+            sessionStorage.clear();
+            sessionStorage.setItem("probe-live", "1");
+        """,
+        script="""
+            if (!ctx.first) {
+              expect(location.hash === "#first-issue", location.hash);
+              expect(!visible($("#o-start")) && !visible($("#o-opening")) && !loud().length,
+                `still shows: ${loud()}`);
+              const line = $("#o-wait-line").textContent;
+              expect(line.startsWith("1m "), line);
+              expect(!dialogOpen(), "the import dialog is over it");
+            }
+        """,
+        sabotage_preload=first_issue_answer("data.queue = null;"),
+    ),
+    Check(
+        id="waiting-page-opens-the-issue-by-itself",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED + """await runDoes({end: "ok"});""",
+        gestures=({"wait": 7000},),
+        script=f"""
+            expect(location.pathname === {json.dumps(HOSTED_ISSUE)}, location.href);
+            expect(document.body.textContent === "The first issue", "not the issue");
+        """,
+        sabotage_preload=first_issue_answer("data.made = false;"),
+    ),
+    Check(
+        id="waiting-page-links-an-issue-on-another-site",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED
+        + f"""
+            await runDoes({{end: "ok", url: "https://elsewhere.example/1"}});
+            await onWait({DONE});
+        """,
+        script="""
+            const read = $("#o-wait-read");
+            expect(visible(read) && read.href === "https://elsewhere.example/1", read.href);
+            expect(!visible($("#o-wait-line")) && !visible($("#o-wait-note")), "it still waits");
+        """,
+        sabotage="""$("#o-wait-read").href = "/";""",
+    ),
+    Check(
+        id="waiting-page-says-why-a-run-failed-and-tries-again",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED
+        + f"""
+            const told = () => [$("#o-wait-line").textContent, visible($("#o-wait-note")),
+              $$(".btn.primary").filter(visible).map((el) => el.textContent).join()];
+            // The run's end is stamped to the second.
+            await sleep(1100);
+            await runDoes({{end: "no_articles"}});
+            await onWait({FAILED});
+            ctx.none = told();
+            ctx.loud = loud();
+            press("o-wait-go");
+            await onWait({MAKING});
+            await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run queued");
+            await sleep(1100);
+            await runDoes({{end: "lost"}});
+            await onWait({FAILED});
+            ctx.lost = told();
+        """,
+        script=f"""
+            const again = {json.dumps(_EN("onboarding.try_again"))};
+            expect(same(ctx.none, [{json.dumps(_EN("onboarding.run_no_articles"))}, false, again]),
+              `${{ctx.none}}`);
+            expect(same(ctx.lost, [{json.dumps(_EN("onboarding.run_error"))}, false, again]),
+              `${{ctx.lost}}`);
+            expect(!ctx.loud.length, `still shows: ${{ctx.loud}}`);
+        """,
+        # Every run ends with no row of its own.
+        sabotage_preload=first_issue_answer("data.run = null;"),
+        receipt=_runs(ISSUE_RUN, ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="waiting-page-says-why-a-run-was-refused",
+        fixture="hosted-refused",
+        path=f"{PAGE}#first-issue",
+        act=_TO_START + f"""press("o-start"); await onWait({FAILED});""",
+        script=f"""
+            const line = $("#o-wait-line").textContent;
+            expect(line === {json.dumps(RUN_REFUSAL)}, line);
+            expect(visible($("#o-wait-go")), "no Try again");
+        """,
+        sabotage="""$("#o-wait-line").textContent = "";""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="waiting-page-waits-for-a-run-whose-start-was-cut-off",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        preload=start_cut_off(True),
+        act=_STARTED,
+        script=f"""expect(waitSays() === {MAKING}, waitSays());""",
+        sabotage_preload=start_cut_off(False),
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="waiting-page-says-the-session-expired-and-waits-on",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED
+        + f"""
+            const note = () => $("#o-wait-note").textContent;
+            await tell("/probe/session", false);
+            await waitFor(() => note() !== {CLOSE}, "the notice", 8000);
+            ctx.said = [note(), waitSays()];
+            await tell("/probe/session", true);
+            await waitFor(() => note() === {CLOSE}, "the notice going", 8000);
+        """,
+        script=f"""
+            const expired = {json.dumps(_EN("onboarding.session_expired"))};
+            expect(same(ctx.said, [expired, {MAKING}]), `${{ctx.said}}`);
+        """,
+        sabotage_preload="""{
+const realFetch = window.fetch;
+window.fetch = (input, init) => realFetch(input, {...init, redirect: "follow"});
+}""",
+    ),
+    *(
+        Check(
+            id=f"skipping-the-first-issue-names-the-next-hour-{part}",
+            fixture="hosted-first-issue",
+            path=f"{PAGE}#first-issue",
+            preload=at_clock(datetime(2026, 10, 20, hour, 30, tzinfo=TAIPEI)),
+            act=_TO_START + f"""press("o-skip"); await onWait({LATER});""",
+            script=f"""
+                const line = $("#o-wait-line").textContent;
+                expect(line === {json.dumps(_EN("onboarding.wait_next", time=time))}, line);
+                expect(location.pathname === "/onboarding"
+                  && location.hash === "#first-issue/later", location.href);
+                expect(!loud().length, `still shows: ${{loud()}}`);
+                expect(!visible($("#o-wait-note")), "it says a run is out");
+            """,
+            sabotage="""$("#o-wait-line").textContent = "";""",
+            receipt=_calls(VOTE_SIMILARITY_ON),
+        )
+        for part, hour, time in (("evening", 10, "20:00"), ("morning", 21, "08:00"))
+    ),
+    Check(
+        id="skipped-first-issue-can-be-made-after-a-reload",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue/later",
+        reload=True,
+        act=f"""
+            await onWait({LATER});
+            await openImport("o-wait-agent");
+            ctx.over = location.hash;
+            press("o-agent-close");
+            await sleep(100);
+            ctx.back = [location.hash, waitSays()];
+            press("o-wait-go");
+            await onWait({MAKING});
+        """,
+        script=f"""
+            expect(ctx.over === "#first-issue/later/agent"
+              && same(ctx.back, ["#first-issue/later", {LATER}]), `${{ctx.over}} ${{ctx.back}}`);
+            expect(location.hash === "#first-issue", location.hash);
+        """,
+        sabotage="""location.hash = "votes";""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+]
 _CHECKS += [
     Check(
         id="hosted-sources-opens-on-two-equal-ways",
@@ -4587,10 +5004,14 @@ _CHECKS += [
         path=f"{PAGE}#sources",
         act="await loaded(); await feedsDrawn();",
         script="""
-            expect(!$("#o-ways") && !$("#o-agent") && !$("#o-more"), "an import is in the page");
+            expect(!$("#o-ways") && !$("#o-agent") && !$("#o-more") && !$("#o-wait")
+              && !$("#o-lanes"),
+              "the hosted edition's parts are in the page");
             expect(topicsScreen() && visible($("#o-next")), "the topics are not the first screen");
             const asked = performance.getEntriesByType("resource").map((e) => e.name);
             expect(!asked.some((url) => /api\\/(account|sources)/.test(url)), `asked: ${asked}`);
+            location.hash = "sources/confirm";
+            await onStep("basics");
             location.hash = "sources/topics";
             await onStep("basics");
         """,
@@ -4639,7 +5060,7 @@ _CHECKS += [
             pick({B_PICK});
             ctx.one = $("#o-picked").textContent;
             press("o-next");
-            await onStep("votes");
+            await toConfirm();
         """,
         script="""
             expect(ctx.none.startsWith("0 ") && ctx.one.startsWith("1 "), `${ctx.none} ${ctx.one}`);
@@ -4657,13 +5078,23 @@ _CHECKS += [
         act="""
             await openImport();
             await tokenRead();
-            ctx.before = [$("#o-agent-state").textContent, $("#o-agent-next").disabled];
+            ctx.before = [agentView(), $("#o-agent-token").textContent, agentTitle(),
+              $$("#o-agent-tools button").map((el) => el.textContent).join()];
             await makeToken();
         """,
         script=f"""
-            expect(same(ctx.before, [{json.dumps(_EN("mcp_token.none"))}, true]),
-              `${{ctx.before}}`);
-            expect($("#o-agent-token").textContent === {json.dumps(MCP_TOKEN)}, "no token shown");
+            expect(same(ctx.before, {
+            json.dumps(
+                [
+                    "choose",
+                    "",
+                    _EN("onboarding.agent_title"),
+                    "Claude on the web,Claude Code",
+                ]
+            )
+        }), `${{ctx.before}}`);
+            expect(agentView() === "connect" && agentTitle() === "Connect Claude", agentTitle());
+            expect($("#o-agent-token").textContent === {json.dumps(MCP_TOKEN)}, "no token");
             const link = $("#o-agent-open");
             const url = new URL(link.href);
             expect(url.origin + url.pathname === "https://claude.ai/customize/connectors"
@@ -4672,11 +5103,16 @@ _CHECKS += [
               && url.searchParams.get("modal") === "add-custom-connector", link.href);
             expect(!link.href.includes("cyris_mcp_"), "the link holds the token");
             expect(link.target === "_blank" && link.rel.includes("noopener"), "not a new tab");
-            expect(!$("#o-agent-next").disabled, "Next is shut");
-            expect(!visible($("#o-agent-command")), "the Claude Code line shows on Claude web");
-            $('[data-tool="code"]').click();
+            expect(visible($("#o-agent-next")) && !$("#o-agent-next").disabled, "Next is shut");
+            expect(!visible($("#o-agent-command")), "the command shows for a tool with a page");
+            expect(!visible($("#o-agent-again")), "a first token says to remove an older one");
+            press("o-agent-back");
+            tool(1);
+            expect(agentTitle() === "Connect Claude Code", agentTitle());
             expect($("#o-agent-command").textContent.includes({json.dumps(MCP_TOKEN)})
-              && visible($("#o-agent-command")) && !visible(link), "no Claude Code line");
+              && visible($("#o-agent-command")) && !visible(link), "no command");
+            press("o-agent-next");
+            expect(agentView() === "ask" && agentTitle() === "Ask Claude Code", agentTitle());
         """,
         sabotage="""$("#o-agent-open").href += "&token=cyris_mcp_x";""",
         receipt=_tokens({"replace": False}),
@@ -4687,23 +5123,26 @@ _CHECKS += [
         path=f"{PAGE}#sources",
         act="""
             await openImport();
-            await tokenRead();
+            await chooseHeld();
             press("o-agent-replace");
             ctx.warned = $("#o-agent-result").textContent;
+            ctx.armed = $("#o-agent-replace").textContent;
         """,
         script=f"""
-            expect(ctx.warned === {json.dumps(_EN("mcp_token.replace_warning"))}, ctx.warned);
-            expect(!visible($("#o-agent-create")) && visible($("#o-agent-held")), "wrong state");
-            press("o-agent-next");
-            await onView("prompt");
+            expect(ctx.warned === {json.dumps(_EN("onboarding.agent_reconnect_warning"))}
+              && ctx.armed === {json.dumps(_EN("onboarding.agent_reconnect_confirm"))}, ctx.warned);
+            expect(visible($("#o-agent-go-on")) && !visible($("#o-agent-next"))
+              && !visible($("#o-agent-open")), "wrong state");
+            press("o-agent-go-on");
+            await onView("ask");
             expect(visible($("#o-agent-prompt-first")) && !visible($("#o-agent-prompt-more")),
               "not the first import's prompt");
-            press("o-agent-next");
-            await onView("wait");
             press("o-agent-back");
-            await onView("prompt");
+            await onView("connect");
+            press("o-agent-back");
+            await onView("choose");
         """,
-        sabotage="""$("#o-agent-next").disabled = true;""",
+        sabotage="""$("#o-agent-go-on").disabled = true;""",
         receipt=_tokens(),
     ),
     Check(
@@ -4712,9 +5151,9 @@ _CHECKS += [
         path=f"{PAGE}#sources",
         act="""
             await openImport();
-            await tokenRead();
-            ctx.shut = $("#o-agent-next").disabled;
-            ctx.state = $("#o-agent-state").textContent;
+            await chooseHeld();
+            ctx.shut = !visible($("#o-agent-next")) && !visible($("#o-agent-go-on"));
+            ctx.state = visible($("#o-agent-held")) && $("#o-agent-held").textContent;
             press("o-agent-replace");
             ctx.armed = $("#o-agent-replace").textContent;
             await sleep(100);
@@ -4724,10 +5163,12 @@ _CHECKS += [
         """,
         script=f"""
             expect(ctx.shut && ctx.early === "", `next shut: ${{ctx.shut}}, token: ${{ctx.early}}`);
-            expect(ctx.state.includes("read issues only"), ctx.state);
-            expect(ctx.armed === {json.dumps(_EN("mcp_token.confirm_replace"))}, ctx.armed);
-            expect(!$("#o-agent-next").disabled, "Next is still shut");
-            expect(visible($("#o-agent-readd")), "nothing says to add the connector again");
+            expect(ctx.state === {json.dumps(_EN("onboarding.agent_read_only"))}, ctx.state);
+            const confirm = {json.dumps(_EN("onboarding.agent_reconnect_confirm"))};
+            expect(ctx.armed === confirm, ctx.armed);
+            const next = $("#o-agent-next");
+            expect(visible(next) && !next.disabled, "Next is still shut");
+            expect(visible($("#o-agent-again")), "nothing says to remove the old one there");
         """,
         sabotage_preload=rewrite_post("/api/account/mcp", "body.replace = false;"),
         receipt=_tokens({"replace": True}),
@@ -4765,7 +5206,8 @@ window.fetch = async (input, init) => {
         act="""
             await openImport();
             await tokenRead();
-            press("o-agent-create");
+            tool(0);
+            await sleep(50);
             press("o-agent-close");
             await waitFor(() => window.__answered, "the late token");
             await sleep(100);
@@ -4791,7 +5233,7 @@ window.fetch = async (input, init) => {
             expect(count.textContent === {json.dumps(_EN("onboarding.agent_imported", count=2))},
               count.textContent);
             expect(count.getAttribute("role") === "status" && visible(count), "not announced");
-            expect($('[data-view="confirm"]').contains(document.activeElement), "focus was lost");
+            expect(document.activeElement.id === "o-agent-title", "focus was lost");
         """,
         sabotage_preload=NO_TIMER,
     ),
@@ -4811,7 +5253,7 @@ window.fetch = async (input, init) => {
             await onView("confirm", 2000);
         """,
         script=f"""
-            expect(ctx.behind === "connect", `read behind another tab: ${{ctx.behind}}`);
+            expect(ctx.behind === "choose", `read behind another tab: ${{ctx.behind}}`);
             expect(same(imported(), [{A_PICK}]), `${{imported()}}`);
         """,
         sabotage_preload=DEAF_TO_RETURN,
@@ -4846,7 +5288,7 @@ window.fetch = async (input, init) => {
             await waitFor(topicsScreen, "the topics");
             {_pick(PICKS[0])}
             press("o-next");
-            await onStep("votes");
+            await toConfirm();
             location.hash = "sources";
             await openImport();
             await sleep(300);
@@ -4854,7 +5296,7 @@ window.fetch = async (input, init) => {
             await importOf({B_PICK});
         """,
         script=f"""
-            expect(ctx.before === "connect", `${{ctx.before}}`);
+            expect(ctx.before === "choose", `${{ctx.before}}`);
             expect(same(imported(), [{B_PICK}]), `${{imported()}}`);
         """,
         # Stored under a name the page did not note as the reader's own.
@@ -4866,16 +5308,17 @@ window.fetch = async (input, init) => {
         path=f"{PAGE}#sources",
         act=f"""
             await openImport();
+            await chooseHeld();
             await importOf({A_PICK});
             press("o-agent-more");
-            await onView("prompt");
+            await onView("ask");
             comeBack();
             await sleep(300);
             ctx.stayed = agentView();
             await importOf({B_PICK});
         """,
         script=f"""
-            expect(ctx.stayed === "prompt", "an import already seen took the prompt away");
+            expect(ctx.stayed === "ask", "an import already seen took the message away");
             expect(same(imported(), [{A_PICK}, {B_PICK}]), `${{imported()}}`);
         """,
         sabotage="""$("#o-agent-list").lastElementChild.remove();""",
@@ -4886,8 +5329,9 @@ window.fetch = async (input, init) => {
         path=f"{PAGE}#sources",
         act=f"""
             await openImport();
+            await chooseHeld();
             await importOf({A_PICK}, {B_PICK});
-            const button = () => $("#o-agent-list button");
+            const button = () => $("#o-agent-list .danger");
             button().focus();
             button().click();
             ctx.armed = button().textContent;
@@ -4898,7 +5342,7 @@ window.fetch = async (input, init) => {
             ctx.focus = document.activeElement === button();
             button().click();
             button().click();
-            await onView("wait");
+            await onView("ask");
             comeBack();
             await sleep(500);
         """,
@@ -4906,7 +5350,7 @@ window.fetch = async (input, init) => {
             expect(ctx.armed === {json.dumps(_EN("onboarding.agent_remove_confirm"))}, ctx.armed);
             expect(ctx.one === 2, "one press removed it");
             expect(ctx.focus, "focus did not go to the next source");
-            expect(agentView() === "wait" && !imported().length,
+            expect(agentView() === "ask" && !imported().length,
               `${{agentView()}}: ${{imported()}}`);
         """,
         sabotage_preload=DELETE_UNSENT,
@@ -4943,8 +5387,8 @@ window.fetch = async (input, init) => {
         act=f"""
             await loaded();
             await waitFor(() => visible($("#o-more")), "the block");
-            ctx.none = [visible($("#o-none-line")), visible($("#o-more-line")),
-              visible($("#o-more-self")), visible($("#o-start"))];
+            ctx.none = [visible($("#o-more-self")), visible($("#o-start")), visible($("#o-skip")),
+              visible($("#o-finish")), waiting()];
             await openImport("o-more-agent");
             ctx.prompt = [$("#o-agent-prompt-first").hidden, $("#o-agent-prompt-more").hidden];
             ctx.hash = location.hash;
@@ -4953,11 +5397,11 @@ window.fetch = async (input, init) => {
             await waitFor(() => visible($("#o-start")), "Start");
         """,
         script="""
-            expect(same(ctx.none, [true, false, true, false]), `${ctx.none}`);
+            expect(same(ctx.none, [true, false, false, false, false]), `${ctx.none}`);
             expect(same(ctx.prompt, [true, false]), "not the prompt for more");
             expect(ctx.hash === "#first-issue/agent" && location.hash === "#first-issue",
               `${ctx.hash} ${location.hash}`);
-            expect(!visible($("#o-more")) && visible($("#o-issue-plan")), "the plan is not read");
+            expect(!visible($("#o-more")), "the step still asks for sources");
             expect(same(shownSteps(), ["first-issue"]), `${shownSteps()}`);
         """,
         sabotage="""$("#o-more").hidden = false;""",
@@ -4979,38 +5423,36 @@ window.fetch = async (input, init) => {
         id="import-leaves-a-running-first-issue-alone",
         fixture="hosted-first-issue",
         path=f"{PAGE}#first-issue",
-        act="""
+        act=f"""
             await loaded();
             await waitFor(() => visible($("#o-start")), "Start");
-            ctx.ready = visible($("#o-more"));
             press("o-start");
-            await waitFor(() => notice().textContent.startsWith(BUILDING), "the run");
-            await openImport("o-more-agent");
-            ctx.running = notice().textContent;
+            await onWait({MAKING});
+            $("#o-wait-agent").focus();
+            await openImport("o-wait-agent");
+            ctx.hash = location.hash;
             press("o-agent-close");
             await sleep(100);
-            $("#o-more-agent").focus();
-            await openImport("o-more-agent");
+            ctx.closed = [waiting(), waitSays(), document.activeElement.id, location.hash];
+            await openImport("o-wait-agent");
+            await runDoes({{end: "ok"}});
+            await sleep(6500);
+            ctx.open = [dialogOpen(), location.pathname];
             press("o-agent-close");
             await sleep(100);
-            ctx.closed = [notice().textContent.startsWith(BUILDING) && visible(notice()),
-              document.activeElement.id, visible($("#o-start"))];
-            press("o-more-agent");
-            await waitFor(dialogOpen, "the dialog");
-            ctx.out = notice().textContent.startsWith(BUILDING);
-            await waitFor(() => notice().textContent.includes("published"), "the end", RUN_READ);
-            ctx.ended = dialogOpen();
-            press("o-agent-close");
-        """.replace("BUILDING", json.dumps(BUILDING)).replace("RUN_READ", str(RUN_READ_MS)),
-        script="""
-            expect(!ctx.ready, "the block shows before the run");
-            expect(ctx.running.startsWith("Building"), ctx.running);
-            expect(same(ctx.closed, [true, "o-more-agent", false]), `${ctx.closed}`);
-            expect(ctx.out, "the run ended before the dialog opened again");
-            expect(ctx.ended, "the run's end shut the dialog");
-            expect(visible(notice()) && visible($("#o-more-line")), "the end or the block is gone");
         """,
-        sabotage="""notice().hidden = true;""",
+        script=f"""
+            expect(ctx.hash === "#first-issue/agent", ctx.hash);
+            expect(same(ctx.closed, [true, {MAKING}, "o-wait-agent", "#first-issue"]),
+              `${{ctx.closed}}`);
+            expect(same(ctx.open, [true, "/onboarding"]), `${{ctx.open}}`);
+            expect(waitSays() === {DONE} && location.pathname === "/onboarding", waitSays());
+            const read = $("#o-wait-read");
+            expect(visible(read) && read.getAttribute("href").endsWith({json.dumps(HOSTED_ISSUE)}),
+              "no way to read it");
+            expect(!loud().length, `still shows: ${{loud()}}`);
+        """,
+        sabotage="""$("#o-wait-read").hidden = true;""",
         receipt=_runs(ISSUE_RUN, settings=ON),
     ),
     Check(
@@ -5099,35 +5541,77 @@ window.fetch = async (input, init) => {
                 ctx.problems.push(`${{what}}: ${{box.scrollWidth}}`);
               if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight)
                 ctx.problems.push(`${{what}}: outside the window`);
-              $$("#o-agent .btn").filter(visible).map(tapProblem).filter(Boolean)
+              $$("#o-agent .btn").filter((el) => visible(el) && !el.closest("details"))
+                .map(tapProblem).filter(Boolean)
                 .forEach((problem) => ctx.problems.push(`${{what}}: ${{problem}}`));
+              const said = sentences(box);
+              if (said.length > 2) ctx.problems.push(`${{what}} says ${{said.length}}: ${{said}}`);
+              const heads = $$("h1, h2, h3", box).filter(visible).length;
+              if (heads !== 1) ctx.problems.push(`${{what}}: ${{heads}} headings`);
+              if ($$("details[open]", box).some(visible)) ctx.problems.push(`${{what}}: open`);
+              if ($$("details", box).filter(visible).length > 1)
+                ctx.problems.push(`${{what}}: more than one fold`);
+              if ($$(".btn.primary", box).filter(visible).length > 1)
+                ctx.problems.push(`${{what}}: more than one primary`);
             }};
             const page = overflow("the ways");
             if (page) ctx.problems.push(page);
             await openImport();
-            await tokenRead();
             ctx.look = look;
-            look("connect");
+            look("choose");
             await makeToken();
-            look("token");
-            $('[data-tool="code"]').click();
+            look("connect");
+            press("o-agent-back");
+            tool(1);
             look("command");
             press("o-agent-next");
-            look("prompt");
-            press("o-agent-next");
-            look("wait");
+            look("ask");
             await importOf({A_PICK}, {B_PICK});
         """,
         script="""
             ctx.look("confirm");
             expect(!ctx.problems.length, ctx.problems.join("; "));
-            $("#o-agent [data-view='connect']").hidden = false;
-            $$("#o-agent .seg button").forEach((b) => {
-              const { height } = b.getBoundingClientRect();
-              expect(height >= 44, `the tool choice is ${height}px high`);
-            });
         """,
-        sabotage="""$("#o-agent").style.minWidth = "600px";""",
+        sabotage="""const more = document.createElement("p");
+            more.textContent = "One thing. And another. And a third.";
+            $("#o-agent-list").before(more);""",
+    ),
+    Check(
+        id="fits-waiting-page-375",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        width=375,
+        act=f"""
+            await loaded();
+            await waitFor(() => visible($("#o-start")), "Start");
+            ctx.problems = [];
+            ctx.look = (what) => {{
+              const page = overflow(what);
+              if (page) ctx.problems.push(page);
+              $$("#o-wait .btn").filter(visible).map(tapProblem).filter(Boolean)
+                .forEach((problem) => ctx.problems.push(`${{what}}: ${{problem}}`));
+              const said = sentences($("#o-wait"));
+              if (said.length > 2) ctx.problems.push(`${{what}} says ${{said.length}}: ${{said}}`);
+              const heads = $$("h1, h2, h3").filter(visible).length;
+              if (heads !== 1) ctx.problems.push(`${{what}}: ${{heads}} headings`);
+              if ($$(".btn.primary").filter(visible).length > 1)
+                ctx.problems.push(`${{what}}: more than one primary`);
+            }};
+            press("o-skip");
+            await onWait({LATER});
+            ctx.look("later");
+            press("o-wait-go");
+            await onWait({MAKING});
+            await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run queued");
+            ctx.look("making");
+            await runDoes({{end: "no_articles"}});
+            await onWait({FAILED});
+        """,
+        script="""
+            ctx.look("failed");
+            expect(!ctx.problems.length, ctx.problems.join("; "));
+        """,
+        sabotage="""$("#o-wait-line").textContent = "One thing. And another. And a third.";""",
     ),
 ]
 # The page's calls, by method and path, in `window.__calls`.
@@ -5157,6 +5641,12 @@ Object.defineProperty(navigator, "clipboard", {value: {writeText: async (text) =
   window.__copied.push(text);
 }}});
 }"""
+# The connect link's page is named, not opened.
+OPENED = """addEventListener("click", (event) => {
+  if (event.target.id !== "o-agent-open") return;
+  event.preventDefault();
+  window.__opened = event.target.href;
+}, true);"""
 # The visits of one tab, counted: the third is a reload.
 THIRD_IS_RELOAD = """try {
   const visit = Number(sessionStorage.getItem("probe-visit")) + 1;
@@ -5175,13 +5665,14 @@ _CHECKS += [
         path=f"{PAGE}#sources",
         act=f"""
             await openImport();
+            await chooseHeld();
             await importOf({A_PICK});
             press("o-agent-more");
-            await onView("prompt");
+            await onView("ask");
             ctx.prompts = [visible($("#o-agent-prompt-first")), visible($("#o-agent-prompt-more"))];
             ctx.offered = [visible($("#o-agent-see")) && $("#o-agent-see").textContent];
-            press("o-agent-next");
-            await onView("wait");
+            press("o-agent-back");
+            await onView("connect");
             ctx.offered.push(visible($("#o-agent-see")) && $("#o-agent-see").textContent);
         """,
         script=f"""
@@ -5207,7 +5698,7 @@ _CHECKS += [
             }} else if (window.__visit === 2) {{
               {_pick(PICKS[0])}
               press("o-next");
-              await onStep("votes");
+              await toConfirm();
             }} else {{
               await openImport();
               await sleep(500);
@@ -5215,7 +5706,7 @@ _CHECKS += [
             }}
         """,
         script="""
-            if (window.__visit === 3) expect(ctx.view === "connect", `${ctx.view}: ${imported()}`);
+            if (window.__visit === 3) expect(ctx.view === "choose", `${ctx.view}: ${imported()}`);
         """,
         # The first visit's empty baseline, kept as it was.
         sabotage_preload="""try {
@@ -5231,13 +5722,13 @@ _CHECKS += [
             await loaded(); await feedsDrawn();
             {_pick(PICKS[0])}
             press("o-next");
-            await onStep("votes");
+            await toConfirm();
             location.hash = "#sources";
             await openImport();
             await sleep(500);
             ctx.view = agentView();
         """,
-        script="""expect(ctx.view === "connect", `${ctx.view}: ${imported()}`);""",
+        script="""expect(ctx.view === "choose", `${ctx.view}: ${imported()}`);""",
         sabotage="""ctx.view = "confirm";""",
         receipt=_table(PICKS[0]),
     ),
@@ -5250,23 +5741,25 @@ _CHECKS += [
         act=f"""
             await loaded();
             press("o-way-agent");
-            await tokenRead();
+            await waitFor(dialogOpen, "the dialog");
+            await chooseHeld();
+            comeBack();
             await waitFor(agentSays, "the notice");
-            ctx.shut = [$("#o-agent-next").disabled, agentSays()];
+            ctx.shut = [$("#o-agent-go-on").disabled, agentSays()];
             $("#o-agent-result").textContent = "Copied.";
             comeBack();
             await sleep(500);
             ctx.again = agentSays();
             window.__fail = false;
             comeBack();
-            await waitFor(() => !$("#o-agent-next").disabled, "Next");
+            await waitFor(() => !$("#o-agent-go-on").disabled, "the way on");
             ctx.quiet = agentSays();
             await importOf({A_PICK});
         """,
         script=f"""
             const words = {json.dumps(_EN("onboarding.agent_sources_unread"))};
             expect(same(ctx.shut, [true, words]), `${{ctx.shut}}`);
-            expect(ctx.again === words, `another notice hides why Next is shut: ${{ctx.again}}`);
+            expect(ctx.again === words, `another notice hides why it is shut: ${{ctx.again}}`);
             expect(ctx.quiet === "", ctx.quiet);
         """,
         sabotage_preload="window.__fail = false;",
@@ -5281,6 +5774,7 @@ _CHECKS += [
             await loaded(); await feedsDrawn();
             window.__fail = true;
             press("o-way-agent");
+            await waitFor(dialogOpen, "the dialog");
             await tokenRead();
             await agentAdds({A_PICK});
             window.__fail = false;
@@ -5298,9 +5792,9 @@ _CHECKS += [
         act=f"""
             await openImport();
             await importOf({A_PICK}, {B_PICK});
-            $("button", rowOf({A_PICK})).focus();
+            $(".danger", rowOf({A_PICK})).focus();
             removeRow({A_PICK});
-            ctx.disabled = $("button", rowOf({A_PICK})).disabled;
+            ctx.disabled = $(".danger", rowOf({A_PICK})).disabled;
             removeRow({A_PICK});
             await waitFor(() => imported().length === 1, "the removal");
             await sleep(600);
@@ -5309,7 +5803,7 @@ _CHECKS += [
             expect(ctx.disabled, "Remove can be pressed again");
             const sent = window.__calls.filter((call) => call.startsWith("DELETE")).length;
             expect(sent === 1, `${{sent}} removals sent`);
-            expect(document.activeElement === $("button", rowOf({B_PICK})), "focus was lost");
+            expect(document.activeElement === $(".danger", rowOf({B_PICK})), "focus was lost");
         """,
         sabotage_preload=NEVER_DISABLED,
         receipt=_table(PICKS[1]),
@@ -5359,7 +5853,7 @@ window.fetch = async (input, init) => {
         act=f"""
             await openImport();
             await importOf({A_PICK});
-            const button = $("button", rowOf({A_PICK}));
+            const button = $(".danger", rowOf({A_PICK}));
             button.click();
             ctx.words = [button.textContent];
             await sleep(3300);
@@ -5384,7 +5878,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         id="import-copies-the-token-the-command-and-the-prompt",
         fixture="hosted",
         path=f"{PAGE}#sources",
-        preload=CLIPBOARD,
+        preload=CLIPBOARD + OPENED,
         act="""
             await openImport();
             await makeToken();
@@ -5393,17 +5887,29 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
               await sleep(50);
               return agentSays();
             };
-            ctx.said = [await copy()];
-            $('[data-tool="code"]').click();
+            press("o-agent-open");
+            await sleep(50);
+            ctx.said = [agentSays()];
+            ctx.opened = [window.__opened, $("#o-agent-trouble").open];
+            window.__deny = true;
+            press("o-agent-open");
+            await sleep(50);
+            ctx.failed = [agentSays(), $("#o-agent-trouble").open, visible($("#o-agent-token"))];
+            window.__deny = false;
+            press("o-agent-back");
+            tool(1);
             ctx.said.push(await copy());
             press("o-agent-next");
-            await onView("prompt");
+            await onView("ask");
             ctx.said.push(await copy());
             window.__deny = true;
             ctx.said.push(await copy());
         """,
         script=f"""
             const [ok, no] = {json.dumps([_EN("mcp_token.copied"), _EN("mcp_token.copy_failed")])};
+            expect(ctx.opened[0].startsWith("https://claude.ai/") && !ctx.opened[1],
+              `${{ctx.opened}}`);
+            expect(same(ctx.failed, [no, true, true]), `${{ctx.failed}}`);
             expect(same(ctx.said, [ok, ok, ok, no]), `${{ctx.said}}`);
             const wanted = [{json.dumps(MCP_TOKEN)}, $("#o-agent-command").textContent,
               {json.dumps(_EN("onboarding.agent_prompt_first"))}];
@@ -5428,7 +5934,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
             await importOf({A_PICK});
         """,
         script=f"""
-            expect(ctx.view === "connect", `${{ctx.view}}`);
+            expect(ctx.view === "choose", `${{ctx.view}}`);
             expect(same(imported(), [{A_PICK}]), `${{imported()}}`);
         """,
         sabotage_preload="""{
@@ -5447,13 +5953,20 @@ window.fetch = async (input, init) => {
         act="""
             await openImport();
             await tokenRead();
-            press("o-agent-create");
-            press("o-agent-create");
+            tool(0);
+            tool(0);
             await waitFor(() => $("#o-agent-token").textContent, "the token");
             await sleep(300);
         """,
         script="""expect(visible($("#o-agent-issued")), "no token shown");""",
-        sabotage_preload=NEVER_DISABLED,
+        sabotage_preload="""{
+const realFetch = window.fetch;
+window.fetch = (input, init) => {
+  const made = String(input) === "/api/account/mcp" && init && init.method === "POST";
+  const answer = realFetch(input, init);
+  return made ? answer.then((first) => realFetch(input, init).then(() => first)) : answer;
+};
+}""",
         receipt=_tokens({"replace": False}),
     ),
     Check(
@@ -5542,11 +6055,11 @@ window.fetch = (input, init) => realFetch(input, {...init, redirect: "follow"});
             await openImport();
             await tokenRead();
             await tell("/api/account/mcp", {replace: false});
-            press("o-agent-create");
+            tool(0);
             await waitFor(() => visible($("#o-agent-replace")) && agentSays(), "the refusal");
         """,
         script=f"""
-            expect(agentSays() === {json.dumps(_EN("onboarding.agent_token_taken"))}, agentSays());
+            expect(agentSays() === {json.dumps(_EN("onboarding.agent_key_taken"))}, agentSays());
         """,
         sabotage="""$("#o-agent-result").textContent = "Reload this page.";""",
     ),
@@ -5616,18 +6129,792 @@ window.fetch = (input, init) => realFetch(input, {...init, redirect: "follow"});
         """,
         script="""
             for (const name of ["b", "c", "d"]) {
-              const told = $("button", rowOf(name)).getAttribute("aria-describedby");
+              const told = $(".danger", rowOf(name)).getAttribute("aria-describedby");
               expect(document.getElementById(told).textContent === name, `${name}: ${told}`);
             }
         """,
         sabotage="""$(".name", rowOf("d")).id = $(".name", rowOf("c")).id;
-            $("button", rowOf("d")).setAttribute("aria-describedby", $(".name", rowOf("c")).id);""",
+            $(".danger", rowOf("d"))
+              .setAttribute("aria-describedby", $(".name", rowOf("c")).id);""",
     ),
+]
+_CHECKS += [
+    Check(
+        id="waiting-page-stays-when-the-issue-was-made-and-not-published",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED + """await sleep(1100); await runDoes({end: "publish_failed"});""",
+        gestures=({"wait": 9000},),
+        script=f"""
+            expect(waitSays() === {FAILED}, waitSays());
+            const line = $("#o-wait-line").textContent;
+            expect(line === {json.dumps(_EN("onboarding.run_publish_failed"))}, line);
+            press("o-wait-go");
+            await onWait({MAKING});
+            await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run queued");
+        """,
+        sabotage_preload=first_issue_answer("data.made ||= data.unpublished;"),
+        receipt=lambda fixture: (
+            None
+            if not fixture.roots and len(fixture.runs) == 2
+            else f"visits of /: {fixture.roots}, runs: {fixture.runs}"
+        ),
+    ),
+    Check(
+        id="waiting-page-fails-on-an-issue-stored-and-never-published",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        preload=first_issue_answer("data.unpublished = true;"),
+        act=f"""await onWait({FAILED});""",
+        script="""expect(visible($("#o-wait-go")), "no Try again");""",
+        sabotage_preload=first_issue_answer("data.unpublished = false;"),
+    ),
+    Check(
+        id="waiting-page-is-what-a-reload-while-the-sources-are-read-opens",
+        fixture="hosted-first-issue",
+        path=(f"{PAGE}#first-issue", f"{PAGE}#first-issue", PAGE),
+        act=f"""
+            if (!sessionStorage.getItem("probe-started")) {{
+              sessionStorage.setItem("probe-started", "1");
+              // An older run's failure is not this start's.
+              await runDoes({{live: true}});
+              await runDoes({{end: "lost"}});
+              await runDoes({{hold: true}});
+              await loaded();
+              const startable = () => visible($("#o-start")) || visible($("#o-wait-go"));
+              await waitFor(startable, "a start", 8000);
+              press(visible($("#o-start")) ? "o-start" : "o-wait-go");
+            }}
+            await onWait({MAKING});
+            await waitFor(() => $("#o-wait-note").textContent === {READING}, "the notice");
+            await sleep(500);
+        """,
+        script="""
+            expect(!visible($("#o-wait-go")) && !visible($("#o-start")), "it offers to start");
+        """,
+        sabotage_preload=first_issue_answer("data.start = null;"),
+        receipt=lambda fixture: None if len(fixture.runs) == 1 else f"runs: {fixture.runs}",
+    ),
+    Check(
+        id="waiting-page-says-why-a-start-queued-no-run",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_TO_START
+        + f"""
+            await runDoes({{hold: true}});
+            press("o-start");
+            await onWait({MAKING});
+            await sleep(500);
+            await runDoes({{refuse: {json.dumps(_EN("onboarding_api.start_late"))}}});
+            await onWait({FAILED});
+        """,
+        script=f"""
+            const line = $("#o-wait-line").textContent;
+            expect(line === {json.dumps(_EN("onboarding_api.start_late"))}, line);
+        """,
+        sabotage_preload=first_issue_answer("if (data.start) data.start.error = null;"),
+    ),
+    Check(
+        id="waiting-page-waits-for-a-start-that-arrives-after-it-was-cut-off",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        preload=start_cut_off(False),
+        act=_TO_START
+        + f"""
+            press("o-start");
+            await onWait({MAKING});
+            await sleep(1500);
+            ctx.cut = waitSays();
+            await runDoes({{live: true}});
+            await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run", 8000);
+        """,
+        script=f"""expect(ctx.cut === {MAKING}, ctx.cut);""",
+        sabotage_preload=first_issue_answer("data.queue = null;"),
+    ),
+    Check(
+        id="waiting-page-gives-up-on-a-start-that-never-arrived",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        preload=start_cut_off(False),
+        act=_TO_START
+        + f"""
+            press("o-start");
+            await onWait({MAKING});
+            await sleep(500);
+            const real = Date.now;
+            Date.now = () => real() + 16000;
+            await onWait({FAILED});
+        """,
+        script="""expect(visible($("#o-wait-go")), "no Try again");""",
+        sabotage_preload=first_issue_answer(
+            "data.queue = {live: true, queued_at: new Date().toISOString()};"
+        ),
+    ),
+    Check(
+        id="skipped-first-issue-becomes-the-waiting-page-when-its-run-starts",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue/later",
+        act=f"""
+            await onWait({LATER});
+            await runDoes({{live: true}});
+            await onWait({MAKING});
+            ctx.line = $("#o-wait-line").textContent;
+        """,
+        script="""expect(ctx.line.startsWith("1m "), ctx.line);""",
+        sabotage_preload=first_issue_answer("data.queue = null;"),
+    ),
+    Check(
+        id="skipped-first-issue-is-read-again-on-coming-back",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue/later",
+        preload=NO_TIMER,
+        act=f"""
+            await onWait({LATER});
+            await runDoes({{live: true}});
+            comeBack();
+            await onWait({MAKING}, 2000);
+        """,
+        script=f"""expect(waitSays() === {MAKING}, waitSays());""",
+        sabotage_preload=DEAF_TO_RETURN,
+    ),
+]
+_CHECKS += [
+    Check(
+        id="import-whose-token-was-lost-leads-with-connecting-again",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload="""{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {
+  const answer = await realFetch(input, init);
+  if (init && init.method === "POST" && String(input) === "/api/account/mcp") {
+    throw new TypeError("lost");
+  }
+  return answer;
+};
+}""",
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(1);
+            await waitFor(() => visible($("#o-agent-retry")), "Try again");
+            press("o-agent-retry");
+            await waitFor(() => visible($("#o-agent-replace")), "the held token");
+        """,
+        script=f"""
+            const [again, goOn] = [$("#o-agent-replace"), $("#o-agent-go-on")];
+            expect(again.getBoundingClientRect().top < goOn.getBoundingClientRect().top,
+              "going on leads");
+            expect(!goOn.matches(".primary"), "going on is the main choice");
+            const said = $("#o-agent-held").textContent;
+            expect(said === {json.dumps(_EN("onboarding.agent_key_lost"))}, said);
+        """,
+        sabotage="""$("#o-agent-replace").before($("#o-agent-go-on"));""",
+        receipt=_tokens({"replace": False}),
+    ),
+    Check(
+        id="import-reconnects-a-command-tool-by-removing-it-first",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CLIPBOARD,
+        act="""
+            await openImport();
+            await chooseHeld(1);
+            press("o-agent-replace");
+            press("o-agent-replace");
+            await waitFor(() => visible($("#o-agent-command")), "the command");
+            $$("#o-agent [data-copy]").find(visible).click();
+            await sleep(50);
+        """,
+        script="""
+            expect(same(window.__copied, ["claude mcp remove cyris"]), String(window.__copied));
+            expect($("#o-agent-removal").getBoundingClientRect().top
+              < $("#o-agent-command").getBoundingClientRect().top, "it is not first");
+        """,
+        sabotage="""$("#o-agent-command").closest("ol").append($("#o-agent-remove-first"));""",
+        receipt=_tokens({"replace": True}),
+    ),
+    *(
+        Check(
+            id=f"import-says-connection-key-and-never-token-{fixture}",
+            fixture=fixture,
+            path=f"{PAGE}#sources",
+            act="""
+                await openImport();
+                await tokenRead();
+                ctx.said = [];
+                const heard = () => ctx.said.push($("#o-agent").innerText);
+                new MutationObserver(heard).observe($("#o-agent"),
+                  {subtree: true, childList: true, characterData: true, attributes: true});
+                $$("#o-agent details").forEach((el) => { el.open = true; });
+                heard();
+                for (const index of [0, 1]) {
+                  tool(index);
+                  await waitFor(() => visible($("#o-agent-next")) || visible($("#o-agent-replace")),
+                    "the connection");
+                  if (visible($("#o-agent-replace"))) press("o-agent-replace");
+                  await sleep(100);
+                  heard();
+                  press("o-agent-back");
+                }
+            """,
+            script="""
+                const said = ctx.said.join(" ");
+                expect(!/token/i.test(said), said.match(/.{20}token.{20}/i)?.[0] ?? "token");
+                expect(/connection key/i.test(said), "nothing names the key");
+            """,
+            sabotage="""ctx.said.push("Copy the token here");""",
+        )
+        for fixture in ("hosted", "hosted-held", "hosted-read-only")
+    ),
+]
+FOLLOWED, LETTER = "Followed", "A letter"
+C_FOLLOWED = json.dumps(FOLLOWED)
+
+
+def holds_lanes(fixture: Fixture) -> None:
+    """The table holds one source of each lane, and a newsletter; a write of the read one is
+    turned down once."""
+    fixture.sources.sources.update(
+        {
+            PICKS[0]["name"]: SourceConfig.model_validate({**PICKS[0], "lane": "skim"}),
+            PICKS[1]["name"]: SourceConfig.model_validate({**PICKS[1], "lane": "read"}),
+            FOLLOWED: SourceConfig(name=FOLLOWED, url="https://e.test/feed", lane="follow"),
+            LETTER: SourceConfig(name=LETTER, type="newsletter", email_match="a@e.test"),
+        }
+    )
+    fixture.sources.refuse.add(PICKS[1]["name"])
+
+
+def lane_body(entry: dict, lane: str) -> dict:
+    """What a changed lane posts: the source's key and the lane, nothing else."""
+    return {"name": entry["name"], "lane": lane}
+
+
+def _bodies(*wanted: dict) -> Callable[[Fixture], str | None]:
+    """A receipt: POST /api/sources took exactly these bodies."""
+    return lambda fixture: None if fixture.posted == list(wanted) else f"posted: {fixture.posted}"
+
+
+# A sabotage: every choice of a lane is sent whether or not it was made.
+CHANGES_EVERY_LANE = """addEventListener("click", (event) => {
+  if (!["o-next", "o-agent-confirm"].includes(event.target.id)) return;
+  document.querySelectorAll(".lane-list li").forEach((li) =>
+    li.querySelectorAll(".seg button")[1].click());
+}, true);"""
+FIFTY = json.dumps(
+    [
+        {"name": f"A source with quite a long name, number {n}", "type": "rss", "lane": "skim"}
+        | {"url": f"https://e.test/{n}"}
+        for n in range(50)
+    ]
+)
+_CONFIRMING = """
+    await loaded();
+    await toConfirm();
+"""
+
+_CHECKS += [
+    Check(
+        id="confirm-follows-a-hand-pick-and-sends-no-unchanged-lane",
+        fixture="hosted",
+        path=f"{PAGE}#sources/topics",
+        act=f"""
+            await loaded(); await feedsDrawn();
+            {_pick(PICKS[0])}
+            press("o-next");
+            await toConfirm();
+            ctx.hash = location.hash;
+            ctx.heading = document.activeElement.textContent;
+            ctx.rows = laneRows().length;
+            ctx.lanes = lanes({A_PICK});
+            const group = laneRows()[0].querySelector("[role=group]");
+            ctx.label = document.getElementById(group.getAttribute("aria-labelledby")).textContent;
+            press("o-back");
+            await waitFor(feedsScreen, "the feeds");
+            ctx.shown = confirmScreen() || $("#o-sources-heading").textContent;
+            press("o-next");
+            await toConfirm();
+            press("o-next");
+            await onStep("votes");
+        """,
+        script=f"""
+            const heading = {json.dumps(_EN("onboarding.agent_confirm_heading"))};
+            expect(ctx.hash === "#sources/confirm", ctx.hash);
+            expect(ctx.heading === heading, ctx.heading);
+            expect(ctx.rows === 1 && ctx.lanes === "*skim read", `${{ctx.rows}} ${{ctx.lanes}}`);
+            expect(ctx.label === {A_PICK}, ctx.label);
+            expect(ctx.shown === {json.dumps(_EN("onboarding.sources_heading"))}, ctx.shown);
+        """,
+        sabotage_preload=CHANGES_EVERY_LANE,
+        receipt=_bodies(as_posted(PICKS[0])),
+    ),
+    Check(
+        id="confirm-is-passed-by-with-no-source",
+        fixture="hosted",
+        path=(f"{PAGE}#sources/feeds", f"{PAGE}#sources/confirm"),
+        act="""
+            await loaded(); await feedsDrawn();
+            if (location.hash === "#sources/feeds") press("o-next");
+            await onStep("votes");
+        """,
+        script="""expect(location.hash === "#votes", location.hash);""",
+        sabotage="""location.hash = "sources/feeds";""",
+    ),
+    Check(
+        id="confirm-skipped-saves-nothing",
+        fixture="hosted-has-pick",
+        path=(f"{PAGE}#sources/feeds", f"{PAGE}#sources/confirm"),
+        act=f"""
+            await loaded(); await feedsDrawn();
+            if (!feedsScreen()) {{
+              await toConfirm();
+              setLane({A_PICK}, "read");
+            }}
+            press("o-skip");
+            await onStep("votes");
+        """,
+        script="""expect(location.hash === "#votes", location.hash);""",
+        sabotage="""await tell("/api/sources", {name: "x", url: "https://e.test/x"});""",
+        receipt=_bodies(),
+    ),
+    Check(
+        id="confirm-reloaded-keeps-its-place-and-saves-the-changed-lane-alone",
+        fixture="hosted",
+        setup=holds_lanes,
+        path=f"{PAGE}#sources/confirm",
+        reload=True,
+        act=_CONFIRMING
+        + f"""
+            ctx.hash = location.hash;
+            setLane({A_PICK}, "read");
+            setLane({C_FOLLOWED}, "skim");
+            setLane({C_FOLLOWED}, "follow");
+            ctx.lanes = lanes({A_PICK});
+            press("o-next");
+            await onStep("votes");
+        """,
+        script="""
+            expect(ctx.hash === "#sources/confirm", ctx.hash);
+            expect(ctx.lanes === "skim *read", ctx.lanes);
+        """,
+        sabotage_preload=rewrite_post("/api/sources", 'body.lane = "skim";'),
+        receipt=_bodies(lane_body(PICKS[0], "read")),
+    ),
+    Check(
+        id="confirm-offers-follow-to-the-source-that-has-it-alone",
+        fixture="hosted",
+        setup=holds_lanes,
+        path=f"{PAGE}#sources/confirm",
+        act=_CONFIRMING,
+        script=f"""
+            expect(lanes({A_PICK}) === "*skim read", lanes({A_PICK}));
+            expect(lanes({B_PICK}) === "skim *read", lanes({B_PICK}));
+            expect(lanes({C_FOLLOWED}) === "skim read *follow", lanes({C_FOLLOWED}));
+            expect(laneRows().length === 3, "a newsletter is listed");
+        """,
+        sabotage=f"""lanesOf({C_FOLLOWED})[2].remove();""",
+    ),
+    Check(
+        id="confirm-names-a-lane-that-was-not-saved-and-keeps-the-choice",
+        fixture="hosted",
+        setup=holds_lanes,
+        path=f"{PAGE}#sources/confirm",
+        act=_CONFIRMING
+        + f"""
+            setLane({A_PICK}, "read");
+            setLane({B_PICK}, "skim");
+            press("o-next");
+            await waitFor(settled, "the refusal");
+            ctx.said = notice().textContent;
+            ctx.held = confirmScreen() && lanes({B_PICK});
+            press("o-next");
+            await onStep("votes");
+        """,
+        script=f"""
+            expect(ctx.said.includes({B_PICK}) && ctx.said.includes({json.dumps(REFUSAL)})
+              && !ctx.said.includes({A_PICK}), ctx.said);
+            expect(ctx.held === "*skim read", ctx.held);
+        """,
+        sabotage="""ctx.said = "";""",
+        receipt=_bodies(
+            lane_body(PICKS[0], "read"), lane_body(PICKS[1], "skim"), lane_body(PICKS[1], "skim")
+        ),
+    ),
+    Check(
+        id="confirm-adds-no-source-back-that-was-removed-meanwhile",
+        fixture="hosted-has-pick",
+        path=f"{PAGE}#sources/confirm",
+        act=_CONFIRMING
+        + f"""
+            setLane({A_PICK}, "read");
+            await fetch("/api/sources/" + encodeURIComponent({A_PICK}), {{method: "DELETE"}});
+            press("o-next");
+            await onStep("votes");
+        """,
+        script="",
+        sabotage_preload=DELETE_UNSENT,
+        receipt=_table(),
+    ),
+    Check(
+        id="confirm-whose-list-failed-to-load-reads-it-again",
+        fixture="hosted-has-pick",
+        path=f"{PAGE}#sources/confirm",
+        preload=sources_answer("window.__read ? null : Promise.reject(new TypeError('down'))"),
+        act="""
+            await loaded();
+            await waitFor(settled, "the failure");
+            ctx.said = notice().textContent;
+            window.__read = true;
+            press("o-next");
+            await toConfirm();
+            await sleep(200);
+        """,
+        script=f"""
+            expect(ctx.said === {json.dumps(_EN("onboarding.lanes_unread"))}, ctx.said);
+            expect(location.hash === "#sources/confirm" && laneRows().length === 1, location.hash);
+            expect(!visible(notice()), notice().textContent);
+        """,
+        sabotage="""press("o-next"); await onStep("votes");""",
+    ),
+    Check(
+        id="import-confirm-saves-the-changed-lane-alone",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await loaded();
+            await openImport();
+            await importOf({A_PICK});
+            ctx.before = lanes({A_PICK});
+            setLane({A_PICK}, "read");
+            press("o-agent-more");
+            await sleep(100);
+            await importOf({B_PICK});
+            ctx.kept = lanes({A_PICK});
+            press("o-agent-confirm");
+            await onStep("votes");
+        """,
+        script="""
+            expect(ctx.before === "*skim read" && ctx.kept === "skim *read",
+              `${ctx.before} ${ctx.kept}`);
+            expect(location.hash === "#votes", location.hash);
+        """,
+        sabotage_preload=CHANGES_EVERY_LANE,
+        receipt=_bodies(lane_body(PICKS[0], "read")),
+    ),
+    Check(
+        id="import-confirm-with-no-lane-changed-sends-nothing",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue/agent",
+        act=f"""
+            await loaded();
+            await importOf({A_PICK});
+            press("o-agent-confirm");
+            await waitFor(() => !dialogOpen(), "the close");
+        """,
+        script="""expect(location.hash === "#first-issue", location.hash);""",
+        sabotage_preload=CHANGES_EVERY_LANE,
+        receipt=_bodies(),
+    ),
+    Check(
+        id="import-more-from-the-first-issue-saves-a-changed-lane",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue/agent",
+        act=f"""
+            await loaded();
+            await importOf({A_PICK});
+            setLane({A_PICK}, "read");
+            press("o-agent-confirm");
+            await waitFor(() => !dialogOpen(), "the close");
+        """,
+        script="""expect(location.hash === "#first-issue", location.hash);""",
+        sabotage_preload=rewrite_post("/api/sources", 'body.lane = "skim";'),
+        receipt=_bodies(lane_body(PICKS[0], "read")),
+    ),
+    Check(
+        id="import-confirm-names-a-lane-that-was-not-saved-and-keeps-the-choice",
+        fixture="hosted-held",
+        setup=lambda fixture: fixture.sources.refuse.add(PICKS[0]["name"]),
+        path=f"{PAGE}#sources",
+        act=f"""
+            await loaded();
+            await openImport();
+            await importOf({A_PICK});
+            setLane({A_PICK}, "read");
+            press("o-agent-confirm");
+            await waitFor(() => agentSays().includes({json.dumps(REFUSAL)}), "the refusal");
+            ctx.said = agentSays();
+            comeBack();
+            await sleep(300);
+            ctx.held = dialogOpen() && lanes({A_PICK});
+            press("o-agent-confirm");
+            await onStep("votes");
+        """,
+        script=f"""
+            expect(ctx.said.includes({A_PICK}), ctx.said);
+            expect(ctx.held === "skim *read", ctx.held);
+        """,
+        sabotage="""ctx.said = "";""",
+        receipt=_bodies(lane_body(PICKS[0], "read"), lane_body(PICKS[0], "read")),
+    ),
+    Check(
+        id="fits-confirm-375",
+        fixture="hosted",
+        path=f"{PAGE}#sources/confirm",
+        width=375,
+        preload=sources_answer(
+            f"Promise.resolve(new Response(JSON.stringify({{sources: {FIFTY}}})))"
+        ),
+        act=_CONFIRMING,
+        script="""
+            const problem = overflow("confirm");
+            expect(!problem, problem);
+            expect(laneRows().length === 50, `rows: ${laneRows().length}`);
+            const tall = laneRows().filter((li) => li.offsetHeight > innerHeight / 4).length;
+            expect(!tall, `rows over a quarter of the window: ${tall}`);
+            const small = $$("#o-lanes .seg button")
+              .filter((el) => el.offsetHeight < 44 || el.offsetWidth < 44).length;
+            expect(!small, `buttons under 44px: ${small}`);
+            const inSight = (el) => {
+              const r = el.getBoundingClientRect();
+              const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+              return r.top >= 0 && r.bottom <= innerHeight
+                && el.contains(document.elementFromPoint(x, y));
+            };
+            for (const at of [0, document.documentElement.scrollHeight]) {
+              scrollTo(0, at);
+              await sleep(50);
+              expect(inSight($("#o-next")), `Next is out of sight at ${scrollY}`);
+            }
+            expect(inSight($("button", laneRows()[49])), "the last row is covered");
+        """,
+        sabotage="""$(".step-nav").style.position = "static";""",
+    ),
+]
+# The lane saves wait until `window.__let()`.
+LANES_HELD = """{
+const realFetch = window.fetch;
+const held = new Promise((resolve) => { window.__let = resolve; });
+window.fetch = async (input, init) => {
+  if (String(input) === "/api/sources" && init && init.method === "POST") await held;
+  return realFetch(input, init);
+};
+}"""
+# A lane pressed, or a removal, while a save is out would be lost or undone by it.
+_LOCKED = """
+    const locked = () => $$(".lane-list button").filter(visible).map((el) => el.disabled);
+    await sleep(100);
+    ctx.during = locked();
+"""
+
+_CHECKS += [
+    Check(
+        id="confirm-locks-its-lanes-while-they-are-saved",
+        fixture="hosted",
+        setup=holds_lanes,
+        path=f"{PAGE}#sources/confirm",
+        preload=LANES_HELD,
+        act=_CONFIRMING
+        + f"""
+            setLane({B_PICK}, "skim");
+            press("o-next");
+            {_LOCKED}
+            window.__let();
+            await waitFor(settled, "the refusal");
+            ctx.after = locked();
+        """,
+        script="""
+            expect(ctx.during.length && ctx.during.every(Boolean), `during: ${ctx.during}`);
+            expect(!ctx.after.some(Boolean), `after: ${ctx.after}`);
+        """,
+        sabotage="""ctx.during[0] = false;""",
+    ),
+    Check(
+        id="import-locks-its-list-while-its-lanes-are-saved",
+        fixture="hosted-held",
+        setup=lambda fixture: fixture.sources.refuse.add(PICKS[0]["name"]),
+        path=f"{PAGE}#sources",
+        preload=LANES_HELD,
+        act=f"""
+            await loaded();
+            await openImport();
+            await importOf({A_PICK});
+            setLane({A_PICK}, "read");
+            press("o-agent-confirm");
+            {_LOCKED}
+            await agentAdds({B_PICK});
+            comeBack();
+            await sleep(300);
+            ctx.rows = laneRows().length;
+            window.__let();
+            await waitFor(() => agentSays().includes({json.dumps(REFUSAL)}), "the refusal");
+            await sleep(50);
+            ctx.after = locked();
+        """,
+        script="""
+            expect(ctx.during.length === 3 && ctx.during.every(Boolean), `during: ${ctx.during}`);
+            expect(ctx.rows === 1, "a row came in unlocked");
+            expect(!ctx.after.some(Boolean), `after: ${ctx.after}`);
+        """,
+        sabotage="""ctx.during[2] = false;""",
+    ),
+    Check(
+        id="confirm-says-in-its-own-words-that-a-lane-was-never-sent",
+        fixture="hosted-has-pick",
+        path=f"{PAGE}#sources/confirm",
+        preload="""{
+const realFetch = window.fetch;
+window.fetch = (input, init) => init && init.method === "POST"
+  ? Promise.reject(new TypeError("Failed to fetch")) : realFetch(input, init);
+}""",
+        act=_CONFIRMING
+        + f"""
+            setLane({A_PICK}, "read");
+            press("o-next");
+            await waitFor(settled, "the failure");
+        """,
+        script=f"""
+            const said = notice().textContent;
+            expect(said.includes({json.dumps(_EN("onboarding.lane_unsent"))}), said);
+            expect(!said.includes("Failed to fetch"), said);
+        """,
+        sabotage="""notice().textContent += "Failed to fetch";""",
+    ),
+]
+_CHECKS += [
+    Check(
+        id="import-pictures-where-the-key-goes",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        width=375,
+        height=812,
+        act="""
+            await openImport();
+            await makeToken();
+        """,
+        script=f"""
+            const steps = $$("#o-agent .agent-steps > li").filter(visible);
+            const marks = ["#o-agent-open", "#o-agent-continue", "#o-agent-form"];
+            expect(steps.length === 3 && marks.every((mark, n) => steps[n].matches(mark)
+              || steps[n].querySelector(mark)), "the steps are not open, continue, fill");
+            const form = $("#o-agent-form");
+            const rows = $$("div", form).map((row) => [...row.children]
+              .map((el) => `${{el.tagName}} ${{el.textContent}}`).join(" | "));
+            expect(form.tagName === "DL" && same(rows, [
+              "DT Sign-in method | DD API key",
+              "DT API key | DD {_EN("onboarding.agent_key_paste")}",
+              "DT Send as | DD Authorization: Bearer"]), rows.join("; "));
+            const controls = "a, button, input, select, textarea, [tabindex], [contenteditable]";
+            expect(!form.querySelector(controls), "a control is in the picture");
+            expect(!steps[2].textContent.includes({json.dumps(MCP_TOKEN)}), "it holds the key");
+            const tint = $$("dd", form).map((el) => getComputedStyle(el).color);
+            expect(tint[1] !== tint[0] && tint[0] === tint[2], "the key's row is not marked");
+            const fold = $("#o-agent-trouble").textContent;
+            expect(!fold.includes("API key") && fold.includes("Request headers"), fold);
+            const box = $("#o-agent");
+            const over = [box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
+            expect(over.every((by) => by <= 0), `the dialog scrolls by ${{over}}`);
+        """,
+        sabotage="""$("#o-agent-form dd").append(document.createElement("input"));""",
+    ),
+    Check(
+        id="import-says-the-line-holds-the-key",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await makeToken(1);
+        """,
+        script=f"""
+            const said = $$("#o-agent .agent-steps p").filter(visible).map((el) => el.textContent);
+            expect(said.includes({json.dumps(_EN("onboarding.agent_line_key"))}), said.join(" "));
+        """,
+        sabotage="""$$("#o-agent .agent-steps p").forEach((el) => el.remove());""",
+    ),
+    Check(
+        id="waiting-page-turns-a-ring-round-the-mark-only-while-it-waits",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        width=375,
+        act=f"""
+            {_TO_START}
+            ctx.shown = {{}};
+            const look = (what) => {{ ctx.shown[what] = visible($("#o-wait-mark")); }};
+            press("o-skip");
+            await onWait({LATER});
+            look("later");
+            await runDoes({{hold: true}});
+            press("o-wait-go");
+            await onWait({MAKING});
+            const top = () => $("#o-wait-line").getBoundingClientRect().top;
+            await waitFor(() => $("#o-wait-note").textContent === {READING}, "the reading");
+            look("reading");
+            ctx.tops = [top()];
+            await runDoes({{hold: false}});
+            await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run queued");
+            look("making");
+            ctx.tops.push(top());
+            const turned = () => getComputedStyle($(".wait-ring")).transform;
+            const still = () => $("#o-wait-mark .brand-mark").getBoundingClientRect().left;
+            const before = [turned(), still()];
+            await sleep(300);
+            ctx.turned = before[0] !== turned();
+            ctx.still = before[1] === still();
+            const ring = getComputedStyle($(".wait-ring"));
+            ctx.spin = [ring.animationDuration, ring.animationTimingFunction];
+            const [ours, bar] = $$(".brand-mark").map((el) => el.innerHTML);
+            ctx.same = ours === bar;
+            ctx.silent = Boolean($("#o-wait-mark").closest("[aria-hidden=true]"));
+            await runDoes({{end: "no_articles"}});
+            await onWait({FAILED});
+            look("failed");
+            press("o-wait-go");
+            await onWait({MAKING});
+            await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run queued");
+            press("o-wait-agent");
+            await runDoes({{end: "ok"}});
+            await onWait({DONE});
+            look("done");
+        """,
+        script="""
+            const wanted = {later: false, reading: true, making: true, failed: false, done: false};
+            expect(same(Object.entries(ctx.shown).flat(), Object.entries(wanted).flat()),
+              JSON.stringify(ctx.shown));
+            expect(ctx.turned && ctx.still, `turned ${ctx.turned}, mark still ${ctx.still}`);
+            expect(same(ctx.spin, ["4s", "linear"]), `${ctx.spin}`);
+            expect(ctx.same && ctx.silent, "not the site bar's mark, or read aloud");
+            expect(ctx.tops[0] === ctx.tops[1], `the line moved: ${ctx.tops}`);
+        """,
+        sabotage="""ctx.shown.done = true;""",
+    ),
+    Check(
+        id="waiting-page-ring-holds-still-under-reduced-motion",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        media=(("prefers-reduced-motion", "reduce"),),
+        act=_STARTED,
+        script="""
+            expect(visible($(".wait-ring")), "no ring");
+            const moving = document.getAnimations().length;
+            expect(!moving, `animations: ${moving}`);
+        """,
+        sabotage="""$(".wait-ring").animate([{opacity: 0}, {opacity: 1}], 5000);""",
+    ),
+]
+_CHECKS += [
+    largest_twin(check, "fits-largest-confirm-375", "hosted-largest")
+    for check in _CHECKS
+    if check.id == "fits-confirm-375"
 ]
 _CHECKS += [
     largest_twin(check, "fits-largest-import-375", "hosted-largest")
     for check in _CHECKS
     if check.id == "fits-import-375"
+]
+_CHECKS += [
+    largest_twin(check, "fits-largest-waiting-page-375", "hosted-first-issue-largest")
+    for check in _CHECKS
+    if check.id == "fits-waiting-page-375"
 ]
 
 CHECKS = _CHECKS

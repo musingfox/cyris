@@ -17,7 +17,7 @@
 //                                    seeds saved, the embedder as it is held (the page's one form for the four)
 //   POST /api/settings/schedule      {times: [...]}: the hours, through the registry
 //   GET  /api/sources                the tenant's sources, RSS and newsletter, each with its feed's health
-//   POST /api/sources                {name, url, lane}: one RSS source added or rewritten; a feed of the
+//   POST /api/sources                {name, url, lane}: one RSS source added or rewritten, or with no url its lane alone; a feed of the
 //                                    onboarding catalog may also carry the catalog's tags and language
 //   DELETE /api/sources/<name>       an RSS source removed, a newsletter source stopped: its row kept,
 //                                    declined, so its sender makes none; a name that is none is refused 404
@@ -48,6 +48,7 @@ import { healthJson } from "./hosted_feed_health.js";
 import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
 import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
+import { LANES } from "./hosted_seed.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
 import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource, withCatalog } from "./hosted_settings_rules.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
@@ -406,6 +407,7 @@ async function saveSource(t, request, db, listed, ownHosts) {
   if (read.refused) return refused(refusalText(t, read.refused), null, STATUS[read.refused.reason] ?? 400);
   const body = read.body;
   if (body === null || typeof body !== "object" || Array.isArray(body)) return refused(refusalText(t, { reason: "body" }));
+  if (Object.keys(body).sort().join() === "lane,name") return saveLane(t, body, db);
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const entry = catalogFeed(body.url);
   const locked = lockedSourceField(body, listed.find((source) => source.name === name), entry);
@@ -420,6 +422,17 @@ async function saveSource(t, request, db, listed, ownHosts) {
     return refused(refusalText(t, refusal), sourceFieldOf(saved.refused), saved.status);
   }
   return json({ ok: true, name: made.row.name, note: t("settings_api.effective_next_run") });
+}
+
+// The wizard's change of a lane, `{name, lane}` alone, which adds no source. A name that is no RSS
+// source is told apart by its reason, so the wizard drops its row.
+async function saveLane(t, { name, lane }, db) {
+  if (!LANES.includes(lane)) return refused(refusalText(t, { reason: "lane" }), "lane");
+  const saved = typeof name === "string" ? await db.setSourceLane(name, lane) : { refused: "source_missing" };
+  if (saved.refused) {
+    return json({ ok: false, reason: saved.refused, error: t("settings_api.source_missing", { name: String(name) }) }, STATUS.source_missing);
+  }
+  return json({ ok: true, name, note: t("settings_api.effective_next_run") });
 }
 
 // `DELETE /api/sources/<name>` in TriageServer's shape (`_handle_delete_source`), the one answer

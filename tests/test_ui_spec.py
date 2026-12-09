@@ -680,7 +680,9 @@ def test_onboarding_is_one_column_at_the_prose_measure() -> None:
 
 def test_onboarding_has_no_breakpoint_but_the_specs_phone_one() -> None:
     rules = parse_style_block(_source("onboarding"))
-    assert {key.split(" | ")[0] for key in rules if "@" in key} <= {"@media (max-width: 720px)"}
+    # The waiting page's ring turns (spec section 6).
+    spec = {"@media (max-width: 720px)", "@keyframes wait-turn"}
+    assert {key.split(" | ")[0] for key in rules if "@" in key} <= spec
 
 
 WIZARD_SHADOWS = frozenset(
@@ -701,9 +703,11 @@ WIZARD_SHADOWS = frozenset(
 
 
 def test_the_wizard_draws_only_the_card_shadow_and_the_primary_glow() -> None:
-    """Spec section 1.2 (owner, 2026-12-06): the step card and the primary button, by token."""
+    """Spec section 1.2 (owner, 2026-12-06): the step card and the primary button, by token; and
+    the waiting page's ring of light (owner, 2026-12-09)."""
     source = _source("onboarding")
-    assert box_shadows(source, WIZARD_SHADOWS) + gradient_glows(source) == []
+    glows = [glow for glow in gradient_glows(source) if not glow.startswith(".wait-ring::before |")]
+    assert box_shadows(source, WIZARD_SHADOWS) + glows == []
 
 
 async def test_settings_links_nowhere_near_triage(triage: TestClient) -> None:

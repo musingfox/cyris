@@ -446,6 +446,9 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   first on every run, whatever then fails.
   The disk encrypts it at rest, which the script checks before it writes: FileVault on a Mac,
   dm-crypt on Linux, and on either no Time Machine or snapper snapshot may keep a deleted set.
+- **A hosted tenant object's own keys** (`TenantDb`, `workers/app/src/tenant_db.js`), not its SQL and
+  in no export: that the tenant was erased (ADR-0059), and a reader's start of their first issue
+  until its run is queued.
 - **A hosted run object's storage** (`TenantContainer`, `workers/app/src/hosted_container.js`):
   the keys recording how a start's run ended, not its SQL (ADR-0032, ADR-0035).
 - **A lock file** beside a local install's SQLite file: the digest-run lock (§3.2), whose state is
