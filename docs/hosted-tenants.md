@@ -178,7 +178,8 @@ These hold whatever a step below does; the code named with each is where it is e
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
   server**, since a tenant's runs are this Worker's to start (ADR-0036).
 - **No access to tenant data through the operator routes goes unrecorded.** Every tenant route,
-  `/hosted/spend` and `/hosted/backup` writes one row of the registry's audit log before it acts, naming your Access
+  `/hosted/spend`, `/hosted/dashboard` and `/hosted/backup` writes one row of the registry's audit log before it acts,
+  naming your Access
   identity, the time, the tenant, the method and path, and for `query` the statement with its
   values replaced. A request whose row cannot be written is refused with 503 and does nothing; a
   request Access refuses is no access and leaves no row. No route changes or deletes a row
@@ -702,6 +703,16 @@ refusals:
 - a tenant the registry does not hold is answered 404, as on every other tenant route. A paused
   tenant is still answered.
 
+### The dashboard
+
+Open `https://ops.readcyris.com/hosted/dashboard` in a browser, signed in through Access as an
+identity `CYRIS_HOSTED_OPERATORS` names. It is one read-only page of what the registry holds: this
+UTC month's totals, every tenant with its schedule, newest run (a failed one marked), AI
+spend, tokens, runs and container time, then the pending invitations and the waitlist
+(`workers/app/src/hosted_dashboard.js`). The container cost is an estimate from the rates in
+`workers/app/src/hosted_dashboard.json`: allocated memory and disk only, no CPU, and no included
+usage deducted. It reads no tenant's database. Each load is a row of the audit log.
+
 ### The audit log
 
 Every route above and below that reads or changes a tenant, `cyris --tenant`'s queries included,
@@ -718,8 +729,8 @@ and columns with every literal replaced by `?`, and never its params. A quoted t
 is kept only when it is shaped as a name, a keyword or a bound parameter, and any other, such as
 `ana@example.com`, is masked; but a value written as a single word, quoted or bare, cannot be told
 from a column, so `"ana"` and `ana` stay, as the privacy policy says: write a value in single
-quotes or as a param. The list also holds the rows of `/hosted/spend` and
-`/hosted/backup`, which reach every tenant, and this read itself. A tenant the registry no longer
+quotes or as a param. The list also holds the rows of `/hosted/spend`,
+`/hosted/dashboard` and `/hosted/backup`, which reach every tenant, and this read itself. A tenant the registry no longer
 holds is listed too. A restore is one row in both lists: the new id it fills (`tenant_id`) and the
 tenant whose export it reads (`from_tenant_id`).
 

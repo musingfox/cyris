@@ -411,6 +411,18 @@ export function endRun(sql, tenant, { exitCode, reason, run: started } = {}, now
   return end(sql, run, FAILED, `exit ${exitCode ?? "unknown"}: ${String(reason ?? "")}`.slice(0, 500), nowMs);
 }
 
+// `tenant`'s runs started in the UTC `month`, `YYYY-MM`: how many, and the seconds from start to
+// end of those that have ended, for the operator's dashboard.
+export const monthRuns = (sql, tenant, month) =>
+  one(
+    sql.exec(
+      "SELECT count(*) AS runs, coalesce(sum(strftime('%s', ended_at) - strftime('%s', started_at)), 0) AS seconds " +
+        "FROM runs WHERE tenant_id = ? AND substr(started_at, 1, 7) = ?",
+      tenant,
+      month,
+    ),
+  );
+
 // `tenant`'s most recent runs, newest first, for the operator's report.
 export const recentRuns = (sql, tenant, limit = 20) =>
   rows(sql.exec(`SELECT ${RUN_COLUMNS} FROM runs WHERE tenant_id = ? ORDER BY id DESC LIMIT ?`, tenant, limit));

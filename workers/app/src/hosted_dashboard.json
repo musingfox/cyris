@@ -1,0 +1,71 @@
+{
+  "title": "Operator dashboard · Cyris",
+  "heading": "Operator dashboard",
+  "intro": "Spend, tokens, runs and container time are of {month}, a UTC month; a run and its time count in the month it started, its spend and tokens in the month it reported them. Digest times are in each tenant's own zone; invitation and waitlist times are UTC.",
+  "none": "None.",
+  "failure_mark": "⚠",
+  "totals": {
+    "name": "This month",
+    "labels": [
+      "AI cost",
+      "LLM",
+      "Embedding",
+      "Clef",
+      "Input tokens",
+      "Output tokens",
+      "Unpriced tokens",
+      "Runs",
+      "Container hours",
+      "Container cost (estimate)"
+    ],
+    "note": "Container cost is an estimate: allocated memory and disk for each finished run's duration. It leaves out CPU and does not deduct the plan's included usage."
+  },
+  "container_rates": {
+    "source": "https://developers.cloudflare.com/containers/pricing/",
+    "checked": "2026-12-09",
+    "instance_type": "basic",
+    "memory_gib": 1,
+    "disk_gb": 4,
+    "memory_usd_per_gib_second": 0.0000025,
+    "disk_usd_per_gb_second": 7e-8
+  },
+  "tenants": {
+    "name": "Tenants",
+    "columns": [
+      "Tenant",
+      "Status",
+      "Digest times",
+      "Time zone",
+      "Last run",
+      "Result",
+      "Run length"
+    ]
+  },
+  "invites": {
+    "name": "Pending invitations",
+    "columns": [
+      "Email",
+      "Invited"
+    ]
+  },
+  "waitlist": {
+    "name": "Waitlist",
+    "columns": [
+      "Email",
+      "Note",
+      "Language",
+      "Joined"
+    ]
+  },
+  "usage": {
+    "name": "Usage by tenant",
+    "columns": [
+      "Tenant",
+      "AI spend / allowance",
+      "LLM / embedding / Clef",
+      "Tokens in / out / unpriced",
+      "Runs",
+      "Container time"
+    ]
+  }
+}

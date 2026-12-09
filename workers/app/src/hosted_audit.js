@@ -17,7 +17,7 @@ export const AUDIT_KEPT_DAYS = 400;
 export const AUDIT_DAY_MS = 24 * 60 * 60 * 1000;
 
 // `tenant_id` is the tenant the route's path names, or null for a route that reads every tenant
-// (the spend list, the backup). `from_tenant_id` is the other tenant whose data the route reads,
+// (the spend list, the dashboard, the backup). `from_tenant_id` is the other tenant whose data the route reads,
 // a restore's source, else null: one access, listed under both. `sql` is a /query's statement
 // shape (statementShape), else null.
 // AUTOINCREMENT, so an id the retention cleared is never given again and a gap is visible.

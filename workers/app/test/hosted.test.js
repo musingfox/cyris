@@ -1062,6 +1062,7 @@ describe("the hosted Worker's two hosts", () => {
       ["POST", "/hosted/tenants/alpha/seed"],
       ["POST", "/hosted/tenants/alpha/query"],
       ["GET", "/hosted/spend"],
+      ["GET", "/hosted/dashboard"],
       ["GET", "/hosted/waitlist"],
       ["GET", "/hosted/nothing"],
     ]) {
@@ -1487,6 +1488,7 @@ const AUDITED = [
   ["POST", "/hosted/tenants/alpha/delete", "alpha"],
   // Every tenant at once.
   ["GET", "/hosted/spend", null],
+  ["GET", "/hosted/dashboard", null],
   ["POST", "/hosted/backup", null],
   // The audit log itself.
   ["GET", "/hosted/tenants/alpha/audit", "alpha"],
@@ -1524,6 +1526,7 @@ function auditDeps(log = []) {
     issueMcpToken: effect("issueMcpToken", { tenant: "alpha", created_at: "2026-11-22T00:00:00+00:00", replaced: 0 }),
     revokeMcpToken: effect("revokeMcpToken", { revoked: 1 }),
     spend: effect("spend", { month: "2026-11", tenants: [] }),
+    overview: effect("overview", { month: "2026-11", tenants: [], invites: [], waitlist: [] }),
     backup: effect("backup", { exports: 0 }),
     audit: effect("audit", { tenant: "alpha", accesses: [] }),
     deletion: effect("deletion", { tenant: { id: "alpha" }, rows: {}, tables: {} }),
