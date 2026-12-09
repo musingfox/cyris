@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted reader signs in with a mailed single-use link, and Access guards only the operator
 
+> Superseded in part by [ADR-0079](0079-the-link-in-a-hosted-invitation-lasts-three-days.md) (2026-12-09). The link in the operator's invitation mail lasts three days, not fifteen minutes; a link a reader asks for keeps fifteen.
+
 > Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the reader host also serves `/account/...`, a mailed account link that takes no session, and a reader can end every session of their tenant at once.
 
 > Amended by [ADR-0060](0060-a-hosted-tenant-has-one-reader-and-its-sign-in-shares-nothing-with-another.md)
