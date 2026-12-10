@@ -1308,6 +1308,7 @@ describe("the reading record of a get_digest", () => {
       await modern("tools/call", { name: "no_such_tool", arguments: {} }, { token }),
       await modern("tools/call", { name: "list_sources", arguments: {} }, { token }),
       await modern("tools/call", { name: "add_sources", arguments: { feeds: [] } }, { token }),
+      await modern("tools/call", { name: "remove_sources", arguments: { names: ["x"] } }, { token }),
       await modern("tools/list", {}, { token }),
       await modern("server/discover", {}, { token }),
       await modern("ping", {}, { token }),

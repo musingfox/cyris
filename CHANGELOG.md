@@ -27,6 +27,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, a token that manages sources, and an OAuth grant, also has `remove_sources`:
+  it removes RSS sources and stops newsletters as the settings page does, in two calls. The first
+  changes nothing and names what would go with a code; only a second call with that code removes
+  them, all or none, and a code from before a change to those sources is refused. The tool tells
+  the agent to ask the reader between the two calls, and it is annotated destructive. Its answer
+  names each removed feed and address, so it can be added again. An older token reads issues only
+  until it is replaced. The settings page, the privacy policy (updated 2026-12-11, no advance
+  notice, as the owner decided for the closed beta) and the connection pages now say a connected
+  tool can remove sources too (ADR-0076).
 - On a hosted deployment whose Worker binds `OAUTH_KV`, an AI tool that takes only OAuth can connect
   to `/mcp` once the reader, signed in, allows it at `/authorize`, and then does what a token that
   manages sources does: reads the digest, lists sources and adds them. It stops when that sign-in

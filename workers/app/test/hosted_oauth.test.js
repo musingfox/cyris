@@ -324,11 +324,19 @@ describe("a CIMD client's grant", () => {
     expect(tokens).toMatchObject({ token_type: "bearer", scope: "mcp", resource: RESOURCE });
     expect(verifier).not.toBe(other);
 
-    expect(await toolNames(tokens.access_token)).toEqual(["get_digest", "list_sources", "add_sources"]);
+    expect(await toolNames(tokens.access_token)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
     const bravoBefore = await urls("bravo");
     const added = await (await addFeed(tokens.access_token, "https://new.example.org/feed")).json();
     expect(added.result.isError).toBe(false);
     expect(await urls("alpha")).toContain("https://new.example.org/feed");
+    expect(await urls("bravo")).toEqual(bravoBefore);
+
+    const removeFeed = async (args) => (await (await rpc("tools/call", { name: "remove_sources", arguments: args }, tokens.access_token)).json()).result;
+    const asked = await removeFeed({ names: ["new.example.org"] });
+    expect(await urls("alpha")).toContain("https://new.example.org/feed");
+    const removed = await removeFeed({ names: ["new.example.org"], code: /\b[0-9a-f]{12}\b/.exec(asked.content[0].text)[0] });
+    expect(removed.isError).toBe(false);
+    expect(await urls("alpha")).not.toContain("https://new.example.org/feed");
     expect(await urls("bravo")).toEqual(bravoBefore);
   });
 
@@ -737,7 +745,7 @@ describe("the bearer path while OAuth is on", () => {
   it("opens get_digest and the source tools for the tenant's MCP token, as before", async () => {
     const token = "cyris_mcp_" + base64url(crypto.getRandomValues(new Uint8Array(32)));
     tenantRegistry(env).issueMcpToken("alpha", await tokenHash(token));
-    expect(await toolNames(token)).toEqual(["get_digest", "list_sources", "add_sources"]);
+    expect(await toolNames(token)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
   });
 
   it("answers every refusal with one 401 that names the metadata", async () => {

@@ -149,8 +149,9 @@ These hold whatever a step below does; the code named with each is where it is e
   but the issuing one holds the token. `get_digest` reads the issues the tenant's site shows, writes
   only a row of the tenant's own `reading_views`, channel `mcp`, when it answers an issue
   (ADR-0077), starts no run and calls no model. A token made since ADR-0076 carries a mark
-  (`mcp_tokens.manages_sources`) and also has `list_sources` and `add_sources`, which read and add
-  the tenant's RSS sources by the settings page's own rules, all of a call or none, fetching nothing;
+  (`mcp_tokens.manages_sources`) and also has `list_sources`, `add_sources` and `remove_sources`, which
+  read, add and remove the tenant's sources by the settings page's own rules, all of a call or none,
+  fetching nothing;
   a token from before has no mark, reads issues only, and a source tool called with it is a tool
   error that touches nothing until the reader replaces it
   ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). A browser's request from another site is refused 403,
@@ -164,7 +165,7 @@ These hold whatever a step below does; the code named with each is where it is e
   deleted, it is refused with the same 401 as a bad token. Its refresh at `/oauth/token` asks the
   same: a grant whose session ended is refused and revoked, and one whose tenant is not active is
   refused until it is. It opens what a token that manages sources opens, `get_digest`,
-  `list_sources` and `add_sources`, and it never issues, reads or replaces the MCP token. Clients
+  `list_sources`, `add_sources` and `remove_sources`, and it never issues, reads or replaces the MCP token. Clients
   register by a Client ID Metadata Document, of which no copy is kept, or at `/oauth/register`,
   which keeps a record of the client alone, naming no reader, for 90 days from its last renewal; a
   registered client's name is shown as unverified. `/oauth/token`, `/oauth/register` and
@@ -1707,8 +1708,23 @@ stored as the wizard stores that pick, any other under its name or its host, mad
 names held. A feed whose address is already held, or repeated in the call, is left as it is and
 reported as held; a refusal names the feed and writes nothing. The server's instructions tell the
 agent to suggest feeds, get the reader's agreement before it adds, and that the reader starts the
-first issue themselves. Workers Logs has `mcp list_sources` and `mcp add_sources` lines with the
-tenant and counts, never an address or a name.
+first issue themselves.
+
+`remove_sources` takes `names`, 1 to 30 source names as `list_sources` shows them (an outsider's text
+flattened to one line; a name two sources show alike is refused, to be removed on the settings page),
+and an optional `code`. It removes what the settings page's removal does: an RSS source is deleted
+and a newsletter is stopped and keeps its row (`TenantDb.removeSources`, which shares its effects
+with `deleteSource` and `setSourceReview`). It takes two calls. With no `code` it changes nothing:
+it names what would go and answers a code, the first 12 hex digits of a SHA-256 of the named
+sources' rows, so it holds no secret and no key is kept. With the code it removes every named
+source in one transaction on the tenant's object, which first checks the rows still read as they did
+when the code was made; a wrong, made-up or stale code, or a code for other names, is a tool error
+that changes nothing. The tool's description tells the agent to ask the reader between the two
+calls, and it is annotated `destructiveHint: true`. The second answer names each source removed
+with its address (a newsletter's sender), so a feed can be added again with `add_sources`; Cyris
+cannot see who agreed, only that the agent asked twice. Workers Logs has `mcp list_sources`,
+`mcp add_sources` and `mcp remove_sources` lines with the tenant and counts, never an address or a
+name.
 
 **The reader's own page.** Signed in, Settings > Account > `AI tool access (MCP)` shows whether
 the digest has a token and when it was made, never the token, and says a token from before ADR-0076
@@ -1755,8 +1771,8 @@ the tenant, and no token. These are not in the audit log, which records your acc
    claude mcp add --transport http cyris READER_URL/mcp --header "Authorization: Bearer TOKEN"
    ```
 
-   In Claude Code, `/mcp` should list `cyris` as connected with the tools `get_digest`, `list_sources` and
-   `add_sources` for a token made now, and `get_digest` alone for one made before ADR-0076, and
+   In Claude Code, `/mcp` should list `cyris` as connected with the tools `get_digest`, `list_sources`,
+   `add_sources` and `remove_sources` for a token made now, and `get_digest` alone for one made before ADR-0076, and
    asking it for today's digest should answer with the issue the reader's `/` shows, under a block
    of `as_of`, `issue`, `issue_url`, `time_zone`, `schedule` and `next_issue` lines and a `---`
    line, the schedule being the one `/settings` shows, and `issue_url` opening that issue's page for
@@ -1783,7 +1799,7 @@ the tenant, and no token. These are not in the audit log, which records your acc
    Two things to tell the reader before they replace or hand over the token. Claude cannot change
    a connector's authentication once it is added, so a replaced token means removing the connector
    and adding it again. And on a Team or Enterprise plan an Owner enters the token once for the
-   whole organization: every member then reads the digest, and adds sources, through that one token, so give it to an
+   whole organization: every member then reads the digest, and adds or removes sources, through that one token, so give it to an
    Owner only if the reader means to share the digest with the organization. The settings page
    says both beside its other help.
    The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's
@@ -1812,8 +1828,8 @@ limited to 60 a minute per Cloudflare location by the `MCP_LIMIT` binding
 first. Its `namespace_id` must be one no other rate-limit binding on the account uses.
 
 **An AI tool that takes only OAuth.** ChatGPT's connector takes no fixed bearer, so it connects by
-OAuth instead and gets a grant that does what a token made now does: `get_digest`, `list_sources`
-and `add_sources`, with the same instructions and the same reading record
+OAuth instead and gets a grant that does what a token made now does: `get_digest`, `list_sources`,
+`add_sources` and `remove_sources`, with the same instructions and the same reading record
 ([ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)). The tool
 finds the server itself from `/mcp`'s 401, which names
 `READER_URL/.well-known/oauth-protected-resource/mcp` (the same document answers at
@@ -1825,7 +1841,7 @@ no client for you to make. The reader's browser is sent to
 browser: the request waits in that browser's cookie for 30 minutes, and the mailed link names
 `/authorize` alone. The page names the tool, the domain that publishes it (or, for a tool that
 registered itself, that its name is unverified), where access goes, that
-it can read the digest and list and add sources and cannot change another setting, and the address
+it can read the digest, list, add and remove sources and cannot change another setting, and the address
 they are signed in as. A reader whose deletion is pending is shown the page that cancels it.
 `Allow` sends them back to the tool, which exchanges the code with PKCE at `READER_URL/oauth/token`.
 To check the server before any tool is tried:

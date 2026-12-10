@@ -125,6 +125,8 @@ async function call(token, name, args, era = "modern") {
 }
 const add = (token, feeds, era) => call(token, "add_sources", { feeds }, era);
 const list = (token, era) => call(token, "list_sources", {}, era);
+const remove = (token, names, code, era) => call(token, "remove_sources", code === undefined ? { names } : { names, code }, era);
+const codeOf = (text) => /\b[0-9a-f]{12}\b/.exec(text)?.[0];
 
 async function toolsOf(token, era) {
   return (await (await rpc("tools/list", {}, { token, era })).json()).result.tools;
@@ -178,19 +180,23 @@ describe("a token's mark", () => {
 
     expect(await held()).toMatchObject({ manages_sources: true });
     expect((await rpc("tools/list", {}, { token: old })).status).toBe(401);
-    expect((await toolsOf(replaced.token)).map((tool) => tool.name)).toEqual(["get_digest", "list_sources", "add_sources"]);
+    expect((await toolsOf(replaced.token)).map((tool) => tool.name)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
   });
 });
 
 describe.each(["modern", "legacy"])("tools of a token, by the %s protocol", (era) => {
-  it("are get_digest, list_sources and add_sources for a marked token, with their annotations", async () => {
+  it("are get_digest, list_sources, add_sources and remove_sources for a marked token, with their annotations", async () => {
     const tools = await toolsOf(await issue("alpha"), era);
 
-    expect(tools.map((tool) => tool.name)).toEqual(["get_digest", "list_sources", "add_sources"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
     expect(tools[1].annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(tools[2].annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(tools[2].inputSchema.properties.feeds.maxItems).toBe(CAP);
-    expect(JSON.stringify(tools)).not.toMatch(/check_feeds|update_source|remove_sources/);
+    expect(tools[3].annotations).toEqual({ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false });
+    expect(tools[3].description).toBe(t("mcp.remove_sources_description", { max: String(CAP) }));
+    expect(tools[3].description).toMatch(/ask the reader whether to remove exactly those sources/);
+    expect(tools[3].inputSchema.required).toEqual(["names"]);
+    expect(JSON.stringify(tools)).not.toMatch(/check_feeds|update_source/);
   });
 
   it("are get_digest alone for an unmarked token, which a source tool refuses and neither reads nor writes", async () => {
@@ -198,18 +204,23 @@ describe.each(["modern", "legacy"])("tools of a token, by the %s protocol", (era
     const before = await rows("alpha");
     const reads = vi.spyOn(db("alpha"), "sourceList");
     const writes = vi.spyOn(db("alpha"), "addSources");
+    const removals = vi.spyOn(db("alpha"), "removeSources");
 
     const tools = await toolsOf(token, era);
     const listed = await list(token, era);
     const added = await add(token, [{ url: "https://new.example.org/feed" }], era);
+    const [{ name }] = before;
+    const asked = await remove(token, [name], undefined, era);
+    const confirmed = await remove(token, [name], "0123456789ab", era);
 
     expect(tools.map((tool) => tool.name)).toEqual(["get_digest"]);
-    for (const answer of [listed, added]) {
+    for (const answer of [listed, added, asked, confirmed]) {
       expect(answer.result.isError).toBe(true);
       expect(answer.text).toBe(t("mcp.sources_old_token"));
     }
     expect(reads).not.toHaveBeenCalled();
     expect(writes).not.toHaveBeenCalled();
+    expect(removals).not.toHaveBeenCalled();
     expect(await rows("alpha")).toEqual(before);
   });
 
@@ -450,6 +461,228 @@ describe("add_sources", () => {
     const answer = await add(await issue("charlie"), [{ url: "https://new.example.org/feed" }]);
     expect(answer.result.isError).toBe(true);
     expect(answer.text).toBe(t("hosted_settings.refused_not_seeded"));
+  });
+});
+
+const LETTER = ["A letter", null, "newsletter", JSON.stringify({ lane: "read", email_match: "from:letter@sender.example" })];
+const own = (tenant, name, url) => db(tenant).query(SOURCE_UPSERT, [name, url, "rss", JSON.stringify({ lane: "skim" })]);
+
+describe("remove_sources", () => {
+  it("removes an RSS source and stops a newsletter exactly as the settings page does, and nothing else", async () => {
+    const token = await issue("alpha");
+    const bea = await signIn("bea@example.com");
+    for (const tenant of ["alpha", "bravo"]) {
+      await own(tenant, "Gone feed", "https://gone.example.org/feed");
+      await db(tenant).query(SOURCE_UPSERT, LETTER);
+    }
+    const kept = (await rows("alpha")).filter((row) => row.name !== "Gone feed" && row.name !== "A letter");
+
+    const asked = await remove(token, ["Gone feed", "A letter"]);
+    const answered = await remove(token, ["Gone feed", "A letter"], codeOf(asked.text));
+    for (const name of ["Gone feed", "A letter"]) {
+      expect((await page(bea, "/api/sources/" + encodeURIComponent(name), { method: "DELETE" })).status).toBe(200);
+    }
+
+    expect(answered.result.isError).toBe(false);
+    const after = await rows("alpha");
+    const mine = (all) => all.filter((row) => row.name === "Gone feed" || row.name === "A letter");
+    expect(mine(after)).toEqual(mine(await rows("bravo")));
+    expect(after.map((row) => row.name)).not.toContain("Gone feed");
+    expect(after.find((row) => row.name === "A letter")).toMatchObject({ type: "newsletter", config: JSON.stringify({ lane: "read", email_match: "from:letter@sender.example", review: "declined" }) });
+    expect(after.filter((row) => row.name !== "A letter")).toEqual(kept);
+  });
+
+  it("changes nothing on the first call, which names what would go and answers a code", async () => {
+    const token = await issue("alpha");
+    await own("alpha", "Gone feed", "https://gone.example.org/feed");
+    await db("alpha").query(SOURCE_UPSERT, LETTER);
+    const before = await rows("alpha");
+    const removals = vi.spyOn(db("alpha"), "removeSources");
+
+    const asked = await remove(token, ["Gone feed", "A letter"]);
+
+    expect(asked.result.isError).toBe(false);
+    expect(removals).not.toHaveBeenCalled();
+    expect(await rows("alpha")).toEqual(before);
+    expect(codeOf(asked.text)).toMatch(/^[0-9a-f]{12}$/);
+    expect(asked.text).toContain(t("mcp.would_remove", { count: "1", names: "Gone feed (https://gone.example.org/feed)" }));
+    expect(asked.text).toContain(t("mcp.would_stop", { count: "1", names: "A letter (letter@sender.example)" }));
+    expect(asked.text).toContain(t("mcp.remove_ask", { code: codeOf(asked.text) }));
+    // The same sources, named in another order, give the same code.
+    expect(codeOf((await remove(token, ["A letter", "Gone feed"])).text)).toBe(codeOf(asked.text));
+  });
+
+  it("removes with the second call exactly what the first named, and says so, each feed with its address", async () => {
+    const token = await issue("alpha");
+    await own("alpha", "Gone one", "https://gone.example.org/one");
+    await own("alpha", "Gone two", "https://gone.example.org/two");
+    await own("alpha", "Stays", "https://stays.example.org/feed");
+    await db("alpha").query(SOURCE_UPSERT, LETTER);
+    const before = await rows("alpha");
+
+    const asked = await remove(token, ["Gone one", "Gone two", "A letter"]);
+    const answered = await remove(token, ["Gone one", "Gone two", "A letter"], codeOf(asked.text));
+
+    expect(answered.result.isError).toBe(false);
+    expect(answered.text).toContain(t("mcp.removed", { count: "2", names: "Gone one (https://gone.example.org/one); Gone two (https://gone.example.org/two)" }));
+    expect(answered.text).toContain(t("mcp.stopped", { count: "1", names: "A letter (letter@sender.example)" }));
+    expect(answered.text).toContain(t("mcp.remove_next"));
+    const after = await rows("alpha");
+    expect(after.map((row) => row.name)).toEqual(before.map((row) => row.name).filter((name) => !name.startsWith("Gone ")));
+    expect(after.find((row) => row.name === "Stays")).toEqual(before.find((row) => row.name === "Stays"));
+
+    // What the answer named is enough to add the feeds again.
+    const back = await add(token, [{ url: "https://gone.example.org/one", name: "Gone one" }, { url: "https://gone.example.org/two", name: "Gone two" }]);
+    expect(back.result.isError).toBe(false);
+    expect((await rows("alpha")).map((row) => row.name)).toEqual(before.map((row) => row.name));
+  });
+
+  it("refuses a made-up code, a code of another set of sources, and one from before a change, and changes nothing", async () => {
+    const token = await issue("alpha");
+    await own("alpha", "Gone one", "https://gone.example.org/one");
+    await own("alpha", "Gone two", "https://gone.example.org/two");
+    await db("alpha").query(SOURCE_UPSERT, LETTER);
+    const before = await rows("alpha");
+    const removals = vi.spyOn(db("alpha"), "removeSources");
+    const [one, two] = [await remove(token, ["Gone one"]), await remove(token, ["Gone two"])];
+    const both = await remove(token, ["Gone one", "Gone two"]);
+    const letter = await remove(token, ["A letter"]);
+
+    const refused = [
+      await remove(token, ["Gone one"], "0123456789ab"),
+      await remove(token, ["Gone one"], ""),
+      await remove(token, ["Gone one"], codeOf(two.text)),
+      await remove(token, ["Gone one"], codeOf(both.text)),
+      await remove(token, ["Gone one", "Gone two"], codeOf(one.text)),
+    ];
+    // Another change: the newsletter stopped on the settings page, the feed's lane edited, between the calls.
+    const bea = await signIn("ana@example.com");
+    expect((await page(bea, "/api/sources/" + encodeURIComponent("A letter") + "/review", { method: "POST", body: { decision: "stop" } })).status).toBe(200);
+    refused.push(await remove(token, ["A letter"], codeOf(letter.text)));
+    await db("alpha").query(SOURCE_UPSERT, ["Gone one", "https://gone.example.org/one", "rss", JSON.stringify({ lane: "read" })]);
+    refused.push(await remove(token, ["Gone one"], codeOf(one.text)));
+    const stopped = await rows("alpha");
+
+    for (const answer of refused) {
+      expect(answer.result.isError).toBe(true);
+      expect(answer.text).toBe(t("mcp.refused_remove_stale"));
+    }
+    expect(removals).not.toHaveBeenCalled();
+    expect(stopped.filter((row) => row.name === "Gone two" || row.name === "Gone one").map((row) => row.name)).toEqual(["Gone one", "Gone two"]);
+    expect(stopped.map((row) => row.name)).toEqual(before.map((row) => row.name));
+    // A fresh first call gives a code that works.
+    const fresh = await remove(token, ["Gone one"]);
+    expect(codeOf(fresh.text)).not.toBe(codeOf(one.text));
+    expect((await remove(token, ["Gone one"], codeOf(fresh.text))).result.isError).toBe(false);
+  });
+
+  it("refuses the code of a removal that already happened, as the source is gone", async () => {
+    const token = await issue("alpha");
+    await own("alpha", "Gone one", "https://gone.example.org/one");
+    const asked = await remove(token, ["Gone one"]);
+    expect((await remove(token, ["Gone one"], codeOf(asked.text))).result.isError).toBe(false);
+
+    const again = await remove(token, ["Gone one"], codeOf(asked.text));
+
+    expect(again.result.isError).toBe(true);
+    expect(again.text).toBe(t("mcp.refused_remove_unknown", { name: "Gone one" }));
+  });
+
+  it("removes all of the named sources or none, even when one changes between the check and the write", async () => {
+    await own("alpha", "Gone one", "https://gone.example.org/one");
+    await own("alpha", "Gone two", "https://gone.example.org/two");
+    await db("alpha").query(SOURCE_UPSERT, LETTER);
+    const before = await rows("alpha");
+    const snapshot = (await db("alpha").sourceList()).filter((source) => ["Gone one", "Gone two", "A letter"].includes(source.name)).map(({ name, type, url, config }) => ({ name, type, url, config }));
+    const moved = snapshot.map((row) => (row.name === "A letter" ? { ...row, config: { ...row.config, review: "kept" } } : row));
+
+    expect(await db("alpha").removeSources(moved)).toMatchObject({ refused: "source_changed" });
+    expect(await db("alpha").removeSources([...snapshot, { name: "Never held", type: "rss", url: "https://x.example.org/", config: {} }])).toMatchObject({ refused: "source_changed" });
+    expect(await rows("alpha")).toEqual(before);
+
+    expect((await db("alpha").removeSources(snapshot)).removed).toHaveLength(3);
+    expect((await rows("alpha")).map((row) => row.name)).toEqual(before.map((row) => row.name).filter((name) => !name.startsWith("Gone ")));
+  });
+
+  it("names a source as list_sources shows it, and refuses a name two sources show alike, and one that is none", async () => {
+    const token = await issue("alpha");
+    await own("alpha", "Odd\nname", "https://odd.example.org/feed");
+    await own("alpha", "Twin a", "https://twin.example.org/a");
+    await own("alpha", "Twin\ta", "https://twin.example.org/b");
+    const before = await rows("alpha");
+
+    const shown = (await list(token)).text.split("\n").find((line) => line.startsWith("Odd"));
+    expect(shown).toContain("Odd name · ");
+    const asked = await remove(token, ["Odd name"]);
+    expect(asked.result.isError).toBe(false);
+    expect(asked.text).toContain("Odd name (https://odd.example.org/feed)");
+
+    const refused = [
+      [await remove(token, ["Twin a"]), t("mcp.refused_remove_ambiguous", { name: "Twin a" })],
+      [await remove(token, ["Odd name", "Twin a"]), t("mcp.refused_remove_ambiguous", { name: "Twin a" })],
+      [await remove(token, ["Odd name", "No such source"]), t("mcp.refused_remove_unknown", { name: "No such source" })],
+      [await remove(token, ["Odd name", "No such source"], codeOf(asked.text)), t("mcp.refused_remove_unknown", { name: "No such source" })],
+      [await remove(token, ["odd name"]), t("mcp.refused_remove_unknown", { name: "odd name" })],
+    ];
+    for (const [answer, text] of refused) {
+      expect(answer.result.isError).toBe(true);
+      expect(answer.text).toBe(text);
+    }
+    expect(await rows("alpha")).toEqual(before);
+    expect((await remove(token, ["Odd name"], codeOf(asked.text))).result.isError).toBe(false);
+    expect((await rows("alpha")).map((row) => row.name)).not.toContain("Odd\nname");
+  });
+
+  it("refuses arguments it does not know, and a list or a code of the wrong shape, and changes nothing", async () => {
+    const token = await issue("alpha");
+    const before = await rows("alpha");
+    const [{ name }] = before;
+    const many = Array.from({ length: CAP + 1 }, (_, n) => "name " + n);
+    for (const args of [{}, { names: [] }, { names: "x" }, { names: many }, { names: [5] }, { names: [name], code: 5 }, { names: [name], extra: 1 }, { code: "0123456789ab" }, { names: [null] }]) {
+      const answer = await call(token, "remove_sources", args);
+      expect(answer.result.isError, JSON.stringify(args).slice(0, 80)).toBe(true);
+    }
+    expect(await rows("alpha")).toEqual(before);
+  });
+
+  it("changes no other tenant, though it holds a source of the same name and address", async () => {
+    const token = await issue("alpha");
+    await own("alpha", "Shared", "https://shared.example.org/feed");
+    await own("bravo", "Shared", "https://shared.example.org/feed");
+    const bravoBefore = await rows("bravo");
+
+    const asked = await remove(token, ["Shared"]);
+    await remove(token, ["Shared"], codeOf(asked.text));
+
+    expect((await rows("alpha")).map((row) => row.name)).not.toContain("Shared");
+    expect(await rows("bravo")).toEqual(bravoBefore);
+    expect((await remove(await issue("bravo"), ["Shared"])).result.isError).toBe(false);
+  });
+
+  it("is a tool error, and nothing is written, for a tenant not set up", async () => {
+    const answer = await remove(await issue("charlie"), ["Anything"]);
+    expect(answer.result.isError).toBe(true);
+    expect(answer.text).toBe(t("hosted_settings.refused_not_seeded"));
+  });
+
+  it("answers a failed write as unreadable, with no name or address in the log", async () => {
+    const token = await issue("alpha");
+    await own("alpha", "Secret-Name-123", "https://logged.example.org/path");
+    const asked = await remove(token, ["Secret-Name-123"]);
+    vi.spyOn(db("alpha"), "removeSources").mockRejectedValue(new Error("boom https://explode.example.org/secret"));
+
+    const broken = await remove(token, ["Secret-Name-123"], codeOf(asked.text));
+
+    expect(broken.result.isError).toBe(true);
+    expect(broken.text).toBe(t("mcp.sources_unreadable"));
+    expect(logText()).toContain("mcp source tool failed");
+    expect(logText()).not.toContain("explode.example.org");
+    expect((await rows("alpha")).map((row) => row.name)).toContain("Secret-Name-123");
+    vi.restoreAllMocks();
+    vi.spyOn(console, "log").mockImplementation((...args) => logged.push(args));
+    await remove(token, ["Secret-Name-123"], codeOf(asked.text));
+    for (const secret of ["Secret-Name-123", "logged.example.org", token]) expect(logText()).not.toContain(secret);
+    expect(logText()).toContain("mcp remove_sources");
   });
 });
 

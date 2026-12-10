@@ -1,8 +1,8 @@
 // The reader host's MCP endpoint, `POST /mcp`: a tenant's reader connects their own AI tool to it
 // with the tenant's MCP token and reads their digest through the read-only tool get_digest. A token
-// made since ADR-0076 also manages the tenant's sources, through list_sources and add_sources
-// (hosted_mcp_sources.js): a token made before it has no mark and keeps to get_digest, and a call
-// of a source tool by it is a tool error that writes and reads nothing. Why a bearer per tenant,
+// made since ADR-0076 also manages the tenant's sources, through list_sources, add_sources and
+// remove_sources (hosted_mcp_sources.js): a token made before it has no mark and keeps to
+// get_digest, and a call of a source tool by it is a tool error that writes and reads nothing. Why a bearer per tenant,
 // and what the endpoint answers and refuses:
 // docs/decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md,
 // docs/decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md.
@@ -23,8 +23,9 @@
 // get_digest reads the tenant's object and the tenant's schedule in the registry, and nothing else:
 // it wakes no container and calls no model, and its one write is a row of the tenant's own
 // `reading_views`, channel `mcp`, when it answers an issue (ADR-0077); a call that answers none
-// writes nothing, and a record that fails changes nothing the caller sees. add_sources is the one
-// other write, to the tenant's `sources` and no other table, and it fetches nothing. get_digest takes one optional time, `at`, and reads
+// writes nothing, and a record that fails changes nothing the caller sees. add_sources and
+// remove_sources are the other writes, to the tenant's `sources` and no other table, and they fetch
+// nothing. get_digest takes one optional time, `at`, and reads
 // the newest issue saved at or before it, now when it is left out; an issue is named by a date and a
 // time, never a period, and every answer opens with a block of the instant it is as of, the issue and
 // its link, the tenant's schedule and the next issue, and nothing else of the registry row
@@ -37,7 +38,7 @@
 
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
-import { ADD_TOOL, callSourceTool, SOURCE_TOOLS, sourceTools } from "./hosted_mcp_sources.js";
+import { callSourceTool, SOURCE_TOOLS, sourceTools, WRITE_TOOLS } from "./hosted_mcp_sources.js";
 import { answerBlock, answerZone, instantLabel, issueLabel, parseAt, savedTime } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
@@ -364,7 +365,7 @@ async function toolCall({ request, tenant, manages, id, params, deps, done }) {
     } catch (error) {
       // A write's error can carry a feed address or a name, which no log line holds (ADR-0076): only
       // its class. A read's cannot, so its message is logged.
-      const why = params.name === ADD_TOOL ? String(error?.name ?? "Error") : String(error?.message ?? error);
+      const why = WRITE_TOOLS.includes(params.name) ? String(error?.name ?? "Error") : String(error?.message ?? error);
       deps.log("mcp source tool failed", { tenant, tool: params.name, error: why });
       return failed(t("mcp.sources_unreadable"));
     }

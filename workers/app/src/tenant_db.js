@@ -18,7 +18,7 @@ import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
 import { recordMcpReading, recordRead, takeReadings } from "./tenant_reads.js";
 import { queueVote } from "./tenant_votes.js";
-import { reviewsOf } from "./source_review.js";
+import { NEWSLETTER, SOURCE_DECISIONS, reviewsOf } from "./source_review.js";
 import { MIGRATIONS, migrateTenant } from "./tenant_migrations.js";
 import { ACTIVE } from "./tenant_status.js";
 
@@ -73,6 +73,9 @@ export const quotedName = (name) => `"${String(name).replaceAll('"', '""')}"`;
 
 const hasTable = (sql, name) =>
   sql.exec("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = ?", name).toArray().length > 0;
+
+// What removes an RSS source, for deleteSource and removeSources alike.
+const DELETE_SOURCE = "DELETE FROM sources WHERE name = ?";
 
 // A stored setting or config: JSON, as the container's stores write it; the text itself if not.
 const stored = (value) => {
@@ -454,14 +457,18 @@ export class TenantDb extends DurableObject {
     this.#refuseUnmigrated();
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
-    return storage.transactionSync(() => {
-      const held = storage.sql.exec("SELECT type, config FROM sources WHERE name = ?", name).toArray()[0];
-      if (!held) return { changed: 0 };
-      if (held.type !== "newsletter") return { refused: "not_newsletter", status: 400 };
-      const config = { ...(stored(held.config) ?? {}), review };
-      storage.sql.exec("UPDATE sources SET config = ? WHERE name = ?", JSON.stringify(config), name);
-      return { changed: 1 };
-    });
+    return storage.transactionSync(() => this.#review(name, review));
+  }
+
+  // setSourceReview's effect, for a caller already inside a transaction.
+  #review(name, review) {
+    const sql = this.ctx.storage.sql;
+    const held = sql.exec("SELECT type, config FROM sources WHERE name = ?", name).toArray()[0];
+    if (!held) return { changed: 0 };
+    if (held.type !== "newsletter") return { refused: "not_newsletter", status: 400 };
+    const config = { ...(stored(held.config) ?? {}), review };
+    sql.exec("UPDATE sources SET config = ? WHERE name = ?", JSON.stringify(config), name);
+    return { changed: 1 };
   }
 
   // The review each newsletter source holds, by name: what a page's probe reads to correct the
@@ -512,7 +519,31 @@ export class TenantDb extends DurableObject {
     this.#refuseUnmigrated();
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
-    return { deleted: this.query("DELETE FROM sources WHERE name = ?", [name]).changes };
+    return { deleted: this.query(DELETE_SOURCE, [name]).changes };
+  }
+
+  // Removes the sources `snapshot`, each `{name, type, url, config}` as `sourceList` read it, as the
+  // settings page removes one: an RSS source is deleted (deleteSource) and a newsletter is stopped
+  // and keeps its row (setSourceReview), all or none in one synchronous turn. If any source is gone
+  // or no longer reads as it did in `snapshot`, nothing is written and `{refused: "source_changed"}`
+  // answers. `{removed}` is `snapshot` as it was.
+  removeSources(snapshot) {
+    this.#refuseUnmigrated();
+    const storage = this.ctx.storage;
+    if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
+    return storage.transactionSync(() => {
+      const held = new Map(storage.sql.exec("SELECT name, url, type, config FROM sources").toArray().map((row) => [row.name, row]));
+      const unchanged = ({ name, url, type, config }) => {
+        const row = held.get(name);
+        return row !== undefined && row.url === url && row.type === type && JSON.stringify(stored(row.config) ?? {}) === JSON.stringify(config ?? {});
+      };
+      if (!snapshot.every(unchanged)) return { refused: "source_changed", status: 409 };
+      for (const { name, type } of snapshot) {
+        if (type === NEWSLETTER) this.#review(name, SOURCE_DECISIONS.stop);
+        else storage.sql.exec(DELETE_SOURCE, name);
+      }
+      return { removed: snapshot };
+    });
   }
 
   // Each of the tenant's tables with its row count, in name order. A table's name cannot be bound,
