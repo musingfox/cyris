@@ -852,7 +852,8 @@ Email Routing on an inbound domain sends every address to `cyris-hosted`, and it
 an address no tenant holds is dropped in silence: it is accepted and discarded, and the sender
 gets no bounce. So is one to a revoked address, a subaddress, one over 5 MiB, and one to a tenant
 with 200 messages waiting. No sender can tell from the answer whether an address exists. Each
-tenant's run reads its own queue, ingests what a newsletter source matches, and deletes it. A
+tenant's run reads its own queue, ingests what a newsletter source matches, and deletes it once
+the run has stored its articles, so a run that fails before then leaves the mail queued. A
 message no source matches waits 8 days for its source to be added (9.3).
 
 ### 9.1 Route the inbound domain to the Worker (dashboard)

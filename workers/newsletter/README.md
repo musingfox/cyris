@@ -10,8 +10,12 @@ newsletter email → cyris@<your-domain>
        email(): postal-mime parses the mail → stores {from,subject,html,text,date} in KV
   → cyris run → GET /newsletters (Bearer) → match sender to a source (email_match)
        → parse_newsletter + newsletter_article turn the email body into one Article
+       → store.save stores the run's articles
        → POST /ack clears the queue
 ```
+
+The ack waits for the save: a run whose save fails acks nothing, and the next run reads the
+same mail again (ADR-0083).
 
 RSS-capable newsletters (all Substacks, most Ghost/Squarespace sites via
 `?format=rss`) are just feeds: add them as ordinary RSS sources. Use
