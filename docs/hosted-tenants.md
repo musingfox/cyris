@@ -71,18 +71,10 @@ gitignored and has mode 600, is the script's one state file. It holds no host: t
 hosts are `wrangler.hosted.toml`'s vars, `CYRIS_STORE_HOSTED_READER_HOST` (`app.readcyris.com`,
 where readers sign in and read) and `CYRIS_STORE_HOSTED_OPERATOR_HOST` (`ops.readcyris.com`, the
 operator's routes alone), and the script calls every operator route on the operator host it reads
-there, so you never type one. A `HOSTED_URL` line an earlier deploy kept is ignored; delete it.
-Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the same for the operator
-host. The file may hold the values the script would otherwise ask for again, one `KEY=value` per
-line: `CYRIS_ACCESS_TEAM_DOMAIN`, `CYRIS_ACCESS_AUD`,
-`CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_EMBEDDING_API_TOKEN`,
-`CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM`, `CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, and the service
-token's
-`CYRIS_ACCESS_CLIENT_ID` and `CYRIS_ACCESS_CLIENT_SECRET`. The file is read line by line, never
-sourced, and any other key in it is ignored. A line is `KEY=value` split at its first `=`, so a
-value may hold more of them. As in a dotenv file, a CR at the end of the line, the whitespace
-around the key and the value, and one pair of matching quotes around the value are dropped;
-nothing else is unescaped. `secrets` offers to write what you typed into it.
+there, so you never type one. Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the same for the operator
+host. The file may hold the values the script would otherwise ask for again: only the keys
+`STATE_KEYS` in `scripts/hosted.sh` lists, read by name and never sourced (the line format is in
+that script's header). `secrets` offers to write what you typed into it.
 The service token's pair, which `secrets` never asks for, you add by hand, and it is kept in
 clear text, so keep the file out of backups and shares.
 
@@ -183,8 +175,8 @@ These hold whatever a step below does; the code named with each is where it is e
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
   them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
   through the gateways its run object registers before every start, each bound to that tenant and
-  answering only that tenant's path (`TenantDbGateway`, `OperatorAlertGateway` in
-  `workers/app/src/hosted_alerts.js`, `SpendGateway` in `workers/app/src/hosted_spend.js`,
+  answering only that tenant's path (`TenantDbGateway` in `workers/app/src/tenant_db.js`,
+  `OperatorAlertGateway` in `workers/app/src/hosted_alerts.js`, `SpendGateway` in `workers/app/src/hosted_spend.js`,
   `ModelGateway` in `workers/app/src/hosted_model.js`; ADR-0028, ADR-0035, ADR-0038, ADR-0055). A
   run that cannot read its month may spend, and is still charged.
 - **The model gateway adds your key and sends a call nowhere else.** It answers a tenant's
@@ -294,10 +286,7 @@ After you confirm the account, the script deploys only a clean checkout whose HE
 the `Tag` of its version. The deploy attaches the Worker's two custom domains, the
 `[[routes]]` of `wrangler.hosted.toml`, and gives it no `workers.dev` URL and no Preview URL: a
 trial that ran on `workers.dev` before loses that URL at this deploy. Check in the dashboard that
-both hosts are listed under the Worker's Domains & Routes *(label unverified)*. A trial set up
-before the two hosts still has the secret `CYRIS_STORE_HOSTED_DOMAIN`, which nothing reads; delete
-it with `CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler secret delete
-CYRIS_STORE_HOSTED_DOMAIN --config wrangler.hosted.toml --env-file /dev/null`.
+both hosts are listed under the Worker's Domains & Routes *(label unverified)*.
 
 The deploy ships the Worker, its three Durable Object classes
 (`TenantContainer`, `TenantDb` and `TenantRegistry`), its `MAIL` Email Sending binding and the
@@ -332,9 +321,7 @@ dashboard now uses.
    Cloudflare's
    [Workers and Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
    page says it protects every domain of the Worker, the reader host's pages and `/login`
-   included. A trial that already has that switch on turns it off. A trial whose application
-   still names the old `workers.dev` hostname and the path `hosted` points it at the operator
-   host instead. Note the application's Application Audience (AUD) Tag *(label unverified)*.
+   included. A trial that already has that switch on turns it off. Note the application's Application Audience (AUD) Tag *(label unverified)*.
    Whatever Access covers, the Worker still refuses: any `/hosted/` request without a valid JWT
    answers 403 on the operator host, and every other path there, and `/hosted/` on the reader
    host, answers 404. The vote route, on the reader host, takes neither the JWT nor the session
@@ -472,8 +459,8 @@ then `bravo`. Each seed writes three things into the tenant's own database:
   RSS buffer, `articles`;
 - every required setting: provider `anthropic`, model `claude-haiku-5-5`, one digest a day in
   UTC, language `en`, and no notification target;
-- four RSS feeds from the onboarding catalog. No feed is shared between the two tenants
-  (`workers/app/src/hosted_seed.json`).
+- the RSS feeds `workers/app/src/hosted_seed.json` names for it, from the onboarding catalog. No
+  feed is shared between the two tenants.
 
 For a tenant the registry holds no schedule for, the seed also sets one in the registry: one
 digest hour in UTC, taken from a hash of the tenant id over every hour but 04:00 to 06:00, the
@@ -486,9 +473,9 @@ a schedule keeps it, and the seed writes that schedule into its settings instead
 Each answer names the tenant, how many settings it wrote, its sources, how many tables it has and
 its `schedule`. Seeding again writes the same rows back and leaves other rows alone.
 
-To stop a tenant's runs without deleting anything, register it again as paused. The script has
-no subcommand for it; send `POST /hosted/tenants/<tenant>/register?status=paused` with the
-service token's two headers, and `?status=active` to resume it. Only a named status changes a
+To stop a tenant's runs without deleting anything, register it again as paused:
+`scripts/hosted.sh register alpha paused`, and `scripts/hosted.sh register alpha active` to
+resume it. Only a named status changes a
 registered tenant's status. The tick skips a paused tenant,
 and its run route answers 409. Its other routes still answer, and it still takes mail at its
 newsletter address (step 9).
@@ -518,16 +505,6 @@ settings. `false` means the copy could not be written, and the Worker logs why
 copy instead. A schedule the registry does not take answers 400 with the reason. Until a
 tenant has a schedule, from the seed or this route, the tick polls its feeds and queues no run,
 and its run route answers 409. Give each tenant different hours to see each one woken at its own.
-
-On a deployment whose tenants were registered before the registry held schedules, run `schedule`
-for each tenant after you deploy. Until you do, the tick polls its feeds and queues none of its
-runs.
-
-On a deployment whose tenants were scheduled at two hours before the registry held a maximum,
-each tenant gets a maximum of 1 when you deploy. The tick then runs only the earlier of its two
-hours, as the morning issue, and its cap stays the one it had (6 unless you set another). Run
-`schedule` with one hour to make the registry match, or with both hours, `6` and `2` to keep
-two digests a day.
 
 ## 6. Poll each tenant's feeds, and measure a tick
 
@@ -578,7 +555,7 @@ tenant's zone. The registry starts the queued runs, at most `max_instances` (4) 
 per tenant. Each tenant's container starts with four gateways registered before `start()`: one to
 that tenant's database, one that carries its alerts to your webhook, one to its AI allowance, and
 one that adds your keys to its model and embedding calls. A start that gets no
-container instance waits in the queue and is started again, up to four times; after that, the run
+container instance waits in the queue and is started again, up to `MAX_WAITING_STARTS` starts in all (`workers/app/src/run_queue.js`, ADR-0074); after that, the run
 is recorded as `failed` and posted to you once. A run of an issue that is
 already queued or running answers 409, and a tenant past its daily cap answers 429; neither
 queues anything.
@@ -1022,7 +999,7 @@ subscribing again. Whether that forward passes DMARC decides whether the handler
 require a pass, so measure it once:
 
 1. Pause alpha, so that no run acks what arrives:
-   `POST /hosted/tenants/alpha/register?status=paused` with the service token's two headers.
+   `scripts/hosted.sh register alpha paused`.
 2. In Gmail, Settings > Forwarding and POP/IMAP > Add a forwarding address *(label unverified)*:
    enter alpha's address. Gmail sends a confirmation to it.
 3. Signed in as alpha's reader, open Inbox on `READER_URL/settings#inbox`: the confirmation from
@@ -1038,7 +1015,7 @@ require a pass, so measure it once:
    `mx.cloudflare.net`. `verdicts: null` means Cloudflare's header was not on top. Workers Logs
    keeps the line, so a query for `inbound stored` finds every earlier forward's verdicts too.
 6. Record the `dmarc` verdict, the newsletter's sending domain and the date below, in a docs
-   commit. Then resume alpha with `?status=active`.
+   commit. Then resume alpha with `scripts/hosted.sh register alpha active`.
 
 Recorded verdicts:
 
@@ -1070,9 +1047,7 @@ then invite the new one to the same tenant, `scripts/hosted.sh invite alpha new@
 one-argument `invite new@example.net` makes the new address a tenant of its own instead, and leaves
 the old one with no reader: the tick still polls a tenant with no reader but queues none of its
 runs, so it starts no container until a reader is invited to it, and `delete-tenant` removes it
-for good. A tenant invited to before ADR-0060 may still list more than one
-address: run `scripts/hosted.sh members` for each tenant, and revoke every address but its
-reader's.
+for good.
 
 ### A new reader, invited by address alone
 
@@ -1454,11 +1429,6 @@ The settings page's Account category, on the hosted page alone
 A tenant is mailed at most ten account links a day (the sign-in's `SIGN_IN_TENANT_DAILY_CAP`,
 counted apart from its sign-in links), and its reader one of a kind at most once a minute. The mails
 spend the same Email Service quota as the sign-in.
-
-**Before you deploy this change, mail every reader.** It changes the privacy policy's
-`privacy.rights` and `privacy.deletion` (`updated` 2026-12-02), which touch a reader's rights, so
-mail each reader the change at least `notice_days` (7) days before you deploy it, as *The privacy
-policy and terms* says. The code does not send this mail.
 
 To check it with a reader's address of your own: on `READER_URL/settings#account`, press Export data,
 open the mailed link in a private window and press Download export; the file is a `.jsonl.gz` whose
