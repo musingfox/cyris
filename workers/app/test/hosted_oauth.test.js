@@ -754,7 +754,7 @@ describe("the bearer path while OAuth is on", () => {
   });
 });
 
-describe("the limit on /oauth/token and /authorize", () => {
+describe("the limit on /oauth/token, /oauth/register and /authorize", () => {
   it("answers 429 past it, counted per path and client address", async () => {
     const counts = new Map();
     env.OAUTH_LIMIT = {
