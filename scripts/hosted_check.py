@@ -7,10 +7,17 @@ its operator host (docs/hosted-tenants.md). Beside it, the same name with `.html
 Worker serves that tenant's readers at `/` on its reader host, as the operator's
 `GET /hosted/tenants/<tenant>/page` answers it; `scripts/hosted.sh check` fetches both from the
 operator host and writes the page only when it answered 200. This script makes no request itself.
+`scripts/hosted.sh check` hands this script every active tenant the registry lists (GET
+/hosted/spend), not only the seed's; a tenant of another status is skipped before it gets here.
 A tenant passes when its database holds at least one finished, non-dry `ok` run and at least one
 issue, none of its stored articles came from a current source of another tenant in the same
 invocation, and its page is its own newest issue. Tenants may have sources in common, since
 readers pick their own; sharing a source is not a failure.
+
+A tenant with no sources yet, or no issue yet, whose page the Worker did not serve (404, "no issue
+yet"), is `NOT YET CHECKABLE`: a tenant just made by an invitation has nothing to judge, and the
+check does not fail for it. Its stored articles are still compared with the other tenants' sources,
+so a cross-tenant finding fails it all the same. A page it was served is judged as any other.
 
 The source rule compares against the other reports' current sources, not only the tenant's own,
 because a tenant may add a source and later remove it, and its stored articles keep that source's
@@ -99,6 +106,21 @@ def page_problems(report: dict, others: list[dict], page: bytes | None) -> list[
     return found
 
 
+def not_yet_checkable(report: dict, page: bytes | None) -> str:
+    """Why a tenant that was served no page has nothing to judge yet; empty when it has.
+
+    No sources, or no issue, and no page: the state of a tenant before its first digest. Any
+    page it was served, and any issue it kept, are judged by `problems` and `page_problems`.
+    """
+    if page is not None:
+        return ""
+    if not report.get("sources"):
+        return "it has no sources yet"
+    if not report.get("digests"):
+        return "it has no issue yet"
+    return ""
+
+
 def main(paths: list[str]) -> int:
     if not paths:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -110,12 +132,22 @@ def main(paths: list[str]) -> int:
         others = [r for r in reports if r is not report]
         tenant = report.get("tenant", "?")
         served = page.read_bytes() if page.exists() else None
-        found = problems(report, others) + page_problems(report, others, served)
+        waiting = not_yet_checkable(report, served)
+        if waiting:
+            # Nothing to judge but what no one can excuse: another tenant's articles.
+            leaked = stored_elsewhere(report, others)[0]
+            found = (
+                [f"articles from sources it was never given: {', '.join(leaked)}"] if leaked else []
+            )
+        else:
+            found = problems(report, others) + page_problems(report, others, served)
         runs = len(report.get("digest_runs", []))
         issues = len(report.get("digests", []))
         if found:
             failed = True
             print(f"FAIL {tenant}: " + "; ".join(found))
+        elif waiting:
+            print(f"NOT YET CHECKABLE {tenant}: {waiting}")
         else:
             print(
                 f"PASS {tenant}: {runs} run(s), {issues} issue(s), only its own sources, "
