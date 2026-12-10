@@ -95,7 +95,7 @@
         <p class="notice">{{ t("mail.publish_failed") }}</p>
         {% endif %}
         {% if degraded %}
-        <p class="notice">{{ t("issue.degraded") }}</p>
+        <p class="notice">{% if show_llm_info %}{{ t("issue.degraded") }}{% else %}{{ t("mail.degraded") }}{% endif %}</p>
         {% endif %}
         {% if not content.articles_included %}
         <p class="desc">{{ t("mail.empty") }}</p>
@@ -155,7 +155,7 @@
         <p class="actions"><a class="btn primary" href="{{ digest_url }}">{{ t("email.read_online") }}</a></p>
         {% endif %}
         <footer class="footer">
-            <div>// {% if show_cost and content.usage.api_calls and content.usage.estimated_cost is not none %}{{ t("mail.generated_by_cost", tokens=content.usage.total_tokens, calls=content.usage.api_calls, cost="%.4f" | format(content.usage.estimated_cost), elements={"link": ("a", {"href": project_url})}) }}{% else %}{{ t("issue.generated_by", tokens=content.usage.total_tokens, calls=content.usage.api_calls, elements={"link": ("a", {"href": project_url})}) }}{% endif %}</div>
+            <div>// {% if not show_llm_info %}{{ t("mail.generated_by", elements={"link": ("a", {"href": project_url})}) }}{% elif content.usage.api_calls and content.usage.estimated_cost is not none %}{{ t("mail.generated_by_cost", tokens=content.usage.total_tokens, calls=content.usage.api_calls, cost="%.4f" | format(content.usage.estimated_cost), elements={"link": ("a", {"href": project_url})}) }}{% else %}{{ t("issue.generated_by", tokens=content.usage.total_tokens, calls=content.usage.api_calls, elements={"link": ("a", {"href": project_url})}) }}{% endif %}</div>
             {% if site %}<div>{{ t("mail.footer_links", elements={"archive": ("a", {"href": archive_url}), "settings": ("a", {"href": site ~ "/settings"})}) }}</div>{% endif %}
         </footer>
     </div>
