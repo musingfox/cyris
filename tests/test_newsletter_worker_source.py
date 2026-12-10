@@ -57,6 +57,8 @@ async def test_matched_sender_acked():
     src = CloudflareNewsletterSource(WORKER, "tok")
     after, before = _now()
     articles = await src.fetch_articles(after, before, _source())
+    assert not ack.called  # the pull acks nothing; the run acks once the store has saved
+    src.ack_processed()
 
     assert len(articles) == 1  # body becomes the one article
     assert articles[0].url.startswith("newsletter:")
@@ -85,6 +87,7 @@ async def test_a_system_senders_mail_is_skipped_but_acked():
     src = CloudflareNewsletterSource(WORKER, "tok")
     after, before = _now()
     articles = await src.fetch_articles(after, before, _source())
+    src.ack_processed()
 
     assert articles == []  # unknown sender still skipped
     assert pull.call_count == 1
@@ -107,9 +110,9 @@ async def _issue_url(**source_kw) -> str:
     pull = respx.get(f"{WORKER}/newsletters").mock(return_value=httpx.Response(200, json=[item]))
     ack = respx.post(f"{WORKER}/ack").mock(return_value=httpx.Response(200, json={"ok": True}))
     after, before = _now()
-    articles = await CloudflareNewsletterSource(WORKER, "tok", **source_kw).fetch_articles(
-        after, before, _source()
-    )
+    src = CloudflareNewsletterSource(WORKER, "tok", **source_kw)
+    articles = await src.fetch_articles(after, before, _source())
+    src.ack_processed()
     assert pull.call_count == 1
     assert ack.call_count == 1
     return articles[0].url
@@ -165,6 +168,7 @@ async def test_empty_queue_no_ack():
     src = CloudflareNewsletterSource(WORKER, "tok")
     after, before = _now()
     assert await src.fetch_articles(after, before, _source()) == []
+    src.ack_processed()
     assert pull.call_count == 1
     assert not ack.called
 
@@ -180,6 +184,7 @@ async def test_a_failed_pull_raises_and_acks_nothing():
     after, before = _now()
     with pytest.raises(httpx.HTTPStatusError):
         await src.fetch_articles(after, before, _source())
+    src.ack_processed()
     assert pull.call_count == 1
     assert not ack.called
 
@@ -202,6 +207,7 @@ async def test_a_known_sources_reply_subject_is_read_as_an_issue():
     src = CloudflareNewsletterSource(WORKER, "tok")
     after, before = _now()
     articles = await src.fetch_articles(after, before, _source())
+    src.ack_processed()
     assert [a.source_name for a in articles] == ["Benedict Evans"]
     assert pull.call_count == 1
     assert ack.call_count == 1
@@ -228,6 +234,7 @@ async def test_non_string_subject_does_not_raise_and_still_acks():
     after, before = _now()
     # call must not raise to outer (would skip ack)
     articles = await src.fetch_articles(after, before, _source())
+    src.ack_processed()
     assert articles == []
     assert pull.call_count == 1
     assert ack.call_count == 1
@@ -266,6 +273,7 @@ async def test_malformed_item_missing_id_does_not_crash_batch_acks_goods():
     ack = respx.post(f"{WORKER}/ack").mock(return_value=httpx.Response(200))
     source = CloudflareNewsletterSource(WORKER, "tok")
     articles = await source.fetch_articles(*_now(), sources=_source())
+    source.ack_processed()
     assert len(articles) == 2
     assert articles[0].title == "Weekly #1"
     assert articles[1].title == "Weekly #2"
@@ -297,6 +305,7 @@ async def test_a_preview_pulls_without_acking():
     src = CloudflareNewsletterSource(WORKER, "tok", ack=False)
     after, before = _now()
     articles = await src.fetch_articles(after, before, _source())
+    src.ack_processed()
 
     # The preview still sees what the run would fetch — only the delete is off.
     assert len(articles) == 1
@@ -348,6 +357,7 @@ async def _run(
             WORKER, "tok", create_source=create, own_addresses=own, now=lambda: at
         )
         articles = await src.fetch_articles(*_now(), sources)
+        src.ack_processed()
         assert pull.call_count == 1 and ack.call_count <= 1
         acked = json.loads(ack.calls.last.request.content)["ids"] if ack.called else []
     return articles, acked
@@ -460,6 +470,7 @@ async def _preview(items: list[dict], sources: dict[str, SourceConfig]) -> list:
         ack = respx.post(f"{WORKER}/ack").mock(return_value=httpx.Response(200, json={}))
         source = CloudflareNewsletterSource(WORKER, "tok", ack=False, own_addresses=READER)
         articles = await source.fetch_articles(*_now(), sources)
+        source.ack_processed()
         assert (pull.call_count, ack.call_count) == (1, 0)
     return articles
 
@@ -620,6 +631,7 @@ async def test_a_pull_names_each_forwards_article_url_and_no_other():
             WORKER, "tok", create_source=_Creator(), own_addresses=READER
         )
         articles = await src.fetch_articles(*_now(), _source())
+        src.ack_processed()
 
     assert pull.call_count == 1 and ack.call_count == 1
     by_source = {a.source_name: a.url for a in articles}

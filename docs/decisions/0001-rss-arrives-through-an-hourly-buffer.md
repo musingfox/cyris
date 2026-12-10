@@ -6,6 +6,8 @@ decision-makers: ""
 
 # RSS arrives through an hourly buffer that is read, never drained
 
+> Amended by [ADR-0083](0083-a-newsletter-issue-is-acked-only-after-its-article-is-stored.md) (2026-12-10): the email path no longer loses its current batch when a run fails; a run acks its newsletter mail only after the store has saved what it yielded, so a failed run loses no mail on either path.
+
 ## Context and Problem Statement
 
 A feed publishes only its current snapshot, and a busy feed holds 2–4 hours of it, not 24. A

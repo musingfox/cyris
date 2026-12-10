@@ -517,6 +517,12 @@ class Deps:
     # outside a hosted run, whose map the `ui` container draws on each request; None changes
     # nothing.
     publish_interest: Callable[[], None] | None = None
+    # optional callable: acks the newsletter queue for what this run's fetch pulled (ADR-0083):
+    # `run_digest` calls it once `store.save` has stored the run's articles, or when the run
+    # found none, and never after a failed save, so that mail is read again by the next run. A
+    # preview's source acks nothing. None where no newsletter source is wired, which changes
+    # nothing.
+    ack_newsletters: Callable[[], None] | None = None
 
 
 def build_promotion_sync(
@@ -912,4 +918,5 @@ def build_deps(
         record_spend=record_spend,
         ai_paused=paused or None,
         publish_interest=publish_interest,
+        ack_newsletters=newsletters.ack_processed if newsletters else None,
     )

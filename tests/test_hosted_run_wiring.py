@@ -518,13 +518,19 @@ async def test_a_hosted_runs_newsletters_are_its_own_queue_and_a_preview_leaves_
     )
     gateway.requests.clear()
 
-    [preview, _] = bootstrap.build_deps(cfg, dry_run=True).fetch_sources
-    [source, _] = bootstrap.build_deps(cfg).fetch_sources
+    preview_deps = bootstrap.build_deps(cfg, dry_run=True)
+    deps = bootstrap.build_deps(cfg)
+    [preview, _] = preview_deps.fetch_sources
+    [source, _] = deps.fetch_sources
     await preview.fetch_articles(datetime.now(UTC), datetime.now(UTC), cfg.sources)
+    preview_deps.ack_newsletters()
     left = gateway.db.query("SELECT count(*) AS n FROM newsletters").rows[0]["n"]
     await source.fetch_articles(datetime.now(UTC), datetime.now(UTC), cfg.sources)
+    pulled = gateway.db.query("SELECT count(*) AS n FROM newsletters").rows[0]["n"]
+    # The run's ack, which `run_digest` calls once the store has saved.
+    deps.ack_newsletters()
 
-    assert left == 1
+    assert (left, pulled) == (1, 1)
     assert gateway.db.query("SELECT count(*) AS n FROM newsletters").rows[0]["n"] == 0
     assert {r.url.path for r in gateway.requests} == {"/t/alpha/query"}
 
@@ -544,8 +550,10 @@ async def test_a_members_mail_is_a_forward_read_for_its_sender_or_held(
             [id_, text, datetime.now(UTC).isoformat(), datetime.now(UTC).isoformat()],
         )
 
-    [source, _] = bootstrap.build_deps(cfg).fetch_sources
+    deps = bootstrap.build_deps(cfg)
+    [source, _] = deps.fetch_sources
     articles = await source.fetch_articles(datetime.now(UTC), datetime.now(UTC), cfg.sources)
+    deps.ack_newsletters()
 
     assert [(a.source_name, a.content) for a in articles] == [("writer@letters.test", "The letter")]
     assert [r["id"] for r in gateway.db.query("SELECT id FROM newsletters").rows] == ["nl:2"]

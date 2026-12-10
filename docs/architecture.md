@@ -188,7 +188,11 @@ configured, and adds no state: its rows are ordinary rows of the article store.
 handler in `workers/newsletter`, which stores each message in KV under a key derived from its
 sender, subject and date, so a re-delivered copy overwrites instead of duplicating. `cyris` pulls
 with `GET /newsletters`, matches each message to a source, and then `POST /ack` **deletes** what it
-processed. **No mail is filtered by its subject.** How a sender is matched, forwards from the
+processed. **The ack waits for the store:** `run_digest` calls `Deps.ack_newsletters` only after
+`store.save` has stored the run's articles, or when the run found none, so a run whose save fails
+deletes nothing and the next run reads the same issues again
+([ADR-0083](decisions/0083-a-newsletter-issue-is-acked-only-after-its-article-is-stored.md)).
+**No mail is filtered by its subject.** How a sender is matched, forwards from the
 reader's own addresses, the source made for an unknown sender, how long unfiled mail stays queued
 and the paging are `adapters/fetch/newsletter_worker_source.py` and
 `workers/newsletter/src/index.js`; why an unknown sender becomes a source the reader keeps or stops
@@ -216,8 +220,8 @@ consume clicks meant for the next one.
 |---|---|---|
 | Shape | buffer | queue |
 | Read | idempotent time window | pull + ack |
-| Crash mid-run | reread, nothing lost | loses at most the current batch |
-| Retention | from buffer entry, pruned by the Worker | until ACKed |
+| Crash mid-run | reread, nothing lost | unacked before the save, reread, nothing lost |
+| Retention | from buffer entry, pruned by the Worker | until ACKed, after its articles are stored |
 | Needs your own domain | no | **yes** — Email Routing cannot run on `*.workers.dev` |
 
 Each newsletter issue also needs a canonical article link. That extraction is structural, not a
