@@ -25,7 +25,7 @@ import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
-import { alertOperator, failureAlert } from "./hosted_alerts.js";
+import { alertOperator, failureAlert, waitlistAlert } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
 import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
 import { injectFeedback } from "./hosted_feedback.js";
@@ -381,6 +381,8 @@ const hosted = {
       waitlist: {
         recordAttempt: (ipHash) => registry().recordWaitlistAttempt(ipHash),
         join: (entry) => registry().joinWaitlist(entry),
+        notify: (count) => alertOperator(env, WORDING.waitlist_no_tenant, waitlistAlert(count)),
+        waitUntil: (promise) => ctx.waitUntil(promise),
       },
       waitlistEntries: () => registry().waitlistEntries(),
       removeWaitlist: (email) => registry().removeWaitlist(email),

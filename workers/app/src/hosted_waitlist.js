@@ -1,7 +1,9 @@
 // Hosted waitlist endpoint: POST /waitlist (and OPTIONS /waitlist preflight), called cross-origin
 // from the static landing page (website/index.html) and stored in TenantRegistry (tenant_registry.js).
 // Protected by strict Origin allowlist, IP/daily rate limits, Cloudflare Turnstile Siteverify, and
-// a registry entry cap. No workerd-only imports: vitest runs this under Node.
+// a registry entry cap. A new entry tells the operator through `deps.notify` (hosted_alerts.js's
+// alertOperator, bound in hosted.js), in the background. No workerd-only imports: vitest runs this
+// under Node.
 
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { isEmail, normalEmail, tokenHash } from "./hosted_session.js";
@@ -118,7 +120,9 @@ function respond(body, status, allowOrigin, extraHeaders = {}) {
   return new Response(body === null ? null : JSON.stringify(body), { status, headers });
 }
 
-// `deps`: `{ recordAttempt(ipHash), join({ email, note, language }), fetchTurnstile? }`.
+// `deps`: `{ recordAttempt(ipHash), join({ email, note, language }), fetchTurnstile?, notify?(count),
+// waitUntil?(promise) }`. `notify` tells the operator a new entry arrived; it gets the count only,
+// never the address or the note.
 export async function handleWaitlist(request, env, deps) {
   const allowed = parseAllowedOrigins(env?.CYRIS_WAITLIST_ORIGINS);
   const secret = typeof env?.CYRIS_WAITLIST_TURNSTILE_SECRET === "string"
@@ -201,6 +205,23 @@ export async function handleWaitlist(request, env, deps) {
   const saved = await deps.join({ email, note: noteResult.note, language });
   if (saved?.refused) {
     return respond({ error: saved.refused, code: saved.code ?? "waitlist_full" }, saved.status ?? 503, allowOrigin);
+  }
+
+  // A repeat submission is no new entry. WAITLIST_DAILY_CAP bounds the notices a day.
+  if (saved?.created && deps.notify) {
+    // In the background, so a slow Discord never delays the visitor, and nothing it does reaches them.
+    const sent = (async () => {
+      try {
+        await deps.notify(saved.count);
+      } catch (error) {
+        console.log("waitlist notice not sent", { reason: String(error?.message ?? error) });
+      }
+    })();
+    try {
+      deps.waitUntil?.(sent);
+    } catch {
+      // The notice is best effort: a runtime that refuses the promise still answers the visitor.
+    }
   }
 
   return respond({ ok: true }, 200, allowOrigin);

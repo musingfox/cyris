@@ -1221,7 +1221,8 @@ export class TenantRegistry extends DurableObject {
     const [row] = sql
       .exec("SELECT email, note, language, created_at, updated_at FROM waitlist WHERE email = ?", email)
       .toArray();
-    return { entry: { ...row }, created: true };
+    // `count` is the entry count with this one in it, for the operator's notice (hosted_waitlist.js).
+    return { entry: { ...row }, created: true, count: total + 1 };
   }
 
   // Lists waitlist entries in signup order (FIFO).
