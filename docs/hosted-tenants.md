@@ -97,7 +97,7 @@ These hold whatever a step below does; the code named with each is where it is e
   `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
   `/api/vote`, `/api/read`, `/mcp`, the fonts, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
   `/waitlist`, and, only while the Worker has its `OAUTH_KV` binding, `/authorize`, `/oauth/token`,
-  `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource[/mcp]`, and answers
+  `/oauth/register`, `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource[/mcp]`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
@@ -173,11 +173,13 @@ These hold whatever a step below does; the code named with each is where it is e
   same: a grant whose session ended is refused and revoked, and one whose tenant is not active is
   refused until it is. It opens what a token that manages sources opens, `get_digest`,
   `list_sources` and `add_sources`, and it never issues, reads or replaces the MCP token. Clients
-  register by a Client ID Metadata Document alone; there is no registration endpoint, and no copy of
-  a client's document is kept. `/oauth/token` and `/authorize` answer anyone, so each is limited
-  per client address, 30 a minute per Cloudflare location, by the `OAUTH_LIMIT` binding, and past it
-  answers 429 (`workers/app/src/hosted_oauth.js`,
-  [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)).
+  register by a Client ID Metadata Document, of which no copy is kept, or at `/oauth/register`,
+  which keeps a record of the client alone, naming no reader, for 90 days from its last renewal; a
+  registered client's name is shown as unverified. `/oauth/token`, `/oauth/register` and
+  `/authorize` answer anyone, so each is limited per client address, 30 a minute per Cloudflare
+  location, by the `OAUTH_LIMIT` binding, and past it answers 429 (`workers/app/src/hosted_oauth.js`,
+  [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md),
+  [ADR-0085](decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md)).
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
   them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
   through the gateways its run object registers before every start, each bound to that tenant and
@@ -1815,10 +1817,13 @@ and `add_sources`, with the same instructions and the same reading record
 finds the server itself from `/mcp`'s 401, which names
 `READER_URL/.well-known/oauth-protected-resource/mcp` (the same document answers at
 `READER_URL/.well-known/oauth-protected-resource`), and it registers by a Client ID Metadata
-Document, a URL of its own; there is no client for you to make. The reader's browser is sent to
+Document, a URL of its own, or, as grok.com does, at `READER_URL/oauth/register`
+([ADR-0085](decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md)); there is
+no client for you to make. The reader's browser is sent to
 `READER_URL/authorize`. Signed out, they are sent to sign in first and come back to it in the same
 browser: the request waits in that browser's cookie for 30 minutes, and the mailed link names
-`/authorize` alone. The page names the tool, the domain that publishes it, where access goes, that
+`/authorize` alone. The page names the tool, the domain that publishes it (or, for a tool that
+registered itself, that its name is unverified), where access goes, that
 it can read the digest and list and add sources and cannot change another setting, and the address
 they are signed in as. A reader whose deletion is pending is shown the page that cancels it.
 `Allow` sends them back to the tool, which exchanges the code with PKCE at `READER_URL/oauth/token`.
@@ -1831,9 +1836,9 @@ curl -sS READER_URL/.well-known/oauth-authorization-server
 ```
 
 The first names the metadata URL; the second names `READER_URL` as its authorization server and
-`mcp` as its scope; the third has `client_id_metadata_document_supported: true` and no
-`registration_endpoint`. A Worker deployed without `OAUTH_KV` answers the last two 404 and the
-first `Bearer realm="cyris"` alone.
+`mcp` as its scope; the third has `client_id_metadata_document_supported: true` and
+`registration_endpoint: READER_URL/oauth/register`. A Worker deployed without `OAUTH_KV` answers
+the last two 404 and the first `Bearer realm="cyris"` alone.
 
 A grant lasts as long as the reader's sign-in in the browser that approved it, at most 14 days:
 signing out there, *Sign out of every device*, taking the reader off the tenant, pausing it, a
@@ -1846,7 +1851,9 @@ sign-in ended. None holds a token or an address. A 429 from `/oauth/token` that 
 `OAUTH_LIMIT`: many readers' refreshes from one tool's servers share its count, and anyone with a
 ChatGPT workspace can use that count up with made-up codes. At the live test, note from how many
 addresses ChatGPT's token requests come (`CF-Connecting-IP` of `/oauth/token` in Workers Logs'
-invocation records), and whether the limit is ever reached.
+invocation records), and whether the limit is ever reached. `/oauth/register` has a count of its
+own per address, which grok.com's registrations share; anyone can register a client, and each
+registration is a KV write that lasts 90 days unless the client is used.
 `OAUTH_KV` is in no backup, so a restored tenant's reader connects again.
 
 ### Waitlist

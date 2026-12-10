@@ -446,7 +446,12 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   encrypted under its token, so it holds no address. No backup or export reads it. A tenant's
   deletion leaves its grants to expire: the deletion ends their sessions, and every request and
   refresh with a grant asks the registry for its session, so they open nothing
-  ([ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)).
+  ([ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)). It also holds
+  one record per client registered at `/oauth/register`: the metadata the client sent, its
+  registration date, and a confidential client's secret as a hash, written before any reader is
+  involved, so it names no reader. Each expires 90 days after it was written, and the first
+  successful token request past half that writes it again for 90 days more
+  ([ADR-0085](decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md)).
 - **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
   registry, the copy of a hosted tenant's data that outlives its object
   ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). A tenant's export carries the
@@ -834,8 +839,9 @@ next issue, and nothing else of the tenant's row (ADR-0068); while the Worker ha
 binding, `POST /mcp` also takes an OAuth grant's token, which a signed-in reader of an active tenant
 approved at `/authorize` and which opens what a token that manages sources opens, for as long as
 the approving session is live and the tenant active, asked of the registry on every request and
-every refresh; the discovery documents and `/oauth/token` are the library's, and take the client's
-own code or token, and `/oauth/token` and `/authorize` are limited per client address (ADR-0084); and the help page, the privacy policy, the terms and the waitlist
+every refresh; the discovery documents, `/oauth/token` and `/oauth/register` are the library's, and
+take the client's own code or token, or nothing for a registration, and `/oauth/token`,
+`/oauth/register` and `/authorize` are limited per client address (ADR-0084, ADR-0085); and the help page, the privacy policy, the terms and the waitlist
 signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
@@ -865,12 +871,13 @@ POST /mcp                  the tenant's issues, and for a marked token its sourc
                            own AI tool, by the tenant's MCP token, no cookie; stateless Streamable
                            HTTP; an issue answered leaves a `reading_views` row (ADR-0067, ADR-0076,
                            ADR-0077); the same by an OAuth grant's token (ADR-0084)
-/authorize · /oauth/token · /.well-known/oauth-authorization-server
+/authorize · /oauth/token · POST /oauth/register · /.well-known/oauth-authorization-server
 /.well-known/oauth-protected-resource[/mcp]
                            OAuth for /mcp, only with the `OAUTH_KV` binding, else the 404: the
                            consent page, to a live session of an active tenant, and the library's
-                           token endpoint and discovery documents; /authorize and /oauth/token
-                           limited per client address (ADR-0084)
+                           token and registration endpoints and discovery documents; /authorize,
+                           /oauth/token and /oauth/register limited per client address (ADR-0084,
+                           ADR-0085)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it
