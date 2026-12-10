@@ -61,7 +61,7 @@ CYRIS_HOSTED_AI_GATEWAY_ID = "cyris-hosted"
 # a stand-in while the issue mail is tried on the operator's own tenant, which goes when every
 # tenant's readers are mailed. Unset, no tenant's are (ADR-0081). Name the tenant here before the
 # deploy that tries it: docs/hosted-tenants.md, "The issue mail".
-# CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = ""
+CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = "vw7nc2l2cldo"
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]
