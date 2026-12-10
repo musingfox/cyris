@@ -9,10 +9,10 @@
 // Stand-ins while it is tried on one tenant, each named in the ADR: only the tenant
 // HOSTED_ISSUE_MAIL_PILOT_TENANT names is mailed; the mail has no unsubscribe line or header; no
 // record of a send is kept, so a rerun of a done issue mails it again; a failed send is not
-// retried; and it goes from the sign-in mail's sender.
+// retried.
 
 import LEGAL from "./hosted_legal.json";
-import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "./router.js";
+import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "./router.js";
 import { tenantDb, tenantRegistry } from "./tenant_db.js";
 
 // The one read of the tenant's database (hosted_schema.sql `digest_mails`), by the date and period
@@ -35,8 +35,11 @@ export async function sendIssueMail(env, tenant, { date, period }, { now = Date.
     return result;
   };
   try {
-    const from = env.CYRIS_HOSTED_MAIL_FROM;
-    if (!env.MAIL || !from) return report({ outcome: "skipped", reason: "no_sender" });
+    const address = env[HOSTED_ISSUE_MAIL_FROM];
+    if (!env.ISSUE_MAIL || !address) return report({ outcome: "skipped", reason: "no_sender" });
+    // The binding takes a display name only with its address, as an object.
+    const name = env[HOSTED_ISSUE_MAIL_FROM_NAME];
+    const from = name ? { email: address, name } : address;
     const readAt = now();
     const [mail] = (await tenantDb(env, tenant).query(ISSUE_MAIL_SQL, [date, period])).rows ?? [];
     const read_ms = now() - readAt;
@@ -49,7 +52,7 @@ export async function sendIssueMail(env, tenant, { date, period }, { now = Date.
     for (const to of readers) {
       const sentAt = now();
       try {
-        await env.MAIL.send({
+        await env.ISSUE_MAIL.send({
           to,
           from,
           replyTo: LEGAL.contacts.support,

@@ -65,8 +65,9 @@ the sender, the headers nor when a mail goes.
   unchanged.
 * **The Worker.** Once the registry records a run `done` on its container's exit 0, the tenant's
   run object (`TenantContainer`) reads that issue's row by the date and period the registry's run
-  names, and mails it through `MAIL` to each of the tenant's members, one message an address, with
-  the Worker's sender and reply address (`workers/app/src/hosted_issue_mail.js`). It runs after the
+  names, and mails it through `ISSUE_MAIL` to each of the tenant's members, one message an address,
+  from `CYRIS_HOSTED_ISSUE_MAIL_FROM` with the Worker's reply address
+  (`workers/app/src/hosted_issue_mail.js`). It runs after the
   stop report, so it never holds the run queue's slot, and its outcome is only logged. A run with
   no stored mail is not mailed, and is logged `no_mail_body`.
 * **Accepted risk.** The container decides the mail's content, markup included, as it already
@@ -78,8 +79,12 @@ the sender, the headers nor when a mail goes.
 
 Decided by the owner on 2026-12-10, for the mail this record leads to:
 
-* The mail goes from its own sending subdomain, `digest.readcyris.com`, under the display name
-  "Cyris Digest", and that domain's Email preview is off.
+* The mail goes from `digest@readcyris.com`, on the apex the operator onboarded to Email Sending,
+  under the display name "Cyris Digest", and that domain's Email preview is off. A sending
+  subdomain was chosen first and dropped: the owner accepts that a complaint about the mail reaches
+  the apex's reputation. The mail's own `send_email` binding, `ISSUE_MAIL`, allows that one
+  sender, so the Worker cannot send it as the apex's support, privacy or security address; the
+  sender and its name are grade B vars (`workers/app/src/router.js`).
 * One mail an issue; there is no "at most one a day". A run the operator starts is mailed too, and
   an issue is mailed once.
 * Every member address of a tenant is mailed.
@@ -103,7 +108,6 @@ but the operator's own tenant is mailed:
 * No delivery record is kept: a rerun of a done issue is mailed again, and a run recorded `done`
   when its lease ran out is not mailed.
 * A failed send is not retried, and no daily cap or report bounds the sends.
-* It goes from the sign-in mail's sender, `CYRIS_HOSTED_MAIL_FROM`.
 * The Worker sends the stored mail as it is: no size or subject check, and the row is not deleted
   after the send or left out of the export.
 * An issue with no article is mailed in the self-hosted shape, and a run that ends with nothing to
@@ -127,7 +131,8 @@ but the operator's own tenant is mailed:
 `tests/test_hosted_run_wiring.py` holds that a hosted run stores the self-hosted mail's own parts
 without the LLM information, that a self-hosted mail keeps it, and that a self-hosted run stores
 none. `tests/test_hosted_config.py` holds that no container is handed the binding, the sender or
-the pilot, and that `digest_mails` has only the five columns. `workers/app/test/hosted_issue_mail.test.js` holds that the Worker mails the stored
+the pilot, that `digest_mails` has only the five columns, and that the issue mail's binding allows
+only its sender var. `workers/app/test/hosted_issue_mail.test.js` holds that the Worker mails the stored
 parts unchanged to the members alone, skips an issue with no stored mail, and logs no address;
 `workers/app/test/hosted.test.js` that a run is mailed only once it is recorded `done`.
 

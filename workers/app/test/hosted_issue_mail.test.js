@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import { ISSUE_MAIL_SQL, sendIssueMail } from "../src/hosted_issue_mail.js";
-import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
+import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
 import { REGISTRY_NAME } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
 const READER = "reader@reader.example";
-const SENDER = "signin@mail.cyris.example";
+const SENDER = { email: "digest@cyris.example", name: "Cyris Digest" };
 const ISSUE = { date: "2026-12-10", period: "morning" };
 const MAIL_ROW = {
   subject: "Cyris · Morning, Dec 10",
@@ -31,8 +31,9 @@ function mailBinding(refusal = null) {
 async function hosted({ readers = [READER], row = MAIL_ROW, mail = mailBinding() } = {}) {
   const env = {
     TENANT_DB: namespace(),
-    MAIL: mail,
-    CYRIS_HOSTED_MAIL_FROM: SENDER,
+    ISSUE_MAIL: mail,
+    [HOSTED_ISSUE_MAIL_FROM]: SENDER.email,
+    [HOSTED_ISSUE_MAIL_FROM_NAME]: SENDER.name,
     [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha",
   };
   env.REGISTRY = registryNamespace(env);
@@ -163,12 +164,24 @@ describe("a hosted issue's mail, sent by the hosted Worker once its run is done"
     }
   });
 
-  it("sends nothing without the binding or a sender, and says so", async () => {
+  it("sends nothing without its own binding or sender, and never through the sign-in mail's", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { env, mail } = await hosted();
+    const signIn = mailBinding();
+    const withSignIn = { ...env, MAIL: signIn, CYRIS_HOSTED_MAIL_FROM: "signin@mail.cyris.example" };
+
+    expect(await sendIssueMail({ ...withSignIn, [HOSTED_ISSUE_MAIL_FROM]: "" }, "alpha", ISSUE)).toMatchObject({ reason: "no_sender" });
+    expect(await sendIssueMail({ ...withSignIn, ISSUE_MAIL: undefined }, "alpha", ISSUE)).toMatchObject({ reason: "no_sender" });
+    expect(mail.sent).toEqual([]);
+    expect(signIn.sent).toEqual([]);
+  });
+
+  it("sends from the bare address when no display name is set", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { env, mail } = await hosted();
 
-    expect(await sendIssueMail({ ...env, CYRIS_HOSTED_MAIL_FROM: "" }, "alpha", ISSUE)).toMatchObject({ reason: "no_sender" });
-    expect(await sendIssueMail({ ...env, MAIL: undefined }, "alpha", ISSUE)).toMatchObject({ reason: "no_sender" });
-    expect(mail.sent).toEqual([]);
+    await sendIssueMail({ ...env, [HOSTED_ISSUE_MAIL_FROM_NAME]: undefined }, "alpha", ISSUE);
+
+    expect(mail.sent.map(({ from }) => from)).toEqual([SENDER.email]);
   });
 });

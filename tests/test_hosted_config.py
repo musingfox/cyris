@@ -159,11 +159,13 @@ def test_the_hosted_file_shares_nothing_with_the_default_one() -> None:
 
 
 def test_only_the_hosted_file_binds_the_sign_in_mail() -> None:
-    """The readers' sign-in mail (ADR-0033) is the hosted Worker's; production sends none."""
+    """The readers' sign-in mail (ADR-0033) and issue mail (ADR-0081) are the hosted Worker's;
+    production sends none."""
     default, hosted = _toml("wrangler.toml"), _toml("wrangler.hosted.toml")
 
     assert "send_email" not in default
-    assert hosted["send_email"] == [{"name": "MAIL"}]
+    assert {b["name"] for b in hosted["send_email"]} == {"MAIL", "ISSUE_MAIL"}
+    assert {"name": "MAIL"} in hosted["send_email"]
     assert "env.MAIL" in _js("hosted.js")
 
 
@@ -662,6 +664,24 @@ def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() 
     assert "env[HOSTED_ISSUE_MAIL_PILOT_TENANT]" in _js("hosted_issue_mail.js")
     assert "ISSUE_MAIL" not in (ROOT / "scripts/hosted.sh").read_text("utf-8")
     assert "ISSUE_MAIL" not in _handed()
+
+
+def test_the_issue_mail_sends_only_from_its_grade_b_sender_through_a_binding_of_its_own() -> None:
+    """The issue mail's sender is on the apex, beside the operator's support, privacy and security
+    addresses (ADR-0081): its own binding allows that one address, which is the sender var, and the
+    sign-in mail's binding and sender are not what it sends with."""
+    router = _js("router.js").splitlines()
+    hosted = _toml("wrangler.hosted.toml")
+    [binding] = [b for b in hosted["send_email"] if b["name"] == "ISSUE_MAIL"]
+
+    for name in ("CYRIS_HOSTED_ISSUE_MAIL_FROM", "CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME"):
+        [at] = [i for i, line in enumerate(router) if f'"{name}"' in line]
+        assert any(line.startswith("// grade B:") for line in router[at - 5 : at])
+    assert binding["allowed_sender_addresses"] == [hosted["vars"]["CYRIS_HOSTED_ISSUE_MAIL_FROM"]]
+    issue_mail = _js("hosted_issue_mail.js")
+    assert "env.ISSUE_MAIL.send(" in issue_mail
+    assert "env.MAIL" not in issue_mail
+    assert "CYRIS_HOSTED_MAIL_FROM" not in issue_mail
 
 
 def test_a_container_holds_nothing_that_mails_and_its_issue_mail_names_no_address() -> None:
