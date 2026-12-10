@@ -679,7 +679,8 @@ exits 1 when any tenant fails. A tenant passes when all of these hold:
   The type size the Worker may add to the page is left out of the hash.
 
 An active tenant with no issue yet (whether or not it has sources) and a page route that answered
-404 (`no issue yet`) has nothing to judge: it is printed as `NOT YET CHECKABLE <tenant>: it has no
+404 (`no issue yet`), and no finished run, has nothing to judge (a run still queued or running is
+not finished): it is printed as `NOT YET CHECKABLE <tenant>: it has no
 issue yet` (or `no sources yet`) and does not fail the check. That is a tenant just made by an
 invitation, before onboarding and its first digest. The rest still fails with exit 1: an
 article from another tenant's source in its database, a report or page that could not be fetched
@@ -694,7 +695,8 @@ the SHA-256 of each page it fetched, as `<hash> <tenant>`. Keep those lines with
 
 A tenant that has no issue yet may still be running, or waiting in the queue: its report's
 `runs` says which. Check again a few minutes later. A tenant that kept an issue but has no
-finished `ok` run fails. A run that ended in `error` has its reason in
+finished `ok` run fails, and so does one with no issue whose finished (non-dry) run ended in any
+status but `ok`: the line names it, as `no finished ok run (runs: error)`. A run that ended in `error` has its reason in
 your webhook's alert and in that tenant's Workers Logs. A run the registry recorded as `failed`
 has its reason in `runs`. A `lost` row is a run whose container never reported its stop within
 20 minutes; the row above it is the same issue, queued again.

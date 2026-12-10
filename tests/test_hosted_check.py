@@ -261,6 +261,29 @@ def test_a_tenant_with_nothing_yet_and_no_page_is_not_yet_checkable_and_does_not
     assert out[1:] == [f"NOT YET CHECKABLE k3x9q7: {says}"]
 
 
+@pytest.mark.parametrize("status", ["error", "publish_failed"])
+def test_a_tenant_with_no_issue_whose_run_ended_badly_fails_naming_the_status(
+    tmp_path: Path, capsys, status: str
+) -> None:
+    broken = _waiting("k3x9q7", ["Aeon"], digest_runs=[{"status": status, "dry_run": 0}])
+
+    assert check.main(_files(tmp_path, ALPHA, broken, pages={"k3x9q7": None})) == 1
+
+    out = capsys.readouterr().out
+    assert f"FAIL k3x9q7: no finished ok run (runs: {status})" in out
+    assert "NOT YET CHECKABLE" not in out
+
+
+def test_a_tenant_whose_only_finished_run_was_a_dry_run_is_still_not_yet_checkable(
+    tmp_path: Path, capsys
+) -> None:
+    new = _waiting("k3x9q7", ["Aeon"], digest_runs=[{"status": "error", "dry_run": 1}])
+
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 0
+
+    assert "NOT YET CHECKABLE k3x9q7: it has no issue yet" in capsys.readouterr().out
+
+
 def test_a_tenant_with_no_sources_that_kept_an_issue_and_has_no_page_still_fails(
     tmp_path: Path, capsys
 ) -> None:
