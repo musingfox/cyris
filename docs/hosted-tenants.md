@@ -565,7 +565,9 @@ Each run reads its RSS from the tenant's own buffer, `articles`, which step 6 an
 fill. It does not poll its feeds itself. A run started before any poll finds the buffer empty and
 has nothing to digest, which is why step 6 comes first. Each run writes its issue into the
 tenant's `digests`, and its digest page and raw page into the tenant's own `hosted_pages`. No
-Pages project is touched. A run sends no digest notification. These are posted to your webhook,
+Pages project is touched. A run sends no digest notification itself: it stores its issue's mail in
+the tenant's `digest_mails`, which the Worker mails only to the tenant
+`CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names, while it is tried (below). These are posted to your webhook,
 each on one line `[<tenant>] <headline>` and then its detail in a code block:
 
 - A run that raises reads `Digest run failed: <issue> <zone>`, with the raw error.
@@ -624,6 +626,19 @@ when it embeds, with vote similarity on or a topic tracked, and the Worker lacks
 `CLOUDFLARE_EMBEDDING_API_TOKEN` or `CLOUDFLARE_ACCOUNT_ID`: each embedding batch is then
 answered 503 naming the secret, and the run's vote similarity fails while its digest goes on. Set
 the secret (step 3). Any other refused call is a container doing what its run does not.
+
+### The issue mail
+
+A hosted issue is mailed to its tenant's readers by the Worker, not the container
+([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). While it is tried,
+only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names in
+`wrangler.hosted.toml`'s vars, which ships commented out, so no tenant is. Name your own tenant
+there before the deploy that tries it. The mail goes from `CYRIS_HOSTED_MAIL_FROM`, the sign-in
+sender, with no unsubscribe line, and a rerun of a done issue mails it again. Each issue leaves one
+`issue mail` line in the Worker's logs with the tenant, the issue, the outcome (`sent`, `failed`
+with the error's code, or `skipped` with `no_mail_body`, `no_reader` or `no_sender`), the
+milliseconds to read the stored mail and to send each message, and the mail's size in bytes. It
+names no address.
 
 ## 8. Check that each tenant holds only its own rows
 

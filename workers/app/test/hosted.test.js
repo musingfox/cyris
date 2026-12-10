@@ -13,6 +13,7 @@ import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
 import { DISPATCH_EVERY_MS, MAX_WAITING_STARTS, RUN_LEASE_MS } from "../src/run_queue.js";
 import { DB_HOST } from "../src/tenant_db.js";
+import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace } from "./sql_storage.js";
@@ -197,6 +198,17 @@ describe("a hosted tenant's run container", () => {
       "ops.cyris.example",
     ]);
     expect(ownHosts({ CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example" })).toEqual(["app.cyris.example"]);
+  });
+
+  it("never hands a container what the Worker mails an issue with: the binding, the sender or the pilot", () => {
+    const mail = { MAIL: { send: async () => {} }, CYRIS_HOSTED_MAIL_FROM: "signin@mail.cyris.example", [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha" };
+    const env = hostedContainerEnv({ ...EVERY_BINDING, ...mail }, "alpha", ["reader@mail.example"]);
+
+    for (const name of Object.keys(mail)) expect(env).not.toHaveProperty(name);
+    expect(JSON.stringify(env)).not.toContain("signin@");
+    // The reader's address goes in, for the forwards it reads (ADR-0050); nothing comes back out
+    // of the container to name a recipient (hosted_issue_mail.test.js).
+    expect(env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("reader@mail.example");
   });
 
   it("never hands a container the operator's webhook, which only the alert gateway reads", () => {
@@ -659,6 +671,34 @@ describe("a queued run's end reaches the operator once, from the run queue or th
     ]);
     expect(ctx.storage.map.has(REPORTED)).toBe(false);
     expect(posted).toEqual([]);
+  });
+
+  it("mails a done run's issue once its stop is reported, and nothing for a run that failed", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    for (const exitCode of [0, 1]) {
+      const { container, ctx, env, registry } = await queuedRun();
+      const states = [];
+      env.TENANT_DB = namespace();
+      env.CYRIS_HOSTED_MAIL_FROM = "signin@mail.cyris.example";
+      env[HOSTED_ISSUE_MAIL_PILOT_TENANT] = "alpha";
+      // What the mail binding saw of the queue as it sent: the run already recorded as done.
+      env.MAIL = { send: async (message) => states.push([message.to, registry.runs("alpha")[0].state]) };
+      await registry.invite("alpha", "reader@mail.example");
+      const db = env.TENANT_DB.getByName("alpha");
+      db.query(SCHEMA_SQL);
+      db.query(HOSTED_SCHEMA_SQL);
+      db.query("INSERT INTO digest_mails (date, period, subject, text, html) VALUES (?, ?, ?, ?, ?)", [morning.date, morning.period, "s", "t", "<p>h</p>"]);
+      const exits = [];
+      container.monitor = () => new Promise((resolve, reject) => exits.push(exitCode === 0 ? resolve : reject));
+      await registry.queueRun("alpha", morning);
+      await drainAlarms(registry);
+
+      exits[0](exitCode === 0 ? undefined : exit(1));
+      await Promise.allSettled(ctx.waited);
+
+      expect(registry.runs("alpha")[0].state, `exit ${exitCode}`).toBe(exitCode === 0 ? "done" : "failed");
+      expect(states, `exit ${exitCode}`).toEqual(exitCode === 0 ? [["reader@mail.example", "done"]] : []);
+    }
   });
 
   it("reports the run its start ran from an object restarted mid-run, which adopts the container", async () => {
