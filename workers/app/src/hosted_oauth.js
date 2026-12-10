@@ -2,18 +2,21 @@
 // in a header (ChatGPT's connector takes only OAuth or none). It adds to the bearer and replaces
 // nothing: a grant opens what a token that manages sources opens, get_digest, list_sources and
 // add_sources, and it never issues, reads or rotates the tenant's MCP token. Why, and why a grant
-// lives no longer than the sign-in that approved it: docs/decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md.
+// lives no longer than the sign-in that approved it: docs/decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md;
+// why a client may also register itself: docs/decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md.
 // No workerd-only imports of its own: vitest runs this under Node, the library's through the stub.
 //
 // On the reader host, only while the Worker has the OAUTH_KV binding:
 //   GET  /.well-known/oauth-protected-resource/mcp   RFC 9728 metadata of /mcp (the library's), and the
 //        /.well-known/oauth-protected-resource       same document at the root, where ChatGPT's docs look
 //   GET  /.well-known/oauth-authorization-server      RFC 8414 metadata (the library's)
+//   POST /oauth/register                               RFC 7591 dynamic client registration (the library's)
 //   POST /oauth/token                                  code exchange with PKCE, refresh, revocation (the library's),
 //                                                      each held to the approving session as /mcp is
 //   GET  /authorize?<request>                          the consent page, to a live session of an active tenant
 //   POST /authorize  {handle, decision}                the reader's answer
-// /oauth/token and /authorize are limited per client address by OAUTH_LIMIT (wrangler.hosted.toml).
+// /oauth/token, /oauth/register and /authorize are limited per client address by OAUTH_LIMIT
+// (wrangler.hosted.toml).
 //
 // The library (@cloudflare/workers-oauth-provider) owns discovery, PKCE, codes and tokens, and keeps
 // them in OAUTH_KV. Cyris owns who: the tenant and the session come from the registry, never from
@@ -40,18 +43,20 @@ export const OAUTH_KV = "OAUTH_KV";
 // grade A: the scope is a branch the code compares (ADR-0084).
 export const MCP_SCOPE = "mcp";
 
-// The Workers Rate Limiting binding that caps /oauth/token and /authorize per client address
-// (wrangler.hosted.toml `[[ratelimits]]`, which holds the cap): both answer anyone, and a token
-// request can make the Worker fetch a URL its client names.
+// The Workers Rate Limiting binding that caps /oauth/token, /oauth/register and /authorize per
+// client address (wrangler.hosted.toml `[[ratelimits]]`, which holds the cap): each answers anyone,
+// a token request can make the Worker fetch a URL its client names, and a registration writes a
+// client to KV.
 export const OAUTH_LIMIT = "OAUTH_LIMIT";
 
 export const TOKEN_PATH = "/oauth/token";
+export const REGISTER_PATH = "/oauth/register";
 const SERVER_METADATA_PATH = "/.well-known/oauth-authorization-server";
 const RESOURCE_METADATA_ROOT = "/.well-known/oauth-protected-resource";
 const RESOURCE_METADATA_PATH = `${RESOURCE_METADATA_ROOT}${MCP_PATH}`;
-export const OAUTH_SERVER_PATHS = new Set([SERVER_METADATA_PATH, TOKEN_PATH]);
+export const OAUTH_SERVER_PATHS = new Set([SERVER_METADATA_PATH, TOKEN_PATH, REGISTER_PATH]);
 export const OAUTH_RESOURCE_PATHS = new Set([RESOURCE_METADATA_PATH, RESOURCE_METADATA_ROOT]);
-export const OAUTH_LIMITED_PATHS = new Set([TOKEN_PATH, AUTHORIZE_PATH]);
+export const OAUTH_LIMITED_PATHS = new Set([TOKEN_PATH, REGISTER_PATH, AUTHORIZE_PATH]);
 
 // The key a request to one of OAUTH_LIMITED_PATHS is counted under: its path and the address
 // Cloudflare saw it from. No session or token is known before either is read, and a client's id is
@@ -80,10 +85,12 @@ const servers = new Map();
 
 // The authorization server and the metadata of /mcp, for this Worker's reader host, or null when
 // the Worker has no OAUTH_KV or no reader host. Built once per host and isolate. CIMD is on, with no
-// last good copy of a document kept in KV, since anyone may name a document at /oauth/token; and
-// dynamic client registration is off: no `clientRegistrationEndpoint`. A code exchange and a
-// refresh are held to the approving session (`grantRefusal`): one whose session has ended is
-// refused and its grant revoked, and one whose tenant is not active is refused for now.
+// last good copy of a document kept in KV, since anyone may name a document at /oauth/token.
+// Dynamic client registration is on too, for clients without CIMD (Gemini's web app, grok.com),
+// under the library's own redirect rules and its default lifetime for a registered client; a
+// client's record names no reader, and a grant is made only at a reader's consent (ADR-0085). A code
+// exchange and a refresh are held to the approving session (`grantRefusal`): one whose session has
+// ended is refused and its grant revoked, and one whose tenant is not active is refused for now.
 export function oauthServer(env) {
   const host = env[READER_HOST];
   if (!env[OAUTH_KV] || !host) return null;
@@ -95,6 +102,7 @@ export function oauthServer(env) {
       resources: [resource],
       authorizeEndpoint: AUTHORIZE_PATH,
       tokenEndpoint: TOKEN_PATH,
+      clientRegistrationEndpoint: REGISTER_PATH,
       scopesSupported: [MCP_SCOPE],
       clientIdMetadataDocumentEnabled: true,
       clientIdMetadataDocumentFallback: false,
@@ -273,13 +281,13 @@ async function authorize(request, deps, head) {
   }
 }
 
-// The answer past OAUTH_LIMIT, with `Retry-After`: at the token endpoint, which a client reads, an
-// OAuth error body (RFC 6749 §5.2's shape; the library answers its own transient refusals
-// `temporarily_unavailable`); at the consent page, which a browser opens, the card, in the catalog
-// the request's Accept-Language reaches, since the limit is asked before any session is read.
+// The answer past OAUTH_LIMIT, with `Retry-After`: at the token and registration endpoints, which a
+// client reads, an OAuth error body (RFC 6749 §5.2's shape; the library answers its own transient
+// refusals `temporarily_unavailable`); at the consent page, which a browser opens, the card, in the
+// catalog the request's Accept-Language reaches, since the limit is asked before any session is read.
 export function limitedAnswer(request) {
   const headers = new Headers({ "Cache-Control": "no-store", "Retry-After": "60" });
-  if (new URL(request.url).pathname === TOKEN_PATH) {
+  if (new URL(request.url).pathname !== AUTHORIZE_PATH) {
     headers.set("Content-Type", "application/json");
     const body = { error: "temporarily_unavailable", error_description: "too many requests; try again in a minute" };
     return new Response(JSON.stringify(body), { status: 429, headers });

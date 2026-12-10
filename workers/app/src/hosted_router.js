@@ -81,11 +81,12 @@
 //                                                           tenant's MCP token, no cookie (hosted_mcp.js, ADR-0067, ADR-0076);
 //                                                           and as a token that manages sources does by an OAuth
 //                                                           grant's token (ADR-0084)
-//   only while the Worker has OAuth (hosted_oauth.js, ADR-0084), else the fixed 404:
-//   GET  /.well-known/oauth-protected-resource[/mcp], /.well-known/oauth-authorization-server, POST /oauth/token
-//                                                           the library's discovery and token endpoints, to anyone
+//   only while the Worker has OAuth (hosted_oauth.js, ADR-0084, ADR-0085), else the fixed 404:
+//   GET  /.well-known/oauth-protected-resource[/mcp], /.well-known/oauth-authorization-server,
+//   POST /oauth/token, POST /oauth/register                 the library's discovery, token and registration
+//                                                           endpoints, to anyone
 //   GET, POST /authorize                                    the consent page, to a live session, for its own tenant;
-//                                                           it and /oauth/token limited per client address
+//                                                           it, /oauth/token and /oauth/register limited per client address
 
 import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./hosted_account.js";
 import { dashboardPage } from "./hosted_dashboard.js";
@@ -474,8 +475,9 @@ async function readerRoute(request, url, env, deps) {
   // cookie, no Access JWT, and no argument names a tenant (ADR-0067, ADR-0084).
   if (url.pathname === MCP_PATH) return handleMcp(request, deps.mcp);
   // OAuth for the MCP endpoint, only while the Worker has it (ADR-0084): the consent page takes a
-  // session, and the library's metadata and token endpoints take none and reach no tenant. The token
-  // endpoint and the consent page answer anyone, so each is limited per client address first.
+  // session, and the library's metadata, token and registration endpoints take none and reach no
+  // tenant. The token and registration endpoints and the consent page answer anyone, so each is
+  // limited per client address first (ADR-0085).
   if (deps.oauth && OAUTH_LIMITED_PATHS.has(url.pathname) && !(await deps.oauth.limit(limitKey(request)))) return limitedAnswer(request);
   if (deps.oauth && url.pathname === AUTHORIZE_PATH) return authorizeRequest(request, deps);
   if (deps.oauth && (OAUTH_SERVER_PATHS.has(url.pathname) || OAUTH_RESOURCE_PATHS.has(url.pathname))) return deps.oauth.serve(request);
