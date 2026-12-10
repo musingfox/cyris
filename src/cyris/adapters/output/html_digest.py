@@ -294,6 +294,7 @@ class HtmlDigestWriter:
         links: SiteLinks = SITE_LINKS,
         list_sources: Callable[[], Mapping[str, SourceConfig]] | None = None,
         forwarded_urls: Callable[[], Collection[str]] | None = None,
+        hosted: bool = False,
     ):
         """Initialize writer with output directory.
 
@@ -327,6 +328,9 @@ class HtmlDigestWriter:
             forwarded_urls: The URL of each article this run read from a forward the reader
                 sent from their own address, so a mark whose items all came that way says its
                 mail arrives by forwarding. None, as on a rerender, says it of none
+            hosted: Whether this is a hosted tenant's site, whose reader neither chooses a provider
+                nor sets a key, so a degraded issue's notice does not send them to Settings
+                (ADR-0081)
         """
         self.output_dir = Path(output_dir)
         self.language = language
@@ -336,6 +340,7 @@ class HtmlDigestWriter:
         self.links = links
         self.list_sources = list_sources
         self.forwarded_urls = forwarded_urls
+        self.hosted = hosted
 
     def _source_marks(self, layers: Layers) -> dict[str, tuple[str, int, bool]]:
         """Each story card's source with a review to show, by name: the review, its item count,
@@ -421,6 +426,7 @@ class HtmlDigestWriter:
             layers=layers,
             raw_page=raw_page,
             degraded=degraded,
+            hosted=self.hosted,
             ai_paused=ai_paused,
             ai_off=content.ai_paused == AI_OFF,
             content_lang=_html_lang(content.output_language),

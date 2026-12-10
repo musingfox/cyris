@@ -630,7 +630,7 @@
             {% elif ai_paused %}
             <p class="notice issue-note">{{ t("issue.ai_paused") }}</p>
             {% elif degraded %}
-            <p class="notice err issue-note">{{ t("issue.degraded") }}</p>
+            <p class="notice err issue-note">{% if hosted %}{{ t("issue.degraded_hosted") }}{% else %}{{ t("issue.degraded") }}{% endif %}</p>
             {% endif %}
             {% if not articles_included %}
             <p class="small issue-note">{% if raw_page %}{{ t("issue.empty_raw", elements={"link": ("a", {"href": links.raw(date, period)})}) }}{% else %}{{ t("issue.empty") }}{% endif %}</p>

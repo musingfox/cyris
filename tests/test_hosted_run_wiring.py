@@ -1446,6 +1446,8 @@ async def test_a_hosted_mail_names_no_llm_information() -> None:
         assert said["degraded"] not in part
     footer = t("mail.generated_by", elements={"link": ("a", {"href": PROJECT_URL})})
     assert footer in kept["html"]
+    assert "can be wrong" not in kept["html"]
+    assert "can be wrong" not in kept["text"]
 
 
 def test_a_self_hosted_mail_keeps_its_llm_information() -> None:
@@ -1464,6 +1466,23 @@ def test_a_self_hosted_mail_keeps_its_llm_information() -> None:
     assert render_digest_email(content, url, show_llm_info=True) == render_digest_email(
         content, url
     )
+
+
+def test_a_hosted_page_says_a_degraded_issue_needs_nothing_from_its_reader(tmp_path) -> None:
+    """A hosted reader cannot choose a provider or set a key, so the page's degraded notice
+    says what happened and that the next issue is made as usual, not "Check ... Settings"."""
+    content = _priced_issue()
+    t = translator(content.output_language or "en")
+
+    hosted_page = html_digest.HtmlDigestWriter(
+        tmp_path, links=READER_SITE_LINKS, hosted=True
+    ).render(content, degraded=True)
+    own_page = html_digest.HtmlDigestWriter(tmp_path).render(content, degraded=True)
+
+    assert str(escape(t("issue.degraded_hosted"))) in hosted_page
+    assert str(escape(t("issue.degraded"))) not in hosted_page
+    assert str(escape(t("issue.degraded"))) in own_page
+    assert str(escape(t("issue.degraded_hosted"))) not in own_page
 
 
 async def test_a_hosted_mail_that_cannot_be_stored_fails_soft_and_a_rerun_overwrites_it() -> None:
