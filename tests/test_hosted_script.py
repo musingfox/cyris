@@ -44,6 +44,7 @@ SECRETS_TYPED = [
     OPERATOR_HOOK,
     "cyris@mail.example",
     "cf-aig-SECRET",
+    "cf-analytics-SECRET",
 ]
 
 # Records its argv and stdin, one JSON line per call, and answers as wrangler would.
@@ -649,12 +650,14 @@ def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> 
         ("CYRIS_HOSTED_MAIL_FROM", "cyris@mail.example"),
         # What the Worker calls the operator's AI Gateway with (ADR-0078).
         ("CLOUDFLARE_AIG_TOKEN", "cf-aig-SECRET"),
+        # What the operator dashboard reads the Worker's traffic with (ADR-0082).
+        ("CLOUDFLARE_ANALYTICS_TOKEN", "cf-analytics-SECRET"),
     ]
     assert all(
         c["args"][5:] == ["--config", "wrangler.hosted.toml", "--env-file", "/dev/null"]
         for c in puts
     )
-    for secret in ("sk-ant-SECRET", "cf-embed-SECRET", OPERATOR_HOOK, "cf-aig-SECRET"):
+    for secret in ("sk-ant-SECRET", "cf-embed-SECRET", OPERATOR_HOOK, *SECRETS_TYPED[-2:]):
         assert not any(secret in " ".join(c["args"]) for c in calls)
         assert secret not in done.stdout + done.stderr
 
@@ -1645,7 +1648,7 @@ def test_deploy_leaves_the_state_file_as_it_was_but_for_its_mode(repo: Path) -> 
     assert stat.S_IMODE(state.stat().st_mode) == 0o600
 
 
-# The eight names `secrets` asks for, in its order, and the value the tests type for each.
+# The nine names `secrets` asks for, in its order, and the value the tests type for each.
 ASKED = [
     "CYRIS_ACCESS_TEAM_DOMAIN",
     "CYRIS_ACCESS_AUD",
@@ -1655,6 +1658,7 @@ ASKED = [
     "CYRIS_HOSTED_OPERATOR_WEBHOOK",
     "CYRIS_HOSTED_MAIL_FROM",
     "CLOUDFLARE_AIG_TOKEN",
+    "CLOUDFLARE_ANALYTICS_TOKEN",
 ]
 VALUES = dict(zip(ASKED, SECRETS_TYPED[2:], strict=True))
 # Always put, never asked: the account.
@@ -1673,7 +1677,7 @@ def _secrets(
 
 
 def test_secrets_lists_the_workers_secret_names_first_and_says_which_are_set(repo: Path) -> None:
-    done, _, calls = _secrets(repo, [""] * 8, SET_SECRETS=json.dumps(ASKED))
+    done, _, calls = _secrets(repo, [""] * 9, SET_SECRETS=json.dumps(ASKED))
 
     assert done.returncode == 0, done.stderr
     assert [c["args"][2:4] for c in calls if c["cmd"] == "bun"][:2] == [
@@ -1687,7 +1691,7 @@ def test_secrets_lists_the_workers_secret_names_first_and_says_which_are_set(rep
 def test_enter_on_every_name_already_set_puts_only_the_one_that_is_never_asked(
     repo: Path,
 ) -> None:
-    done, puts, calls = _secrets(repo, [""] * 8, SET_SECRETS=json.dumps(ASKED))
+    done, puts, calls = _secrets(repo, [""] * 9, SET_SECRETS=json.dumps(ASKED))
 
     assert done.returncode == 0, done.stderr
     assert list(puts) == NOT_ASKED
@@ -1721,16 +1725,24 @@ def test_a_name_not_set_and_with_no_value_is_required(repo: Path) -> None:
 
 def test_the_gateway_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
     """A Worker that names no AI Gateway needs no token (ADR-0078)."""
-    done, puts, _ = _secrets(repo, [*SECRETS_TYPED[2:-1], ""])
+    done, puts, _ = _secrets(repo, [*SECRETS_TYPED[2:-2], "", SECRETS_TYPED[-1]])
 
     assert done.returncode == 0, done.stderr
     assert set(puts) == set(ASKED + NOT_ASKED) - {"CLOUDFLARE_AIG_TOKEN"}
 
 
+def test_the_analytics_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
+    """A dashboard with no traffic panel needs no token (ADR-0082)."""
+    done, puts, _ = _secrets(repo, [*SECRETS_TYPED[2:-1], ""])
+
+    assert done.returncode == 0, done.stderr
+    assert set(puts) == set(ASKED + NOT_ASKED) - {"CLOUDFLARE_ANALYTICS_TOKEN"}
+
+
 def test_the_state_files_values_are_the_defaults_and_enter_accepts_them(repo: Path) -> None:
     state = "".join(f"{k}={v}\n" for k, v in VALUES.items())
 
-    done, puts, calls = _secrets(repo, [""] * 8, state, CLOUDFLARE_API_TOKEN="production-token")
+    done, puts, calls = _secrets(repo, [""] * 9, state, CLOUDFLARE_API_TOKEN="production-token")
 
     assert done.returncode == 0, done.stderr
     for secret in ("sk-ant-SECRET", "cf-embed-SECRET", OPERATOR_HOOK):
@@ -1747,7 +1759,7 @@ def test_the_state_files_values_are_the_defaults_and_enter_accepts_them(repo: Pa
 def test_a_default_for_a_secret_is_shown_masked_and_never_whole(repo: Path) -> None:
     state = "".join(f"{k}={v}\n" for k, v in VALUES.items())
 
-    done, _, _ = _secrets(repo, [""] * 8, state)
+    done, _, _ = _secrets(repo, [""] * 9, state)
 
     out = done.stdout + done.stderr
     assert "Enter uses sk-a*** from .env.hosted" in out
@@ -1761,7 +1773,7 @@ def test_a_default_for_a_secret_is_shown_masked_and_never_whole(repo: Path) -> N
 def test_a_short_secret_default_is_masked_whole(repo: Path) -> None:
     state = "ANTHROPIC_API_KEY=sk-a\n"
 
-    done, _, _ = _secrets(repo, ["t", "a", "o", "", "e", "https://w", "m", ""], state)
+    done, _, _ = _secrets(repo, ["t", "a", "o", "", "e", "https://w", "m", "", ""], state)
 
     assert "Enter uses **** from .env.hosted" in done.stdout
 
@@ -2080,7 +2092,7 @@ def test_a_saved_value_ending_in_equals_is_put_whole_on_the_next_run(repo: Path)
     assert f"ANTHROPIC_API_KEY={padded}\n" in (repo / ".env.hosted").read_text(encoding="utf-8")
     (repo / "calls.jsonl").unlink()
 
-    done, calls = _run(repo, ["secrets"], ["yes", *[""] * 8])
+    done, calls = _run(repo, ["secrets"], ["yes", *[""] * 9])
 
     assert done.returncode == 0, done.stderr
     puts = {c["args"][4]: c["stdin"] for c in calls if c["args"][2:4] == ["secret", "put"]}

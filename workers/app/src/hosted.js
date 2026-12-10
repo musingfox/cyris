@@ -45,7 +45,8 @@ import { COUNTED_SOURCES, catalogTag } from "./hosted_settings_rules.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
 import { createSitePage } from "./hosted_site.js";
 import { addNewsletterSource, seedSchedule, seedTenant, startSettings, tenantReport, writeSchedule } from "./hosted_seed.js";
-import { HOSTED_INBOUND_DOMAIN } from "./router.js";
+import { HOSTED_INBOUND_DOMAIN, HOSTED_WORKER_NAME } from "./router.js";
+import { ANALYTICS_TOKEN, workerTraffic } from "./cf_analytics.js";
 import { registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
 import { answerQuery, tenantDb, tenantRows } from "./tenant_db.js";
@@ -378,6 +379,14 @@ const hosted = {
       },
       backup: () => backupAll(env),
       overview: () => registry().overview(),
+      traffic: () =>
+        workerTraffic({
+          accountId: env.CLOUDFLARE_ACCOUNT_ID,
+          token: env[ANALYTICS_TOKEN],
+          scriptName: env[HOSTED_WORKER_NAME],
+          now: new Date(),
+          fetch: (...args) => fetch(...args),
+        }),
       waitlist: {
         recordAttempt: (ipHash) => registry().recordWaitlistAttempt(ipHash),
         join: (entry) => registry().joinWaitlist(entry),

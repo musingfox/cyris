@@ -61,6 +61,7 @@ import {
   tenantRun,
 } from "./run_queue.js";
 import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
+import { monthlyCost, runHealth, userCounts } from "./ops_overview.js";
 import { TENANT, tenantRows } from "./tenant_db.js";
 import { ACTIVE, DELETED, PENDING_DELETION, TENANT_STATUSES } from "./tenant_status.js";
 import {
@@ -706,18 +707,30 @@ export class TenantRegistry extends DurableObject {
   }
 
   // What the operator's dashboard shows (hosted_dashboard.js), in one call: each tenant's row with
-  // this month's spend, runs and their seconds, and its newest run, the pending invitations and the
-  // waitlist.
+  // its readers' addresses, this month's spend, runs and their seconds, and its newest run, the pending invitations and the
+  // waitlist, and the series the charts draw (ops_overview.js): reader counts, the runs by UTC day
+  // and over all those days, and the AI cost by UTC month.
   overview({ now = new Date() } = {}) {
     const sql = this.ctx.storage.sql;
     const month = spendMonth(now);
     const tenants = this.tenants().map((row) => ({
       ...row,
+      reader_emails: sql.exec("SELECT email FROM members WHERE tenant_id = ? ORDER BY email", row.id).toArray().map(({ email }) => email),
       spend: monthSpend(sql, row, month),
       month_runs: monthRuns(sql, row.id, month),
       run: recentRuns(sql, row.id, 1)[0] ?? null,
     }));
-    return { month, tenants, invites: this.pendingInvites(), waitlist: this.waitlistEntries().entries };
+    const { daily, window } = runHealth(sql, now);
+    return {
+      month,
+      tenants,
+      invites: this.pendingInvites(),
+      waitlist: this.waitlistEntries().entries,
+      users: userCounts(sql, now),
+      daily,
+      window,
+      months: monthlyCost(sql, now),
+    };
   }
 
   // The addresses invited with no tenant that have not signed in yet, oldest first.

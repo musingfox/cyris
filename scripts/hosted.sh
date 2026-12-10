@@ -54,7 +54,7 @@ chmod 600 "$STATE"
 STATE_KEYS=(
   CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD CYRIS_HOSTED_OPERATORS ANTHROPIC_API_KEY
   CLOUDFLARE_EMBEDDING_API_TOKEN CYRIS_HOSTED_OPERATOR_WEBHOOK CYRIS_HOSTED_MAIL_FROM
-  CLOUDFLARE_AIG_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
+  CLOUDFLARE_AIG_TOKEN CLOUDFLARE_ANALYTICS_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
 )
 
 # trim TEXT: TEXT without the whitespace around it.
@@ -606,6 +606,8 @@ case "${1:-}" in
     secret_step MAIL_FROM CYRIS_HOSTED_MAIL_FROM "CYRIS_HOSTED_MAIL_FROM, the sign-in mail's sender, on a domain onboarded to Email Sending (cyris@yourdomain.com)" plain
     # Only a Worker that names an AI Gateway sends it (ADR-0078), so it may be skipped.
     secret_step AIG CLOUDFLARE_AIG_TOKEN "CLOUDFLARE_AIG_TOKEN, an AI Gateway Run token of this account (Enter skips it if you use no gateway)" optional_secret
+    # Only the operator dashboard's traffic panel reads it (ADR-0082), so it may be skipped.
+    secret_step ANALYTICS CLOUDFLARE_ANALYTICS_TOKEN "CLOUDFLARE_ANALYTICS_TOKEN, an Account Analytics Read token of this account (Enter skips it if you want no traffic panel)" optional_secret
     offer_save
     put_unless_kept CYRIS_ACCESS_TEAM_DOMAIN TEAM_DOMAIN
     put_unless_kept CYRIS_ACCESS_AUD AUD
@@ -619,6 +621,9 @@ case "${1:-}" in
     put_unless_kept CYRIS_HOSTED_MAIL_FROM MAIL_FROM
     if [[ -n "$AIG" ]]; then
       put_secret CLOUDFLARE_AIG_TOKEN "$AIG"
+    fi
+    if [[ -n "$ANALYTICS" ]]; then
+      put_secret CLOUDFLARE_ANALYTICS_TOKEN "$ANALYTICS"
     fi
     # The reader and operator hosts are no secret: wrangler.hosted.toml's vars set them, beside the
     # routes that attach them (ADR-0033).
