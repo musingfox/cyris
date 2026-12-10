@@ -30,7 +30,7 @@
 // its link, the tenant's schedule and the next issue, and nothing else of the registry row
 // (hosted_mcp_schedule.js, ADR-0068).
 //
-// While the Worker has OAuth (hosted_oauth.js, ADR-0082), a token that is not an MCP token may be an
+// While the Worker has OAuth (hosted_oauth.js, ADR-0083), a token that is not an MCP token may be an
 // OAuth grant's, which opens what a token that manages sources opens, for the tenant its reader's
 // session names; every refusal's 401 then names the metadata a client finds the authorization
 // server by. Without it, nothing here changes.

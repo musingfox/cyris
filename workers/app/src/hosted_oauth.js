@@ -2,7 +2,7 @@
 // in a header (ChatGPT's connector takes only OAuth or none). It adds to the bearer and replaces
 // nothing: a grant opens what a token that manages sources opens, get_digest, list_sources and
 // add_sources, and it never issues, reads or rotates the tenant's MCP token. Why, and why a grant
-// lives no longer than the sign-in that approved it: docs/decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md.
+// lives no longer than the sign-in that approved it: docs/decisions/0083-a-hosted-readers-ai-tool-can-connect-over-oauth.md.
 // No workerd-only imports of its own: vitest runs this under Node, the library's through the stub.
 //
 // On the reader host, only while the Worker has the OAUTH_KV binding:
@@ -37,7 +37,7 @@ export const OAUTH_KV = "OAUTH_KV";
 
 // The one scope a grant carries: the tools a token that manages sources has, get_digest,
 // list_sources and add_sources.
-// grade A: the scope is a branch the code compares (ADR-0082).
+// grade A: the scope is a branch the code compares (ADR-0083).
 export const MCP_SCOPE = "mcp";
 
 // The Workers Rate Limiting binding that caps /oauth/token and /authorize per client address
@@ -60,19 +60,19 @@ export const limitKey = (request) => `${new URL(request.url).pathname} ${request
 
 // How long a grant's refresh token lasts. A grant opens nothing once the session that approved it
 // ends, and no session outlives SESSION_TTL_MS, so a longer one would only keep dead grants in KV.
-// grade A: a session's own lifetime (ADR-0033, ADR-0082).
+// grade A: a session's own lifetime (ADR-0033, ADR-0083).
 export const GRANT_TTL_SECONDS = SESSION_TTL_MS / 1000;
 
 // The cookie that holds an authorization request while its reader signs in: the request's query,
 // on this host alone, for long enough to ask for a sign-in link and open it. The mailed link names
 // only /authorize, never the query, so it carries no path or query a stranger chose.
-// grade A: a sign-in link lives SIGN_IN_TTL_MS, and the asking comes before it (ADR-0082).
+// grade A: a sign-in link lives SIGN_IN_TTL_MS, and the asking comes before it (ADR-0083).
 const RESUME_COOKIE = "__Host-cyris_authorize";
 export const RESUME_TTL_MS = 30 * 60 * 1000;
 // The longest value the cookie holds: the query as encodeURIComponent writes it, which turns each of
 // the query's own escapes into three characters. A client's request, its CIMD URL, callback, state,
 // PKCE challenge and resource, is a few hundred characters; a cookie holds about four thousand.
-// grade A: far over any client's request, under a browser's cookie limit (ADR-0082).
+// grade A: far over any client's request, under a browser's cookie limit (ADR-0083).
 export const RESUME_MAX_CHARS = 2048;
 const RESUME_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
 

@@ -12,7 +12,7 @@ import { tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
-// OAuth for /mcp (ADR-0082), over the hosted Worker's real routes, the real registry and the real
+// OAuth for /mcp (ADR-0083), over the hosted Worker's real routes, the real registry and the real
 // tenant objects, with the library itself. Only the KV namespace, the client's metadata document
 // (its one fetch), the Access certs and the runtime's waitUntil are stand-ins.
 const DOMAIN = "app.cyris.example";

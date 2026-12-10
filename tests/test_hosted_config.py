@@ -181,7 +181,7 @@ def test_only_the_hosted_file_limits_the_mcp_endpoint_by_the_binding_it_reads() 
 
 
 def test_only_the_hosted_file_binds_the_oauth_store_the_library_reads() -> None:
-    """OAuth for the MCP endpoint (ADR-0082) keeps its grants in a KV namespace of the hosted file
+    """OAuth for the MCP endpoint (ADR-0083) keeps its grants in a KV namespace of the hosted file
     alone, by the one name the library reads, its client lookups need the flag that sends a fetch
     to this zone through the front door, and its open routes have a rate limit of their own;
     production has none of them."""

@@ -981,7 +981,7 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   another site. One raised card (`--r-step`, `--shadow-card`, owner 2026-12-06) of the step card's ground holds the
   title, a field in the label role over a `--r-field` input, and a primary pill button lit by `--glow-primary`.
   Its faces are the system's, because its policy allows no web font.
-- **Authorize (`/authorize`):** the OAuth consent page (`workers/app/src/hosted_oauth.js`, ADR-0082), the sign-in page's
+- **Authorize (`/authorize`):** the OAuth consent page (`workers/app/src/hosted_oauth.js`, ADR-0083), the sign-in page's
   card and sheet, in the tenant's catalog since its reader is signed in. The title asks whether to connect the tool; then
   lines in the body role, each a `p`, name who publishes it, where access goes (with a line of warning when that is the
   reader's own computer), what it can do (what an MCP token that manages sources can) and cannot do, the address signed

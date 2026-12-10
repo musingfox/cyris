@@ -24,7 +24,7 @@ const VIEWS = ["choose", "connect", "ask", "confirm"];
 // disconnected by `removal`, which `removalHelp` introduces: `line(endpoint, token)`, or the one the
 // server answers with the token when it has none; a "message" tool has no line, and is sent a
 // message that asks it to connect itself; an "oauth" tool takes no token and no line: it signs in to
-// Cyris itself (ADR-0082), so the dialog shows `who` may use it, its `steps` in order, the one at
+// Cyris itself (ADR-0083), so the dialog shows `who` may use it, its `steps` in order, the one at
 // `urlStep` being where the reader pastes `url(origin)`, and `link`, the tool's own site.
 const TOOLS = [
   {

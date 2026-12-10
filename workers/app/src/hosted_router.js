@@ -2,7 +2,7 @@
 // host serves the readers, at its root: a tenant's site takes a tenant session and never an
 // Access JWT, and serves the tenant that session names, which no URL does (ADR-0029); the sign-in
 // takes neither; /api/vote takes a page's vote token and neither of the two (hosted_vote.js,
-// ADR-0039), and /api/read the same token in its body (hosted_read.js); /mcp takes a tenant's MCP token, or an OAuth grant's token while the Worker has OAuth, and neither either (hosted_mcp.js, ADR-0067, ADR-0082), and /authorize, the grant's consent page, a session (hosted_oauth.js); /help, /privacy and /terms need no credential, and word their site bar from a live session's
+// ADR-0039), and /api/read the same token in its body (hosted_read.js); /mcp takes a tenant's MCP token, or an OAuth grant's token while the Worker has OAuth, and neither either (hosted_mcp.js, ADR-0067, ADR-0083), and /authorize, the grant's consent page, a session (hosted_oauth.js); /help, /privacy and /terms need no credential, and word their site bar from a live session's
 // tenant when they get one, else from Accept-Language (hosted_legal.js); every page a signed-in
 // reader gets carries the feedback link in its site bar (hosted_feedback.js); every other path there, a
 // /hosted/ one included, is a 404. The operator host, wholly behind Access, serves the /hosted/
@@ -80,8 +80,8 @@
 //                                                           sources its sources, for its reader's own AI tool, by the
 //                                                           tenant's MCP token, no cookie (hosted_mcp.js, ADR-0067, ADR-0076);
 //                                                           and as a token that manages sources does by an OAuth
-//                                                           grant's token (ADR-0082)
-//   only while the Worker has OAuth (hosted_oauth.js, ADR-0082), else the fixed 404:
+//                                                           grant's token (ADR-0083)
+//   only while the Worker has OAuth (hosted_oauth.js, ADR-0083), else the fixed 404:
 //   GET  /.well-known/oauth-protected-resource[/mcp], /.well-known/oauth-authorization-server, POST /oauth/token
 //                                                           the library's discovery and token endpoints, to anyone
 //   GET, POST /authorize                                    the consent page, to a live session, for its own tenant;
@@ -471,9 +471,9 @@ async function readerRoute(request, url, env, deps) {
   // The reading route takes the same token in the body, which a beacon can send, and nothing else.
   if (url.pathname === READ_PATH) return handleRead(request, deps);
   // The MCP endpoint takes a tenant's MCP token, or an OAuth grant's token, and nothing else: no
-  // cookie, no Access JWT, and no argument names a tenant (ADR-0067, ADR-0082).
+  // cookie, no Access JWT, and no argument names a tenant (ADR-0067, ADR-0083).
   if (url.pathname === MCP_PATH) return handleMcp(request, deps.mcp);
-  // OAuth for the MCP endpoint, only while the Worker has it (ADR-0082): the consent page takes a
+  // OAuth for the MCP endpoint, only while the Worker has it (ADR-0083): the consent page takes a
   // session, and the library's metadata and token endpoints take none and reach no tenant. The token
   // endpoint and the consent page answer anyone, so each is limited per client address first.
   if (deps.oauth && OAUTH_LIMITED_PATHS.has(url.pathname) && !(await deps.oauth.limit(limitKey(request)))) return limitedAnswer(request);
@@ -516,7 +516,7 @@ async function operatorRoute(request, url, env, deps) {
 
   // The operator's overview page, from the registry and Cloudflare's analytics of this Worker: no
   // tenant's database is read. `traffic` never throws and answers `{unavailable}` when it cannot
-  // read, so the page renders either way (ADR-0082).
+  // read, so the page renders either way (ADR-0083).
   if (url.pathname === "/hosted/dashboard") {
     if (request.method !== "GET") return json({ error: "dashboard takes GET" }, 405);
     const [overview, traffic] = await Promise.all([deps.overview(), deps.traffic()]);

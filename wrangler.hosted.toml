@@ -25,7 +25,7 @@ compatibility_date = "2026-06-01"
 # (developers.cloudflare.com/workers/configuration/compatibility-flags/, "Global fetch() strictly
 # public"). The OAuth library requires it before it fetches a client's metadata document (CIMD) by
 # the URL the client names, so a URL on this zone cannot reach its origin behind the front door
-# (workers/app/src/hosted_oauth.js, ADR-0082). No other fetch of this Worker goes to its own zone:
+# (workers/app/src/hosted_oauth.js, ADR-0083). No other fetch of this Worker goes to its own zone:
 # a feed on its own hosts is refused before it is fetched.
 compatibility_flags = ["durable_object_io_tasks_prevent_eviction", "global_fetch_strictly_public"]
 
@@ -162,7 +162,7 @@ namespace_id = "1067"
   limit = 60
   period = 60
 
-# OAuth for the MCP endpoint (workers/app/src/hosted_oauth.js, ADR-0082): the clients, consent
+# OAuth for the MCP endpoint (workers/app/src/hosted_oauth.js, ADR-0083): the clients, consent
 # requests, codes, grants and tokens of @cloudflare/workers-oauth-provider, by the name it reads.
 # Codes, tokens and secrets are kept as hashes, and a grant's tenant and session are encrypted; a
 # grant names no address. No id: `wrangler deploy` makes the namespace on its first deploy. Unbound,
@@ -172,7 +172,7 @@ binding = "OAUTH_KV"
 
 # OAuth's two routes that answer anyone, /oauth/token and /authorize, each capped per client
 # address (`CF-Connecting-IP`), the one thing known of a caller before a token or a session is read
-# (workers/app/src/hosted_oauth.js, ADR-0082). A token request can make the Worker fetch a URL its
+# (workers/app/src/hosted_oauth.js, ADR-0083). A token request can make the Worker fetch a URL its
 # client names. Counted per Cloudflare location, like MCP_LIMIT; a namespace id no other
 # rate-limit binding on the account uses.
 [[ratelimits]]
@@ -182,7 +182,7 @@ namespace_id = "1082"
   [ratelimits.simple]
   # grade A: a connection is a handful of requests and an hourly refresh per grant, so thirty a
   # minute from one address is far past one reader's, while ChatGPT's servers, which many readers'
-  # refreshes share, stay under it for a beta of a hundred tenants (ADR-0082).
+  # refreshes share, stay under it for a beta of a hundred tenants (ADR-0083).
   limit = 30
   period = 60
 

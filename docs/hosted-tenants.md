@@ -177,7 +177,7 @@ These hold whatever a step below does; the code named with each is where it is e
   a client's document is kept. `/oauth/token` and `/authorize` answer anyone, so each is limited
   per client address, 30 a minute per Cloudflare location, by the `OAUTH_LIMIT` binding, and past it
   answers 429 (`workers/app/src/hosted_oauth.js`,
-  [ADR-0082](decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md)).
+  [ADR-0083](decisions/0083-a-hosted-readers-ai-tool-can-connect-over-oauth.md)).
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
   them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
   through the gateways its run object registers before every start, each bound to that tenant and
@@ -303,7 +303,7 @@ container application `cyris-hosted-tenantcontainer` and its `BACKUP` and `READI
 and its `OAUTH_KV` KV binding, which has no id in `wrangler.hosted.toml`: wrangler makes the
 namespace on the first deploy that binds it and keeps it after (check that the deploy's output
 names it; not yet tried on the trial account). Without that binding the Worker serves no OAuth
-route (ADR-0082). Its `OAUTH_LIMIT` rate limit, like `MCP_LIMIT`, needs nothing made first; its
+route (ADR-0083). Its `OAUTH_LIMIT` rate limit, like `MCP_LIMIT`, needs nothing made first; its
 `namespace_id` must be one no other rate-limit binding on the account uses. It never reads `.env`. A first deploy's registry is empty, so
 until step 5 the Worker has no tenant: the hourly tick queues nothing, and every tenant route
 answers 404.
@@ -1467,7 +1467,7 @@ registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
 their AI tool in a dialog (Claude on the web, Claude Code, ChatGPT, Gemini CLI, Grok Build, or another
 AI tool that is sent a message to connect itself; ChatGPT signs in by OAuth instead of a token,
-[ADR-0082](decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
+[ADR-0083](decisions/0083-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
 ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
 the sources and the lane of each, `skim` or `read`. Picking by hand stays open until the
 tenant's first issue; First issue offers the dialog too, while the issue is made. A pick by hand is saved with the catalog's own tags
@@ -1778,7 +1778,7 @@ first. Its `namespace_id` must be one no other rate-limit binding on the account
 **An AI tool that takes only OAuth.** ChatGPT's connector takes no fixed bearer, so it connects by
 OAuth instead and gets a grant that does what a token made now does: `get_digest`, `list_sources`
 and `add_sources`, with the same instructions and the same reading record
-([ADR-0082](decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md)). The tool
+([ADR-0083](decisions/0083-a-hosted-readers-ai-tool-can-connect-over-oauth.md)). The tool
 finds the server itself from `/mcp`'s 401, which names
 `READER_URL/.well-known/oauth-protected-resource/mcp` (the same document answers at
 `READER_URL/.well-known/oauth-protected-resource`), and it registers by a Client ID Metadata
