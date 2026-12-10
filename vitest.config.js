@@ -29,7 +29,8 @@ export default defineConfig({
     // it is bundled through vite instead, where the alias above reaches its import too.
     server: { deps: { inline: ["@cloudflare/workers-oauth-provider"] } },
     coverage: {
-      enabled: true,
+      // Off unless asked for (`--coverage`, as tests/test_worker_js_suite.py asks): the thresholds
+      // below are for the whole suite, and a run of one test file would fail them.
       provider: "v8",
       include: ["workers/app/src/**", "workers/newsletter/src/**"],
       // Cobertura, as coverage.xml is: diff-cover reads several XML reports at once but no mix of
