@@ -8,9 +8,13 @@ reader gets the alert on the tenant's own channels with the error withheld
 (`run_alert.reader_alert_message`). Why: docs/decisions/0035-a-hosted-runs-alerts-go-to-the-
 operator-through-the-hosted-worker.md.
 
-STUB, still. A hosted run's digest notification sends nothing, whatever the tenant's own `notify`
-settings say: `bootstrap` wires `skip_digest_notification` in place of the Discord and mail
-senders, so the decision is the composition root's and no setting can reopen that channel.
+A hosted run sends no digest notification itself, whatever the tenant's own `notify` settings
+say: `bootstrap` wires `skip_digest_notification` in place of the Discord sender, and
+`keep_digest_mail` in place of the mail sender, so the decision is the composition root's and no
+setting can reopen either channel. `keep_digest_mail` lays the issue's mail out as a self-hosted
+run's is laid out and stores it in the tenant's own database; the hosted Worker mails it to the
+readers its registry names once the run is done. The container holds nothing that can send mail
+and names no recipient. Why: docs/decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md.
 
 Every line a hosted run writes names its tenant (`tag_output`): the container's stdout is the only
 log, and every tenant's runs land in the one Workers Logs stream.
@@ -36,16 +40,33 @@ from typing import Any, TextIO
 
 import httpx
 
+from cyris.adapters.mail import build_digest_mail
 from cyris.adapters.notify import redact_webhook_tokens
+from cyris.adapters.output.email_digest import render_digest_email
+from cyris.adapters.output.html_digest import SITE_LINKS, SiteLinks
 from cyris.adapters.run_alert import alert_message
+from cyris.adapters.store.d1 import D1Queryable
 from cyris.config import HOSTED_B_GRADE_ENV_VARS, TENANT_ID, validate_setting
+from cyris.domain.models import DigestContent
 from cyris.i18n import ENGLISH
 from cyris.service_layer.alerts import RunAlert
 
 logger = logging.getLogger(__name__)
 
-# The outcome `run_summary` records for each notification channel of a hosted run.
+# The outcome `run_summary` records for a hosted run's Discord notification.
 NOT_SENT = {"status": "skipped", "reason": "a hosted tenant's run sends no notification yet"}
+
+# The outcome it records for the mail, once the tenant's database holds it: sending is the hosted
+# Worker's, after the run (ADR-0081).
+MAIL_KEPT = {"status": "stored", "reason": "the hosted Worker mails it once the run is done"}
+
+# The tenant's issue mail (hosted_schema.sql `digest_mails`). Each part is a bound value, never part
+# of the statement, whose limit is 100 KB: a large issue's HTML is past it.
+_KEEP_MAIL = (
+    "INSERT INTO digest_mails (date, period, subject, text, html) VALUES (?, ?, ?, ?, ?) "
+    "ON CONFLICT(date, period) DO UPDATE SET subject = excluded.subject, "
+    "text = excluded.text, html = excluded.html"
+)
 
 # The host the hosted Worker intercepts for the operator's alerts. Plain http: the request is
 # answered inside the Workers runtime and never crosses a network. `OPS_HOST` in
@@ -112,9 +133,50 @@ def tenant_from_environment() -> str | None:
 
 
 async def skip_digest_notification(*_args: Any, **_kwargs: Any) -> dict[str, str]:
-    """Stands in for `send_discord` and `send_digest_mail`: sends nothing and says so."""
+    """Stands in for `send_discord`: sends nothing and says so."""
     logger.info("Hosted tenant: no digest notification is sent")
     return dict(NOT_SENT)
+
+
+async def keep_digest_mail(
+    client: D1Queryable,
+    content: DigestContent,
+    digest_url: str = "",
+    publish_failed: bool = False,
+    raw_page: bool = False,
+    degraded: bool = False,
+    *,
+    language: str = "",
+    links: SiteLinks = SITE_LINKS,
+) -> dict[str, str]:
+    """Store the issue's mail in the tenant's database, for the hosted Worker to send.
+
+    The subject, text and HTML are `send_digest_mail`'s own, from `build_digest_mail` and
+    `render_digest_email`, but for the cost, which the reader does not pay (ADR-0081). It takes
+    what `send_digest_mail` takes but the recipient and the sender, which the Worker alone
+    decides. Never raises: a mail that cannot be laid out or stored is logged and returned as
+    failed, and the run's record stands.
+    """
+    try:
+        subject, text = build_digest_mail(
+            content, digest_url, publish_failed, raw_page, degraded, language=language, links=links
+        )
+        html = render_digest_email(
+            content,
+            digest_url,
+            raw_page,
+            publish_failed,
+            degraded,
+            language=language,
+            links=links,
+            show_cost=False,
+        )
+        client.query(_KEEP_MAIL, [content.date, content.period, subject, text, html])
+    except Exception as e:
+        logger.warning("Hosted tenant: the digest mail was not stored: %s", e)
+        return {"status": "failed", "reason": str(e)}
+    logger.info("Hosted tenant: stored the %s %s digest mail", content.date, content.period)
+    return dict(MAIL_KEPT)
 
 
 async def send_operator_alert(

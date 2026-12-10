@@ -350,7 +350,11 @@ A publishing run saves the URLs it fed the pipeline to `digest_inputs`, which is
 
 Output is the HTML digest and its raw companion page on Cloudflare Pages, then a notification to
 Discord and, when a recipient is set, by mail. **A lost notification does not fail the run**;
-`run_summary` records each channel's outcome. **An issue whose publish failed is not digested
+`run_summary` records each channel's outcome. A hosted run sends no notification itself: it lays
+its issue's mail out with the same code, without the run's cost, and stores it in the tenant's own
+database, and the hosted Worker mails it to the tenant's members once the run is recorded done; the
+container holds nothing that sends and names no recipient
+([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). **An issue whose publish failed is not digested
 again**: every non-dry run first publishes each stored issue the site lacks, which is also how a
 restored hosted tenant gets back the older pages its export left out (ADR-0066). An issue whose
 stored content no longer validates is skipped and named, and the rest still go. A failed run alerts
@@ -393,7 +397,10 @@ home nobody added.
   back with its visible time, its count of distinct external links opened, and which of the three
   layers it showed and read to the end, and marked `copied_at` when the daily copy below takes it;
   it lives and dies with the tenant, and what leaves it is that de-identified daily copy,
-  [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)).
+  [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)), and its
+  issue mail (`digest_mails`, each issue's subject, text and HTML, which the run writes and the
+  hosted Worker reads to mail it,
+  [ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)).
 - `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
   exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
   (`workers/app/src/tenant_migrations.js`,

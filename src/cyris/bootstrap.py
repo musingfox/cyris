@@ -480,6 +480,12 @@ class Deps:
     # reached by name, and a missing mail sender is None rather than an entry.
     send_email_alert: Callable[..., Any] | None = None
     send_discord_alert: Callable[..., Any] = send_discord_alert
+    # optional callable: a hosted run's issue mail (ADR-0081): takes what `send_email` takes but
+    # the recipient and the sender, and stores the issue's subject, text and HTML in the tenant's
+    # own database for the hosted Worker to mail its readers; it sends nothing. Set, it is the
+    # run's mail channel and `send_email` is not called. None outside a hosted tenant's run, which
+    # changes nothing.
+    keep_digest_mail: Callable[..., Awaitable[dict[str, str]]] | None = None
     # Takes the `RunAlert` every alert path also hands the reader's channels, and tells the
     # hosted operator, whatever the tenant's own `notify` says. None outside hosted mode.
     send_operator_alert: Callable[[RunAlert], Awaitable[None]] | None = None
@@ -810,16 +816,17 @@ def build_deps(
         lengthen_articles = partial(_lengthen, sources=cfg.sources)
 
     send_discord_alert_to, send_email_alert = build_alert_senders(cfg)
+    keep_digest_mail = None
     if hosted:
+        from cyris.adapters.hosted import keep_digest_mail as _keep_mail
         from cyris.adapters.hosted import skip_digest_notification
         from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 
         notify_discord: Callable[..., Any] = skip_digest_notification
-        # Bound to the reader site's links already, so the tenant mail that replaces the stand-in
-        # links the archive at `/issues` and the issues' reader URLs (ADR-0029).
-        send_email: Callable[..., Any] | None = partial(
-            skip_digest_notification, links=READER_SITE_LINKS
-        )
+        # The container sends no mail: it stores the issue's, which links the archive at `/issues`
+        # and the issues' reader URLs (ADR-0029), and the hosted Worker sends it (ADR-0081).
+        send_email: Callable[..., Any] | None = None
+        keep_digest_mail = partial(_keep_mail, d1, language=language, links=READER_SITE_LINKS)
     else:
         notify_discord = partial(send_discord, language=language)
         send_email = build_send_email(language)
@@ -895,6 +902,7 @@ def build_deps(
         send_email=send_email,
         send_email_alert=send_email_alert,
         send_discord_alert=send_discord_alert_to,
+        keep_digest_mail=keep_digest_mail,
         send_operator_alert=build_operator_alert(cfg),
         ask_clef=ask_clef,
         lengthen_articles=lengthen_articles,
