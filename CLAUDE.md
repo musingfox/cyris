@@ -38,7 +38,7 @@ Read `docs/architecture.md` for direction before a non-trivial change. It is a c
 - **§2 Wiring** — which boundaries have a Protocol (cheap to swap) and which are direct injections. Local-filesystem edges are closed: every store write goes through D1 or its local SQLite twin.
 - **§3 How a digest is made** — the two ingestion paths and why they have different shapes (RSS is an idempotent buffer, email is a pull/ack queue). Read this before touching a Worker or a `FetchSource`.
 - **§4 Data residency** — every persistent datum and where it lives. Do not introduce a new place for state without recording it where state is declared: a table in `schema.sql`/`hosted_schema.sql` and `migrations.py`, anything else in §4's short list. §4 points to them.
-- **§5 Configuration: four grades** — A baked / B deployment identity / C secrets / D runtime-mutable. Every new setting is graded in code and lives in that grade's home: A beside the constant as `grade A: <reason>`, B in `B_GRADE_ENV_VARS` (a name only a Worker reads carries `grade B:` beside it in `workers/app/src/router.js`), C in `SECRETS`, D in `settings_fields.json`. §5 defines the grades and points to these. `cyris.toml` is not a default home.
+- **§5 Configuration: four grades** — A baked / B deployment identity / C secrets / D runtime-mutable. Every new setting is graded in code and lives in that grade's home, which §5's *Where each grade is listed* names; grade A is a `grade A: <reason>` comment beside the constant. `cyris.toml` is not a default home.
 - **`docs/decisions/`** — why each hard-to-reverse decision was made (MADR ADRs). Read the ADR before reversing a decision; architecture.md describes the system, not why.
 
 Two more doc rules:
