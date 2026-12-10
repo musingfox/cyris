@@ -833,10 +833,11 @@ POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039
 POST /api/read             an issue page's reading report, by the vote token in its body, no cookie;
                            raises the `reading_views` row the page's own `cyris-view` names
                            (visible time and clicks the larger, layers the union)
-POST /mcp                  the tenant's issues, and for a marked token its sources, for the reader's
-                           own AI tool, by the tenant's MCP token, no cookie; stateless Streamable
-                           HTTP; an issue answered leaves a `reading_views` row (ADR-0067, ADR-0076,
-                           ADR-0077); the same by an OAuth grant's token (ADR-0084)
+POST /mcp                  the tenant's issues and a search of their articles, and for a marked token
+                           its sources, for the reader's own AI tool, by the tenant's MCP token, no
+                           cookie; stateless Streamable HTTP; an issue answered leaves a
+                           `reading_views` row, a search none (ADR-0067, ADR-0076, ADR-0077,
+                           ADR-0086); the same by an OAuth grant's token (ADR-0084)
 /authorize · /oauth/token · POST /oauth/register · /.well-known/oauth-authorization-server
 /.well-known/oauth-protected-resource[/mcp]
                            OAuth for /mcp, only with the `OAUTH_KV` binding, else the 404: the

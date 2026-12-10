@@ -324,7 +324,7 @@ describe("a CIMD client's grant", () => {
     expect(tokens).toMatchObject({ token_type: "bearer", scope: "mcp", resource: RESOURCE });
     expect(verifier).not.toBe(other);
 
-    expect(await toolNames(tokens.access_token)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
+    expect(await toolNames(tokens.access_token)).toEqual(["get_digest", "search_articles", "list_sources", "add_sources", "remove_sources"]);
     const bravoBefore = await urls("bravo");
     const added = await (await addFeed(tokens.access_token, "https://new.example.org/feed")).json();
     expect(added.result.isError).toBe(false);
@@ -359,6 +359,19 @@ describe("a CIMD client's grant", () => {
     const views = await db("alpha").query("SELECT channel, issue_date, issue_period FROM reading_views", []);
     expect(views.rows).toEqual([{ channel: "mcp", issue_date: "2026-12-01", issue_period: "morning" }]);
     expect((await db("bravo").query("SELECT count(*) AS n FROM reading_views", [])).rows[0].n).toBe(0);
+  });
+
+  it("searches its tenant's issues with search_articles, which leaves no reading row", async () => {
+    await publish("alpha");
+    await publish("bravo");
+    const { token } = await grant("ana@example.com");
+    const asked = await (await rpc("tools/call", { name: "search_articles", arguments: { query: "STORY" } }, token)).json();
+
+    expect(asked.result.isError).toBe(false);
+    expect(asked.result.content[0].text).toContain("- title: alpha story");
+    expect(asked.result.content[0].text).toContain(t("mcp.search_untrusted"));
+    expect(asked.result.content[0].text).not.toContain("bravo");
+    expect((await db("alpha").query("SELECT count(*) AS n FROM reading_views", [])).rows[0].n).toBe(0);
   });
 
   it("reaches only the tenant of the session that approved it, whatever the grant says", async () => {
@@ -745,7 +758,7 @@ describe("the bearer path while OAuth is on", () => {
   it("opens get_digest and the source tools for the tenant's MCP token, as before", async () => {
     const token = "cyris_mcp_" + base64url(crypto.getRandomValues(new Uint8Array(32)));
     tenantRegistry(env).issueMcpToken("alpha", await tokenHash(token));
-    expect(await toolNames(token)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
+    expect(await toolNames(token)).toEqual(["get_digest", "search_articles", "list_sources", "add_sources", "remove_sources"]);
   });
 
   it("answers every refusal with one 401 that names the metadata", async () => {

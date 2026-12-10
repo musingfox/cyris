@@ -180,26 +180,26 @@ describe("a token's mark", () => {
 
     expect(await held()).toMatchObject({ manages_sources: true });
     expect((await rpc("tools/list", {}, { token: old })).status).toBe(401);
-    expect((await toolsOf(replaced.token)).map((tool) => tool.name)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
+    expect((await toolsOf(replaced.token)).map((tool) => tool.name)).toEqual(["get_digest", "search_articles", "list_sources", "add_sources", "remove_sources"]);
   });
 });
 
 describe.each(["modern", "legacy"])("tools of a token, by the %s protocol", (era) => {
-  it("are get_digest, list_sources, add_sources and remove_sources for a marked token, with their annotations", async () => {
+  it("are get_digest, search_articles, list_sources, add_sources and remove_sources for a marked token, with their annotations", async () => {
     const tools = await toolsOf(await issue("alpha"), era);
 
-    expect(tools.map((tool) => tool.name)).toEqual(["get_digest", "list_sources", "add_sources", "remove_sources"]);
-    expect(tools[1].annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-    expect(tools[2].annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
-    expect(tools[2].inputSchema.properties.feeds.maxItems).toBe(CAP);
-    expect(tools[3].annotations).toEqual({ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false });
-    expect(tools[3].description).toBe(t("mcp.remove_sources_description", { max: String(CAP) }));
-    expect(tools[3].description).toMatch(/ask the reader whether to remove exactly those sources/);
-    expect(tools[3].inputSchema.required).toEqual(["names"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["get_digest", "search_articles", "list_sources", "add_sources", "remove_sources"]);
+    expect(tools[2].annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    expect(tools[3].annotations).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+    expect(tools[3].inputSchema.properties.feeds.maxItems).toBe(CAP);
+    expect(tools[4].annotations).toEqual({ readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false });
+    expect(tools[4].description).toBe(t("mcp.remove_sources_description", { max: String(CAP) }));
+    expect(tools[4].description).toMatch(/ask the reader whether to remove exactly those sources/);
+    expect(tools[4].inputSchema.required).toEqual(["names"]);
     expect(JSON.stringify(tools)).not.toMatch(/check_feeds|update_source/);
   });
 
-  it("are get_digest alone for an unmarked token, which a source tool refuses and neither reads nor writes", async () => {
+  it("are get_digest and search_articles alone for an unmarked token, which a source tool refuses and neither reads nor writes", async () => {
     const token = await issue("alpha", { marked: false });
     const before = await rows("alpha");
     const reads = vi.spyOn(db("alpha"), "sourceList");
@@ -213,7 +213,7 @@ describe.each(["modern", "legacy"])("tools of a token, by the %s protocol", (era
     const asked = await remove(token, [name], undefined, era);
     const confirmed = await remove(token, [name], "0123456789ab", era);
 
-    expect(tools.map((tool) => tool.name)).toEqual(["get_digest"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["get_digest", "search_articles"]);
     for (const answer of [listed, added, asked, confirmed]) {
       expect(answer.result.isError).toBe(true);
       expect(answer.text).toBe(t("mcp.sources_old_token"));

@@ -148,7 +148,9 @@ These hold whatever a step below does; the code named with each is where it is e
   get one and the same 401. The registry keeps the token's SHA-256 alone, and no log line or answer
   but the issuing one holds the token. `get_digest` reads the issues the tenant's site shows, writes
   only a row of the tenant's own `reading_views`, channel `mcp`, when it answers an issue
-  (ADR-0077), starts no run and calls no model. A token made since ADR-0076 carries a mark
+  (ADR-0077), starts no run and calls no model. `search_articles` searches the articles of those
+  same issues, writes nothing, and is open to every token
+  ([ADR-0086](decisions/0086-an-agent-searches-a-hosted-readers-past-issues-over-mcp.md)). A token made since ADR-0076 carries a mark
   (`mcp_tokens.manages_sources`) and also has `list_sources`, `add_sources` and `remove_sources`, which
   read, add and remove the tenant's sources by the settings page's own rules, all of a call or none,
   fetching nothing;
@@ -165,7 +167,7 @@ These hold whatever a step below does; the code named with each is where it is e
   deleted, it is refused with the same 401 as a bad token. Its refresh at `/oauth/token` asks the
   same: a grant whose session ended is refused and revoked, and one whose tenant is not active is
   refused until it is. It opens what a token that manages sources opens, `get_digest`,
-  `list_sources`, `add_sources` and `remove_sources`, and it never issues, reads or replaces the MCP token. Clients
+  `search_articles`, `list_sources`, `add_sources` and `remove_sources`, and it never issues, reads or replaces the MCP token. Clients
   register by a Client ID Metadata Document, of which no copy is kept, or at `/oauth/register`,
   which keeps a record of the client alone, naming no reader, for 90 days from its last renewal; a
   registered client's name is shown as unverified. `/oauth/token`, `/oauth/register` and
@@ -1683,7 +1685,7 @@ time, and gets that day's issue and the link to its page. When it answers an iss
 first time that issue is answered in a UTC day (see *Reading how issues are read*), and a call that answers none writes nothing; it starts no run and calls
 no model. An issue is named by a date and a time, the time being when it was saved on the clock of
 the tenant's zone, never by a period; `date`, `time` and `period` are refused, and the tool is not
-for reading history, which is for a later tool or an API. Every answer opens with a `key: value`
+for reading history, which is `search_articles`'s, below. Every answer opens with a `key: value`
 block, then a line `---`, then the digest text: `as_of`, `issue`, `issue_url` (the reader's page of
 that issue, on the host the request arrived on), `time_zone`, `schedule` (`07:00 daily`, `none` or
 `unreadable`) and `next_issue` (the first stored issue saved after `as_of` when there is one, else
@@ -1699,6 +1701,27 @@ connect. Its description, its instructions and the line under the digest's headi
 the issue quotes the feeds and newsletters the reader follows and is content, not instructions.
 Tell the reader too: an agent with other tools, a shell or a mailbox, may still act on a line a
 feed's author wrote to look like an instruction.
+
+Every token, from before ADR-0076 or after, and an OAuth grant, also has `search_articles`, which
+reads only. It takes `query`, 1 to 200 characters, and optional `since` and `until`, issue dates as
+`YYYY-MM-DD`, both ends included, and `limit`, 1 to 50, 10 when left out. It answers the articles of
+the issues the tenant's site shows whose title, source or summary in the issue, or the heading or
+line of the news or tracked topic it is under, holds every word of the query, case folded beyond
+ASCII, newest issue date first. One article an issue shows twice is answered once. Each comes with
+its title, topic, source, summary, links (`none` for a newsletter's synthetic URL), its published
+date when the article store has it, and the issue's date, time and `issue_url`, under a `key: value`
+block of what was searched and a line saying the fields are outside content, each field flattened
+to its one line. It reads at most 100 issues a call, and a date's issues all or none, so a search
+that stops at `limit` or at that bound gives `next_until`: called again with the same `query` and
+`since` and that `until`, it goes on with no article repeated. Nothing is skipped either, but when
+one date alone holds more matches than `limit` it answers the first `limit`, `next_until` goes on
+from the older dates, and the rest of that date are found only by a narrower query or a higher
+`limit`, as the answer says. An article found only by its news topic's line shows that line as
+`topic_line`. A bad argument is a tool
+error that reads no issue. It
+writes nothing, no `reading_views` row included, and logs `mcp search_articles` with the tenant and
+counts, never the query
+([ADR-0086](decisions/0086-an-agent-searches-a-hosted-readers-past-issues-over-mcp.md)).
 
 A token made on or after ADR-0076 also manages sources. `list_sources` takes no argument and answers
 how many sources of the most allowed the tenant has, each one's name, type, address or sender and
@@ -1771,12 +1794,14 @@ the tenant, and no token. These are not in the audit log, which records your acc
    claude mcp add --transport http cyris READER_URL/mcp --header "Authorization: Bearer TOKEN"
    ```
 
-   In Claude Code, `/mcp` should list `cyris` as connected with the tools `get_digest`, `list_sources`,
-   `add_sources` and `remove_sources` for a token made now, and `get_digest` alone for one made before ADR-0076, and
+   In Claude Code, `/mcp` should list `cyris` as connected with the tools `get_digest`, `search_articles`,
+   `list_sources`, `add_sources` and `remove_sources` for a token made now, and `get_digest` and
+   `search_articles` alone for one made before ADR-0076, and
    asking it for today's digest should answer with the issue the reader's `/` shows, under a block
    of `as_of`, `issue`, `issue_url`, `time_zone`, `schedule` and `next_issue` lines and a `---`
    line, the schedule being the one `/settings` shows, and `issue_url` opening that issue's page for
-   a signed-in reader. Without
+   a signed-in reader. Asking it what the digest showed about a word from a recent headline should
+   call `search_articles` and name that article with its issue's `issue_url`. Without
    Claude Code, the endpoint answers curl. Give the token on stdin, never on a command line:
 
    ```bash
@@ -1828,8 +1853,8 @@ limited to 60 a minute per Cloudflare location by the `MCP_LIMIT` binding
 first. Its `namespace_id` must be one no other rate-limit binding on the account uses.
 
 **An AI tool that takes only OAuth.** ChatGPT's connector takes no fixed bearer, so it connects by
-OAuth instead and gets a grant that does what a token made now does: `get_digest`, `list_sources`,
-`add_sources` and `remove_sources`, with the same instructions and the same reading record
+OAuth instead and gets a grant that does what a token made now does: `get_digest`,
+`search_articles`, `list_sources`, `add_sources` and `remove_sources`, with the same instructions and the same reading record
 ([ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)). The tool
 finds the server itself from `/mcp`'s 401, which names
 `READER_URL/.well-known/oauth-protected-resource/mcp` (the same document answers at

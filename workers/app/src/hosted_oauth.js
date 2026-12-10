@@ -1,7 +1,8 @@
 // OAuth for the reader host's MCP endpoint, for an AI tool that cannot send the tenant's MCP token
 // in a header (ChatGPT's connector takes only OAuth or none). It adds to the bearer and replaces
-// nothing: a grant opens what a token that manages sources opens, get_digest, list_sources,
-// add_sources and remove_sources, and it never issues, reads or rotates the tenant's MCP token. Why, and why a grant
+// nothing: a grant opens what a token that manages sources opens, get_digest, search_articles,
+// list_sources, add_sources and remove_sources, and it never issues, reads or rotates the tenant's
+// MCP token. Why, and why a grant
 // lives no longer than the sign-in that approved it: docs/decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md;
 // why a client may also register itself: docs/decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md.
 // No workerd-only imports of its own: vitest runs this under Node, the library's through the stub.

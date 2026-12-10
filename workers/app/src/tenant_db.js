@@ -17,6 +17,7 @@ import { pollForRun } from "./onboarding_poll.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
 import { recordMcpReading, recordRead, takeReadings } from "./tenant_reads.js";
+import { searchIssues } from "./tenant_search.js";
 import { queueVote } from "./tenant_votes.js";
 import { NEWSLETTER, SOURCE_DECISIONS, reviewsOf } from "./source_review.js";
 import { MIGRATIONS, migrateTenant } from "./tenant_migrations.js";
@@ -512,6 +513,16 @@ export class TenantDb extends DurableObject {
     const [next] = sql.exec(`SELECT d.date, d.saved_at ${PUBLISHED_ISSUES} WHERE ${saved} > ? ${oldestFirst}`, at).toArray();
     const [first] = issue ? [] : sql.exec(`SELECT d.date, d.saved_at ${PUBLISHED_ISSUES} ${oldestFirst}`).toArray();
     return { issue: issue ? { ...issue } : null, next: next ? { ...next } : null, first: first ? { ...first } : null };
+  }
+
+  // The articles of the tenant's published issues that match `query`, for the MCP endpoint's
+  // search_articles (hosted_mcp_search.js, ADR-0086), as tenant_search.js `searchIssues` answers
+  // them; only ever read. A tenant never seeded holds none.
+  searchArticles({ query, since = null, until = null, limit }) {
+    this.#refuseUnmigrated();
+    const sql = this.ctx.storage.sql;
+    if (!hasTable(sql, "digests") || !hasTable(sql, "hosted_pages")) return { articles: [], more: false, searched: 0, older: null, unreadable: 0 };
+    return searchIssues(sql, { query, since, until, limit });
   }
 
   // Removes the source `name`, of either type; `{deleted}` is how many rows went, 0 or 1.

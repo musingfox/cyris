@@ -36,6 +36,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   until it is replaced. The settings page, the privacy policy (updated 2026-12-11, no advance
   notice, as the owner decided for the closed beta) and the connection pages now say a connected
   tool can remove sources too (ADR-0076).
+- On a hosted deployment, a reader's AI tool can search their past issues over MCP with
+  `search_articles`: a query, and optionally the first and last issue dates to search and how many
+  articles to answer (10, at most 50). It answers the matching articles of the issues the reader's
+  archive shows, found by their title, source or summary or the topic they are under, newest issue
+  date first. Each comes with its title, topic, source, summary, link, published date when known, and the
+  issue it appeared in with that issue's page. Every MCP token, old ones included, and every OAuth
+  grant can call it. It reads at most 100 issues a call; one that stops short names the `until` that
+  goes on to older issues with nothing repeated. When one date alone holds more matches than the
+  limit, the rest of that date needs a narrower query or a higher limit. It changes nothing and records no reading (ADR-0086).
 - On a hosted deployment whose Worker binds `OAUTH_KV`, an AI tool that takes only OAuth can connect
   to `/mcp` once the reader, signed in, allows it at `/authorize`, and then does what a token that
   manages sources does: reads the digest, lists sources and adds them. It stops when that sign-in

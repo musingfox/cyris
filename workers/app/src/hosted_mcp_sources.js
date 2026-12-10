@@ -34,7 +34,7 @@ const reply = (text, isError = false) => ({ content: [{ type: "text", text }], i
 
 // A field an outsider wrote, one line: control characters, and the separators that break a line
 // (U+0085, U+2028, U+2029), each become a space, so a name cannot start a line of its own.
-const flat = (value) => String(value ?? "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, " ");
+export const flat = (value) => String(value ?? "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, " ");
 
 // What `say` words, or `value` itself, flattened, when the catalog has no such key: a stored row can
 // hold a type or a lane this build does not know, and one row must not fail a list.
