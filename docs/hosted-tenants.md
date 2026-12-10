@@ -626,7 +626,9 @@ or the Worker has no `MAIL` binding, sender or reader host, so none was attempte
 invited with no tenant yet reads `[no tenant yet]`. It names no address, link or token, and the
 binding's error code is in the Worker's logs. Every route answers as it did: `/login` the same
 either way, an invite 502, an account link 502. A link the registry declines to issue is no
-alert.
+alert. The same kind, cause and tenant posts once an hour per Worker isolate, so a standing fault
+(a missing mail config, which every `/login` meets, or a reminder the tick retries) is one alert an
+hour, not one a request or a tick.
 
 Not posted: a tenant whose schedule the tick cannot read, which gets no run; an alert your
 webhook refused, a `429` included, which leaves an `operator alert not sent` line; and a dry run.

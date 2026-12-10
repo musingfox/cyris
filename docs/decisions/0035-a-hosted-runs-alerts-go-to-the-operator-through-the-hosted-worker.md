@@ -183,7 +183,9 @@ How it is built:
   `hosted_account.test.js`, checks the alert for a reader's mail that was not sent
   (`mailFailureAlert`, raised where `createSignIn` and `createMailer` produce `{error}`): one alert
   per failed send or missing mail config, by kind and tenant, with `no tenant yet` for an address
-  invited with none; none for a send that goes or a registry's refusal; no address, link or token
+  invited with none; none for a send that goes or a registry's refusal; a repeat of the same kind,
+  cause and tenant posted once per `MAIL_ALERT_WINDOW_MS` (an hour, per isolate), so a burst of
+  public `/login` posts or a reminder retried every tick is one alert; no address, link or token
   in it; and each route's answer unchanged, whether or not the post lands.
 * `workers/app/test/hosted.test.js` checks the run object:
   * Both interceptions are registered before `start()`, and no container is handed the webhook.
