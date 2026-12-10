@@ -2,13 +2,17 @@
 // GET /api/onboarding/first-issue alone, so a reload, a new tab and a visit to / all find it. Once
 // there is nothing to choose, the step becomes one quiet page (#o-wait): a run under way, a run that
 // made no issue, an issue ready to read, or a first issue left to the next publish hour, which the
-// hash #first-issue/later names. Only the hosted page has it; on any other this module does nothing.
+// hash #first-issue/later names. Beside the wait, but not in an issue's done state, it shows the
+// reader's newsletter address from GET /api/inbox, and leaves the block out when that gives none.
+// Only the hosted page has it; on any other this module does nothing.
 import { t } from "./i18n.js";
 import { read } from "./onboarding_agent.js";
 
 const $ = (id) => document.getElementById(id);
 
 const ROUTE = "/api/onboarding/first-issue";
+// The reader's newsletter address, the Settings Inbox's own route.
+const INBOX = "/api/inbox";
 // grade A: the local wizard's wait for a run reads as often.
 const POLL_MS = 5000;
 // How long a start whose answer was lost may still turn out to have been taken.
@@ -37,6 +41,9 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
   let posting = false;
   let lost = null;
   let left = false;
+  // The newsletter address the quiet page shows beside the wait; "" while it is unread or unavailable.
+  let address = "";
+  let addressAsked = false;
 
   const under = () => location.hash.slice(1).replace(/\/agent$/, "");
   const here = () => [STEP, LATER].includes(under());
@@ -45,6 +52,36 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
     later: t("onboarding.wait_later"),
     done: t("onboarding.wait_done"),
   })[state] ?? t("onboarding.wait_making");
+
+  // Read once, for the waiting page's secondary block. Any failure, or no address, leaves the block
+  // out of the page with nothing said of it.
+  async function loadAddress() {
+    if (addressAsked) return;
+    addressAsked = true;
+    try {
+      const response = await fetch(INBOX);
+      if (!response.ok) return;
+      const {address: held} = await response.json();
+      address = typeof held === "string" ? held : "";
+      $("o-wait-address").textContent = address;
+      draw();
+    } catch {
+      address = "";
+    }
+  }
+
+  async function copyAddress() {
+    const result = $("o-wait-copy-result");
+    try {
+      await navigator.clipboard.writeText(address);
+      result.className = "notice";
+      result.textContent = t("inbox.copied");
+    } catch {
+      result.className = "notice err";
+      result.textContent = t("inbox.copy_failed");
+    }
+    result.hidden = false;
+  }
 
   function draw() {
     if (!here()) return;
@@ -60,6 +97,8 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
     $("o-more").hidden = state !== "empty";
     $("o-issue-choice").hidden = state === "empty";
     if (!quiet) return;
+    loadAddress();
+    $("o-wait-inbox").hidden = !address || state === "done";
     const waiting = WAITING.includes(state);
     if ($("o-wait-heading").textContent !== heading()) $("o-wait-heading").textContent = heading();
     // A run under way has no line: what the note says is all there is to tell.
@@ -200,6 +239,7 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
 
   $("o-start").addEventListener("click", start);
   $("o-wait-go").addEventListener("click", start);
+  $("o-wait-copy").addEventListener("click", copyAddress);
   const watch = () => { if (WATCHED.includes(state) && !document.hidden) poll(); };
   setInterval(watch, POLL_MS);
   document.addEventListener("visibilitychange", watch);

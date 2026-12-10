@@ -496,6 +496,8 @@
   "onboarding.wait_done": "Your first issue is ready",
   "onboarding.wait_failed": "Your first issue was not made",
   "onboarding.wait_later": "Your first issue comes later",
+  "onboarding.wait_inbox": "Newsletters you forward from your own mailbox to this address appear in a later issue.",
+  "onboarding.wait_inbox_help": "How to forward from Gmail and more: see {#a}Help{/a}.",
   "onboarding.wait_making": "Making your first issue",
   "onboarding.wait_more": "Find more sources with my AI tool",
   "onboarding.wait_next": "Cyris makes it at your next publish time, {$time}.",

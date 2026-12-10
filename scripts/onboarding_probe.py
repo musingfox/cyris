@@ -109,6 +109,7 @@ KINDS = (
     "hosted-read-only",
     "hosted-has-pick",
     "hosted-first-issue",
+    "hosted-first-issue-no-inbox",
     "hosted-zh",
 )
 
@@ -583,6 +584,8 @@ MCP_ENDPOINT = "https://app.cyris.example/mcp"
 # Where a hosted fixture's first issue is, on its own site, and the hosted first issue's run.
 HOSTED_ISSUE = "/20261020-1"
 RUN_REFUSAL = translator("en")("onboarding_api.run_cap")
+# The newsletter address a hosted fixture's GET /api/inbox answers with.
+INBOX_ADDRESS = "probe-reader@inbox.cyris.example"
 
 
 def add_hosted_routes(
@@ -682,6 +685,11 @@ def add_hosted_routes(
             fixture.queue = queued()
         return web.json_response({"ok": True, "started": True}, status=202)
 
+    async def read_inbox(request: web.Request) -> web.Response:
+        if kind == "hosted-first-issue-no-inbox":
+            return web.json_response({"ok": False, "error": "unavailable"}, status=503)
+        return web.json_response({"address": INBOX_ADDRESS, "messages": []})
+
     async def issue_page(request: web.Request) -> web.Response:
         return web.Response(text="<h1>The first issue</h1>", content_type="text/html")
 
@@ -737,6 +745,7 @@ def add_hosted_routes(
     app.router.add_post("/probe/run", run_becomes)
     app.router.add_get(HOSTED_ISSUE, issue_page)
     app.router.add_post("/probe/session", sign)
+    app.router.add_get("/api/inbox", read_inbox)
     app.router.add_get("/api/account/mcp", read_token)
     app.router.add_post("/api/account/mcp", make_token)
     app.router.add_post("/probe/agent", agent_adds)
@@ -771,7 +780,8 @@ def build_fixture(kind: str) -> Fixture:
     `hosted-largest` at the largest type size, `hosted-held` with an MCP token that manages
     sources and `hosted-read-only` with one that does not, `hosted-has-pick` with the first of
     `PICKS` in the table, `hosted-first-issue` as `first-issue`, `hosted-refused` as it with every
-    run refused, and `hosted-zh` as `zh-hant`.
+    run refused, `hosted-first-issue-no-inbox` as it with `GET /api/inbox` failing, and `hosted-zh`
+    as `zh-hant`.
     """
     if kind not in KINDS:
         raise ValueError(f"unknown fixture {kind!r}")
@@ -4795,7 +4805,7 @@ _CHECKS += [
             expect(!/\\d/.test(ctx.said[0]) && ctx.said[0] === ctx.later,
               `${{ctx.said[0]}} / ${{ctx.later}}`);
             const pressable = $$("#o-wait .btn").filter(visible).map((el) => el.id);
-            expect(same(pressable, ["o-wait-agent"]), `${{pressable}}`);
+            expect(same(pressable, ["o-wait-agent", "o-wait-copy"]), `${{pressable}}`);
             expect(location.hash === "#first-issue", location.hash);
             expect($("#o-finish").getAttribute("href") === "/", "Finish goes to Settings");
         """,
@@ -5597,8 +5607,12 @@ window.fetch = async (input, init) => {
               if (page) ctx.problems.push(page);
               $$("#o-wait .btn").filter(visible).map(tapProblem).filter(Boolean)
                 .forEach((problem) => ctx.problems.push(`${{what}}: ${{problem}}`));
-              const said = sentences($("#o-wait"));
-              if (said.length > 2) ctx.problems.push(`${{what}} says ${{said.length}}: ${{said}}`);
+              // The address block is the page's one secondary block, not one of its two lines.
+              const block = $("#o-wait-inbox");
+              if (!visible(block)) ctx.problems.push(`${{what}}: no address block`);
+              const all = sentences($("#o-wait"));
+              const said = all.length - (visible(block) ? sentences(block).length : 0);
+              if (said > 2) ctx.problems.push(`${{what}} says ${{said}}: ${{all}}`);
               const heads = $$("h1, h2, h3").filter(visible).length;
               if (heads !== 1) ctx.problems.push(`${{what}}: ${{heads}} headings`);
               if ($$(".btn.primary").filter(visible).length > 1)
@@ -5606,6 +5620,7 @@ window.fetch = async (input, init) => {
             }};
             press("o-skip");
             await onWait({LATER});
+            await waitFor(() => visible($("#o-wait-inbox")), "the address block");
             ctx.look("later");
             press("o-wait-go");
             await onWait({MAKING});
@@ -5708,6 +5723,111 @@ OAUTH_TOOLS = [
 OTHER_TITLE = _EN("onboarding.agent_connect", tool=_EN("onboarding.agent_tool_other_name"))
 SETUP_MESSAGE = _EN("mcp_token.setup_message", endpoint=MCP_ENDPOINT, token=MCP_TOKEN)
 A_LETTER = json.dumps({"name": "A letter", "type": "newsletter", "email_match": "a@example.com"})
+
+# The inbox answers with no address, as a mailbox not yet set up does.
+INBOX_NO_ADDRESS = """{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {
+  if (String(input) !== "/api/inbox") return realFetch(input, init);
+  window.__inboxAsked = true;
+  return new Response(JSON.stringify({address: null, messages: []}), {status: 200});
+};
+}"""
+_BLOCK = """$("#o-wait-inbox")"""
+# The waiting page's address block, and whether it was asked for.
+_INBOX_ASKED = (
+    """performance.getEntriesByType("resource").some((e) => e.name.endsWith("/api/inbox"))"""
+)
+
+_CHECKS += [
+    Check(
+        id="waiting-page-shows-the-newsletter-address-and-copies-it",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        preload=CLIPBOARD,
+        act=_STARTED
+        + f"""
+            await waitFor(() => visible({_BLOCK}), "the address block");
+            ctx.api = (await (await fetch("/api/inbox")).json()).address;
+            press("o-wait-copy");
+            await waitFor(() => visible($("#o-wait-copy-result")), "the copy status");
+            ctx.copied = [...window.__copied];
+            const result = $("#o-wait-copy-result");
+            ctx.status = [result.textContent, result.getAttribute("role")];
+            window.__deny = true;
+            press("o-wait-copy");
+            await waitFor(
+              () => $("#o-wait-copy-result").textContent === {json.dumps(_EN("inbox.copy_failed"))},
+              "the copy failure");
+            // The block stays through a failed run.
+            await sleep(1100);
+            await runDoes({{end: "no_articles"}});
+            await onWait({FAILED});
+            ctx.failed = visible({_BLOCK});
+        """,
+        script=f"""
+            const shown = $("#o-wait-address").textContent;
+            expect(ctx.api === {json.dumps(INBOX_ADDRESS)} && shown === ctx.api,
+              `${{shown}} ${{ctx.api}}`);
+            expect(same(ctx.copied, [ctx.api]), `${{ctx.copied}}`);
+            expect(same(ctx.status, [{json.dumps(_EN("inbox.copied"))}, "status"]),
+              `${{ctx.status}}`);
+            expect(ctx.failed, "the block is gone from a failed run's page");
+            const words = {_BLOCK}.textContent;
+            expect(words.includes({json.dumps(_EN("onboarding.wait_inbox"))}), words);
+            expect(!/subscribe/i.test(words), words);
+            expect(!loud().length, `still shows: ${{loud()}}`);
+        """,
+        sabotage="""$("#o-wait-address").textContent += "x";""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="waiting-page-has-no-address-block-once-the-issue-is-ready",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED
+        + f"""
+            await waitFor(() => visible({_BLOCK}), "the address block");
+            await runDoes({{end: "ok", url: "https://elsewhere.example/1"}});
+            await onWait({DONE});
+            await sleep(200);
+        """,
+        script=f"""expect(!visible({_BLOCK}), "the address block stays on the done page");""",
+        sabotage=f"""{_BLOCK}.hidden = false;""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="waiting-page-has-no-address-block-when-the-inbox-fails",
+        fixture="hosted-first-issue-no-inbox",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED
+        + f"""
+            await waitFor(() => {_INBOX_ASKED}, "the inbox read");
+            await sleep(300);
+        """,
+        script=f"""
+            expect(!visible({_BLOCK}), "the address block is drawn");
+            const said = $$("#o-wait .notice").filter(visible).map((el) => el.textContent);
+            expect(!said.length, `${{said}}`);
+        """,
+        sabotage=f"""{_BLOCK}.hidden = false;""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="waiting-page-has-no-address-block-when-the-inbox-has-no-address",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        preload=INBOX_NO_ADDRESS,
+        act=_STARTED
+        + """
+            await waitFor(() => window.__inboxAsked, "the inbox read");
+            await sleep(300);
+        """,
+        script=f"""expect(!visible({_BLOCK}), "the address block is drawn");""",
+        sabotage=f"""{_BLOCK}.hidden = false;""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+]
 
 _CHECKS += [
     Check(
