@@ -61,7 +61,7 @@ import {
   tenantRun,
 } from "./run_queue.js";
 import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
-import { monthlyCost, runHealth, userCounts } from "./ops_overview.js";
+import { monthlyCost, onTime, runHealth, userCounts } from "./ops_overview.js";
 import { TENANT, tenantRows } from "./tenant_db.js";
 import { ACTIVE, DELETED, PENDING_DELETION, TENANT_STATUSES } from "./tenant_status.js";
 import {
@@ -709,7 +709,8 @@ export class TenantRegistry extends DurableObject {
   // What the operator's dashboard shows (hosted_dashboard.js), in one call: each tenant's row with
   // its readers' addresses, this month's spend, runs and their seconds, and its newest run, the pending invitations and the
   // waitlist, and the series the charts draw (ops_overview.js): reader counts, the runs by UTC day
-  // and over all those days, and the AI cost by UTC month.
+  // and over all those days, the AI cost by UTC month, and `on_time`, how many of the issues the schedules
+  // expected came out within the tolerance (ops_overview.js `onTime`).
   overview({ now = new Date() } = {}) {
     const sql = this.ctx.storage.sql;
     const month = spendMonth(now);
@@ -730,6 +731,7 @@ export class TenantRegistry extends DurableObject {
       daily,
       window,
       months: monthlyCost(sql, now),
+      on_time: onTime(sql, now),
     };
   }
 

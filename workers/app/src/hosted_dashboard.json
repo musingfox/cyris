@@ -34,6 +34,18 @@
     "labels": ["Run success rate", "Failed runs", "Run length p50", "Run length p95", "Queue wait p50"],
     "note": "A run counts on the UTC day it started; one still going is not a failure. Percentiles are nearest-rank, run length over the finished runs and queue wait over every started run."
   },
+  "publishing": {
+    "name": "Publishing",
+    "share": "{percent}% ({on_time} of {expected})",
+    "labels": ["On time, 7 days", "On time, 30 days", "Delay p50", "Delay p95", "Missing issues, 30 days"],
+    "note": "An issue is on time when a run of it finished within {minutes} minutes after its digest hour began. Each tenant's current schedule is applied to every past day, so a changed schedule changes the past. An hour still inside its grace period is not counted yet. Only active tenants with a reader and a schedule are counted. Delay runs from the hour's start to the earliest finished run of any origin, over the issues made in the last 30 days, and is negative for a run that finished before the hour. The table lists the newest {shown} at most.",
+    "misses": {
+      "name": "Late or missing issues",
+      "columns": ["Tenant", "Scheduled", "Period", "State", "Delay"],
+      "late": "late",
+      "missing": "missing"
+    }
+  },
   "users": {
     "name": "Users",
     "labels": {

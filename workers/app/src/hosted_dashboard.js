@@ -1,5 +1,6 @@
 // The operator's dashboard, GET /hosted/dashboard on the operator host: one read-only page of what
-// the registry holds (tenant_registry.js `overview`): the last 30 days' run health, the reader
+// the registry holds (tenant_registry.js `overview`): first, how many issues came out on time in the
+// last 7 and 30 days and which were late or missing; then the last 30 days' run health, the reader
 // counts and the AI cost by month as inline SVG, this month's totals, each tenant, the
 // invitations not signed in to yet and the waitlist; and of the hosted Worker's own traffic as
 // Cloudflare's GraphQL Analytics counts it (cf_analytics.js, ADR-0082), the one thing on it read
@@ -10,6 +11,7 @@
 import TEXT from "./hosted_dashboard.json";
 import { FAILED, registrySchedule } from "./run_queue.js";
 import { DAILY_DAYS } from "./dashboard_window.js";
+import { MISSES_SHOWN } from "./ops_overview.js";
 import BUILT from "./shared_settings.build.json";
 
 const escape = (text) =>
@@ -148,6 +150,37 @@ const seconds = (value) => (value === null ? "—" : clock(value));
 function health({ runs, failed, seconds_p50, seconds_p95, wait_p50 }, days) {
   const values = [runs ? `${((100 * (runs - failed)) / runs).toFixed(1)}%` : "—", count(failed), seconds(seconds_p50), seconds(seconds_p95), seconds(wait_p50)];
   return kpiRow(say(TEXT.health.name, { days }), TEXT.health.labels, values, `<p class="small">${TEXT.health.note}</p>`);
+}
+
+// The delay of an issue: negative when its run finished before its hour.
+const delay = (value) => (value === null ? "—" : value < 0 ? `-${clock(-value)}` : clock(value));
+
+// An instant on the wall clock of `timeZone`, as 2026-12-08 07:00.
+const local = (instant, timeZone) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant);
+
+// The share of issues on time with the counts it is of, "—" when none was due.
+const share = ({ expected, on_time, rate }) => (rate === null ? "—" : say(TEXT.publishing.share, { percent: (100 * rate).toFixed(1), on_time, expected }));
+
+// The first section: how many issues came out on time, and the late or missing ones.
+function publishing({ tolerance_minutes, last_7, last_30, delay_p50_s, delay_p95_s, misses }, tenants) {
+  const text = TEXT.publishing;
+  const zones = new Map(tenants.map((tenant) => [tenant.id, registrySchedule(tenant)?.timeZone]));
+  const values = [share(last_7), share(last_30), delay(delay_p50_s), delay(delay_p95_s), count(last_30.missing)];
+  const note = `<p class="small">${say(text.note, { minutes: tolerance_minutes, shown: MISSES_SHOWN })}</p>`;
+  return (
+    kpiRow(text.name, text.labels, values, note) +
+    table(
+      text.misses,
+      misses.map((miss) => [
+        miss.tenant,
+        `${local(new Date(miss.scheduled_at), zones.get(miss.tenant))} ${zones.get(miss.tenant)}`,
+        miss.period,
+        miss.state === "missing" ? { failure: text.misses.missing } : text.misses.late,
+        delay(miss.delay_s),
+      ]),
+    )
+  );
 }
 
 function users({ tenants_by_status, readers, live_sessions, pending_invites, waitlist }) {
@@ -302,7 +335,7 @@ function costChart(months, count_) {
   return chartSection(text.name, svg);
 }
 
-export async function dashboardPage({ month, tenants, invites, waitlist, users: userCounts, daily, window, months, traffic: workerTraffic }) {
+export async function dashboardPage({ month, tenants, invites, waitlist, users: userCounts, daily, window, months, on_time, traffic: workerTraffic }) {
   styleHash ??= sha256Base64(STYLE);
   const html =
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
@@ -310,6 +343,7 @@ export async function dashboardPage({ month, tenants, invites, waitlist, users: 
     `<title>${TEXT.title}</title><style>${STYLE}</style></head><body><main class="page">` +
     `<div class="page-head"><h1 class="display">${TEXT.heading}</h1>` +
     `<p class="small">${TEXT.intro.replace("{month}", escape(month))}</p></div>` +
+    publishing(on_time, tenants) +
     health(window, daily.length) +
     users(userCounts) +
     traffic(workerTraffic) +
