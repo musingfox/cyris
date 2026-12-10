@@ -535,6 +535,17 @@
           </details>
         </section>
         <section class="agent-view" data-view="connect" hidden>
+          <p id="o-agent-intro" hidden></p>
+          {# For a tool that signs in by URL (ADR-0084). Outside #o-agent-issued, which a key-holder sees only after replacing the key: signing in needs no key. #}
+          <ol class="agent-steps" data-connects="message" id="o-agent-connector">
+            <li>
+              <p>{{ t("onboarding.agent_connector_help") }}</p>
+              <div id="o-agent-connector-box">
+                <code id="o-agent-connector-url"></code>
+                <button class="btn secondary" type="button" data-copy="o-agent-connector-url">{{ t("mcp_token.copy") }}</button>
+              </div>
+            </li>
+          </ol>
           <div class="agent-stack" id="o-agent-ask">
             <p id="o-agent-held" hidden></p>
             <button class="btn primary" type="button" id="o-agent-go-on" hidden>{{ t("onboarding.agent_go_on") }}</button>
@@ -542,7 +553,6 @@
             <button class="btn secondary" type="button" id="o-agent-retry" hidden>{{ t("onboarding.try_again") }}</button>
           </div>
           <div class="agent-stack" id="o-agent-issued" hidden>
-            <p id="o-agent-intro"></p>
             <ol class="agent-steps" data-connects="page">
               <li id="o-agent-again"></li>
               <li><a class="btn primary" id="o-agent-open" target="_blank" rel="noopener noreferrer"></a></li>
@@ -564,7 +574,8 @@
               </li>
               <li><p id="o-agent-run"></p><p>{{ t("onboarding.agent_line_key") }}</p></li>
             </ol>
-            <ol class="agent-steps" data-connects="message">
+            <p data-connects="message" id="o-agent-setup-lead">{{ t("onboarding.agent_setup_lead") }}</p>
+            <ol class="agent-steps" data-connects="message" start="2">
               <li>
                 <p>{{ t("onboarding.agent_setup_help") }}</p>
                 <code id="o-agent-setup"></code>

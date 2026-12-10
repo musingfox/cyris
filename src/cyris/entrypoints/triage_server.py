@@ -379,6 +379,7 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "onboarding.agent_key_lost",
     "onboarding.agent_key_taken",
     "onboarding.agent_open",
+    "onboarding.agent_other_intro",
     "onboarding.agent_read_only",
     "onboarding.agent_reconnect_confirm",
     "onboarding.agent_reconnect_warning",

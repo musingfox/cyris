@@ -1477,7 +1477,8 @@ page's own routes: the output language into the tenant, the time zone and the ho
 registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
 their AI tool in a dialog (Claude on the web, Claude Code, ChatGPT, Gemini on the web, Gemini CLI, Grok on
-the web, Grok Bot, Grok Build, or another AI tool that is sent a message to connect itself; ChatGPT, Gemini
+the web, Grok Bot, Grok Build, or another AI tool, which is offered the `/mcp` URL to sign in by and a
+message to connect itself with a token; ChatGPT, Gemini
 on the web, Grok on the web and Grok Bot sign in by OAuth instead of a token,
 [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
 ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
@@ -1541,7 +1542,13 @@ To check it in a browser, on the trial, after a deploy that built the page:
    `gemini mcp add --transport http --scope user
    --header "Authorization: Bearer <token>" cyris <endpoint>` and `grok mcp add --transport http
    cyris <endpoint> --header "Authorization: Bearer <token>"`, each with its own `remove` line for
-   a replaced token; Another AI tool shows a message to paste instead of a line. ChatGPT makes no token
+   a replaced token. Another AI tool shows `READER_URL/mcp` with a Copy first, under words saying a tool that
+   can add a connector by URL and sign in pastes this Cyris URL and signs in to Cyris when asked, with no key, whatever
+   the state of the reader's token (none yet, held, read-only or lost) and with no press of the replace
+   button; then, as the way for a tool that cannot, a message to paste instead of a line, made and shown as
+   before, under a line saying it is for a tool that cannot. Its intro on the connect screen names both ways and does
+   not say a key is needed, and Next goes on to Ask in every key state, a read-only one included, with no
+   token made or replaced. ChatGPT makes no token
    and posts nothing to `/api/account/mcp`, however the reader's token stands: it says who can use it
    (custom MCP servers are for ChatGPT Business and Enterprise/Edu workspaces, on the web and not the
    mobile app; on Business an Owner or Admin creates and publishes it; the reader's ChatGPT dots use the same

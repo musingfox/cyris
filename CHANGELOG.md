@@ -63,6 +63,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   offers Gemini CLI and Grok Build, each with its own command (and the command that removes a
   replaced connection), and Another AI tool, which shows a message to paste to the tool so it adds
   the server itself. The settings page's new-token panel shows the same message with a `Copy`.
+- On a hosted deployment, the wizard's Another AI tool choice first shows the reader host's `/mcp`
+  URL with a `Copy`, for a tool that can add a connector by its URL and sign in, with no key; the
+  message with the key follows, for a tool that cannot. The URL shows whether or not the reader
+  holds a key, and the reader can go on without replacing it (ADR-0084).
 - On a hosted deployment, `get_digest` takes one optional time, `at`, an ISO 8601 date-time (with an
   offset or `Z` that instant, without one the tenant's clock, omitted now), and answers the newest
   issue saved at or before it. An agent that calls it every day, with no argument or with the

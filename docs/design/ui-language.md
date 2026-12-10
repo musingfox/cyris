@@ -813,7 +813,7 @@ reload on a later step must keep the reader in the wizard. The same container se
     goes to the topics, at `#sources/topics`, and `Discover from my AI tool` opens the import
     dialog (§4) at `#sources/agent`. `Next` is not shown; `Skip` is. The dialog's screens are choosing
     a tool, connecting it (choosing one makes the token, which the wizard calls the connection key, when there is none; it
-    is in the page only until the dialog closes), and a message to copy, which also waits. From
+    is in the page only until the dialog closes; "Another AI tool" shows the reader host's `/mcp` URL to sign in by first, and lets the reader go on, whatever the key's state), and a message to copy, which also waits. From
     the moment it opens it watches the sources: one that appears and that the reader did not add
     by hand turns it, on any screen, to a list of what was imported, each with a small danger `Remove`
     that takes the destructive confirm, `Find more` back to the message, with a secondary button back to that list, and a primary `Confirm` that

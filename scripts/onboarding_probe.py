@@ -5721,7 +5721,11 @@ OAUTH_TOOLS = [
     _oauth_tool("grok-bot", 6, "grok_bot", "grok_bot", None),
 ]
 OTHER_TITLE = _EN("onboarding.agent_connect", tool=_EN("onboarding.agent_tool_other_name"))
+OTHER_ASK = _EN("onboarding.agent_ask", tool=_EN("onboarding.agent_tool_other_name"))
 SETUP_MESSAGE = _EN("mcp_token.setup_message", endpoint=MCP_ENDPOINT, token=MCP_TOKEN)
+CONNECTOR_HELP = _EN("onboarding.agent_connector_help")
+SETUP_LEAD = _EN("onboarding.agent_setup_lead")
+OTHER_INTRO = _EN("onboarding.agent_other_intro")
 A_LETTER = json.dumps({"name": "A letter", "type": "newsletter", "email_match": "a@example.com"})
 
 # The inbox answers with no address, as a mailbox not yet set up does.
@@ -6164,6 +6168,172 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         """,
         sabotage="""window.__copied[0] = window.__copied[0].replace("Authorization: ", "");""",
         receipt=_tokens({"replace": True}),
+    ),
+    *(
+        Check(
+            id=f"import-another-tool-offers-its-url-to-sign-in-first-{slug}",
+            fixture=fixture,
+            path=f"{PAGE}#sources",
+            preload=CALLS,
+            act=f"""
+                await openImport();
+                await tokenRead();
+                tool(8);
+                await waitFor(() => visible($("#o-agent-connector-url")), "the connector URL");
+                {settle}
+            """,
+            script=f"""
+                const url = $("#o-agent-connector-url");
+                expect(agentView() === "connect" && agentTitle() === {json.dumps(OTHER_TITLE)},
+                  agentTitle());
+                expect(visible(url) && url.textContent === location.origin + "/mcp",
+                  url.textContent);
+                expect(!url.closest("#o-agent-issued, #o-agent-ask"), "the URL waits on the key");
+                const said = url.closest("li").firstElementChild.textContent;
+                expect(said === {json.dumps(CONNECTOR_HELP)}, said);
+                const lead = $("#o-agent-setup-lead");
+                expect(visible(lead) === {lead_shown}, "the lead shows when its step does not");
+                expect(lead.textContent === {json.dumps(SETUP_LEAD)}, lead.textContent);
+                const intro = $("#o-agent-intro");
+                expect(visible(intro) && intro.textContent === {json.dumps(OTHER_INTRO)},
+                  intro.textContent);
+                {unposted}
+            """,
+            sabotage="""$("#o-agent-issued").prepend($("#o-agent-connector"));""",
+            receipt=receipt,
+        )
+        for slug, fixture, settle, lead_shown, unposted, receipt in (
+            (
+                "with-no-key-yet",
+                "hosted",
+                """await waitFor(() => visible($("#o-agent-setup")), "the message");""",
+                "true",
+                "",
+                _tokens({"replace": False}),
+            ),
+            *(
+                (
+                    slug,
+                    fixture,
+                    "await sleep(300);",
+                    "false",
+                    """const posts = window.__calls.filter(
+                  (call) => call.startsWith("POST /api/account/mcp"));
+                expect(!posts.length && !visible($("#o-agent-setup")), `${posts}`);""",
+                    _tokens(),
+                )
+                for slug, fixture in (
+                    ("with-a-key-held", "hosted-held"),
+                    ("with-a-read-only-key", "hosted-read-only"),
+                )
+            ),
+        )
+    ),
+    *(
+        Check(
+            id=f"import-another-tool-copies-its-server-url-and-nothing-else-{slug}",
+            fixture=fixture,
+            path=f"{PAGE}#sources",
+            preload=CLIPBOARD,
+            act=f"""
+                await openImport();
+                await tokenRead();
+                tool(8);
+                await waitFor(() => visible($("#o-agent-connector-url")), "the connector URL");
+                {settle}
+                $('#o-agent [data-copy="o-agent-connector-url"]').click();
+                await sleep(50);
+            """,
+            script="""
+                const wanted = location.origin + "/mcp";
+                expect(same(window.__copied, [wanted]), `${window.__copied}`);
+            """,
+            sabotage="""window.__copied[0] += "/";""",
+            receipt=receipt,
+        )
+        for slug, fixture, settle, receipt in (
+            (
+                "with-no-key-yet",
+                "hosted",
+                """await waitFor(() => visible($("#o-agent-setup")), "the message");""",
+                _tokens({"replace": False}),
+            ),
+            ("with-a-key-held", "hosted-held", "await sleep(300);", _tokens()),
+        )
+    ),
+    Check(
+        id="import-another-tool-follows-its-url-with-the-message-for-a-tool-that-cannot",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(8);
+            await waitFor(() => visible($("#o-agent-setup")), "the message");
+        """,
+        script=f"""
+            const [url, lead, message] = ["#o-agent-connector", "#o-agent-setup-lead",
+              "#o-agent-setup"].map((selector) => $(selector));
+            const follows = (a, b) => Boolean(a.compareDocumentPosition(b)
+              & Node.DOCUMENT_POSITION_FOLLOWING);
+            expect(follows(url, lead) && follows(lead, message), "the steps are out of order");
+            const list = message.closest("ol");
+            expect(lead.closest("#o-agent-issued") && lead.nextElementSibling === list,
+              "the lead is not with the step it introduces");
+            expect(lead.textContent === {json.dumps(SETUP_LEAD)}, lead.textContent);
+            expect(message.textContent === {json.dumps(SETUP_MESSAGE)}, message.textContent);
+        """,
+        sabotage="""$("#o-agent-issued").after($("#o-agent-connector"));""",
+        receipt=_tokens({"replace": False}),
+    ),
+    *(
+        Check(
+            id=f"import-another-tool-says-at-most-two-sentences-outside-its-steps-{slug}",
+            fixture=fixture,
+            path=f"{PAGE}#sources",
+            act="""
+                await openImport();
+                await tokenRead();
+                tool(8);
+                await waitFor(() => visible($("#o-agent-connector-url")), "the connector URL");
+                await sleep(300);
+            """,
+            script="""
+                const said = sentences($("#o-agent"));
+                expect(said.length <= 2, `${said.length}: ${said}`);
+            """,
+            sabotage="""const more = document.createElement("p");
+                more.textContent = "One thing. And another.";
+                $("#o-agent-intro").after(more);""",
+            receipt=_tokens(),
+        )
+        for slug, fixture in (
+            ("with-a-key-held", "hosted-held"),
+            ("with-a-read-only-key", "hosted-read-only"),
+        )
+    ),
+    Check(
+        id="import-another-tool-goes-on-to-ask-with-a-read-only-key-and-replaces-nothing",
+        fixture="hosted-read-only",
+        path=f"{PAGE}#sources",
+        preload=CALLS,
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(8);
+            await waitFor(() => visible($("#o-agent-next")) && !$("#o-agent-next").disabled,
+              "Next");
+            press("o-agent-next");
+            await onView("ask");
+        """,
+        script=f"""
+            expect(agentView() === "ask" && agentTitle() === {json.dumps(OTHER_ASK)}, agentTitle());
+            const posts = window.__calls.filter(
+              (call) => call.startsWith("POST /api/account/mcp"));
+            expect(!posts.length, `${{posts}}`);
+        """,
+        sabotage="""$('#o-agent [data-view="ask"]').hidden = true;""",
+        receipt=_tokens(),
     ),
     Check(
         id="import-lists-the-tools-in-order",
