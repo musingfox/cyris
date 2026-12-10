@@ -31,9 +31,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   to `/mcp` once the reader, signed in, allows it at `/authorize`, and then does what a token that
   manages sources does: reads the digest, lists sources and adds them. It stops when that sign-in
   ends or the tenant is not active, at `/mcp` and at its next refresh. Clients register by a Client
-  ID Metadata Document; there is no dynamic registration. `/oauth/token` and `/authorize` are
-  limited per client address by the `OAUTH_LIMIT` binding. While OAuth is on, `/mcp`'s 401 names its
-  metadata. The MCP token is unchanged, and without the binding nothing changes (ADR-0084).
+  ID Metadata Document. `/oauth/token` and `/authorize` are limited per client address by the
+  `OAUTH_LIMIT` binding. While OAuth is on, `/mcp`'s 401 names its metadata. The MCP token is
+  unchanged, and without the binding nothing changes (ADR-0084).
+- On a hosted deployment whose Worker binds `OAUTH_KV`, an AI tool can also register itself as an
+  OAuth client at `/oauth/register` (RFC 7591), as grok.com does and Gemini's web app may, beside
+  the Client ID Metadata Document. Its grant is the same, bound to the sign-in that approved it, and
+  its consent card says its name is unverified. A redirect URI must be `https` or loopback `http`
+  to be used. A registration is kept in `OAUTH_KV` for 90 days, renewed while the client is used,
+  and names no reader. `/oauth/register` is limited per client address by `OAUTH_LIMIT`, and
+  without the binding it is a 404 (ADR-0085).
 - On a hosted deployment, each tenant keeps a record of how its reader reads: when an issue was
   opened, how long it was on screen, which of the three layers were reached and finished, how many
   links were opened, and each issue an AI tool read over MCP. It holds no address. A de-identified

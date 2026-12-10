@@ -12,7 +12,7 @@ import { tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
-// OAuth for /mcp (ADR-0084), over the hosted Worker's real routes, the real registry and the real
+// OAuth for /mcp (ADR-0084, ADR-0085), over the hosted Worker's real routes, the real registry and the real
 // tenant objects, with the library itself. Only the KV namespace, the client's metadata document
 // (its one fetch), the Access certs and the runtime's waitUntil are stand-ins.
 const DOMAIN = "app.cyris.example";
@@ -23,6 +23,11 @@ const CLIENT_ID = "https://agent.example/oauth/client.json";
 const CALLBACK = "https://agent.example/callback";
 // A native client's callback, whose URL has no origin, only a scheme.
 const APP_CALLBACK = "agentapp://oauth/callback";
+// The callback grok.com registers with (ADR-0085).
+const GROK_CALLBACK = "https://grok.com/connectors-oauth-exchange-code/";
+// A CIMD client whose callback is on another host than its document, as Gemini's web app's is.
+const GEMINI_ID = "https://accountlinking.google.com/clientidmetadata/user_bound_provider/example";
+const GEMINI_CALLBACK = "https://oauth-redirect.googleusercontent.com/r/example";
 const t = translator("en");
 // A line as the page writes it, escaped.
 const html = (text) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -67,6 +72,10 @@ const CLIENT_DOCUMENT = {
   response_types: ["code"],
   token_endpoint_auth_method: "none",
 };
+const DOCUMENTS = new Map([
+  [CLIENT_ID, CLIENT_DOCUMENT],
+  [GEMINI_ID, { ...CLIENT_DOCUMENT, client_id: GEMINI_ID, client_name: "Gemini", redirect_uris: [GEMINI_CALLBACK] }],
+]);
 
 let bound;
 let ctx;
@@ -82,7 +91,7 @@ beforeEach(async () => {
   vi.stubGlobal("fetch", async (input) => {
     const url = String(input instanceof Request ? input.url : input);
     fetched.push(url);
-    if (url === CLIENT_ID) return Response.json(CLIENT_DOCUMENT);
+    if (DOCUMENTS.has(url)) return Response.json(DOCUMENTS.get(url));
     return new Response("not found", { status: 404 });
   });
   logged = [];
@@ -177,11 +186,11 @@ async function pkce() {
   const challenge = base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   return { verifier, challenge };
 }
-const authorizeQuery = (challenge, state = "state-1") =>
+const authorizeQuery = (challenge, state = "state-1", { clientId = CLIENT_ID, redirectUri = CALLBACK } = {}) =>
   new URLSearchParams({
     response_type: "code",
-    client_id: CLIENT_ID,
-    redirect_uri: CALLBACK,
+    client_id: clientId,
+    redirect_uri: redirectUri,
     state,
     code_challenge: challenge,
     code_challenge_method: "S256",
@@ -207,8 +216,8 @@ function answer({ jar, handle, form }, decision = "approve") {
   return fetchWorker(new Request(ORIGIN + "/authorize", { method: "POST", headers: { ...FORM, Cookie: cookieHeader(jar) }, body }));
 }
 
-function exchange(code, verifier) {
-  const body = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: CALLBACK, client_id: CLIENT_ID, code_verifier: verifier, resource: RESOURCE });
+function exchange(code, verifier, { clientId = CLIENT_ID, redirectUri = CALLBACK } = {}) {
+  const body = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: redirectUri, client_id: clientId, code_verifier: verifier, resource: RESOURCE });
   return fetchWorker(new Request(ORIGIN + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString() }));
 }
 
@@ -276,7 +285,7 @@ describe("a CIMD client's grant", () => {
       client_id_metadata_document_supported: true,
       scopes_supported: ["mcp"],
     });
-    expect(server.registration_endpoint).toBeUndefined();
+    expect(server.registration_endpoint).toBe(ORIGIN + "/oauth/register");
 
     const { session } = await signIn("ana@example.com");
     const { verifier, challenge } = await pkce();
@@ -580,6 +589,98 @@ describe("a CIMD client's grant", () => {
   });
 });
 
+describe("a client that registers itself", () => {
+  const register = (metadata, headers = {}) =>
+    fetchWorker(new Request(ORIGIN + "/oauth/register", { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(metadata) }));
+  const clients = () => [...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("client:"));
+  // The words the card puts between a client's name and the domain that publishes it.
+  const publishedBy = t("oauth.published", { client: "\u0000", domain: "\u0001" }).split("\u0000")[1].split("\u0001")[0];
+  const GROK = { client_name: "Grok", redirect_uris: [GROK_CALLBACK], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
+
+  it("registers as a public client, is approved on a card that calls its name unverified, and reaches its reader's tenant alone", async () => {
+    await publish("alpha");
+    await publish("bravo");
+    const registered = await register(GROK);
+    expect(registered.status).toBe(201);
+    const client = await registered.json();
+    expect(client).toMatchObject({ redirect_uris: [GROK_CALLBACK], token_endpoint_auth_method: "none", client_name: "Grok" });
+    expect(client.client_secret).toBeUndefined();
+    const ids = { clientId: client.client_id, redirectUri: GROK_CALLBACK };
+
+    const { session } = await signIn("ana@example.com");
+    const { verifier, challenge } = await pkce();
+    const card = await consent(session, authorizeQuery(challenge, "s-grok", ids));
+    expect(card.shown.status).toBe(200);
+    expect(card.html).toContain(html(t("oauth.title", { client: "Grok" })));
+    expect(card.html).toContain(html(t("oauth.unverified", { client: "Grok" })));
+    expect(card.html).toContain(html(t("oauth.redirect", { host: "grok.com" })));
+    expect(card.html).not.toContain(html(publishedBy));
+    expect(card.shown.headers.get("Content-Security-Policy")).toContain("form-action 'self' https://grok.com");
+    expect(fetched).toEqual([]);
+
+    const approved = await answer(card);
+    const callback = new URL(approved.headers.get("Location"));
+    expect(callback.origin + callback.pathname).toBe(GROK_CALLBACK);
+    expect(callback.searchParams.get("state")).toBe("s-grok");
+    const exchanged = await exchange(callback.searchParams.get("code"), verifier, ids);
+    expect(exchanged.status).toBe(200);
+    const { access_token: token } = await exchanged.json();
+
+    const asked = await (await rpc("tools/call", { name: "get_digest", arguments: {} }, token)).json();
+    expect(asked.result.content[0].text).toContain("alpha story");
+    expect(asked.result.content[0].text).not.toContain("bravo");
+    const bravoBefore = await urls("bravo");
+    expect((await (await addFeed(token, "https://grok.example.org/feed")).json()).result.isError).toBe(false);
+    expect(await urls("alpha")).toContain("https://grok.example.org/feed");
+    expect(await urls("bravo")).toEqual(bravoBefore);
+
+    // Its record names no reader, and expires unless a token request renews it.
+    const record = bound.OAUTH_KV.held.get("client:" + client.client_id);
+    for (const reader of ["ana@example.com", "alpha", await tokenHash(session)]) expect(record.value).not.toContain(reader);
+    const days = (record.expires - Date.now()) / 86400000;
+    expect(days).toBeGreaterThan(89);
+    expect(days).toBeLessThanOrEqual(90);
+  });
+
+  it("leaves a CIMD client whose callback is on another host published by its document's host", async () => {
+    const { session } = await signIn("ana@example.com");
+    const card = await consent(session, authorizeQuery((await pkce()).challenge, "s-gemini", { clientId: GEMINI_ID, redirectUri: GEMINI_CALLBACK }));
+    expect(card.shown.status).toBe(200);
+    expect(card.html).toContain(html(t("oauth.published", { client: "Gemini", domain: "accountlinking.google.com" })));
+    expect(card.html).toContain(html(t("oauth.redirect", { host: "oauth-redirect.googleusercontent.com" })));
+    expect(card.shown.headers.get("Content-Security-Policy")).toContain("form-action 'self' https://oauth-redirect.googleusercontent.com");
+    expect(clients()).toEqual([]);
+  });
+
+  it("is refused when no callback it lists is https or loopback, or when one is a script", async () => {
+    const remote = await register({ ...GROK, redirect_uris: ["http://grok.example/callback"] });
+    expect(remote.status).toBe(400);
+    expect((await remote.json()).error).toBe("invalid_client_metadata");
+    const script = await register({ ...GROK, redirect_uris: [GROK_CALLBACK, "javascript:alert(1)"] });
+    expect(script.status).toBe(400);
+    expect((await script.json()).error).toBe("invalid_client_metadata");
+    expect(clients()).toEqual([]);
+  });
+
+  it("keeps a remote-http or private-use callback listed beside an https one, and refuses a request that uses it before any card", async () => {
+    const listed = [GROK_CALLBACK, "http://grok.example/callback", APP_CALLBACK];
+    const registered = await register({ ...GROK, redirect_uris: listed });
+    expect(registered.status).toBe(201);
+    const { client_id: clientId } = await registered.json();
+    expect(JSON.parse(bound.OAUTH_KV.held.get("client:" + clientId).value).redirectUris).toEqual(listed);
+
+    const { session } = await signIn("ana@example.com");
+    for (const redirectUri of listed.slice(1)) {
+      const card = await consent(session, authorizeQuery((await pkce()).challenge, "s-1", { clientId, redirectUri }));
+      expect(card.shown.status).toBe(400);
+      expect(card.shown.headers.get("Location")).toBeNull();
+      expect(card.html).toContain(html(t("oauth.invalid")));
+      expect(card.handle).toBeUndefined();
+    }
+    expect((await consent(session, authorizeQuery((await pkce()).challenge, "s-1", { clientId, redirectUri: GROK_CALLBACK }))).shown.status).toBe(200);
+  });
+});
+
 describe("a sign-in that starts at /authorize", () => {
   it("keeps the request in this browser, mails a link that names /authorize alone, and comes back to the card", async () => {
     const { challenge } = await pkce();
@@ -653,7 +754,7 @@ describe("the bearer path while OAuth is on", () => {
   });
 });
 
-describe("the limit on /oauth/token and /authorize", () => {
+describe("the limit on /oauth/token, /oauth/register and /authorize", () => {
   it("answers 429 past it, counted per path and client address", async () => {
     const counts = new Map();
     env.OAUTH_LIMIT = {
@@ -692,6 +793,33 @@ describe("the limit on /oauth/token and /authorize", () => {
     await fetchWorker(new Request(ORIGIN + "/.well-known/oauth-authorization-server", { headers: { "CF-Connecting-IP": "203.0.113.9" } }));
     expect(counts.size).toBe(2);
   });
+
+  it("counts /oauth/register too, per path and client address, and answers it as /oauth/token", async () => {
+    const counts = new Map();
+    env.OAUTH_LIMIT = {
+      async limit({ key }) {
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        return { success: counts.get(key) <= 1 };
+      },
+    };
+    const register = (address) =>
+      fetchWorker(
+        new Request(ORIGIN + "/oauth/register", {
+          method: "POST",
+          headers: { "CF-Connecting-IP": address, "Content-Type": "application/json" },
+          body: JSON.stringify({ client_name: "Grok", redirect_uris: [GROK_CALLBACK], token_endpoint_auth_method: "none" }),
+        }),
+      );
+    expect((await register("203.0.113.9")).status).toBe(201);
+    const limited = await register("203.0.113.9");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect(limited.headers.get("Content-Type")).toBe("application/json");
+    expect(await limited.json()).toEqual({ error: "temporarily_unavailable", error_description: "too many requests; try again in a minute" });
+    expect((await register("198.51.100.7")).status).toBe(201);
+    expect([...counts.keys()]).toEqual(["/oauth/register 203.0.113.9", "/oauth/register 198.51.100.7"]);
+    expect([...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("client:"))).toHaveLength(2);
+  });
 });
 
 describe("a Worker with no OAUTH_KV", () => {
@@ -713,6 +841,14 @@ describe("a Worker with no OAUTH_KV", () => {
     expect(refused.status).toBe(401);
     expect(refused.headers.get("WWW-Authenticate")).toBe('Bearer realm="cyris"');
     expect(fetched).toEqual([]);
+  });
+
+  it("answers /oauth/register with the fixed 404", async () => {
+    const registered = await fetchWorker(
+      new Request(ORIGIN + "/oauth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ redirect_uris: [GROK_CALLBACK] }) }),
+    );
+    expect(registered.status).toBe(404);
+    expect(await registered.json()).toEqual({ error: "not found" });
   });
 
   it("sends a sign-in for /authorize back to /, as before", async () => {

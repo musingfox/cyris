@@ -25,7 +25,8 @@ const VIEWS = ["choose", "connect", "ask", "confirm"];
 // server answers with the token when it has none; a "message" tool has no line, and is sent a
 // message that asks it to connect itself; an "oauth" tool takes no token and no line: it signs in to
 // Cyris itself (ADR-0084), so the dialog shows `who` may use it, its `steps` in order, the one at
-// `urlStep` being where the reader pastes `url(origin)`, and `link`, the tool's own site.
+// `urlStep` being where the reader pastes `url(origin)`, and `link`, the tool's own site, which a tool
+// with no site to open leaves out.
 const TOOLS = [
   {
     label: t("onboarding.agent_tool_claude_web"),
@@ -70,6 +71,21 @@ const TOOLS = [
     urlStep: 1,
   },
   {
+    label: t("onboarding.agent_tool_gemini_web"),
+    name: t("onboarding.agent_tool_gemini"),
+    connects: "oauth",
+    // https://support.google.com/gemini/answer/17209137
+    who: t("onboarding.agent_tool_gemini_web_who"),
+    url: (origin) => `${origin}/mcp`,
+    link: "https://gemini.google.com/",
+    steps: [
+      t("onboarding.agent_tool_gemini_web_add"),
+      t("onboarding.agent_tool_gemini_web_url"),
+      t("onboarding.agent_tool_gemini_web_allow"),
+    ],
+    urlStep: 1,
+  },
+  {
     label: t("onboarding.agent_tool_gemini_cli"),
     name: t("onboarding.agent_tool_gemini_cli"),
     connects: "command",
@@ -79,6 +95,36 @@ const TOOLS = [
       `gemini mcp add --transport http --scope user --header "Authorization: Bearer ${token}" cyris ${endpoint}`,
     removal: "gemini mcp remove cyris --scope user",
     removalHelp: t("onboarding.agent_removal_user"),
+  },
+  {
+    label: t("onboarding.agent_tool_grok_web"),
+    name: t("onboarding.agent_tool_grok"),
+    connects: "oauth",
+    // https://docs.grok.com/grok/connectors
+    who: t("onboarding.agent_tool_grok_web_who"),
+    url: (origin) => `${origin}/mcp`,
+    link: "https://grok.com/connectors",
+    steps: [
+      t("onboarding.agent_tool_grok_web_add"),
+      t("onboarding.agent_tool_grok_web_url"),
+      t("onboarding.agent_tool_grok_web_allow"),
+    ],
+    urlStep: 1,
+  },
+  {
+    label: t("onboarding.agent_tool_grok_bot"),
+    name: t("onboarding.agent_tool_grok_bot"),
+    connects: "oauth",
+    // https://docs.grok.com/grok-bot/computer-and-apps
+    // Its connector is added in its desktop app, so it has no site to open.
+    who: t("onboarding.agent_tool_grok_bot_who"),
+    url: (origin) => `${origin}/mcp`,
+    steps: [
+      t("onboarding.agent_tool_grok_bot_add"),
+      t("onboarding.agent_tool_grok_bot_url"),
+      t("onboarding.agent_tool_grok_bot_allow"),
+    ],
+    urlStep: 1,
   },
   {
     label: t("onboarding.agent_tool_grok_build"),
@@ -300,8 +346,12 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   function drawSignIn() {
     $("o-agent-who").textContent = tool.who;
     $("o-agent-url").textContent = tool.url(location.origin);
-    $("o-agent-site").textContent = t("onboarding.agent_oauth_open", {tool: tool.name});
-    $("o-agent-site").href = tool.link;
+    const site = $("o-agent-site");
+    site.hidden = !tool.link;
+    if (tool.link) {
+      site.textContent = t("onboarding.agent_oauth_open", {tool: tool.name});
+      site.href = tool.link;
+    }
     // Redrawn by every answer, and a rebuilt Copy would lose the focus it holds.
     if (stepsOf === tool) return;
     stepsOf = tool;

@@ -177,16 +177,17 @@ namespace_id = "1067"
 # OAuth for the MCP endpoint (workers/app/src/hosted_oauth.js, ADR-0084): the clients, consent
 # requests, codes, grants and tokens of @cloudflare/workers-oauth-provider, by the name it reads.
 # Codes, tokens and secrets are kept as hashes, and a grant's tenant and session are encrypted; a
-# grant names no address. No id: `wrangler deploy` makes the namespace on its first deploy. Unbound,
-# the Worker serves no OAuth route and /mcp answers as before.
+# grant names no address, and a client registered at /oauth/register names no reader (ADR-0085).
+# No id: `wrangler deploy` makes the namespace on its first deploy. Unbound, the Worker serves no
+# OAuth route and /mcp answers as before.
 [[kv_namespaces]]
 binding = "OAUTH_KV"
 
-# OAuth's two routes that answer anyone, /oauth/token and /authorize, each capped per client
-# address (`CF-Connecting-IP`), the one thing known of a caller before a token or a session is read
-# (workers/app/src/hosted_oauth.js, ADR-0084). A token request can make the Worker fetch a URL its
-# client names. Counted per Cloudflare location, like MCP_LIMIT; a namespace id no other
-# rate-limit binding on the account uses.
+# OAuth's routes that answer anyone, /oauth/token, /oauth/register and /authorize, each capped per
+# client address (`CF-Connecting-IP`), the one thing known of a caller before a token or a session
+# is read (workers/app/src/hosted_oauth.js, ADR-0084, ADR-0085). A token request can make the Worker
+# fetch a URL its client names, and a registration writes a client to KV. Counted per Cloudflare
+# location, like MCP_LIMIT; a namespace id no other rate-limit binding on the account uses.
 [[ratelimits]]
 name = "OAUTH_LIMIT"
 namespace_id = "1082"

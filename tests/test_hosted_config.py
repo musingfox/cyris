@@ -183,10 +183,11 @@ def test_only_the_hosted_file_limits_the_mcp_endpoint_by_the_binding_it_reads() 
 
 
 def test_only_the_hosted_file_binds_the_oauth_store_the_library_reads() -> None:
-    """OAuth for the MCP endpoint (ADR-0084) keeps its grants in a KV namespace of the hosted file
-    alone, by the one name the library reads, its client lookups need the flag that sends a fetch
-    to this zone through the front door, and its open routes have a rate limit of their own;
-    production has none of them."""
+    """OAuth for the MCP endpoint (ADR-0084) keeps its grants, and the clients that register
+    themselves (ADR-0085), in a KV namespace of the hosted file alone, by the one name the library
+    reads, its client lookups need the flag that sends a fetch to this zone through the front door,
+    registration keeps the library's own redirect rules, and its open routes have a rate limit of
+    their own; production has none of them."""
     default, hosted = _toml("wrangler.toml"), _toml("wrangler.hosted.toml")
     [name] = re.findall(r'^export const OAUTH_KV = "(\w+)";', _js("hosted_oauth.js"), re.M)
     [limited] = re.findall(r'^export const OAUTH_LIMIT = "(\w+)";', _js("hosted_oauth.js"), re.M)
@@ -197,7 +198,10 @@ def test_only_the_hosted_file_binds_the_oauth_store_the_library_reads() -> None:
     assert name == "OAUTH_KV"
     assert "global_fetch_strictly_public" in hosted["compatibility_flags"]
     assert "global_fetch_strictly_public" not in default.get("compatibility_flags", [])
-    assert "clientRegistrationEndpoint:" not in _js("hosted_oauth.js")
+    assert 'export const REGISTER_PATH = "/oauth/register";' in _js("hosted_oauth.js")
+    assert "clientRegistrationEndpoint: REGISTER_PATH," in _js("hosted_oauth.js")
+    assert "clientRegistrationCallback" not in _js("hosted_oauth.js")
+    assert "allowPrivateUseRedirectUris" not in _js("hosted_oauth.js")
     assert "clientIdMetadataDocumentFallback: false" in _js("hosted_oauth.js")
     assert limits[limited]["simple"]["period"] in (10, 60)
     namespaces = [int(limit["namespace_id"]) for limit in limits.values()]
