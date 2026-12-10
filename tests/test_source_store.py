@@ -126,7 +126,11 @@ async def test_a_kept_source_outlives_a_push_and_takes_its_senders_next_mail(
         source = CloudflareNewsletterSource(worker, "tok", create_source=store.insert)
         now = datetime(2026, 11, 26, tzinfo=UTC)
         articles = await source.fetch_articles(now, now, store.list_sources())
+        acked_by_the_pull = ack.call_count
+        # What `run_digest` calls, as `Deps.ack_newsletters`, once the store has saved.
+        source.ack_processed()
 
+    assert acked_by_the_pull == 0
     assert {name: s.review for name, s in store.list_sources().items()} == {
         "Blog": None,
         "news@letter.test": "kept",
