@@ -3,9 +3,10 @@
 Polls every RSS/Atom feed once an hour into **D1**, so the 24h digest window has
 something to read. The feed list is the app's D1 `sources` table, which `/settings`
 and `cyris sources push` write, and nothing else. This Worker therefore shares the
-app's database, and it creates only its own `articles` table: against a D1 the app has
+app's database, and it creates only its own tables, `articles` and `feed_health` (the app's
+`schema.sql` has `feed_health` too): against a D1 the app has
 never reached, every poll fails with `could not read sources from D1: … no such
-table`, and with the table present but empty it logs `sources table is empty`.
+table`, and with the `sources` table present but empty it logs `sources table is empty`.
 
 Part of the Cloudflare install; the whole order is in
 [docs/install-cloudflare.md](../../docs/install-cloudflare.md#optional-workers).
@@ -93,8 +94,9 @@ curl -X POST -H 'Authorization: Bearer devtoken' localhost:8799/poll
 curl -H 'Authorization: Bearer devtoken' localhost:8799/stats
 ```
 
-`bun run test` covers the parser (RSS 2.0, Atom, tracking-param stripping, date
-normalisation) without needing the Workers runtime.
+`bun run test` (`node --test`) covers the parser (RSS 2.0, Atom, tracking-param stripping,
+date normalisation), the poll and the routes without the Workers runtime. It needs Node
+22.13 or newer, for `node:sqlite`.
 
 ## Notes
 

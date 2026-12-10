@@ -6,6 +6,11 @@ check what it runs, see [docs/operations.md](../../docs/operations.md). Its
 `wrangler.toml` is at the repo root, because the image is built from the whole
 repository: run wrangler from there.
 
+This directory also holds the hosted Worker `cyris-hosted`: `src/hosted.js` and the modules only it
+imports, such as the `hosted_*` and `tenant_*` ones. It is a separate deployment with its own config,
+`wrangler.hosted.toml`, deployed by hand with `scripts/hosted.sh`: see
+[docs/hosted-tenants.md](../../docs/hosted-tenants.md). Everything below is about `cyris-app`.
+
 ## Roles
 
 One image, started in one of two roles:
@@ -13,15 +18,18 @@ One image, started in one of two roles:
 - **Hourly cron** → `CYRIS_ROLE=run`: one `cyris run --if-due` plus one
   `cyris promote-sync`, then the process exits and the instance stops billing. Which
   hours are digest hours is a D1 setting, and the Worker reads it before starting the
-  container (`src/schedule.js`), so the other 22 ticks start nothing. When it cannot
-  read the setting it starts the container and `--if-due` decides.
+  container (`src/schedule.js`), so the other ticks start nothing, except the two after a
+  digest hour with no successful run, which catch that issue up (`planTick`). When it
+  cannot read the setting it starts the container and `--if-due` decides.
   `POST /run?period=morning|evening` starts the same role with that period, skipping
   the schedule check. `&date=YYYY-MM-DD` names the issue's date as well; it must be
   today or yesterday in the deployment's time zone (the onboarding's first issue is
-  yesterday's evening before the morning hour), and only its format is checked when the
-  time zone cannot be read from D1.
-- **Any HTTP request** → `CYRIS_ROLE=ui`: `cyris triage-ui` on port 8766, asleep 5
-  minutes after the last request (`setInactivityTimeout()` in `src/container.js`).
+  yesterday's evening before the morning hour). When the time zone cannot be read from
+  D1, a named date is refused with `503` (`refuseRunDate` in `src/router.js`).
+- **Any other request on a protected path** (*Auth* below) that the Worker does not answer
+  itself (`/login`, `/api/vote`, `POST /api/diagnostics/gemini`) → `CYRIS_ROLE=ui`:
+  `cyris triage-ui` on port 8766, asleep 5 minutes after the last request
+  (`setInactivityTimeout()` in `src/container.js`).
 
 Every other path is the archive: the Worker proxies it from
 `https://<CYRIS_PROMOTE_PAGES_PROJECT>.pages.dev`, or from `DIGEST_ORIGIN` when set. It is
@@ -32,8 +40,9 @@ as `<style>html:root{--type-scale:X}</style>`, read over REST at most once a min
 per isolate; `pages.dev` direct stays at 1.
 
 The Worker forwards its secrets into the container's environment, except
-`CYRIS_ACCESS_TEAM_DOMAIN`, `CYRIS_ACCESS_AUD`, `DIGEST_ORIGIN` and `CYRIS_PRIVATE_ARCHIVE`,
-which only the Worker reads (`src/index.js`). An unset or empty one is left out rather than passed as the
+`CYRIS_ACCESS_TEAM_DOMAIN`, `CYRIS_ACCESS_AUD`, `DIGEST_ORIGIN`, `CYRIS_PRIVATE_ARCHIVE` and
+`CYRIS_PROMOTE_VOTE_TOKEN`, which only the Worker reads (`SECRETS` and `DEPLOYMENT` in
+`src/index.js` list what it forwards). An unset or empty one is left out rather than passed as the
 string `undefined`.
 
 A `ui` instance is also told `CYRIS_BEHIND_APP_WORKER=true`, a literal in `src/index.js` and no

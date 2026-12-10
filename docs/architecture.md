@@ -22,8 +22,8 @@ diagnostics       adapters   (implement the service layer's Protocols)
 `bootstrap.build_deps()` is the only place the three meet. The core (`service_layer` + `domain`)
 imports nothing from `adapters` — it names Protocols, and the composition root supplies bodies.
 
-`diagnostics/` is off the pipeline entirely: `doctor` asks whether this deployment works, `compare` runs one window through two wirings and reports where they differ, and `blind_labels` draws a blind-label sample and scores the filter against it. It may import everything below it and nothing below it may import it, so deleting the
-package would cost its commands and not one digest.
+`diagnostics/` is off the pipeline entirely (§2), so deleting the package would cost its commands
+and not one digest.
 
 Pipeline: **Fetch → Store → Score → Process → Output**, orchestrated end to end by
 `service_layer/run_digest.py`. The CLI parses arguments and calls it; it holds no logic of its own.
@@ -395,15 +395,10 @@ home nobody added.
   file (§2) and a hosted tenant's Durable Object
   ([ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md)).
 - `src/cyris/adapters/store/hosted_schema.sql`: the tables only a hosted tenant's object holds,
-  its pages, RSS buffer, votes, newsletter queue and reading record (`reading_views`, one row for
-  each time its reader opened an issue page, or its AI tool was answered an issue by `get_digest`
-  (channel `page` or `mcp`), at most 200 a UTC day of each channel, raised when the page reports
-  back with its visible time, its count of distinct external links opened, and which of the three
-  layers it showed and read to the end, and marked `copied_at` when the daily copy below takes it;
-  it lives and dies with the tenant, and what leaves it is that de-identified daily copy,
-  [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)), and its
-  issue mail (`digest_mails`, each issue's subject, text and HTML, which the run writes and the
-  hosted Worker reads to mail it,
+  its pages, RSS buffer, votes, newsletter queue, reading record (`reading_views`; it lives and
+  dies with the tenant, and apart from the tenant's own backup only the de-identified daily copy below leaves it,
+  [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)) and issue
+  mail (`digest_mails`, which the run writes and the hosted Worker mails,
   [ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)).
 - `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
   exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
@@ -426,12 +421,11 @@ store and the RSS buffer share one database on purpose, with different lifecycle
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
 
 A hosted tenant's `stored_articles` keeps a row for good but not its text: the hourly poll that
-prunes the buffer also empties `content` (to `''`, the column is `NOT NULL`) of every row whose
-`triaged_at` is NULL and whose `first_seen_at` is over `content_kept_days` (30) days old, at most
-`content_clear_batch` (500) rows a poll (`clearArchivedContent`, `workers/app/src/tenant_buffer.js`;
-both numbers are `workers/app/src/hosted_legal.json`'s, ADR-0066). A
-row a human acted on keeps its content, and every other column, the title and url among them, is
-kept. A run reads at most `digest_window_hours` (7 days) back, so it never meets an emptied row.
+prunes the buffer also empties `content` of every row no human acted on once it is older than
+`content_kept_days` (`clearArchivedContent`, `workers/app/src/tenant_buffer.js`; the numbers are
+`workers/app/src/hosted_legal.json`'s, ADR-0066). Every other column is kept. A run reads at most `digest_window_hours`
+back, and that setting's maximum (168 hours, `config.py`) is far inside `content_kept_days`, so a run
+never meets an emptied row.
 A self-hosted D1 or a local install does not do this: nothing there prunes content.
 
 **The homes that are not a SQL table:**
@@ -455,30 +449,21 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
 - **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
   registry, the copy of a hosted tenant's data that outlives its object
   ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). A tenant's export carries the
-  rendered pages of its last `exported_issue_days` (14) of issues only, every `digests` row, and
+  rendered pages of its last `exported_issue_days` of issues only, every `digests` row, and
   its RSS buffer's table with none of its rows. A restored tenant's first run renders the older
   pages again from those rows, and its next poll refills the buffer
   ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
-  How long it is kept, `backup_days` (30), is the bucket's lifecycle rule, which
+  How long it is kept, `backup_days`, is the bucket's lifecycle rule, which
   `scripts/r2_backup_lifecycle.sh` sets.
 - **R2 `cyris-hosted-reading`**: the hosted daily copy of readings, apart from the backup and kept
-  with no expiry. Once a day, in the backup's tick, the rows of every tenant's `reading_views` that
-  have been open 24 hours and not copied are written as one NDJSON object under a random name,
-  shuffled across tenants, with only the open's date and hour (on the tenant's time zone), hours
-  since the issue, visible minutes, channel, layers and clicks: no tenant, address, issue, row id or
-  exact time. Each row is marked copied before the write, so in normal running and on a rerun it is copied
-  once and a failed write loses it; a restore of a backup into a tenant copies again the rows the
-  backup held unmarked. Pending-deletion and deleted tenants are not copied, but what was already copied
-  stays. `workers/app/src/hosted_reading_export.js`; the privacy policy's wording is its own change.
+  with no expiry, de-identified so that no object can be traced to a tenant; what a row carries and
+  how a row is copied once are `workers/app/src/hosted_reading_export.js` and
+  `docs/hosted-tenants.md` §11.6.
 - **The operator's own machine**: the second copy of R2 `cyris-hosted-backup`, outside the
-  Cloudflare account (ADR-0066). `scripts/pull_hosted_backup.py`, run once a day by a LaunchAgent on a Mac or a systemd timer on Linux
-  (`docs/hosted-tenants.md` §11.5), downloads the newest day's exports into one folder per UTC date
-  under `~/cyris-hosted-backup`, each read whole before the folder is named. It keeps
-  `local_daily_copies` (7) daily sets and one set for each of `local_weekly_copies` (4) ISO weeks
-  before them, and deletes every set on the `backup_days`th day after its date, as R2 expires it,
-  first on every run, whatever then fails.
-  The disk encrypts it at rest, which the script checks before it writes: FileVault on a Mac,
-  dm-crypt on Linux, and on either no Time Machine or snapper snapshot may keep a deleted set.
+  Cloudflare account (ADR-0066), pulled daily by `scripts/pull_hosted_backup.py`, whose docstring
+  and `docs/hosted-tenants.md` §11.5 give the rotation. Two constraints hold whatever the
+  rotation: no set outlives R2's own `backup_days`, even when a run fails, and the disk encrypts
+  it at rest, which the script checks before it writes, with no snapshot keeping a deleted set.
 - **A hosted tenant object's own keys** (`TenantDb`, `workers/app/src/tenant_db.js`), not its SQL and
   in no export: that the tenant was erased (ADR-0059), and a reader's start of their first issue
   until its run is queued.
@@ -497,13 +482,6 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   `agent-vault/html/`.
 - **The marketing website**: `website/` in its own Pages project, `cyris-site`, and the launch film
   in R2 `musingfox-media`, outside the pipeline (§6).
-
-### One store, one truth
-<!-- covers: src/cyris/adapters/store/d1.py, src/cyris/config.py -->
-
-`D1ArticleStore` satisfies `ArticleRepository`, and `[store] backend` picks where its tables are:
-`d1` over Cloudflare, or `sqlite`, the default, in the local file. **They are alternatives, never a
-pair** ([ADR-0003](decisions/0003-one-home-per-backend.md)).
 
 ## 5. Configuration: four grades
 <!-- covers: src/cyris/config.py, src/cyris/settings_fields.json -->
@@ -663,14 +641,16 @@ each backend has exactly one home, with nothing overlaid:
 - **One home per backend.** A `d1` deployment reads grade D from D1 `settings` alone and its
   sources from D1 `sources` alone; a `sqlite` install reads the same two tables in its own file.
   Nothing is overlaid, the environment supplies no grade-D value, and no grade-D value lives in
-  code. The one exception is the optional `llm_provider.reasoning_effort`, whose absence means the
-  storable value `default` ([ADR-0018](decisions/0018-reasoning-effort-is-an-optional-grade-d-key.md)).
+  code. The exceptions are the keys `settings_fields.json` marks `"optional": true`
+  (`OPTIONAL_SETTINGS` in `config.py`): an absent one runs on its field's own default, a value
+  the home could store ([ADR-0018](decisions/0018-reasoning-effort-is-an-optional-grade-d-key.md),
+  [ADR-0071](decisions/0071-a-local-ingest-takes-what-a-feed-held-eight-days-back-as-an-optional-setting.md)).
 - **Starting values are written once, never read.** `src/cyris/settings_starting_values.json`
   holds a starting value for each required key no wizard step asks for by name, equal to
   `settings.example.toml`'s (`tests/test_settings_starting_values.py`). The wizard writes them into
   the home; no loader, run or command reads the file, so a key still missing on a running
   deployment stops the run ([ADR-0025](decisions/0025-a-local-install-keeps-its-state-in-sqlite.md)).
-- **A missing key is an error, where it is read,** except the optional reasoning effort. Every
+- **A missing key is an error, where it is read,** except an optional one. Every
   command that does work stops before any work and names every missing key. The load itself never
   raises on completeness, so the commands that fill an empty store still start.
 - **A D1 read error propagates.** Nothing falls back to the file.
@@ -754,12 +734,10 @@ Preview*.
 **The container's stdout is the only log, and it is kept for seven days.** `[observability]` in
 `wrangler.toml` sends it to Workers Logs; without that block a finished run's output exists
 nowhere. `run_digest` emits one `run_summary` JSON line per run on every path, the exception one
-included, so "what happened last night" is one query rather than an inference. Its
-`stage_seconds` holds the seconds of each stage the run reached (a stage it skipped has no key),
-and `llm_timings` each model call's seconds, output tokens and stage, so the 900 second
-limit can be read stage by stage. Stages that run beside others add up to more than
-`wall_seconds`; `stage_waits` holds how long the run waited for each of them where it first
-needed it, which is what the wall paid (`service_layer/stage_clock.py`, `adapters/llm_timing.py`). A longer retention
+included, so "what happened last night" is one query rather than an inference. Its timings
+(`service_layer/stage_clock.py`, `adapters/llm_timing.py`) let a run's seconds be read against the run
+role's inactivity limit (`RUN_INACTIVITY_TIMEOUT_MS`, `workers/app/src/index.js`), stage by stage; stages run side by side, so their seconds add up to more than `wall_seconds`, and
+`stage_waits` is what the wall paid. A longer retention
 can read this stream later without changing what writes it. Every hosted tenant's line names its
 tenant, since all of them share one stream (ADR-0035). The `run` role prints one `egress_probe`
 line before every tick because placement moves between runs: from 2026-09-08 every Gemini call
@@ -828,21 +806,9 @@ and every path on any other host, is a 404. The Worker has separate doors, each 
 credential, and none opens another: the operator's routes take the Access JWT of an identity
 `CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session, for the
 one reader a tenant has, and a settings write also the form token its page was served with
-(ADR-0033, ADR-0060); `POST /api/vote` takes the page's vote token (ADR-0039), in a header, and `POST /api/read` the same token in its body, the one a beacon can carry; a mailed account
-link's page and press take the link alone, which confirms an export or a deletion for the tenant
-it was mailed for (ADR-0061); `POST /mcp` takes the tenant's MCP token, a bearer the reader makes
-on their settings page or the operator issues, which opens a read-only tool over the tenant's issues to the reader's own AI tool, which
-starts no run and calls no model (ADR-0067), and, for a token marked as managing sources, lists the tenant's sources and adds RSS
-sources by the settings page's rules, the one write to a tenant's settings the endpoint makes (ADR-0076); a `get_digest` that answers an issue also leaves one `reading_views` row of channel `mcp` (ADR-0077); `get_digest` takes one optional time, `at`, and reads the newest issue saved at or before it; each answer
-opens with a block of that instant, the issue and its link, the registry's schedule the tick reads and the
-next issue, and nothing else of the tenant's row (ADR-0068); while the Worker has its `OAUTH_KV`
-binding, `POST /mcp` also takes an OAuth grant's token, which a signed-in reader of an active tenant
-approved at `/authorize` and which opens what a token that manages sources opens, for as long as
-the approving session is live and the tenant active, asked of the registry on every request and
-every refresh; the discovery documents, `/oauth/token` and `/oauth/register` are the library's, and
-take the client's own code or token, or nothing for a registration, and `/oauth/token`,
-`/oauth/register` and `/authorize` are limited per client address (ADR-0084, ADR-0085); and the help page, the privacy policy, the terms and the waitlist
-signup take none. **The reader site is at the reader host's root, and no URL names a
+(ADR-0033, ADR-0060); the routes below marked "no cookie" or "no session" each take the one
+credential they name (ADR-0039, ADR-0061, ADR-0067, ADR-0068, ADR-0076, ADR-0084, ADR-0085); and the help page,
+the privacy policy, the terms and the waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
 

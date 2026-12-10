@@ -80,8 +80,6 @@ On a fork they need, under Settings → Secrets and variables → Actions:
 
 `CLOUDFLARE_CONTAINERS_TOKEN` is for CI only and never enters the container. After `wrangler deploy`, the deploy workflow waits six minutes, reads `/api/build` at `CYRIS_DEPLOYMENT_URL` with the service token and fails unless `/api/build` names the commit baked into the deployed image; it asks once more after another six minutes before giving up.
 
-`scripts/check.sh` runs the test suite; the real-newsletter tests skip when their samples are absent.
-
 Both paths push to the same registry repository, named by `[[containers]] name` in
 `wrangler.toml`, so whichever deployed last is what runs.
 
@@ -209,11 +207,9 @@ request check on and answers `403` naming the public hostname on every container
 (`docs/architecture.md` §6). A warm instance keeps working until it sleeps. Roll forward, or
 bring the image back as above.
 
-Background: this was measured on a live deployment. The Worker was rolled back to a
-version created before the running image was ever deployed, and 37 minutes later the
-deployment still ran the newer image. `wrangler versions view --json` shows a
-container's `class_name` and `name` and no image, and `--containers-rollout` exists on
-`wrangler deploy` and on no other command.
+The measurement behind this is in
+[docs/spec/revert-carries-the-image.md](spec/revert-carries-the-image.md). `--containers-rollout`
+exists on `wrangler deploy` and on no other command.
 
 ## Cutting over from a local install
 
@@ -246,9 +242,7 @@ D1 `blind_labels` (described in `src/cyris/adapters/store/schema.sql`).
    uv run cyris labels draw --since 2026-09-18T10:00Z --seed 1
    ```
 
-   `--since` is the first run whose filter you trust; this deployment's is the evening
-   run of 2026-09-18, because before it the LLM was not answering (9/8 to 9/16) or
-   rewrote article ids (9/17), and the filter dropped everything. The draw takes about
+   `--since` is the first run whose filter you trust. The draw takes about
    100 items, an equal share from each of four strata, and at least 30 the pipeline
    rejected, and prints how many of each it took. A second draw is refused while a sample
    is kept; `--replace` discards the kept sample and its answers.

@@ -5,18 +5,22 @@ file, so a tool that looks for either name reads the same document.
 
 ## Project Overview
 
-Cyris is an AI-powered information digest agent. The deployment is a Cloudflare Container
-fronted by a Worker; `docker compose` on a SQLite file, or `uv` on the same file, is the local
-install, and a fork can run the whole pipeline that way. It fetches articles from RSS feeds and newsletters, processes them through an LLM (Anthropic, Gemini, OpenAI or Cloudflare Workers AI) with lane-based filtering/summarization, and publishes an HTML digest to Cloudflare Pages.
+Cyris is an AI-powered information digest agent. It fetches articles from RSS feeds and newsletters, processes them through an LLM (Anthropic, Gemini, OpenAI, Cloudflare Workers AI or Cloudflare AI Gateway, or none for plain excerpts) with lane-based filtering/summarization, and publishes an HTML digest. One codebase serves three editions:
+
+- **Cloudflare** (`wrangler.toml`): the Worker `cyris-app` (`workers/app/src/index.js`) in front of a Cloudflare Container, state in D1, the digest on Cloudflare Pages. A fork deploys its own.
+- **Local**: `uv` or `docker compose` on one SQLite file, the digest served by `cyris triage-ui`.
+- **Hosted** (`wrangler.hosted.toml`): the multi-tenant Worker `cyris-hosted` (`workers/app/src/hosted.js`), each tenant in its own SQLite Durable Object. What it is: `docs/architecture.md` §6, *Hosted mode is a separate Worker*; how it is run: `docs/hosted-tenants.md`.
 
 ## Commands
 
 Setup, the gate and test subsets are in `CONTRIBUTING.md`. Run `scripts/check.sh` before you
 push: `main` has no branch protection, so a red CI run stops nothing from landing. A push to
 `main` also deploys the app Worker to production once the release's own `scripts/check.sh`
-passes (ADR 0024). Only the app Worker deploys through a workflow; the `rss`, `promote` and
-`newsletter` Workers deploy outside any workflow, with no gate, so a merged change to them is not
-live until someone deploys it.
+passes (ADR 0024). Only the app Worker deploys through a workflow. The hosted Worker deploys by
+hand through `scripts/hosted.sh deploy`, which runs `scripts/check.sh` itself and ships only a
+clean checkout at `origin/main`. The `rss`, `promote` and `newsletter` Workers and the website
+(`website/`, `bun run deploy:website`) deploy outside any workflow, with no gate. A merged change
+to anything but the app Worker is not live until someone deploys it.
 
 ### Cloudflare CLI
 
@@ -35,10 +39,10 @@ Read `docs/architecture.md` for direction before a non-trivial change. It is a c
 
 - **§1 Layers** — `entrypoints → service_layer → domain`, with `adapters` implementing the
   service layer's Protocols and `bootstrap.build_deps()` the only place they meet.
-- **§2 Wiring** — which boundaries have a Protocol (cheap to swap) and which are direct injections. Local-filesystem edges are closed: every store write goes through D1 or its local SQLite twin.
+- **§2 Wiring** — which boundaries have a Protocol (cheap to swap) and which are direct injections. Every store reaches its tables through one seam, `D1Queryable`: D1, a local install's SQLite file, or a hosted tenant's Durable Object.
 - **§3 How a digest is made** — the two ingestion paths and why they have different shapes (RSS is an idempotent buffer, email is a pull/ack queue). Read this before touching a Worker or a `FetchSource`.
 - **§4 Data residency** — every persistent datum and where it lives. Do not introduce a new place for state without recording it where state is declared: a table in `schema.sql`/`hosted_schema.sql` and `migrations.py`, anything else in §4's short list. §4 points to them.
-- **§5 Configuration: four grades** — A baked / B deployment identity / C secrets / D runtime-mutable. Every new setting is graded in code and lives in that grade's home: A beside the constant as `grade A: <reason>`, B in `B_GRADE_ENV_VARS` (a name only a Worker reads carries `grade B:` beside it in `workers/app/src/router.js`), C in `SECRETS`, D in `settings_fields.json`. §5 defines the grades and points to these. `cyris.toml` is not a default home.
+- **§5 Configuration: four grades** — A baked / B deployment identity / C secrets / D runtime-mutable. Every new setting is graded in code and lives in that grade's home, which §5's *Where each grade is listed* names; grade A is a `grade A: <reason>` comment beside the constant. `cyris.toml` is not a default home.
 - **`docs/decisions/`** — why each hard-to-reverse decision was made (MADR ADRs). Read the ADR before reversing a decision; architecture.md describes the system, not why.
 
 Two more doc rules:
