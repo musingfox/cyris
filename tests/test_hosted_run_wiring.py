@@ -1485,6 +1485,28 @@ def test_a_hosted_page_says_a_degraded_issue_needs_nothing_from_its_reader(tmp_p
     assert str(escape(t("issue.degraded_hosted"))) not in own_page
 
 
+def test_a_hosted_page_footer_names_no_llm_information(tmp_path) -> None:
+    content = _priced_issue()
+    t = translator(content.output_language or "en")
+    link = {"link": ("a", {"href": PROJECT_URL})}
+    own_footer = t(
+        "issue.generated_by",
+        tokens=content.usage.total_tokens,
+        calls=content.usage.api_calls,
+        elements=link,
+    )
+
+    hosted_page = html_digest.HtmlDigestWriter(
+        tmp_path, links=READER_SITE_LINKS, hosted=True
+    ).render(content)
+    own_page = html_digest.HtmlDigestWriter(tmp_path).render(content)
+
+    assert f"// {t('mail.generated_by', elements=link)}</div>" in hosted_page
+    assert own_footer not in hosted_page
+    assert "can be wrong" not in hosted_page
+    assert own_footer in own_page
+
+
 async def test_a_hosted_mail_that_cannot_be_stored_fails_soft_and_a_rerun_overwrites_it() -> None:
     content = _priced_issue()
     db = SqliteD1()
