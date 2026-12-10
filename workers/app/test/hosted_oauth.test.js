@@ -7,7 +7,7 @@ import worker from "../src/hosted.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { translator } from "../src/hosted_settings.js";
 import { SESSION_COOKIE, tokenHash } from "../src/hosted_session.js";
-import { oauthServer } from "../src/hosted_oauth.js";
+import { RESUME_MAX_CHARS, oauthServer } from "../src/hosted_oauth.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
@@ -606,6 +606,15 @@ describe("a sign-in that starts at /authorize", () => {
 
     const card = await consent(session, new URL(resumed.headers.get("Location"), ORIGIN).search.slice(1));
     expect(card.html).toContain(html(t("oauth.title", { client: "Example Agent" })));
+  });
+
+  it("keeps no request whose encoded query would pass the cookie's bound, though the query itself is under it", async () => {
+    // Each escape in the query grows to three characters once the cookie encodes it.
+    const state = "%2F".repeat(500);
+    expect(state.length).toBeLessThan(RESUME_MAX_CHARS);
+    const asked = await get("/authorize?state=" + state);
+    expect(asked.status).toBe(302);
+    expect(setCookies(asked)).toEqual({});
   });
 
   it("is a page that says nothing waits when no request was kept", async () => {

@@ -163,8 +163,8 @@ without the lookup.
 
 A reader who opens `/authorize` signed out is sent to `/login?next=/authorize`, and the request's
 query waits in a cookie of this host, `__Host-cyris_authorize`: `Secure`, `HttpOnly`,
-`SameSite=Lax`, for `RESUME_TTL_MS` (30 minutes), and only for a query of at most
-`RESUME_MAX_CHARS` (2,048) characters. Nothing of the client is fetched for a visitor with no
+`SameSite=Lax`, for `RESUME_TTL_MS` (30 minutes), and only while the query, as the cookie encodes
+it, is at most `RESUME_MAX_CHARS` (2,048) characters, well under a browser's cookie limit. Nothing of the client is fetched for a visitor with no
 session. The mailed link names `/authorize` and nothing more, since `returnTo` keeps a path alone,
 and it accepts `/authorize` only while the Worker has OAuth. Once signed in, `/authorize` with no
 query takes the cookie's query, clears the cookie, and sends the reader to `/authorize?<query>`,

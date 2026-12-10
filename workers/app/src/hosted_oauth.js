@@ -69,8 +69,9 @@ export const GRANT_TTL_SECONDS = SESSION_TTL_MS / 1000;
 // grade A: a sign-in link lives SIGN_IN_TTL_MS, and the asking comes before it (ADR-0082).
 const RESUME_COOKIE = "__Host-cyris_authorize";
 export const RESUME_TTL_MS = 30 * 60 * 1000;
-// The longest query the cookie holds. A client's request, its CIMD URL, callback, state, PKCE
-// challenge and resource, is a few hundred characters; a cookie holds about four thousand.
+// The longest value the cookie holds: the query as encodeURIComponent writes it, which turns each of
+// the query's own escapes into three characters. A client's request, its CIMD URL, callback, state,
+// PKCE challenge and resource, is a few hundred characters; a cookie holds about four thousand.
 // grade A: far over any client's request, under a browser's cookie limit (ADR-0082).
 export const RESUME_MAX_CHARS = 2048;
 const RESUME_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
@@ -189,7 +190,7 @@ const redirect = (location, headers = new Headers()) => {
   return new Response(null, { status: 302, headers: answer });
 };
 
-const resumeCookie = (query) => `${RESUME_COOKIE}=${encodeURIComponent(query)}; Max-Age=${RESUME_TTL_MS / 1000}; ${RESUME_ATTRIBUTES}`;
+const resumeCookie = (kept) => `${RESUME_COOKIE}=${kept}; Max-Age=${RESUME_TTL_MS / 1000}; ${RESUME_ATTRIBUTES}`;
 const clearedResumeCookie = () => `${RESUME_COOKIE}=; Max-Age=0; ${RESUME_ATTRIBUTES}`;
 
 // The authorization request the resume cookie holds, as a query, or null.
@@ -197,9 +198,10 @@ function resumedQuery(request) {
   for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
     const [name, ...value] = part.trim().split("=");
     if (name !== RESUME_COOKIE) continue;
+    const kept = value.join("=");
+    if (kept.length > RESUME_MAX_CHARS) return null;
     try {
-      const query = new URLSearchParams(decodeURIComponent(value.join("="))).toString();
-      return query && query.length <= RESUME_MAX_CHARS ? query : null;
+      return new URLSearchParams(decodeURIComponent(kept)).toString() || null;
     } catch {
       return null;
     }
@@ -232,9 +234,8 @@ async function authorize(request, deps, head) {
   if (!session) {
     const headers = new Headers();
     if (deps.stale) headers.append("Set-Cookie", clearedSessionCookie());
-    if (method === "GET" && !head && url.search.length > 1 && url.search.length <= RESUME_MAX_CHARS) {
-      headers.append("Set-Cookie", resumeCookie(url.search.slice(1)));
-    }
+    const kept = encodeURIComponent(url.search.slice(1));
+    if (method === "GET" && !head && kept && kept.length <= RESUME_MAX_CHARS) headers.append("Set-Cookie", resumeCookie(kept));
     if (method === "GET") return redirect(`/login?next=${encodeURIComponent(AUTHORIZE_PATH)}`, headers);
     const t = translator("en");
     return page(t, "en", t("oauth.failed_title"), `<p>${escape(t("oauth.signed_out"))}</p>`, { status: 401, headers });
