@@ -5089,7 +5089,7 @@ _CHECKS += [
                     "choose",
                     "",
                     _EN("onboarding.agent_title"),
-                    "Claude on the web,Claude Code",
+                    "Claude on the web,Claude Code,Gemini CLI,Grok Build,Another AI tool",
                 ]
             )
         }), `${{ctx.before}}`);
@@ -5656,6 +5656,8 @@ THIRD_IS_RELOAD = """try {
   performance.getEntriesByType = (type) => type === "navigation"
     ? [{type: visit === 3 ? "reload" : "navigate"}] : real(type);
 } catch {}"""
+OTHER_TITLE = _EN("onboarding.agent_connect", tool=_EN("onboarding.agent_tool_other_name"))
+SETUP_MESSAGE = _EN("mcp_token.setup_message", endpoint=MCP_ENDPOINT, token=MCP_TOKEN)
 A_LETTER = json.dumps({"name": "A letter", "type": "newsletter", "email_match": "a@example.com"})
 
 _CHECKS += [
@@ -5918,6 +5920,81 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         sabotage_preload="""addEventListener("click", (event) => {
           if (event.target.dataset?.copy) event.stopImmediatePropagation();
         }, true);""",
+    ),
+    *(
+        Check(
+            id=f"import-copies-the-{slug}-command-and-its-removal",
+            fixture="hosted-held",
+            path=f"{PAGE}#sources",
+            preload=CLIPBOARD,
+            act=f"""
+                await openImport();
+                await chooseHeld({index});
+                press("o-agent-replace");
+                press("o-agent-replace");
+                await waitFor(() => visible($("#o-agent-command")), "the command");
+                for (const id of ["o-agent-removal", "o-agent-command"]) {{
+                  $(`#o-agent [data-copy="${{id}}"]`).click();
+                  await sleep(50);
+                }}
+            """,
+            script=f"""
+                expect(agentTitle() === "Connect {name}", agentTitle());
+                expect(same(window.__copied, {json.dumps([removal, command])}),
+                  `${{window.__copied}}`);
+                expect(visible($("#o-agent-remove-first")), "the removal is not offered");
+                expect(!visible($("#o-agent-setup")), "the message shows for a tool with a line");
+            """,
+            sabotage="""window.__copied[1] = window.__copied[1].replace("http", "sse");""",
+            receipt=_tokens({"replace": True}),
+        )
+        for index, slug, name, removal, command in (
+            (
+                2,
+                "gemini-cli",
+                "Gemini CLI",
+                "gemini mcp remove cyris --scope user",
+                f"gemini mcp add --transport http --scope user"
+                f' --header "Authorization: Bearer {MCP_TOKEN}" cyris {MCP_ENDPOINT}',
+            ),
+            (
+                3,
+                "grok-build",
+                "Grok Build",
+                "grok mcp remove cyris",
+                f"grok mcp add --transport http cyris {MCP_ENDPOINT}"
+                f' --header "Authorization: Bearer {MCP_TOKEN}"',
+            ),
+        )
+    ),
+    Check(
+        id="import-another-tool-copies-the-setup-message-and-offers-no-replacement",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CLIPBOARD,
+        act="""
+            await openImport();
+            await chooseHeld(4);
+            press("o-agent-replace");
+            press("o-agent-replace");
+            await waitFor(() => visible($("#o-agent-setup")), "the message");
+            $('#o-agent [data-copy="o-agent-setup"]').click();
+            await sleep(50);
+        """,
+        script=f"""
+            expect(agentTitle() === {json.dumps(OTHER_TITLE)}, agentTitle());
+            const [message] = window.__copied;
+            expect(same(window.__copied, [{json.dumps(SETUP_MESSAGE)}]),
+              `${{window.__copied}}`);
+            expect(message.includes("Authorization: Bearer " + {json.dumps(MCP_TOKEN)})
+              && message.includes({json.dumps(MCP_ENDPOINT)})
+              && message.includes("Streamable HTTP"), message);
+            expect(!visible($("#o-agent-again")) && !visible($("#o-agent-remove-first"))
+              && !visible($("#o-agent-command")), "a replacement is offered");
+            expect(visible($("#o-agent-next")), "Next is shut");
+        """,
+        sabotage="""window.__copied[0] = window.__copied[0].replace("Authorization: ", "");""",
+        receipt=_tokens({"replace": True}),
     ),
     Check(
         id="import-does-not-count-a-newsletter",
@@ -6348,11 +6425,14 @@ window.fetch = async (input, init) => {
                   {subtree: true, childList: true, characterData: true, attributes: true});
                 $$("#o-agent details").forEach((el) => { el.open = true; });
                 heard();
-                for (const index of [0, 1]) {
+                for (const index of [0, 1, 2, 3, 4]) {
                   tool(index);
                   await waitFor(() => visible($("#o-agent-next")) || visible($("#o-agent-replace")),
                     "the connection");
-                  if (visible($("#o-agent-replace"))) press("o-agent-replace");
+                  if (visible($("#o-agent-replace"))) {
+                    press("o-agent-replace");
+                    press("o-agent-replace");
+                  }
                   await sleep(100);
                   heard();
                   press("o-agent-back");

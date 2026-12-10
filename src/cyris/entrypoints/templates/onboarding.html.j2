@@ -98,6 +98,7 @@
     .agent-form dt { color: var(--text-dim); }
     .agent-form .key > * { color: var(--accent); font-weight: 600; }
     .agent-steps code { display: block; margin-bottom: var(--s-3); }
+    #o-agent-setup { white-space: pre-wrap; }
     .agent code { font-family: var(--font-mono); overflow-wrap: anywhere; }
     .agent-prompt { width: 100%; padding: var(--s-4) var(--s-5); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); line-height: 1.65; }
     #o-agent-count { color: var(--accent); }
@@ -538,7 +539,7 @@
             </ol>
             <ol class="agent-steps" data-connects="command">
               <li id="o-agent-remove-first">
-                <p>{{ t("onboarding.agent_removal") }}</p>
+                <p id="o-agent-removal-help"></p>
                 <code id="o-agent-removal"></code>
                 <button class="btn secondary" type="button" data-copy="o-agent-removal">{{ t("mcp_token.copy") }}</button>
               </li>
@@ -547,6 +548,14 @@
                 <button class="btn primary" type="button" data-copy="o-agent-command">{{ t("mcp_token.copy") }}</button>
               </li>
               <li><p id="o-agent-run"></p><p>{{ t("onboarding.agent_line_key") }}</p></li>
+            </ol>
+            <ol class="agent-steps" data-connects="message">
+              <li>
+                <p>{{ t("onboarding.agent_setup_help") }}</p>
+                <code id="o-agent-setup"></code>
+                <button class="btn primary" type="button" data-copy="o-agent-setup">{{ t("mcp_token.copy") }}</button>
+                <p class="small">{{ t("onboarding.agent_setup_private") }}</p>
+              </li>
             </ol>
             <details class="more" id="o-agent-trouble" data-connects="page">
               <summary>{{ t("onboarding.agent_trouble") }}</summary>

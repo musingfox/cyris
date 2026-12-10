@@ -1433,7 +1433,8 @@ are Basics, Sources, Votes and First issue. Basics saves through the settings
 page's own routes: the output language into the tenant, the time zone and the hours into the
 registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
-their AI tool in a dialog and confirms what it added over MCP
+their AI tool in a dialog (Claude on the web, Claude Code, Gemini CLI, Grok Build, or another AI tool
+that is sent a message to connect itself) and confirms what it added over MCP
 ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
 the sources and the lane of each, `skim` or `read`. Picking by hand stays open until the
 tenant's first issue; First issue offers the dialog too, while the issue is made. A pick by hand is saved with the catalog's own tags
@@ -1488,7 +1489,11 @@ To check it in a browser, on the trial, after a deploy that built the page:
 8. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
    `READER_URL/onboarding#first-issue` goes to the issue.
 9. As another new reader, on Sources press Discover from my AI tool, choose one, connect
-   it and send it the message. When it has added the feeds, the dialog lists them
+   it and send it the message. The buttons read Claude on the web, Claude Code, Gemini CLI, Grok
+   Build and Another AI tool. The two CLIs' lines are `gemini mcp add --transport http --scope user
+   --header "Authorization: Bearer <token>" cyris <endpoint>` and `grok mcp add --transport http
+   cyris <endpoint> --header "Authorization: Bearer <token>"`, each with its own `remove` line for
+   a replaced token; Another AI tool shows a message to paste instead of a line. When it has added the feeds, the dialog lists them
    within a few seconds; Confirm opens Votes.
 10. In the browser's console, no script, style or fetch of the page was refused by its policy.
 
@@ -1631,8 +1636,9 @@ tenant and counts, never an address or a name.
 **The reader's own page.** Signed in, Settings > Account > `AI tool access (MCP)` shows whether
 the digest has a token and when it was made, never the token, and says a token from before ADR-0076
 reads issues only until it is replaced. `Create token` makes one and shows
-it once, with the line that connects Claude Code, the MCP URL for a claude.ai connector and a `Copy` beside each. `Done`, a reload or
-leaving the page drops it for good. `Replace token` and `Revoke token` each ask for a second press
+it once, with the line that connects Claude Code, the MCP URL for a claude.ai connector, and the message
+to paste to any other AI tool, which holds the MCP URL and the token and asks the tool to add the server itself, and a `Copy` beside
+each. `Done`, a reload or leaving the page drops it for good. `Replace token` and `Revoke token` each ask for a second press
 within three seconds, beside a line saying the token in use stops at once. A token is made only
 for an `active` tenant, though a paused tenant's reader may revoke one. While a reader's deletion
 is pending, the field is unreachable like every setting. To check it on the trial account, as

@@ -20,8 +20,10 @@ const VIEWS = ["choose", "connect", "ask", "confirm"];
 // The AI tools the dialog offers: what each one's button says, what the other screens call it, and how it connects.
 // A "page" tool has a page of its own, at `page(endpoint)`, where the token is pasted, and `place`
 // is where it lists what is connected, `next` and `add` its dialog's buttons and `form` that dialog's
-// fields and what goes in each, null for the key; a "command" tool is connected by the line the server answers
-// with the token, and disconnected by `removal`.
+// fields and what goes in each, null for the key; a "command" tool is connected by one line and
+// disconnected by `removal`, which `removalHelp` introduces: `line(endpoint, token)`, or the one the
+// server answers with the token when it has none; a "message" tool has no line, and is sent a
+// message that asks it to connect itself.
 const TOOLS = [
   {
     label: t("onboarding.agent_tool_claude_web"),
@@ -45,6 +47,33 @@ const TOOLS = [
     connects: "command",
     // The name and the scope of the server's own line (`connectCommand` in hosted_mcp.js), which names no scope.
     removal: "claude mcp remove cyris",
+    removalHelp: t("onboarding.agent_removal"),
+  },
+  {
+    label: t("onboarding.agent_tool_gemini_cli"),
+    name: t("onboarding.agent_tool_gemini_cli"),
+    connects: "command",
+    // https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
+    // The scope is stated: its default is the project, and a server there is gone from every other folder.
+    line: (endpoint, token) =>
+      `gemini mcp add --transport http --scope user --header "Authorization: Bearer ${token}" cyris ${endpoint}`,
+    removal: "gemini mcp remove cyris --scope user",
+    removalHelp: t("onboarding.agent_removal_user"),
+  },
+  {
+    label: t("onboarding.agent_tool_grok_build"),
+    name: t("onboarding.agent_tool_grok_build"),
+    connects: "command",
+    // https://docs.grok.com/build/cli/reference
+    line: (endpoint, token) =>
+      `grok mcp add --transport http cyris ${endpoint} --header "Authorization: Bearer ${token}"`,
+    removal: "grok mcp remove cyris",
+    removalHelp: t("onboarding.agent_removal_user"),
+  },
+  {
+    label: t("onboarding.agent_tool_other"),
+    name: t("onboarding.agent_tool_other_name"),
+    connects: "message",
   },
 ];
 
@@ -104,6 +133,8 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   let issuing = null;
   // Whether a token was asked for and never reached the page: it may be held, yet no tool has it.
   let lost = false;
+  // The line the server answered, which is Claude Code's: a tool with a `line` builds its own.
+  let served = "";
   const connected = () => Boolean(endpoint || token?.manages_sources);
   let baseline = storedBaseline();
   // The imported sources' rows by name, and the names that have already opened the confirm view.
@@ -194,6 +225,8 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   function clearToken() {
     $("o-agent-token").textContent = "";
     $("o-agent-command").textContent = "";
+    $("o-agent-setup").textContent = "";
+    served = "";
     endpoint = null;
   }
 
@@ -228,6 +261,10 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     dialog.querySelectorAll("[data-connects]").forEach((part) => { part.hidden = part.dataset.connects !== tool.connects; });
     $("o-agent-again").textContent = t("onboarding.agent_again", {tool: tool.name, place: tool.place ?? ""});
     $("o-agent-removal").textContent = tool.removal ?? "";
+    $("o-agent-removal-help").textContent = tool.removalHelp ?? "";
+    const key = $("o-agent-token").textContent;
+    $("o-agent-command").textContent = endpoint && tool.connects === "command" ? tool.line?.(endpoint, key) ?? served : "";
+    $("o-agent-setup").textContent = endpoint && tool.connects === "message" ? t("mcp_token.setup_message", {endpoint, token: key}) : "";
     $("o-agent-open").textContent = t("onboarding.agent_open", {tool: tool.name});
     $("o-agent-continue").textContent = t("onboarding.agent_continue", {tool: tool.name, button: tool.next ?? ""});
     $("o-agent-fill").textContent = t("onboarding.agent_fill", {button: tool.add ?? ""});
@@ -285,7 +322,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
       const made = await post("/api/account/mcp", {replace});
       if (mine !== opened) return;
       $("o-agent-token").textContent = made.token;
-      $("o-agent-command").textContent = made.command;
+      served = made.command;
       $("o-agent-again").hidden = $("o-agent-remove-first").hidden = !made.replaced;
       lost = false;
       endpoint = made.endpoint;

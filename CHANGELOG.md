@@ -45,6 +45,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
   field says, before a token is replaced, that a connector must then be removed and added again and
   that a Team or Enterprise plan shares the one token across the organization.
+- On a hosted deployment, the wizard's dialog for importing sources from the reader's AI tool also
+  offers Gemini CLI and Grok Build, each with its own command (and the command that removes a
+  replaced connection), and Another AI tool, which shows a message to paste to the tool so it adds
+  the server itself. The settings page's new-token panel shows the same message with a `Copy`.
 - On a hosted deployment, `get_digest` takes one optional time, `at`, an ISO 8601 date-time (with an
   offset or `Z` that instant, without one the tenant's clock, omitted now), and answers the newest
   issue saved at or before it. An agent that calls it every day, with no argument or with the
