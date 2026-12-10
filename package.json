@@ -8,6 +8,7 @@
     "deploy:website": "bun --env-file=.env x wrangler pages deploy --cwd website --branch main"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.2",
     "jose": "6.2.12"
   },
   "devDependencies": {

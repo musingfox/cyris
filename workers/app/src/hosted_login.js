@@ -40,6 +40,8 @@ import {
 } from "./hosted_session.js";
 
 export const LOGIN_PATHS = new Set(["/login", "/login/confirm", "/logout"]);
+// The OAuth consent page (hosted_oauth.js), which a sign-in it sent the reader to returns to.
+export const AUTHORIZE_PATH = "/authorize";
 
 // The tenant's own language is in its database, which no one signed out may read, so the
 // sign-in, its pages and its mail, is worded in English.
@@ -61,13 +63,15 @@ const escape = (text) =>
 const MINUTES = String(SIGN_IN_TTL_MS / 60_000);
 
 // Where a sign-in returns to: `next`, when it is a page of the reader site on `origin` (the
-// settings page, the onboarding wizard, or a path of the site's own shape, hosted_pages.js
-// `isSitePath`), else `/`.
-// Another host, `//host`, a full URL and any path no page has fall back, so the sign-in is never
-// an open redirect and a mail carries no path a stranger chose but a page's.
-export function returnTo(next, origin) {
+// settings page, the onboarding wizard, a path of the site's own shape, hosted_pages.js
+// `isSitePath`, or, with `authorize`, while the Worker has OAuth, the consent page), else `/`.
+// Another host, `//host`, a full URL and any path no page has fall back, and only the path is kept,
+// never a query, so the sign-in is never an open redirect and a mail carries no path a stranger
+// chose but a page's. The consent page's request waits in a cookie of its own (hosted_oauth.js).
+export function returnTo(next, origin, { authorize = false } = {}) {
   const { pathname } = new URL(returnPath(next, origin), origin);
-  return pathname === SHARED_PAGE || pathname === ONBOARDING_PAGE || isSitePath(pathname) ? pathname : "/";
+  const page = pathname === SHARED_PAGE || pathname === ONBOARDING_PAGE || isSitePath(pathname) || (authorize && pathname === AUTHORIZE_PATH);
+  return page ? pathname : "/";
 }
 
 // `next` as a query string, for a page other than `/`.
@@ -78,9 +82,9 @@ const nextField = (next) => (next === "/" ? "" : `<input name="next" type="hidde
 // return to in the query (`returnTo`), the form to ask again, and the privacy policy and terms
 // (hosted_legal.js), each an absolute URL on the reader host, in a text part and an HTML part. An
 // invitation, the operator's alone, has its own subject and words. A reply goes to the operator's
-// support address, the one the legal pages name, never to the sender.
-export function signInMail({ to, domain, token, next = "/", invitation = false }) {
-  const link = `https://${domain}/login/confirm${nextQuery(returnTo(next, `https://${domain}`))}#${token}`;
+// support address, the one the legal pages name, never to the sender. `authorize` is `returnTo`'s.
+export function signInMail({ to, domain, token, next = "/", invitation = false, authorize = false }) {
+  const link = `https://${domain}/login/confirm${nextQuery(returnTo(next, `https://${domain}`, { authorize }))}#${token}`;
   return { to, replyTo: LEGAL.contacts.support, ...signInMessage({ link, domain, invitation, tag: LANGUAGE }) };
 }
 
@@ -92,8 +96,8 @@ export function signInMail({ to, domain, token, next = "/", invitation = false }
 // whose first sign-in makes one (ADR-0064), `{refused}` when the registry issued none (an address off
 // the list, or a reader's ask within the gap or past a cap on asking), or `{error}` when the
 // Worker cannot mail or the mail was refused. The token exists only here and in the mail; an
-// error names the binding's code, never the token or the address.
-export function createSignIn({ issue, mail, from, domain }) {
+// error names the binding's code, never the token or the address. `authorize` is `returnTo`'s.
+export function createSignIn({ issue, mail, from, domain, authorize = false }) {
   return async (rawEmail, { invitation = false, next = "/" } = {}) => {
     const unset = [!mail && "MAIL binding", !from && "CYRIS_HOSTED_MAIL_FROM", !domain && "CYRIS_STORE_HOSTED_READER_HOST"];
     if (unset.some(Boolean)) return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so no link can be mailed` };
@@ -107,7 +111,7 @@ export function createSignIn({ issue, mail, from, domain }) {
       return { refused: issued.refused };
     }
     try {
-      await mail.send({ ...signInMail({ to: email, domain, token, next, invitation }), from });
+      await mail.send({ ...signInMail({ to: email, domain, token, next, invitation, authorize }), from });
     } catch (error) {
       const code = String(error?.code ?? error?.name ?? "unknown error");
       console.error("sign-in mail not sent:", code);
@@ -118,8 +122,9 @@ export function createSignIn({ issue, mail, from, domain }) {
 }
 
 // The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. No web
-// font: the page's policy loads nothing from another site, so it keeps the system faces.
-const STYLE =
+// font: the page's policy loads nothing from another site, so it keeps the system faces. The OAuth
+// consent page (hosted_oauth.js) is the same card.
+export const STYLE =
   ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
   "--glow-primary:0 0 28px -8px color-mix(in srgb, var(--accent) 50%, transparent);--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
@@ -217,11 +222,13 @@ async function formOf(request) {
 }
 
 // Answers a request on one of LOGIN_PATHS. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
-// `redeem(codeHash, sessionHash)` (the registry's `redeemSignIn`) and `endSession(sessionHash)`.
+// `redeem(codeHash, sessionHash)` (the registry's `redeemSignIn`), `endSession(sessionHash)`, and
+// `authorize`, whether the Worker has OAuth, so a sign-in may return to the consent page.
 export async function handleLogin(request, deps) {
   const url = new URL(request.url);
   const path = url.pathname;
-  const next = returnTo(url.searchParams.get("next"), url.origin);
+  const pages = { authorize: deps.authorize === true };
+  const next = returnTo(url.searchParams.get("next"), url.origin, pages);
   const method = request.method === "HEAD" ? "GET" : request.method;
   if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm(), { status: 405 });
   if (method === "POST" && crossSite(request)) return refused();
@@ -233,7 +240,7 @@ export async function handleLogin(request, deps) {
     const form = await formOf(request);
     const email = normalEmail(form.get("email"));
     if (isEmail(email)) {
-      const back = returnTo(form.get("next"), url.origin);
+      const back = returnTo(form.get("next"), url.origin, pages);
       deps.waitUntil(deps.signIn(email, { next: back }).catch((error) => console.error("sign-in failed:", String(error?.message ?? error))));
     }
     return page(t("sign_in.title"), `<p>${escape(t("sign_in.sent", { minutes: MINUTES }))}</p>${askAgain()}`);
@@ -256,7 +263,7 @@ export async function handleLogin(request, deps) {
     if (!redeemed) {
       return page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400 });
     }
-    return redirect(returnTo(form.get("next"), url.origin), sessionCookie(session));
+    return redirect(returnTo(form.get("next"), url.origin, pages), sessionCookie(session));
   }
 
   // /logout

@@ -18,6 +18,8 @@ decision-makers: ""
 > its link, the schedule and the next issue, so the answer is not only what the digest page shows.
 > The rest of this ADR still stands.
 
+> Amended by [ADR-0082](0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md) (2026-12-10): while the hosted Worker has its `OAUTH_KV` binding, `/mcp` also takes an OAuth grant's token, which opens what a token that manages sources opens, and every 401 names the OAuth metadata (`resource_metadata`) beside `realm="cyris"`. The bearer token itself is unchanged.
+
 ## Context and Problem Statement
 
 A hosted reader may want their own AI tool, such as Claude Code, to read their digest. The tool

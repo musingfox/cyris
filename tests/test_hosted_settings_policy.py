@@ -170,6 +170,18 @@ def test_the_sign_in_pages_tokens_are_the_specs() -> None:
     assert "border-radius:var(--r-tag)" in sheet
 
 
+# The OAuth consent page is the sign-in card, with the one token more its secondary button needs.
+def test_the_consent_pages_own_tokens_are_the_specs() -> None:
+    declared = dict(re.findall(r"(--[\w-]+):\s*([^;}\n]+?)\s*;", TOKENS.read_text("utf-8")))
+    source = (WORKER / "hosted_oauth.js").read_text("utf-8")
+    sheet = source.split("const CONSENT_STYLE =", 1)[1].split(";\n", 1)[0]
+    used = dict(re.findall(r"(--[\w-]+):([^;}]+)", sheet.split("}", 1)[0]))
+
+    assert used
+    assert used == {name: declared[name] for name in used}
+    assert "import { AUTHORIZE_PATH, STYLE }" in source
+
+
 # The sign-in mail's dark colours and shared spacing, in one `const TOKENS`; its light colours are
 # email_palette.json's, which it imports.
 def test_the_sign_in_mails_tokens_are_the_specs() -> None:

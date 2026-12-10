@@ -174,11 +174,33 @@ def test_only_the_hosted_file_limits_the_mcp_endpoint_by_the_binding_it_reads() 
     [name] = re.findall(r'^export const MCP_LIMIT = "(\w+)";', _js("hosted_mcp.js"), re.M)
 
     assert "ratelimits" not in default
-    [limit] = hosted["ratelimits"]
-    assert limit["name"] == name
+    [limit] = [limit for limit in hosted["ratelimits"] if limit["name"] == name]
     assert int(limit["namespace_id"]) > 0
     assert limit["simple"]["period"] in (10, 60)
     assert "env[MCP_LIMIT]" in _js("hosted.js")
+
+
+def test_only_the_hosted_file_binds_the_oauth_store_the_library_reads() -> None:
+    """OAuth for the MCP endpoint (ADR-0082) keeps its grants in a KV namespace of the hosted file
+    alone, by the one name the library reads, its client lookups need the flag that sends a fetch
+    to this zone through the front door, and its open routes have a rate limit of their own;
+    production has none of them."""
+    default, hosted = _toml("wrangler.toml"), _toml("wrangler.hosted.toml")
+    [name] = re.findall(r'^export const OAUTH_KV = "(\w+)";', _js("hosted_oauth.js"), re.M)
+    [limited] = re.findall(r'^export const OAUTH_LIMIT = "(\w+)";', _js("hosted_oauth.js"), re.M)
+    limits = {limit["name"]: limit for limit in hosted["ratelimits"]}
+
+    assert "kv_namespaces" not in default
+    assert hosted["kv_namespaces"] == [{"binding": name}]
+    assert name == "OAUTH_KV"
+    assert "global_fetch_strictly_public" in hosted["compatibility_flags"]
+    assert "global_fetch_strictly_public" not in default.get("compatibility_flags", [])
+    assert "clientRegistrationEndpoint:" not in _js("hosted_oauth.js")
+    assert "clientIdMetadataDocumentFallback: false" in _js("hosted_oauth.js")
+    assert limits[limited]["simple"]["period"] in (10, 60)
+    namespaces = [int(limit["namespace_id"]) for limit in limits.values()]
+    assert len(set(namespaces)) == len(namespaces)
+    assert "env[OAUTH_LIMIT]" in _js("hosted.js")
 
 
 def test_the_sign_in_sender_is_one_name_from_the_runbook_to_the_worker() -> None:

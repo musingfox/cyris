@@ -27,6 +27,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment whose Worker binds `OAUTH_KV`, an AI tool that takes only OAuth can connect
+  to `/mcp` once the reader, signed in, allows it at `/authorize`, and then does what a token that
+  manages sources does: reads the digest, lists sources and adds them. It stops when that sign-in
+  ends or the tenant is not active, at `/mcp` and at its next refresh. Clients register by a Client
+  ID Metadata Document; there is no dynamic registration. `/oauth/token` and `/authorize` are
+  limited per client address by the `OAUTH_LIMIT` binding. While OAuth is on, `/mcp`'s 401 names its
+  metadata. The MCP token is unchanged, and without the binding nothing changes (ADR-0082).
 - On a hosted deployment, each tenant keeps a record of how its reader reads: when an issue was
   opened, how long it was on screen, which of the three layers were reached and finished, how many
   links were opened, and each issue an AI tool read over MCP. It holds no address. A de-identified
