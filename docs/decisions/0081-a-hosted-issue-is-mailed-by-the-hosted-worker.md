@@ -55,8 +55,11 @@ the sender, the headers nor when a mail goes.
   (`adapters/store/hosted_schema.sql`), keyed by the issue's date and period. The table has no
   column for a recipient, a sender or a header. A rerun overwrites its row. A mail that cannot be
   laid out or stored is logged and recorded in the run's summary, and the run goes on.
-* **No cost in a hosted mail.** The operator pays for a hosted run, so its mail does not print the
-  run's cost (`render_digest_email(show_cost=False)`). A self-hosted mail is unchanged.
+* **No LLM information in a hosted mail.** The operator pays for a hosted run and pins its
+  provider and key, so its mail prints no tokens, no API calls and no cost, and a degraded issue's
+  notice does not send the reader to Settings to check a provider and key; it says the issue shows
+  excerpts in place of summaries (`show_llm_info=False` on `build_digest_mail` and
+  `render_digest_email`). A self-hosted mail is unchanged.
 * **The Worker.** Once the registry records a run `done` on its container's exit 0, the tenant's
   run object (`TenantContainer`) reads that issue's row by the date and period the registry's run
   names, and mails it through `MAIL` to each of the tenant's members, one message an address, with
@@ -119,9 +122,9 @@ but the operator's own tenant is mailed:
 ### Confirmation
 
 `tests/test_hosted_run_wiring.py` holds that a hosted run stores the self-hosted mail's own parts
-without the cost, and that a self-hosted run stores none. `tests/test_hosted_config.py` holds that
-no container is handed the binding, the sender or the pilot, and that `digest_mails` has only the
-five columns. `workers/app/test/hosted_issue_mail.test.js` holds that the Worker mails the stored
+without the LLM information, that a self-hosted mail keeps it, and that a self-hosted run stores
+none. `tests/test_hosted_config.py` holds that no container is handed the binding, the sender or
+the pilot, and that `digest_mails` has only the five columns. `workers/app/test/hosted_issue_mail.test.js` holds that the Worker mails the stored
 parts unchanged to the members alone, skips an issue with no stored mail, and logs no address;
 `workers/app/test/hosted.test.js` that a run is mailed only once it is recorded `done`.
 

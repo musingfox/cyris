@@ -27,6 +27,7 @@ import pytest
 import respx
 import typer
 from fakes import TEST_SETTINGS, FakeLLM, SqliteD1, load_files, seed_d1_settings
+from markupsafe import escape
 from test_run_digest import FakeSource
 from test_tenant_gateway import FakeGateway
 from typer.testing import CliRunner
@@ -51,6 +52,7 @@ from cyris.adapters.mail import build_digest_mail
 from cyris.adapters.output import html_digest, publish
 from cyris.adapters.output.email_digest import render_digest_email
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS, HostedPages
+from cyris.adapters.output.html_digest import PROJECT_URL
 from cyris.adapters.run_alert import reader_alert_message
 from cyris.adapters.store import tenant_gateway
 from cyris.adapters.store.d1 import D1Client, apply_schema
@@ -58,6 +60,7 @@ from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.adapters.store.tenant_gateway import GatewayD1Client, apply_hosted_schema
 from cyris.domain.models import Article, ArticleState, DigestContent, Lane, UsageStats
 from cyris.entrypoints.cli import app
+from cyris.i18n import translator
 from cyris.service_layer import run_digest as run_digest_module
 from cyris.service_layer.alerts import RunAlert
 from cyris.service_layer.run_digest import RunOptions, run_digest
@@ -687,11 +690,14 @@ async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_reade
     assert [call["digest_url"] for call in sent] == [digest_url]
     assert [call["publish_failed"] for call in sent] == [False]
     # The issue's mail is in the tenant's database, the self-hosted mail's own subject, text and
-    # HTML for this issue, laid out for the reader site's links, and with no cost (ADR-0081).
+    # HTML for this issue, laid out for the reader site's links, and with no LLM information
+    # (ADR-0081).
     content = DigestContent.model_validate_json(issue["content"])
-    subject, text = build_digest_mail(content, digest_url, raw_page=True, links=READER_SITE_LINKS)
+    subject, text = build_digest_mail(
+        content, digest_url, raw_page=True, links=READER_SITE_LINKS, show_llm_info=False
+    )
     html = render_digest_email(
-        content, digest_url, raw_page=True, links=READER_SITE_LINKS, show_cost=False
+        content, digest_url, raw_page=True, links=READER_SITE_LINKS, show_llm_info=False
     )
     [mail] = gateway.db.query("SELECT * FROM digest_mails").rows
     assert mail == {
@@ -1400,25 +1406,64 @@ def _priced_issue() -> DigestContent:
     )
 
 
-async def test_a_hosted_mail_is_stored_without_the_runs_cost_and_a_self_hosted_one_keeps_it() -> (
-    None
-):
-    """The operator pays for a hosted run, so its reader's mail prints no cost (ADR-0081); the
-    self-hosted mail, laid out by the same code, prints it as it did."""
+def _llm_info_lines(content: DigestContent, language: str) -> dict[str, str]:
+    """What a self-hosted mail says about its run's LLM, from the catalog, for a priced issue."""
+    t = translator(language)
+    link = {"link": ("a", {"href": PROJECT_URL})}
+    return {
+        "footer": t(
+            "mail.generated_by_cost",
+            tokens=content.usage.total_tokens,
+            calls=content.usage.api_calls,
+            cost=f"{content.usage.estimated_cost:.4f}",
+            elements=link,
+        ),
+        "degraded": t("issue.degraded"),
+    }
+
+
+async def test_a_hosted_mail_names_no_llm_information() -> None:
+    """The reader of a hosted mail neither pays for the run nor sets its provider (ADR-0081): the
+    mail has no tokens, calls or cost, and a degraded notice that does not point to Settings."""
     content = _priced_issue()
-    assert content.usage.estimated_cost is not None
-    cost = f"{content.usage.estimated_cost:.4f}"
+    language = content.output_language or "en"
+    said = _llm_info_lines(content, language)
+    t = translator(language)
     db = SqliteD1()
     apply_hosted_schema(db)
-    url = f"https://{DOMAIN}/20261210-1"
 
-    outcome = await keep_digest_mail(db, content, url, links=READER_SITE_LINKS)
+    outcome = await keep_digest_mail(
+        db, content, f"https://{DOMAIN}/20261210-1", degraded=True, links=READER_SITE_LINKS
+    )
 
     assert outcome == MAIL_KEPT
-    [mail] = db.query("SELECT subject, text, html FROM digest_mails").rows
-    assert cost not in mail["html"] and cost not in mail["text"]
-    assert cost in render_digest_email(content, url, links=READER_SITE_LINKS)
-    assert render_digest_email(content, url, show_cost=True) == render_digest_email(content, url)
+    [kept] = db.query("SELECT subject, text, html FROM digest_mails").rows
+    assert str(escape(t("mail.degraded"))) in kept["html"]
+    assert t("mail.degraded") in kept["text"]
+    for part in (kept["html"], kept["text"]):
+        assert said["footer"] not in part
+        assert str(escape(said["degraded"])) not in part
+        assert said["degraded"] not in part
+    footer = t("mail.generated_by", elements={"link": ("a", {"href": PROJECT_URL})})
+    assert footer in kept["html"]
+
+
+def test_a_self_hosted_mail_keeps_its_llm_information() -> None:
+    content = _priced_issue()
+    language = content.output_language or "en"
+    said = _llm_info_lines(content, language)
+    url = f"https://{DOMAIN}/20261210-1"
+
+    html = render_digest_email(content, url, degraded=True, links=READER_SITE_LINKS)
+    _, text = build_digest_mail(content, url, degraded=True, links=READER_SITE_LINKS)
+
+    assert said["footer"] in html
+    assert str(escape(said["degraded"])) in html
+    assert said["degraded"] in text
+    assert translator(language)("mail.degraded") not in text
+    assert render_digest_email(content, url, show_llm_info=True) == render_digest_email(
+        content, url
+    )
 
 
 async def test_a_hosted_mail_that_cannot_be_stored_fails_soft_and_a_rerun_overwrites_it() -> None:

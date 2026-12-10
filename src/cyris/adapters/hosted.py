@@ -152,14 +152,23 @@ async def keep_digest_mail(
     """Store the issue's mail in the tenant's database, for the hosted Worker to send.
 
     The subject, text and HTML are `send_digest_mail`'s own, from `build_digest_mail` and
-    `render_digest_email`, but for the cost, which the reader does not pay (ADR-0081). It takes
+    `render_digest_email`, but for what the run's LLM used and where it is set, which the reader
+    neither pays for nor chooses: no tokens, calls or cost, and a degraded notice that does not send
+    them to a provider setting (ADR-0081). It takes
     what `send_digest_mail` takes but the recipient and the sender, which the Worker alone
     decides. Never raises: a mail that cannot be laid out or stored is logged and returned as
     failed, and the run's record stands.
     """
     try:
         subject, text = build_digest_mail(
-            content, digest_url, publish_failed, raw_page, degraded, language=language, links=links
+            content,
+            digest_url,
+            publish_failed,
+            raw_page,
+            degraded,
+            language=language,
+            links=links,
+            show_llm_info=False,
         )
         html = render_digest_email(
             content,
@@ -169,7 +178,7 @@ async def keep_digest_mail(
             degraded,
             language=language,
             links=links,
-            show_cost=False,
+            show_llm_info=False,
         )
         client.query(_KEEP_MAIL, [content.date, content.period, subject, text, html])
     except Exception as e:

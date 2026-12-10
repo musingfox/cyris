@@ -66,14 +66,15 @@ def render_digest_email(
     *,
     language: str = "",
     links: SiteLinks = SITE_LINKS,
-    show_cost: bool = True,
+    show_llm_info: bool = True,
 ) -> str:
     """The issue as one self-contained HTML document with absolute links only.
 
     Worded in the issue's `output_language`, or `language`, the current setting, when the
     issue stored none. `links` is where the issue's site keeps its raw page and archive.
-    `show_cost` False leaves the run's cost out of the footer, as a hosted tenant's mail does: the
-    operator, not the reader, pays for the run (ADR-0081).
+    `show_llm_info` False leaves out what the run's LLM used (tokens, calls, cost) and the notice's
+    pointer to the provider and key, as a hosted tenant's mail does: the operator, not the reader,
+    pays for the run and pins its provider (ADR-0081).
     """
     site = _site_of(digest_url) if digest_url else ""
     raw_url = raw_page_url(content, digest_url, raw_page, links)
@@ -93,7 +94,7 @@ def render_digest_email(
         archive_url=archive_url(site, links) if site else "",
         publish_failed=publish_failed,
         degraded=degraded,
-        show_cost=show_cost,
+        show_llm_info=show_llm_info,
         tok=dark,
         light={**dark, **{name: Markup(value) for name, value in LIGHT_PALETTE.items()}},
         dark=dark,

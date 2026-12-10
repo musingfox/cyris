@@ -80,12 +80,14 @@ def build_digest_mail(
     *,
     language: str = "",
     links: SiteLinks = SITE_LINKS,
+    show_llm_info: bool = True,
 ) -> tuple[str, str]:
     """The subject and plain-text body: Tracking, Stories and Topics, as the HTML part has them.
 
     Glance is listed only when those three are empty (`Layers.mail_water`).
 
     Worded as the HTML part is: in the issue's language, else `language`, the current setting.
+    `show_llm_info` False words a degraded notice without the pointer to the provider and key.
     """
     t = translator(issue_language(content, language))
     title = t("mail.subject", issue=issue_name(t, content.date, content.started_at))
@@ -95,7 +97,7 @@ def build_digest_mail(
     elif publish_failed:
         lines.append(t("mail.publish_failed_text"))
     if degraded:
-        lines += ["", t("issue.degraded")]
+        lines += ["", t("issue.degraded") if show_llm_info else t("mail.degraded")]
     lines += [
         "",
         t(
