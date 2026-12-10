@@ -26,7 +26,7 @@ import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
-import { alertOperator, failureAlert, waitlistAlert } from "./hosted_alerts.js";
+import { alertOperator, failureAlert, mailAlertThrottle, mailFailureAlert, mailTenant, waitlistAlert } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
 import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
 import { injectFeedback } from "./hosted_feedback.js";
@@ -134,8 +134,24 @@ async function setUpTenant({ tenant, created }) {
 }
 
 // The account mails go through the Email Service binding, from the sign-in's sender, with links
-// on the reader host (hosted_account.js).
-const accountMailer = () => createMailer({ mail: env.MAIL, from: env.CYRIS_HOSTED_MAIL_FROM, domain: env[READER_HOST] });
+// on the reader host (hosted_account.js). A mail that fails is told to the operator, the post handed
+// to `defer`, the invocation's waitUntil or the tick's own list of what it waits on.
+const accountMailer = (defer) =>
+  createMailer({
+    mail: env.MAIL,
+    from: env.CYRIS_HOSTED_MAIL_FROM,
+    domain: env[READER_HOST],
+    alert: mailAlert(defer),
+  });
+
+// `alert(kind, tenant, cause)` for createSignIn and createMailer: one alert through `alertOperator`,
+// which never throws, handed to `defer` so it does not delay the mail's answer. The same kind,
+// cause and tenant post once per MAIL_ALERT_WINDOW_MS (hosted_alerts.js): `/login` is public and
+// the tick retries a failed reminder, so a standing fault would otherwise post on every one.
+const mailAlert = (defer) => (kind, tenant, cause) => {
+  if (!mailAlertThrottle.allow(JSON.stringify([kind, cause, tenant ?? null]))) return;
+  defer(alertOperator(env, mailTenant(tenant), mailFailureAlert(kind, cause)));
+};
 
 // One poll of `tenant`'s buffer through `call`, which counts it, and what it did; a failed one is
 // logged, told to the operator and answers its error. A poll refused for a migration step that
@@ -221,8 +237,9 @@ const hosted = {
       from: env.CYRIS_HOSTED_MAIL_FROM,
       domain: env[READER_HOST],
       authorize: oauth !== null,
+      alert: mailAlert((post) => ctx.waitUntil(post)),
     });
-    const send = accountMailer();
+    const send = accountMailer((post) => ctx.waitUntil(post));
     const askLink = createAccountLinks({
       issue: (tenant, email, purpose, codeHash) => registry().issueAccountLink(tenant, email, purpose, codeHash),
       send,
@@ -396,7 +413,7 @@ const hosted = {
         // The mail that the grace period has started goes to the address that confirmed it.
         deletionStarted: async ({ tenant, email, row }) => {
           const tag = await tenantLanguage(tenant);
-          return send((domain) => deletionMail({ to: email, tag, domain, row }));
+          return send((domain) => deletionMail({ to: email, tag, domain, row }), { kind: "deletion_pending", tenant });
         },
         waitUntil: (promise) => ctx.waitUntil(promise),
         cancel: (tenant) => registry().cancelDeletion(tenant),
@@ -541,6 +558,7 @@ const hosted = {
 // whose deletion is pending, its reminder, or its deletion once it is due.
 async function settleDeletions(registry) {
   const now = new Date();
+  const alerts = [];
   const deps = {
     recordAccess: (access) => registry.recordAccess(access),
     deleteDue: (tenant, access) => registry.deleteDueTenant(tenant, access),
@@ -548,12 +566,14 @@ async function settleDeletions(registry) {
     tenant: (tenant) => registry.tenant(tenant),
     members: (tenant) => registry.members(tenant),
     language: tenantLanguage,
-    send: accountMailer(),
+    send: accountMailer((post) => alerts.push(post)),
     reminded: (tenant) => registry.deletionReminded(tenant),
   };
   const unerased = (await registry.tenants({ status: DELETED })).filter((row) => !row.erased_at);
   await settleEach(unerased, "unfinished erase", (row) => finishErase(row, deps));
   await settleEach(await registry.tenants({ status: PENDING_DELETION }), "pending deletion", (row) => settleDeletion(row, now, deps));
+  // The alerts of reminders that were not sent; alertOperator never throws, so none fails this.
+  await Promise.allSettled(alerts);
 }
 
 // `settle(row)` for each of `rows`, one after another, what it did logged as `what`. One tenant's

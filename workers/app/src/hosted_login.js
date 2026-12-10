@@ -92,15 +92,32 @@ export function signInMail({ to, domain, token, next = "/", invitation = false, 
 // {invitation})` (the registry's `issueSignIn`) and mails it from `from` through `mail`, the Email
 // Service binding, to return to `next` (`returnTo`). `invitation` is the operator's invite route
 // alone; /login never sets it. It changes the mail's words, never the link.
+// `alert(kind, tenant, cause)`, optional, tells the operator of a send that failed, `kind` the mail's
+// (`sign_in` or `invitation`), `tenant` null while none is known, `cause` `unset` or `send_failed`
+// (hosted_alerts.js `mailFailureAlert`). It names neither the address, the link nor the token, and
+// is not awaited, so the answer is the same whether or not it posts, and the wiring posts a repeat
+// of the same alert once a window (hosted.js `mailAlert`); a registry's refusal is no failure and
+// tells no one.
 // Answers `{sent, tenant, expires_at}`, `tenant` null for an address invited with no tenant yet,
 // whose first sign-in makes one (ADR-0064), `{refused}` when the registry issued none (an address off
 // the list, or a reader's ask within the gap or past a cap on asking), or `{error}` when the
 // Worker cannot mail or the mail was refused. The token exists only here and in the mail; an
 // error names the binding's code, never the token or the address. `authorize` is `returnTo`'s.
-export function createSignIn({ issue, mail, from, domain, authorize = false }) {
+export function createSignIn({ issue, mail, from, domain, alert, authorize = false }) {
   return async (rawEmail, { invitation = false, next = "/" } = {}) => {
     const unset = [!mail && "MAIL binding", !from && "CYRIS_HOSTED_MAIL_FROM", !domain && "CYRIS_STORE_HOSTED_READER_HOST"];
-    if (unset.some(Boolean)) return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so no link can be mailed` };
+    const kind = invitation ? "invitation" : "sign_in";
+    const tell = (tenant, cause) => {
+      try {
+        alert?.(kind, tenant, cause)?.catch?.(() => {});
+      } catch {
+        // An alert that cannot be raised never changes the answer.
+      }
+    };
+    if (unset.some(Boolean)) {
+      tell(null, "unset");
+      return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so no link can be mailed` };
+    }
     const email = normalEmail(rawEmail);
     const token = newToken();
     const issued = await issue(email, await tokenHash(token), { invitation });
@@ -115,6 +132,7 @@ export function createSignIn({ issue, mail, from, domain, authorize = false }) {
     } catch (error) {
       const code = String(error?.code ?? error?.name ?? "unknown error");
       console.error("sign-in mail not sent:", code);
+      tell(issued.tenant, "send_failed");
       return { error: `the sign-in mail was not sent: ${code}` };
     }
     return { sent: true, tenant: issued.tenant, expires_at: issued.expires_at };

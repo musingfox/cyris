@@ -8,6 +8,8 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import worker from "../src/hosted.js";
+import { MAIL_ALERT_WINDOW_MS, OPERATOR_WEBHOOK, mailAlertThrottle } from "../src/hosted_alerts.js";
+import WORDING from "../src/hosted_alerts.json" with { type: "json" };
 import { backupAll, backupKey } from "../src/hosted_backup.js";
 import { TICK_IDENTITY } from "../src/hosted_account.js";
 import { seedTenant } from "../src/hosted_seed.js";
@@ -619,5 +621,76 @@ describe("the settings page's Account category", () => {
     expect(script).toContain('post("/api/account/sign-out")');
     expect(script).toContain("history.replaceState(null, \"\", `${location.pathname}#account`)");
     expect(script).toContain("armTimer = setTimeout(disarm, 3000)");
+  });
+});
+
+describe("the operator's alert for an account mail that was not sent", () => {
+  const WEBHOOK = "https://discord.com/api/webhooks/1/operator-token";
+
+  it("is posted once for a link that fails, naming its kind and tenant, and the ask still answers 502 account.refused_mail", async () => {
+    mailAlertThrottle.reset();
+    const session = await signIn("ana@example.com");
+    const posts = [];
+    env[OPERATOR_WEBHOOK] = WEBHOOK;
+    const certs = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url, init) => {
+      if (url !== WEBHOOK) return certs(url, init);
+      posts.push(JSON.parse(init.body).content);
+      return new Response(null, { status: 204 });
+    });
+    const mailed = bound.MAIL.sent.length;
+    env.MAIL = { send: async () => Promise.reject(Object.assign(new Error("refused ana@example.com"), { code: "E_RECIPIENT_NOT_ALLOWED" })) };
+
+    const asked = await ask(session, "delete");
+
+    expect(asked.status).toBe(502);
+    expect(await asked.json()).toMatchObject({ ok: false, reason: "mail" });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain(`[alpha] ${WORDING.mail_failed}`);
+    expect(posts[0]).toContain(WORDING.mail_kinds.account_delete);
+    expect(posts[0]).not.toMatch(/ana@example\.com|E_RECIPIENT|https?:\/\/app\.cyris/);
+    expect(bound.MAIL.sent).toHaveLength(mailed);
+
+    posts.length = 0;
+    env.MAIL = bound.MAIL;
+    expect((await ask(session, "export")).status).toBe(200);
+    expect(posts).toEqual([]);
+  });
+
+  it("is posted once a window for a reminder that fails at every tick, and again after it", async () => {
+    mailAlertThrottle.reset();
+    const session = await signIn("ana@example.com");
+    vi.setSystemTime(new Date(Date.now() + 2 * 60 * 1000));
+    const token = await linkFor("delete", session);
+    vi.setSystemTime(AT);
+    expect((await press("delete", token)).status).toBe(200);
+    registry().register("bravo", { status: "paused" });
+    const posts = [];
+    env[OPERATOR_WEBHOOK] = WEBHOOK;
+    const certs = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url, init) => {
+      if (url !== WEBHOOK) return certs(url, init);
+      posts.push(JSON.parse(init.body).content);
+      return new Response(null, { status: 204 });
+    });
+    env.MAIL = { send: async () => Promise.reject(Object.assign(new Error("refused"), { code: "E_RECIPIENT_NOT_ALLOWED" })) };
+    const reminderAt = DUE.getTime() - LEGAL.deletion_reminder_days * DAY_MS;
+    const tick = async (at) => {
+      vi.setSystemTime(new Date(at));
+      await worker.scheduled();
+    };
+
+    await tick(reminderAt);
+    await tick(reminderAt + 60 * 60 * 1000 - 2000);
+    await tick(reminderAt + 30 * 60 * 1000);
+
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain(`[alpha] ${WORDING.mail_failed}`);
+    expect(posts[0]).toContain(WORDING.mail_kinds.deletion_reminder);
+    expect(registry().tenant("alpha").deletion_reminded_at).toBeNull();
+
+    await tick(reminderAt + MAIL_ALERT_WINDOW_MS);
+
+    expect(posts).toHaveLength(2);
   });
 });

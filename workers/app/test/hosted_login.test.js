@@ -6,6 +6,8 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
+import { MAIL_ALERT_WINDOW_MS, OPERATOR_WEBHOOK, mailAlertThrottle } from "../src/hosted_alerts.js";
+import WORDING from "../src/hosted_alerts.json" with { type: "json" };
 import { createSignIn, returnTo, signInMail } from "../src/hosted_login.js";
 import { signInMessage } from "../src/hosted_sign_in_mail.js";
 import { SITE_POLICY, votePolicy } from "../src/hosted_pages.js";
@@ -1200,5 +1202,140 @@ describe("the sign-in mail", () => {
     expect(answer).toEqual({ error: "the sign-in mail was not sent: E_RECIPIENT_NOT_ALLOWED" });
     expect(lines).toEqual(["sign-in mail not sent: E_RECIPIENT_NOT_ALLOWED"]);
     expect(lines.join("")).not.toContain(linkToken(sent));
+  });
+});
+
+// A mail that was not sent reaches the operator through alertOperator (ADR-0035), once, by kind and
+// tenant, and the route answers exactly as it did before.
+describe("the operator's alert for a mail that was not sent", () => {
+  const WEBHOOK = "https://discord.com/api/webhooks/1/operator-token";
+  let posts;
+  let attempted;
+
+  // The Access certs still answer; the webhook records each post, and answers `answer`.
+  beforeEach(() => {
+    posts = [];
+    attempted = [];
+    mailAlertThrottle.reset();
+    env[OPERATOR_WEBHOOK] = WEBHOOK;
+    const certs = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url, init) => {
+      if (url !== WEBHOOK) return certs(url, init);
+      posts.push(JSON.parse(init.body).content);
+      return new Response(null, { status: 204 });
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    env.MAIL = {
+      async send(message) {
+        attempted.push(message);
+        throw Object.assign(new Error(`refused ${message.to}`), { code: "E_RECIPIENT_NOT_ALLOWED" });
+      },
+    };
+  });
+
+  // What no alert may carry: the address, the link, its token, the code of the binding.
+  const leaks = (content) => [...attempted.flatMap((mail) => [mail.to, linkToken(mail), /https:\/\/\S+/.exec(mail.text)?.[0]]), "E_RECIPIENT"].filter((secret) => content.includes(secret));
+
+  it("is posted once for a /login whose send fails, and /login answers as it does for a mail that goes", async () => {
+    const unlisted = await call("/login", { method: "POST", form: { email: "stranger@example.com" } });
+    expect(posts).toEqual([]);
+
+    const failed = await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+
+    expect([failed.status, await failed.text()]).toEqual([unlisted.status, await unlisted.clone().text()]);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain(`[alpha] ${WORDING.mail_failed}`);
+    expect(posts[0]).toContain(WORDING.mail_kinds.sign_in);
+    expect(leaks(posts[0])).toEqual([]);
+  });
+
+  it("is posted once, under the no-tenant label, for a /login that finds no mail config, with the same answer", async () => {
+    delete env.CYRIS_HOSTED_MAIL_FROM;
+
+    const answered = await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+
+    expect(answered.status).toBe(200);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain(`[${WORDING.mail_no_tenant}] ${WORDING.mail_failed}`);
+    expect(posts[0]).toContain(WORDING.mail_causes.unset);
+    expect(posts[0]).not.toContain("[null]");
+    expect(attempted).toEqual([]);
+  });
+
+  it("is posted once a window for a burst of /login posts that find no mail config, and again after it", async () => {
+    delete env.CYRIS_HOSTED_MAIL_FROM;
+    const burst = async () => {
+      for (const email of ["ana@example.com", "stranger@example.com", "ana@example.com", "bea@example.com", "x@example.net"]) {
+        expect((await call("/login", { method: "POST", form: { email } })).status).toBe(200);
+      }
+    };
+
+    await burst();
+    expect(posts).toHaveLength(1);
+    vi.setSystemTime(new Date(Date.now() + MAIL_ALERT_WINDOW_MS - 1000));
+    await burst();
+    expect(posts).toHaveLength(1);
+    vi.setSystemTime(new Date(Date.now() + 1000));
+    await burst();
+
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toContain(`[${WORDING.mail_no_tenant}] ${WORDING.mail_failed}`);
+  });
+
+  it("posts a failing send of another tenant or kind inside the window, each once", async () => {
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    await call("/login", { method: "POST", form: { email: "bea@example.com" } });
+    await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+    await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+
+    expect(posts.map((post) => /^\[(\w+)\]/.exec(post)[1])).toEqual(["alpha", "bravo", "alpha"]);
+  });
+
+  it("is posted for no mail that goes and none the registry declines to issue", async () => {
+    env.MAIL = bound.MAIL;
+
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    await call("/login", { method: "POST", form: { email: "stranger@example.com" } });
+    await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
+
+    expect(bound.MAIL.sent).toHaveLength(2);
+    expect(posts).toEqual([]);
+  });
+
+  it("is posted once for a tenant's invite that fails, which still answers 502 with the mail's error", async () => {
+    const invited = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
+
+    expect(invited.status).toBe(502);
+    expect((await invited.json()).mail).toEqual({ error: "the sign-in mail was not sent: E_RECIPIENT_NOT_ALLOWED" });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain(`[charlie] ${WORDING.mail_failed}`);
+    expect(posts[0]).toContain(WORDING.mail_kinds.invitation);
+    expect(leaks(posts[0])).toEqual([]);
+  });
+
+  it("is posted under the no-tenant label for an address invited with no tenant, which answers 502", async () => {
+    const invited = await call("/hosted/invite", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+
+    expect(invited.status).toBe(502);
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain(`[${WORDING.mail_no_tenant}] ${WORDING.mail_failed}`);
+    expect(posts[0]).not.toContain("[null]");
+    expect(leaks(posts[0])).toEqual([]);
+  });
+
+  it("never changes an answer or throws when the webhook is down or unset", async () => {
+    const certs = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url, init) => {
+      if (url === WEBHOOK) throw new Error(`down: ${WEBHOOK}`);
+      return certs(url, init);
+    });
+    const down = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
+    delete env[OPERATOR_WEBHOOK];
+    const unset = await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+
+    expect(down.status).toBe(502);
+    expect(unset.status).toBe(200);
   });
 });

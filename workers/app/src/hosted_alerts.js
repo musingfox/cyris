@@ -90,6 +90,47 @@ export function failureAlert(kind, stage, error, step = null) {
   return workerAlert(kind, lines.join("\n"));
 }
 
+// How long an alert of a failed reader's mail, by kind, cause and tenant, is posted once. /login is
+// public and the tick retries a reminder every hour, so a persistent fault would otherwise post to
+// the operator's webhook on every anonymous POST and every tick. Held per isolate, so a fresh
+// isolate posts again, which is at worst one alert more.
+// grade A: an hour keeps a standing fault to a post an hour, the pace the tick's own alerts keep,
+// and a fault fixed and broken again within it is still in the Worker's logs.
+export const MAIL_ALERT_WINDOW_MS = 60 * 60 * 1000;
+
+// `allow(key)` is true the first time `key` is asked in a window of `windowMs`, false after, until
+// the window passes; the window counts from the post it allowed, so a persistent fault posts once
+// per window. `reset()` forgets every key.
+export function createThrottle(windowMs, now = () => Date.now()) {
+  const posted = new Map();
+  return {
+    allow(key) {
+      const at = now();
+      for (const [held, since] of posted) if (at - since >= windowMs) posted.delete(held);
+      if (posted.has(key)) return false;
+      posted.set(key, at);
+      return true;
+    },
+    reset: () => posted.clear(),
+  };
+}
+
+// The one throttle of reader's-mail alerts in this isolate (hosted.js `mailAlert`).
+export const mailAlertThrottle = createThrottle(MAIL_ALERT_WINDOW_MS);
+
+// The Worker's own alert that a reader's mail of `kind` (a key of `mail_kinds` in hosted_alerts.json)
+// was not sent, for `cause`, `unset` or `send_failed`. The kind and the cause only: the recipient,
+// the link and its token are not in it, and the binding's code is in the Worker's logs.
+export const mailFailureAlert = (kind, cause) =>
+  workerAlert(
+    "mail_failed",
+    [`${WORDING.mail_kind_label} ${WORDING.mail_kinds[kind]}`, `${WORDING.mail_cause_label} ${WORDING.mail_causes[cause]}`, WORDING.mail_see_logs].join("\n"),
+  );
+
+// What the operator's alert names for a mail's `tenant`: its id, or a label while no tenant is known
+// (an address invited with no tenant yet, or a send that never reached the registry).
+export const mailTenant = (tenant) => tenant ?? WORDING.mail_no_tenant;
+
 // What `work(signal)` answers, or a throw once `ms` have passed: `signal` aborts then, and the
 // answer is not waited for even if `work` ignores it.
 async function within(ms, work) {
