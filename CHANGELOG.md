@@ -27,6 +27,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment whose Worker binds `OAUTH_KV`, an AI tool that takes only OAuth can connect
+  to `/mcp` once the reader, signed in, allows it at `/authorize`, and then does what a token that
+  manages sources does: reads the digest, lists sources and adds them. It stops when that sign-in
+  ends or the tenant is not active, at `/mcp` and at its next refresh. Clients register by a Client
+  ID Metadata Document; there is no dynamic registration. `/oauth/token` and `/authorize` are
+  limited per client address by the `OAUTH_LIMIT` binding. While OAuth is on, `/mcp`'s 401 names its
+  metadata. The MCP token is unchanged, and without the binding nothing changes (ADR-0082).
 - On a hosted deployment, each tenant keeps a record of how its reader reads: when an issue was
   opened, how long it was on screen, which of the three layers were reached and finished, how many
   links were opened, and each issue an AI tool read over MCP. It holds no address. A de-identified
@@ -45,6 +52,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
   field says, before a token is replaced, that a connector must then be removed and added again and
   that a Team or Enterprise plan shares the one token across the organization.
+- On a hosted deployment, the wizard's dialog for importing sources from the reader's AI tool also
+  offers Gemini CLI and Grok Build, each with its own command (and the command that removes a
+  replaced connection), and Another AI tool, which shows a message to paste to the tool so it adds
+  the server itself. The settings page's new-token panel shows the same message with a `Copy`.
 - On a hosted deployment, `get_digest` takes one optional time, `at`, an ISO 8601 date-time (with an
   offset or `Z` that instant, without one the tenant's clock, omitted now), and answers the newest
   issue saved at or before it. An agent that calls it every day, with no argument or with the

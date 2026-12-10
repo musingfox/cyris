@@ -19,7 +19,15 @@ compatibility_date = "2026-06-01"
 # (the lease ends it 20 minutes later). The flag keeps it for up to 15 minutes per monitor():
 # https://developers.cloudflare.com/sandbox/concepts/lifetime/ . Hosted only: wrangler.toml's
 # Worker only logs the stop, and its date moves with production.
-compatibility_flags = ["durable_object_io_tasks_prevent_eviction"]
+# `global_fetch_strictly_public` makes a fetch() to a host of this Worker's own zone go through
+# Cloudflare's front door like any public request, Workers routes included (possibly this Worker
+# again), rather than straight to the zone's origin, as it does without the flag
+# (developers.cloudflare.com/workers/configuration/compatibility-flags/, "Global fetch() strictly
+# public"). The OAuth library requires it before it fetches a client's metadata document (CIMD) by
+# the URL the client names, so a URL on this zone cannot reach its origin behind the front door
+# (workers/app/src/hosted_oauth.js, ADR-0082). No other fetch of this Worker goes to its own zone:
+# a feed on its own hosts is refused before it is fetched.
+compatibility_flags = ["durable_object_io_tasks_prevent_eviction", "global_fetch_strictly_public"]
 
 # Two custom domains and nothing else (ADR-0033): the reader host, where readers sign in and read,
 # and the operator host, which serves only the operator's /hosted/ routes and sits wholly behind
@@ -152,6 +160,30 @@ namespace_id = "1067"
   # grade A: sixty calls a minute is far past what an agent reading one digest asks, and a
   # minute is the longer of the two periods Cloudflare offers (ADR-0067).
   limit = 60
+  period = 60
+
+# OAuth for the MCP endpoint (workers/app/src/hosted_oauth.js, ADR-0082): the clients, consent
+# requests, codes, grants and tokens of @cloudflare/workers-oauth-provider, by the name it reads.
+# Codes, tokens and secrets are kept as hashes, and a grant's tenant and session are encrypted; a
+# grant names no address. No id: `wrangler deploy` makes the namespace on its first deploy. Unbound,
+# the Worker serves no OAuth route and /mcp answers as before.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+
+# OAuth's two routes that answer anyone, /oauth/token and /authorize, each capped per client
+# address (`CF-Connecting-IP`), the one thing known of a caller before a token or a session is read
+# (workers/app/src/hosted_oauth.js, ADR-0082). A token request can make the Worker fetch a URL its
+# client names. Counted per Cloudflare location, like MCP_LIMIT; a namespace id no other
+# rate-limit binding on the account uses.
+[[ratelimits]]
+name = "OAUTH_LIMIT"
+namespace_id = "1082"
+
+  [ratelimits.simple]
+  # grade A: a connection is a handful of requests and an hourly refresh per grant, so thirty a
+  # minute from one address is far past one reader's, while ChatGPT's servers, which many readers'
+  # refreshes share, stay under it for a beta of a hundred tenants (ADR-0082).
+  limit = 30
   period = 60
 
 [[migrations]]

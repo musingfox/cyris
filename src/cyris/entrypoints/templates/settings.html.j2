@@ -53,6 +53,7 @@
     table.src .target { font-family: var(--font-mono); font-size: calc(14px * var(--type-scale)); color: var(--text-dim); word-break: break-all; }
     .account-panel { margin-bottom: var(--s-8); max-width: var(--measure); }
     .inbox-address, .mcp-secret { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+    #mcp-setup { white-space: pre-wrap; }
     .inbox-address { padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-field); background: var(--bg-elev); }
     #mcp-field, #mcp-issued .panel-body, #mcp-issued .block { grid-template-columns: minmax(0, 1fr); }
     .inbox-mail { max-width: var(--measure); margin-top: var(--s-5); }
@@ -490,6 +491,14 @@
                     </div>
                     <p class="small">{{ t("mcp_token.connector_key") }}</p>
                     <p class="small">{{ t("mcp_token.connector_header") }}</p>
+                  </div>
+                  <div class="block">
+                    <span class="label">{{ t("mcp_token.setup_label") }}</span>
+                    <p class="small">{{ t("mcp_token.setup_help") }}</p>
+                    <div class="actions-line">
+                      <code class="mcp-secret" id="mcp-setup"></code>
+                      <button class="btn secondary" type="button" id="mcp-copy-setup">{{ t("mcp_token.copy") }}</button>
+                    </div>
                   </div>
                   <div class="actions-line">
                     <button class="btn secondary" type="button" id="mcp-done">{{ t("mcp_token.done") }}</button>

@@ -530,6 +530,7 @@ def test_the_probe_set_watches_no_footer_link():
 # settings page adds the ids of the checks that hold it.
 EXPECTED_IDS = {
     "site-bar-current",
+    "account-token-panel-shows-and-copies-the-setup-message",
     "digest-language-offers-the-listed-languages-by-name",
     "digest-keeps-an-unlisted-stored-value",
     "digest-save-keeps-an-unlisted-value-it-did-not-change",
@@ -730,6 +731,7 @@ def test_every_probe_check_is_named_once_and_can_be_sabotaged():
         "writable-largest",
         "writable-health",
         "writable-topics",
+        "writable-account",
     }
     assert set(ids) >= EXPECTED_IDS
 
@@ -1506,6 +1508,9 @@ EXPECTED_ONBOARDING_IDS = {
     "import-drops-a-read-a-removal-overtook",
     "import-remove-armed-and-left-disarms",
     "import-copies-the-token-the-command-and-the-prompt",
+    "import-copies-the-gemini-cli-command-and-its-removal",
+    "import-copies-the-grok-build-command-and-its-removal",
+    "import-another-tool-copies-the-setup-message-and-offers-no-replacement",
     "import-does-not-count-a-newsletter",
     "import-makes-one-token-on-a-double-press",
     "import-deals-cards-already-dealt-again",
@@ -1542,6 +1547,14 @@ EXPECTED_ONBOARDING_IDS = {
     "import-says-connection-key-and-never-token-hosted",
     "import-says-connection-key-and-never-token-hosted-held",
     "import-says-connection-key-and-never-token-hosted-read-only",
+    "import-lists-the-tools-in-order",
+    "import-chatgpt-asks-for-no-key-and-shows-no-token-or-command",
+    "import-chatgpt-with-a-key-held-asks-for-no-key-and-shows-no-token-or-command",
+    "import-chatgpt-copies-its-server-url-and-nothing-else",
+    "import-chatgpt-links-to-its-site-in-a-new-tab-and-copies-nothing",
+    "import-chatgpt-goes-on-to-ask-without-a-key",
+    "import-chatgpt-keeps-next-shut-until-the-sources-are-read",
+    "import-chatgpt-chosen-while-a-token-read-is-out-makes-no-token",
 }
 
 

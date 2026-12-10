@@ -1,0 +1,723 @@
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { env } from "cloudflare:workers";
+import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type: "json" };
+import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
+import SEED from "../src/hosted_seed.json" with { type: "json" };
+import worker from "../src/hosted.js";
+import { seedTenant } from "../src/hosted_seed.js";
+import { translator } from "../src/hosted_settings.js";
+import { SESSION_COOKIE, tokenHash } from "../src/hosted_session.js";
+import { RESUME_MAX_CHARS, oauthServer } from "../src/hosted_oauth.js";
+import { tenantRegistry } from "../src/tenant_registry.js";
+import { FakeHTMLRewriter } from "./html_rewriter.js";
+import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
+
+// OAuth for /mcp (ADR-0082), over the hosted Worker's real routes, the real registry and the real
+// tenant objects, with the library itself. Only the KV namespace, the client's metadata document
+// (its one fetch), the Access certs and the runtime's waitUntil are stand-ins.
+const DOMAIN = "app.cyris.example";
+const ORIGIN = "https://" + DOMAIN;
+const RESOURCE = ORIGIN + "/mcp";
+const MODERN = "2026-07-28";
+const CLIENT_ID = "https://agent.example/oauth/client.json";
+const CALLBACK = "https://agent.example/callback";
+// A native client's callback, whose URL has no origin, only a scheme.
+const APP_CALLBACK = "agentapp://oauth/callback";
+const t = translator("en");
+// A line as the page writes it, escaped.
+const html = (text) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+// Workers KV as the library uses it: values by key, each with its metadata and expiry, and a list
+// by prefix.
+function memoryKv() {
+  const held = new Map();
+  const live = (key) => {
+    const entry = held.get(key);
+    if (entry && entry.expires !== null && entry.expires <= Date.now()) held.delete(key);
+    return held.get(key);
+  };
+  return {
+    held,
+    async get(key, options) {
+      const entry = live(key);
+      if (!entry) return null;
+      const type = typeof options === "string" ? options : options?.type;
+      return type === "json" ? JSON.parse(entry.value) : entry.value;
+    },
+    async put(key, value, { expirationTtl, expiration, metadata } = {}) {
+      const expires = expirationTtl ? Date.now() + expirationTtl * 1000 : expiration ? expiration * 1000 : null;
+      held.set(key, { value: String(value), metadata: metadata ?? null, expires });
+    },
+    async delete(key) {
+      held.delete(key);
+    },
+    async list({ prefix = "", limit = 1000 } = {}) {
+      const keys = [...held.keys()].filter((key) => key.startsWith(prefix) && live(key)).sort().slice(0, limit);
+      return { keys: keys.map((name) => ({ name, metadata: held.get(name).metadata })), list_complete: true, cursor: "" };
+    },
+  };
+}
+
+// The client's Client ID Metadata Document, served at its own URL, as a public client.
+const CLIENT_DOCUMENT = {
+  client_id: CLIENT_ID,
+  client_name: "Example Agent",
+  redirect_uris: [CALLBACK, APP_CALLBACK],
+  grant_types: ["authorization_code", "refresh_token"],
+  response_types: ["code"],
+  token_endpoint_auth_method: "none",
+};
+
+let bound;
+let ctx;
+let logged;
+let fetched;
+
+beforeEach(async () => {
+  vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
+  // The compatibility flag wrangler.hosted.toml sets, which the library reads before it fetches a
+  // client's document.
+  vi.stubGlobal("Cloudflare", { compatibilityFlags: { global_fetch_strictly_public: true } });
+  fetched = [];
+  vi.stubGlobal("fetch", async (input) => {
+    const url = String(input instanceof Request ? input.url : input);
+    fetched.push(url);
+    if (url === CLIENT_ID) return Response.json(CLIENT_DOCUMENT);
+    return new Response("not found", { status: 404 });
+  });
+  logged = [];
+  for (const level of ["log", "info", "warn", "error", "debug"]) {
+    vi.spyOn(console, level).mockImplementation((...args) => {
+      logged.push(args);
+    });
+  }
+  const MAIL = {
+    sent: [],
+    async send(message) {
+      this.sent.push(message);
+      return { messageId: "m" + this.sent.length };
+    },
+  };
+  bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), MAIL, OAUTH_KV: memoryKv() };
+  Object.assign(env, bound, {
+    CYRIS_ACCESS_TEAM_DOMAIN: crypto.randomUUID() + ".team.example",
+    CYRIS_ACCESS_AUD: "AUD-OAUTH",
+    CYRIS_HOSTED_OPERATORS: "operator-token.access",
+    CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
+    CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example",
+    CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
+  });
+  ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
+  const registry = tenantRegistry(env);
+  for (const tenant of ["alpha", "bravo"]) {
+    await registry.register(tenant);
+    await seedTenant({
+      db: bound.TENANT_DB.getByName(tenant),
+      tenant,
+      schemaSql: SCHEMA_SQL,
+      hostedSchemaSql: HOSTED_SCHEMA_SQL,
+      startingValues: STARTING_VALUES,
+      seed: SEED,
+      catalog: FEED_CATALOG,
+      schedule: { times: ["08:00"], timeZone: "UTC" },
+    });
+  }
+  await registry.invite("alpha", "ana@example.com");
+  await registry.invite("bravo", "bea@example.com");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  for (const key of Object.keys(env)) delete env[key];
+});
+
+const db = (tenant) => bound.TENANT_DB.getByName(tenant);
+const urls = async (tenant) => (await db(tenant).query("SELECT url FROM sources WHERE url IS NOT NULL ORDER BY url", [])).rows.map((row) => row.url);
+
+async function fetchWorker(request) {
+  const response = await worker.fetch(request, env, ctx);
+  await Promise.all(ctx.pending.splice(0));
+  return response;
+}
+
+// The `name=value` of each cookie a response sets, keyed by name.
+const setCookies = (response) =>
+  Object.fromEntries(response.headers.getSetCookie().map((cookie) => cookie.split(";")[0].split(/=(.*)/s).slice(0, 2)));
+const cookieHeader = (jar) =>
+  Object.entries(jar)
+    .filter(([, value]) => value !== "")
+    .map(([name, value]) => `${name}=${value}`)
+    .join("; ");
+
+const FORM = { Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" };
+
+// The reader signs in at /login with `next`, opens the mailed link and presses it: answers the
+// session cookie, the mail, and where the press sent them.
+async function signIn(email, { next, jar = {} } = {}) {
+  const asked = new URLSearchParams({ email });
+  if (next) asked.set("next", next);
+  await fetchWorker(new Request(ORIGIN + "/login", { method: "POST", headers: FORM, body: asked.toString() }));
+  const mail = bound.MAIL.sent.at(-1);
+  const [, query, token] = /\/login\/confirm(\?[^#\s]*)?#([A-Za-z0-9_-]{43})/.exec(mail.text);
+  const back = new URLSearchParams(query ?? "").get("next");
+  const form = new URLSearchParams({ token });
+  if (back) form.set("next", back);
+  const confirmed = await fetchWorker(
+    new Request(ORIGIN + "/login/confirm", { method: "POST", headers: { ...FORM, Cookie: cookieHeader(jar) }, body: form.toString() }),
+  );
+  return { session: setCookies(confirmed)[SESSION_COOKIE], mail, location: confirmed.headers.get("Location") };
+}
+
+const base64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+
+// A PKCE pair, and the authorization request a client opens in the reader's browser.
+async function pkce() {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  return { verifier, challenge };
+}
+const authorizeQuery = (challenge, state = "state-1") =>
+  new URLSearchParams({
+    response_type: "code",
+    client_id: CLIENT_ID,
+    redirect_uri: CALLBACK,
+    state,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource: RESOURCE,
+    scope: "mcp",
+  }).toString();
+
+const get = (path, jar = {}) => fetchWorker(new Request(ORIGIN + path, { headers: { Cookie: cookieHeader(jar) } }));
+
+// The consent card for `query`, shown to `session`: the page, the handle and form token its form
+// carries, and the cookie jar it binds the handle to.
+async function consent(session, query) {
+  const jar = { [SESSION_COOKIE]: session };
+  const shown = await get("/authorize?" + query, jar);
+  const html = await shown.text();
+  Object.assign(jar, setCookies(shown));
+  const field = (name) => new RegExp(`name="${name}" value="([^"]*)"`).exec(html)?.[1];
+  return { shown, html, jar, handle: field("handle"), form: field("form") };
+}
+
+function answer({ jar, handle, form }, decision = "approve") {
+  const body = new URLSearchParams({ handle, form, decision }).toString();
+  return fetchWorker(new Request(ORIGIN + "/authorize", { method: "POST", headers: { ...FORM, Cookie: cookieHeader(jar) }, body }));
+}
+
+function exchange(code, verifier) {
+  const body = new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: CALLBACK, client_id: CLIENT_ID, code_verifier: verifier, resource: RESOURCE });
+  return fetchWorker(new Request(ORIGIN + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString() }));
+}
+
+// A signed-in reader's whole grant: consent, approval and the code exchanged with PKCE. Answers the
+// access and refresh tokens and the session it was approved in.
+async function grant(email) {
+  const { session } = await signIn(email);
+  const { verifier, challenge } = await pkce();
+  const card = await consent(session, authorizeQuery(challenge));
+  const approved = await answer(card);
+  const code = new URL(approved.headers.get("Location")).searchParams.get("code");
+  const tokens = await (await exchange(code, verifier)).json();
+  return { token: tokens.access_token, refresh: tokens.refresh_token, session };
+}
+
+function refresh(token) {
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: token, client_id: CLIENT_ID });
+  return fetchWorker(new Request(ORIGIN + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString() }));
+}
+
+// One issue of `tenant` its site shows, its `digests` row and its page, as the run stores them.
+async function publish(tenant) {
+  const content = {
+    date: "2026-12-01",
+    period: "morning",
+    sources_processed: 1,
+    articles_received: 1,
+    articles_included: 1,
+    featured_articles: [{ heading: "top", items: [{ title: `${tenant} story`, summary: "A summary.", sources: ["Wire"], urls: [`https://${tenant}.example/story`] }] }],
+    output_language: "en",
+  };
+  await db(tenant).query("INSERT INTO digests (date, period, content, raw_page, saved_at) VALUES (?, ?, ?, ?, ?)", ["2026-12-01", "morning", JSON.stringify(content), 1, "2026-12-01T08:05:00+00:00"]);
+  await db(tenant).query("INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, ?, ?)", ["/2026-12-01-morning.html", "<html></html>", "text/html; charset=utf-8", "2026-12-01T08:05:00+00:00"]);
+}
+
+function rpc(method, params, token) {
+  const headers = new Headers({ "Content-Type": "application/json", "MCP-Protocol-Version": MODERN, "Mcp-Method": method });
+  if (method === "tools/call") headers.set("Mcp-Name", params.name);
+  if (token) headers.set("Authorization", "Bearer " + token);
+  const meta = { "io.modelcontextprotocol/protocolVersion": MODERN, "io.modelcontextprotocol/clientCapabilities": {} };
+  return fetchWorker(new Request(RESOURCE, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } }) }));
+}
+const toolNames = async (token) => (await (await rpc("tools/list", {}, token)).json()).result.tools.map((tool) => tool.name);
+const addFeed = (token, url) => rpc("tools/call", { name: "add_sources", arguments: { feeds: [{ url }] } }, token);
+
+describe("a CIMD client's grant", () => {
+  it("is discovered from the 401, approved on the consent page, exchanged with PKCE, and adds a source to its reader's tenant alone", async () => {
+    const challenged = await rpc("tools/list", {});
+    expect(challenged.status).toBe(401);
+    const header = challenged.headers.get("WWW-Authenticate");
+    const metadataUrl = /resource_metadata="([^"]+)"/.exec(header)[1];
+    expect(metadataUrl).toBe(ORIGIN + "/.well-known/oauth-protected-resource/mcp");
+    expect(header).toContain('scope="mcp"');
+
+    const resource = await (await fetchWorker(new Request(metadataUrl))).json();
+    expect(resource).toMatchObject({ resource: RESOURCE, authorization_servers: [ORIGIN], scopes_supported: ["mcp"] });
+    // The same document at the root, where ChatGPT's docs look.
+    expect(await (await fetchWorker(new Request(ORIGIN + "/.well-known/oauth-protected-resource"))).json()).toEqual(resource);
+    const server = await (await fetchWorker(new Request(ORIGIN + "/.well-known/oauth-authorization-server"))).json();
+    expect(server).toMatchObject({
+      issuer: ORIGIN,
+      authorization_endpoint: ORIGIN + "/authorize",
+      token_endpoint: ORIGIN + "/oauth/token",
+      code_challenge_methods_supported: ["S256"],
+      client_id_metadata_document_supported: true,
+      scopes_supported: ["mcp"],
+    });
+    expect(server.registration_endpoint).toBeUndefined();
+
+    const { session } = await signIn("ana@example.com");
+    const { verifier, challenge } = await pkce();
+    const card = await consent(session, authorizeQuery(challenge, "s-42"));
+    expect(card.shown.status).toBe(200);
+    expect(card.shown.headers.get("Content-Security-Policy")).toContain("form-action 'self' https://agent.example");
+    expect(card.shown.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    for (const line of [
+      t("oauth.title", { client: "Example Agent" }),
+      t("oauth.published", { client: "Example Agent", domain: "agent.example" }),
+      t("oauth.redirect", { host: "agent.example" }),
+      t("oauth.can"),
+      t("oauth.cannot"),
+      t("oauth.account", { email: "ana@example.com" }),
+    ]) {
+      expect(card.html).toContain(html(line));
+    }
+    // Only the client's own document was fetched: under Node there is no Cache API to keep it.
+    expect(new Set(fetched)).toEqual(new Set([CLIENT_ID]));
+
+    const approved = await answer(card);
+    expect(approved.status).toBe(302);
+    const callback = new URL(approved.headers.get("Location"));
+    expect(callback.origin + callback.pathname).toBe(CALLBACK);
+    expect(callback.searchParams.get("state")).toBe("s-42");
+    expect(callback.searchParams.get("iss")).toBe(ORIGIN);
+
+    // A wrong verifier is refused, and the right one is what PKCE takes.
+    const code = callback.searchParams.get("code");
+    expect((await exchange(code, (await pkce()).verifier)).status).toBe(400);
+    const { verifier: other, challenge: second } = await pkce();
+    const again = await answer(await consent(session, authorizeQuery(second)));
+    const exchanged = await exchange(new URL(again.headers.get("Location")).searchParams.get("code"), other);
+    expect(exchanged.status).toBe(200);
+    const tokens = await exchanged.json();
+    expect(tokens).toMatchObject({ token_type: "bearer", scope: "mcp", resource: RESOURCE });
+    expect(verifier).not.toBe(other);
+
+    expect(await toolNames(tokens.access_token)).toEqual(["get_digest", "list_sources", "add_sources"]);
+    const bravoBefore = await urls("bravo");
+    const added = await (await addFeed(tokens.access_token, "https://new.example.org/feed")).json();
+    expect(added.result.isError).toBe(false);
+    expect(await urls("alpha")).toContain("https://new.example.org/feed");
+    expect(await urls("bravo")).toEqual(bravoBefore);
+  });
+
+  it("is told what a token that manages sources is told, the untrusted-content wording included", async () => {
+    const { token } = await grant("ana@example.com");
+    const discovered = await (await rpc("server/discover", {}, token)).json();
+    expect(discovered.result.instructions).toBe(`${t("mcp.instructions")} ${t("mcp.instructions_sources")}`);
+  });
+
+  it("reads its tenant's issue with get_digest, which leaves the reading row a token's call leaves", async () => {
+    await publish("alpha");
+    await publish("bravo");
+    const { token } = await grant("ana@example.com");
+    const asked = await (await rpc("tools/call", { name: "get_digest", arguments: {} }, token)).json();
+
+    expect(asked.result.isError).toBe(false);
+    expect(asked.result.content[0].text).toContain("alpha story");
+    expect(asked.result.content[0].text).toContain(t("mcp.untrusted"));
+    expect(asked.result.content[0].text).not.toContain("bravo");
+    const views = await db("alpha").query("SELECT channel, issue_date, issue_period FROM reading_views", []);
+    expect(views.rows).toEqual([{ channel: "mcp", issue_date: "2026-12-01", issue_period: "morning" }]);
+    expect((await db("bravo").query("SELECT count(*) AS n FROM reading_views", [])).rows[0].n).toBe(0);
+  });
+
+  it("reaches only the tenant of the session that approved it, whatever the grant says", async () => {
+    const ana = await grant("ana@example.com");
+    const bea = await grant("bea@example.com");
+    await addFeed(bea.token, "https://bea.example.org/feed");
+    expect(await urls("bravo")).toContain("https://bea.example.org/feed");
+    expect(await urls("alpha")).not.toContain("https://bea.example.org/feed");
+
+    // A grant that names bravo but was approved in ana's session opens nothing.
+    const api = oauthServer(env).authorization.getOAuthApi(env);
+    const { verifier, challenge } = await pkce();
+    const asked = await api.parseAuthRequest(new Request(ORIGIN + "/authorize?" + authorizeQuery(challenge)));
+    const { redirectTo } = await api.completeAuthorization({
+      request: asked,
+      userId: "forged",
+      metadata: {},
+      scope: ["mcp"],
+      props: { tenant: "bravo", session: await tokenHash(ana.session) },
+    });
+    // Its code is refused at the token endpoint, and its grant revoked there.
+    const forged = await exchange(new URL(redirectTo).searchParams.get("code"), verifier);
+    expect(forged.status).toBe(400);
+    expect((await forged.json()).error).toBe("invalid_grant");
+    expect([...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("grant:forged:"))).toEqual([]);
+    // ana's own grant still reaches alpha.
+    expect((await rpc("tools/list", {}, ana.token)).status).toBe(200);
+  });
+
+  it("is refused once the session that approved it ends", async () => {
+    const { token, session } = await grant("ana@example.com");
+    expect((await rpc("tools/list", {}, token)).status).toBe(200);
+    await fetchWorker(new Request(ORIGIN + "/logout", { method: "POST", headers: { ...FORM, Cookie: `${SESSION_COOKIE}=${session}` } }));
+
+    const refused = await rpc("tools/list", {}, token);
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get("WWW-Authenticate")).toContain("resource_metadata=");
+    expect((await addFeed(token, "https://late.example.org/feed")).status).toBe(401);
+    expect(await urls("alpha")).not.toContain("https://late.example.org/feed");
+  });
+
+  it("is refreshed only while the session that approved it is live", async () => {
+    const live = await grant("ana@example.com");
+    const refreshed = await refresh(live.refresh);
+    expect(refreshed.status).toBe(200);
+    expect((await rpc("tools/list", {}, (await refreshed.json()).access_token)).status).toBe(200);
+
+    const ended = await grant("bea@example.com");
+    await fetchWorker(new Request(ORIGIN + "/logout", { method: "POST", headers: { ...FORM, Cookie: `${SESSION_COOKIE}=${ended.session}` } }));
+    const refused = await refresh(ended.refresh);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toBe("invalid_grant");
+    // The grant itself is gone, so a later refresh finds nothing either.
+    expect((await refresh(ended.refresh)).status).toBe(400);
+  });
+
+  it("is not refreshed while its tenant is paused, and is kept for when it is active", async () => {
+    const { refresh: token } = await grant("ana@example.com");
+    await tenantRegistry(env).register("alpha", { status: "paused" });
+    const paused = await refresh(token);
+    expect(paused.status).toBe(400);
+    expect((await paused.json()).error).toBe("temporarily_unavailable");
+    await tenantRegistry(env).register("alpha", { status: "active" });
+    expect((await refresh(token)).status).toBe(200);
+  });
+
+  it("is refused once the tenant is paused, and opens again when it is active", async () => {
+    const { token } = await grant("ana@example.com");
+    await tenantRegistry(env).register("alpha", { status: "paused" });
+    expect((await rpc("tools/list", {}, token)).status).toBe(401);
+    await tenantRegistry(env).register("alpha", { status: "active" });
+    expect((await rpc("tools/list", {}, token)).status).toBe(200);
+  });
+
+  it("is refused for a reader whose address was taken off the list, and after the tenant's deletion", async () => {
+    const ana = await grant("ana@example.com");
+    await tenantRegistry(env).revoke("alpha", "ana@example.com");
+    expect((await rpc("tools/list", {}, ana.token)).status).toBe(401);
+
+    const bea = await grant("bea@example.com");
+    await tenantRegistry(env).deleteTenant("bravo");
+    expect((await rpc("tools/list", {}, bea.token)).status).toBe(401);
+  });
+
+  it("keeps no client's document in KV, even for a token request no one signed in for", async () => {
+    await grant("ana@example.com");
+    const stranger = new URLSearchParams({ grant_type: "authorization_code", code: "made-up", redirect_uri: CALLBACK, client_id: "https://agent.example/other.json", code_verifier: "v".repeat(43) });
+    const answered = await fetchWorker(new Request(ORIGIN + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: stranger.toString() }));
+    expect(answered.status).toBe(401);
+    expect(fetched).toContain("https://agent.example/other.json");
+    expect([...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("cimd:"))).toEqual([]);
+  });
+
+  it("keeps no address in KV, and a user id that is neither the tenant nor the session", async () => {
+    const { token, session } = await grant("ana@example.com");
+    const stored = JSON.stringify([...bound.OAUTH_KV.held.entries()]);
+    expect(stored).not.toContain("ana@example.com");
+    expect(stored).not.toContain("alpha");
+    expect(stored).not.toContain(await tokenHash(session));
+    const [userId] = token.split(":");
+    expect(userId).not.toMatch(/alpha|ana/);
+    expect(JSON.stringify(logged)).not.toContain(token);
+  });
+
+  it("is not made when the reader denies, and the client is told", async () => {
+    const { session } = await signIn("ana@example.com");
+    const card = await consent(session, authorizeQuery((await pkce()).challenge, "s-9"));
+    const denied = await answer(card, "deny");
+    const location = new URL(denied.headers.get("Location"));
+    expect(location.searchParams.get("error")).toBe("access_denied");
+    expect(location.searchParams.get("state")).toBe("s-9");
+    expect([...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("grant:"))).toEqual([]);
+  });
+
+  it("takes an answer only from the session and browser its card was shown to", async () => {
+    const { session } = await signIn("ana@example.com");
+    const card = await consent(session, authorizeQuery((await pkce()).challenge));
+    const grants = () => [...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("grant:"));
+
+    const wrongForm = await answer({ ...card, form: "x".repeat(64) });
+    expect(wrongForm.status).toBe(400);
+    expect(await wrongForm.text()).toContain(html(t("oauth.expired")));
+    const otherBrowser = await answer({ ...card, jar: { [SESSION_COOKIE]: session } });
+    expect(otherBrowser.status).toBe(400);
+    const fromElsewhere = await fetchWorker(
+      new Request(ORIGIN + "/authorize", {
+        method: "POST",
+        headers: { ...FORM, Origin: "https://evil.example", Cookie: cookieHeader(card.jar) },
+        body: new URLSearchParams({ handle: card.handle, form: card.form, decision: "approve" }).toString(),
+      }),
+    );
+    expect(fromElsewhere.status).toBe(403);
+    expect(grants()).toEqual([]);
+    // The card still answers once, in its own browser.
+    expect((await answer(card)).status).toBe(302);
+    expect((await answer(card)).status).toBe(400);
+  });
+
+  it("shows a reader whose deletion is pending the page that cancels it, and no card", async () => {
+    const { session } = await signIn("ana@example.com");
+    bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec("UPDATE tenants SET status = 'pending_deletion' WHERE id = 'alpha'");
+    const card = await consent(session, authorizeQuery((await pkce()).challenge));
+    expect(card.html).toContain('action="/account/cancel"');
+    expect(card.handle).toBeUndefined();
+    expect(fetched).toEqual([]);
+  });
+
+  it("refuses at /mcp a grant whose props name another tenant than its session's", async () => {
+    // The token endpoint already refuses such a grant, so here the library's check of the token
+    // answers the props as a grant that got past it would; the registry and /mcp are the real ones.
+    const ana = await signIn("ana@example.com");
+    const anaHash = await tokenHash(ana.session);
+    const opened = (tenant) =>
+      vi.spyOn(oauthServer(env).authorization, "validateToken").mockResolvedValue({
+        props: { tenant, session: anaHash },
+        audience: RESOURCE,
+        expiresAt: Math.floor(Date.now() / 1000) + 3600,
+        scope: ["mcp"],
+        userId: "u",
+        clientId: CLIENT_ID,
+      });
+    const before = await urls("bravo");
+
+    opened("bravo");
+    const refused = await rpc("tools/list", {}, "u:g:secret");
+    expect(refused.status).toBe(401);
+    expect((await addFeed("u:g:secret", "https://mismatch.example.org/feed")).status).toBe(401);
+    expect(await urls("bravo")).toEqual(before);
+
+    // The same grant naming the session's own tenant opens it.
+    opened("alpha");
+    expect((await rpc("tools/list", {}, "u:g:secret")).status).toBe(200);
+  });
+
+  it("answers HEAD with no card, no lookup and nothing in KV", async () => {
+    const { session } = await signIn("ana@example.com");
+    const before = [...bound.OAUTH_KV.held.keys()];
+    const headed = await fetchWorker(new Request(ORIGIN + "/authorize?" + authorizeQuery((await pkce()).challenge), { method: "HEAD", headers: { Cookie: `${SESSION_COOKIE}=${session}` } }));
+    expect(headed.status).toBe(200);
+    expect(headed.headers.get("Content-Type")).toContain("text/html");
+    expect(headed.headers.getSetCookie()).toEqual([]);
+    expect(await headed.text()).toBe("");
+    expect([...bound.OAUTH_KV.held.keys()]).toEqual(before);
+    expect(fetched).toEqual([]);
+  });
+
+  it("answers HEAD with the status its GET would, and clears a stale cookie as GET does", async () => {
+    const head = (path, cookie) => fetchWorker(new Request(ORIGIN + path, { method: "HEAD", headers: cookie ? { Cookie: cookie } : {} }));
+    const query = "/authorize?" + authorizeQuery((await pkce()).challenge);
+    const { session } = await signIn("ana@example.com");
+
+    const signedOut = await head(query);
+    expect(signedOut.status).toBe(302);
+    expect(signedOut.headers.getSetCookie()).toEqual([]);
+    const stale = await head(query, `${SESSION_COOKIE}=${"x".repeat(43)}`);
+    expect(stale.status).toBe(302);
+    expect(stale.headers.getSetCookie()).toEqual([`${SESSION_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`]);
+    expect((await head("/authorize", `${SESSION_COOKIE}=${session}`)).status).toBe(400);
+
+    await tenantRegistry(env).register("alpha", { status: "paused" });
+    const paused = await head(query, `${SESSION_COOKIE}=${session}`);
+    expect(paused.status).toBe(409);
+    expect((await get(query, { [SESSION_COOKIE]: session })).status).toBe(409);
+    expect(fetched).toEqual([]);
+  });
+
+  it("is refused for a paused tenant's reader before any card", async () => {
+    const { session } = await signIn("ana@example.com");
+    await tenantRegistry(env).register("alpha", { status: "paused" });
+    const card = await consent(session, authorizeQuery((await pkce()).challenge));
+    expect(card.shown.status).toBe(409);
+    expect(card.html).toContain(html(t("oauth.inactive")));
+    expect(card.handle).toBeUndefined();
+  });
+
+  // The library refuses a private-use scheme unless allowPrivateUseRedirectUris is set. The card's
+  // form-action names the callback's origin, which such a URL lacks, so turning that option on
+  // needs a scheme source there too.
+  it("refuses a native client's private-use callback before any card", async () => {
+    const { session } = await signIn("ana@example.com");
+    const { challenge } = await pkce();
+    const query = new URLSearchParams(authorizeQuery(challenge));
+    query.set("redirect_uri", APP_CALLBACK);
+    const card = await consent(session, query.toString());
+    expect(card.shown.status).toBe(400);
+    expect(card.handle).toBeUndefined();
+  });
+
+  it("tells the reader when the client's document cannot be read, and never redirects to an unchecked callback", async () => {
+    const { session } = await signIn("ana@example.com");
+    const query = authorizeQuery((await pkce()).challenge).replace(encodeURIComponent(CLIENT_ID), encodeURIComponent("https://agent.example/missing.json"));
+    const card = await consent(session, query);
+    expect(card.shown.status).toBe(400);
+    expect(card.shown.headers.get("Location")).toBeNull();
+    expect(card.html).toContain(html(t("oauth.invalid")));
+  });
+});
+
+describe("a sign-in that starts at /authorize", () => {
+  it("keeps the request in this browser, mails a link that names /authorize alone, and comes back to the card", async () => {
+    const { challenge } = await pkce();
+    const query = authorizeQuery(challenge, "s-resume");
+    const asked = await get("/authorize?" + query);
+    expect(asked.status).toBe(302);
+    expect(asked.headers.get("Location")).toBe("/login?next=%2Fauthorize");
+    const jar = setCookies(asked);
+    expect(Object.keys(jar)).toEqual(["__Host-cyris_authorize"]);
+    expect(asked.headers.getSetCookie()[0]).toMatch(/; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+    // Nothing of the client was fetched for a visitor with no session.
+    expect(fetched).toEqual([]);
+
+    const { session, mail, location } = await signIn("ana@example.com", { next: "/authorize", jar });
+    expect(mail.text).toContain("/login/confirm?next=%2Fauthorize#");
+    for (const part of ["state", "client_id", "agent.example", "s-resume", challenge]) expect(mail.text + mail.html).not.toContain(part);
+    expect(location).toBe("/authorize");
+
+    jar[SESSION_COOKIE] = session;
+    const resumed = await get("/authorize", jar);
+    expect(resumed.status).toBe(302);
+    expect(resumed.headers.get("Location")).toBe("/authorize?" + query);
+    expect(setCookies(resumed)["__Host-cyris_authorize"]).toBe("");
+
+    const card = await consent(session, new URL(resumed.headers.get("Location"), ORIGIN).search.slice(1));
+    expect(card.html).toContain(html(t("oauth.title", { client: "Example Agent" })));
+  });
+
+  it("keeps no request whose encoded query would pass the cookie's bound, though the query itself is under it", async () => {
+    // Each escape in the query grows to three characters once the cookie encodes it.
+    const state = "%2F".repeat(500);
+    expect(state.length).toBeLessThan(RESUME_MAX_CHARS);
+    const asked = await get("/authorize?state=" + state);
+    expect(asked.status).toBe(302);
+    expect(setCookies(asked)).toEqual({});
+  });
+
+  it("is a page that says nothing waits when no request was kept", async () => {
+    const { session } = await signIn("ana@example.com");
+    const shown = await get("/authorize", { [SESSION_COOKIE]: session });
+    expect(shown.status).toBe(400);
+    expect(await shown.text()).toContain(html(t("oauth.nothing")));
+  });
+
+  it("never sends the sign-in anywhere but a page of the site", async () => {
+    for (const next of ["//evil.example/authorize", "https://evil.example/authorize", "/authorize?client_id=https://evil.example/x"]) {
+      const { location } = await signIn("ana@example.com", { next });
+      expect(location === "/" || location === "/authorize").toBe(true);
+    }
+  });
+});
+
+describe("the bearer path while OAuth is on", () => {
+  it("opens get_digest and the source tools for the tenant's MCP token, as before", async () => {
+    const token = "cyris_mcp_" + base64url(crypto.getRandomValues(new Uint8Array(32)));
+    tenantRegistry(env).issueMcpToken("alpha", await tokenHash(token));
+    expect(await toolNames(token)).toEqual(["get_digest", "list_sources", "add_sources"]);
+  });
+
+  it("answers every refusal with one 401 that names the metadata", async () => {
+    const answers = await Promise.all([
+      rpc("tools/list", {}),
+      rpc("tools/list", {}, "cyris_mcp_" + "a".repeat(43)),
+      rpc("tools/list", {}, "someone:else:token"),
+      rpc("tools/list", {}, "not-a-token"),
+    ]);
+    const shapes = await Promise.all(answers.map(async (r) => [r.status, r.headers.get("WWW-Authenticate"), await r.text()]));
+    expect(new Set(shapes.map((shape) => JSON.stringify(shape))).size).toBe(1);
+    expect(shapes[0][0]).toBe(401);
+    expect(shapes[0][1]).toBe(`Bearer realm="cyris", resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="mcp"`);
+  });
+});
+
+describe("the limit on /oauth/token and /authorize", () => {
+  it("answers 429 past it, counted per path and client address", async () => {
+    const counts = new Map();
+    env.OAUTH_LIMIT = {
+      async limit({ key }) {
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        return { success: counts.get(key) <= 2 };
+      },
+    };
+    const token = () =>
+      fetchWorker(new Request(ORIGIN + "/oauth/token", { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9", "Content-Type": "application/x-www-form-urlencoded" }, body: "grant_type=refresh_token&refresh_token=x" }));
+    expect((await token()).status).toBe(401);
+    expect((await token()).status).toBe(401);
+    const limited = await token();
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    // The token endpoint's client reads an OAuth error body.
+    expect(limited.headers.get("Content-Type")).toBe("application/json");
+    expect(await limited.json()).toEqual({ error: "temporarily_unavailable", error_description: "too many requests; try again in a minute" });
+    // Another address, and another path from the same one, are counted apart.
+    const authorize = (language) =>
+      fetchWorker(new Request(ORIGIN + "/authorize", { headers: { "CF-Connecting-IP": "203.0.113.9", "Accept-Language": language } }));
+    expect((await authorize("en")).status).toBe(302);
+    expect([...counts.keys()]).toEqual(["/oauth/token 203.0.113.9", "/authorize 203.0.113.9"]);
+    // The consent page's browser reads a page, in the catalog its Accept-Language reaches.
+    expect((await authorize("en")).status).toBe(302);
+    const page = await authorize("zh-TW,zh;q=0.9");
+    expect(page.status).toBe(429);
+    expect(page.headers.get("Retry-After")).toBe("60");
+    expect(page.headers.get("Content-Type")).toContain("text/html");
+    const zh = translator("zh-Hant");
+    const text = await page.text();
+    expect(text).toContain('<html lang="zh-Hant">');
+    expect(text).toContain(html(zh("oauth.limited")));
+    expect(text).toContain(html(zh("oauth.failed_title")));
+    // The metadata and /mcp are not counted.
+    await fetchWorker(new Request(ORIGIN + "/.well-known/oauth-authorization-server", { headers: { "CF-Connecting-IP": "203.0.113.9" } }));
+    expect(counts.size).toBe(2);
+  });
+});
+
+describe("a Worker with no OAUTH_KV", () => {
+  beforeEach(() => {
+    delete env.OAUTH_KV;
+  });
+
+  it("serves no OAuth route, and /mcp's 401 is the bearer's alone", async () => {
+    expect(oauthServer(env)).toBeNull();
+    const { session } = await signIn("ana@example.com");
+    for (const path of ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server", "/authorize?" + authorizeQuery("c")]) {
+      const answered = await get(path, { [SESSION_COOKIE]: session });
+      expect(answered.status).toBe(404);
+      expect(await answered.json()).toEqual({ error: "not found" });
+    }
+    const token = await fetchWorker(new Request(ORIGIN + "/oauth/token", { method: "POST", body: "grant_type=authorization_code" }));
+    expect(token.status).toBe(404);
+    const refused = await rpc("tools/list", {}, "someone:else:token");
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get("WWW-Authenticate")).toBe('Bearer realm="cyris"');
+    expect(fetched).toEqual([]);
+  });
+
+  it("sends a sign-in for /authorize back to /, as before", async () => {
+    const { location, mail } = await signIn("ana@example.com", { next: "/authorize" });
+    expect(location).toBe("/");
+    expect(mail.text).not.toContain("next=");
+  });
+});

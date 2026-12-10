@@ -96,7 +96,8 @@ These hold whatever a step below does; the code named with each is where it is e
   (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`,
   `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
   `/api/vote`, `/api/read`, `/mcp`, the fonts, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
-  `/waitlist`, and answers
+  `/waitlist`, and, only while the Worker has its `OAUTH_KV` binding, `/authorize`, `/oauth/token`,
+  `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource[/mcp]`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
 - **The registry is the truth for tenants and schedules.** Every tenant route but `register`
@@ -163,6 +164,20 @@ These hold whatever a step below does; the code named with each is where it is e
   ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). A browser's request from another site is refused 403,
   a body over 64 KiB 413, and a tenant past 60 calls a minute 429 (`workers/app/src/hosted_mcp.js`,
   [ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
+- **An OAuth grant opens one tenant, for as long as the sign-in that approved it.** Only a live
+  session of an active tenant is shown the consent page at `/authorize`, and an answer is taken only
+  from that session, in the browser the page was shown in, with its form token. The grant names that
+  session and its tenant, never anything the client sent, and every `/mcp` request with its token
+  asks the registry for the session: signed out, taken off the tenant, paused, pending deletion or
+  deleted, it is refused with the same 401 as a bad token. Its refresh at `/oauth/token` asks the
+  same: a grant whose session ended is refused and revoked, and one whose tenant is not active is
+  refused until it is. It opens what a token that manages sources opens, `get_digest`,
+  `list_sources` and `add_sources`, and it never issues, reads or replaces the MCP token. Clients
+  register by a Client ID Metadata Document alone; there is no registration endpoint, and no copy of
+  a client's document is kept. `/oauth/token` and `/authorize` answer anyone, so each is limited
+  per client address, 30 a minute per Cloudflare location, by the `OAUTH_LIMIT` binding, and past it
+  answers 429 (`workers/app/src/hosted_oauth.js`,
+  [ADR-0082](decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md)).
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
   them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
   through the gateways its run object registers before every start, each bound to that tenant and
@@ -284,7 +299,12 @@ CYRIS_STORE_HOSTED_DOMAIN --config wrangler.hosted.toml --env-file /dev/null`.
 
 The deploy ships the Worker, its three Durable Object classes
 (`TenantContainer`, `TenantDb` and `TenantRegistry`), its `MAIL` Email Sending binding and the
-container application `cyris-hosted-tenantcontainer` and its `BACKUP` and `READING` R2 bindings. It never reads `.env`. A first deploy's registry is empty, so
+container application `cyris-hosted-tenantcontainer` and its `BACKUP` and `READING` R2 bindings,
+and its `OAUTH_KV` KV binding, which has no id in `wrangler.hosted.toml`: wrangler makes the
+namespace on the first deploy that binds it and keeps it after (check that the deploy's output
+names it; not yet tried on the trial account). Without that binding the Worker serves no OAuth
+route (ADR-0082). Its `OAUTH_LIMIT` rate limit, like `MCP_LIMIT`, needs nothing made first; its
+`namespace_id` must be one no other rate-limit binding on the account uses. It never reads `.env`. A first deploy's registry is empty, so
 until step 5 the Worker has no tenant: the hourly tick queues nothing, and every tenant route
 answers 404.
 
@@ -1445,7 +1465,9 @@ are Basics, Sources, Votes and First issue. Basics saves through the settings
 page's own routes: the output language into the tenant, the time zone and the hours into the
 registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
-their AI tool in a dialog and confirms what it added over MCP
+their AI tool in a dialog (Claude on the web, Claude Code, ChatGPT, Gemini CLI, Grok Build, or another
+AI tool that is sent a message to connect itself; ChatGPT signs in by OAuth instead of a token,
+[ADR-0082](decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
 ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
 the sources and the lane of each, `skim` or `read`. Picking by hand stays open until the
 tenant's first issue; First issue offers the dialog too, while the issue is made. A pick by hand is saved with the catalog's own tags
@@ -1500,7 +1522,19 @@ To check it in a browser, on the trial, after a deploy that built the page:
 8. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
    `READER_URL/onboarding#first-issue` goes to the issue.
 9. As another new reader, on Sources press Discover from my AI tool, choose one, connect
-   it and send it the message. When it has added the feeds, the dialog lists them
+   it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Gemini CLI,
+   Grok Build and Another AI tool. The two CLIs' lines are `gemini mcp add --transport http --scope user
+   --header "Authorization: Bearer <token>" cyris <endpoint>` and `grok mcp add --transport http
+   cyris <endpoint> --header "Authorization: Bearer <token>"`, each with its own `remove` line for
+   a replaced token; Another AI tool shows a message to paste instead of a line. ChatGPT makes no token
+   and posts nothing to `/api/account/mcp`, however the reader's token stands: it says who can use it
+   (custom MCP servers are for ChatGPT Business and Enterprise/Edu workspaces, on the web and not the
+   mobile app; on Business an Owner or Admin creates and publishes it), lists the steps (Plugins, +,
+   Add custom MCP server, paste the server URL, choose OAuth, sign in to Cyris and press Allow, then pick
+   Cyris in a new conversation), shows `READER_URL/mcp` with a Copy, and links to
+   `https://chatgpt.com/` in a new tab, since no link that opens ChatGPT's add dialog is documented.
+   Next goes on to "Ask ChatGPT" once the sources are read. A new OAuth tool is a new entry in `TOOLS`
+   with the same fields, and catalog keys, not new markup. When it has added the feeds, the dialog lists them
    within a few seconds; Confirm opens Votes.
 10. In the browser's console, no script, style or fetch of the page was refused by its policy.
 
@@ -1643,8 +1677,9 @@ tenant and counts, never an address or a name.
 **The reader's own page.** Signed in, Settings > Account > `AI tool access (MCP)` shows whether
 the digest has a token and when it was made, never the token, and says a token from before ADR-0076
 reads issues only until it is replaced. `Create token` makes one and shows
-it once, with the line that connects Claude Code, the MCP URL for a claude.ai connector and a `Copy` beside each. `Done`, a reload or
-leaving the page drops it for good. `Replace token` and `Revoke token` each ask for a second press
+it once, with the line that connects Claude Code, the MCP URL for a claude.ai connector, and the message
+to paste to any other AI tool, which holds the MCP URL and the token and asks the tool to add the server itself, and a `Copy` beside
+each. `Done`, a reload or leaving the page drops it for good. `Replace token` and `Revoke token` each ask for a second press
 within three seconds, beside a line saying the token in use stops at once. A token is made only
 for an `active` tenant, though a paused tenant's reader may revoke one. While a reader's deletion
 is pending, the field is unreachable like every setting. To check it on the trial account, as
@@ -1739,6 +1774,47 @@ deletion is pending keeps it in the same way, so a cancel opens it again. A tena
 limited to 60 a minute per Cloudflare location by the `MCP_LIMIT` binding
 (`wrangler.hosted.toml`), which `deploy` binds as the file declares it, with nothing to create
 first. Its `namespace_id` must be one no other rate-limit binding on the account uses.
+
+**An AI tool that takes only OAuth.** ChatGPT's connector takes no fixed bearer, so it connects by
+OAuth instead and gets a grant that does what a token made now does: `get_digest`, `list_sources`
+and `add_sources`, with the same instructions and the same reading record
+([ADR-0082](decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md)). The tool
+finds the server itself from `/mcp`'s 401, which names
+`READER_URL/.well-known/oauth-protected-resource/mcp` (the same document answers at
+`READER_URL/.well-known/oauth-protected-resource`), and it registers by a Client ID Metadata
+Document, a URL of its own; there is no client for you to make. The reader's browser is sent to
+`READER_URL/authorize`. Signed out, they are sent to sign in first and come back to it in the same
+browser: the request waits in that browser's cookie for 30 minutes, and the mailed link names
+`/authorize` alone. The page names the tool, the domain that publishes it, where access goes, that
+it can read the digest and list and add sources and cannot change another setting, and the address
+they are signed in as. A reader whose deletion is pending is shown the page that cancels it.
+`Allow` sends them back to the tool, which exchanges the code with PKCE at `READER_URL/oauth/token`.
+To check the server before any tool is tried:
+
+```bash
+curl -sS -i -X POST READER_URL/mcp | grep -i www-authenticate
+curl -sS READER_URL/.well-known/oauth-protected-resource/mcp
+curl -sS READER_URL/.well-known/oauth-authorization-server
+```
+
+The first names the metadata URL; the second names `READER_URL` as its authorization server and
+`mcp` as its scope; the third has `client_id_metadata_document_supported: true` and no
+`registration_endpoint`. A Worker deployed without `OAUTH_KV` answers the last two 404 and the
+first `Bearer realm="cyris"` alone.
+
+A grant lasts as long as the reader's sign-in in the browser that approved it, at most 14 days:
+signing out there, *Sign out of every device*, taking the reader off the tenant, pausing it, a
+pending deletion and `delete-tenant` each end it at its next call and its next refresh (a pause or
+a pending deletion only until it is over), and the tool asks the reader to connect again. There is no route to list or revoke one grant; those are the ways. Workers Logs has
+an `oauth grant` line with the tenant and the client's id for each approval, `oauth authorize
+refused` with the tenant and the reason for a request the page refused, and the library's own
+`OAuth error response` warnings from the token endpoint, among them a refresh refused because the
+sign-in ended. None holds a token or an address. A 429 from `/oauth/token` that readers report is
+`OAUTH_LIMIT`: many readers' refreshes from one tool's servers share its count, and anyone with a
+ChatGPT workspace can use that count up with made-up codes. At the live test, note from how many
+addresses ChatGPT's token requests come (`CF-Connecting-IP` of `/oauth/token` in Workers Logs'
+invocation records), and whether the limit is ever reached.
+`OAUTH_KV` is in no backup, so a restored tenant's reader connects again.
 
 ### Waitlist
 

@@ -18,7 +18,8 @@
 // exports their data, signs out everywhere and asks for their own deletion, which the tick does
 // once its grace period is up (hosted_account.js, ADR-0061). A reader's own AI tool reads their
 // digest at the reader host's /mcp with the tenant's MCP token, which the operator issues
-// (hosted_mcp.js, ADR-0067).
+// (hosted_mcp.js, ADR-0067), and a tool that takes only OAuth does the same there by a grant its
+// reader approved while signed in (hosted_oauth.js, ADR-0082).
 import { env } from "cloudflare:workers";
 import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.sql";
 import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
@@ -40,6 +41,7 @@ import { heldSecrets } from "./hosted_model.js";
 import { awaitingOnboarding, handleOnboarding } from "./hosted_onboarding.js";
 import { handleHostedRequest } from "./hosted_router.js";
 import { MCP_LIMIT } from "./hosted_mcp.js";
+import { OAUTH_LIMIT, OAUTH_RESOURCE_PATHS, grantTenant, oauthServer } from "./hosted_oauth.js";
 import { CATALOGS } from "./hosted_settings.js";
 import { COUNTED_SOURCES, catalogTag } from "./hosted_settings_rules.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
@@ -200,6 +202,17 @@ const hosted = {
       if (!answer.refused) await copySchedule(tenant);
       return answer;
     };
+    // OAuth for /mcp, null without the OAUTH_KV binding, which leaves every route as it was
+    // (ADR-0082). A grant's tenant and session are the registry's, read on every request.
+    const oauth = oauthServer(env);
+    const oauthGrant = oauth && {
+      challenge: oauth.challenge,
+      grant: (token) =>
+        grantTenant(token, {
+          validate: (presented) => oauth.authorization.validateToken(oauth.resource, presented, env),
+          session: (sessionHash) => registry().session(sessionHash),
+        }),
+    };
     // The sign-in mail goes through the Email Service binding, from the operator's sender, with
     // links on the reader host: never the request's own Host.
     const signIn = createSignIn({
@@ -207,6 +220,7 @@ const hosted = {
       mail: env.MAIL,
       from: env.CYRIS_HOSTED_MAIL_FROM,
       domain: env[READER_HOST],
+      authorize: oauth !== null,
     });
     const send = accountMailer();
     const askLink = createAccountLinks({
@@ -344,6 +358,7 @@ const hosted = {
       // location; a Worker without the binding, as in a test, is not limited.
       mcp: {
         tenantFor: (tokenHash) => registry().mcpTenant(tokenHash),
+        oauth: oauthGrant,
         // The tenant's own sources and the one write a token that manages them makes (ADR-0076).
         sources: {
           list: (tenant) => tenantDb(env, tenant).sourceList(),
@@ -355,6 +370,15 @@ const hosted = {
         issue: (tenant, which) => tenantDb(env, tenant).digestIssue(which),
         read: (tenant, issue) => tenantDb(env, tenant).recordMcpReading(issue),
         schedule: async (tenant) => registrySchedule(await registry().tenant(tenant)),
+        log: (what, fields) => console.log(what, fields),
+      },
+      oauth: oauth && {
+        serve: (request) => (OAUTH_RESOURCE_PATHS.has(new URL(request.url).pathname) ? oauth.metadata : oauth.authorization).fetch(request, env, ctx),
+        api: oauth.authorization.getOAuthApi(env),
+        // The OAUTH_LIMIT binding (wrangler.hosted.toml), counted per Cloudflare location; a Worker
+        // without it, as in a test, is not limited.
+        limit: async (key) => (env[OAUTH_LIMIT] ? (await env[OAUTH_LIMIT].limit({ key })).success : true),
+        language: tenantLanguage,
         log: (what, fields) => console.log(what, fields),
       },
       // The feedback link in the site bar of a page a signed-in reader gets, in the catalog the
@@ -404,6 +428,7 @@ const hosted = {
           return redeemed;
         },
         endSession: (sessionHash) => registry().endSession(sessionHash),
+        authorize: oauth !== null,
       },
     });
   },

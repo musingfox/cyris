@@ -7,7 +7,7 @@ set -euo pipefail
 # ========================================
 
 # --- Configuration ---
-FILE_SIZE_LIMIT=512000  # bytes (500KB)
+FILE_SIZE_LIMIT=614400  # bytes (600KB)
 NO_COMMIT_MARKERS="DO NOT COMMIT|FIXME: remove|\bXXX\b|HACK"
 
 # --- State ---

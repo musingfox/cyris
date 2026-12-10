@@ -29,6 +29,11 @@
 // time, never a period, and every answer opens with a block of the instant it is as of, the issue and
 // its link, the tenant's schedule and the next issue, and nothing else of the registry row
 // (hosted_mcp_schedule.js, ADR-0068).
+//
+// While the Worker has OAuth (hosted_oauth.js, ADR-0082), a token that is not an MCP token may be an
+// OAuth grant's, which opens what a token that manages sources opens, for the tenant its reader's
+// session names; every refusal's 401 then names the metadata a client finds the authorization
+// server by. Without it, nothing here changes.
 
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
@@ -119,10 +124,12 @@ const rpcError = (id, code, message, { status = 200, data } = {}) =>
 // The one answer for every request whose token opens nothing: the same status, header and body
 // whatever was wrong with it, so no answer tells a revoked token from one never issued, or an
 // active tenant from a paused one.
-const UNAUTHORIZED = () => answer({ error: "unauthorized" }, 401, { "WWW-Authenticate": 'Bearer realm="cyris"' });
+const UNAUTHORIZED = (challenge = 'Bearer realm="cyris"') => answer({ error: "unauthorized" }, 401, { "WWW-Authenticate": challenge });
 
 // `deps`: `tenantFor(tokenHash)`, `{tenant, manages_sources}` for the tenant an active token opens, or
-// null (the registry's `mcpTenant`); `sources`, what hosted_mcp_sources.js's tools take; `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
+// null (the registry's `mcpTenant`); `oauth`, optional, `{grant(token), challenge}`: the tenant an
+// OAuth grant's token opens, `{tenant, manages_sources}` or null (hosted_oauth.js `grantTenant`),
+// and the `WWW-Authenticate` every 401 then carries; `sources`, what hosted_mcp_sources.js's tools take; `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
 // the catalog tag the tenant's language reaches; `issue(tenant, {at})`, the
 // tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `schedule(tenant)`, the registry's schedule the hourly tick reads,
 // `{times, timeZone}` or null (`registrySchedule`); `read(tenant, {date, period})`, optional, the
@@ -140,11 +147,13 @@ export async function handleMcp(request, deps) {
 
   // The token first, before the body is read: a request that opens nothing costs one hash and,
   // for a token of the right shape, one read of the registry.
+  const refused = () => UNAUTHORIZED(deps.oauth?.challenge);
   const token = bearerToken(request);
-  if (!isMcpToken(token)) return UNAUTHORIZED();
-  const opened = await deps.tenantFor(await tokenHash(token));
+  let opened = null;
+  if (isMcpToken(token)) opened = await deps.tenantFor(await tokenHash(token));
+  else if (token !== null && deps.oauth) opened = await deps.oauth.grant(token);
   // Anything but a tenant id fails closed, as a registry from before the mark answers a bare id.
-  if (typeof opened?.tenant !== "string" || opened.tenant === "") return UNAUTHORIZED();
+  if (typeof opened?.tenant !== "string" || opened.tenant === "") return refused();
   const { tenant } = opened;
   const manages = opened.manages_sources === true;
 

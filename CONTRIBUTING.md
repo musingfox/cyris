@@ -80,7 +80,7 @@ a breaking change. The allowed types are `feat`, `fix`, `docs`, `style`, `refact
   `fixup!` and `squash!` subjects through.
 - `pre-commit` fails the commit when a staged file looks like a secret (it uses gitleaks
   when installed), is a private-key file, a `.env` file or a file named as a secret or
-  credential, is larger than 500 KB, holds a merge-conflict marker or a no-commit marker
+  credential, is larger than 600 KB, holds a merge-conflict marker or a no-commit marker
   (`NO_COMMIT_MARKERS` in the hook lists them), is a broken symlink, or is invalid JSON,
   YAML or TOML. It only warns about trailing whitespace, a missing final newline, mixed
   line endings, and a `pyproject.toml` staged without its lock file. Then it runs

@@ -1393,6 +1393,7 @@ if (accountTab) {
     const closeIssued = () => {
       $("mcp-token").textContent = "";
       $("mcp-command").textContent = "";
+      $("mcp-setup").textContent = "";
       $("mcp-url").textContent = "";
       $("mcp-copy-result").hidden = true;
       $("mcp-issued").hidden = true;
@@ -1421,6 +1422,7 @@ if (accountTab) {
         const made = await post("/api/account/mcp", {replace});
         $("mcp-token").textContent = made.token;
         $("mcp-command").textContent = made.command;
+        $("mcp-setup").textContent = t("mcp_token.setup_message", {endpoint: made.endpoint, token: made.token});
         $("mcp-url").textContent = made.endpoint;
         $("mcp-issued").hidden = false;
         $("mcp-issued").focus();
@@ -1468,6 +1470,7 @@ if (accountTab) {
     $("mcp-copy-token").addEventListener("click", () => copy("mcp-token"));
     $("mcp-copy-command").addEventListener("click", () => copy("mcp-command"));
     $("mcp-copy-url").addEventListener("click", () => copy("mcp-url"));
+    $("mcp-copy-setup").addEventListener("click", () => copy("mcp-setup"));
     $("mcp-done").addEventListener("click", () => {
       closeIssued();
       (held ? $("mcp-replace") : $("mcp-create")).focus();

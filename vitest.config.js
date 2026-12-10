@@ -25,5 +25,8 @@ export default defineConfig({
     // Workers' suites, which have their own runners, out of this run. The
     // newsletter Worker has none: the app's tests already import its record.js.
     include: ["workers/app/test/**/*.test.js", "workers/newsletter/test/**/*.test.js"],
+    // The OAuth provider imports `cloudflare:workers` itself; Node loads a dependency as it is, so
+    // it is bundled through vite instead, where the alias above reaches its import too.
+    server: { deps: { inline: ["@cloudflare/workers-oauth-provider"] } },
   },
 });

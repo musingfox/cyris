@@ -37,6 +37,7 @@ from unittest import mock
 
 import aiohttp
 from aiohttp import web
+from build_shared_settings import account_terms
 from cdp_probe import (
     Check,
     at_largest_type_scale,
@@ -51,11 +52,12 @@ from cdp_probe import (
 from css_computed import find_browser
 
 from cyris.adapters.notify import mask_discord_webhook_url
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.adapters.store.feed_health import FeedHealth
 from cyris.config import GRADE_D_KEYS, LLMProviderConfig
 from cyris.diagnostics.doctor import Check as DoctorCheck
 from cyris.domain.models import Lane, SourceConfig, TrackedTopic
-from cyris.entrypoints.triage_server import TriageServer
+from cyris.entrypoints.triage_server import TriageServer, render_settings_page
 from cyris.i18n import translator
 from cyris.service_layer.prompts import _language_names
 
@@ -252,12 +254,19 @@ class Fixture:
     topics: dict[str, TrackedTopic] = field(default_factory=dict)
 
 
+# An MCP token as the hosted Worker would make one, and the endpoint its answer names.
+MCP_TOKEN = "cyris_mcp_probe_secret"
+MCP_ENDPOINT = "https://app.cyris.example/mcp"
+
+
 def build_fixture(kind: str) -> Fixture:
     """A `readonly` deployment (no settings store, no source table) or a `writable` one.
 
     `writable-largest` is `writable` with the page served at the largest type size;
     `writable-health` is `writable` with one feed failing; `writable-topics` is
     `writable` with two tracked topics, one set for another embedding model;
+    `writable-account` is `writable` as the hosted Worker serves it, with the Account category and
+    the MCP token routes (`/api/account/mcp`) it answers;
     Every other writable fixture tracks no topic, so `rowNames` reads sources alone.
     """
     common = {"values": PROBE_VALUES, "sources": _seed_sources()}
@@ -269,6 +278,7 @@ def build_fixture(kind: str) -> Fixture:
         "writable-largest",
         "writable-health",
         "writable-topics",
+        "writable-account",
     ):
         settings = FakeSettings()
         store = FakeSourceStore(_seed_sources())
@@ -283,6 +293,42 @@ def build_fixture(kind: str) -> Fixture:
             topic_store=topics,
             **common,
         )
+        if kind == "writable-account":
+            account = account_terms()
+            server._settings_page = lambda language: render_settings_page(
+                language, READER_SITE_LINKS, account
+            )
+
+            async def read_token(request: web.Request) -> web.Response:
+                return web.json_response(
+                    {
+                        "ok": True,
+                        "token": None,
+                        "time_zone": "Asia/Taipei",
+                        "endpoint": MCP_ENDPOINT,
+                    }
+                )
+
+            async def make_token(request: web.Request) -> web.Response:
+                command = (
+                    f"claude mcp add --transport http cyris {MCP_ENDPOINT}"
+                    f' --header "Authorization: Bearer {MCP_TOKEN}"'
+                )
+                return web.json_response(
+                    {
+                        "ok": True,
+                        "token": MCP_TOKEN,
+                        "created_at": "2026-10-20T02:00:00+00:00",
+                        "time_zone": "Asia/Taipei",
+                        "replaced": False,
+                        "endpoint": MCP_ENDPOINT,
+                        "command": command,
+                        "note": "Token created.",
+                    }
+                )
+
+            server._app.router.add_get("/api/account/mcp", read_token)
+            server._app.router.add_post("/api/account/mcp", make_token)
         if kind == "writable-largest":
             render = server._settings_page
             server._settings_page = lambda language: at_largest_type_scale(render(language))
@@ -4225,6 +4271,39 @@ CHECKS += [
     ),
 ]
 
+
+SETUP_MESSAGE = PAGE("mcp_token.setup_message", endpoint=MCP_ENDPOINT, token=MCP_TOKEN)
+CHECKS += [
+    Check(
+        id="account-token-panel-shows-and-copies-the-setup-message",
+        fixture="writable-account",
+        path="/settings#account",
+        preload="""
+window.__copied = [];
+Object.defineProperty(navigator, "clipboard", {value: {writeText: async (text) => {
+  window.__copied.push(text);
+}}});
+""",
+        act="""
+            await waitFor(() => visible($("#mcp-create")), "Create token");
+            $("#mcp-create").click();
+            await waitFor(() => visible($("#mcp-issued")), "the issued panel");
+            $("#mcp-copy-setup").click();
+            await waitFor(() => window.__copied.length, "the copy");
+            ctx.shown = [$("#mcp-setup").textContent, visible($("#mcp-setup"))];
+        """,
+        script=f"""
+            const message = {json.dumps(SETUP_MESSAGE)};
+            expect(ctx.shown[0] === message && ctx.shown[1], `${{ctx.shown}}`);
+            expect(same(window.__copied, [message]), `${{window.__copied}}`);
+            expect(message.includes("Authorization: Bearer " + {json.dumps(MCP_TOKEN)})
+              && message.includes({json.dumps(MCP_ENDPOINT)}), "no endpoint or header");
+            $("#mcp-done").click();
+            expect($("#mcp-setup").textContent === "", "the message outlives Done");
+        """,
+        sabotage="""window.__copied[0] = window.__copied[0].replace(" Bearer ", " ");""",
+    ),
+]
 
 # The page fits at the largest type size too.
 CHECKS += [
