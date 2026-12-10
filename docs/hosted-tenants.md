@@ -1881,7 +1881,7 @@ To enable the waitlist:
    ```
 
    An invite removes the address's entry itself: `invite`, `inviteAddress` and a reader's first
-   sign-in each delete it, and when the registry starts it deletes the entries of every address
+   sign-in (by any link) each delete it, `joinWaitlist` stores no entry for an address already in `members` or `pending_members` (it answers as a repeat submission, so nothing shows who is a member), and when the registry starts it deletes the entries of every address
    already in `members` or `pending_members`. So you never remove an invited row by hand. The
    privacy policy says an entry never invited is kept until 30 days after the hosted service opens
    to the public (owner, 2026-12-11), with no date promised for the opening. Nothing purges them

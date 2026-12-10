@@ -983,6 +983,8 @@ export class TenantRegistry extends DurableObject {
     if (!bound) return null;
     const [member] = sql.exec(MEMBER_SQL, link.email).toArray();
     if (!member || member.tenant_id !== bound.tenant) return null;
+    // Whatever path the link took, a reader who signs in has no waitlist entry.
+    sql.exec("DELETE FROM waitlist WHERE email = ?", link.email);
     sql.exec("DELETE FROM sessions WHERE expires_at <= ?", stamp(now));
     const expires = after(now, SESSION_TTL_MS);
     sql.exec(
@@ -1200,7 +1202,8 @@ export class TenantRegistry extends DurableObject {
     return { ok: true };
   }
 
-  // Adds or updates a waitlist entry by normalized email. Keeps the first `created_at` and
+  // Adds or updates a waitlist entry by normalized email, except for an address already in
+  // `members` or `pending_members`, which answers `{created: false}` and stores nothing. Keeps the first `created_at` and
   // preserves an existing note when a repeat submission leaves `note` blank.
   joinWaitlist(
     { email: rawEmail, note: rawNote = "", language: rawLang = "en" },
@@ -1212,6 +1215,11 @@ export class TenantRegistry extends DurableObject {
     if (checkedNote.refused) return { ...checkedNote, status: 400 };
     const language = normalizeLanguage(rawLang);
     const sql = this.ctx.storage.sql;
+    // An address already invited or a reader is stored no entry (the policy keeps none past an
+    // invite): it is answered as a repeat submission, so the form and the operator's notice
+    // reveal nothing of who is a member.
+    const [held] = sql.exec("SELECT email FROM members WHERE email = ? UNION SELECT email FROM pending_members WHERE email = ?", email, email).toArray();
+    if (held) return { created: false };
     const at = stamp(now);
     const [existing] = sql
       .exec("SELECT email, note, language, created_at, updated_at FROM waitlist WHERE email = ?", email)

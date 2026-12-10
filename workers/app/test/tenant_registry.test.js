@@ -1380,16 +1380,41 @@ describe("the waitlist entry of an invited address", () => {
     expect(waiting(registry)).toEqual(["ana@example.com", "cy@example.com"]);
   });
 
-  it("is deleted at the first sign-in, even if it joined the list after the invite", () => {
+  it("is deleted at the first sign-in, even if a row is still there", () => {
     const registry = withWaitlist();
     registry.inviteAddress("ana@example.com", { now: AT });
-    registry.joinWaitlist({ email: "ana@example.com" }, { now: AT });
+    // A row that got in some other way, as an older registry's would be.
+    registry.ctx.storage.sql.exec("INSERT INTO waitlist (email, note, language, created_at, updated_at) VALUES (?, '', 'en', ?, ?)", "ana@example.com", STAMP, STAMP);
     registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
 
     expect(waiting(registry)).toContain("ana@example.com");
     expect(registry.redeemSignIn("h-ana", "s-ana", { now: AT })).toMatchObject({ created: true });
 
     expect(waiting(registry)).toEqual(["bea@example.com", "cy@example.com"]);
+  });
+
+  it("is deleted at the sign-in of a reader invited to a tenant, who joined the list after the invite", () => {
+    const registry = withWaitlist();
+    registry.invite("alpha", "dee@example.com", { now: AT });
+    registry.joinWaitlist({ email: "dee@example.com" }, { now: AT });
+    registry.joinWaitlist({ email: "dee@example.com" }, { now: AT });
+    registry.issueSignIn("dee@example.com", "h-dee", { now: AT });
+
+    expect(registry.redeemSignIn("h-dee", "s-dee", { now: AT })).toMatchObject({ tenant: "alpha" });
+
+    expect(waiting(registry)).toEqual(["ana@example.com", "bea@example.com", "cy@example.com"]);
+  });
+
+  it("stores no entry for an address already invited or a member, and answers as a repeat would", () => {
+    const registry = withWaitlist();
+    registry.invite("alpha", "dee@example.com", { now: AT });
+    registry.inviteAddress("eve@example.com", { now: AT });
+
+    for (const email of ["dee@example.com", " Eve@Example.com "]) {
+      expect(registry.joinWaitlist({ email }, { now: AT })).toEqual({ created: false });
+    }
+
+    expect(waiting(registry)).toEqual(["ana@example.com", "bea@example.com", "cy@example.com"]);
   });
 
   it("is removed once when the registry starts, for an address already in members or pending_members", () => {
