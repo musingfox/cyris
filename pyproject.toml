@@ -67,6 +67,7 @@ patch = ["subprocess"]
 
 [dependency-groups]
 dev = [
+    "diff-cover>=12.0.0",
     "pytest>=9",
     "pytest-asyncio>=0.25",
     "pytest-cov>=7.1.0",

@@ -32,7 +32,12 @@ export default defineConfig({
       enabled: true,
       provider: "v8",
       include: ["workers/app/src/**", "workers/newsletter/src/**"],
-      reporter: ["text-summary", "json-summary", "lcov"],
+      // Cobertura, as coverage.xml is: diff-cover reads several XML reports at once but no mix of
+      // XML and lcov.
+      reporter: ["text-summary", "json-summary", "cobertura"],
+      // grade A: about 1.5 points under what origin/main measured on 2026-12-11 (lines 97.99,
+      // branches 92.36), so ordinary drift passes and a large loss does not.
+      thresholds: { lines: 96, branches: 91 },
     },
   },
 });
