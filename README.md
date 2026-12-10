@@ -25,8 +25,8 @@ written in Traditional Chinese.
   downvotes.
 - **Delivered where you read**: a web archive, your inbox or Discord, with an alert when
   a run fails.
-- **Any LLM, or none**: Anthropic, Gemini, OpenAI, Cloudflare Workers AI, or plain
-  excerpts with no API key.
+- **Any LLM, or none**: Anthropic, Gemini, OpenAI, Cloudflare Workers AI, Gemini through
+  Cloudflare AI Gateway, or plain excerpts with no API key.
 
 ![The All articles page of the same run: all 92 articles it judged, accepted or rejected, grouped by source](website/assets/all-articles.webp)
 
@@ -37,12 +37,15 @@ written in Traditional Chinese.
 | Runs | on your machine: a server with a setup wizard (`cyris triage-ui`, or `docker compose up -d`), and an hourly schedule that runs while it does | on a schedule, in a Cloudflare Container |
 | You read it | in a web archive its own server shows on this machine | in a web archive at a URL |
 | Web votes | yes, through its own server | yes, with the optional promote Worker |
-| Email-only newsletters | no | yes, with the optional newsletter Worker |
+| Email-only newsletters | only with the newsletter Worker on Cloudflare and your own domain | yes, with the optional newsletter Worker |
 | Needs | Python 3.12+ and uv, or Docker with compose | Workers Paid (US$5/month), Docker and bun; your own domain for email features |
 | Guide | [docs/install-local.md](docs/install-local.md) | [docs/install-cloudflare.md](docs/install-cloudflare.md) |
 
 Each guide runs top to bottom, so you can also hand it to a coding agent. The Cloudflare
 guide has so far been verified on one account only.
+
+The maintainer also runs a hosted edition as an invite-only closed beta; the
+[website](https://readcyris.com/) has its waitlist.
 
 ## Docs
 
