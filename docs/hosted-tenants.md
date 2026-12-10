@@ -685,9 +685,11 @@ issue yet` (or `no sources yet`) and does not fail the check. That is a tenant j
 invitation, before onboarding and its first digest. The rest still fails with exit 1: an
 article from another tenant's source in its database, a report or page that could not be fetched
 for any other reason, a tenant that kept an issue but whose page answered 404, and a page whose
-hash is another tenant's. When the registry lists no active tenant, the check prints `no active
-tenant to check` and passes; when it lists some but none of their reports came back, it prints
-nothing of the kind and fails.
+hash is another tenant's. When the registry lists tenants but none is active, the check prints `no
+active tenant to check` and passes. A registry that lists no tenant at all fails with `FAILED
+spend: the registry lists no tenant`, since that is a wiped registry or the wrong host, not a
+clean deployment. When it lists active tenants but none of their reports came back, the
+check prints nothing of the kind and fails.
 
 `PASS alpha: 1 run(s), 1 issue(s), only its own sources, and its latest page is its own newest
 issue`, and the same for `bravo`, is the milestone: a `NOT YET CHECKABLE` line for either is not. The reports and the pages are tenants'

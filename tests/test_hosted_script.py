@@ -1312,15 +1312,23 @@ def test_a_page_that_matches_another_tenants_still_fails_the_check(repo: Path) -
     assert "PASS alpha" in done.stdout
 
 
-@pytest.mark.parametrize(
-    "listed", ["[]", '[["alpha-restored", "paused"]]'], ids=["no tenant", "none active"]
-)
-def test_check_with_no_active_tenant_says_so_and_passes(repo: Path, listed: str) -> None:
-    done, calls = _check(repo, SPEND=listed)
+def test_check_with_tenants_but_none_active_says_so_and_passes(repo: Path) -> None:
+    done, calls = _check(repo, SPEND='[["alpha-restored", "paused"]]')
 
     assert done.returncode == 0, done.stderr
     assert "no active tenant to check" in done.stdout
+    assert "SKIP alpha-restored: paused" in done.stdout
     assert "FAILED" not in done.stderr
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
+
+
+def test_check_against_a_registry_that_lists_no_tenant_fails(repo: Path) -> None:
+    """A wiped registry, or a wrong HOSTED_URL, must not pass the post-deploy smoke check."""
+    done, calls = _check(repo, SPEND="[]")
+
+    assert done.returncode == 1
+    assert "FAILED spend: the registry lists no tenant" in done.stderr
+    assert "no active tenant to check" not in done.stdout
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
 
 

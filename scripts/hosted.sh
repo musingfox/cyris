@@ -768,6 +768,8 @@ import json, sys
 for row in json.load(open(sys.argv[1]))["tenants"]:
     print(row["tenant"], row["status"])
 ' "$out/spend.json") || { echo "FAILED spend: its answer is not a list of tenants" >&2; exit 1; }
+    # A registry with no tenant at all is a wiped one, or the wrong host: not a pass.
+    [[ -n "$listing" ]] || { echo "FAILED spend: the registry lists no tenant" >&2; exit 1; }
     # The reports and pages are tenants' content, so none is left on this machine: the directory
     # goes when the script ends, however it ends (make_out). Each page's SHA-256 is what is kept, printed.
     files=()
@@ -798,7 +800,8 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
     if ((${#files[@]})); then
       python3 scripts/hosted_check.py "${files[@]}" || verdict=$?
     elif ((active == 0)); then
-      # Only when the registry lists none: a tenant whose report failed to come is in `failed`.
+      # Only when the registry lists tenants and none is active: a tenant whose report failed to
+      # come is in `failed`, and a registry with no tenant at all has failed above.
       echo "no active tenant to check"
     fi
     for page in "$out"/*.html; do
