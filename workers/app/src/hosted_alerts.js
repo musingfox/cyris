@@ -86,6 +86,19 @@ export function failureAlert(kind, stage, error, step = null) {
   return workerAlert(kind, lines.join("\n"));
 }
 
+// The Worker's own alert that a reader's mail of `kind` (a key of `mail_kinds` in hosted_alerts.json)
+// was not sent, for `cause`, `unset` or `send_failed`. The kind and the cause only: the recipient,
+// the link and its token are not in it, and the binding's code is in the Worker's logs.
+export const mailFailureAlert = (kind, cause) =>
+  workerAlert(
+    "mail_failed",
+    [`${WORDING.mail_kind_label} ${WORDING.mail_kinds[kind]}`, `${WORDING.mail_cause_label} ${WORDING.mail_causes[cause]}`, WORDING.mail_see_logs].join("\n"),
+  );
+
+// What the operator's alert names for a mail's `tenant`: its id, or a label while no tenant is known
+// (an address invited with no tenant yet, or a send that never reached the registry).
+export const mailTenant = (tenant) => tenant ?? WORDING.mail_no_tenant;
+
 // What `work(signal)` answers, or a throw once `ms` have passed: `signal` aborts then, and the
 // answer is not waited for even if `work` ignores it.
 async function within(ms, work) {

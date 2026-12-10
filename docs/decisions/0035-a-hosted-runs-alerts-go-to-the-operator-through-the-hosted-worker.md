@@ -179,6 +179,12 @@ How it is built:
   * The cut keeps characters whole.
   * `alertOperator` never throws, and gives up a webhook that has not answered within
     `ALERT_TIMEOUT_MS`, whether or not its fetch heeds the abort.
+* `workers/app/test/hosted_mail_alert.test.js`, with `hosted_login.test.js` and
+  `hosted_account.test.js`, checks the alert for a reader's mail that was not sent
+  (`mailFailureAlert`, raised where `createSignIn` and `createMailer` produce `{error}`): one alert
+  per failed send or missing mail config, by kind and tenant, with `no tenant yet` for an address
+  invited with none; none for a send that goes or a registry's refusal; no address, link or token
+  in it; and each route's answer unchanged, whether or not the post lands.
 * `workers/app/test/hosted.test.js` checks the run object:
   * Both interceptions are registered before `start()`, and no container is handed the webhook.
   * The lifecycle lines name the tenant.

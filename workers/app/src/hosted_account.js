@@ -125,15 +125,31 @@ export function deletionMail({ to, tag, domain, row, reminder = false }) {
 
 // Sends the mail `build(domain)` makes, from `from` through `mail`, the Email Service binding, and
 // answers `{sent}` or `{error}`, named by the binding's code alone, never the token or the address.
-export function createMailer({ mail, from, domain }) {
-  return async (build) => {
+// A failed send, or a config with no mail binding, sender or reader host, is told to the operator
+// through `alert(kind, tenant, cause)` (hosted_alerts.js `mailFailureAlert`), optional: `kind` and
+// `tenant` are the caller's, `{kind, tenant}` as the second argument, and the alert names neither
+// the address, the link nor the token. It is not awaited, so the answer is the same whether or not
+// it posts.
+export function createMailer({ mail, from, domain, alert }) {
+  return async (build, { kind, tenant = null } = {}) => {
+    const tell = (cause) => {
+      try {
+        alert?.(kind, tenant, cause)?.catch?.(() => {});
+      } catch {
+        // An alert that cannot be raised never changes the answer.
+      }
+    };
     const unset = [!mail && "MAIL binding", !from && "CYRIS_HOSTED_MAIL_FROM", !domain && "CYRIS_STORE_HOSTED_READER_HOST"];
-    if (unset.some(Boolean)) return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so nothing can be mailed` };
+    if (unset.some(Boolean)) {
+      tell("unset");
+      return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so nothing can be mailed` };
+    }
     try {
       await mail.send({ ...build(domain), from });
     } catch (error) {
       const code = String(error?.code ?? error?.name ?? "unknown error");
       console.error("account mail not sent:", code);
+      tell("send_failed");
       return { error: `the account mail was not sent: ${code}` };
     }
     return { sent: true };
@@ -148,7 +164,8 @@ export function createAccountLinks({ issue, send }) {
     const token = newToken();
     const issued = await issue(tenant, normalEmail(email), purpose, await tokenHash(token));
     if (issued.refused) return issued;
-    return send((domain) => accountLinkMail({ to: issued.email, tag, domain, purpose, token }));
+    const kind = purpose === ACCOUNT_DELETE ? "account_delete" : "account_export";
+    return send((domain) => accountLinkMail({ to: issued.email, tag, domain, purpose, token }), { kind, tenant });
   };
 }
 
@@ -458,7 +475,7 @@ export async function settleDeletion(row, now, deps) {
     return { tenant: row.id };
   }
   const sent = await Promise.all(
-    members.map(({ email }) => deps.send((domain) => deletionMail({ to: email, tag, domain, row, reminder: true }))),
+    members.map(({ email }) => deps.send((domain) => deletionMail({ to: email, tag, domain, row, reminder: true }), { kind: "deletion_reminder", tenant: row.id })),
   );
   if (sent.some((answer) => answer.error)) return { tenant: row.id, held: "a reminder was not sent" };
   await deps.reminded(row.id);

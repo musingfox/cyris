@@ -22,5 +22,22 @@
   "error_label": "error:",
   "step_label": "step:",
   "see_logs": "The error's message is left out of this alert; it is in the Worker's logs under this tenant.",
-  "backup_check_failed": "Daily backup could not be checked: R2 did not answer its lookup"
+  "backup_check_failed": "Daily backup could not be checked: R2 did not answer its lookup",
+  "mail_failed": "A reader's mail was not sent: a reader may be unable to sign in or confirm",
+  "mail_no_tenant": "no tenant yet",
+  "mail_kind_label": "mail:",
+  "mail_cause_label": "cause:",
+  "mail_kinds": {
+    "sign_in": "sign-in link",
+    "invitation": "invitation",
+    "account_export": "export confirmation link",
+    "account_delete": "deletion confirmation link",
+    "deletion_pending": "deletion-pending notice",
+    "deletion_reminder": "deletion reminder"
+  },
+  "mail_causes": {
+    "unset": "the mail config is missing (MAIL binding, sender address or reader host), so no send was attempted",
+    "send_failed": "the MAIL binding refused the send"
+  },
+  "mail_see_logs": "The binding's error code is in the Worker's logs; no address, link or token is in this alert."
 }
