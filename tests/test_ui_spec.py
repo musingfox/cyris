@@ -1976,18 +1976,23 @@ def _skip_unless_ci(reason: str) -> None:
 
 # Script drives the story's drawing, and no stylesheet rule reaches it, so
 # the page runs in Chromium, as the page probes run theirs, with reduced motion
-# emulated. Every frame and timer callback the page runs is counted, so a loop shows
-# however it is scheduled.
+# emulated. A loop shows however it is scheduled: a frame or a timeout is counted when the
+# page asks for it, since a loop asks again on every turn, and an interval each time it runs.
+# Counted when it runs, a frame would include the one a loop asked for just before reduced
+# motion turned on: it runs once to find the loop must stop, and a slow runner can run it
+# after any settling wait.
 COUNT_CALLBACKS = """(() => {
   window.__ran = 0;
-  for (const name of ['requestAnimationFrame', 'setTimeout', 'setInterval']) {
+  for (const name of ['requestAnimationFrame', 'setTimeout']) {
     const schedule = window[name];
-    window[name] = function (callback, ...rest) {
-      const counted = typeof callback !== 'function' ? callback
-        : function (...args) { window.__ran++; return callback.apply(this, args); };
-      return schedule.call(window, counted, ...rest);
-    };
+    window[name] = function (...args) { window.__ran++; return schedule.apply(window, args); };
   }
+  const every = window.setInterval;
+  window.setInterval = function (callback, ...rest) {
+    const counted = typeof callback !== 'function' ? callback
+      : function (...args) { window.__ran++; return callback.apply(this, args); };
+    return every.call(window, counted, ...rest);
+  };
 })();"""
 LANDING_MOTION = """
 const job = JSON.parse(process.env.PROBE_JOB);
