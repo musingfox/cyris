@@ -1352,3 +1352,80 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     expect(await tenantRegistry(env).tenants()).toEqual([]);
   });
 });
+
+// The privacy policy's retention: a waitlist entry is deleted once its address is invited or signs up.
+describe("the waitlist entry of an invited address", () => {
+  const waiting = (registry) => registry.waitlistEntries().entries.map((row) => row.email);
+  function withWaitlist() {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    for (const email of ["ana@example.com", "bea@example.com", "cy@example.com"]) registry.joinWaitlist({ email }, { now: AT });
+    return registry;
+  }
+
+  it("is deleted by invite, and a different address's entry stays", () => {
+    const registry = withWaitlist();
+
+    registry.invite("alpha", " Ana@Example.COM ", { now: AT });
+
+    expect(waiting(registry)).toEqual(["bea@example.com", "cy@example.com"]);
+  });
+
+  it("is deleted by inviteAddress, and inviting an address that is not on it is no error", () => {
+    const registry = withWaitlist();
+
+    expect(registry.inviteAddress("bea@example.com", { now: AT })).toMatchObject({ member: { tenant_id: null } });
+    expect(registry.inviteAddress("nobody@example.com", { now: AT })).toMatchObject({ member: { tenant_id: null } });
+
+    expect(waiting(registry)).toEqual(["ana@example.com", "cy@example.com"]);
+  });
+
+  it("is deleted at the first sign-in, even if a row is still there", () => {
+    const registry = withWaitlist();
+    registry.inviteAddress("ana@example.com", { now: AT });
+    // A row that got in some other way, as an older registry's would be.
+    registry.ctx.storage.sql.exec("INSERT INTO waitlist (email, note, language, created_at, updated_at) VALUES (?, '', 'en', ?, ?)", "ana@example.com", STAMP, STAMP);
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
+
+    expect(waiting(registry)).toContain("ana@example.com");
+    expect(registry.redeemSignIn("h-ana", "s-ana", { now: AT })).toMatchObject({ created: true });
+
+    expect(waiting(registry)).toEqual(["bea@example.com", "cy@example.com"]);
+  });
+
+  it("is deleted at the sign-in of a reader invited to a tenant, who joined the list after the invite", () => {
+    const registry = withWaitlist();
+    registry.invite("alpha", "dee@example.com", { now: AT });
+    registry.joinWaitlist({ email: "dee@example.com" }, { now: AT });
+    registry.joinWaitlist({ email: "dee@example.com" }, { now: AT });
+    registry.issueSignIn("dee@example.com", "h-dee", { now: AT });
+
+    expect(registry.redeemSignIn("h-dee", "s-dee", { now: AT })).toMatchObject({ tenant: "alpha" });
+
+    expect(waiting(registry)).toEqual(["ana@example.com", "bea@example.com", "cy@example.com"]);
+  });
+
+  it("stores no entry for an address already invited or a member, and answers as a repeat would", () => {
+    const registry = withWaitlist();
+    registry.invite("alpha", "dee@example.com", { now: AT });
+    registry.inviteAddress("eve@example.com", { now: AT });
+
+    for (const email of ["dee@example.com", " Eve@Example.com "]) {
+      expect(registry.joinWaitlist({ email }, { now: AT })).toEqual({ created: false });
+    }
+
+    expect(waiting(registry)).toEqual(["ana@example.com", "bea@example.com", "cy@example.com"]);
+  });
+
+  it("is removed once when the registry starts, for an address already in members or pending_members", () => {
+    const registry = withWaitlist();
+    const sql = registry.ctx.storage.sql;
+    sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", "ana@example.com", "alpha", STAMP);
+    sql.exec("INSERT INTO pending_members (email, created_at) VALUES (?, ?)", "bea@example.com", STAMP);
+
+    const restarted = new TenantRegistry(registry.ctx, {});
+
+    expect(waiting(restarted)).toEqual(["cy@example.com"]);
+    expect(new TenantRegistry(registry.ctx, {}).waitlistEntries().entries).toHaveLength(1);
+  });
+});

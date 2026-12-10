@@ -508,7 +508,7 @@ describe("changes and disputes", () => {
   it("dates the pages by hosted_legal.json, and the date moved with the MCP recipient's text", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-10");
+    expect(LEGAL.updated).toBe("2026-12-11");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });

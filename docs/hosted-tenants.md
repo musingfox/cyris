@@ -1873,12 +1873,21 @@ To enable the waitlist:
    nor the note, which come from outside parties; read them with `scripts/hosted.sh waitlist`. The
    notice goes out in the background and a failed one leaves the visitor's answer as it was;
    `WAITLIST_DAILY_CAP` bounds how many a day.
-6. Read signups in FIFO order or remove an address (when invited or on a deletion request):
+6. Read signups in FIFO order, or remove an address on a deletion request:
 
    ```bash
    scripts/hosted.sh waitlist
    scripts/hosted.sh waitlist remove reader@example.com
    ```
+
+   An invite removes the address's entry itself: `invite`, `inviteAddress` and a reader's first
+   sign-in (by any link) each delete it, `joinWaitlist` stores no entry for an address already in `members` or `pending_members` (it answers as a repeat submission, so nothing shows who is a member), and when the registry starts it deletes the entries of every address
+   already in `members` or `pending_members`. So you never remove an invited row by hand. The
+   privacy policy says an entry never invited is kept until 30 days after the hosted service opens
+   to the public (owner, 2026-12-11), with no date promised for the opening. Nothing purges them
+   on a date: 30 days after the public opening, delete every remaining entry yourself, with
+   `scripts/hosted.sh waitlist remove <address>` (the `removeWaitlist` route) for each address
+   `scripts/hosted.sh waitlist` lists.
 
 ## 11. Back up every tenant daily, and drill a restore
 
