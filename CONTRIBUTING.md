@@ -11,7 +11,8 @@ You need:
 - [just](https://github.com/casey/just), which runs the recipes below.
 - [bun](https://bun.sh), which installs the JavaScript packages in every directory that
   `deps()` in `scripts/check.sh` lists.
-- Node.js on `PATH`, which runs the Worker test suites.
+- Node.js 24, the version CI runs, on `PATH`, which runs the Worker test suites; they use
+  `node:sqlite`.
 - `uvx` on `PATH`. The end-to-end suite starts mitmproxy through it, and the first run
   downloads mitmproxy, so that run needs network access.
 
