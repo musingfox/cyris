@@ -104,3 +104,20 @@ CREATE TABLE IF NOT EXISTS reading_views (
     updated_at TEXT NOT NULL,
     copied_at TEXT
 );
+
+-- The tenant's issue mail: the subject, plain text and HTML a hosted run lays out for each issue it
+-- makes, with the self-hosted mail's own code (`adapters/hosted.py` `keep_digest_mail`), keyed by the
+-- issue's date and period. The hosted Worker reads the row of the issue the registry's run names once
+-- that run is done and mails it to the tenant's readers (workers/app/src/hosted_issue_mail.js). It
+-- has no column for a recipient, a sender or a header, so nothing the container writes can name
+-- one: the Worker takes the recipients from the registry's members alone. A rerun of the issue
+-- overwrites its row.
+-- docs/decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md
+CREATE TABLE IF NOT EXISTS digest_mails (
+    date TEXT NOT NULL,
+    period TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    text TEXT NOT NULL,
+    html TEXT NOT NULL,
+    PRIMARY KEY (date, period)
+);

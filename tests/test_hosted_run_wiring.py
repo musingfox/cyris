@@ -38,21 +38,25 @@ from cyris.adapters.fetch.onboarding_cards import OnboardingArticles
 from cyris.adapters.fetch.rss_source import RssSource
 from cyris.adapters.fetch.rss_worker_source import TenantRssSource
 from cyris.adapters.hosted import (
+    MAIL_KEPT,
     NOT_SENT,
     OPERATOR_ORIGIN,
     TaggedLines,
+    keep_digest_mail,
     send_operator_alert,
     skip_digest_notification,
 )
 from cyris.adapters.hosted_votes import sync_hosted_votes
+from cyris.adapters.mail import build_digest_mail
 from cyris.adapters.output import html_digest, publish
+from cyris.adapters.output.email_digest import render_digest_email
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS, HostedPages
 from cyris.adapters.run_alert import reader_alert_message
 from cyris.adapters.store import tenant_gateway
 from cyris.adapters.store.d1 import D1Client, apply_schema
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.adapters.store.tenant_gateway import GatewayD1Client, apply_hosted_schema
-from cyris.domain.models import Article, ArticleState, Lane
+from cyris.domain.models import Article, ArticleState, DigestContent, Lane, UsageStats
 from cyris.entrypoints.cli import app
 from cyris.service_layer import run_digest as run_digest_module
 from cyris.service_layer.alerts import RunAlert
@@ -360,10 +364,11 @@ def test_a_hosted_run_is_wired_to_its_own_site_and_to_no_queue_page_or_channel(h
     assert deps.worker_domains() == [DOMAIN]
     assert deps.issue_path == READER_SITE_LINKS.issue
     assert deps.send_discord is skip_digest_notification
-    # The mail stands in until tenant mail lands, already bound to the reader site's links, so
-    # the mail that replaces it links `/issues` and the issues' reader URLs (ADR-0029).
-    assert deps.send_email.func is skip_digest_notification
-    assert deps.send_email.keywords == {"links": READER_SITE_LINKS}
+    # The container sends no mail, whatever account and token the environment holds: it stores
+    # the issue's, laid out for the reader site's links, and the hosted Worker sends it (ADR-0081).
+    assert deps.send_email is None
+    assert deps.keep_digest_mail.func is keep_digest_mail
+    assert deps.keep_digest_mail.keywords["links"] is READER_SITE_LINKS
     # The reader's alert channels are the tenant's own, worded with the error withheld.
     assert deps.send_discord_alert.keywords == {"wording": reader_alert_message}
     assert deps.send_email_alert.keywords["wording"] is reader_alert_message
@@ -620,6 +625,8 @@ def test_a_self_hosted_run_still_publishes_to_its_pages_project(
     assert deps.publish_site.keywords["pages_project"] == "someones-pages"
     assert deps.page_serves.func is publish.page_serves
     assert deps.page_serves.args == ("someones-pages",)
+    # Its mail is its own to send, as before; nothing stores one for a Worker.
+    assert deps.keep_digest_mail is None
 
 
 async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_reader_host(
@@ -674,13 +681,27 @@ async def test_a_hosted_run_stores_its_pages_in_its_own_site_and_links_the_reade
     summary = json.loads(run["summary"])
     assert run["status"] == "ok"
     assert summary["discord_notification"] == NOT_SENT
-    assert summary["mail_notification"] == NOT_SENT
+    assert summary["mail_notification"] == MAIL_KEPT
     assert summary["digest_url"] == digest_url
-    # Both notifications were handed the hosted link, though neither is sent yet, and the mail
-    # the reader site's links, by which it names the raw page and the archive.
-    assert [call["digest_url"] for call in sent] == [digest_url, digest_url]
-    assert [call.get("links") for call in sent] == [None, READER_SITE_LINKS]
-    assert [call["publish_failed"] for call in sent] == [False, False]
+    # Discord was handed the hosted link, though it is not sent.
+    assert [call["digest_url"] for call in sent] == [digest_url]
+    assert [call["publish_failed"] for call in sent] == [False]
+    # The issue's mail is in the tenant's database, the self-hosted mail's own subject, text and
+    # HTML for this issue, laid out for the reader site's links, and with no cost (ADR-0081).
+    content = DigestContent.model_validate_json(issue["content"])
+    subject, text = build_digest_mail(content, digest_url, raw_page=True, links=READER_SITE_LINKS)
+    html = render_digest_email(
+        content, digest_url, raw_page=True, links=READER_SITE_LINKS, show_cost=False
+    )
+    [mail] = gateway.db.query("SELECT * FROM digest_mails").rows
+    assert mail == {
+        "date": issue["date"],
+        "period": "morning",
+        "subject": subject,
+        "text": text,
+        "html": html,
+    }
+    assert reader_url in html
 
     # Every link a page makes to its own site is a reader URL at the reader host's root, and
     # none names the tenant: the issue's own links (the issue, its raw page, the archive, the
@@ -1363,3 +1384,52 @@ def test_a_json_commands_stdout_stays_untagged_and_its_stderr_does_not(
         assert isinstance(sys.stderr, TaggedLines)
     print('{"row": 1}', file=out)
     assert json.loads(out.getvalue()) == {"row": 1}
+
+
+def _priced_issue() -> DigestContent:
+    """An issue whose run made model calls at a price this build knows, so a cost can be printed."""
+    return DigestContent(
+        date="2026-12-10",
+        period="morning",
+        sources_processed=1,
+        articles_received=1,
+        articles_included=0,
+        usage=UsageStats(
+            input_tokens=1000, output_tokens=500, api_calls=3, model="claude-haiku-5-5"
+        ),
+    )
+
+
+async def test_a_hosted_mail_is_stored_without_the_runs_cost_and_a_self_hosted_one_keeps_it() -> (
+    None
+):
+    """The operator pays for a hosted run, so its reader's mail prints no cost (ADR-0081); the
+    self-hosted mail, laid out by the same code, prints it as it did."""
+    content = _priced_issue()
+    assert content.usage.estimated_cost is not None
+    cost = f"{content.usage.estimated_cost:.4f}"
+    db = SqliteD1()
+    apply_hosted_schema(db)
+    url = f"https://{DOMAIN}/20261210-1"
+
+    outcome = await keep_digest_mail(db, content, url, links=READER_SITE_LINKS)
+
+    assert outcome == MAIL_KEPT
+    [mail] = db.query("SELECT subject, text, html FROM digest_mails").rows
+    assert cost not in mail["html"] and cost not in mail["text"]
+    assert cost in render_digest_email(content, url, links=READER_SITE_LINKS)
+    assert render_digest_email(content, url, show_cost=True) == render_digest_email(content, url)
+
+
+async def test_a_hosted_mail_that_cannot_be_stored_fails_soft_and_a_rerun_overwrites_it() -> None:
+    content = _priced_issue()
+    db = SqliteD1()
+
+    refused = await keep_digest_mail(db, content)
+
+    assert refused["status"] == "failed"
+    apply_hosted_schema(db)
+    await keep_digest_mail(db, content, "https://a.test/one")
+    await keep_digest_mail(db, content, "https://a.test/two")
+    [mail] = db.query("SELECT text FROM digest_mails").rows
+    assert "https://a.test/two" in mail["text"]

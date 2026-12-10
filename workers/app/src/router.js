@@ -59,6 +59,11 @@ export const HOSTED_INBOUND_DOMAIN = "CYRIS_HOSTED_INBOUND_DOMAIN";
 // which every tenant's Messages calls then go through. Unset, they go to Anthropic (ADR-0078).
 export const HOSTED_AI_GATEWAY_ID = "CYRIS_HOSTED_AI_GATEWAY_ID";
 
+// grade B: Worker-only, the hosted Worker's (hosted_issue_mail.js); a stand-in while the issue mail
+// is tried on one tenant: the only tenant whose readers are mailed its issues, and unset, no
+// tenant's are. It goes when every tenant's readers are (ADR-0081).
+export const HOSTED_ISSUE_MAIL_PILOT_TENANT = "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT";
+
 // grade B: Worker-only; "true" puts the archive behind the Access sign-in, unset is a public
 // archive.
 const privateArchive = (env) => String(env.CYRIS_PRIVATE_ARCHIVE) === "true";

@@ -6,8 +6,10 @@ import { DurableObject } from "cloudflare:workers";
 import { Lifecycle, NO_INSTANCE } from "./container.js";
 import { OPS_HOST, alertOperator, workerAlert } from "./hosted_alerts.js";
 import { READER_HOST } from "./hosted_hosts.js";
+import { sendIssueMail } from "./hosted_issue_mail.js";
 import { MODEL_HOST, missingModelKey } from "./hosted_model.js";
 import { SPEND_HOST } from "./hosted_spend.js";
+import { DONE } from "./run_queue.js";
 import { DB_HOST, TENANT } from "./tenant_db.js";
 import { tenantRegistry } from "./tenant_registry.js";
 import { ACTIVE } from "./tenant_status.js";
@@ -90,8 +92,13 @@ export class TenantContainer extends DurableObject {
       startRetry: START_RETRY,
       // The run queue's slot is held until the registry hears the container stop (run_queue.js):
       // a start that looked granted and then stopped with NO_INSTANCE goes back in the queue. The
-      // report names the run its start ran, which alone it can end.
-      onStop: (stopped, run) => tenantRegistry(this.env).runEnded(this.tenant, { ...stopped, run }),
+      // report names the run its start ran, which alone it can end. A run it records as done has
+      // its issue mailed to the tenant's readers once the report is in, so the mail never holds
+      // the slot or the run's record, and its outcome is only logged (ADR-0081).
+      onStop: async (stopped, run) => {
+        const ended = await tenantRegistry(this.env).runEnded(this.tenant, { ...stopped, run });
+        if (ended?.state === DONE) await sendIssueMail(this.env, this.tenant, ended);
+      },
       // Every tenant's container lines share one stream, as its run's own lines do.
       logFields: { tenant: this.tenant },
       // Before onStop (container.js): the stop report can free this tenant for its next queued

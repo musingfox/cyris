@@ -608,6 +608,41 @@ def test_the_ai_gateway_id_is_a_grade_b_var_no_secret_or_container_carries() -> 
     assert "AI_GATEWAY" not in _handed()
 
 
+def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() -> None:
+    """One name from the hosted file, where it stays commented out until the operator tries the
+    issue mail, to the Worker that mails it (ADR-0081): a stand-in no run container is told."""
+    router = _js("router.js").splitlines()
+    [at] = [i for i, line in enumerate(router) if '"CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT"' in line]
+    hosted = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
+
+    assert router[at].startswith("export const HOSTED_ISSUE_MAIL_PILOT_TENANT = ")
+    assert any(line.startswith("// grade B:") for line in router[at - 4 : at])
+    assert re.search(r"^(# )?CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = ", hosted, re.M)
+    assert "env[HOSTED_ISSUE_MAIL_PILOT_TENANT]" in _js("hosted_issue_mail.js")
+    assert "ISSUE_MAIL" not in (ROOT / "scripts/hosted.sh").read_text("utf-8")
+    assert "ISSUE_MAIL" not in _handed()
+
+
+def test_a_container_holds_nothing_that_mails_and_its_issue_mail_names_no_address() -> None:
+    """The hosted Worker mails a tenant's issue (ADR-0081). The container is handed neither the
+    binding nor the sender, and the row it writes has no column a recipient, a sender or a header
+    could come from; the Worker reads only the three parts of the mail from it."""
+    import sqlite3
+
+    _assert_handed_only_its_own()
+    for name in ("MAIL", "CYRIS_HOSTED_MAIL_FROM", "CLOUDFLARE_API_TOKEN"):
+        assert not re.search(rf"\b{name}\b", _handed())
+    db = sqlite3.connect(":memory:")
+    db.executescript(
+        (ROOT / "src/cyris/adapters/store/hosted_schema.sql").read_text(encoding="utf-8")
+    )
+    columns = [row[1] for row in db.execute("PRAGMA table_info(digest_mails)")]
+    assert columns == ["date", "period", "subject", "text", "html"]
+    assert json.loads(_js_const(_js("hosted_issue_mail.js"), "ISSUE_MAIL_SQL")) == (
+        "SELECT subject, text, html FROM digest_mails WHERE date = ? AND period = ?"
+    )
+
+
 def test_the_two_hosts_are_two_hostnames_and_the_container_is_handed_only_the_readers() -> None:
     reader, operator = (
         _toml("wrangler.hosted.toml")["vars"][_host_name(c)]

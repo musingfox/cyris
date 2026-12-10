@@ -1142,7 +1142,16 @@ async def _run_digest(
                 degraded=degraded,
             )
 
-        if not notify.email_to:
+        if deps.keep_digest_mail is not None:
+            with stage("notify"):
+                summary["mail_notification"] = await deps.keep_digest_mail(
+                    content,
+                    digest_url=digest_url,
+                    publish_failed=publish_failed,
+                    raw_page=raw_page,
+                    degraded=degraded,
+                )
+        elif not notify.email_to:
             logger.info("No email address configured — skipping the digest mail")
             summary["mail_notification"] = {"status": "skipped"}
         elif deps.send_email is None:
