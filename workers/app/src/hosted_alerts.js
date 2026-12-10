@@ -3,7 +3,7 @@
 // intercepts that host before start() and hands it to OperatorAlertGateway with `props.tenant`
 // set to its name, as it does `db.cyris` (tenant_db.js). The Worker sends its own alerts, about a
 // run that could not start or stopped without reporting, and the registry's run queue about a run
-// it failed or lost, through `alertOperator` too. Either way
+// it failed or lost, and a new waitlist entry (hosted_waitlist.js), through `alertOperator` too. Either way
 // the tenant is named in front of the alert and it is posted to the operator's Discord webhook, a
 // secret of this Worker that no container holds.
 // docs/decisions/0035-a-hosted-runs-alerts-go-to-the-operator-through-the-hosted-worker.md.
@@ -75,6 +75,10 @@ export function operatorMessage(tenant, { subject, body }) {
 
 // The Worker's own alert of `kind` (hosted_alerts.json words it) with `detail` as its body.
 export const workerAlert = (kind, detail) => ({ subject: WORDING[kind], body: detail });
+
+// The operator's notice that `count` entries are on the waitlist now. The address and the note are
+// from outside parties and this goes to Discord, so neither is in it: `hosted.sh waitlist` has them.
+export const waitlistAlert = (count) => workerAlert("waitlist_joined", `${WORDING.waitlist_count_label} ${count}`);
 
 // The Worker's own alert about a failure of `stage`: the stage, the error's class and, for a
 // migration, the step, never the error's message, which can quote a feed's URL or a row. The

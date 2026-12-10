@@ -1835,7 +1835,12 @@ To enable the waitlist:
    ```
 
    Enter `CYRIS_WAITLIST_TURNSTILE_SECRET` (the widget's secret) and `CYRIS_WAITLIST_ORIGINS` (e.g. `https://readcyris.com`). Do not include `localhost` or `127.0.0.1` in production `CYRIS_WAITLIST_ORIGINS`.
-5. Read signups in FIFO order or remove an address (when invited or on a deletion request):
+5. Each new entry (not a repeat address, and not a refused request) posts one notice to the operator's
+   Discord webhook, `[waitlist] New waitlist entry` with the entry count. It carries neither the address
+   nor the note, which come from outside parties; read them with `scripts/hosted.sh waitlist`. The
+   notice goes out in the background and a failed one leaves the visitor's answer as it was;
+   `WAITLIST_DAILY_CAP` bounds how many a day.
+6. Read signups in FIFO order or remove an address (when invited or on a deletion request):
 
    ```bash
    scripts/hosted.sh waitlist
