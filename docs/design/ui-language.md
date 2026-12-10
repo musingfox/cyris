@@ -911,8 +911,10 @@ reload on a later step must keep the reader in the wizard. The same container se
     offers `Start` and `Skip`, or with no source both ways to add some, and after that it is one page
     with the site bar, one heading in the display role, at most two short lines and no step list, card
     or step buttons, in the middle of the screen. While the server reads the tenant's
-    feeds, the page says so in a line marked `aria-busy`; then it shows the time so far and that the
-    page may be closed. In both, above the heading, the site bar's mark stands still inside a ring of
+    feeds, the page says so in a line marked `aria-busy`; then it says the issue keeps being made if
+    the page is closed and that the reader finds it here on coming back, with no figure of minutes and
+    no promise of mail (owner, 2026-12-10). While it runs the page has no counting timer and no
+    empty line. In both, above the heading, the site bar's mark stands still inside a ring of
     light, an accent arc that fades along its tail and turns once in about four seconds, evenly
     (owner, 2026-12-09); it is hidden from assistive tech, and no other state of the page has it.
     A published issue opens by itself, or is a primary `Read it` when the import dialog is open over

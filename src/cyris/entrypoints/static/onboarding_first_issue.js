@@ -11,7 +11,6 @@ const $ = (id) => document.getElementById(id);
 const ROUTE = "/api/onboarding/first-issue";
 // grade A: the local wizard's wait for a run reads as often.
 const POLL_MS = 5000;
-const SECOND_MS = 1000;
 // How long a start whose answer was lost may still turn out to have been taken.
 // grade A: three reads; past that the request never arrived, and the reader can press again.
 const LOST_MS = 15000;
@@ -24,12 +23,10 @@ const WATCHED = [...WAITING, "failed", "later"];
 
 // `expired` is the error a lapsed session reads as; `startRun(period, date)` posts the run and
 // `beforeRun()` is what the step turns on first; `ends` words a run's other ends by status;
-// `elapsed(since)` words the time gone by; `show(kind, text)` is the wizard's own notice, and
-// `chrome` selects what a quiet page has none of.
-export function hostedFirstIssue({expired, startRun, beforeRun, ends, elapsed, show, chrome}) {
+// `show(kind, text)` is the wizard's own notice, and `chrome` selects what a quiet page has none of.
+export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chrome}) {
   if (!$("o-wait")) return null;
   let state = "loading";
-  let since = 0;
   // What the quiet page says of a failure, or of when the first issue comes; and where its link goes.
   let line = "";
   let issue = "/";
@@ -65,8 +62,9 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, elapsed, s
     if (!quiet) return;
     const waiting = WAITING.includes(state);
     if ($("o-wait-heading").textContent !== heading()) $("o-wait-heading").textContent = heading();
-    $("o-wait-line").textContent = waiting ? t("onboarding.wait_elapsed", {elapsed: elapsed(since)}) : line;
-    $("o-wait-line").hidden = state === "done";
+    // A run under way has no line: what the note says is all there is to tell.
+    $("o-wait-line").textContent = waiting ? "" : line;
+    $("o-wait-line").hidden = waiting || state === "done";
     $("o-wait-mark").hidden = $("o-wait-note").hidden = !waiting;
     $("o-wait-note").toggleAttribute("aria-busy", false);
     if (state === "starting") $("o-wait-note").setAttribute("aria-busy", "true");
@@ -115,7 +113,6 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, elapsed, s
     if (data.made && (run?.status === "ok" || !queue?.live)) return made(run?.status === "ok" ? run.digest_url : null);
     if (live(data)) {
       lost = null;
-      if (!since || !WAITING.includes(state)) since = Date.parse(queue?.live ? queue.queued_at : start.at);
       return turn(queue?.live ? "running" : "starting");
     }
     if (lost) return giveUp();
@@ -157,7 +154,10 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, elapsed, s
       if (posting) return;
       if (lost) giveUp();
       else if (QUIET.includes(state)) {
-        if (err === expired) lapsed = err.message;
+        if (err === expired) {
+          lapsed = err.message;
+          draw();
+        }
       } else if (here()) {
         turn("closed");
         show("err", err.message);
@@ -174,7 +174,6 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, elapsed, s
     if (posting) return;
     posting = true;
     lost = null;
-    since = Date.now();
     turn("starting");
     if (under() === LATER) history.replaceState(null, "", `#${STEP}`);
     let failure = null;
@@ -203,7 +202,6 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, elapsed, s
   $("o-wait-go").addEventListener("click", start);
   const watch = () => { if (WATCHED.includes(state) && !document.hidden) poll(); };
   setInterval(watch, POLL_MS);
-  setInterval(() => { if (WAITING.includes(state)) draw(); }, SECOND_MS);
   document.addEventListener("visibilitychange", watch);
   addEventListener("focus", watch);
 

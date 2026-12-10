@@ -1547,8 +1547,8 @@ To check it in a browser, on the trial, after a deploy that built the page:
    the votes. The tenant's report lists `hosted_votes` with 3 rows; after the first issue's run, 0,
    and `POST /hosted/tenants/<id>/query` with `{"sql": "SELECT url, state FROM stored_articles
    WHERE triaged_at IS NOT NULL"}` lists the three cards, two `accepted` and one `rejected`.
-7. On First issue, press Start: the page reads `Making your first issue` with the time elapsed, and
-   says it may be closed once the run is queued. Open `READER_URL/` in a new tab: it shows the same
+7. On First issue, press Start: the page reads `Making your first issue` with no timer, and
+   says the issue keeps being made if the page is closed and will be found here on coming back. Open `READER_URL/` in a new tab: it shows the same
    page. Within about five minutes both go to `READER_URL/<YYYYMMDD>-1` by themselves. The tenant's
    report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
    row with `status` `ok`.
