@@ -7,6 +7,8 @@ Worker's KV (`CloudflareNewsletterSource`, answered by respx) and a hosted tenan
 """
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -17,6 +19,7 @@ from fakes import FakeLLM, SqliteD1, make_config
 from test_tenant_gateway import FakeGateway
 
 from cyris.adapters.fetch.newsletter_worker_source import (
+    TENANT_QUEUE_SQL,
     UNMATCHED_HOLD_DAYS,
     CloudflareNewsletterSource,
     TenantNewsletterSource,
@@ -92,16 +95,31 @@ class KvQueue:
     """The self-hosted newsletter Worker's queue, answered by respx."""
 
     def __init__(self, items: list[dict]) -> None:
-        self.mock = respx.mock(assert_all_called=False)
-        self.mock.get(f"{WORKER}/newsletters").mock(return_value=httpx.Response(200, json=items))
-        self.mock.post(f"{WORKER}/ack").mock(side_effect=self._ack)
+        self._items = items
         # Kept here, as the router forgets its calls when its context ends.
         self._acked: list[str] = []
+        self._requests = (0, 0)
         self.source = CloudflareNewsletterSource(WORKER, "tok", own_addresses=READER)
+
+    @contextmanager
+    def serving(self) -> Iterator[None]:
+        with respx.mock:
+            pull = respx.get(f"{WORKER}/newsletters").mock(
+                return_value=httpx.Response(200, json=self._items)
+            )
+            ack = respx.post(f"{WORKER}/ack").mock(side_effect=self._ack)
+            try:
+                yield
+            finally:
+                self._requests = (pull.call_count, ack.call_count)
 
     def _ack(self, request: httpx.Request) -> httpx.Response:
         self._acked.extend(json.loads(request.content)["ids"])
         return httpx.Response(200, json={})
+
+    def requests(self) -> tuple[int, int]:
+        """How many pulls, and how many ack requests, the run sent."""
+        return self._requests
 
     def acked(self) -> list[str]:
         return sorted(self._acked)
@@ -122,15 +140,27 @@ class TenantQueue:
             )
         client = GatewayD1Client("alpha")
         client._http = httpx.Client(transport=httpx.MockTransport(self.gateway))
-        # No route: the gateway is reached through its own transport, and nothing else is.
-        self.mock = respx.mock(assert_all_called=False)
         self.source = TenantNewsletterSource(client, own_addresses=READER)
+
+    @contextmanager
+    def serving(self) -> Iterator[None]:
+        # No route: the gateway answers through its own transport, and any other request fails.
+        with respx.mock:
+            yield
+
+    def _statements(self) -> list[dict]:
+        return [json.loads(request.content) for request in self.gateway.requests]
+
+    def requests(self) -> tuple[int, int]:
+        """How many pulls, and how many ack deletes, the run sent."""
+        sql = [body["sql"] for body in self._statements()]
+        return sql.count(TENANT_QUEUE_SQL), sum(s.startswith("DELETE") for s in sql)
 
     def acked(self) -> list[str]:
         return sorted(
             i
-            for request in self.gateway.requests
-            if (body := json.loads(request.content))["sql"].startswith("DELETE")
+            for body in self._statements()
+            if body["sql"].startswith("DELETE")
             for i in body["params"]
         )
 
@@ -173,10 +203,11 @@ async def test_a_save_that_raises_acks_nothing_so_the_next_run_reads_the_mail(
     queue = make_queue([_issue("nl:1"), _system("nl:2")])
     deps, acked_at_save = _deps(tmp_path, queue, save_fails=True)
 
-    with queue.mock, pytest.raises(SaveFailedError):
+    with queue.serving(), pytest.raises(SaveFailedError):
         await run_digest(deps, RunOptions())
 
     assert acked_at_save == [[]]
+    assert queue.requests() == (1, 0)
     assert queue.acked() == []
 
 
@@ -187,12 +218,13 @@ async def test_a_saved_run_then_acks_exactly_the_mail_it_processed(
     queue = make_queue([_issue("nl:1"), _system("nl:2"), _unreadable_forward("nl:3")])
     deps, acked_at_save = _deps(tmp_path, queue)
 
-    with queue.mock:
+    with queue.serving():
         await run_digest(deps, RunOptions())
 
     # Nothing was acked when the save began; after it, the issue and the article-less mail
     # are, and the held forward is not.
     assert acked_at_save == [[]]
+    assert queue.requests() == (1, 1)
     assert queue.acked() == ["nl:1", "nl:2"]
 
 
@@ -201,9 +233,10 @@ async def test_a_pull_of_only_article_less_mail_is_acked(tmp_path: Path, make_qu
     queue = make_queue([_system("nl:1"), _system("nl:2")])
     deps, acked_at_save = _deps(tmp_path, queue)
 
-    with queue.mock:
+    with queue.serving():
         report = await run_digest(deps, RunOptions())
 
     assert report.status == "no_articles"
     assert acked_at_save == []
+    assert queue.requests() == (1, 1)
     assert queue.acked() == ["nl:1", "nl:2"]
