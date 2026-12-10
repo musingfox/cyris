@@ -773,6 +773,8 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
     files=()
     failed=()
     while read -r tenant status; do
+      # An empty registry leaves the listing empty, which the here-string still reads as one line.
+      [[ -n "$tenant" ]] || continue
       if [[ ! "$tenant" =~ ^[a-z0-9-]{1,40}$ ]]; then
         echo "FAILED $tenant: not a tenant id" >&2
         failed+=("$tenant")

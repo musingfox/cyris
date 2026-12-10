@@ -678,8 +678,8 @@ exits 1 when any tenant fails. A tenant passes when all of these hold:
 - the page's SHA-256 is the one the tenant's own database reports, and not another tenant's.
   The type size the Worker may add to the page is left out of the hash.
 
-An active tenant with no sources yet, or with no issue yet and a page route that answered 404
-(`no issue yet`), has nothing to judge: it is printed as `NOT YET CHECKABLE <tenant>: it has no
+An active tenant with no issue yet (whether or not it has sources) and a page route that answered
+404 (`no issue yet`) has nothing to judge: it is printed as `NOT YET CHECKABLE <tenant>: it has no
 issue yet` (or `no sources yet`) and does not fail the check. That is a tenant just made by an
 invitation, before onboarding and its first digest. The rest still fails with exit 1: an
 article from another tenant's source in its database, a report or page that could not be fetched

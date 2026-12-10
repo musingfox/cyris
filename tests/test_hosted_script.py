@@ -1312,6 +1312,18 @@ def test_a_page_that_matches_another_tenants_still_fails_the_check(repo: Path) -
     assert "PASS alpha" in done.stdout
 
 
+@pytest.mark.parametrize(
+    "listed", ["[]", '[["alpha-restored", "paused"]]'], ids=["no tenant", "none active"]
+)
+def test_check_with_no_active_tenant_says_so_and_passes(repo: Path, listed: str) -> None:
+    done, calls = _check(repo, SPEND=listed)
+
+    assert done.returncode == 0, done.stderr
+    assert "no active tenant to check" in done.stdout
+    assert "FAILED" not in done.stderr
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
+
+
 def test_a_failed_listing_or_report_fails_the_check_rather_than_passing_nothing(
     repo: Path,
 ) -> None:

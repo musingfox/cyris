@@ -261,6 +261,19 @@ def test_a_tenant_with_nothing_yet_and_no_page_is_not_yet_checkable_and_does_not
     assert out[1:] == [f"NOT YET CHECKABLE k3x9q7: {says}"]
 
 
+def test_a_tenant_with_no_sources_that_kept_an_issue_and_has_no_page_still_fails(
+    tmp_path: Path, capsys
+) -> None:
+    """Sources are not what excuses a missing page: only having no issue yet does."""
+    new = _report("k3x9q7", [], stored_articles=[], latest_page=None)
+
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 1
+
+    out = capsys.readouterr().out
+    assert "FAIL k3x9q7:" in out and "it has no sources" in out
+    assert "NOT YET CHECKABLE" not in out
+
+
 def test_a_tenant_that_kept_an_issue_but_has_no_page_still_fails(tmp_path: Path, capsys) -> None:
     assert check.main(_files(tmp_path, ALPHA, BRAVO, pages={"bravo": None})) == 1
 

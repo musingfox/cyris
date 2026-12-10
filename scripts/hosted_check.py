@@ -14,10 +14,11 @@ issue, none of its stored articles came from a current source of another tenant 
 invocation, and its page is its own newest issue. Tenants may have sources in common, since
 readers pick their own; sharing a source is not a failure.
 
-A tenant with no sources yet, or no issue yet, whose page the Worker did not serve (404, "no issue
-yet"), is `NOT YET CHECKABLE`: a tenant just made by an invitation has nothing to judge, and the
-check does not fail for it. Its stored articles are still compared with the other tenants' sources,
-so a cross-tenant finding fails it all the same. A page it was served is judged as any other.
+A tenant with no issue yet (with or without sources) whose page the Worker did not serve (404,
+"no issue yet"), is `NOT YET CHECKABLE`: a tenant just made by an invitation has nothing to judge,
+and the check does not fail for it. Its stored articles are still compared with the other tenants'
+sources, so a cross-tenant finding fails it all the same. A page it was served is judged as any
+other, and a tenant that kept an issue but got no page fails, whatever its sources.
 
 The source rule compares against the other reports' current sources, not only the tenant's own,
 because a tenant may add a source and later remove it, and its stored articles keep that source's
@@ -109,16 +110,13 @@ def page_problems(report: dict, others: list[dict], page: bytes | None) -> list[
 def not_yet_checkable(report: dict, page: bytes | None) -> str:
     """Why a tenant that was served no page has nothing to judge yet; empty when it has.
 
-    No sources, or no issue, and no page: the state of a tenant before its first digest. Any
-    page it was served, and any issue it kept, are judged by `problems` and `page_problems`.
+    No issue and no page: the state of a tenant before its first digest, with or without a source
+    yet. Any page it was served, and any issue it kept, are judged by `problems` and
+    `page_problems`: a tenant that kept an issue and got no page fails, sources or not.
     """
-    if page is not None:
+    if page is not None or report.get("digests"):
         return ""
-    if not report.get("sources"):
-        return "it has no sources yet"
-    if not report.get("digests"):
-        return "it has no issue yet"
-    return ""
+    return "it has no issue yet" if report.get("sources") else "it has no sources yet"
 
 
 def main(paths: list[str]) -> int:
