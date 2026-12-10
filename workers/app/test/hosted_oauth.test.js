@@ -21,6 +21,8 @@ const RESOURCE = ORIGIN + "/mcp";
 const MODERN = "2026-07-28";
 const CLIENT_ID = "https://agent.example/oauth/client.json";
 const CALLBACK = "https://agent.example/callback";
+// A native client's callback, whose URL has no origin, only a scheme.
+const APP_CALLBACK = "agentapp://oauth/callback";
 const t = translator("en");
 // A line as the page writes it, escaped.
 const html = (text) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -60,7 +62,7 @@ function memoryKv() {
 const CLIENT_DOCUMENT = {
   client_id: CLIENT_ID,
   client_name: "Example Agent",
-  redirect_uris: [CALLBACK],
+  redirect_uris: [CALLBACK, APP_CALLBACK],
   grant_types: ["authorization_code", "refresh_token"],
   response_types: ["code"],
   token_endpoint_auth_method: "none",
@@ -552,6 +554,19 @@ describe("a CIMD client's grant", () => {
     const card = await consent(session, authorizeQuery((await pkce()).challenge));
     expect(card.shown.status).toBe(409);
     expect(card.html).toContain(html(t("oauth.inactive")));
+    expect(card.handle).toBeUndefined();
+  });
+
+  // The library refuses a private-use scheme unless allowPrivateUseRedirectUris is set. The card's
+  // form-action names the callback's origin, which such a URL lacks, so turning that option on
+  // needs a scheme source there too.
+  it("refuses a native client's private-use callback before any card", async () => {
+    const { session } = await signIn("ana@example.com");
+    const { challenge } = await pkce();
+    const query = new URLSearchParams(authorizeQuery(challenge));
+    query.set("redirect_uri", APP_CALLBACK);
+    const card = await consent(session, query.toString());
+    expect(card.shown.status).toBe(400);
     expect(card.handle).toBeUndefined();
   });
 
