@@ -160,7 +160,7 @@ function wallClock(instant, timeZone) {
 
 // The digest hour `probe` falls in, or null. `since` is the hour's start as digest_runs stores
 // `finished_at`; `date` is the hour's own, which past midnight is not `now`'s.
-function digestHourAt(probe, times, timeZone, counts) {
+export function digestHourAt(probe, times, timeZone, counts) {
   const period = duePeriod(probe, times, timeZone, counts);
   if (!period) return null;
   const { date, intoHourMs } = wallClock(probe, timeZone);

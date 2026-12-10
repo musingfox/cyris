@@ -806,7 +806,10 @@ Open `https://ops.readcyris.com/hosted/dashboard` in a browser, signed in throug
 identity `CYRIS_HOSTED_OPERATORS` names. It is one read-only page of what the registry holds: this
 UTC month's totals, every tenant with its schedule, newest run (a failed one marked), AI
 spend, tokens, runs and container time, then the pending invitations and the waitlist
-(`workers/app/src/hosted_dashboard.js`). It opens with the last 30 days' run health, the reader
+(`workers/app/src/hosted_dashboard.js`). It opens with the on-time issue rate over 7 and 30 days
+(an issue is on time when a run of it finished within 30 minutes of its digest hour, by each tenant's
+current schedule on every past day, counted from the registry alone) and a list of the late or
+missing issues, then the last 30 days' run health, the reader
 counts and the Worker's traffic, then the charts: runs per day, run length, requests per day with
 the 5xx marked, wall time and AI cost per month.
 

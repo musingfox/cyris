@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import worker from "../src/hosted.js";
 import TEXT from "../src/hosted_dashboard.json";
+import { MISSES_SHOWN, ON_TIME_TOLERANCE_MINUTES } from "../src/ops_overview.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTS, originFor } from "./hosts.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
@@ -620,5 +621,294 @@ describe("the operator's dashboard traffic", () => {
 
     expect((await ask()).status).toBe(503);
     expect(asked).toEqual([]);
+  });
+});
+
+// The on-time issue rate (ops_overview.js `onTime`): the schedule's digest hours against the runs
+// that made them, at the fixed moment NOW, 12:00 UTC on 2026-12-10.
+const GRACE_S = ON_TIME_TOLERANCE_MINUTES * 60;
+const onTime = async (now = NOW) => (await registryDo().overview({ now })).on_time;
+// A tenant that is scheduled, has a reader and, unless told otherwise, is older than every window.
+async function enrol(id, { times = ["08:00"], timeZone = "UTC", created = "2026-10-01T00:00:00Z", status, readers = 1 } = {}) {
+  const registry = tenantRegistry(env);
+  await registry.register(id, { now: new Date(created), status });
+  if (times) await registry.setSchedule(id, { times, timeZone, maxDigestTimes: times.length });
+  for (let i = 0; i < readers; i++) addMember(id, `${id}${i}@example.com`);
+}
+// A run of the issue `date` and `period` that ended at `ended`.
+const addIssue = (tenant, { date, period = "morning", state = "done", ended, origin = "tick" }) =>
+  sql().exec(
+    "INSERT INTO runs (tenant_id, period, date, origin, state, queued_at, started_at, ended_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    tenant,
+    period,
+    date,
+    origin,
+    state,
+    `${date}T00:00:00+00:00`,
+    `${date}T00:00:00+00:00`,
+    ended,
+  );
+// The 08:00 UTC morning of `date`, finished `delay` seconds after it began.
+const madeAfter = (tenant, date, delay, extra = {}) =>
+  addIssue(tenant, { date, ended: stampAt(Date.parse(`${date}T08:00:00Z`) + delay * 1000), ...extra });
+const miss = (tenant, date, state, delay_s = null, period = "morning", scheduled = `${date}T08:00:00`) => ({
+  tenant,
+  date,
+  period,
+  scheduled_at: `${scheduled}+00:00`,
+  state,
+  delay_s,
+});
+
+describe("the operator's dashboard on-time rate", () => {
+  it("counts an issue finished within the grace period as on time, a later one as late and one never finished as missing", async () => {
+    await enrol("alpha", { created: "2026-12-05T00:00:00Z" });
+    madeAfter("alpha", "2026-12-05", 600);
+    madeAfter("alpha", "2026-12-06", GRACE_S + 60);
+    // A run that did not finish well is not an issue made.
+    madeAfter("alpha", "2026-12-07", 120, { state: "failed" });
+    madeAfter("alpha", "2026-12-08", 120, { state: "lost" });
+    madeAfter("alpha", "2026-12-09", 120, { state: "running" });
+    // Nothing at all for 2026-12-10.
+
+    const result = await onTime();
+
+    expect(result.tolerance_minutes).toBe(ON_TIME_TOLERANCE_MINUTES);
+    expect(result.last_7).toEqual({ expected: 6, on_time: 1, rate: 1 / 6, missing: 4 });
+    expect(result.last_30).toEqual(result.last_7);
+    expect(result.misses).toEqual([
+      miss("alpha", "2026-12-10", "missing"),
+      miss("alpha", "2026-12-09", "missing"),
+      miss("alpha", "2026-12-08", "missing"),
+      miss("alpha", "2026-12-07", "missing"),
+      miss("alpha", "2026-12-06", "late", GRACE_S + 60),
+    ]);
+  });
+
+  it("takes exactly the grace period as on time and one second more as late", async () => {
+    await enrol("alpha", { created: "2026-12-07T00:00:00Z" });
+    madeAfter("alpha", "2026-12-07", GRACE_S);
+    madeAfter("alpha", "2026-12-08", GRACE_S + 1);
+    madeAfter("alpha", "2026-12-09", GRACE_S - 1);
+    madeAfter("alpha", "2026-12-10", 0);
+
+    const { last_30, misses } = await onTime();
+
+    expect(last_30).toMatchObject({ expected: 4, on_time: 3, missing: 0 });
+    expect(misses).toEqual([miss("alpha", "2026-12-08", "late", GRACE_S + 1)]);
+  });
+
+  it("does not count an hour still inside its grace window, and counts it the second the window ends", async () => {
+    await enrol("alpha", { created: "2026-12-10T00:00:00Z" });
+
+    const inside = await onTime(new Date("2026-12-10T08:29:59Z"));
+    const ended = await onTime(new Date("2026-12-10T08:30:00Z"));
+
+    expect(inside.last_30).toEqual({ expected: 0, on_time: 0, rate: null, missing: 0 });
+    expect(inside.misses).toEqual([]);
+    expect(ended.last_30).toEqual({ expected: 1, on_time: 0, rate: 0, missing: 1 });
+    expect(ended.misses).toEqual([miss("alpha", "2026-12-10", "missing")]);
+  });
+
+  it("does not count an hour before the tenant was registered, and counts one that began at that very time", async () => {
+    await enrol("alpha", { created: "2026-12-09T08:00:00Z" });
+    await enrol("bravo", { created: "2026-12-09T08:00:01Z" });
+
+    const { misses } = await onTime();
+
+    expect(misses.map(({ tenant, date }) => [tenant, date])).toEqual([
+      ["alpha", "2026-12-10"],
+      ["bravo", "2026-12-10"],
+      ["alpha", "2026-12-09"],
+    ]);
+  });
+
+  it("leaves out a paused tenant, one with no reader, one with no schedule, one whose hour is not a whole one and one whose zone the runtime does not know", async () => {
+    await enrol("alpha");
+    await enrol("paused", { status: "paused" });
+    await enrol("nobody", { readers: 0 });
+    await enrol("unscheduled", { times: null });
+    await enrol("halfhour");
+    sql().exec("UPDATE tenants SET digest_times = '[\"08:30\"]' WHERE id = 'halfhour'");
+    await enrol("zoneless");
+    sql().exec("UPDATE tenants SET timezone = 'Mars/Olympus' WHERE id = 'zoneless'");
+
+    const { last_7, misses } = await onTime();
+
+    expect(new Set(misses.map((one) => one.tenant))).toEqual(new Set(["alpha"]));
+    expect(last_7.expected).toBe(7);
+  });
+
+  it("maps the earlier of two digest hours to the morning and the later to the evening, and an issue satisfies only its own period", async () => {
+    await enrol("alpha", { times: ["20:00", "08:00"], created: "2026-12-09T00:00:00Z" });
+    madeAfter("alpha", "2026-12-09", 300);
+    addIssue("alpha", { date: "2026-12-09", period: "evening", ended: "2026-12-09T20:10:00+00:00" });
+    madeAfter("alpha", "2026-12-10", 300);
+
+    const made = await onTime();
+
+    expect(made.last_30).toMatchObject({ expected: 3, on_time: 3, missing: 0 });
+    expect(made.misses).toEqual([]);
+
+    sql().exec("DELETE FROM runs WHERE period = 'evening'");
+    const lacking = await onTime();
+
+    expect(lacking.last_30).toMatchObject({ expected: 3, on_time: 2, missing: 1 });
+    expect(lacking.misses).toEqual([miss("alpha", "2026-12-09", "missing", null, "evening", "2026-12-09T20:00:00")]);
+  });
+
+  it("reads the hour and the date in the tenant's own zone, where the local date is not the UTC date", async () => {
+    // 07:00 in Taipei (UTC+8) is 23:00 UTC of the day before.
+    await enrol("alpha", { times: ["07:00"], timeZone: "Asia/Taipei", created: "2026-12-07T00:00:00Z" });
+    addIssue("alpha", { date: "2026-12-10", ended: "2026-12-09T23:10:00+00:00" });
+    addIssue("alpha", { date: "2026-12-09", ended: "2026-12-08T23:40:00+00:00" });
+
+    const { last_30, misses } = await onTime();
+
+    expect(last_30).toMatchObject({ expected: 3, on_time: 1, missing: 1 });
+    expect(misses).toEqual([
+      miss("alpha", "2026-12-09", "late", 2400, "morning", "2026-12-08T23:00:00"),
+      miss("alpha", "2026-12-08", "missing", null, "morning", "2026-12-07T23:00:00"),
+    ]);
+  });
+
+  it("measures 7 days and 30 days back from the moment asked, by the hour's start", async () => {
+    await enrol("alpha");
+    // Nov 10 08:00 began before 30 days ago (Nov 10 12:00), Nov 11 08:00 after; Dec 3 08:00 began
+    // before 7 days ago (Dec 3 12:00), Dec 4 08:00 after.
+    madeAfter("alpha", "2026-11-10", GRACE_S + 600);
+    madeAfter("alpha", "2026-11-11", GRACE_S + 600);
+    madeAfter("alpha", "2026-12-03", 600);
+    madeAfter("alpha", "2026-12-04", GRACE_S + 600);
+
+    const { last_7, last_30 } = await onTime();
+
+    // The runs of Nov 10 and Dec 3 are in a window's count only when their hour is.
+    expect(last_7).toMatchObject({ expected: 7, on_time: 0, missing: 6 });
+    expect(last_30).toMatchObject({ expected: 30, on_time: 1, missing: 27 });
+  });
+
+  it("takes the delay percentiles by nearest rank over the issues made in 30 days, and none when none was", async () => {
+    await enrol("alpha", { created: "2026-11-21T00:00:00Z" });
+    expect(await onTime()).toMatchObject({ delay_p50_s: null, delay_p95_s: null });
+
+    for (let day = 0; day < 20; day++) {
+      madeAfter("alpha", new Date(Date.parse("2026-11-21T00:00:00Z") + day * 86_400_000).toISOString().slice(0, 10), 60 * (day + 1));
+    }
+
+    const result = await onTime();
+
+    expect(result.last_30).toMatchObject({ expected: 20, on_time: 20 });
+    expect(result.delay_p50_s).toBe(600);
+    expect(result.delay_p95_s).toBe(1140);
+  });
+
+  it("takes the earliest-ended done run of any origin, so a failed run followed by a done one is on time, and an early run has a negative delay", async () => {
+    await enrol("alpha", { created: "2026-12-08T00:00:00Z" });
+    madeAfter("alpha", "2026-12-08", 300, { state: "failed" });
+    madeAfter("alpha", "2026-12-08", 3600, { origin: "operator" });
+    madeAfter("alpha", "2026-12-08", 1200, { origin: "catch-up" });
+    madeAfter("alpha", "2026-12-09", -600, { origin: "operator" });
+    madeAfter("alpha", "2026-12-10", 100);
+
+    const result = await onTime();
+
+    expect(result.last_30).toMatchObject({ expected: 3, on_time: 3, missing: 0 });
+    expect(result.misses).toEqual([]);
+    expect(result.delay_p50_s).toBe(100);
+    expect(result.delay_p95_s).toBe(1200);
+  });
+
+  it("lists at most the cap of misses, newest first, and still counts every missing issue", async () => {
+    await enrol("alpha", { times: ["08:00", "20:00"] });
+
+    const { last_30, misses } = await onTime();
+
+    expect(last_30.missing).toBeGreaterThan(MISSES_SHOWN);
+    expect(misses).toHaveLength(MISSES_SHOWN);
+    expect(misses.map((one) => one.scheduled_at)).toEqual(misses.map((one) => one.scheduled_at).sort().reverse());
+    expect(misses[0].scheduled_at).toBe("2026-12-10T08:00:00+00:00");
+  });
+
+  it("reads the registry alone", async () => {
+    await enrol("alpha");
+
+    await onTime();
+
+    expect(bound.TENANT_DB.gets).toEqual([]);
+  });
+});
+
+describe("the operator's dashboard publishing row", () => {
+  // A tenant whose one digest hour is the UTC hour two hours back, three days old: the last three
+  // days' hours of it are expected, each well past its grace period, whatever time the test runs.
+  async function scene() {
+    const hour = new Date(Math.floor((Date.now() - 2 * 3_600_000) / 3_600_000) * 3_600_000);
+    const label = `${String(hour.getUTCHours()).padStart(2, "0")}:00`;
+    await enrol("alpha", { times: [label], created: new Date(Date.now() - 72 * 3_600_000).toISOString() });
+    const at = (daysBack) => new Date(hour.getTime() - daysBack * 86_400_000);
+    const day = (daysBack) => at(daysBack).toISOString().slice(0, 10);
+    const madeAt = (daysBack, delayMs) => addIssue("alpha", { date: day(daysBack), ended: stampAt(at(daysBack).getTime() + delayMs) });
+    return { label, day, madeAt };
+  }
+  const publishing = (html) => html.split("<section").find((part) => part.includes(">Publishing</h2>"));
+
+  it("opens the page with the rates, the delays and the missing count, a table of what was late or missing, and the rules it counts by", async () => {
+    const { label, day, madeAt } = await scene();
+    madeAt(0, 600_000);
+    madeAt(1, 2_700_000);
+
+    const html = await (await ask()).text();
+
+    expect(html.indexOf(">Publishing</h2>")).toBeGreaterThan(0);
+    expect(html.indexOf(">Publishing</h2>")).toBeLessThan(html.indexOf(TEXT.health.name.replace("{days}", "30")));
+    expect(kpis(html, "Publishing")).toEqual({
+      "On time, 7 days": "33.3% (1 of 3)",
+      "On time, 30 days": "33.3% (1 of 3)",
+      "Delay p50": "0:10:00",
+      "Delay p95": "0:45:00",
+      "Missing issues, 30 days": "1",
+    });
+    expect(cells(section(html, "Late or missing issues"))).toEqual([
+      ["alpha", `${day(1)} ${label} UTC`, "morning", "late", "0:45:00"],
+      ["alpha", `${day(2)} ${label} UTC`, "morning", `<div class="notice err">${TEXT.failure_mark} missing</div>`, "—"],
+    ]);
+    const note = publishing(html);
+    expect(note).toContain("within 30 minutes");
+    expect(note).toContain("current schedule");
+    expect(note).toContain("grace period");
+  });
+
+  it("shows the scheduled time in the tenant's own zone", async () => {
+    await enrol("alpha", { times: ["07:00"], timeZone: "Asia/Taipei" });
+
+    const html = await (await ask()).text();
+
+    const rows = cells(section(html, "Late or missing issues"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row[1]).toMatch(/^\d{4}-\d{2}-\d{2} 07:00 Asia\/Taipei$/);
+  });
+
+  it("says there is nothing to count, not an error, with no tenant to schedule", async () => {
+    const response = await ask();
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(kpis(html, "Publishing")).toEqual({
+      "On time, 7 days": "—",
+      "On time, 30 days": "—",
+      "Delay p50": "—",
+      "Delay p95": "—",
+      "Missing issues, 30 days": "0",
+    });
+    expect(section(html, "Late or missing issues")).toContain(TEXT.none);
+  });
+
+  it("keeps the policy: no script, no style attribute", async () => {
+    await scene();
+
+    const html = await (await ask()).text();
+
+    expect(html).not.toMatch(/<script|\sstyle=/);
   });
 });
