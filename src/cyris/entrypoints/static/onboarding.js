@@ -2223,7 +2223,6 @@ const FIRST = hostedFirstIssue({
   startRun,
   beforeRun: voteSimilarityOn,
   ends: RUN_ENDS,
-  elapsed,
   show,
   chrome: STEP_CHROME.join(),
 });
