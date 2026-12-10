@@ -6,7 +6,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { OPERATOR_WEBHOOK } from "../src/hosted_alerts.js";
+import { MAIL_ALERT_WINDOW_MS, OPERATOR_WEBHOOK, mailAlertThrottle } from "../src/hosted_alerts.js";
 import WORDING from "../src/hosted_alerts.json" with { type: "json" };
 import { createSignIn, returnTo, signInMail } from "../src/hosted_login.js";
 import { signInMessage } from "../src/hosted_sign_in_mail.js";
@@ -1216,6 +1216,7 @@ describe("the operator's alert for a mail that was not sent", () => {
   beforeEach(() => {
     posts = [];
     attempted = [];
+    mailAlertThrottle.reset();
     env[OPERATOR_WEBHOOK] = WEBHOOK;
     const certs = globalThis.fetch;
     vi.stubGlobal("fetch", async (url, init) => {
@@ -1260,6 +1261,36 @@ describe("the operator's alert for a mail that was not sent", () => {
     expect(posts[0]).toContain(WORDING.mail_causes.unset);
     expect(posts[0]).not.toContain("[null]");
     expect(attempted).toEqual([]);
+  });
+
+  it("is posted once a window for a burst of /login posts that find no mail config, and again after it", async () => {
+    delete env.CYRIS_HOSTED_MAIL_FROM;
+    const burst = async () => {
+      for (const email of ["ana@example.com", "stranger@example.com", "ana@example.com", "bea@example.com", "x@example.net"]) {
+        expect((await call("/login", { method: "POST", form: { email } })).status).toBe(200);
+      }
+    };
+
+    await burst();
+    expect(posts).toHaveLength(1);
+    vi.setSystemTime(new Date(Date.now() + MAIL_ALERT_WINDOW_MS - 1000));
+    await burst();
+    expect(posts).toHaveLength(1);
+    vi.setSystemTime(new Date(Date.now() + 1000));
+    await burst();
+
+    expect(posts).toHaveLength(2);
+    expect(posts[1]).toContain(`[${WORDING.mail_no_tenant}] ${WORDING.mail_failed}`);
+  });
+
+  it("posts a failing send of another tenant or kind inside the window, each once", async () => {
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    await call("/login", { method: "POST", form: { email: "bea@example.com" } });
+    await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+    await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+
+    expect(posts.map((post) => /^\[(\w+)\]/.exec(post)[1])).toEqual(["alpha", "bravo", "alpha"]);
   });
 
   it("is posted for no mail that goes and none the registry declines to issue", async () => {

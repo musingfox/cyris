@@ -25,7 +25,7 @@ import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
-import { alertOperator, failureAlert, mailFailureAlert, mailTenant } from "./hosted_alerts.js";
+import { alertOperator, failureAlert, mailAlertThrottle, mailFailureAlert, mailTenant } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
 import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
 import { injectFeedback } from "./hosted_feedback.js";
@@ -142,9 +142,13 @@ const accountMailer = (defer) =>
   });
 
 // `alert(kind, tenant, cause)` for createSignIn and createMailer: one alert through `alertOperator`,
-// which never throws, handed to `defer` so it does not delay the mail's answer.
-const mailAlert = (defer) => (kind, tenant, cause) =>
+// which never throws, handed to `defer` so it does not delay the mail's answer. The same kind,
+// cause and tenant post once per MAIL_ALERT_WINDOW_MS (hosted_alerts.js): `/login` is public and
+// the tick retries a failed reminder, so a standing fault would otherwise post on every one.
+const mailAlert = (defer) => (kind, tenant, cause) => {
+  if (!mailAlertThrottle.allow(JSON.stringify([kind, cause, tenant ?? null]))) return;
   defer(alertOperator(env, mailTenant(tenant), mailFailureAlert(kind, cause)));
+};
 
 // One poll of `tenant`'s buffer through `call`, which counts it, and what it did; a failed one is
 // logged, told to the operator and answers its error. A poll refused for a migration step that
