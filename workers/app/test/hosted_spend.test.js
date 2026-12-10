@@ -355,6 +355,25 @@ describe("the operator's spend routes", () => {
     expect((await operator("POST", "/hosted/spend")).status).toBe(405);
   });
 
+  it("list a tenant made by an invitation, of a random id, and each tenant's status, for the check", async () => {
+    registry().register("alpha");
+    registry().register("bravo");
+    registry().register("alpha-restored", { status: "paused" });
+    registry().inviteAddress("ana@example.com");
+    registry().issueSignIn("ana@example.com", "h-ana", { invitation: true });
+    const { tenant: invited } = registry().redeemSignIn("h-ana", "s-ana", { newId: () => "k7q2mxw4ab3c" });
+
+    const listed = await (await operator("GET", "/hosted/spend")).json();
+
+    expect(invited).toBe("k7q2mxw4ab3c");
+    expect(listed.tenants.map(({ tenant, status }) => [tenant, status])).toEqual([
+      ["alpha", "active"],
+      ["alpha-restored", "paused"],
+      ["bravo", "active"],
+      ["k7q2mxw4ab3c", "active"],
+    ]);
+  });
+
   it("refuse the list without the Access JWT", async () => {
     const response = await worker.fetch(new Request(`${originFor("/hosted/spend")}/hosted/spend`));
 

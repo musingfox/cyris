@@ -678,8 +678,13 @@ names no address.
 scripts/hosted.sh check
 ```
 
-This reads `GET /hosted/tenants/<tenant>/report` for each tenant, then fetches that tenant's
-latest page with the same service token, through `GET /hosted/tenants/<tenant>/page`. That route
+This first reads `GET /hosted/spend`, the operator's list of every registered tenant with its
+status, so it covers the tenants a reader's first sign-in made, of random ids (ADR-0064), and not
+only `alpha` and `bravo`. It takes no argument. Only an `active` tenant is judged. A tenant of any
+other status, such as the `paused` copy a restore drill made (step 11.3) or one in
+`pending_deletion` or `deleted`, is printed as `SKIP <tenant>: <status>` and cannot fail the check.
+It then reads `GET /hosted/tenants/<tenant>/report` for each active tenant, then fetches that
+tenant's latest page with the same service token, through `GET /hosted/tenants/<tenant>/page`. That route
 answers the page `/` serves the tenant's readers. The reader site itself takes a reader's
 session, which the service token is not. Each report has the tenant's
 tables with their row counts, its sources, the sources of its stored articles, its
@@ -692,7 +697,7 @@ exits 1 when any tenant fails. A tenant passes when all of these hold:
 
 - its database holds at least one finished, non-dry `ok` run;
 - its database holds at least one issue;
-- none of its stored articles came from a current source of the other tenant. Articles from a
+- none of its stored articles came from a current source of another active tenant. Articles from a
   source no tenant has now, such as one the tenant added and removed, do not fail it: the script
   prints `NOTE <tenant>: articles from sources it no longer has: ...` and the verdict stays
   `PASS`. A leak from a source the other tenant has since removed is not caught. Sources may
@@ -701,16 +706,32 @@ exits 1 when any tenant fails. A tenant passes when all of these hold:
   apart by source name (the page receipt and page hash checks below still apply);
 - its latest page answered 200;
 - the page's `cyris-issue` receipt names the issue the tenant saved last;
-- the page's SHA-256 is the one the tenant's own database reports, and not the other tenant's.
+- the page's SHA-256 is the one the tenant's own database reports, and not another tenant's.
   The type size the Worker may add to the page is left out of the hash.
 
+An active tenant with no issue yet (whether or not it has sources) and a page route that answered
+404 (`no issue yet`), and no finished run, has nothing to judge (a run still queued or running is
+not finished): it is printed as `NOT YET CHECKABLE <tenant>: it has no
+issue yet` (or `no sources yet`) and does not fail the check. That is a tenant just made by an
+invitation, before onboarding and its first digest. The rest still fails with exit 1: an
+article from another tenant's source in its database, a report or page that could not be fetched
+for any other reason, a tenant that kept an issue but whose page answered 404, and a page whose
+hash is another tenant's. When the registry lists tenants but none is active, the check prints `no
+active tenant to check` and passes. A registry that lists no tenant at all fails with `FAILED
+spend: the registry lists no tenant`, since that is a wiped registry or the wrong host, not a
+clean deployment. When it lists active tenants but none of their reports came back, the
+check prints nothing of the kind and fails.
+
 `PASS alpha: 1 run(s), 1 issue(s), only its own sources, and its latest page is its own newest
-issue`, and the same for `bravo`, is the milestone. The reports and the pages are tenants'
+issue`, and the same for `bravo`, is the milestone: a `NOT YET CHECKABLE` line for either is not. The reports and the pages are tenants'
 content, so the script deletes its temporary directory when it ends, however it ends. It prints
 the SHA-256 of each page it fetched, as `<hash> <tenant>`. Keep those lines with the result.
 
-A tenant that has no `ok` run yet may still be running, or waiting in the queue: its report's
-`runs` says which. Check again a few minutes later. A run that ended in `error` has its reason in
+A tenant that has no issue yet may still be running, or waiting in the queue: its report's
+`runs` says which. Check again a few minutes later. A tenant that kept an issue but has no
+finished `ok` run fails, and so does one with no issue whose finished (non-dry) run ended in any
+status but `ok`: the line names it, as `no finished ok run (runs: error)`. A report that lacks
+`digest_runs` or `digests` is truncated, not empty: it fails as `its report is malformed`. A run that ended in `error` has its reason in
 your webhook's alert and in that tenant's Workers Logs. A run the registry recorded as `failed`
 has its reason in `runs`. A `lost` row is a run whose container never reported its stop within
 20 minutes; the row above it is the same issue, queued again.
@@ -2009,7 +2030,8 @@ that fails leaves the new id empty, and running it again is safe. Registering th
 the operator's routes read it while no tick polls or runs it.
 
 To check the drill, run `scripts/hosted.sh check` right after 11.2's `backup`, before the next
-hour's tick polls `alpha` again. Its report for `alpha` lists `tables`, each with its row count.
+hour's tick polls `alpha` again. `check` prints `SKIP alpha-restored: paused` and does not judge the
+copy: its rows and page are `alpha`'s. Its report for `alpha` lists `tables`, each with its row count.
 The restore's `restored` must list the same tables with the same counts, with two exceptions.
 `hosted_pages` is short by exactly `issue_pages_left_out`, and `articles`, the buffer, is 0. To compare rows rather
 than counts, `cyris --tenant alpha-restored` (step 8, *Reading or changing one tenant from the

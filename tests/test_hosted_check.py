@@ -32,7 +32,7 @@ def _report(tenant: str, sources: list[str], **overrides) -> dict:
     report = {
         "tenant": tenant,
         "sources": sources,
-        "stored_articles": [{"source_name": sources[0], "articles": 3}],
+        "stored_articles": [{"source_name": sources[0], "articles": 3}] if sources else [],
         "digest_runs": [{"id": 1, "status": "ok", "dry_run": 0, "period": "morning"}],
         "digests": [
             {
@@ -236,6 +236,111 @@ def test_a_leak_fails_in_main_and_names_the_source(tmp_path: Path, capsys) -> No
 )
 def test_a_tenant_that_has_not_run_or_kept_an_issue_fails(overrides: dict, problem: str) -> None:
     assert check.problems({**ALPHA, **overrides}, [BRAVO]) == [problem]
+
+
+def _waiting(tenant: str, sources: list[str], **overrides) -> dict:
+    """A tenant just made: nothing run, no issue, no page."""
+    nothing = {"stored_articles": [], "digest_runs": [], "digests": [], "latest_page": None}
+    return _report(tenant, sources, **{**nothing, **overrides})
+
+
+@pytest.mark.parametrize(
+    ("sources", "says"),
+    [(["Aeon"], "it has no issue yet"), ([], "it has no sources yet")],
+    ids=["no issue", "no sources"],
+)
+def test_a_tenant_with_nothing_yet_and_no_page_is_not_yet_checkable_and_does_not_fail(
+    tmp_path: Path, capsys, sources: list[str], says: str
+) -> None:
+    new = _waiting("k3x9q7", sources)
+
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 0
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("PASS alpha")
+    assert out[1:] == [f"NOT YET CHECKABLE k3x9q7: {says}"]
+
+
+@pytest.mark.parametrize("status", ["error", "publish_failed"])
+def test_a_tenant_with_no_issue_whose_run_ended_badly_fails_naming_the_status(
+    tmp_path: Path, capsys, status: str
+) -> None:
+    broken = _waiting("k3x9q7", ["Aeon"], digest_runs=[{"status": status, "dry_run": 0}])
+
+    assert check.main(_files(tmp_path, ALPHA, broken, pages={"k3x9q7": None})) == 1
+
+    out = capsys.readouterr().out
+    assert f"FAIL k3x9q7: no finished ok run (runs: {status})" in out
+    assert "NOT YET CHECKABLE" not in out
+
+
+def test_a_tenant_whose_only_finished_run_was_a_dry_run_is_still_not_yet_checkable(
+    tmp_path: Path, capsys
+) -> None:
+    new = _waiting("k3x9q7", ["Aeon"], digest_runs=[{"status": "error", "dry_run": 1}])
+
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 0
+
+    assert "NOT YET CHECKABLE k3x9q7: it has no issue yet" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("missing", ["digests", "digest_runs"])
+def test_a_report_lacking_digests_or_runs_is_malformed_not_an_empty_tenant(
+    tmp_path: Path, capsys, missing: str
+) -> None:
+    """A truncated report with no page must not read as a tenant with nothing yet."""
+    truncated = _waiting("k3x9q7", ["Aeon"])
+    del truncated[missing]
+
+    assert check.main(_files(tmp_path, ALPHA, truncated, pages={"k3x9q7": None})) == 1
+
+    out = capsys.readouterr().out
+    assert f"FAIL k3x9q7: its report is malformed: it has no {missing}" in out
+    assert "NOT YET CHECKABLE" not in out
+
+
+def test_a_tenant_with_no_sources_that_kept_an_issue_and_has_no_page_still_fails(
+    tmp_path: Path, capsys
+) -> None:
+    """Sources are not what excuses a missing page: only having no issue yet does."""
+    new = _report("k3x9q7", [], stored_articles=[], latest_page=None)
+
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 1
+
+    out = capsys.readouterr().out
+    assert "FAIL k3x9q7:" in out and "it has no sources" in out
+    assert "NOT YET CHECKABLE" not in out
+
+
+def test_a_tenant_that_kept_an_issue_but_has_no_page_still_fails(tmp_path: Path, capsys) -> None:
+    assert check.main(_files(tmp_path, ALPHA, BRAVO, pages={"bravo": None})) == 1
+
+    assert "FAIL bravo: its latest page did not answer 200" in capsys.readouterr().out
+
+
+def test_a_tenant_not_yet_checkable_that_holds_another_tenants_articles_fails(
+    tmp_path: Path, capsys
+) -> None:
+    new = _waiting(
+        "k3x9q7", ["Aeon"], stored_articles=[{"source_name": "Hacker News", "articles": 1}]
+    )
+
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 1
+
+    out = capsys.readouterr().out
+    assert "FAIL k3x9q7: articles from sources it was never given: Hacker News" in out
+    assert "NOT YET CHECKABLE" not in out
+
+
+def test_a_tenant_with_no_issue_that_was_served_a_page_is_judged_not_waved_through(
+    tmp_path: Path, capsys
+) -> None:
+    new = _waiting("k3x9q7", ["Aeon"])
+
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": _page("alpha")})) == 1
+
+    out = capsys.readouterr().out
+    assert "FAIL k3x9q7:" in out and "its latest page is alpha's" in out
 
 
 def test_two_tenants_sharing_a_source_both_pass(tmp_path: Path, capsys) -> None:

@@ -7,10 +7,22 @@ its operator host (docs/hosted-tenants.md). Beside it, the same name with `.html
 Worker serves that tenant's readers at `/` on its reader host, as the operator's
 `GET /hosted/tenants/<tenant>/page` answers it; `scripts/hosted.sh check` fetches both from the
 operator host and writes the page only when it answered 200. This script makes no request itself.
+`scripts/hosted.sh check` hands this script every active tenant the registry lists (GET
+/hosted/spend), not only the seed's; a tenant of another status is skipped before it gets here.
 A tenant passes when its database holds at least one finished, non-dry `ok` run and at least one
 issue, none of its stored articles came from a current source of another tenant in the same
 invocation, and its page is its own newest issue. Tenants may have sources in common, since
 readers pick their own; sharing a source is not a failure.
+
+A tenant with no issue yet (with or without sources) and no finished run, whose page the Worker
+did not serve (404, "no issue yet"), is `NOT YET CHECKABLE`: a tenant just made by an invitation
+has nothing to judge, and the check does not fail for it. A run still queued or running is not a
+finished one (a `digest_runs` row exists only once a run has ended); a run that ended in any
+status but `ok` fails the tenant instead, as `no finished ok run (runs: error)`. Its stored
+articles are still compared with the other tenants' sources, so a cross-tenant finding fails it
+all the same. A page it was served is judged as any other, and a tenant that kept an issue but
+got no page fails, whatever its sources. A report that lacks `digest_runs` or `digests` is
+truncated, not empty: it fails as malformed, whatever its page.
 
 The source rule compares against the other reports' current sources, not only the tenant's own,
 because a tenant may add a source and later remove it, and its stored articles keep that source's
@@ -99,6 +111,33 @@ def page_problems(report: dict, others: list[dict], page: bytes | None) -> list[
     return found
 
 
+# What a report must hold for "nothing yet" to be read from it: a truncated report that lacks
+# either is not an empty tenant.
+REQUIRED_KEYS = ("digest_runs", "digests")
+
+
+def malformed(report: dict) -> list[str]:
+    """The keys `report` lacks that say what its tenant has run and kept; empty when it has both."""
+    return [key for key in REQUIRED_KEYS if key not in report]
+
+
+def not_yet_checkable(report: dict, page: bytes | None) -> str:
+    """Why a tenant that was served no page has nothing to judge yet; empty when it has.
+
+    No issue, no page and no finished run: the state of a tenant before its first digest, with or
+    without a source yet. A `digest_runs` row exists only once a run has ended, so a run still
+    queued or running is none; a run that ended in any status but `ok` is a failure the tenant
+    does not get excused from, and `problems` names its status. Any page it was served, and any
+    issue it kept, are judged by `problems` and `page_problems` too: a tenant that kept an issue
+    and got no page fails, sources or not.
+    """
+    if malformed(report) or page is not None or report["digests"]:
+        return ""
+    if any(not run.get("dry_run") for run in report["digest_runs"]):
+        return ""
+    return "it has no issue yet" if report.get("sources") else "it has no sources yet"
+
+
 def main(paths: list[str]) -> int:
     if not paths:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
@@ -110,12 +149,24 @@ def main(paths: list[str]) -> int:
         others = [r for r in reports if r is not report]
         tenant = report.get("tenant", "?")
         served = page.read_bytes() if page.exists() else None
-        found = problems(report, others) + page_problems(report, others, served)
+        waiting = not_yet_checkable(report, served)
+        if lacking := malformed(report):
+            found = [f"its report is malformed: it has no {', no '.join(lacking)}"]
+        elif waiting:
+            # Nothing to judge but what no one can excuse: another tenant's articles.
+            leaked = stored_elsewhere(report, others)[0]
+            found = (
+                [f"articles from sources it was never given: {', '.join(leaked)}"] if leaked else []
+            )
+        else:
+            found = problems(report, others) + page_problems(report, others, served)
         runs = len(report.get("digest_runs", []))
         issues = len(report.get("digests", []))
         if found:
             failed = True
             print(f"FAIL {tenant}: " + "; ".join(found))
+        elif waiting:
+            print(f"NOT YET CHECKABLE {tenant}: {waiting}")
         else:
             print(
                 f"PASS {tenant}: {runs} run(s), {issues} issue(s), only its own sources, "

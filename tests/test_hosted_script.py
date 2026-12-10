@@ -152,7 +152,11 @@ sys.exit(2)
 
 # Records its argv and the config it reads on stdin, and answers each route: a report, the
 # tenant's latest page, which the report names by its hash, or the JSON body it was sent back.
-# NO_PAGE names a tenant whose page answers 404. FULL_REPORT adds what the combined hosted Worker's
+# NO_PAGE names a tenant whose page answers 404, and NO_ISSUE one whose report holds no issue (a
+# tenant just made by an invitation; it answers no page either). /hosted/spend lists the registry's
+# tenants as SPEND says, a JSON list of [id, status], alpha and bravo active unless it is set;
+# every tenant but alpha and bravo has a source of its own. PAGE_AS="x=y" serves tenant x the page
+# of tenant y, as a cross-tenant mix-up would. FULL_REPORT adds what the combined hosted Worker's
 # report also holds: the registry's runs and the tenant's queued newsletters. LAST_EXPORT is the
 # JSON a deletion answers for the tenant's last export in R2.
 CURL = """#!/usr/bin/env python3
@@ -169,9 +173,20 @@ if tenant == os.environ.get("UNREACHABLE"):
     sys.stderr.write("curl: (7) Failed to connect to cyris-hosted\\n")
     sys.stdout.write("000")
     sys.exit(7)
-page = ('<html><head><meta name="cyris-issue" content="2026-11-18-morning"></head>'
-        f'<body>{tenant}</body></html>').encode()
+def page_of(who):
+    return ('<html><head><meta name="cyris-issue" content="2026-11-18-morning"></head>'
+            f'<body>{who}</body></html>').encode()
+page = page_of(tenant)
+mixed_up, _, whose = os.environ.get("PAGE_AS", "=").partition("=")
+served = page_of(whose if tenant == mixed_up else tenant)
 out = args[args.index("-o") + 1]
+if url.endswith("/hosted/spend"):
+    listed = json.loads(os.environ.get("SPEND", '[["alpha", "active"], ["bravo", "active"]]'))
+    with open(out, "w") as body:
+        json.dump({"month": "2026-12", "tenants": [{"tenant": t, "status": s, "cost_usd": 0}
+                                                    for t, s in listed]}, body)
+    sys.stdout.write("200")
+    sys.exit(0)
 if "/hosted/spend" in url or "/budget?" in url:
     with open(out, "w") as body:
         body.write('{"answered": true}')
@@ -205,13 +220,13 @@ if url.endswith(answered) or "/restore?" in url or "/register" in url:
     sys.stdout.write("200")
     sys.exit(0)
 if url.endswith("/page"):
-    if tenant == os.environ.get("NO_PAGE"):
+    if tenant in (os.environ.get("NO_PAGE"), os.environ.get("NO_ISSUE")):
         with open(out, "w") as body:
             body.write('{"error": "no issue yet"}')
         sys.stdout.write("404")
         sys.exit(0)
     with open(out, "wb") as body:
-        body.write(page)
+        body.write(served)
     sys.stdout.write("200")
     sys.exit(0)
 if "/run?" in url:
@@ -220,7 +235,7 @@ if "/run?" in url:
         json.dump({"queued": {"tenant_id": tenant, "state": "queued"}}, body)
     sys.stdout.write("202")
     sys.exit(0)
-sources = {"alpha": ["Hacker News"], "bravo": ["Aeon"]}[tenant]
+sources = {"alpha": ["Hacker News"], "bravo": ["Aeon"]}.get(tenant, [f"{tenant} feed"])
 report = {
     "tenant": tenant,
     "sources": sources,
@@ -231,6 +246,8 @@ report = {
     ],
     "latest_page": {"path": "/2026-11-18-morning.html", "sha256": hashlib.sha256(page).hexdigest()},
 }
+if tenant == os.environ.get("NO_ISSUE"):
+    report.update(digest_runs=[], digests=[], latest_page=None, stored_articles=[])
 if os.environ.get("FULL_REPORT"):
     report["runs"] = [{"id": 1, "tenant_id": tenant, "period": "morning", "date": "2026-11-18",
                        "origin": "tick", "state": "done", "attempts": 1, "outcome": "exit 0"}]
@@ -909,6 +926,7 @@ def test_check_reads_every_tenant_and_its_page_with_the_token_on_stdin_and_judge
     assert done.returncode == 0, done.stderr
     curls = [c for c in calls if c["cmd"] == "curl"]
     assert [c["args"][-1] for c in curls] == [
+        f"{URL}/hosted/spend",
         f"{URL}/hosted/tenants/alpha/report",
         f"{URL}/hosted/tenants/alpha/page",
         f"{URL}/hosted/tenants/bravo/report",
@@ -1187,8 +1205,10 @@ def test_a_tenant_that_never_answers_fails_alone_and_the_next_is_still_asked(
 
     assert done.returncode == 1
     # check also fetches the page of each tenant whose report came back.
+    listing = [f"{URL}/hosted/spend"] if args == ["check"] else []
     page = [f"{URL}/hosted/tenants/bravo/page"] if args == ["check"] else []
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
+        *listing,
         f"{URL}/hosted/tenants/alpha/{route}",
         f"{URL}/hosted/tenants/bravo/{route}",
         *page,
@@ -1199,7 +1219,7 @@ def test_a_tenant_that_never_answers_fails_alone_and_the_next_is_still_asked(
     assert "FAILED bravo" not in done.stderr
 
 
-def test_a_tenant_whose_page_does_not_answer_200_fails_the_check(repo: Path) -> None:
+def test_a_tenant_with_an_issue_whose_page_answers_404_fails_the_check(repo: Path) -> None:
     (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["check"], ["client-id.access", "client-SECRET"], NO_PAGE="bravo")
@@ -1207,8 +1227,7 @@ def test_a_tenant_whose_page_does_not_answer_200_fails_the_check(repo: Path) -> 
     assert done.returncode == 1
     assert "PASS alpha" in done.stdout
     assert "FAIL bravo: its latest page did not answer 200" in done.stdout
-    assert "FAILED bravo: its latest page answered HTTP 404" in done.stderr
-    assert "failed for: bravo" in done.stderr
+    assert "GET /hosted/tenants/bravo/page -> HTTP 404" in done.stderr
 
 
 def test_check_still_judges_the_reports_that_came_back(repo: Path) -> None:
@@ -1219,6 +1238,122 @@ def test_check_still_judges_the_reports_that_came_back(repo: Path) -> None:
     assert done.returncode == 1
     assert "PASS alpha" in done.stdout
     assert "failed for: bravo" in done.stderr
+
+
+def _check(repo: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[dict]]:
+    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    return _run(repo, ["check"], ["client-id.access", "client-SECRET"], **env)
+
+
+def test_check_lists_the_tenants_from_the_registry_not_the_seed(repo: Path) -> None:
+    """A tenant made by an invitation has a random id (ADR-0064); only the registry knows it."""
+    listed = '[["alpha", "active"], ["bravo", "active"], ["k3x9q7", "active"]]'
+
+    done, calls = _check(repo, SPEND=listed)
+
+    assert done.returncode == 0, done.stderr
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
+        f"{URL}/hosted/spend",
+        *(
+            f"{URL}/hosted/tenants/{t}/{route}"
+            for t in ("alpha", "bravo", "k3x9q7")
+            for route in ("report", "page")
+        ),
+    ]
+    assert "PASS k3x9q7" in done.stdout
+
+
+def test_check_lists_only_the_registrys_tenants_so_a_seed_tenant_it_lacks_is_not_asked(
+    repo: Path,
+) -> None:
+    done, calls = _check(repo, SPEND='[["k3x9q7", "active"]]')
+
+    assert done.returncode == 0, done.stderr
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
+        f"{URL}/hosted/spend",
+        f"{URL}/hosted/tenants/k3x9q7/report",
+        f"{URL}/hosted/tenants/k3x9q7/page",
+    ]
+
+
+@pytest.mark.parametrize("status", ["paused", "pending_deletion", "deleted"])
+def test_check_skips_a_tenant_that_is_not_active_and_does_not_fail_for_it(
+    repo: Path, status: str
+) -> None:
+    """A restore drill's paused copy holds its source's rows and page: judging it would fail."""
+    listed = f'[["alpha", "active"], ["alpha-restored", "{status}"], ["bravo", "active"]]'
+
+    done, calls = _check(repo, SPEND=listed)
+
+    assert done.returncode == 0, done.stderr
+    assert f"SKIP alpha-restored: {status}" in done.stdout
+    assert "alpha-restored" not in " ".join(c["args"][-1] for c in calls if c["cmd"] == "curl")
+    assert "PASS alpha" in done.stdout and "PASS bravo" in done.stdout
+
+
+def test_a_new_tenant_with_no_issue_is_not_yet_checkable_and_does_not_fail(repo: Path) -> None:
+    listed = '[["alpha", "active"], ["bravo", "active"], ["k3x9q7", "active"]]'
+
+    done, _ = _check(repo, SPEND=listed, NO_ISSUE="k3x9q7")
+
+    assert done.returncode == 0, done.stderr
+    assert "NOT YET CHECKABLE k3x9q7: it has no issue yet" in done.stdout
+    assert "PASS alpha" in done.stdout and "PASS bravo" in done.stdout
+    assert "failed for" not in done.stderr
+
+
+def test_a_page_that_matches_another_tenants_still_fails_the_check(repo: Path) -> None:
+    listed = '[["alpha", "active"], ["bravo", "active"], ["k3x9q7", "active"]]'
+
+    done, _ = _check(repo, SPEND=listed, PAGE_AS="k3x9q7=alpha")
+
+    assert done.returncode == 1
+    assert (
+        "FAIL k3x9q7: its latest page is not the one its own database holds; "
+        "its latest page is alpha's"
+    ) in done.stdout
+    assert "PASS alpha" in done.stdout
+
+
+def test_check_with_tenants_but_none_active_says_so_and_passes(repo: Path) -> None:
+    done, calls = _check(repo, SPEND='[["alpha-restored", "paused"]]')
+
+    assert done.returncode == 0, done.stderr
+    assert "no active tenant to check" in done.stdout
+    assert "SKIP alpha-restored: paused" in done.stdout
+    assert "FAILED" not in done.stderr
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
+
+
+def test_check_against_a_registry_that_lists_no_tenant_fails(repo: Path) -> None:
+    """A wiped registry, or a wrong HOSTED_URL, must not pass the post-deploy smoke check."""
+    done, calls = _check(repo, SPEND="[]")
+
+    assert done.returncode == 1
+    assert "FAILED spend: the registry lists no tenant" in done.stderr
+    assert "no active tenant to check" not in done.stdout
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
+
+
+def test_check_whose_only_active_tenant_never_answers_fails_without_saying_none_is_active(
+    repo: Path,
+) -> None:
+    done, _ = _check(repo, SPEND='[["alpha", "active"]]', UNREACHABLE="alpha")
+
+    assert done.returncode == 1
+    assert "failed for: alpha" in done.stderr
+    assert "no active tenant to check" not in done.stdout
+
+
+def test_a_failed_listing_or_report_fails_the_check_rather_than_passing_nothing(
+    repo: Path,
+) -> None:
+    # The fake takes the tenant from the URL, and /hosted/spend names none: "" is that one.
+    done, calls = _check(repo, UNREACHABLE="")
+
+    assert done.returncode == 1
+    assert "FAILED spend" in done.stderr
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
 
 
 @pytest.mark.parametrize("action", ["invite", "revoke"])
@@ -1461,6 +1596,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         assert sent == [], args
     assert checked.returncode == 0, checked.stderr
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
+        f"{URL}/hosted/spend",
         f"{URL}/hosted/tenants/alpha/report",
         f"{URL}/hosted/tenants/alpha/page",
         f"{URL}/hosted/tenants/bravo/report",

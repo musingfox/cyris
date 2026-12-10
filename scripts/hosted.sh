@@ -134,6 +134,8 @@ set_state() {
 
 # The runbook's tenants are the ones the seed names sources for. The Worker's own list is its
 # registry (ADR-0030), which `register` writes them into before anything else addresses them.
+# `check` is the one command that does not use this list: it reads the registry's (GET /hosted/spend),
+# so a tenant a reader's first sign-in made is judged too.
 SEED=workers/app/src/hosted_seed.json
 TENANTS=$(python3 -c 'import json, sys; print(" ".join(json.load(open(sys.argv[1]))["sources"]))' "$SEED")
 
@@ -485,8 +487,9 @@ call() {
 # fetch_page TENANT OUTFILE: the tenant's latest page, the one / serves its readers, read through
 # the operator's GET /hosted/tenants/TENANT/page and signed in as call() is: the reader site takes
 # a tenant session, which the operator never holds (ADR-0033). The page is kept for hosted_check.py
-# only when it answered 200; it is not printed. Returns non-zero, never ending the script, when it
-# did not answer 200.
+# only when it answered 200; it is not printed. Returns 0 when it answered 200, 2 when it answered
+# 404 ("no issue yet": hosted_check.py judges that against the report), and 1 for anything else,
+# never ending the script.
 fetch_page() {
   local tenant=$1 out=$2 status
   status=$(
@@ -497,6 +500,7 @@ fetch_page() {
   echo "GET /hosted/tenants/$tenant/page -> HTTP $status" >&2
   if [[ "$status" != 200 ]]; then
     rm -f "$out"
+    [[ "$status" == 404 ]] && return 2
     echo "FAILED $tenant: its latest page answered HTTP $status" >&2
     return 1
   fi
@@ -758,24 +762,53 @@ case "${1:-}" in
     finish ${failed[@]+"${failed[@]}"}
     ;;
   check)
+    # check: every registered tenant, as GET /hosted/spend lists them (ADR-0038), not the seed's.
+    # Only an active tenant is judged; any other status is listed as SKIP, such as a restore
+    # drill's paused copy, which holds the same rows as its source.
     ask_access
     make_out report
+    call spend GET /hosted/spend "$out/spend.json" || finish spend
+    listing=$(python3 -c '
+import json, sys
+for row in json.load(open(sys.argv[1]))["tenants"]:
+    print(row["tenant"], row["status"])
+' "$out/spend.json") || { echo "FAILED spend: its answer is not a list of tenants" >&2; exit 1; }
+    # A registry with no tenant at all is a wiped one, or the wrong host: not a pass.
+    [[ -n "$listing" ]] || { echo "FAILED spend: the registry lists no tenant" >&2; exit 1; }
     # The reports and pages are tenants' content, so none is left on this machine: the directory
     # goes when the script ends, however it ends (make_out). Each page's SHA-256 is what is kept, printed.
     files=()
     failed=()
-    for tenant in $TENANTS; do
-      if call "$tenant" GET "/hosted/tenants/$tenant/report" "$out/$tenant.json"; then
-        files+=("$out/$tenant.json")
-        # Beside its report, where hosted_check.py looks for it.
-        fetch_page "$tenant" "$out/$tenant.html" || failed+=("$tenant")
-      else
+    active=0
+    while read -r tenant status; do
+      # An empty registry leaves the listing empty, which the here-string still reads as one line.
+      [[ -n "$tenant" ]] || continue
+      if [[ ! "$tenant" =~ ^[a-z0-9-]{1,40}$ ]]; then
+        echo "FAILED $tenant: not a tenant id" >&2
         failed+=("$tenant")
+      elif [[ "$status" != active ]]; then
+        echo "SKIP $tenant: $status"
+      else
+        active=$((active + 1))
+        if call "$tenant" GET "/hosted/tenants/$tenant/report" "$out/$tenant.json"; then
+          files+=("$out/$tenant.json")
+          # Beside its report, where hosted_check.py looks for it. A page that is not there is
+          # judged against the report; any answer but 200 and 404 fails the tenant here.
+          fetch_page "$tenant" "$out/$tenant.html" || (($? == 2)) || failed+=("$tenant")
+        else
+          failed+=("$tenant")
+        fi
       fi
-    done
+    done <<<"$listing"
     # The reports that came back are still judged; a tenant without one fails the check.
     verdict=0
-    if ((${#files[@]})); then python3 scripts/hosted_check.py "${files[@]}" || verdict=$?; fi
+    if ((${#files[@]})); then
+      python3 scripts/hosted_check.py "${files[@]}" || verdict=$?
+    elif ((active == 0)); then
+      # Only when the registry lists tenants and none is active: a tenant whose report failed to
+      # come is in `failed`, and a registry with no tenant at all has failed above.
+      echo "no active tenant to check"
+    fi
     for page in "$out"/*.html; do
       [[ -e "$page" ]] || continue
       python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest(), sys.argv[2])' \
