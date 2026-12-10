@@ -534,6 +534,20 @@ def _worker_domain(deps: "Deps") -> str:
     return hosts[0] if hosts else ""
 
 
+def _ack_newsletters(deps: "Deps") -> None:
+    """Ack the newsletter mail this run's fetch processed, once nothing of it is left to store.
+
+    A failed ack leaves the mail queued, and the next run reads it again: its articles are
+    skipped there as duplicates, so the run goes on.
+    """
+    if deps.ack_newsletters is None:
+        return
+    try:
+        deps.ack_newsletters()
+    except Exception as e:  # noqa: BLE001 - an unacked issue is only read again
+        logger.warning("Newsletter ack failed: %s", e)
+
+
 async def _run_digest(
     deps: "Deps", options: RunOptions, summary: dict, background: list[asyncio.Task]
 ) -> RunReport:
@@ -636,6 +650,9 @@ async def _run_digest(
                     start=window_start, end=datetime.now(UTC), state_filter=state_filter
                 )
         if not articles and not stored_in_window:
+            # Mail that yielded no article (a stopped source's, a system sender's) has nothing
+            # left to store, so it is acked here, or it would pile up in the queue.
+            _ack_newsletters(deps)
             logger.warning("No articles found in time window")
             progress("No articles found. Nothing to process.")
             summary["status"] = "no_articles"
@@ -650,6 +667,8 @@ async def _run_digest(
                 save_result.saved_count,
                 save_result.skipped_count,
             )
+        # Only now: an ack deletes, so a save that raised leaves the mail for the next run.
+        _ack_newsletters(deps)
 
         # Articles saved in this run get a first_seen_at later than the `now`
         # captured at run start, and load_by_time_range's end bound is exclusive —

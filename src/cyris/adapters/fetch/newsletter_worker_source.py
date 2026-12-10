@@ -1,10 +1,13 @@
-"""FetchSources that pull forwarded newsletters from a queue, then ack what they processed.
+"""FetchSources that pull forwarded newsletters from a queue, and ack them once they are stored.
 
-`CloudflareNewsletterSource` pulls the Cloudflare Email Worker's KV: GET /newsletters -> parse
--> POST /ack, mirroring the promote loop. `TenantNewsletterSource` pulls a hosted tenant's own
+`CloudflareNewsletterSource` pulls the Cloudflare Email Worker's KV: GET /newsletters -> parse,
+and `ack_processed` sends POST /ack. `TenantNewsletterSource` pulls a hosted tenant's own
 `newsletters` table through the run's gateway, which the hosted Worker's email() handler fills
-(ADR-0034), and acks by deleting there. Either way the sender is matched to a source via
-`email_match`, or a source is made for a sender none names (ADR-0050).
+(ADR-0034), and acks by deleting there. The ack is not part of the pull: `run_digest` calls
+`ack_processed`, as `Deps.ack_newsletters`, only after the store has saved what the pull
+yielded, so a failed save leaves the mail queued for the next run (ADR-0083). Either way the
+sender is matched to a source via `email_match`, or a source is made for a sender none names
+(ADR-0050).
 """
 
 from __future__ import annotations
@@ -257,6 +260,8 @@ class CloudflareNewsletterSource:
         self._own = own_addresses
         # The URL of each article this source read from such a forward: a run pulls once.
         self.forwarded: set[str] = set()
+        # The ids the last pull processed and did not hold, which `ack_processed` acks.
+        self._processed: list[str] = []
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._token}"}
@@ -345,16 +350,19 @@ class CloudflareNewsletterSource:
         before: datetime,
         sources: dict[str, SourceConfig],
     ) -> list[Article]:
-        """Pull queued newsletters, expand into Articles, then ACK the queue.
+        """Pull queued newsletters and expand them into Articles; acking is `ack_processed`'s.
 
-        Mail no source matches and none can be made for is skipped and ACKed so it doesn't
+        Mail no source matches and none can be made for is skipped and acked so it doesn't
         pile up, unless `_holds_unmatched` keeps it queued for a source added later. Mail a
         later run may yet file (a forward whose sender is unread, a sender a cap or a failed
         write left without its source) is left queued while `_keeps` says so. Mail
-        from a stopped source is acked unread. ACK runs after articles are built; a crash between
-        build and the caller's store-write loses at most this batch — acceptable
-        for a personal newsletter inbox.
+        from a stopped source is acked unread. Nothing is acked here: the ids this pull processed
+        wait for `ack_processed`, which `run_digest` calls once the store has saved the articles,
+        so a run that crashes or fails to save before then loses no mail, and the next run reads
+        the same issues again (ADR-0083). Held mail is marked held here, as marking deletes
+        nothing.
         """
+        self._processed = []
         # A failed pull raises rather than returning []: `fetch_all_articles` skips the
         # source and lists it in `failed_sources`, which the failed-fetch alert reads.
         queued = self._pull()
@@ -416,7 +424,7 @@ class CloudflareNewsletterSource:
                     exc_info=True,
                 )
 
-        self._ack([item_id for item_id in processed_ids if item_id not in held])
+        self._processed = [item_id for item_id in processed_ids if item_id not in held]
         self._hold(sorted(held))
         logger.info(
             "Pulled %d newsletter(s), produced %d article(s), held %d",
@@ -425,6 +433,17 @@ class CloudflareNewsletterSource:
             len(held),
         )
         return articles
+
+    def ack_processed(self) -> None:
+        """Ack what the last `fetch_articles` processed and did not hold, once, then forget it.
+
+        Called only after the store has saved what that pull yielded: an ack deletes, so an
+        issue acked before its article is stored is lost if the save fails. Every processed id is
+        acked, an issue that yielded no article included (a stopped source's, a system
+        sender's, one that failed to parse, one kept past its hold), so such mail cannot pile up.
+        """
+        ids, self._processed = self._processed, []
+        self._ack(ids)
 
     def _pull(self) -> list[dict]:
         resp = httpx.get(
@@ -478,7 +497,7 @@ class TenantNewsletterSource(CloudflareNewsletterSource):
     The hosted Worker's email() handler stores each message sent to the tenant's random address
     in the tenant's `newsletters` table (`adapters/store/hosted_schema.sql`, ADR-0034). The
     gateway answers only this tenant, so the pull and its ack, a delete by id, reach no other
-    tenant's queue. Matching, parsing and the ack-after-build order are the KV source's.
+    tenant's queue. Matching, parsing and the ack-after-save order are the KV source's.
 
     A message no source matches and none is made for (a system sender, a forward whose block we
     cannot read, a sender past the run's or the tenant's cap) stays queued for
@@ -510,6 +529,7 @@ class TenantNewsletterSource(CloudflareNewsletterSource):
         self._create_source = create_source
         self._own = own_addresses
         self.forwarded = set()
+        self._processed = []
 
     def _source_cap(self) -> int | None:
         """The hosted policy's cap, which the Worker holds at a save and a run's write skips."""
