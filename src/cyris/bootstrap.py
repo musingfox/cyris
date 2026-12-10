@@ -758,6 +758,7 @@ def build_deps(
             list_sources=D1SourceStore(d1).list_sources,
             # This run's own pull, so a rerender, which pulls nothing, says nothing of forwards.
             forwarded_urls=(lambda: newsletters.forwarded) if newsletters else None,
+            hosted=hosted,
         )
     if hosted:
         # The tenant's site is its own Durable Object, which the hosted Worker serves behind

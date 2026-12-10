@@ -630,7 +630,7 @@
             {% elif ai_paused %}
             <p class="notice issue-note">{{ t("issue.ai_paused") }}</p>
             {% elif degraded %}
-            <p class="notice err issue-note">{{ t("issue.degraded") }}</p>
+            <p class="notice err issue-note">{% if hosted %}{{ t("issue.degraded_hosted") }}{% else %}{{ t("issue.degraded") }}{% endif %}</p>
             {% endif %}
             {% if not articles_included %}
             <p class="small issue-note">{% if raw_page %}{{ t("issue.empty_raw", elements={"link": ("a", {"href": links.raw(date, period)})}) }}{% else %}{{ t("issue.empty") }}{% endif %}</p>
@@ -767,7 +767,7 @@
         </main>
 
         <footer class="footer">
-            <div>// {{ t("issue.generated_by", tokens=usage.total_tokens, calls=usage.api_calls, elements={"link": ("a", {"href": project_url})}) }}</div>
+            <div>// {% if hosted %}{{ t("mail.generated_by", elements={"link": ("a", {"href": project_url})}) }}{% else %}{{ t("issue.generated_by", tokens=usage.total_tokens, calls=usage.api_calls, elements={"link": ("a", {"href": project_url})}) }}{% endif %}</div>
         </footer>
     </div>
     {% include "_promote_script.html.j2" %}

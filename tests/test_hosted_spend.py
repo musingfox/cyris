@@ -658,7 +658,8 @@ def test_an_issue_carries_its_pause_so_each_issue_keeps_its_own_notice(tenant) -
 
     # An older issue the run republishes keeps its own notice, whichever month it is now.
     assert "AI allowance" not in writer.render(older, degraded=True)
-    assert "Check the provider and its key" in writer.render(older, degraded=True)
+    assert "Check the provider and its key" not in writer.render(older, degraded=True)
+    assert "AI step did not finish" in writer.render(older, degraded=True)
     assert "AI allowance is used up" in writer.render(paused, degraded=True)
     assert "Check the provider and its key" not in writer.render(paused, degraded=True)
     # The pause is stored with the issue, so a re-render reads it back.

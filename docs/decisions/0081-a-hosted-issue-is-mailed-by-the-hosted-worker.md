@@ -56,10 +56,13 @@ the sender, the headers nor when a mail goes.
   column for a recipient, a sender or a header. A rerun overwrites its row. A mail that cannot be
   laid out or stored is logged and recorded in the run's summary, and the run goes on.
 * **No LLM information in a hosted mail.** The operator pays for a hosted run and pins its
-  provider and key, so its mail prints no tokens, no API calls and no cost, and a degraded issue's
-  notice does not send the reader to Settings to check a provider and key; it says the issue shows
-  excerpts in place of summaries (`show_llm_info=False` on `build_digest_mail` and
-  `render_digest_email`). A self-hosted mail is unchanged.
+  provider and key, so its mail prints no tokens, no API calls and no cost, and no warning that an
+  AI model can be wrong. A degraded issue's notice does not send the reader to Settings to check a
+  provider and key; it says the issue shows excerpts in place of summaries
+  (`show_llm_info=False` on `build_digest_mail` and `render_digest_email`). The signed-in page
+  of a hosted issue says the same in its own notice (`issue.degraded_hosted`) and ends with the
+  same plain footer, from `HtmlDigestWriter(hosted=True)`. A self-hosted mail and page are
+  unchanged.
 * **The Worker.** Once the registry records a run `done` on its container's exit 0, the tenant's
   run object (`TenantContainer`) reads that issue's row by the date and period the registry's run
   names, and mails it through `MAIL` to each of the tenant's members, one message an address, with
