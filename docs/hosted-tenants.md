@@ -1500,8 +1500,9 @@ are Basics, Sources, Votes and First issue. Basics saves through the settings
 page's own routes: the output language into the tenant, the time zone and the hours into the
 registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
-their AI tool in a dialog (Claude on the web, Claude Code, ChatGPT, Gemini CLI, Grok Build, or another
-AI tool that is sent a message to connect itself; ChatGPT signs in by OAuth instead of a token,
+their AI tool in a dialog (Claude on the web, Claude Code, ChatGPT, Gemini on the web, Gemini CLI, Grok on
+the web, Grok Bot, Grok Build, or another AI tool that is sent a message to connect itself; ChatGPT, Gemini
+on the web, Grok on the web and Grok Bot sign in by OAuth instead of a token,
 [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
 ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
 the sources and the lane of each, `skim` or `read`. Picking by hand stays open until the
@@ -1557,19 +1558,34 @@ To check it in a browser, on the trial, after a deploy that built the page:
 8. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
    `READER_URL/onboarding#first-issue` goes to the issue.
 9. As another new reader, on Sources press Discover from my AI tool, choose one, connect
-   it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Gemini CLI,
-   Grok Build and Another AI tool. The two CLIs' lines are `gemini mcp add --transport http --scope user
+   it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Gemini on the
+   web, Gemini CLI, Grok on the web, Grok Bot, Grok Build and Another AI tool. The two CLIs' lines are
+   `gemini mcp add --transport http --scope user
    --header "Authorization: Bearer <token>" cyris <endpoint>` and `grok mcp add --transport http
    cyris <endpoint> --header "Authorization: Bearer <token>"`, each with its own `remove` line for
    a replaced token; Another AI tool shows a message to paste instead of a line. ChatGPT makes no token
    and posts nothing to `/api/account/mcp`, however the reader's token stands: it says who can use it
    (custom MCP servers are for ChatGPT Business and Enterprise/Edu workspaces, on the web and not the
-   mobile app; on Business an Owner or Admin creates and publishes it), lists the steps (Plugins, +,
+   mobile app; on Business an Owner or Admin creates and publishes it; the reader's ChatGPT dots use the same
+   connection), lists the steps (Plugins, +,
    Add custom MCP server, paste the server URL, choose OAuth, sign in to Cyris and press Allow, then pick
    Cyris in a new conversation), shows `READER_URL/mcp` with a Copy, and links to
    `https://chatgpt.com/` in a new tab, since no link that opens ChatGPT's add dialog is documented.
-   Next goes on to "Ask ChatGPT" once the sources are read. A new OAuth tool is a new entry in `TOOLS`
-   with the same fields, and catalog keys, not new markup. When it has added the feeds, the dialog lists them
+   Gemini on the web, Grok on the web and Grok Bot are the same view with their own words and no token or
+   post: Gemini on the web is for a personal Google Account of a reader 18 or older in the US, in English
+   with Gemini Apps History on (Settings, Connected Apps, Custom apps, Add a custom app, paste the server
+   URL, sign in to Cyris and press Allow), and links to `https://gemini.google.com/`; Grok on the web is for
+   any Grok user, with an admin adding the connector first on Grok Business or Enterprise (grok.com/connectors,
+   New Connector, Custom, paste the server URL, sign in and press Allow), and links to
+   `https://grok.com/connectors`; Grok Bot is for a paid X subscription (Premium, Super or Ultra), a linked
+   SuperGrok, SuperGrok Plus, SuperGrok Heavy or X Premium+ subscription, a paid legacy Grok Build plan or a
+   seat on self-serve Grok Business (in its desktop app,
+   Connect apps, Add a custom connector, Remote HTTPS, the server URL as the Server URL with the headers and
+   client ID left empty, sign in and press Allow) and has no link, so the view shows no Open button for it.
+   Gemini on the web registers by a Client ID Metadata document or Dynamic Client Registration and Grok on
+   the web by Dynamic Client Registration (ADR-0085). Next goes on to "Ask ChatGPT" once the sources are read.
+   A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
+   (a tool with no `link` shows no Open button). When it has added the feeds, the dialog lists them
    within a few seconds; Confirm opens Votes.
 10. In the browser's console, no script, style or fetch of the page was refused by its policy.
 

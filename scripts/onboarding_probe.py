@@ -5095,7 +5095,8 @@ _CHECKS += [
                     "choose",
                     "",
                     _EN("onboarding.agent_title"),
-                    "Claude on the web,Claude Code,ChatGPT,Gemini CLI,Grok Build,Another AI tool",
+                    "Claude on the web,Claude Code,ChatGPT,Gemini on the web,Gemini CLI,"
+                    "Grok on the web,Grok Bot,Grok Build,Another AI tool",
                 ]
             )
         }), `${{ctx.before}}`);
@@ -5664,12 +5665,45 @@ THIRD_IS_RELOAD = """try {
 } catch {}"""
 TOOL_LABELS = [
     _EN(f"onboarding.agent_tool_{key}")
-    for key in ("claude_web", "claude_code", "chatgpt", "gemini_cli", "grok_build", "other")
+    for key in (
+        "claude_web",
+        "claude_code",
+        "chatgpt",
+        "gemini_web",
+        "gemini_cli",
+        "grok_web",
+        "grok_bot",
+        "grok_build",
+        "other",
+    )
 ]
 OPEN_CHATGPT = json.dumps(_EN("onboarding.agent_oauth_open", tool="ChatGPT"))
 CHATGPT_WHO = _EN("onboarding.agent_tool_chatgpt_who")
 CHATGPT_STEPS = [
     _EN(f"onboarding.agent_tool_chatgpt_{key}") for key in ("add", "url", "auth", "allow", "use")
+]
+
+
+def _oauth_tool(slug: str, index: int, key: str, name: str, site: str | None) -> tuple:
+    """The other tools that sign in by OAuth: the check's slug, the button's index, then what the
+    screen says, in the catalog's words (who may use it, the steps, the title, the link's text),
+    and the site its link opens, None for no link."""
+    called = _EN(f"onboarding.agent_tool_{name}")
+    return (
+        slug,
+        index,
+        _EN(f"onboarding.agent_tool_{key}_who"),
+        [_EN(f"onboarding.agent_tool_{key}_{part}") for part in ("add", "url", "allow")],
+        _EN("onboarding.agent_connect", tool=called),
+        _EN("onboarding.agent_oauth_open", tool=called),
+        site,
+    )
+
+
+OAUTH_TOOLS = [
+    _oauth_tool("gemini-web", 3, "gemini_web", "gemini", "https://gemini.google.com/"),
+    _oauth_tool("grok-web", 5, "grok_web", "grok", "https://grok.com/connectors"),
+    _oauth_tool("grok-bot", 6, "grok_bot", "grok_bot", None),
 ]
 OTHER_TITLE = _EN("onboarding.agent_connect", tool=_EN("onboarding.agent_tool_other_name"))
 SETUP_MESSAGE = _EN("mcp_token.setup_message", endpoint=MCP_ENDPOINT, token=MCP_TOKEN)
@@ -5965,7 +5999,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         )
         for index, slug, name, removal, command in (
             (
-                3,
+                4,
                 "gemini-cli",
                 "Gemini CLI",
                 "gemini mcp remove cyris --scope user",
@@ -5973,7 +6007,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
                 f' --header "Authorization: Bearer {MCP_TOKEN}" cyris {MCP_ENDPOINT}',
             ),
             (
-                4,
+                7,
                 "grok-build",
                 "Grok Build",
                 "grok mcp remove cyris",
@@ -5989,7 +6023,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         preload=CLIPBOARD,
         act="""
             await openImport();
-            await chooseHeld(5);
+            await chooseHeld(8);
             press("o-agent-replace");
             press("o-agent-replace");
             await waitFor(() => visible($("#o-agent-setup")), "the message");
@@ -6180,6 +6214,179 @@ window.fetch = async (input, init) => {
             expect(!$("#o-agent-token").textContent, "a token reached the page");
         """,
         sabotage="""await tell("/api/account/mcp", {replace: false});""",
+        receipt=_tokens(),
+    ),
+    *(
+        Check(
+            id=f"import-{slug}-shows-no-key-token-or-command",
+            fixture="hosted-held",
+            path=f"{PAGE}#sources",
+            act=f"""
+                await openImport();
+                await tokenRead();
+                tool({index});
+                await waitFor(() => visible($("#o-agent-oauth-steps")), "the steps");
+                await sleep(300);
+            """,
+            script="""
+                const hidden = ["o-agent-held", "o-agent-go-on", "o-agent-replace", "o-agent-retry",
+                  "o-agent-token", "o-agent-command", "o-agent-setup", "o-agent-removal",
+                  "o-agent-open", "o-agent-trouble"];
+                const shown = hidden.filter((id) => visible($(`#${id}`)));
+                expect(!shown.length, `${shown}`);
+                const said = $("#o-agent").innerText;
+                expect(!/token|cyris_mcp_|Bearer/i.test(said),
+                  said.match(/.{20}(token|Bearer).{20}/i)?.[0]);
+            """,
+            sabotage="""$("#o-agent-ask").hidden = false;
+                $("#o-agent-replace").hidden = false;""",
+            receipt=_tokens(),
+        )
+        for slug, index, *_ in OAUTH_TOOLS
+    ),
+    *(
+        Check(
+            id=f"import-{slug}-makes-no-token",
+            fixture="hosted-held",
+            path=f"{PAGE}#sources",
+            preload=CALLS,
+            act=f"""
+                await openImport();
+                await tokenRead();
+                tool({index});
+                await waitFor(() => visible($("#o-agent-oauth-steps")), "the steps");
+                await sleep(300);
+            """,
+            script=f"""
+                const posts = window.__calls.filter(
+                  (call) => call.startsWith("POST /api/account/mcp"));
+                expect(!posts.length, `${{posts}}`);
+                expect(agentView() === "connect" && agentTitle() === {json.dumps(title)},
+                  agentTitle());
+                expect(!$("#o-agent-token").textContent, "a token reached the page");
+            """,
+            sabotage="""await tell("/api/account/mcp", {replace: false});""",
+            receipt=_tokens(),
+        )
+        for slug, index, _, _, title, *_ in OAUTH_TOOLS
+    ),
+    *(
+        Check(
+            id=f"import-{slug}-says-who-may-use-it-and-the-steps-in-order",
+            fixture="hosted-held",
+            path=f"{PAGE}#sources",
+            act=f"""
+                await openImport();
+                await tokenRead();
+                tool({index});
+                await waitFor(() => visible($("#o-agent-oauth-steps")), "the steps");
+                await sleep(300);
+            """,
+            script=f"""
+                expect($("#o-agent-who").textContent === {json.dumps(who)}, "who");
+                expect(same($$("#o-agent-oauth-steps > li").map((li) => li.firstChild.textContent),
+                  {json.dumps(steps)}), "the steps");
+            """,
+            sabotage="""$("#o-agent-oauth-steps").prepend(
+                  $("#o-agent-oauth-steps").lastElementChild);""",
+            receipt=_tokens(),
+        )
+        for slug, index, who, steps, *_ in OAUTH_TOOLS
+    ),
+    *(
+        Check(
+            id=f"import-{slug}-copies-its-server-url-and-nothing-else",
+            fixture="hosted-held",
+            path=f"{PAGE}#sources",
+            preload=CLIPBOARD,
+            act=f"""
+                await openImport();
+                await tokenRead();
+                tool({index});
+                await waitFor(() => visible($("#o-agent-url")), "the server URL");
+                ctx.shown = $("#o-agent-url").textContent;
+                $$("#o-agent [data-copy]").filter(visible).forEach((button) => button.click());
+                await sleep(50);
+            """,
+            script="""
+                const wanted = location.origin + "/mcp";
+                expect(ctx.shown === wanted, ctx.shown);
+                expect(same(window.__copied, [wanted]), `${window.__copied}`);
+                expect($("#o-agent-url").closest("li") === $$("#o-agent-oauth-steps > li")[1],
+                  "the URL is not in the step that pastes it");
+            """,
+            sabotage="""window.__copied[0] += "/";""",
+            receipt=_tokens(),
+        )
+        for slug, index, *_ in OAUTH_TOOLS
+    ),
+    *(
+        Check(
+            id=f"import-{slug}-links-to-its-site-in-a-new-tab-and-copies-nothing",
+            fixture="hosted-held",
+            path=f"{PAGE}#sources",
+            preload=CLIPBOARD
+            + """addEventListener("click", (event) => {
+  if (event.target.id === "o-agent-site") event.preventDefault();
+}, true);""",
+            act=f"""
+                await openImport();
+                await tokenRead();
+                tool({index});
+                await waitFor(() => visible($("#o-agent-site")), "the link");
+                press("o-agent-site");
+                await sleep(100);
+            """,
+            script=f"""
+                const link = $("#o-agent-site");
+                expect(link.href === {json.dumps(site)} && link.target === "_blank"
+                  && link.rel.includes("noopener"), `${{link.href}} ${{link.target}}`);
+                expect(link.textContent === {json.dumps(open_site)}, link.textContent);
+                expect(!window.__copied.length, `${{window.__copied}}`);
+            """,
+            sabotage="""$("#o-agent-site").target = "_self";""",
+            receipt=_tokens(),
+        )
+        for slug, index, _, _, _, open_site, site in OAUTH_TOOLS
+        if site
+    ),
+    Check(
+        id="import-grok-bot-shows-no-button-to-open-a-site",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(2);
+            await waitFor(() => visible($("#o-agent-site")), "ChatGPT's link");
+            press("o-agent-back");
+            tool(6);
+            await waitFor(() => visible($("#o-agent-oauth-steps")), "the steps");
+            await sleep(300);
+        """,
+        script="""
+            expect(agentTitle() === "Connect Grok Bot", agentTitle());
+            expect(!visible($("#o-agent-site")), "Grok Bot shows an Open button");
+        """,
+        sabotage="""$("#o-agent-site").hidden = false;
+            $("#o-agent-site").textContent = "Open Grok Bot";""",
+        receipt=_tokens(),
+    ),
+    Check(
+        id="import-chatgpt-says-its-dots-use-the-same-connection",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(2);
+            await waitFor(() => visible($("#o-agent-who")), "who");
+        """,
+        script="""
+            expect($("#o-agent-who").textContent.includes("ChatGPT dots"),
+              $("#o-agent-who").textContent);
+        """,
+        sabotage="""$("#o-agent-who").textContent = "ChatGPT Business only.";""",
         receipt=_tokens(),
     ),
     Check(
