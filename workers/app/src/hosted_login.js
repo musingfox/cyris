@@ -95,8 +95,9 @@ export function signInMail({ to, domain, token, next = "/", invitation = false, 
 // `alert(kind, tenant, cause)`, optional, tells the operator of a send that failed, `kind` the mail's
 // (`sign_in` or `invitation`), `tenant` null while none is known, `cause` `unset` or `send_failed`
 // (hosted_alerts.js `mailFailureAlert`). It names neither the address, the link nor the token, and
-// is not awaited, so the answer is the same whether or not it posts; a registry's refusal is no
-// failure and tells no one.
+// is not awaited, so the answer is the same whether or not it posts, and the wiring posts a repeat
+// of the same alert once a window (hosted.js `mailAlert`); a registry's refusal is no failure and
+// tells no one.
 // Answers `{sent, tenant, expires_at}`, `tenant` null for an address invited with no tenant yet,
 // whose first sign-in makes one (ADR-0064), `{refused}` when the registry issued none (an address off
 // the list, or a reader's ask within the gap or past a cap on asking), or `{error}` when the
