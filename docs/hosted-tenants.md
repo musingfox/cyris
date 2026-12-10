@@ -599,6 +599,15 @@ class, never its message, which is in the Worker's logs under the tenant
   hour from the day before with no ok run reads `Issue due and not published`, listing each
   missing `<date> <period>`.
 
+A reader's mail that was not sent posts `[<tenant>] A reader's mail was not sent`, with the
+mail's kind (a sign-in link, an invitation, an export or deletion confirmation link, a
+deletion-pending notice or a deletion reminder) and the cause: the `MAIL` binding refused the send,
+or the Worker has no `MAIL` binding, sender or reader host, so none was attempted. An address
+invited with no tenant yet reads `[no tenant yet]`. It names no address, link or token, and the
+binding's error code is in the Worker's logs. Every route answers as it did: `/login` the same
+either way, an invite 502, an account link 502. A link the registry declines to issue is no
+alert.
+
 Not posted: a tenant whose schedule the tick cannot read, which gets no run; an alert your
 webhook refused, a `429` included, which leaves an `operator alert not sent` line; and a dry run.
 No tenant's own channel gets an alert: a tenant's run pins its notify targets blank, whatever its
@@ -991,7 +1000,7 @@ URL. The answer is the address's row and `mail`: `{"sent": true, ...}` when the 
 It answers 502 and names what is missing when the Worker has no `MAIL` binding, no
 `CYRIS_HOSTED_MAIL_FROM` or no `CYRIS_STORE_HOSTED_READER_HOST`, or with the Email Service's error
 code when the send was refused. `E_RECIPIENT_NOT_ALLOWED` there means that no sending domain is
-onboarded yet. Either way the address stays on the list. It answers 409 when the tenant already
+onboarded yet. Either way the address stays on the list, and the operator's webhook gets a `A reader's mail was not sent` alert, `[no tenant yet]` for an address invited with no tenant. It answers 409 when the tenant already
 has a reader: to change a reader's address, `revoke` the old one first, which ends its sessions,
 then invite the new one to the same tenant, `scripts/hosted.sh invite alpha new@example.net`. The
 one-argument `invite new@example.net` makes the new address a tenant of its own instead, and leaves

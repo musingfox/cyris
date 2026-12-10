@@ -8,6 +8,8 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import worker from "../src/hosted.js";
+import { OPERATOR_WEBHOOK } from "../src/hosted_alerts.js";
+import WORDING from "../src/hosted_alerts.json" with { type: "json" };
 import { backupAll, backupKey } from "../src/hosted_backup.js";
 import { TICK_IDENTITY } from "../src/hosted_account.js";
 import { seedTenant } from "../src/hosted_seed.js";
@@ -619,5 +621,38 @@ describe("the settings page's Account category", () => {
     expect(script).toContain('post("/api/account/sign-out")');
     expect(script).toContain("history.replaceState(null, \"\", `${location.pathname}#account`)");
     expect(script).toContain("armTimer = setTimeout(disarm, 3000)");
+  });
+});
+
+describe("the operator's alert for an account mail that was not sent", () => {
+  const WEBHOOK = "https://discord.com/api/webhooks/1/operator-token";
+
+  it("is posted once for a link that fails, naming its kind and tenant, and the ask still answers 502 account.refused_mail", async () => {
+    const session = await signIn("ana@example.com");
+    const posts = [];
+    env[OPERATOR_WEBHOOK] = WEBHOOK;
+    const certs = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url, init) => {
+      if (url !== WEBHOOK) return certs(url, init);
+      posts.push(JSON.parse(init.body).content);
+      return new Response(null, { status: 204 });
+    });
+    const mailed = bound.MAIL.sent.length;
+    env.MAIL = { send: async () => Promise.reject(Object.assign(new Error("refused ana@example.com"), { code: "E_RECIPIENT_NOT_ALLOWED" })) };
+
+    const asked = await ask(session, "delete");
+
+    expect(asked.status).toBe(502);
+    expect(await asked.json()).toMatchObject({ ok: false, reason: "mail" });
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toContain(`[alpha] ${WORDING.mail_failed}`);
+    expect(posts[0]).toContain(WORDING.mail_kinds.account_delete);
+    expect(posts[0]).not.toMatch(/ana@example\.com|E_RECIPIENT|https?:\/\/app\.cyris/);
+    expect(bound.MAIL.sent).toHaveLength(mailed);
+
+    posts.length = 0;
+    env.MAIL = bound.MAIL;
+    expect((await ask(session, "export")).status).toBe(200);
+    expect(posts).toEqual([]);
   });
 });
