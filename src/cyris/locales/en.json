@@ -166,7 +166,7 @@
   "layer.tracking": "Tracking",
   "lock_reason.operator-set": "Set by the service's operator.",
   "lock_reason.plan-limit": "Not included in your plan.",
-  "mail.degraded": "Part of this issue shows each article's own excerpt in place of a summary.",
+  "mail.degraded": "Some or all of this issue shows each article's own excerpt in place of a summary.",
   "mail.empty": "Nothing is in this issue.",
   "mail.empty_raw_at": "Nothing is in this issue. All articles lists each one with its verdict: {$url}",
   "mail.footer_links": "{#archive}Archive{/archive} · {#settings}Settings{/settings}",

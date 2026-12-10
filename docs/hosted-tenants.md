@@ -635,9 +635,9 @@ only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names 
 `wrangler.hosted.toml`'s vars, which ships commented out, so no tenant is. Name your own tenant
 there before the deploy that tries it. The mail goes from `CYRIS_HOSTED_MAIL_FROM`, the sign-in
 sender, with no unsubscribe line, and a rerun of a done issue mails it again. It prints nothing
-about the run's LLM: no tokens, calls or cost, and no pointer to a provider or key. Each issue leaves one
-`issue mail` line in the Worker's logs with the tenant, the issue, the outcome (`sent`, `failed`
-with the error's code, or `skipped` with `no_mail_body`, `no_reader` or `no_sender`), the
+about the run's LLM: no tokens, calls or cost, and no pointer to a provider or key. Each issue
+leaves one `issue mail` line in the Worker's logs with the tenant, the issue, the outcome (`sent`,
+`failed` with the error's code, or `skipped` with `no_mail_body`, `no_reader` or `no_sender`), the
 milliseconds to read the stored mail and to send each message, and the mail's size in bytes. It
 names no address.
 

@@ -52,6 +52,7 @@ from cyris.adapters.mail import build_digest_mail
 from cyris.adapters.output import html_digest, publish
 from cyris.adapters.output.email_digest import render_digest_email
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS, HostedPages
+from cyris.adapters.output.html_digest import PROJECT_URL
 from cyris.adapters.run_alert import reader_alert_message
 from cyris.adapters.store import tenant_gateway
 from cyris.adapters.store.d1 import D1Client, apply_schema
@@ -1408,7 +1409,7 @@ def _priced_issue() -> DigestContent:
 def _llm_info_lines(content: DigestContent, language: str) -> dict[str, str]:
     """What a self-hosted mail says about its run's LLM, from the catalog, for a priced issue."""
     t = translator(language)
-    link = {"link": ("a", {"href": "https://readcyris.com/"})}
+    link = {"link": ("a", {"href": PROJECT_URL})}
     return {
         "footer": t(
             "mail.generated_by_cost",
@@ -1443,7 +1444,7 @@ async def test_a_hosted_mail_names_no_llm_information() -> None:
         assert said["footer"] not in part
         assert str(escape(said["degraded"])) not in part
         assert said["degraded"] not in part
-    footer = t("mail.generated_by", elements={"link": ("a", {"href": "https://readcyris.com/"})})
+    footer = t("mail.generated_by", elements={"link": ("a", {"href": PROJECT_URL})})
     assert footer in kept["html"]
 
 

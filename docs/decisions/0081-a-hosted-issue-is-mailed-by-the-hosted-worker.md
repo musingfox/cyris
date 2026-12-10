@@ -122,9 +122,9 @@ but the operator's own tenant is mailed:
 ### Confirmation
 
 `tests/test_hosted_run_wiring.py` holds that a hosted run stores the self-hosted mail's own parts
-without the LLM information, that a self-hosted mail keeps it, and that a self-hosted run stores none. `tests/test_hosted_config.py` holds that
-no container is handed the binding, the sender or the pilot, and that `digest_mails` has only the
-five columns. `workers/app/test/hosted_issue_mail.test.js` holds that the Worker mails the stored
+without the LLM information, that a self-hosted mail keeps it, and that a self-hosted run stores
+none. `tests/test_hosted_config.py` holds that no container is handed the binding, the sender or
+the pilot, and that `digest_mails` has only the five columns. `workers/app/test/hosted_issue_mail.test.js` holds that the Worker mails the stored
 parts unchanged to the members alone, skips an issue with no stored mail, and logs no address;
 `workers/app/test/hosted.test.js` that a run is mailed only once it is recorded `done`.
 

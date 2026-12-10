@@ -540,7 +540,7 @@
   "layer.tracking": {"text": "追蹤", "source": "Tracking"},
   "lock_reason.operator-set": {"text": "由服務的營運方設定。", "source": "Set by the service's operator."},
   "lock_reason.plan-limit": {"text": "不在你的方案內。", "source": "Not included in your plan."},
-  "mail.degraded": {"text": "本期有部分內容只列出各篇文章的原文摘錄，沒有摘要。", "source": "Part of this issue shows each article's own excerpt in place of a summary."},
+  "mail.degraded": {"text": "本期部分或全部內容只列出各篇文章的原文摘錄，沒有摘要。", "source": "Some or all of this issue shows each article's own excerpt in place of a summary."},
   "mail.empty": {"text": "本期沒有內容。", "source": "Nothing is in this issue."},
   "mail.empty_raw_at": {"text": "本期沒有內容。每一篇的評選結果見「所有文章」：{$url}", "source": "Nothing is in this issue. All articles lists each one with its verdict: {$url}"},
   "mail.footer_links": {"text": "{#archive}過往精選{/archive} · {#settings}設定{/settings}", "source": "{#archive}Archive{/archive} · {#settings}Settings{/settings}"},
