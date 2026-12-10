@@ -1547,6 +1547,14 @@ EXPECTED_ONBOARDING_IDS = {
     "import-says-connection-key-and-never-token-hosted",
     "import-says-connection-key-and-never-token-hosted-held",
     "import-says-connection-key-and-never-token-hosted-read-only",
+    "import-lists-the-tools-in-order",
+    "import-chatgpt-asks-for-no-key-and-shows-no-token-or-command",
+    "import-chatgpt-with-a-key-held-asks-for-no-key-and-shows-no-token-or-command",
+    "import-chatgpt-copies-its-server-url-and-nothing-else",
+    "import-chatgpt-links-to-its-site-in-a-new-tab-and-copies-nothing",
+    "import-chatgpt-goes-on-to-ask-without-a-key",
+    "import-chatgpt-keeps-next-shut-until-the-sources-are-read",
+    "import-chatgpt-chosen-while-a-token-read-is-out-makes-no-token",
 }
 
 

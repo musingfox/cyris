@@ -5089,7 +5089,7 @@ _CHECKS += [
                     "choose",
                     "",
                     _EN("onboarding.agent_title"),
-                    "Claude on the web,Claude Code,Gemini CLI,Grok Build,Another AI tool",
+                    "Claude on the web,Claude Code,ChatGPT,Gemini CLI,Grok Build,Another AI tool",
                 ]
             )
         }), `${{ctx.before}}`);
@@ -5656,6 +5656,15 @@ THIRD_IS_RELOAD = """try {
   performance.getEntriesByType = (type) => type === "navigation"
     ? [{type: visit === 3 ? "reload" : "navigate"}] : real(type);
 } catch {}"""
+TOOL_LABELS = [
+    _EN(f"onboarding.agent_tool_{key}")
+    for key in ("claude_web", "claude_code", "chatgpt", "gemini_cli", "grok_build", "other")
+]
+OPEN_CHATGPT = json.dumps(_EN("onboarding.agent_oauth_open", tool="ChatGPT"))
+CHATGPT_WHO = _EN("onboarding.agent_tool_chatgpt_who")
+CHATGPT_STEPS = [
+    _EN(f"onboarding.agent_tool_chatgpt_{key}") for key in ("add", "url", "auth", "allow", "use")
+]
 OTHER_TITLE = _EN("onboarding.agent_connect", tool=_EN("onboarding.agent_tool_other_name"))
 SETUP_MESSAGE = _EN("mcp_token.setup_message", endpoint=MCP_ENDPOINT, token=MCP_TOKEN)
 A_LETTER = json.dumps({"name": "A letter", "type": "newsletter", "email_match": "a@example.com"})
@@ -5950,7 +5959,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         )
         for index, slug, name, removal, command in (
             (
-                2,
+                3,
                 "gemini-cli",
                 "Gemini CLI",
                 "gemini mcp remove cyris --scope user",
@@ -5958,7 +5967,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
                 f' --header "Authorization: Bearer {MCP_TOKEN}" cyris {MCP_ENDPOINT}',
             ),
             (
-                3,
+                4,
                 "grok-build",
                 "Grok Build",
                 "grok mcp remove cyris",
@@ -5974,7 +5983,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         preload=CLIPBOARD,
         act="""
             await openImport();
-            await chooseHeld(4);
+            await chooseHeld(5);
             press("o-agent-replace");
             press("o-agent-replace");
             await waitFor(() => visible($("#o-agent-setup")), "the message");
@@ -5995,6 +6004,177 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         """,
         sabotage="""window.__copied[0] = window.__copied[0].replace("Authorization: ", "");""",
         receipt=_tokens({"replace": True}),
+    ),
+    Check(
+        id="import-lists-the-tools-in-order",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+        """,
+        script=f"""
+            const tools = $$("#o-agent-tools button").map((el) => el.textContent);
+            expect(same(tools, {json.dumps(TOOL_LABELS)}), `${{tools}}`);
+        """,
+        sabotage="""$("#o-agent-tools").prepend($("#o-agent-tools").lastElementChild);""",
+    ),
+    *(
+        Check(
+            id=f"import-{slug}-asks-for-no-key-and-shows-no-token-or-command",
+            fixture=fixture,
+            path=f"{PAGE}#sources",
+            act="""
+                await openImport();
+                await tokenRead();
+                tool(2);
+                await waitFor(() => visible($("#o-agent-oauth-steps")), "the steps");
+                await sleep(300);
+            """,
+            script=f"""
+                const hidden = ["o-agent-held", "o-agent-go-on", "o-agent-replace", "o-agent-retry",
+                  "o-agent-token", "o-agent-command", "o-agent-setup", "o-agent-removal",
+                  "o-agent-open", "o-agent-trouble"];
+                const shown = hidden.filter((id) => visible($(`#${{id}}`)));
+                expect(!shown.length, `${{shown}}`);
+                expect(agentView() === "connect" && agentTitle() === "Connect ChatGPT",
+                  agentTitle());
+                const said = $("#o-agent").innerText;
+                expect(!/token|cyris_mcp_|Bearer/i.test(said),
+                  said.match(/.{{20}}(token|Bearer).{{20}}/i)?.[0]);
+                expect($("#o-agent-who").textContent === {json.dumps(CHATGPT_WHO)}, "who");
+                expect(same($$("#o-agent-oauth-steps > li").map((li) => li.firstChild.textContent),
+                  {json.dumps(CHATGPT_STEPS)}), "the steps");
+            """,
+            sabotage="""$("#o-agent-ask").hidden = false;
+                $("#o-agent-replace").hidden = false;""",
+            receipt=_tokens(),
+        )
+        for slug, fixture in (("chatgpt", "hosted"), ("chatgpt-with-a-key-held", "hosted-held"))
+    ),
+    Check(
+        id="import-chatgpt-copies-its-server-url-and-nothing-else",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CLIPBOARD,
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(2);
+            await waitFor(() => visible($("#o-agent-url")), "the server URL");
+            ctx.shown = $("#o-agent-url").textContent;
+            $$("#o-agent [data-copy]").filter(visible).forEach((button) => button.click());
+            await sleep(50);
+        """,
+        script="""
+            const wanted = location.origin + "/mcp";
+            expect(ctx.shown === wanted, ctx.shown);
+            expect(same(window.__copied, [wanted]), `${window.__copied}`);
+            expect($("#o-agent-url").closest("li") === $$("#o-agent-oauth-steps > li")[1],
+              "the URL is not in the step that pastes it");
+        """,
+        sabotage="""window.__copied[0] += "/";""",
+        receipt=_tokens(),
+    ),
+    Check(
+        id="import-chatgpt-links-to-its-site-in-a-new-tab-and-copies-nothing",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CLIPBOARD
+        + """addEventListener("click", (event) => {
+  if (event.target.id === "o-agent-site") event.preventDefault();
+}, true);""",
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(2);
+            await waitFor(() => visible($("#o-agent-site")), "the link");
+            press("o-agent-site");
+            await sleep(100);
+        """,
+        script=f"""
+            const link = $("#o-agent-site");
+            expect(link.href === "https://chatgpt.com/" && link.target === "_blank"
+              && link.rel.includes("noopener"), `${{link.href}} ${{link.target}}`);
+            expect(link.textContent === {OPEN_CHATGPT}, link.textContent);
+            expect(!window.__copied.length, `${{window.__copied}}`);
+        """,
+        sabotage="""$("#o-agent-site").target = "_self";""",
+        receipt=_tokens(),
+    ),
+    Check(
+        id="import-chatgpt-goes-on-to-ask-without-a-key",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="""
+            await openImport();
+            await tokenRead();
+            tool(2);
+            await waitFor(() => visible($("#o-agent-next")) && !$("#o-agent-next").disabled,
+              "Next");
+            press("o-agent-next");
+            await onView("ask");
+        """,
+        script="""
+            expect(agentTitle() === "Ask ChatGPT", agentTitle());
+            expect(visible($("#o-agent-prompt-first")) && !visible($("#o-agent-prompt-more")),
+              "no message to send");
+        """,
+        sabotage="""$("#o-agent-title").textContent = "Ask Claude";""",
+        receipt=_tokens(),
+    ),
+    Check(
+        id="import-chatgpt-keeps-next-shut-until-the-sources-are-read",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload="window.__fail = true;"
+        + sources_answer("""window.__fail ? Promise.reject(new TypeError("offline")) : null"""),
+        act="""
+            await loaded();
+            press("o-way-agent");
+            await waitFor(dialogOpen, "the dialog");
+            await tokenRead();
+            tool(2);
+            await waitFor(() => visible($("#o-agent-next")), "Next");
+            ctx.shut = $("#o-agent-next").disabled;
+            window.__fail = false;
+            comeBack();
+            await waitFor(() => !$("#o-agent-next").disabled, "the way on");
+        """,
+        script="""expect(ctx.shut === true, "Next was open before the sources were read");""",
+        sabotage_preload="window.__fail = false;",
+        receipt=_tokens(),
+    ),
+    Check(
+        id="import-chatgpt-chosen-while-a-token-read-is-out-makes-no-token",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload=CALLS
+        + """{
+const realFetch = window.fetch;
+window.__held = new Promise((resolve) => { window.__release = resolve; });
+window.fetch = async (input, init) => {
+  if (String(input) === "/api/account/mcp" && !(init && init.method)) await window.__held;
+  return realFetch(input, init);
+};
+}""",
+        act="""
+            await openImport();
+            tool(1);
+            await sleep(100);
+            press("o-agent-back");
+            tool(2);
+            await sleep(100);
+            window.__release();
+            await sleep(500);
+        """,
+        script="""
+            const posts = window.__calls.filter((call) => call.startsWith("POST /api/account/mcp"));
+            expect(!posts.length, `${posts}`);
+            expect(agentView() === "connect" && agentTitle() === "Connect ChatGPT", agentTitle());
+            expect(!$("#o-agent-token").textContent, "a token reached the page");
+        """,
+        sabotage="""await tell("/api/account/mcp", {replace: false});""",
+        receipt=_tokens(),
     ),
     Check(
         id="import-does-not-count-a-newsletter",
@@ -6425,7 +6605,7 @@ window.fetch = async (input, init) => {
                   {subtree: true, childList: true, characterData: true, attributes: true});
                 $$("#o-agent details").forEach((el) => { el.open = true; });
                 heard();
-                for (const index of [0, 1, 2, 3, 4]) {
+                for (const index of [0, 1, 2, 3, 4, 5]) {
                   tool(index);
                   await waitFor(() => visible($("#o-agent-next")) || visible($("#o-agent-replace")),
                     "the connection");

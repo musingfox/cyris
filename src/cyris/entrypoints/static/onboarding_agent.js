@@ -23,7 +23,9 @@ const VIEWS = ["choose", "connect", "ask", "confirm"];
 // fields and what goes in each, null for the key; a "command" tool is connected by one line and
 // disconnected by `removal`, which `removalHelp` introduces: `line(endpoint, token)`, or the one the
 // server answers with the token when it has none; a "message" tool has no line, and is sent a
-// message that asks it to connect itself.
+// message that asks it to connect itself; an "oauth" tool takes no token and no line: it signs in to
+// Cyris itself (ADR-0082), so the dialog shows `who` may use it, its `steps` in order, the one at
+// `urlStep` being where the reader pastes `url(origin)`, and `link`, the tool's own site.
 const TOOLS = [
   {
     label: t("onboarding.agent_tool_claude_web"),
@@ -48,6 +50,24 @@ const TOOLS = [
     // The name and the scope of the server's own line (`connectCommand` in hosted_mcp.js), which names no scope.
     removal: "claude mcp remove cyris",
     removalHelp: t("onboarding.agent_removal"),
+  },
+  {
+    label: t("onboarding.agent_tool_chatgpt"),
+    name: t("onboarding.agent_tool_chatgpt"),
+    connects: "oauth",
+    // https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
+    // No link opens its dialog: none is documented.
+    who: t("onboarding.agent_tool_chatgpt_who"),
+    url: (origin) => `${origin}/mcp`,
+    link: "https://chatgpt.com/",
+    steps: [
+      t("onboarding.agent_tool_chatgpt_add"),
+      t("onboarding.agent_tool_chatgpt_url"),
+      t("onboarding.agent_tool_chatgpt_auth"),
+      t("onboarding.agent_tool_chatgpt_allow"),
+      t("onboarding.agent_tool_chatgpt_use"),
+    ],
+    urlStep: 1,
   },
   {
     label: t("onboarding.agent_tool_gemini_cli"),
@@ -124,6 +144,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   let saving = false;
   let timer = null;
   let tool = null;
+  let stepsOf = null;
   // What the server last said of the reader's token, null for none, or undefined while unread; and
   // the endpoint of the one this dialog made, once it has.
   let token;
@@ -135,7 +156,8 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   let lost = false;
   // The line the server answered, which is Claude Code's: a tool with a `line` builds its own.
   let served = "";
-  const connected = () => Boolean(endpoint || token?.manages_sources);
+  const signsIn = () => tool?.connects === "oauth";
+  const connected = () => Boolean(endpoint || token?.manages_sources || signsIn());
   let baseline = storedBaseline();
   // The imported sources' rows by name, and the names that have already opened the confirm view.
   const rows = new Map();
@@ -184,7 +206,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
 
   // With no list to tell an import from, a tool's sources would pass for the reader's own.
   const drawNext = () => {
-    $("o-agent-next").hidden = view !== "connect" || !endpoint;
+    $("o-agent-next").hidden = view !== "connect" || !(endpoint || signsIn());
     $("o-agent-next").disabled = $("o-agent-go-on").disabled = !(connected() && baseline);
   };
 
@@ -241,8 +263,8 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   }
 
   function drawConnect() {
-    $("o-agent-issued").hidden = !endpoint;
-    $("o-agent-ask").hidden = Boolean(endpoint);
+    $("o-agent-issued").hidden = !(endpoint || signsIn());
+    $("o-agent-ask").hidden = Boolean(endpoint) || signsIn();
     const [goOn, again] = [$("o-agent-go-on"), $("o-agent-replace")];
     $("o-agent-held").hidden = !token;
     goOn.hidden = !token?.manages_sources;
@@ -257,7 +279,8 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (!tool) return;
     $("o-agent-held").textContent = lost ? t("onboarding.agent_key_lost")
       : token && !token.manages_sources ? t("onboarding.agent_read_only") : t("onboarding.agent_held", {tool: tool.name});
-    $("o-agent-intro").textContent = t("onboarding.agent_key_intro", {tool: tool.name});
+    $("o-agent-intro").textContent = signsIn() ? t("onboarding.agent_oauth_intro", {tool: tool.name})
+      : t("onboarding.agent_key_intro", {tool: tool.name});
     dialog.querySelectorAll("[data-connects]").forEach((part) => { part.hidden = part.dataset.connects !== tool.connects; });
     $("o-agent-again").textContent = t("onboarding.agent_again", {tool: tool.name, place: tool.place ?? ""});
     $("o-agent-removal").textContent = tool.removal ?? "";
@@ -271,6 +294,24 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     $("o-agent-form").replaceChildren(...(tool.form ?? []).map(formRow));
     $("o-agent-run").textContent = t("onboarding.agent_run", {tool: tool.name});
     if (endpoint && tool.page) $("o-agent-open").href = tool.page(endpoint);
+    if (signsIn()) drawSignIn();
+  }
+
+  function drawSignIn() {
+    $("o-agent-who").textContent = tool.who;
+    $("o-agent-url").textContent = tool.url(location.origin);
+    $("o-agent-site").textContent = t("onboarding.agent_oauth_open", {tool: tool.name});
+    $("o-agent-site").href = tool.link;
+    // Redrawn by every answer, and a rebuilt Copy would lose the focus it holds.
+    if (stepsOf === tool) return;
+    stepsOf = tool;
+    const steps = tool.steps.map((words) => {
+      const step = document.createElement("li");
+      step.textContent = words;
+      return step;
+    });
+    steps[tool.urlStep].append($("o-agent-url-box"));
+    $("o-agent-oauth-steps").replaceChildren(...steps);
   }
 
   async function loadToken() {
@@ -286,17 +327,20 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     } catch (err) {
       if (mine !== opened) return;
       $("o-agent-retry").hidden = false;
-      if (view === "connect") say("err", err === expired ? err.message : t("onboarding.agent_key_load_failed", {error: String(err)}));
+      if (view === "connect" && (err === expired || !signsIn())) say("err", err === expired ? err.message : t("onboarding.agent_key_load_failed", {error: String(err)}));
     }
   }
 
   // The reader's press on a tool is what makes the token, when there is none yet.
   async function connect() {
+    if (signsIn()) return;
     const mine = opened;
+    const chosen = tool;
     if (token === undefined) {
       say("busy", t("onboarding.agent_key_loading"));
       await tokenRead;
-      if (mine !== opened || token === undefined) return;
+      // The reader may have gone back and chosen another tool while the read was out.
+      if (mine !== opened || token === undefined || tool !== chosen) return;
       hush();
     }
     if (view === "connect" && token === null && !endpoint) await issue(false);

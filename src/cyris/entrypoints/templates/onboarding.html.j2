@@ -557,6 +557,16 @@
                 <p class="small">{{ t("onboarding.agent_setup_private") }}</p>
               </li>
             </ol>
+            {# A tool that signs in itself (OAuth, ADR-0082): no key, no line. The URL's box moves into the step that pastes it. #}
+            <div class="agent-stack" data-connects="oauth">
+              <p id="o-agent-who"></p>
+              <a class="btn primary" id="o-agent-site" target="_blank" rel="noopener noreferrer"></a>
+              <ol class="agent-steps" id="o-agent-oauth-steps"></ol>
+              <div id="o-agent-url-box">
+                <code id="o-agent-url"></code>
+                <button class="btn secondary" type="button" data-copy="o-agent-url">{{ t("mcp_token.copy") }}</button>
+              </div>
+            </div>
             <details class="more" id="o-agent-trouble" data-connects="page">
               <summary>{{ t("onboarding.agent_trouble") }}</summary>
               <p class="small"><code id="o-agent-token"></code> <button class="btn secondary sm" type="button" data-copy="o-agent-token">{{ t("mcp_token.copy") }}</button></p>
