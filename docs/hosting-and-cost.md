@@ -16,12 +16,12 @@ stopped`, cold start included (measured from Workers Logs, 2026-09-19 to 09-22).
 60 × 64 s + 660 × 28 s = 22,320 s. A 31-day month has 744 starts, 62 of them digest runs, which
 is 23,064 s and puts memory and vCPU at 25.6 %. The `run` role exits when the run ends, so it has
 no idle tail, and the inactivity timeout is 5 m for the `ui` role (the `run` role's 15 m is only a cap on a
-hung run: its SIGTERM now ends the pass with exit 143 once the running step's in-flight call and cleanup
-return, which until
-2026-09-24 it did not — the shell PID 1 ignored the signal).
+hung run: its SIGTERM ends the pass with exit 143 once the running step's in-flight call and cleanup
+return).
 
 The figures above are the month as measured before 2026-10-08. Since then `scheduled()` reads the
-schedule from D1 first and starts the `run` role only on the two digest hours, so the 660 idle
+schedule from D1 first and starts the `run` role only on the two digest hours and on the catch-up
+ticks after one that left no ok run (`CATCH_UP_HOURS` in `workers/app/src/schedule.js`), so the 660 idle
 starts are gone and the month's container time is roughly the 60 × 64 s = 3,840 s of digest runs.
 The table below has not been re-measured.
 

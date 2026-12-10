@@ -9,8 +9,8 @@ You need:
 
 - Python 3.12 or newer and [uv](https://github.com/astral-sh/uv).
 - [just](https://github.com/casey/just), which runs the recipes below.
-- [bun](https://bun.sh), which installs the JavaScript packages at the repo root and in
-  `workers/rss/`.
+- [bun](https://bun.sh), which installs the JavaScript packages in every directory that
+  `deps()` in `scripts/check.sh` lists.
 - Node.js on `PATH`, which runs the Worker test suites.
 - `uvx` on `PATH`. The end-to-end suite starts mitmproxy through it, and the first run
   downloads mitmproxy, so that run needs network access.
@@ -78,13 +78,8 @@ a breaking change. The allowed types are `feat`, `fix`, `docs`, `style`, `refact
 
 - `commit-msg` rejects a subject that breaks the rules above. It lets merge, revert,
   `fixup!` and `squash!` subjects through.
-- `pre-commit` fails the commit when a staged file looks like a secret (it uses gitleaks
-  when installed), is a private-key file, a `.env` file or a file named as a secret or
-  credential, is larger than 600 KB, holds a merge-conflict marker or a no-commit marker
-  (`NO_COMMIT_MARKERS` in the hook lists them), is a broken symlink, or is invalid JSON,
-  YAML or TOML. It only warns about trailing whitespace, a missing final newline, mixed
-  line endings, and a `pyproject.toml` staged without its lock file. Then it runs
-  `scripts/check.sh lint`.
+- `pre-commit` blocks secrets, oversized and malformed files, then runs
+  `scripts/check.sh lint`; `.githooks/pre-commit` lists each check and which only warn.
 ## Pull requests and CI
 
 `.github/workflows/ci.yml` runs `scripts/check.sh` on every pull request and on every

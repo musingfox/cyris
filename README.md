@@ -10,8 +10,7 @@ window; Cyris does the same for your attention.
 
 On the maintainer's own deployment, 56 issues from 2026-08-28 to 2026-09-27: an average
 issue took in 92 articles and kept 13. That digest is
-public at [cyris-digest.pages.dev](https://cyris-digest.pages.dev/), written in
-Traditional Chinese.
+written in Traditional Chinese.
 
 ![A digest: 8 sources, 92 articles received, 15 included, led by a top story on Cloudflare's infrastructure](website/assets/digest.webp)
 
@@ -37,7 +36,8 @@ Traditional Chinese.
 |---|---|---|
 | Runs | on your machine: a server with a setup wizard (`cyris triage-ui`, or `docker compose up -d`), and an hourly schedule that runs while it does | on a schedule, in a Cloudflare Container |
 | You read it | in a web archive its own server shows on this machine | in a web archive at a URL |
-| Web votes, email-only newsletters | no | yes, with optional Workers |
+| Web votes | yes, through its own server | yes, with the optional promote Worker |
+| Email-only newsletters | no | yes, with the optional newsletter Worker |
 | Needs | Python 3.12+ and uv, or Docker with compose | Workers Paid (US$5/month), Docker and bun; your own domain for email features |
 | Guide | [docs/install-local.md](docs/install-local.md) | [docs/install-cloudflare.md](docs/install-cloudflare.md) |
 

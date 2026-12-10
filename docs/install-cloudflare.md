@@ -194,8 +194,9 @@ The first request after a deploy starts the container, so the page can take a mi
 right after the very first deploy, container routes can fail for several minutes
 while Cloudflare provisions it.
 
-`/settings` marks every setting that D1 does not hold yet. All 23 are required and
-none has a default in code, so save every category until nothing is marked:
+`/settings` marks every setting that D1 does not hold yet. Every key in
+`src/cyris/settings_fields.json` not marked `"optional"` is required (`REQUIRED_KEYS` in
+`src/cyris/config.py`), so save every category until nothing is marked:
 
 - **Model**: the LLM provider and model, checked against the live API before it is
   stored, or `None — plain excerpts`. Save Vote similarity here too, even while it
@@ -210,7 +211,7 @@ none has a default in code, so save every category until nothing is marked:
 - **Sources**: add at least one RSS source. Each takes a lane; see
   [How sources are processed](sources.md).
 
-Until all 23 are saved, every run stops with `Missing settings in D1: …`; with no
+Until every required setting is saved, every run stops with `Missing settings in D1: …`; with no
 source every run ends having fetched nothing, logging `waiting for onboarding`.
 `cyris settings push` and `cyris sources push` do the same from a clone (see
 [Running the CLI against the deployment](#running-the-cli-against-the-deployment)).
