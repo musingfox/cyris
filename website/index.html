@@ -92,6 +92,7 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .theme-toggle[data-theme="light"] .icon-moon { display: block; }
 .nav-links .nav-app { display: inline-flex; align-items: center; height: 42px; padding: 0 var(--s-5); border: 1px solid var(--accent); border-radius: var(--r-tag); background: var(--accent); color: var(--bg); font-weight: 600; white-space: nowrap; }
 .nav-links .nav-app:hover { background: #d4ff66; color: var(--bg); }
+:root[data-theme="light"] .nav-links .nav-app:hover { background: var(--accent-hover); }
 .nav-links .nav-app::after { display: none; }
 .language-toggle:hover, .theme-toggle:hover, .icon-link:hover { color: var(--text); border-color: var(--accent); }
 .btn:where(:not(:disabled)):active, .language-toggle:active, .theme-toggle:active, .icon-link:active, .dock-btn:active { opacity: .7; }
@@ -331,7 +332,7 @@ footer a:hover { color: var(--accent); }
             <button class="language-toggle" type="button" aria-label="Switch to Traditional Chinese" hidden>繁體中文</button>
             <button class="theme-toggle" type="button" aria-label="Preview light theme" title="Preview light theme" hidden><svg class="icon-sun" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg><svg class="icon-moon" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"></path></svg></button>
             <a class="icon-link" href="https://github.com/musingfox/cyris" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" focusable="false" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
-            <a class="nav-app" href="https://app.readcyris.com/" data-zh="進入 app">Open app</a>
+            <a class="nav-app" href="https://app.readcyris.com/" target="_blank" rel="noopener" data-zh="進入 app">Open app</a>
         </div>
     </div>
     <div class="nav-progress" id="nav-progress" aria-hidden="true"></div>
