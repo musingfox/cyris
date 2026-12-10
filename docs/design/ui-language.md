@@ -17,8 +17,7 @@ page added later.
   `_components.css.j2`, and the light palette in `adapters/output/email_palette.json`. This document
   is a cache of what they do and why, and points at them instead of copying their values. When it
   disagrees with the code, the code is right, and this document is fixed in the same change.
-- **Every §8 step has landed.** Where a component still differs from the spec, restyle it to the spec
-  when you touch it, and do not write another copy of the old style.
+- **Where a component still differs from the spec,** restyle it to the spec when you touch it, and do not write another copy of the old style.
 - **To depart from the design, write the reason down.** When you need a component or value this
   document does not describe, put the value where the code keeps it (a partial, the palette file, a
   test's constant) and write its reason into this document in the same change.
@@ -98,10 +97,8 @@ removed there, not here.
 - **Allowed literal exceptions:** the colour literals are `COLOUR_EXCEPTIONS` in `tests/css_rules.py`: the
   site bar's translucent background, the primary button's dark hover
   background and the digest hover focus's drop shadow. The other exceptions are the dots'
-  `border-radius: 50%` and the digest hover focus's timings, 250ms `ease-out` for blur and opacity,
-  250ms `cubic-bezier(.2, .8, .2, 1.2)` for the lift and 200ms `ease-out` for the glow (§4
-  *Interaction*; owner, 2026-11-02), and the 120ms release delay before the receding items un-blur
-  (`--hover-focus-release`, §4 *Hover focus*; owner, 2026-11-12), and the site bar's brand mark
+  `border-radius: 50%`, the digest hover focus's timings and release delay (`digest.html.j2`, §4
+  *Hover focus*; owner, 2026-11-02 and 2026-11-12), and the site bar's brand mark
   turning 30° on hover, `.5s cubic-bezier(.2, .7, .2, 1)`, which is the landing page's (owner,
   2026-12-06). The shadow is black because it has to be darker than `--bg`, the deepest token, to
   show under an item lifted off it, `--shadow-card`'s as much as the hover focus's; the timings are
@@ -110,11 +107,9 @@ removed there, not here.
   the same release delay to let go (owner, 2026-11-30), so they are not tokens. The interest map's
   other numbers are its own: the halo breathes on `pulse`, the keyframes `_tokens.css.j2` holds, and its entrance's
   sweep and fades, and every size it draws, are in its script
-  (`adapters/output/scripts/interest_map.js`), which runs them. The topic dialog (§4) has the same
-  kind of exception for its zoom: 650ms with `cubic-bezier(.2, .8, .2, 1)` both ways, the dialog fading in over the first 40% of it, a
-  backdrop of `--bg` at 72% (`color-mix(in srgb, var(--bg) 72%, transparent)`), and the 160px of
-  touch pull that closes it, the layer pull's length (owner, 2026-11-12). The zoom's numbers live in
-  the dialog's script, which runs it, and the backdrop's in its rule. A new colour exception is
+  (`adapters/output/scripts/interest_map.js`), which runs them. The topic dialog's zoom, fade, backdrop and
+  touch pull (§4 *topic dialog*; owner, 2026-11-12) are the same kind of exception: their numbers live in
+  `_topic_dialog_script.html.j2`, which runs them, and the backdrop's in its rule in `digest.html.j2`. A new colour exception is
   added to `COLOUR_EXCEPTIONS`; any other is written into this bullet.
 - **`--iris: #c6ff3d` is the logo mark's colour, and the landing page alone declares it.** The landing
   page declares it in its `:root` with `--iris-plate: #07070a` (§2 *Light palette*), and light replaces
@@ -131,8 +126,7 @@ removed there, not here.
   (2026-10-02). `tests/test_ui_spec.py` computes the ratios.
 - Inline SVG illustration coordinates, paths and stroke widths are drawing geometry, not UI spacing.
   Illustrations inherit token colours; their outer size and margins still use the spacing scale.
-- **All spacing is on the scale.** The digest body's former values such as 14/18/22/28/36/44/56px moved
-  onto the scale in step 7; there are no exceptions after it.
+- **All spacing is on the scale,** with no exceptions.
 
 ### Light palette
 
@@ -154,8 +148,7 @@ theme, and the mail (§6 *email*) by default. The palette's values are the `ligh
   landing page's iris, in the site bar, the hero and the guided diagram, sits on the same dark rounded plate as
   `website/assets/favicon.svg`: `--iris-plate`, `rx` 24 of the mark's 128. Dark theme has no plate
   (owner, 2026-11-06).
-- The landing page's palette became the only one on 2026-10-02. The mail's former palette put its
-  accent under 4.5:1 on `--surface-2` and on the pill's tint. `tests/test_email_digest.py` computes the
+- `tests/test_email_digest.py` computes the
   ratios; `tests/test_ui_spec.py` holds the landing page's copy to the palette file.
 
 ## 3. Type
@@ -209,7 +202,7 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 | **tap area** | Every tap target takes taps over at least 44 × 44px, at every width, and a tap lands on exactly one target. A target drawn smaller keeps its drawn size and gets the rest from a transparent `::after`, `position: absolute`, `inset: min(0px, calc((100% - 44px) / 2))`, centred on it: the small button, the site bar's links, and the brand link, whose mark and wordmark are 20px high. Hit areas never cover each other or another target's drawn box, with one exception: the archive's `Digest` link takes taps over its whole headline card or row, and the `All articles` button sits on top of that area because it is positioned and follows `Digest` in the markup. The ↑ and ↓ votes keep their `--s-1` gap and split it at its midpoint, each taking the rest of its 44px outward, and the vote group sits `--s-2` further from what comes before it, so that outward part clears its neighbour: the arrow glyphs fall back to whatever monospace the reader has, so a gap wide enough for two centred areas would hold only for one font's width. The digest's ↗ original link is a 44px-wide box with its glyph centred, because a centred area would reach 18px over the source names and votes on either side. A settings fold's summary takes `--s-1` above it, half the field gap so the control above keeps its taps, and the rest below. A settings tab is itself at least 44px high, because its tab bar scrolls at phone width and clips anything drawn outside it. Text links inside a title or a line of text are exempt, as WCAG 2.5.8 exempts inline targets, and so is a sand card's heading button, which is its heading's text: a tap on any blank part of the card opens the same dialog (**topic dialog**). The page probes' `tap-*` checks measure every target here at 375px, and the digest probe's `archive-*` checks test the `Digest` exception at 375 and 1440px |
 | **input / select** | Height 48px, `--s-4` left and right, `--bg-elev` background (`--bg` on a card, whose own ground is lighter), 1px `--border-strong` border, `--r-field`, Geist 16px (owner, 2026-12-06). A select draws its own chevron in `--text-dim`. On focus the border turns `--accent`, even on a field that failed validation; on failed validation the border turns `--warn`, with a notice below. Disabled is opacity .4, as a disabled button is |
 | **multi-line input** | `<textarea class="input">`, reusing the input's background, border, radius, font size, and its focus and failed-validation rules; its height comes from `rows`, with `--s-3` padding top and bottom, and it resizes vertically only |
-| **field** | From top to bottom: the field name in the label role, help in the small role, the dependency line when one applies, and the control, spaced `--s-2`; a validation notice sits below the control, and so does a line that reports the control's state, such as the detected timezone's. A reader reads what a setting does before choosing it. Help is always in view and is one or two short sentences: it keeps the facts a reader decides by and leaves the background to the docs, so it is never folded away. A field whose setting does nothing until another holds a value has a **dependency**: while it is unmet, the control is disabled, and one line in the small role, one line below the help, says what it waits for, such as `Clef needs vote similarity on, under Model.` That line is the control's description (`aria-describedby`, beside any refusal notice), since a disabled control leaves the tab order and a screen reader would otherwise never hear why. The page reads the dependency from the values it holds, the other field's unsaved value included, and the line goes and the control returns the moment that field changes, with no reload. A field that only configures another setting's feature, such as the embedder or the votes compared under vote similarity, is hidden while that setting is off instead of disabled, and sits below it (owner, 2026-12-06). A dependency of one option, such as Clef's on vote similarity or on its token, disables that option alone and leaves the rest of the select in reach. A required setting is never locked out of being stored: a disabled control with no stored value shows the value a run takes while the dependency is unmet, such as `Off`, and its category's `Save` stores it, as a detected timezone is stored (§6 *settings*). A field an edition **locks** (ADR-0043) is disabled the same way and for good: one line in the small role below the help says why, worded from `lock_reason.<code>` (`Set by the service's operator.` or `Not included in your plan.`), and is the description of each of its controls; settings of one field locked for one reason share that line, and a locked setting is never marked missing, since it is not the reader's to set. It replaced help folded under `More` on 2026-10-20: readers took `More` for finer settings and found an explanation. Help moved from under the control to above it on 2026-11-17, so that a reader reads what a setting does before choosing |
+| **field** | From top to bottom: the field name in the label role, help in the small role, the dependency line when one applies, and the control, spaced `--s-2`; a validation notice sits below the control, and so does a line that reports the control's state, such as the detected timezone's. A reader reads what a setting does before choosing it. Help is always in view and is one or two short sentences: it keeps the facts a reader decides by and leaves the background to the docs, so it is never folded away. A field whose setting does nothing until another holds a value has a **dependency**: while it is unmet, the control is disabled, and one line in the small role, one line below the help, says what it waits for, such as `Clef needs vote similarity on, under Model.` That line is the control's description (`aria-describedby`, beside any refusal notice), since a disabled control leaves the tab order and a screen reader would otherwise never hear why. The page reads the dependency from the values it holds, the other field's unsaved value included, and the line goes and the control returns the moment that field changes, with no reload. A field that only configures another setting's feature, such as the embedder or the votes compared under vote similarity, is hidden while that setting is off instead of disabled, and sits below it (owner, 2026-12-06). A dependency of one option, such as Clef's on vote similarity or on its token, disables that option alone and leaves the rest of the select in reach. A required setting is never locked out of being stored: a disabled control with no stored value shows the value a run takes while the dependency is unmet, such as `Off`, and its category's `Save` stores it, as a detected timezone is stored (§6 *settings*). A field an edition **locks** (ADR-0043) is disabled the same way and for good: one line in the small role below the help says why, worded from `lock_reason.<code>` (`Set by the service's operator.` or `Not included in your plan.`), and is the description of each of its controls; settings of one field locked for one reason share that line, and a locked setting is never marked missing, since it is not the reader's to set. Help is not folded because readers took a `More` fold for finer settings and found an explanation (2026-10-20) |
 | **settings fold** | `<details class="more">` that holds finer settings: what it unfolds has at least one control, and its summary names them, such as `Advanced: retry limits`, never a bare `More`. Help is never folded (**field**), and neither is a list that only reports. `tests/test_ui_spec.py` scans the settings and onboarding templates for a fold without a control |
 | **category list dots** | Two 6px dots on the right of each item in the settings category list: `--accent` means the category has unsaved changes, `--warn` means the category is missing a required value. Both can show at once, with the missing-value dot on the left |
 | **choice list** | Several options for a single choice (for example provider): `--bg-elev` background (`--bg` on a card), 1px `--border` border, `--r-card` (owner, 2026-12-06); each row has `--s-3` top and bottom and `--s-4` left and right, rows divided by a bottom line, `--surface` on hover. The list clips none of its rows, so the first and last take taps into their corners (**tap area**) and round their own outer corners to the list's. The right side shows the state in the label role; a state too long to sit beside the name moves to its own line below it, still on the right, and is never cut off. An unselectable row sets its radio and name to opacity .5, never the state text that says why. On failed validation the border turns `--warn`, with a notice below, as an input's does |
@@ -268,18 +261,11 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
   recede (owner, 2026-11-02, settled on a throwaway copy of the 2026-11-01 evening issue over five
   rounds). The condition is that a direct child is hovered, `.featured-grid:has(> .featured-item:hover) > .featured-item:not(:hover)`
   and its sand and water twins, so a pointer in a gap blurs nothing, and letting go waits 120ms
-  (`transition-delay`) so crossing a gap never flashes the layer sharp. The other items take
-  `filter: blur(.6px) grayscale(.12)`, opacity .8 and `scale(.99)`, held as `--hover-focus-*`
-  custom properties (owner, 2026-11-12, after asking on 2026-11-11 for blur only on a card, and
-  lighter). The one
-  pointed at takes `position: relative` and `z-index: 2`, `translateY(-3px) scale(1.01)` (a water row
-  `scale(1.015)` alone, since a lifted row would cover the one above), a `--surface` background and a
-  scattered glow: `box-shadow` of `0 0 18px 2px`, `0 0 44px 6px` and `0 0 96px 16px` in `--accent` at
-  12%, 7% and 4% (`color-mix(in srgb, var(--accent) N%, transparent)`), wider and fainter outwards,
-  over a `0 14px 32px -16px` drop shadow; it has no `--accent` border line. Blur and opacity move
-  over 250ms `ease-out`, the transform over 250ms `cubic-bezier(.2, .8, .2, 1.2)`, the shadow over
-  200ms `ease-out`, and background and border over `--t-fast`. The 120ms release delay applies to
-  the filter, opacity and transform transitions only. Under `prefers-reduced-motion: reduce` the
+  (`transition-delay`) so crossing a gap never flashes the layer sharp. The other items blur, grey, dim and
+  shrink slightly; the one pointed at lifts (a water row only grows, since a lifted row would cover the
+  one above) onto a `--surface` background with a scattered `--accent` glow over a drop shadow, and no
+  `--accent` border line (owner, 2026-11-12). The values and timings live in `digest.html.j2`'s hover
+  focus block, and the interest page repeats the timings (§2). Under `prefers-reduced-motion: reduce` the
   rest of the layer does not recede at all (owner, 2026-11-12): no blur, dimming, scale or
   grayscale, because the global rule below cancels the release delay and crossing a gap would flash
   every item sharp. The item pointed at keeps its own styling. Keyboard focus has no hover focus yet;
@@ -347,8 +333,7 @@ Feedback (a `mailto:` to the support address): the hosted edition's alone, on th
   in the footer; the footer's project link (§4) leaves the site rather than moving within it.
 - A tap anywhere on the archive's headline card or on a row opens that issue's `Digest`, except on its
   `All articles` button, which opens the raw page and shows only when the issue has one.
-- There is no separate triage page. Articles are judged in raw's triage view; the deck was retired on
-  2026-09-19 (§8 step 4). `/labels` is not one: it answers a sample drawn to measure the filter, and
+- There is no separate triage page. Articles are judged in raw's triage view; the deck was retired. `/labels` is not one: it answers a sample drawn to measure the filter, and
   is reached by the URL `docs/operations.md` gives while a sample is being labeled.
 - The interest map (`/interest`) is a container page behind sign-in whatever `CYRIS_PRIVATE_ARCHIVE` is, as `/settings` is, with no copy on `pages.dev`, and off for now (§6 *interest*). While it is on, the archive links it in a line under its page head that shows only to a signed-in reader (`.gated`, which the probe reveals unless the answer says `"votes":false`, as a `cyris triage-ui` on D1 does; on its SQLite file it takes votes and reveals the line, ADR-0044).
 - There is no previous or next issue. The use case is reading each day's issue on that day.
@@ -416,7 +401,7 @@ That is accepted rather than shrinking the issue title role at phone width. The 
 `title-whole-360` check holds the `Default` case.
 
 The body is four sections in a fixed order: Tracking, then the three layers of ADR-0023, Features
-(pebble), Topics (sand) and Briefs (water), the third layer called Headlines until the owner renamed it on 2026-11-17, then Glance until he renamed it Briefs on 2026-12-06, when Stories became Features; its count reads `14 Briefs`. `domain.layers.layer_by_lane` decides each item's layer by
+(pebble), Topics (sand) and Briefs (water); the catalog keys keep earlier names (`layer.stories` holds Features, `layer.glance` Briefs). `domain.layers.layer_by_lane` decides each item's layer by
 its lane and its member count in this issue alone, never by a score: every `read` or `follow`
 article is a pebble, a news topic of two or more articles is sand, and a topic of one article or a kept
 headline is water. The mail and Discord take the first three sections in
@@ -460,12 +445,7 @@ invoker commands (§4 *topic dialog*); the mail and Discord are not affected.
   (§4), which lists every member with its source and excerpt. The card is a flex column, `--r-card`, flat as a resting reading surface (owner, 2026-12-06), on `--bg-elev` at
   90% over `--surface` with a 1px `--border-strong` at 60%, which turns full `--border-strong` on hover, and `--s-6` padding; the heading takes `--s-3`
   below it, the line `--s-4`, and the tags none above and `--s-4` below. The meta row takes
-  `margin-top: auto`, so it sits on the card's bottom edge whatever the card holds above it. Until
-  2026-11-02 a block was text with a 2px `--border-strong` rule on its left that turned `--accent` on
-  hover; the owner found two columns of them read as a wall of text (owner, 2026-11-02). Until
-  2026-11-12 the meta row also held a `<details class="src-fold">` whose summary was `N articles` and
-  which unfolded each member's title link with its source name; the topic dialog replaced it, and the
-  count moved into the dialog (owner, 2026-11-12). The line is written for the topic: one or two
+  `margin-top: auto`, so it sits on the card's bottom edge whatever the card holds above it. The line is written for the topic: one or two
   sentences of what happened, in the issue's output language, from one model call per issue
   (`docs/architecture.md` §3.2, *The sand line*). A topic that call leaves without one keeps the
   stand-in, marked untranslated: the first
@@ -490,8 +470,7 @@ invoker commands (§4 *topic dialog*); the mail and Discord are not affected.
   the small role: the list takes `--s-2` above and below, a row `--s-4` top and bottom and `--s-6`
   at the sides, `--s-4` between the number, the text and the votes, and line height 1.6; the
   summary takes `--s-2` above it at line height 1.65, the body role's, and the tags `--s-3` above
-  them. Until then a row was `--s-2` by `--s-5`, gapped `--s-3`, with the summary at the small role's
-  1.5, `--s-1` below the title. The summary
+  them. The summary
   takes `overflow-wrap: anywhere`: an unbroken run such as a URL breaks inside it rather than widen a
   row whose title column is narrow on a phone. A row with no summary is only the number and the title
   link. When the filter ran without an LLM, by choice under provider `none` or because the configured
@@ -519,20 +498,15 @@ invoker commands (§4 *topic dialog*); the mail and Discord are not affected.
 - **Features are one article per row** at every width: `.featured-grid` is a single column and one `--r-card` panel with its own 1px `--border`, its
   lines drawn on each row's bottom edge. The rows stay hairline rows, so the layer keeps its density:
   it is not a card per article, and a row has no radius, margin or shadow of its own, except that the row
-  the hover focus lifts is a card while it is lifted (owner, 2026-12-06). Until 2026-10-31 pebbles were cards in a fluid
-  `repeat(auto-fit, minmax(min(100%, 320px), 1fr))` grid; the owner found articles side by side
-  read badly once they carried images (2026-10-31).
+  the hover focus lifts is a card while it is lifted (owner, 2026-12-06). Articles side by side read badly once
+  they carried images (owner, 2026-10-31).
 - **Sand cards fill the column as a grid:** `.sand-grid` holds them with
   `repeat(auto-fill, minmax(min(100%, 340px), 1fr))`, an `--s-8` row and `--s-6` column gap and
   `align-items: stretch`, so the 1240px column holds three side by side and a phone one, with no
   column count and no breakpoint, and the cards of one row are one height: a card without an image
   leaves the space above its meta row empty (owner, 2026-11-02). `auto-fill` keeps a lone card a
   column wide rather than stretching it across the page. Each card keeps the prose measure inside it.
-  Until 2026-11-02 the blocks were `minmax(min(100%, 480px), 1fr)` with `auto-fit`, an `--s-5` row and
-  `--s-8` column gap and `align-items: start`, two to a desktop row, because 480px was then taken as
-  the narrowest block that still reads as a paragraph; as cards with an image on top, three to a row
-  read better. Until 2026-10-29 the blocks were stacked, and at `--measure-wide` a block's line used
-  about the left half of the column under a two-column Features grid. The digest probe's
+  The digest probe's
   `sand-side-by-side-1440` and `sand-stacks-360` hold it.
 - The only breakpoint is 720px, all body spacing is on the §2 scale, and the only glows are the primary
   button's and the hover focus (§1 principle 2, §4 *Interaction*).
@@ -601,7 +575,7 @@ these differences, which keep it blind:
 ### settings
 
 `/settings` is a single page that switches categories by hash. It is not split into several paths, because
-the Worker's `PROTECTED` only matches a path exactly equal to `/settings` (`workers/app/src/router.js:10`).
+the Worker's `PROTECTED` (`workers/app/src/router.js`) matches `/settings` only as the exact path.
 
 The categories' hashes and their order are `SETTINGS_HASHES` in `tests/test_ui_spec.py`; the table lists
 them in that order and says what each holds. Inbox and Account are the hosted page's alone, Inbox after
@@ -679,12 +653,13 @@ A deployment that already has a source can still open it, because the sources st
 reload on a later step must keep the reader in the wizard. The same container serves it as serves settings, behind the same sign-in.
 
 - **Six steps, in order:** basics (output language, timezone and the publish hour or hours),
-  sources, votes, notifications, model, first issue. The step a hash opens is the step shown, as settings' categories are, so a reload keeps the
+  sources, votes, notifications, model, first issue. The hosted edition leaves out notifications and
+  model (ADR-0064), so its wizard has four. The step a hash opens is the step shown, as settings' categories are, so a reload keeps the
   place: the Worker's `PROTECTED` matches `/onboarding` exactly, and a hash never leaves the browser.
   With no hash the opening (below) shows instead.
 - **Opening** (owner, 2026-12-06). Before asking anything, the page shows what cyris does: a flood of
   headlines flows into the logo, and the digest's three layers come out of it.
-  - It is not a step. The page head, the step list and `Step N of 6` are not on it, and no hash
+  - It is not a step. The page head, the step list and `Step N of M` are not on it, and no hash
     names it, so a reload on a step keeps that step. Its primary button, `Show me how`, opens the
     first step and saves nothing; the first step still has no `Back`. Focus then goes to that step's
     heading, so it is not left on a button that has gone.
@@ -730,7 +705,7 @@ reload on a later step must keep the reader in the wizard. The same container se
     Headlines are `--text` and `--text-dim`; `--accent` is the logo, the beam and `Show me how`.
     The cards are rounded (`--r-card`) and the logo glows; the glow is the opening's alone.
 - The page is `--measure` wide, one column, with settings' gutters. Below the page head (the label
-  `Step N of 6`, the display title and a small description) the step list names every step in order,
+  `Step N of M`, the display title and a small description) the step list names every step in order,
   each a pill (`--r-tag`, label role, 1px `--border-strong` at 70% on `--bg-elev` at 78%) with a
   6px dot: the step open now is filled `--accent` with `--bg` text and dot, one already passed has a
   `--text` name and a `--text-dim` dot, and one still to come a 1px `--border-strong` ring
@@ -779,7 +754,7 @@ reload on a later step must keep the reader in the wizard. The same container se
   publish hour is refused on the page, because padded it would reach the server as `00:00`.
 - **Sources** offers the project's feed list (`src/cyris/onboarding_feeds.json`), which the server
   sends with its topics (`GET /api/onboarding/feeds`), in two screens of the one step: topics, then
-  the chosen topics' feeds. The step list, `Step 2 of 6` and the heading stay the same on both; the
+  the chosen topics' feeds. The step list, `Step 2 of M` and the heading stay the same on both; the
   description under the heading says what the open screen asks for. The hash names the screen,
   `#sources` for topics and `#sources/feeds` for feeds, so a reload keeps it, as it keeps the step.
   A topic is what a feed is about, never its form.
@@ -1033,7 +1008,7 @@ back to the system's), no image.
   both that the authoritative text prevails, and one link per language version, a pill in the action role (`--r-tag`, owner 2026-12-06), which jumps
   to that block. The help page is no legal text, so its head has no date line and no notice (ADR-0062).
 - **Blocks:** one `<article class="doc">` per language, the authoritative one first, each carrying its own
-  `lang` (§1 principle 7) while the page's `<html lang>` stays `en`. Each opens with a section marker (§4)
+  `lang` (§1 principle 7); the page's `<html lang>` is the reader's catalog's tag (*Site bar* above). Each opens with a section marker (§4)
   naming its language and the title in the heading role, then the text in the body role, stopped at
   `--measure`, with section titles in the heading role in `--text` and lists indented `--s-6`. A second block
   starts after `--s-16`, a 1px `--border` and `--s-12`. Inline links are `--text`, underlined, and turn
@@ -1124,40 +1099,14 @@ know the sender:
 
 ## 7. Where styles live
 
-- The digest is standalone HTML deployed to Pages and cannot link an external stylesheet, so the token
-  and component styles live in `templates/_*.css.j2` partials: `_tokens.css.j2` holds §2 and
-  `_components.css.j2` holds §4.
+- The digest is standalone HTML deployed to Pages and cannot link an external stylesheet, so its styles
+  live in the `templates/_*.css.j2` partials `CSS_PARTIALS` in `tests/css_rules.py` lists: `_tokens.css.j2`
+  holds §2, §4's shared components are in `_components.css.j2`, the footer in `_footer.css.j2` and
+  the vote button in `_promote.css.j2`; a component only one page uses is styled in that page's template.
 - The site bar and issue bar markup lives in `_site_bar.html.j2` and `_issue_bar.html.j2`.
-- `static/style.css` is a copy of these partials, and settings gets the same styles from it.
-- `tests/test_digest_css_partials.py` must compare both the token and the component rules, or the two
-  sides will diverge again.
+- `static/style.css` mirrors `_tokens.css.j2` and `_components.css.j2` for settings (§2).
 
-## 8. Landing history
-
-Of the gaps surveyed on 2026-09-17, steps 1 to 3 landed on 2026-09-18 and steps 4 to 7 landed on
-2026-09-19, so every step has landed. Step 1 added the §2 tokens, the §3 type, focus and reduced motion,
-removed two hardcoded colours, and added the component CSS comparison test. Step 2 put the site bar and
-issue bar on archive, digest and raw. Step 3 rebuilt settings to §6. Step 4 rebuilt raw's list to §6 and
-added the triage view that appears only after signing in, and the deck was deleted the same day. Step 5
-gave each deployment one settings source: settings shows no origin, lists every runtime setting and marks
-a missing one in its field, at the top of its category and with a `--warn` dot. Step 6 turned the archive
-into a headline card plus year-and-month panels, with a day's later rows set apart by a dimmed date. Step
-7 rebuilt the digest body to §6: each section's name is printed once by its tag, heading levels follow the
-structure, `.meta` is folded into one base rule, the two body grids share one fluid column rule, 720px is
-the only breakpoint left, and all body spacing moved onto the scale.
-
-The steps in their planned order, each of which shipped alone. Each step was its own ticket, tracked
-privately outside this repository:
-
-1. §2 tokens, §3 type, focus and reduced motion, removing two hardcoded colours, and extending the CSS comparison test to components
-2. The site bar and issue bar on archive, digest and raw; the two entries added to archive rows; footer navigation removed
-3. Settings rebuilt to §6
-4. The triage view added to raw; the deck deleted
-5. Each deployment has only one settings source; settings lists every runtime setting and marks missing values, with no origin pill
-6. The archive turned into a headline card plus year-and-month sections
-7. The digest body's heading levels, `.meta` and the width dead zone, with body spacing moved onto the scale in this step
-
-## 9. Checklist before changing the UI
+## 8. Checklist before changing the UI
 
 - [ ] Colours, spacing, radii and durations all come from §2 tokens, or are exceptions §2 lists
 - [ ] Every `font-size` is multiplied by `--type-scale`, and its role matches §3
