@@ -772,6 +772,7 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
     # goes when the script ends, however it ends (make_out). Each page's SHA-256 is what is kept, printed.
     files=()
     failed=()
+    active=0
     while read -r tenant status; do
       # An empty registry leaves the listing empty, which the here-string still reads as one line.
       [[ -n "$tenant" ]] || continue
@@ -780,20 +781,24 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
         failed+=("$tenant")
       elif [[ "$status" != active ]]; then
         echo "SKIP $tenant: $status"
-      elif call "$tenant" GET "/hosted/tenants/$tenant/report" "$out/$tenant.json"; then
-        files+=("$out/$tenant.json")
-        # Beside its report, where hosted_check.py looks for it. A page that is not there is
-        # judged against the report; any answer but 200 and 404 fails the tenant here.
-        fetch_page "$tenant" "$out/$tenant.html" || (($? == 2)) || failed+=("$tenant")
       else
-        failed+=("$tenant")
+        active=$((active + 1))
+        if call "$tenant" GET "/hosted/tenants/$tenant/report" "$out/$tenant.json"; then
+          files+=("$out/$tenant.json")
+          # Beside its report, where hosted_check.py looks for it. A page that is not there is
+          # judged against the report; any answer but 200 and 404 fails the tenant here.
+          fetch_page "$tenant" "$out/$tenant.html" || (($? == 2)) || failed+=("$tenant")
+        else
+          failed+=("$tenant")
+        fi
       fi
     done <<<"$listing"
     # The reports that came back are still judged; a tenant without one fails the check.
     verdict=0
     if ((${#files[@]})); then
       python3 scripts/hosted_check.py "${files[@]}" || verdict=$?
-    else
+    elif ((active == 0)); then
+      # Only when the registry lists none: a tenant whose report failed to come is in `failed`.
       echo "no active tenant to check"
     fi
     for page in "$out"/*.html; do

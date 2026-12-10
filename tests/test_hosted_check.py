@@ -284,6 +284,21 @@ def test_a_tenant_whose_only_finished_run_was_a_dry_run_is_still_not_yet_checkab
     assert "NOT YET CHECKABLE k3x9q7: it has no issue yet" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("missing", ["digests", "digest_runs"])
+def test_a_report_lacking_digests_or_runs_is_malformed_not_an_empty_tenant(
+    tmp_path: Path, capsys, missing: str
+) -> None:
+    """A truncated report with no page must not read as a tenant with nothing yet."""
+    truncated = _waiting("k3x9q7", ["Aeon"])
+    del truncated[missing]
+
+    assert check.main(_files(tmp_path, ALPHA, truncated, pages={"k3x9q7": None})) == 1
+
+    out = capsys.readouterr().out
+    assert f"FAIL k3x9q7: its report is malformed: it has no {missing}" in out
+    assert "NOT YET CHECKABLE" not in out
+
+
 def test_a_tenant_with_no_sources_that_kept_an_issue_and_has_no_page_still_fails(
     tmp_path: Path, capsys
 ) -> None:

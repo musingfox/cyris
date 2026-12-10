@@ -21,7 +21,8 @@ finished one (a `digest_runs` row exists only once a run has ended); a run that 
 status but `ok` fails the tenant instead, as `no finished ok run (runs: error)`. Its stored
 articles are still compared with the other tenants' sources, so a cross-tenant finding fails it
 all the same. A page it was served is judged as any other, and a tenant that kept an issue but
-got no page fails, whatever its sources.
+got no page fails, whatever its sources. A report that lacks `digest_runs` or `digests` is
+truncated, not empty: it fails as malformed, whatever its page.
 
 The source rule compares against the other reports' current sources, not only the tenant's own,
 because a tenant may add a source and later remove it, and its stored articles keep that source's
@@ -110,6 +111,16 @@ def page_problems(report: dict, others: list[dict], page: bytes | None) -> list[
     return found
 
 
+# What a report must hold for "nothing yet" to be read from it: a truncated report that lacks
+# either is not an empty tenant.
+REQUIRED_KEYS = ("digest_runs", "digests")
+
+
+def malformed(report: dict) -> list[str]:
+    """The keys `report` lacks that say what its tenant has run and kept; empty when it has both."""
+    return [key for key in REQUIRED_KEYS if key not in report]
+
+
 def not_yet_checkable(report: dict, page: bytes | None) -> str:
     """Why a tenant that was served no page has nothing to judge yet; empty when it has.
 
@@ -120,9 +131,9 @@ def not_yet_checkable(report: dict, page: bytes | None) -> str:
     issue it kept, are judged by `problems` and `page_problems` too: a tenant that kept an issue
     and got no page fails, sources or not.
     """
-    if page is not None or report.get("digests"):
+    if malformed(report) or page is not None or report["digests"]:
         return ""
-    if any(not run.get("dry_run") for run in report.get("digest_runs", [])):
+    if any(not run.get("dry_run") for run in report["digest_runs"]):
         return ""
     return "it has no issue yet" if report.get("sources") else "it has no sources yet"
 
@@ -139,7 +150,9 @@ def main(paths: list[str]) -> int:
         tenant = report.get("tenant", "?")
         served = page.read_bytes() if page.exists() else None
         waiting = not_yet_checkable(report, served)
-        if waiting:
+        if lacking := malformed(report):
+            found = [f"its report is malformed: it has no {', no '.join(lacking)}"]
+        elif waiting:
             # Nothing to judge but what no one can excuse: another tenant's articles.
             leaked = stored_elsewhere(report, others)[0]
             found = (

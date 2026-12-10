@@ -686,7 +686,8 @@ invitation, before onboarding and its first digest. The rest still fails with ex
 article from another tenant's source in its database, a report or page that could not be fetched
 for any other reason, a tenant that kept an issue but whose page answered 404, and a page whose
 hash is another tenant's. When the registry lists no active tenant, the check prints `no active
-tenant to check`.
+tenant to check` and passes; when it lists some but none of their reports came back, it prints
+nothing of the kind and fails.
 
 `PASS alpha: 1 run(s), 1 issue(s), only its own sources, and its latest page is its own newest
 issue`, and the same for `bravo`, is the milestone: a `NOT YET CHECKABLE` line for either is not. The reports and the pages are tenants'
@@ -696,7 +697,8 @@ the SHA-256 of each page it fetched, as `<hash> <tenant>`. Keep those lines with
 A tenant that has no issue yet may still be running, or waiting in the queue: its report's
 `runs` says which. Check again a few minutes later. A tenant that kept an issue but has no
 finished `ok` run fails, and so does one with no issue whose finished (non-dry) run ended in any
-status but `ok`: the line names it, as `no finished ok run (runs: error)`. A run that ended in `error` has its reason in
+status but `ok`: the line names it, as `no finished ok run (runs: error)`. A report that lacks
+`digest_runs` or `digests` is truncated, not empty: it fails as `its report is malformed`. A run that ended in `error` has its reason in
 your webhook's alert and in that tenant's Workers Logs. A run the registry recorded as `failed`
 has its reason in `runs`. A `lost` row is a run whose container never reported its stop within
 20 minutes; the row above it is the same issue, queued again.

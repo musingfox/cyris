@@ -1324,6 +1324,16 @@ def test_check_with_no_active_tenant_says_so_and_passes(repo: Path, listed: str)
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
 
 
+def test_check_whose_only_active_tenant_never_answers_fails_without_saying_none_is_active(
+    repo: Path,
+) -> None:
+    done, _ = _check(repo, SPEND='[["alpha", "active"]]', UNREACHABLE="alpha")
+
+    assert done.returncode == 1
+    assert "failed for: alpha" in done.stderr
+    assert "no active tenant to check" not in done.stdout
+
+
 def test_a_failed_listing_or_report_fails_the_check_rather_than_passing_nothing(
     repo: Path,
 ) -> None:
