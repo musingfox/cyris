@@ -76,7 +76,7 @@ Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the sa
 host. The file may hold the values the script would otherwise ask for again, one `KEY=value` per
 line: `CYRIS_ACCESS_TEAM_DOMAIN`, `CYRIS_ACCESS_AUD`,
 `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_EMBEDDING_API_TOKEN`,
-`CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM`, `CLOUDFLARE_AIG_TOKEN`, and the service
+`CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM`, `CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, and the service
 token's
 `CYRIS_ACCESS_CLIENT_ID` and `CYRIS_ACCESS_CLIENT_SECRET`. The file is read line by line, never
 sourced, and any other key in it is ignored. A line is `KEY=value` split at its first `=`, so a
@@ -352,7 +352,7 @@ scripts/hosted.sh secrets
 This first lists the secrets `cyris-hosted` already has, then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
-`CLOUDFLARE_AIG_TOKEN` (Enter skips it) one by one, and sets each one you answer as a secret of `cyris-hosted` on stdin. For each it says
+`CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ANALYTICS_TOKEN` (Enter skips either) one by one, and sets each one you answer as a secret of `cyris-hosted` on stdin. For each it says
 whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
 `cf` for. `cf` runs from `workers/`, where no `.env` is, with no `CLOUDFLARE_API_TOKEN`, as
@@ -754,7 +754,19 @@ Open `https://ops.readcyris.com/hosted/dashboard` in a browser, signed in throug
 identity `CYRIS_HOSTED_OPERATORS` names. It is one read-only page of what the registry holds: this
 UTC month's totals, every tenant with its schedule, newest run (a failed one marked), AI
 spend, tokens, runs and container time, then the pending invitations and the waitlist
-(`workers/app/src/hosted_dashboard.js`). The container cost is an estimate from the rates in
+(`workers/app/src/hosted_dashboard.js`). It opens with the last 30 days' run health, the reader
+counts and the Worker's traffic, then the charts: runs per day, run length, requests per day with
+the 5xx marked, wall time and AI cost per month.
+
+The traffic row (requests, 5xx rate, exceptions, wall time p50, p95 and p99, cron runs) is read from
+Cloudflare's GraphQL Analytics on each load, with the Worker's secret `CLOUDFLARE_ANALYTICS_TOKEN`
+(ADR-0082). Make it in the dashboard (Manage account > Account API tokens) with Account >
+Account Analytics > Read and nothing else. Cloudflare scopes that permission to the whole account,
+so it can read every Worker's and zone's analytics there, not just `cyris-hosted`'s; keep it for this
+Worker alone. `scripts/hosted.sh secrets` sets it, and Enter skips it: the panel then says the
+token is not set and the rest of the page is as it was. The Worker's script name is
+`wrangler.hosted.toml`'s `CYRIS_HOSTED_WORKER_NAME`, which must equal its `name`. The counts are
+Cloudflare's sampled estimates, and a request refused before it reaches the Worker is not in them. The container cost is an estimate from the rates in
 `workers/app/src/hosted_dashboard.json`: allocated memory and disk only, no CPU, and no included
 usage deducted. It reads no tenant's database. Each load is a row of the audit log.
 

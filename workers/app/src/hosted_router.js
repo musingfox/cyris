@@ -17,7 +17,7 @@
 // On the operator host:
 //   GET  /hosted/spend[?month=YYYY-MM]                      every tenant's AI spend in a UTC month
 //   GET  /hosted/dashboard                                  a read-only page of every tenant, the pending
-//                                                           invitations and the waitlist (hosted_dashboard.js)
+//                                                           invitations, the waitlist and the Worker's traffic (hosted_dashboard.js)
 //   POST /hosted/backup                                     today's backup, now (hosted_backup.js)
 //   GET  /hosted/waitlist                                   hosted waitlist entries in signup order
 //   POST /hosted/waitlist/remove {"email": E}               remove an address from the waitlist
@@ -361,7 +361,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `schedule(tenant, { times, timeZone, dailyRunCap, maxDigestTimes })`, which answers `{tenant, settings}` or
 // `{refused}`, `setBudget(tenant, usd)`, which answers `{tenant}` or `{refused}`, `spend(month)`,
 // every tenant's month (tenant_registry.js `spend`), `overview()`, what the dashboard shows
-// (tenant_registry.js `overview`), `seed(tenant)`, `report(tenant)`, `queueRun(tenant, { period, date, origin })`,
+// (tenant_registry.js `overview`), `traffic()`, the hosted Worker's traffic from Cloudflare's
+// analytics or `{unavailable}` (cf_analytics.js `workerTraffic`), `seed(tenant)`, `report(tenant)`, `queueRun(tenant, { period, date, origin })`,
 // which answers `{queued}` or `{refused, code}`, `poll(tenant)`, which answers what the poll did
 // or `{error}`, `query(tenant, request)`, which answers the request's `{sql, params}` from that
 // tenant's object as its run's gateway does, `inboundAddress(tenant)`, `rotateAddress(tenant)`
@@ -483,10 +484,13 @@ async function operatorRoute(request, url, env, deps) {
     return json(await deps.spend(month ?? undefined));
   }
 
-  // The operator's overview page, from the registry alone: no tenant's database is read.
+  // The operator's overview page, from the registry and Cloudflare's analytics of this Worker: no
+  // tenant's database is read. `traffic` never throws and answers `{unavailable}` when it cannot
+  // read, so the page renders either way (ADR-0082).
   if (url.pathname === "/hosted/dashboard") {
     if (request.method !== "GET") return json({ error: "dashboard takes GET" }, 405);
-    return dashboardPage(await deps.overview());
+    const [overview, traffic] = await Promise.all([deps.overview(), deps.traffic()]);
+    return dashboardPage({ ...overview, traffic });
   }
 
   // Today's backup run now, as the tick runs it at its hour, for the operator's restore drill.

@@ -608,6 +608,25 @@ def test_the_ai_gateway_id_is_a_grade_b_var_no_secret_or_container_carries() -> 
     assert "AI_GATEWAY" not in _handed()
 
 
+def test_the_worker_name_var_is_the_hosted_files_name_and_the_analytics_token_is_a_secret() -> None:
+    """The dashboard's traffic query filters Cloudflare's analytics by the Worker's own script name
+    (ADR-0082): a grade B var that must equal `name`, and a token only hosted.sh sets, which no
+    run container is handed."""
+    router = _js("router.js").splitlines()
+    [at] = [i for i, line in enumerate(router) if '"CYRIS_HOSTED_WORKER_NAME"' in line]
+    hosted = _toml("wrangler.hosted.toml")
+
+    assert router[at].startswith("export const HOSTED_WORKER_NAME = ")
+    assert any(line.startswith("// grade B:") for line in router[at - 5 : at])
+    assert hosted["vars"]["CYRIS_HOSTED_WORKER_NAME"] == hosted["name"]
+    assert "cyris-hosted" not in _js("cf_analytics.js")
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+    assert "put_secret CLOUDFLARE_ANALYTICS_TOKEN " in hosted_sh
+    assert "CYRIS_HOSTED_WORKER_NAME" not in hosted_sh
+    assert "ANALYTICS" not in _handed()
+    assert "WORKER_NAME" not in _handed()
+
+
 def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() -> None:
     """One name from the hosted file, where it stays commented out until the operator tries the
     issue mail, to the Worker that mails it (ADR-0081): a stand-in no run container is told."""

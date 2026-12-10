@@ -29,10 +29,73 @@
     "memory_usd_per_gib_second": 0.0000025,
     "disk_usd_per_gb_second": 7e-8
   },
+  "health": {
+    "name": "Health (last {days} days)",
+    "labels": ["Run success rate", "Failed runs", "Run length p50", "Run length p95", "Queue wait p50"],
+    "note": "A run counts on the UTC day it started; one still going is not a failure. Percentiles are nearest-rank, run length over the finished runs and queue wait over every started run."
+  },
+  "users": {
+    "name": "Users",
+    "labels": {
+      "tenants": "Tenants {status}",
+      "readers": "Readers",
+      "live_sessions": "Readers with a live session",
+      "pending_invites": "Invitations pending",
+      "waitlist": "Waitlist"
+    }
+  },
+  "traffic": {
+    "name": "Traffic (last {days} days)",
+    "labels": [
+      "Requests",
+      "5xx rate",
+      "Exceptions",
+      "Wall time p50",
+      "Wall time p95",
+      "Wall time p99",
+      "Cron runs",
+      "Cron runs failed"
+    ],
+    "milliseconds": "{value} ms",
+    "unavailable": "Traffic is not available: {reason}",
+    "note": "Of the hosted Worker as Cloudflare counts it, read each time this page loads from its GraphQL Analytics; counts are estimates from adaptive sampling. A request refused before it reaches the Worker is not counted. A 5xx is a response the Worker sent with a status of 500 or more; an exception is an uncaught one. Wall time is per request, over the whole window."
+  },
+  "charts": {
+    "runs": {
+      "name": "Runs per day",
+      "label": "Bar chart of the runs started on each UTC day over the last {days} days, each bar split into runs that did not fail and runs that failed",
+      "ok": "Not failed",
+      "failed": "Failed",
+      "title": "{date}: {ok} not failed, {failed} failed"
+    },
+    "length": {
+      "name": "Run length per day, p95",
+      "label": "Line chart of the 95th percentile of run length, in hours, minutes and seconds, for each UTC day over the last {days} days",
+      "title": "{date}: {value}"
+    },
+    "requests": {
+      "name": "Requests per day",
+      "label": "Bar chart of the requests the hosted Worker answered on each UTC day over the last {days} days, each bar split into requests that did not end in a 5xx and requests that did",
+      "ok": "Not 5xx",
+      "failed": "5xx",
+      "title": "{date}: {ok} not 5xx, {failed} 5xx"
+    },
+    "latency": {
+      "name": "Wall time per day, p95",
+      "label": "Line chart of the 95th percentile of the hosted Worker's wall time per request, in milliseconds, for each UTC day over the last {days} days",
+      "title": "{date}: {value}"
+    },
+    "cost": {
+      "name": "AI cost per month",
+      "label": "Bar chart of the AI cost summed over every tenant for each UTC month over the last {months} months",
+      "title": "{month}: {cost} (LLM {llm}, embedding {embedding}, Clef {clef})"
+    }
+  },
   "tenants": {
     "name": "Tenants",
     "columns": [
       "Tenant",
+      "Reader email",
       "Status",
       "Digest times",
       "Time zone",
