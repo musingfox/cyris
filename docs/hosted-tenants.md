@@ -895,7 +895,8 @@ Email Routing on an inbound domain sends every address to `cyris-hosted`, and it
 an address no tenant holds is dropped in silence: it is accepted and discarded, and the sender
 gets no bounce. So is one to a revoked address, a subaddress, one over 5 MiB, and one to a tenant
 with 200 messages waiting. No sender can tell from the answer whether an address exists. Each
-tenant's run reads its own queue, ingests what a newsletter source matches, and deletes it. A
+tenant's run reads its own queue, ingests what a newsletter source matches, and deletes it once
+the run has stored its articles, so a run that fails before then leaves the mail queued. A
 message no source matches waits 8 days for its source to be added (9.3).
 
 ### 9.1 Route the inbound domain to the Worker (dashboard)
@@ -1845,7 +1846,12 @@ To enable the waitlist:
    ```
 
    Enter `CYRIS_WAITLIST_TURNSTILE_SECRET` (the widget's secret) and `CYRIS_WAITLIST_ORIGINS` (e.g. `https://readcyris.com`). Do not include `localhost` or `127.0.0.1` in production `CYRIS_WAITLIST_ORIGINS`.
-5. Read signups in FIFO order or remove an address (when invited or on a deletion request):
+5. Each new entry (not a repeat address, and not a refused request) posts one notice to the operator's
+   Discord webhook, `[waitlist] New waitlist entry` with the entry count. It carries neither the address
+   nor the note, which come from outside parties; read them with `scripts/hosted.sh waitlist`. The
+   notice goes out in the background and a failed one leaves the visitor's answer as it was;
+   `WAITLIST_DAILY_CAP` bounds how many a day.
+6. Read signups in FIFO order or remove an address (when invited or on a deletion request):
 
    ```bash
    scripts/hosted.sh waitlist

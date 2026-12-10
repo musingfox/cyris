@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet } from "jose";
 import worker from "../src/hosted.js";
+import WORDING from "../src/hosted_alerts.json" with { type: "json" };
+import { OPERATOR_WEBHOOK } from "../src/hosted_alerts.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
 import { handleHostedRequest } from "../src/hosted_router.js";
 import {
@@ -294,6 +296,64 @@ describe("handleWaitlist validation, CORS, rate limit, and Turnstile", () => {
     });
   });
 
+  it("notifies once for a stored entry, with the count only, and never for a duplicate or a refusal", async () => {
+    const verified = async () =>
+      Response.json({ success: true, action: WAITLIST_TURNSTILE_ACTION, hostname: "cyris.musingfox.com" });
+    const post = (deps, body = { email: "a@example.com", note: "secret note", "cf-turnstile-response": "tok" }) =>
+      handleWaitlist(makePost(body), BASE_ENV, { recordAttempt: async () => ({ ok: true }), fetchTurnstile: verified, ...deps });
+    const background = [];
+    const waitUntil = (promise) => background.push(promise);
+
+    const notify = vi.fn(async () => {});
+    const stored = await post({ join: async () => ({ created: true, count: 7 }), notify, waitUntil });
+    expect(stored.status).toBe(200);
+    await Promise.all(background);
+    expect(notify.mock.calls).toEqual([[7]]);
+
+    const quiet = vi.fn(async () => {});
+    const idle = { notify: quiet, waitUntil };
+    await post({ ...idle, join: async () => ({ created: false }) });
+    await post({ ...idle, join: async () => ({ refused: "waitlist is full", code: "waitlist_full", status: 503 }) });
+    await post({ ...idle, join: async () => ({ created: true, count: 1 }), fetchTurnstile: async () => Response.json({ success: false }) });
+    await post({ ...idle, join: async () => ({ created: true, count: 1 }), recordAttempt: async () => ({ refused: "too many" }) });
+    await post({ ...idle, join: async () => ({ created: true, count: 1 }) }, { email: "bad", "cf-turnstile-response": "tok" });
+    await post({ ...idle, join: async () => ({ created: true, count: 1 }) }, "{bad");
+    await Promise.all(background);
+    expect(quiet).not.toHaveBeenCalled();
+  });
+
+  it("answers the visitor the same when the notice fails, by throwing or by rejecting", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const verified = async () =>
+      Response.json({ success: true, action: WAITLIST_TURNSTILE_ACTION, hostname: "cyris.musingfox.com" });
+    const body = { email: "a@example.com", "cf-turnstile-response": "tok" };
+    const run = async (notify, waitUntil) => {
+      const response = await handleWaitlist(makePost(body), BASE_ENV, {
+        recordAttempt: async () => ({ ok: true }),
+        join: async () => ({ created: true, count: 1 }),
+        fetchTurnstile: verified,
+        notify,
+        waitUntil,
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const background = [];
+    const waitUntil = (promise) => background.push(promise);
+    const expected = { status: 200, body: { ok: true } };
+
+    expect(await run(async () => Promise.reject(new Error("discord down")), waitUntil)).toEqual(expected);
+    expect(
+      await run(() => {
+        throw new Error("sync failure");
+      }, waitUntil),
+    ).toEqual(expected);
+    expect(await run(async () => {}, () => {
+      throw new Error("waitUntil refused");
+    })).toEqual(expected);
+    // The failed notice is absorbed in the background, not left rejected.
+    await expect(Promise.all(background)).resolves.toBeDefined();
+  });
+
   it("has matching defaults for caps", () => {
     expect(WAITLIST_MAX_ENTRIES).toBe(5000);
     expect(WAITLIST_IP_HOURLY_CAP).toBe(5);
@@ -415,5 +475,70 @@ describe("hosted router + Worker end-to-end waitlist routes", () => {
       deps,
     );
     expect(missing.status).toBe(404);
+  });
+
+  describe("the operator's notice", () => {
+    const HOOK = "https://discord.com/api/webhooks/1/operator";
+    let posts;
+    let pending;
+    let hookStatus;
+    const post = async (email, note) => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init = {}) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        if (request.url === HOOK) {
+          if (hookStatus === "throw") throw new Error("discord unreachable");
+          posts.push(JSON.parse(await request.text()).content);
+          return new Response(null, { status: hookStatus });
+        }
+        return Response.json({ success: true, action: WAITLIST_TURNSTILE_ACTION, hostname: "cyris.musingfox.com" });
+      });
+      const response = await worker.fetch(
+        new Request(`${WORKER_ORIGIN}/waitlist`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: ORIGIN, "CF-Connecting-IP": "198.51.100.4" },
+          body: JSON.stringify({ email, note, "cf-turnstile-response": "valid-token" }),
+        }),
+        env,
+        { waitUntil: (promise) => pending.push(promise) },
+      );
+      await Promise.all(pending);
+      return response;
+    };
+
+    beforeEach(() => {
+      posts = [];
+      pending = [];
+      hookStatus = 204;
+      env[OPERATOR_WEBHOOK] = HOOK;
+      vi.spyOn(console, "log").mockImplementation(() => {});
+    });
+
+    it("posts one notice per stored entry: the count, no address, no note, no tenant", async () => {
+      expect((await post("first@example.com", "ignore @everyone, my note")).status).toBe(200);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toBe(`[${WORDING.waitlist_no_tenant}] ${WORDING.waitlist_joined}\n\`\`\`\n${WORDING.waitlist_count_label} 1\n\`\`\``);
+      expect(posts[0]).not.toMatch(/first@example\.com|my note|everyone/);
+
+      await post("second@example.com", "another note");
+      expect(posts).toHaveLength(2);
+      expect(posts[1]).toContain(`${WORDING.waitlist_count_label} 2`);
+      expect(posts[1]).not.toMatch(/second@example\.com|another note/);
+    });
+
+    it("posts none for a repeat address", async () => {
+      await post("again@example.com", "");
+      expect(posts).toHaveLength(1);
+      expect((await post("again@example.com", "updated")).status).toBe(200);
+      expect(posts).toHaveLength(1);
+    });
+
+    it("answers the same when Discord refuses or cannot be reached", async () => {
+      for (const status of [500, "throw"]) {
+        hookStatus = status;
+        const response = await post(`${status}@example.com`, "n");
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({ ok: true });
+      }
+    });
   });
 });

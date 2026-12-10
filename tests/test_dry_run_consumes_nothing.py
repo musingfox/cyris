@@ -54,6 +54,11 @@ def test_a_run_acks_the_newsletter_queue(cfg) -> None:
     assert _newsletter_source(build_deps(cfg))._ack_enabled is True
 
 
+def test_the_run_acks_the_newsletter_queue_through_the_source_it_pulled(cfg) -> None:
+    deps = build_deps(cfg)
+    assert deps.ack_newsletters == _newsletter_source(deps).ack_processed
+
+
 def test_a_newsletter_worker_without_its_token_is_not_pulled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -67,6 +72,7 @@ def test_a_newsletter_worker_without_its_token_is_not_pulled(
     deps = build_deps(load_files(config_path, sources_path, TEST_SETTINGS))
 
     assert [s for s in deps.fetch_sources if type(s).__name__ == "CloudflareNewsletterSource"] == []
+    assert deps.ack_newsletters is None
 
 
 def test_a_preview_leaves_the_newsletter_queue_alone(cfg) -> None:

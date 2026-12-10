@@ -90,8 +90,21 @@ def _client(tenant: str, gateway: FakeGateway) -> GatewayD1Client:
     return client
 
 
+class _Run(TenantNewsletterSource):
+    """The source as a run uses it: each pull is acked at once, as if its save succeeded.
+
+    `run_digest` acks only after the store has saved the pull's articles; these tests are about
+    what is pulled, held and acked, so the save between is taken as done.
+    """
+
+    async def fetch_articles(self, *args, **kwargs):
+        articles = await super().fetch_articles(*args, **kwargs)
+        self.ack_processed()
+        return articles
+
+
 def _source(client: GatewayD1Client, **kwargs) -> TenantNewsletterSource:
-    return TenantNewsletterSource(client, now=lambda: NOW, **kwargs)
+    return _Run(client, now=lambda: NOW, **kwargs)
 
 
 def _ids(gateway: FakeGateway) -> list[str]:
@@ -190,7 +203,7 @@ async def test_a_readers_forward_whose_sender_cannot_be_read_is_held_until_its_h
 
     held = await _source(client, own_addresses=READER).fetch_articles(AFTER, BEFORE, SOURCES)
     assert (held, _held(gateway)) == ([], {"nl:1": NOW.isoformat()})
-    gone = TenantNewsletterSource(client, now=lambda: later, own_addresses=READER)
+    gone = _Run(client, now=lambda: later, own_addresses=READER)
     assert await gone.fetch_articles(AFTER, BEFORE, SOURCES) == []
 
     assert _ids(gateway) == []
@@ -330,7 +343,7 @@ async def test_a_run_stamps_what_it_holds_so_the_worker_may_evict_it_and_a_previ
     after_preview = _held(gateway)
     await _source(client).fetch_articles(AFTER, BEFORE, SOURCES)
     first = _held(gateway)
-    later = TenantNewsletterSource(client, now=lambda: NOW + timedelta(hours=12))
+    later = _Run(client, now=lambda: NOW + timedelta(hours=12))
     await later.fetch_articles(AFTER, BEFORE, SOURCES)
 
     assert after_preview == {"nl:1": None, "nl:2": None}
