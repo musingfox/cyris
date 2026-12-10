@@ -19,7 +19,7 @@
 // once its grace period is up (hosted_account.js, ADR-0061). A reader's own AI tool reads their
 // digest at the reader host's /mcp with the tenant's MCP token, which the operator issues
 // (hosted_mcp.js, ADR-0067), and a tool that takes only OAuth does the same there by a grant its
-// reader approved while signed in (hosted_oauth.js, ADR-0082).
+// reader approved while signed in (hosted_oauth.js, ADR-0084).
 import { env } from "cloudflare:workers";
 import HOSTED_SCHEMA_SQL from "../../../src/cyris/adapters/store/hosted_schema.sql";
 import SCHEMA_SQL from "../../../src/cyris/adapters/store/schema.sql";
@@ -203,7 +203,7 @@ const hosted = {
       return answer;
     };
     // OAuth for /mcp, null without the OAUTH_KV binding, which leaves every route as it was
-    // (ADR-0082). A grant's tenant and session are the registry's, read on every request.
+    // (ADR-0084). A grant's tenant and session are the registry's, read on every request.
     const oauth = oauthServer(env);
     const oauthGrant = oauth && {
       challenge: oauth.challenge,

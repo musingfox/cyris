@@ -446,7 +446,7 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   encrypted under its token, so it holds no address. No backup or export reads it. A tenant's
   deletion leaves its grants to expire: the deletion ends their sessions, and every request and
   refresh with a grant asks the registry for its session, so they open nothing
-  ([ADR-0082](decisions/0082-a-hosted-readers-ai-tool-can-connect-over-oauth.md)).
+  ([ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)).
 - **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
   registry, the copy of a hosted tenant's data that outlives its object
   ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). A tenant's export carries the
@@ -835,7 +835,7 @@ binding, `POST /mcp` also takes an OAuth grant's token, which a signed-in reader
 approved at `/authorize` and which opens what a token that manages sources opens, for as long as
 the approving session is live and the tenant active, asked of the registry on every request and
 every refresh; the discovery documents and `/oauth/token` are the library's, and take the client's
-own code or token, and `/oauth/token` and `/authorize` are limited per client address (ADR-0082); and the help page, the privacy policy, the terms and the waitlist
+own code or token, and `/oauth/token` and `/authorize` are limited per client address (ADR-0084); and the help page, the privacy policy, the terms and the waitlist
 signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
 site's, and every other path is one of the Worker's routes or the 404:
@@ -864,13 +864,13 @@ POST /api/read             an issue page's reading report, by the vote token in 
 POST /mcp                  the tenant's issues, and for a marked token its sources, for the reader's
                            own AI tool, by the tenant's MCP token, no cookie; stateless Streamable
                            HTTP; an issue answered leaves a `reading_views` row (ADR-0067, ADR-0076,
-                           ADR-0077); the same by an OAuth grant's token (ADR-0082)
+                           ADR-0077); the same by an OAuth grant's token (ADR-0084)
 /authorize · /oauth/token · /.well-known/oauth-authorization-server
 /.well-known/oauth-protected-resource[/mcp]
                            OAuth for /mcp, only with the `OAUTH_KV` binding, else the 404: the
                            consent page, to a live session of an active tenant, and the library's
                            token endpoint and discovery documents; /authorize and /oauth/token
-                           limited per client address (ADR-0082)
+                           limited per client address (ADR-0084)
 /account/confirm · POST /account/{delete,export}
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it
@@ -883,7 +883,7 @@ POST /account/cancel       the end of a pending deletion, from the page that sho
 A page asked for with no session sends the reader to `/login?next=<page>`, and the sign-in returns
 there; any `next` that is not a page of the site returns to `/` (ADR-0060). `/authorize` counts as
 one only while the Worker has OAuth, and its request waits in a cookie of its own, never in the
-mailed link (ADR-0082). While a tenant's reader
+mailed link (ADR-0084). While a tenant's reader
 has its deletion pending, every page above is the one page that cancels it, every settings route
 answers 409, and the tenant is neither polled nor run and takes no mail or vote; the hourly tick
 deletes it, as the operator's deletion does, once its grace period is up (ADR-0061). A page answers
