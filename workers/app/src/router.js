@@ -64,6 +64,12 @@ export const HOSTED_AI_GATEWAY_ID = "CYRIS_HOSTED_AI_GATEWAY_ID";
 // tenant's are. It goes when every tenant's readers are (ADR-0081).
 export const HOSTED_ISSUE_MAIL_PILOT_TENANT = "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT";
 
+// grade B: Worker-only, the hosted Worker's (hosted_issue_mail.js); the issue mail's sender, the one
+// address its ISSUE_MAIL binding allows, and the name it shows: the operator's identity, not the
+// sign-in mail's (ADR-0081).
+export const HOSTED_ISSUE_MAIL_FROM = "CYRIS_HOSTED_ISSUE_MAIL_FROM";
+export const HOSTED_ISSUE_MAIL_FROM_NAME = "CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME";
+
 // grade B: Worker-only, the hosted Worker's (hosted.js); its own script name, which the dashboard's
 // traffic query (cf_analytics.js) filters Cloudflare's analytics by, and which wrangler.hosted.toml's
 // `name` is the twin of (ADR-0082).

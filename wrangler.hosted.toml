@@ -73,6 +73,11 @@ CYRIS_HOSTED_WORKER_NAME = "cyris-hosted"
 # tenant's readers are mailed. Unset, no tenant's are (ADR-0081). Name the tenant here before the
 # deploy that tries it: docs/hosted-tenants.md, "The issue mail".
 CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = "vw7nc2l2cldo"
+# The issue mail's sender and its display name, grade B (workers/app/src/router.js): the operator's
+# address on a domain onboarded to Email Sending, the one the ISSUE_MAIL binding below allows, which
+# tests/test_hosted_config.py holds equal (ADR-0081).
+CYRIS_HOSTED_ISSUE_MAIL_FROM = "digest@readcyris.com"
+CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME = "Cyris Digest"
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]
@@ -129,6 +134,13 @@ name = "REGISTRY"
 # domain the operator onboarded to Email Sending (docs/hosted-tenants.md).
 [[send_email]]
 name = "MAIL"
+
+# The issue mail's own binding (ADR-0081): it sends from CYRIS_HOSTED_ISSUE_MAIL_FROM alone, so the
+# code that mails every reader each issue cannot send as the apex's support, privacy or security
+# address, which share the onboarded domain.
+[[send_email]]
+name = "ISSUE_MAIL"
+allowed_sender_addresses = ["digest@readcyris.com"]
 
 # The daily backup's copy (workers/app/src/hosted_backup.js, ADR-0041, ADR-0045): each tenant
 # database and the registry, one export each a day under <YYYY-MM-DD>/. Durable Objects have

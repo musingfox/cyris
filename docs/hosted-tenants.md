@@ -664,8 +664,11 @@ A hosted issue is mailed to its tenant's readers by the Worker, not the containe
 ([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). While it is tried,
 only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names in
 `wrangler.hosted.toml`'s vars, which ships commented out, so no tenant is. Name your own tenant
-there before the deploy that tries it. The mail goes from `CYRIS_HOSTED_MAIL_FROM`, the sign-in
-sender, with no unsubscribe line, and a rerun of a done issue mails it again. It prints nothing
+there before the deploy that tries it. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
+name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars, through its own
+`ISSUE_MAIL` binding, whose `allowed_sender_addresses` names that address alone. Its domain must
+be onboarded to Email Sending with Email preview off, so Cloudflare keeps no copy of a reader's
+issue. The mail has no unsubscribe line, and a rerun of a done issue mails it again. It prints nothing
 about the run's LLM: no tokens, calls or cost, and no pointer to a provider or key. Each issue
 leaves one `issue mail` line in the Worker's logs with the tenant, the issue, the outcome (`sent`,
 `failed` with the error's code, or `skipped` with `no_mail_body`, `no_reader` or `no_sender`), the

@@ -13,7 +13,7 @@ import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
 import { DISPATCH_EVERY_MS, MAX_WAITING_STARTS, RUN_LEASE_MS } from "../src/run_queue.js";
 import { DB_HOST } from "../src/tenant_db.js";
-import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
+import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace } from "./sql_storage.js";
@@ -201,11 +201,19 @@ describe("a hosted tenant's run container", () => {
   });
 
   it("never hands a container what the Worker mails an issue with: the binding, the sender or the pilot", () => {
-    const mail = { MAIL: { send: async () => {} }, CYRIS_HOSTED_MAIL_FROM: "signin@mail.cyris.example", [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha" };
+    const mail = {
+      MAIL: { send: async () => {} },
+      ISSUE_MAIL: { send: async () => {} },
+      CYRIS_HOSTED_MAIL_FROM: "signin@mail.cyris.example",
+      [HOSTED_ISSUE_MAIL_FROM]: "digest@cyris.example",
+      [HOSTED_ISSUE_MAIL_FROM_NAME]: "Cyris Digest",
+      [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha",
+    };
     const env = hostedContainerEnv({ ...EVERY_BINDING, ...mail }, "alpha", ["reader@mail.example"]);
 
     for (const name of Object.keys(mail)) expect(env).not.toHaveProperty(name);
     expect(JSON.stringify(env)).not.toContain("signin@");
+    expect(JSON.stringify(env)).not.toContain("digest@");
     // The reader's address goes in, for the forwards it reads (ADR-0050); nothing comes back out
     // of the container to name a recipient (hosted_issue_mail.test.js).
     expect(env.CYRIS_STORE_MEMBER_ADDRESSES).toBe("reader@mail.example");
@@ -679,10 +687,10 @@ describe("a queued run's end reaches the operator once, from the run queue or th
       const { container, ctx, env, registry } = await queuedRun();
       const states = [];
       env.TENANT_DB = namespace();
-      env.CYRIS_HOSTED_MAIL_FROM = "signin@mail.cyris.example";
+      env[HOSTED_ISSUE_MAIL_FROM] = "digest@cyris.example";
       env[HOSTED_ISSUE_MAIL_PILOT_TENANT] = "alpha";
       // What the mail binding saw of the queue as it sent: the run already recorded as done.
-      env.MAIL = { send: async (message) => states.push([message.to, registry.runs("alpha")[0].state]) };
+      env.ISSUE_MAIL = { send: async (message) => states.push([message.to, registry.runs("alpha")[0].state]) };
       await registry.invite("alpha", "reader@mail.example");
       const db = env.TENANT_DB.getByName("alpha");
       db.query(SCHEMA_SQL);
