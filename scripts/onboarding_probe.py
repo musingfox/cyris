@@ -4780,18 +4780,22 @@ _CHECKS += [
         act=_STARTED
         + """
             ctx.focus = document.activeElement.id;
-            ctx.lines = [$("#o-wait-line").textContent];
+            ctx.said = [
+              $("#o-wait").innerText, $("#o-wait-note").textContent, visible($("#o-wait-line")),
+            ];
             await sleep(2100);
-            ctx.lines.push($("#o-wait-line").textContent);
+            ctx.later = $("#o-wait").innerText;
         """,
-        script="""
-            expect(!loud().length, `still shows: ${loud()}`);
+        script=f"""
+            expect(!loud().length, `still shows: ${{loud()}}`);
             expect(visible($(".site-bar")), "the site bar is gone");
-            expect(ctx.focus === "o-wait-heading", `focus: ${ctx.focus}`);
-            expect(ctx.lines.every((line) => /^0m \\d\\ds so far\\.$/.test(line))
-              && ctx.lines[0] !== ctx.lines[1], `${ctx.lines}`);
+            expect(ctx.focus === "o-wait-heading", `focus: ${{ctx.focus}}`);
+            // A run under way shows the note and no timer: no line, no figure, nothing moving.
+            expect(same(ctx.said.slice(1), [{CLOSE}, false]), `${{ctx.said}}`);
+            expect(!/\\d/.test(ctx.said[0]) && ctx.said[0] === ctx.later,
+              `${{ctx.said[0]}} / ${{ctx.later}}`);
             const pressable = $$("#o-wait .btn").filter(visible).map((el) => el.id);
-            expect(same(pressable, ["o-wait-agent"]), `${pressable}`);
+            expect(same(pressable, ["o-wait-agent"]), `${{pressable}}`);
             expect(location.hash === "#first-issue", location.hash);
             expect($("#o-finish").getAttribute("href") === "/", "Finish goes to Settings");
         """,
@@ -4811,20 +4815,22 @@ _CHECKS += [
         act=f"""
             if (!sessionStorage.getItem("probe-live")) await runDoes({{live: true}});
             else await onWait({MAKING});
+            ctx.note = $("#o-wait-note").textContent;
             ctx.first = !sessionStorage.getItem("probe-live");
             // All a new tab has of the one before it.
             sessionStorage.clear();
             sessionStorage.setItem("probe-live", "1");
         """,
-        script="""
-            if (!ctx.first) {
+        script=f"""
+            if (!ctx.first) {{
               expect(location.hash === "#first-issue", location.hash);
               expect(!visible($("#o-start")) && !visible($("#o-opening")) && !loud().length,
-                `still shows: ${loud()}`);
-              const line = $("#o-wait-line").textContent;
-              expect(line.startsWith("1m "), line);
+                `still shows: ${{loud()}}`);
+              // A tab that made no start reads `running` off the server alone: a start of its own
+              // would have said the sources were being read first.
+              expect(ctx.note === {CLOSE}, ctx.note);
               expect(!dialogOpen(), "the import dialog is over it");
-            }
+            }}
         """,
         sabotage_preload=first_issue_answer("data.queue = null;"),
     ),
@@ -6515,9 +6521,13 @@ _CHECKS += [
             await onWait({LATER});
             await runDoes({{live: true}});
             await onWait({MAKING});
-            ctx.line = $("#o-wait-line").textContent;
+            ctx.note = $("#o-wait-note").textContent;
         """,
-        script="""expect(ctx.line.startsWith("1m "), ctx.line);""",
+        # A start of its own would have moved the hash to #first-issue and read the sources first.
+        script=f"""
+            expect(ctx.note === {CLOSE}, ctx.note);
+            expect(location.hash === "#first-issue/later", location.hash);
+        """,
         sabotage_preload=first_issue_answer("data.queue = null;"),
     ),
     Check(
@@ -7106,7 +7116,7 @@ _CHECKS += [
             await runDoes({{hold: true}});
             press("o-wait-go");
             await onWait({MAKING});
-            const top = () => $("#o-wait-line").getBoundingClientRect().top;
+            const top = () => $("#o-wait-heading").getBoundingClientRect().top;
             await waitFor(() => $("#o-wait-note").textContent === {READING}, "the reading");
             look("reading");
             ctx.tops = [top()];
@@ -7143,7 +7153,7 @@ _CHECKS += [
             expect(ctx.turned && ctx.still, `turned ${ctx.turned}, mark still ${ctx.still}`);
             expect(same(ctx.spin, ["4s", "linear"]), `${ctx.spin}`);
             expect(ctx.same && ctx.silent, "not the site bar's mark, or read aloud");
-            expect(ctx.tops[0] === ctx.tops[1], `the line moved: ${ctx.tops}`);
+            expect(ctx.tops[0] === ctx.tops[1], `the heading moved: ${ctx.tops}`);
         """,
         sabotage="""ctx.shown.done = true;""",
     ),
