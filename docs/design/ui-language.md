@@ -910,7 +910,7 @@ reload on a later step must keep the reader in the wizard. The same container se
   - **The quiet page, hosted only.** There the step never leads to Settings and has no `Finish`: it
     offers `Start` and `Skip`, or with no source both ways to add some, and after that it is one page
     with the site bar, one heading in the display role, at most two short lines and no step list, card
-    or step buttons, in the middle of the screen. While the server reads the tenant's
+    or step buttons, in the middle of the screen, and below them at most one secondary block (below). While the server reads the tenant's
     feeds, the page says so in a line marked `aria-busy`; then it says the issue keeps being made if
     the page is closed and that the reader finds it here on coming back, with no figure of minutes and
     no promise of mail (owner, 2026-12-10). While it runs the page has no counting timer and no
@@ -921,7 +921,18 @@ reload on a later step must keep the reader in the wizard. The same container se
     the page; a run that made none says why in one sentence, with a primary `Try again`; `Skip`, at
     `#first-issue/later`, names the next publish hour, with a primary `Make it now`, and turns into the
     waiting page when a run starts. One secondary
-    button opens the import dialog. A reload, a new tab or `/` finds the start or the run on the
+    button opens the import dialog.
+  - **The address block (owner, 2026-12-10).** While the quiet page waits, and when a run fails or
+    the first issue is left for later, one secondary block sits below the buttons: the reader's
+    newsletter address in the monospace role, a secondary `Copy` button, one small sentence saying
+    that newsletters forwarded from the reader's own mailbox to that address appear in a later issue,
+    and a small link to Help. It may hold nothing else: it never invites subscribing with that
+    address, which many newsletter sites refuse, and it states no time and no promise of what an issue
+    will hold. It is small type in the dim role and never takes the heading's place, a primary button
+    or the page's focus, so the page's main line stays the one thing to read. Copy has its own
+    `role="status"` line, as Settings' Inbox does. A published issue's page does not have the block;
+    when the address cannot be read, or there is none, the block is not drawn and nothing is said
+    of it (`static/onboarding_first_issue.js`). A reload, a new tab or `/` finds the start or the run on the
     server, not in the tab (`static/onboarding_first_issue.js`).
 
 ### interest

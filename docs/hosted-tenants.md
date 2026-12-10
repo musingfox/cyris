@@ -1548,7 +1548,9 @@ To check it in a browser, on the trial, after a deploy that built the page:
    and `POST /hosted/tenants/<id>/query` with `{"sql": "SELECT url, state FROM stored_articles
    WHERE triaged_at IS NOT NULL"}` lists the three cards, two `accepted` and one `rejected`.
 7. On First issue, press Start: the page reads `Making your first issue` with no timer, and
-   says the issue keeps being made if the page is closed and will be found here on coming back. Open `READER_URL/` in a new tab: it shows the same
+   says the issue keeps being made if the page is closed and will be found here on coming back. Below
+   it the page shows the tenant's newsletter address with a Copy button, as Settings' Inbox shows it
+   (`GET /api/inbox`); Copy puts exactly that address on the clipboard. Open `READER_URL/` in a new tab: it shows the same
    page. Within about five minutes both go to `READER_URL/<YYYYMMDD>-1` by themselves. The tenant's
    report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
    row with `status` `ok`.
