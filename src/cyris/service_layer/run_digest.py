@@ -197,7 +197,9 @@ def _republish_missing(deps: "Deps", summary: dict, *, chooses_no_llm: bool) -> 
 
     That run marked the issue's articles accepted, so no later run digests them
     again; the issue survives as its D1 `digests` row, and its raw page is rebuilt
-    from the `digest_inputs` row when one exists. A hosted tenant restored from an
+    from the `digest_inputs` row when one exists. A run killed between the save and
+    the states left its articles pending: its issue is published here all the same,
+    and a later run digests those articles again. A hosted tenant restored from an
     export holds none of the older issues' pages that export left out (ADR-0066),
     so its first run publishes them all here. An issue whose stored content no longer
     reads, such as one saved before `DigestContent` changed, is named in
@@ -1011,14 +1013,56 @@ async def _run_digest(
                 deps.html_writer.render(content, degraded=degraded) if deps.html_writer else ""
             )
     else:
-        # Update article states in store — before the raw outputs, so they show
-        # this run's verdicts rather than a store snapshot taken one step early.
         url_to_state: dict[str, tuple[ArticleState, str | None]] = {}
         for url in digest_urls(content):
             url_to_state[url] = (ArticleState.ACCEPTED, None)
         for url in result.rejected_urls:
             url_to_state[url] = (ArticleState.REJECTED, RejectReason.FILTERED)
 
+        def store_issue(raw_page: bool) -> None:
+            # Own try/except: a failed save costs the run neither its states nor its publish.
+            try:
+                with stage("persist"):
+                    deps.digest_store.save(content, raw_page=raw_page)
+            except Exception as e:
+                logger.error("Failed to store the digest content: %s", e)
+                summary["digest_store_error"] = str(e)
+
+        # The issue is stored before any article state changes: a run killed between
+        # the two leaves its articles pending, so the next run judges them again. A
+        # repeated article is the price; the other order lost them, accepted with no issue.
+        # After the last change to `content`, before any page is written or published:
+        # the row must reproduce the page the reader gets, and a failed publish must not
+        # cost the period its content. Its raw page is predicted from the rows in hand,
+        # which the reload below returns again: every one this run judged, and any still
+        # pending; a rerun lists all it was given.
+        expected = (
+            inputs
+            if rerun
+            else [
+                a
+                for a in pending_articles
+                if a.url in url_to_state or a.state == ArticleState.PENDING
+            ]
+        )
+        stored_raw_page = deps.html_writer is not None and bool(expected)
+        if deps.digest_store is not None:
+            store_issue(stored_raw_page)
+
+        # The record a rerun rebuilds from: the URLs this run was given, after the
+        # cap and the suppression. Its own guard, so losing it costs the run nothing.
+        if deps.digest_input_store is not None and options.rerun_of is None:
+            try:
+                with stage("persist"):
+                    deps.digest_input_store.save(
+                        content.date, content.period, [a.url for a in pending_articles]
+                    )
+            except Exception as e:
+                logger.error("Failed to store the digest inputs: %s", e)
+                summary["digest_inputs_error"] = str(e)
+
+        # Before the raw outputs, so they show this run's verdicts rather than a
+        # store snapshot taken one step early.
         with stage("persist"):
             updated_count = store.update_states(url_to_state, digest_date=content.date)
         logger.info("Updated states for %d articles", updated_count)
@@ -1071,28 +1115,10 @@ async def _run_digest(
                 logger.error("Failed to write raw HTML page: %s", e)
                 raw_page = False
 
-        # After the last change to `content` and the raw-page decision, before any
-        # page is written or published: the row must reproduce the page the reader
-        # gets, and a failed publish must not cost the period its content.
-        if deps.digest_store is not None:
-            try:
-                with stage("persist"):
-                    deps.digest_store.save(content, raw_page=raw_page)
-            except Exception as e:
-                logger.error("Failed to store the digest content: %s", e)
-                summary["digest_store_error"] = str(e)
-
-        # The record a rerun rebuilds from: the URLs this run was given, after the
-        # cap and the suppression. Its own guard, so losing it costs the run nothing.
-        if deps.digest_input_store is not None and options.rerun_of is None:
-            try:
-                with stage("persist"):
-                    deps.digest_input_store.save(
-                        content.date, content.period, [a.url for a in pending_articles]
-                    )
-            except Exception as e:
-                logger.error("Failed to store the digest inputs: %s", e)
-                summary["digest_inputs_error"] = str(e)
+        # A failed reload or raw page write makes the prediction wrong: store the
+        # issue once more, so its row still reproduces the page the reader gets.
+        if deps.digest_store is not None and raw_page != stored_raw_page:
+            store_issue(raw_page)
 
         # HTML output (optional, non-blocking)
         if deps.html_writer is not None:

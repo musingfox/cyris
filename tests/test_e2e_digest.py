@@ -407,12 +407,13 @@ EXPECTED_D1 = [
         "DELETE FROM topics",
     ],
     "INSERT INTO usage_log",
+    # The issue and its inputs before any verdict: a run cut between them loses no article.
+    "INSERT OR REPLACE INTO digests",
+    "INSERT OR REPLACE INTO digest_inputs",
     # One per verdict, accepted then rejected, in one batch; then the window's collected
     # articles.
     ["UPDATE stored_articles SET state"] * 2,
     "SELECT stored_articles",
-    "INSERT OR REPLACE INTO digests",
-    "INSERT OR REPLACE INTO digest_inputs",
     # The sources as they stand at render, so a card whose source waits for review is marked.
     "SELECT sources",
     # The archive's file list, counts and starts for the index page, then the manifest the
