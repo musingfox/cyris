@@ -81,13 +81,14 @@ def test_rss_worker_node_suite():
         _skip_unless_ci("bun install in workers/rss (node_modules missing)")
 
     # c8 and not node's own coverage: each test file is a process, and node merges what they cover
-    # in directory order, so the same run reports different branch totals.
+    # in directory order, so the same run reports different branch totals. `--all` also counts a
+    # source file no test imports, which would otherwise be in no report and pass both gates.
     # grade A: about 1.5 points under what origin/main measured on 2026-12-11 (lines 97.44,
     # branches 87.5), so ordinary drift passes and a large loss does not.
     _run_rss_suites(
         sorted(p.name for p in (RSS_WORKER / "test").glob("*.test.js")),
         under=(
-            "node_modules/.bin/c8", "--include=src/**", "--reporter=cobertura",
+            "node_modules/.bin/c8", "--all", "--include=src/**", "--reporter=cobertura",
             "--reporter=text-summary", "--check-coverage", "--lines=96", "--branches=86",
         ),
     )  # fmt: skip
