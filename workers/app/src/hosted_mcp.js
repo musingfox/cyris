@@ -287,8 +287,9 @@ async function initialize({ tenant, manages, id, params, deps }) {
   });
 }
 
-// What the server tells the agent: the digest's caution, and for a token that manages sources how
-// to use that (ADR-0076).
+// What the server tells the agent: what Cyris is, when and how to use the tools that read, and the
+// digest's caution, its first 512 characters standing alone; and for a token that manages sources
+// how to tend them (ADR-0076), so a read-only token's names no tool it cannot call.
 const instructions = (t, manages) => (manages ? `${t("mcp.instructions")} ${t("mcp.instructions_sources")}` : t("mcp.instructions"));
 
 // A request after `initialize`: its revision is its MCP-Protocol-Version header. One with no header
