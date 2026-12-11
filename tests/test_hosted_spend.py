@@ -753,7 +753,10 @@ def test_a_run_the_container_stops_with_sigterm_still_charges_what_it_had_spent(
         bootstrap,
         "build_deps",
         lambda *a, **k: replace(
-            build(*a, **k), fetch_sources=[FakeSource([_article()])], lengthen_articles=None
+            build(*a, **k),
+            fetch_sources=[FakeSource([_article()])],
+            lengthen_articles=None,
+            read_pages=None,
         ),
     )
 

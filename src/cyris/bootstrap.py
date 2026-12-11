@@ -3,6 +3,7 @@
 import json
 import os
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache, partial
@@ -25,6 +26,7 @@ from cyris.config import Config, LLMProviderConfig
 from cyris.domain.models import Article
 from cyris.service_layer.alerts import RunAlert
 from cyris.service_layer.ports import (
+    ArticlePages,
     ArticleRepository,
     AskClef,
     FetchSource,
@@ -492,10 +494,18 @@ class Deps:
     # None without a Workers AI (or embedding) token and an account id.
     ask_clef: AskClef | None = None
     # optional callable: takes the run's articles and `summarize_snippet_length`, and
-    # returns them with each RSS teaser on its page's longer body, for this run only. None
-    # unless `build_deps` was asked for it: `run` (a `--dry-run` too) and a `regenerate`
-    # rerun fetch pages; a rerender and the comparison commands fetch none.
+    # returns them with each RSS teaser on its page's longer body, for this run only. The run
+    # calls it, before the filter, only when `read_pages` is None; `build_deps` wires both or
+    # neither. None unless `build_deps` was asked for pages: `run` (a `--dry-run` too) and a
+    # `regenerate` rerun fetch pages; a rerender and the comparison commands fetch none.
     lengthen_articles: Callable[..., Awaitable[list[Article]]] | None = None
+    # optional callable: takes the run's articles in the filter's order and
+    # `summarize_snippet_length`, and returns an async context manager that reads the same
+    # pages as `lengthen_articles` beside the run and yields an `ArticlePages`, which hands
+    # each article out on its text for this run as the run first reads it. Wired where
+    # `lengthen_articles` is, and used in its place when both are set. None reads the pages
+    # through `lengthen_articles`, before the filter, which changes nothing.
+    read_pages: Callable[..., AbstractAsyncContextManager[ArticlePages]] | None = None
     # optional callable: takes nothing and returns `cpu_seconds` and `peak_rss_bytes`,
     # which the run adds to its summary as it ends. None leaves the summary without them.
     process_usage: Callable[[], dict[str, float | int]] | None = None
@@ -638,8 +648,8 @@ def build_deps(
 ) -> Deps:
     """Wire the run's IO. `dry_run` decides it here, not deeper.
 
-    `fetch_pages` wires `lengthen_articles`; only a digest run asks for it, so a
-    command that merely builds the run's wiring sends no request to a publisher.
+    `fetch_pages` wires `lengthen_articles` and `read_pages`; only a digest run asks for
+    them, so a command that merely builds the run's wiring sends no request to a publisher.
 
     A preview skips the writes inside `run_digest`, but two of the edges wired
     below consume rather than read: the newsletter queue deletes what it hands
@@ -817,10 +827,13 @@ def build_deps(
     sync = None if dry_run else build_promotion_sync(cfg, store, topic_store, d1)
 
     lengthen_articles = None
+    read_pages = None
     if fetch_pages:
         from cyris.adapters.fetch.article_page import lengthen_articles as _lengthen
+        from cyris.adapters.fetch.article_page import read_pages as _read_pages
 
         lengthen_articles = partial(_lengthen, sources=cfg.sources)
+        read_pages = partial(_read_pages, sources=cfg.sources)
 
     send_discord_alert_to, send_email_alert = build_alert_senders(cfg)
     keep_digest_mail = None
@@ -913,6 +926,7 @@ def build_deps(
         send_operator_alert=build_operator_alert(cfg),
         ask_clef=ask_clef,
         lengthen_articles=lengthen_articles,
+        read_pages=read_pages,
         process_usage=process_usage.read_process_usage if process_usage.available() else None,
         llm_timings=llm_timings,
         record_spend=record_spend,

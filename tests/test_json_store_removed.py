@@ -10,6 +10,7 @@ from fakes import seeded_sqlite, settings_toml
 from test_run_digest import FakeSource
 from typer.testing import CliRunner
 
+from cyris.adapters.fetch.article_page import read_pages
 from cyris.adapters.store.source_store import D1SourceStore
 from cyris.bootstrap import build_d1_client, load_effective_config
 from cyris.config import JsonStoreRemovedError, StoreConfig, read_config_files
@@ -201,7 +202,12 @@ def test_a_vault_holding_the_json_stores_files_is_byte_identical_after_a_run(
     async def no_pages(articles, **_kwargs):
         return articles
 
+    def read_no_pages(articles, **kwargs):
+        # No source is an RSS feed's, so no article is a teaser and no page is asked for.
+        return read_pages(articles, **{**kwargs, "sources": {}})
+
     monkeypatch.setattr("cyris.adapters.fetch.article_page.lengthen_articles", no_pages)
+    monkeypatch.setattr("cyris.adapters.fetch.article_page.read_pages", read_no_pages)
     (tmp_path / "cyris.toml").write_text(f'[agent_vault]\npath = "{vault}"\n')
 
     result = _run(tmp_path, ["run"])

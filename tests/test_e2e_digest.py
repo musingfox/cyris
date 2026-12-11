@@ -382,13 +382,14 @@ EXPECTED_D1 = [
     "SELECT stored_articles",
     ["INSERT OR IGNORE INTO stored_articles"] * 3,
     "SELECT stored_articles",
-    "UPDATE stored_articles SET score",
-    "SELECT stored_articles",
     # The recent topics the filter is offered, read over three lifetimes; a first run
     # holds none, so no tag read. Then the votes that stretch a recent topic's stay
-    # (ADR-0026), read whether or not a topic is recent.
+    # (ADR-0026), read whether or not a topic is recent. Both are read as the pages start
+    # to be read beside the filter, before scoring's answer is handled and stored.
     "SELECT topics",
     "SELECT topic_votes",
+    "UPDATE stored_articles SET score",
+    "SELECT stored_articles",
     [
         "INSERT OR REPLACE INTO stories",
         "INSERT OR IGNORE INTO story_members",

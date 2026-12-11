@@ -43,6 +43,7 @@ flowchart TB
         P3["FetchSource"]
         P4["Embedder"]
         P5["TopicRepository"]
+        P6["ArticlePages"]
     end
 
     ADP["Adapters · each port's implementations, and the direct injections"]
@@ -56,7 +57,7 @@ flowchart TB
     ADP --> EXT
 
     classDef port fill:#0F6E7A,stroke:#5AC3CC,color:#fff;
-    class P1,P2,P3,P4,P5 port;
+    class P1,P2,P3,P4,P5,P6 port;
 ```
 
 Which adapter implements each port, and every direct injection, is the fields of `bootstrap.Deps`
@@ -292,11 +293,23 @@ starts after the holds and its scores are first read once the filter has answere
 reads the read lane alone. An item takes its score as those answers arrive, so the issue is the one
 a sequential run makes from the same answers (`tests/test_run_overlap.py`).
 
-After the holds a run reads each **teaser's page** (`Deps.lengthen_articles`,
-`adapters/fetch/article_page.py`) for this run only; the page's text is never stored. A link with a `#fragment` is not read: it points into a page
-of many items, so the feed's text stays. Which
-addresses it refuses, and why it resolves no name:
+After the holds a run reads each **teaser's page** (`adapters/fetch/article_page.py`) for this run
+only; the page's text is never stored, and scoring, which started on the feed's text, never sees
+it. A link with a `#fragment` is not read: it points into a page of many items, so the feed's text
+stays. Which addresses it refuses, and why it resolves no name:
 [ADR-0053](decisions/0053-a-teasers-page-read-does-not-resolve-names.md).
+
+**The pages are read beside the filter, and each article has one text for the run.**
+`Deps.read_pages` starts reading the pages in the filter's order (`digest_pipeline.filter_order`)
+on a thread with its own event loop, so a synchronous store call on the run's loop cannot time a
+page out. The pipeline asks for an article's text where it first reads it: each filter batch waits
+on its own articles, summarize on the read lane, and every step after the filter on the whole issue.
+An article is settled once, by its page or by its feed text, and every reader gets that one
+version, so the issue is the one `Deps.lengthen_articles` makes by reading every page before the
+filter (`tests/test_run_digest.py`), which the run still does when `read_pages` is None. A page's
+download has its own timeout, and its extraction runs one page at a time under another. A wait
+gives up only when no page anywhere in the run has finished for 60 seconds; every article not read
+by then keeps its feed text, and the run summary counts them as `article_pages_gave_up`.
 
 **Topic tracking** (`service_layer/tracking.py`) lists, in the issue's Tracking section, the
 candidate titles within each tracked topic's threshold, with no LLM call. A topic set for another
@@ -737,7 +750,8 @@ nowhere. `run_digest` emits one `run_summary` JSON line per run on every path, t
 included, so "what happened last night" is one query rather than an inference. Its timings
 (`service_layer/stage_clock.py`, `adapters/llm_timing.py`) let a run's seconds be read against the run
 role's inactivity limit (`RUN_INACTIVITY_TIMEOUT_MS`, `workers/app/src/index.js`), stage by stage; stages run side by side, so their seconds add up to more than `wall_seconds`, and
-`stage_waits` is what the wall paid. A longer retention
+`stage_waits` is what the wall paid: `stage_seconds.lengthen` is how long the pages took to read,
+and `stage_waits.lengthen` how long the filter waited on them. A longer retention
 can read this stream later without changing what writes it. Every hosted tenant's line names its
 tenant, since all of them share one stream (ADR-0035). The `run` role prints one `egress_probe`
 line before every tick because placement moves between runs: from 2026-09-08 every Gemini call

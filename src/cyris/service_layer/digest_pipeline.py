@@ -65,6 +65,22 @@ def _stamp_scores(items: Iterable[DigestItem], scores: Mapping[str, float]) -> N
         item.score = scores.get(item.urls[0]) if item.urls else None
 
 
+def lanes(articles: Iterable[Article]) -> tuple[list[Article], list[Article], list[Article]]:
+    """`articles` split by lane, each in its own order: (skim, read, follow)."""
+    articles = list(articles)
+    return (
+        [a for a in articles if a.source_lane == Lane.SKIM],
+        [a for a in articles if a.source_lane == Lane.READ],
+        [a for a in articles if a.source_lane == Lane.FOLLOW],
+    )
+
+
+def filter_order(articles: Iterable[Article]) -> list[Article]:
+    """The order the filter reads `articles` in, so the order their pages are read in too."""
+    skim, read, follow = lanes(articles)
+    return [*skim, *read, *follow]
+
+
 def _stamp_tags(sections: list[DigestSection], article_tags: Mapping[str, list[str]]) -> None:
     """Give each item the tags of its articles, in order, each tag once."""
     for section in sections:
@@ -114,6 +130,7 @@ class DigestPipeline:
         recent_expires: Mapping[str, datetime] | None = None,
         stage_seconds: MutableMapping[str, float] | None = None,
         stage_waits: MutableMapping[str, float] | None = None,
+        pages: Callable[[list[Article]], Awaitable[list[Article]]] | None = None,
     ) -> ProcessResult:
         """Process articles through lane-based pipeline.
 
@@ -142,7 +159,11 @@ class DigestPipeline:
                 Summarize runs beside the filter and sand_line, so these can add up to more
                 than the time `process` takes.
             stage_waits: Takes the seconds this waited for what ran beside it: summarize,
-                and scoring when `article_scores` is an awaitable.
+                scoring when `article_scores` is an awaitable, and `lengthen`, the filter's
+                waits on `pages`.
+            pages: Each article on its text for this run (`ArticlePages`), awaited where it is
+                first read: each filter batch its own, summarize the read lane, and every
+                later step the whole issue. None means `articles` already hold that text.
 
         Returns:
             ProcessResult with content and URL classification.
@@ -167,9 +188,7 @@ class DigestPipeline:
                 rejected_urls=[],
             )
 
-        skim_lane = [a for a in articles if a.source_lane == Lane.SKIM]
-        read_lane = [a for a in articles if a.source_lane == Lane.READ]
-        follow_lane = [a for a in articles if a.source_lane == Lane.FOLLOW]
+        skim_lane, read_lane, follow_lane = lanes(articles)
 
         logger.info(
             "Processing %d articles: %d skim, %d read, %d follow",
@@ -189,7 +208,7 @@ class DigestPipeline:
         async def summarize() -> list[DigestSection]:
             with timed(seconds, "summarize"):
                 return await summarize_articles(
-                    read_lane,
+                    read_lane if pages is None else await pages(read_lane),
                     self._llm,
                     usage=usage,
                     snippet_length=self.summarize_snippet_length,
@@ -197,20 +216,33 @@ class DigestPipeline:
                     style_prompt=self.style_prompt,
                 )
 
+        filter_pages = None
+        if pages is not None:
+
+            async def filter_pages(batch: list[Article]) -> list[Article]:
+                with timed(waits, "lengthen"):
+                    return await pages(batch)
+
         # Beside the filter: it reads the read lane alone, and none of the filter's answer.
         summarizing = asyncio.create_task(summarize())
         try:
             # Every lane, since every article needs a topic; only the skim lane can be left out.
             with timed(seconds, "filter"):
                 filtered = await filter_articles(
-                    [*skim_lane, *read_lane, *follow_lane],
+                    filter_order(articles),
                     self._llm,
                     usage=usage,
                     topics=topics,
                     filter_snippet_length=self.filter_snippet_length,
                     output_language=self.output_language,
                     style_prompt=self.style_prompt,
+                    pages=filter_pages,
                 )
+            if pages is not None:
+                # The filter waited on every page, so this waits on none: from here on every
+                # step reads each article's text for this run.
+                articles = await pages(articles)
+                skim_lane, read_lane, follow_lane = lanes(articles)
             if isinstance(article_scores, Awaitable):
                 with timed(waits, "scoring"):
                     scores = await article_scores

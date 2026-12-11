@@ -1,7 +1,7 @@
 """The filter: batch articles through the LLM to keep headlines and assign each a topic."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from cyris.domain.models import (
     Article,
@@ -46,6 +46,7 @@ async def filter_articles(
     filter_snippet_length: int,
     output_language: str,
     style_prompt: str,
+    pages: Callable[[list[Article]], Awaitable[list[Article]]] | None = None,
 ) -> list[DigestItem]:
     """Send articles to the LLM, BATCH_SIZE at a time and in order, one call each.
 
@@ -60,6 +61,9 @@ async def filter_articles(
         llm: LLM client.
         usage: Optional UsageStats to accumulate token counts.
         topics: The topics on offer; takes each placement.
+        pages: Each article on its text for this run, awaited batch by batch before the
+            batch's prompt is built, so a batch waits on its own articles alone. None means
+            `articles` already hold that text.
 
     Returns:
         Noteworthy headlines as DigestItems.
@@ -72,6 +76,8 @@ async def filter_articles(
         logger.warning("No LLM configured; skim lane falls back to excerpt headlines")
         if usage is not None:
             usage.fell_back_to_excerpts = True
+        if pages is not None:
+            articles = await pages(articles)
         return headlines_from_articles(_judged(articles), article_scores)
 
     total_batches = (len(articles) + BATCH_SIZE - 1) // BATCH_SIZE
@@ -92,6 +98,8 @@ async def filter_articles(
     judged = 0
     for start in range(0, len(articles), BATCH_SIZE):
         batch = articles[start : start + BATCH_SIZE]
+        if pages is not None:
+            batch = await pages(batch)
         offered = topics.names()
         user_prompt = build_filter_prompt(
             batch, snippet_length=filter_snippet_length, topic_names=offered

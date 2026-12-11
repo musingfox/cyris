@@ -1,8 +1,11 @@
 """Direct tests for the run_digest use case."""
 
 import asyncio
+import hashlib
 import json
 import re
+from collections import Counter
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -17,6 +20,7 @@ from fakes import FakeLLM, SqliteD1, make_config
 from pydantic import ValidationError
 
 from cyris.adapters.clef import ClefClient, ClefError
+from cyris.adapters.fetch import article_page
 from cyris.adapters.fetch.rss_worker_source import CloudflareRssSource
 from cyris.adapters.mail import send_alert_mail
 from cyris.adapters.notify import send_discord_alert
@@ -30,6 +34,7 @@ from cyris.bootstrap import Deps
 from cyris.config import (
     AgentVaultConfig,
     HtmlOutputConfig,
+    SourceConfig,
 )
 from cyris.domain.models import (
     NO_LLM_MODEL,
@@ -45,8 +50,15 @@ from cyris.domain.models import (
 )
 from cyris.domain.topics import topic_id
 from cyris.service_layer import run_digest as run_digest_module
-from cyris.service_layer.ports import EmbeddingRejectedError, NoulAnswer
+from cyris.service_layer.ports import EmbeddingRejectedError, LLMResponse, NoulAnswer
+from cyris.service_layer.prompts import (
+    FILTER_SYSTEM,
+    SAND_LINE_SYSTEM,
+    SCORING_SYSTEM,
+    SUMMARIZE_SYSTEM,
+)
 from cyris.service_layer.run_digest import RunOptions, _render_site, run_digest
+from cyris.utils import timezone as timezone_module
 from cyris.utils.timezone import now_in_timezone
 
 pytestmark = pytest.mark.integration
@@ -4201,3 +4213,482 @@ async def test_a_failed_lengthening_keeps_the_feed_text_and_the_run(tmp_path: Pa
     [summary] = recorded
     assert summary["article_pages_error"] == "pages down"
     assert "only body" in llm.calls[-1]["prompt"]
+
+
+def _call_kind(system: str | None) -> str:
+    """Which step made a call, by its system prompt's opening line."""
+    opening = (system or "").split("\n", 1)[0]
+    for kind, base in (
+        ("scoring", SCORING_SYSTEM),
+        ("filter", FILTER_SYSTEM),
+        ("sand_line", SAND_LINE_SYSTEM),
+        ("summarize_or_explain", SUMMARIZE_SYSTEM),
+    ):
+        if opening == base.split("\n", 1)[0]:
+            return kind
+    raise AssertionError(f"no step opens its system prompt so: {opening!r}")
+
+
+class _AnsweringLLM:
+    """An LLMClient that answers each call from its prompt alone, whatever order the calls come
+    in, and records every call. What it writes carries a hash of each article's text in the
+    prompt, so a different text reaches the digest as a different summary."""
+
+    model = "test-model"
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+
+    async def complete(self, prompt, *, system=None, **_kwargs) -> LLMResponse:
+        self.calls.append({"prompt": prompt, "system": system})
+        # A turn of the loop, as a real call takes, so what runs beside it gets to run.
+        await asyncio.sleep(0)
+        return LLMResponse(
+            text=json.dumps(self._answer(prompt, _call_kind(system))),
+            input_tokens=500,
+            output_tokens=100,
+        )
+
+    @staticmethod
+    def _answer(prompt: str, kind: str) -> dict:
+        listing = prompt.split("Articles:", 1)[-1]
+        entries = re.findall(r"^\[(\d+)\] (.*)$", listing, re.MULTILINE)
+
+        def said(i: str) -> str:
+            block = listing.split(f"\n[{i}] ", 1)[1].split("\n[", 1)[0]
+            return hashlib.sha1(block.encode()).hexdigest()[:8]
+
+        if kind == "scoring":
+            return {
+                "scores": [
+                    {"id": int(i), "score": 40 + int(i) * 7 % 60, "language": "en"}
+                    for i, _ in entries
+                ]
+            }
+        if kind == "filter":
+            selected = []
+            for i, rest in entries:
+                title = rest.split(") ", 1)[1]
+                selected.append(
+                    {
+                        "id": i,
+                        "title": f"Headline {title}",
+                        "source": "S",
+                        "summary": f"saw {said(i)}",
+                        "topic_name": title.split()[0],
+                    }
+                )
+            return {"selected": selected}
+        if kind == "sand_line":
+            return {"lines": {i: f"line {said(i)}" for i, _ in entries}}
+        # Summarize and explain: an article titled `quiet` gets no summary, so its excerpt.
+        return {
+            "sections": [
+                {
+                    "heading": "Heading",
+                    "summary": "Section",
+                    "article_ids": [i for i, _ in entries],
+                    "summaries": {
+                        i: f"sum {said(i)}" for i, rest in entries if "quiet" not in rest
+                    },
+                }
+            ]
+        }
+
+
+class _StubPages:
+    """An `ArticlePages` over the articles it was given, each handed out a loop turn late."""
+
+    error = None
+    gave_up = 0
+    seconds = None
+
+    def __init__(self, read: dict[str, Article]) -> None:
+        self._read = read
+
+    async def __call__(self, articles: list[Article]) -> list[Article]:
+        await asyncio.sleep(0)
+        return [self._read.get(a.url, a) for a in articles]
+
+
+def _page_stubs(bodies: dict[str, str]):
+    """A `lengthen_articles` and a `read_pages` giving the same articles the same pages, and
+    the URLs `read_pages` was handed, in order."""
+
+    def read(article: Article) -> Article:
+        body = bodies.get(article.url)
+        return article.model_copy(update={"content": body}) if body else article
+
+    async def lengthen(articles, *, summarize_snippet_length):
+        return [read(a) for a in articles]
+
+    handed: list[list[str]] = []
+
+    @asynccontextmanager
+    async def read_pages(articles, *, summarize_snippet_length):
+        handed.append([a.url for a in articles])
+        yield _StubPages({a.url: read(a) for a in articles})
+
+    return lengthen, read_pages, handed
+
+
+def _fixed_clock(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """One start for every run of a same-digest test, as `test_suppression_clock_run.py` fixes
+    it: the issue's start is on its page and in its message, so two runs a second apart differ.
+
+    An hour ahead of the real clock: the store stamps what a run saves with the real one, and
+    the run's window ends at its start, exclusive.
+    """
+    when = datetime.now(UTC).replace(microsecond=0) + timedelta(hours=1)
+
+    class Fixed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return when if tz is None else when.astimezone(tz)
+
+    for module in (run_digest_module, timezone_module):
+        monkeypatch.setattr(module, "datetime", Fixed)
+    return when
+
+
+def _issue_articles(now: datetime) -> list[Article]:
+    """More than one filter batch of skim articles in pairs of one story, and read and follow
+    articles of two tags and two sources, a page for about half of them. The lanes are
+    fetched mixed, so the store's order is not the filter's."""
+
+    def article(name: str, lane: Lane, minutes: int, **extra) -> Article:
+        return Article(
+            id=name,
+            title=name,
+            url=f"https://example.com/{name.replace(' ', '-')}",
+            content=f"Teaser of {name}.",
+            published_at=now - timedelta(minutes=minutes),
+            source_name=extra.pop("source_name", "Wire"),
+            source_lane=lane,
+            **extra,
+        )
+
+    skim = [article(f"Story{i // 2} report {i}", Lane.SKIM, i) for i in range(24)]
+    read = [
+        article("Essay one", Lane.READ, 30, source_tags=["tech"]),
+        article("Essay quiet", Lane.READ, 31, source_tags=["tech"]),
+        article("Essay three", Lane.READ, 32, source_tags=["policy"]),
+    ]
+    follow = [
+        article("Fan one", Lane.FOLLOW, 40, source_name="Blog"),
+        article("Fan two", Lane.FOLLOW, 41, source_name="Letter"),
+    ]
+    return [*skim[:5], *follow[:1], *read[:2], *skim[5:], *read[2:], *follow[1:]]
+
+
+def _issue_bodies(articles: list[Article]) -> dict[str, str]:
+    return {
+        a.url: f"The page of {a.title} goes on at length. " * 20
+        for i, a in enumerate(articles)
+        if i % 2 == 0
+    }
+
+
+async def _issue_run(tmp_path: Path, llm, articles: list[Article], **pages) -> list[DigestContent]:
+    deps, _ = make_deps(tmp_path, llm, FakeSource(articles))
+    deps.cfg.app.digest.summarize_follow = True
+    contents: list[DigestContent] = []
+    report = await run_digest(replace(deps, log_usage=contents.append, **pages), RunOptions())
+    assert report.status == "ok"
+    return contents
+
+
+@pytest.mark.parametrize("with_model", [True, False], ids=["model", "no-model"])
+async def test_pages_read_beside_the_filter_make_the_digest_read_before_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_model: bool
+) -> None:
+    articles = _issue_articles(_fixed_clock(monkeypatch))
+    bodies = _issue_bodies(articles)
+    lengthen, read_pages, handed = _page_stubs(bodies)
+    lengthened_too: list = []
+
+    async def unused_lengthen(articles, **kwargs):
+        lengthened_too.append(articles)
+        return await lengthen(articles, **kwargs)
+
+    before_llm = _AnsweringLLM() if with_model else None
+    beside_llm = _AnsweringLLM() if with_model else None
+    [before] = await _issue_run(
+        tmp_path / "before", before_llm, articles, lengthen_articles=lengthen
+    )
+    [beside] = await _issue_run(
+        tmp_path / "beside",
+        beside_llm,
+        articles,
+        lengthen_articles=unused_lengthen,
+        read_pages=read_pages,
+    )
+
+    assert beside == before
+    assert lengthened_too == []
+    [urls] = handed
+    lane_of = {a.url: a.source_lane for a in articles}
+    order = [Lane.SKIM, Lane.READ, Lane.FOLLOW]
+    assert [order.index(lane_of[u]) for u in urls] == sorted(order.index(lane_of[u]) for u in urls)
+    assert set(urls) == set(lane_of)
+    if with_model:
+        prompts = Counter((_call_kind(c["system"]), c["prompt"]) for c in before_llm.calls)
+        assert Counter((_call_kind(c["system"]), c["prompt"]) for c in beside_llm.calls) == prompts
+        # Two filter batches; summarize per tag and explain per source; one sand line call.
+        assert Counter(kind for kind, _ in prompts.elements()) == {
+            "scoring": 2,
+            "filter": 2,
+            "summarize_or_explain": 4,
+            "sand_line": 1,
+        }
+        page_text = "goes on at length"
+        for kind in ("filter", "summarize_or_explain", "sand_line"):
+            assert any(page_text in p for k, p in prompts if k == kind), kind
+        assert all(page_text not in p for k, p in prompts if k == "scoring")
+        members = [m.summary for s in beside.news_clusters for m in s.members]
+        assert any(page_text in m for m in members)
+
+
+async def test_the_page_reader_makes_the_digest_lengthen_articles_makes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    articles = _issue_articles(_fixed_clock(monkeypatch))
+    sources = {
+        name: SourceConfig(name=name, url=f"https://feeds.test/{name}.xml")
+        for name in {a.source_name for a in articles}
+    }
+    with_page = {a.url for i, a in enumerate(articles) if i % 2 == 0}
+
+    async def answer(request):
+        await asyncio.sleep(0.01)
+        url = str(request.url)
+        if url not in with_page:
+            return httpx.Response(404)
+        text = " ".join(f"Paragraph {i} of {url} goes on at length here." for i in range(30))
+        return httpx.Response(
+            200,
+            text=f"<html><body><article><p>{text}</p></article></body></html>",
+            headers={"Content-Type": "text/html"},
+        )
+
+    before_llm, beside_llm = _AnsweringLLM(), _AnsweringLLM()
+    async with respx.mock:
+        route = respx.get(url__startswith="https://example.com/").mock(side_effect=answer)
+        [before] = await _issue_run(
+            tmp_path / "before",
+            before_llm,
+            articles,
+            lengthen_articles=partial(article_page.lengthen_articles, sources=sources),
+        )
+        [beside] = await _issue_run(
+            tmp_path / "beside",
+            beside_llm,
+            articles,
+            read_pages=partial(article_page.read_pages, sources=sources),
+        )
+
+    # Every article is a teaser, asked once by each path.
+    assert route.call_count == 2 * len(articles)
+    assert beside == before
+    prompts = Counter((_call_kind(c["system"]), c["prompt"]) for c in before_llm.calls)
+    assert Counter((_call_kind(c["system"]), c["prompt"]) for c in beside_llm.calls) == prompts
+    for kind in ("filter", "summarize_or_explain", "sand_line"):
+        assert any("goes on at length" in p for k, p in prompts if k == kind), kind
+
+
+class _ReadingClef(_FakeClef):
+    """Records the text each question gave Clef, by article title."""
+
+    def __init__(self, answers: dict[str, float | Exception]) -> None:
+        super().__init__(answers)
+        self.contents: dict[str, str] = {}
+
+    async def __call__(self, state: dict, instructions: str) -> NoulAnswer:
+        self.contents[state["article"]["title"]] = state["article"]["content"]
+        return await super().__call__(state, instructions)
+
+
+async def test_pages_read_beside_the_filter_give_clef_what_it_read_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fixed_clock(monkeypatch)
+    bodies = {
+        url: f"The page of {url} goes on at length. " * 20
+        for url in (_LEANS_DISLIKED, _LEANS_LIKED, _OFF_TOPIC, _CLEF_PICK)
+    }
+    lengthen, read_pages, handed = _page_stubs(bodies)
+    runs = []
+    for name, pages in (("before", {"lengthen_articles": lengthen}), ("beside", {})):
+        clef = _ReadingClef(_CLEF_ANSWERS)
+        issues: list[DigestContent] = []
+        deps, messages, _ = _ranking_deps(
+            tmp_path / name, rank=True, source="clef", ask_clef=clef, log_usage=issues.append
+        )
+        deps = replace(deps, **pages, read_pages=read_pages if name == "beside" else None)
+        await run_digest(deps, _RANKED_RUN)
+        runs.append((clef.contents, issues, messages))
+
+    (before_asked, before_issue, before_message), (beside_asked, beside_issue, beside_message) = (
+        runs
+    )
+    assert len(handed) == 1
+    assert beside_asked == before_asked
+    assert set(before_asked) == set(_KEPT)
+    assert all("goes on at length" in text for text in before_asked.values())
+    assert beside_issue == before_issue
+    assert beside_message == before_message
+
+
+async def test_pages_read_beside_the_filter_leave_scoring_and_the_store_on_feed_text(
+    tmp_path: Path,
+) -> None:
+    article = Article(
+        id=1,
+        title="Enterprise AI Adoption",
+        url="https://example.com/ai",
+        content="Enterprises accelerate AI adoption.",
+        published_at=datetime.now(UTC) - timedelta(hours=1),
+        source_name="TechSource",
+        source_lane=Lane.READ,
+        source_tags=["tech"],
+    )
+    _, read_pages, handed = _page_stubs({article.url: "PAGE BODY Enterprises accelerate"})
+    llm = _AnsweringLLM()
+    deps, _ = make_deps(tmp_path, llm, FakeSource([article]))
+    contents: list[DigestContent] = []
+    deps = replace(deps, read_pages=read_pages, log_usage=contents.append)
+
+    report = await run_digest(deps, RunOptions())
+
+    assert report.status == "ok"
+    assert handed == [[article.url]]
+    [scoring] = [c["prompt"] for c in llm.calls if _call_kind(c["system"]) == "scoring"]
+    assert "Enterprises accelerate" in scoring and "PAGE BODY" not in scoring
+    assert any("PAGE BODY" in c["prompt"] for c in llm.calls if c["prompt"] != scoring)
+    [stored] = deps.store.get_by_urls([article.url])
+    assert stored.content == "Enterprises accelerate AI adoption."
+
+
+async def test_pages_that_fail_to_start_keep_the_feed_text_and_the_run(tmp_path: Path) -> None:
+    @asynccontextmanager
+    async def broken(articles, *, summarize_snippet_length):
+        raise RuntimeError("pages down")
+        yield
+
+    article = _published("only", "S", 1).model_copy(update={"source_lane": Lane.READ})
+    llm = FakeLLM(json.dumps({"sections": []}))
+    deps, _, recorded = _teaser_deps(tmp_path, [article], llm)
+    deps = replace(deps, read_pages=broken)
+
+    report = await run_digest(deps, RunOptions())
+
+    assert report.status == "ok"
+    [summary] = recorded
+    assert summary["article_pages_error"] == "pages down"
+    # Not `lengthen_articles` either: the run goes on with the text it holds.
+    assert "only body" in llm.calls[-1]["prompt"] and "PAGE BODY" not in llm.calls[-1]["prompt"]
+
+
+_TEASER_FEED = SourceConfig(name="Teasers", url="https://pjwu.test/rss.xml")
+_LONG_PAGE = " ".join(f"Paragraph {i} of the page goes on at length here." for i in range(30))
+
+
+def _teaser_page(text: str = _LONG_PAGE) -> httpx.Response:
+    return httpx.Response(
+        200,
+        text=f"<html><body><article><p>{text}</p></article></body></html>",
+        headers={"Content-Type": "text/html"},
+    )
+
+
+def _teasers(lane: Lane, *names: str) -> list[Article]:
+    return [
+        Article(
+            id=name,
+            title=f"Story {name}",
+            url=f"https://pjwu.test/{name}",
+            content=f"Teaser of {name}.",
+            published_at=datetime.now(UTC) - timedelta(minutes=i + 1),
+            source_name=_TEASER_FEED.name,
+            source_lane=lane,
+            source_tags=["tech"],
+        )
+        for i, name in enumerate(names)
+    ]
+
+
+async def test_a_page_arriving_after_the_wait_limit_is_feed_text_for_every_reader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The pages would answer at 3s, long after the 1s limit, and the filter answers at 5s.
+    monkeypatch.setattr(article_page, "PAGE_WAIT_SECONDS", 1)
+    articles = [*_teasers(Lane.SKIM, "late", "late-twin"), *_teasers(Lane.READ, "essay")]
+
+    class SlowFilterLLM(_AnsweringLLM):
+        """Answers the filter after the pages arrive, so what reads after it reads later."""
+
+        async def complete(self, prompt, *, system=None, **kwargs) -> LLMResponse:
+            if _call_kind(system) == "filter":
+                await asyncio.sleep(5)
+            return await super().complete(prompt, system=system, **kwargs)
+
+    llm = SlowFilterLLM()
+    deps, _ = make_deps(tmp_path, llm, FakeSource(articles))
+    contents: list[DigestContent] = []
+    recorded: list[dict] = []
+    deps = replace(
+        deps,
+        read_pages=partial(article_page.read_pages, sources={_TEASER_FEED.name: _TEASER_FEED}),
+        log_usage=contents.append,
+        record_run=recorded.append,
+    )
+
+    async def late(request):
+        await asyncio.sleep(3)
+        return _teaser_page()
+
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(side_effect=late)
+        report = await run_digest(deps, RunOptions())
+
+    assert report.status == "ok"
+    # Giving up stopped the reading, so no page ever came back.
+    assert route.call_count == 0
+    assert all("Paragraph" not in c["prompt"] for c in llm.calls)
+    [content] = contents
+    members = [m.summary for s in content.news_clusters for m in s.members]
+    assert members and all("Teaser of" in m for m in members)
+    assert "article_pages_error" not in recorded[0]
+    assert recorded[0]["article_pages_gave_up"] == 3
+
+
+async def test_a_crashed_page_reader_keeps_the_feed_text_and_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_client():
+        raise RuntimeError("no client")
+
+    monkeypatch.setattr(article_page, "_page_client", no_client)
+    articles = _teasers(Lane.READ, "essay")
+    llm = _AnsweringLLM()
+    deps, _ = make_deps(tmp_path, llm, FakeSource(articles))
+    recorded: list[dict] = []
+    deps = replace(
+        deps,
+        read_pages=partial(article_page.read_pages, sources={_TEASER_FEED.name: _TEASER_FEED}),
+        record_run=recorded.append,
+    )
+
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(return_value=_teaser_page())
+        report = await run_digest(deps, RunOptions())
+
+    assert report.status == "ok"
+    assert route.call_count == 0
+    [summary] = recorded
+    assert summary["article_pages_error"] == "no client"
+    assert any(
+        "Teaser of essay" in c["prompt"]
+        for c in llm.calls
+        if _call_kind(c["system"]) == "summarize_or_explain"
+    )

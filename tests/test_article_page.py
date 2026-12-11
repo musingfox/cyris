@@ -1,4 +1,5 @@
-"""Tests for `lengthen_articles`: a short feed article's own page, read for its body.
+"""Tests for `lengthen_articles` and `read_pages`: a short feed article's own page, read for
+its body.
 
 respx answers every page; no test reaches a real site.
 """
@@ -6,6 +7,8 @@ respx answers every page; no test reaches a real site.
 import asyncio
 import gzip
 import logging
+import threading
+import time
 import zlib
 from datetime import UTC, datetime
 
@@ -15,7 +18,7 @@ import respx
 from fakes import ModuleStandIn
 
 from cyris.adapters.fetch import article_page
-from cyris.adapters.fetch.article_page import PAGE_CONCURRENCY, lengthen_articles
+from cyris.adapters.fetch.article_page import PAGE_CONCURRENCY, lengthen_articles, read_pages
 from cyris.domain.models import Article, Lane, SourceConfig
 
 pytestmark = pytest.mark.unit
@@ -521,3 +524,327 @@ async def test_the_articles_handed_in_are_not_changed() -> None:
 
     assert page.call_count == 1
     assert article.content == TEASER
+
+
+# `read_pages`: the same pages, read beside the run on a thread of its own.
+
+
+def _reading(articles: list[Article]):
+    return read_pages(articles, summarize_snippet_length=WINDOW, sources=SOURCES)
+
+
+def _urls(*names: str) -> list[str]:
+    return [f"https://pjwu.test/writing/{name}/" for name in names]
+
+
+def _reader_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name == "cyris-article-pages"]
+
+
+async def test_read_pages_hands_out_what_lengthen_articles_returns() -> None:
+    ok, down = _urls("ok", "down")
+    articles = [
+        _article(ok),
+        _article(down),
+        _article(_urls("long")[0], "y" * WINDOW),
+        _article(_urls("letter")[0], source=LETTERS),
+    ]
+    async with respx.mock:
+        good = respx.get(ok).mock(return_value=_html())
+        failing = respx.get(down).mock(return_value=_html(status=503))
+        expected = await _lengthen(articles)
+        async with _reading(articles) as pages:
+            out = await pages(articles)
+
+    # Once for `lengthen_articles`, once for `read_pages`.
+    assert (good.call_count, failing.call_count) == (2, 2)
+    assert out == expected
+    assert "Paragraph 11" in out[0].content
+    assert out[1:] == articles[1:]
+
+
+async def test_pages_are_read_in_the_order_they_are_handed_in(monkeypatch) -> None:
+    monkeypatch.setattr(article_page, "PAGE_CONCURRENCY", 1)
+    urls = _urls("c", "a", "b")
+    asked: list[str] = []
+
+    def answer(request):
+        asked.append(str(request.url))
+        return _html()
+
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(side_effect=answer)
+        async with _reading([_article(u) for u in urls]) as pages:
+            await pages([_article(urls[1])])
+            await pages([_article(u) for u in urls])
+
+    assert route.call_count == 3
+    assert asked == urls
+
+
+async def test_a_blocked_run_loop_times_no_page_out(monkeypatch) -> None:
+    # A page answers in 0.5s, well inside its 2s; the loop is blocked past the 2s.
+    monkeypatch.setattr(article_page, "PAGE_TIMEOUT_SECONDS", 2)
+    urls = _urls("one", "two")
+    asked = threading.Semaphore(0)
+
+    async def answer(request):
+        asked.release()
+        await asyncio.sleep(0.5)
+        return _html()
+
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(side_effect=answer)
+        async with _reading([_article(u) for u in urls]) as pages:
+            for _ in urls:
+                await asyncio.to_thread(asked.acquire, timeout=30)
+            # With both downloads under way, a synchronous store call longer than a page may take.
+            time.sleep(3)
+            out = await pages([_article(u) for u in urls])
+
+    assert route.call_count == 2
+    assert all("Paragraph 11" in a.content for a in out)
+
+
+async def test_an_extraction_slower_than_the_timeout_keeps_its_page(monkeypatch) -> None:
+    # Each extraction takes longer than the page timeout, which no download comes near.
+    monkeypatch.setattr(article_page, "PAGE_TIMEOUT_SECONDS", 1)
+    real = article_page.page_text
+    running = 0
+    peak = 0
+    lock = threading.Lock()
+
+    def slow_page_text(markup):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(1.5)
+        with lock:
+            running -= 1
+        return real(markup)
+
+    monkeypatch.setattr(article_page, "page_text", slow_page_text)
+    urls = _urls("one", "two", "three")
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(return_value=_html())
+        async with _reading([_article(u) for u in urls]) as pages:
+            out = await pages([_article(u) for u in urls])
+
+    assert route.call_count == 3
+    assert all("Paragraph 11" in a.content for a in out)
+    # One page at a time.
+    assert peak == 1
+
+
+async def test_a_download_slower_than_the_timeout_keeps_the_feed_text(monkeypatch) -> None:
+    monkeypatch.setattr(article_page, "PAGE_TIMEOUT_SECONDS", 1)
+    slow, quick = _urls("slow", "quick")
+
+    async def stall(request):
+        await asyncio.sleep(60)
+        return _html()
+
+    async with respx.mock:
+        stalled = respx.get(slow).mock(side_effect=stall)
+        answered = respx.get(quick).mock(return_value=_html())
+        async with _reading([_article(slow), _article(quick)]) as pages:
+            out = await asyncio.wait_for(pages([_article(slow), _article(quick)]), timeout=30)
+
+    # respx counts a call when its answer returns, and the stalled one never does.
+    assert (stalled.call_count, answered.call_count) == (0, 1)
+    assert out[0].content == TEASER
+    assert "Paragraph 11" in out[1].content
+
+
+async def test_a_queue_longer_than_the_wait_limit_loses_no_page_while_it_moves(
+    monkeypatch,
+) -> None:
+    # One page at a time, each in 1s and well inside the 2.5s limit; five of them take twice it.
+    monkeypatch.setattr(article_page, "PAGE_WAIT_SECONDS", 2.5)
+    monkeypatch.setattr(article_page, "PAGE_CONCURRENCY", 1)
+    urls = _urls(*"abcde")
+
+    async def answer(request):
+        await asyncio.sleep(1)
+        return _html()
+
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(side_effect=answer)
+        async with _reading([_article(u) for u in urls]) as pages:
+            # Waited on alone: nothing it waits for finishes before the limit, others do.
+            (last,) = await pages([_article(urls[-1])])
+            out = await pages([_article(u) for u in urls])
+
+    assert route.call_count == len(urls)
+    assert "Paragraph 11" in last.content
+    assert all("Paragraph 11" in a.content for a in out)
+
+
+async def test_after_the_wait_limit_a_page_not_read_is_its_feed_text_for_good(
+    monkeypatch,
+) -> None:
+    # The late pages would answer at 4s, long after the 2s limit; the second ask comes after 4s.
+    monkeypatch.setattr(article_page, "PAGE_WAIT_SECONDS", 2)
+    quick, late, unasked = _urls("quick", "late", "unasked")
+    arrived = threading.Event()
+
+    async def eventually(request):
+        await asyncio.sleep(4)
+        arrived.set()
+        return _html()
+
+    articles = [_article(quick), _article(late), _article(unasked)]
+    async with respx.mock:
+        answered = respx.get(quick).mock(return_value=_html())
+        stalled = respx.get(late).mock(side_effect=eventually)
+        unread = respx.get(unasked).mock(side_effect=eventually)
+        async with _reading(articles) as pages:
+            first = await pages([articles[1]])
+            await asyncio.sleep(3)
+            again = await pages(articles)
+
+    # Giving up stopped the reading, so neither late answer ever returned.
+    assert (answered.call_count, stalled.call_count, unread.call_count) == (1, 0, 0)
+    assert not arrived.is_set()
+    assert pages.gave_up == 2
+    assert first == [articles[1]]
+    assert "Paragraph 11" in again[0].content
+    assert again[1:] == articles[1:]
+
+
+async def test_a_crashed_reader_leaves_every_article_on_its_feed_text(monkeypatch) -> None:
+    def no_client():
+        raise RuntimeError("no client")
+
+    monkeypatch.setattr(article_page, "_page_client", no_client)
+    articles = [_article(u) for u in _urls("one", "two")]
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(return_value=_html())
+        async with _reading(articles) as pages:
+            out = await asyncio.wait_for(pages(articles), timeout=30)
+
+    assert route.call_count == 0
+    assert out == articles
+    assert pages.error == "no client"
+
+
+async def test_leaving_mid_read_stops_the_reading_at_once(monkeypatch) -> None:
+    # Left alone, the reading would run on for a minute, far past the 10s this waits for it.
+    monkeypatch.setattr(article_page, "PAGE_TIMEOUT_SECONDS", 120)
+    started = threading.Event()
+
+    async def stall(request):
+        started.set()
+        await asyncio.sleep(60)
+        return _html()
+
+    articles = [_article(u) for u in _urls("one", "two")]
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(side_effect=stall)
+        async with _reading(articles) as pages:
+            await asyncio.to_thread(started.wait, 30)
+            leaving = time.monotonic()
+        left_after = time.monotonic() - leaving
+        for _ in range(500):
+            if not _reader_threads():
+                break
+            await asyncio.sleep(0.02)
+
+    # Far less than the minute the pages would take.
+    assert left_after < 5
+    assert _reader_threads() == []
+    assert route.call_count == 0
+    assert await pages(articles) == articles
+
+
+async def test_the_reader_times_itself_until_every_article_is_settled() -> None:
+    url = _urls("slow")[0]
+    release = threading.Event()
+
+    async def held(request):
+        await asyncio.to_thread(release.wait, 60)
+        return _html()
+
+    async with respx.mock:
+        route = respx.get(url).mock(side_effect=held)
+        async with _reading([_article(url), _article(_urls("letter")[0], source=LETTERS)]) as pages:
+            await asyncio.sleep(0.1)
+            still_out = pages.seconds
+            release.set()
+            (out, _) = await pages([_article(url), _article(_urls("letter")[0], source=LETTERS)])
+            # Before leaving, which settles and times whatever is left.
+            read_in = pages.seconds
+
+    assert route.call_count == 1
+    assert still_out is None
+    assert read_in >= 0.1
+    assert "Paragraph 11" in out.content
+    assert pages.gave_up == 0
+
+
+@pytest.mark.parametrize("hung_at", [0, 5, 30])
+async def test_one_hung_extraction_costs_its_own_page_alone(monkeypatch, hung_at: int) -> None:
+    # A real extraction takes far less than 3s; without the limit the hung one stalls past 10s.
+    monkeypatch.setattr(article_page, "EXTRACT_TIMEOUT_SECONDS", 3)
+    monkeypatch.setattr(article_page, "PAGE_WAIT_SECONDS", 10)
+    real = article_page.page_text
+    release = threading.Event()
+
+    def page_text(markup):
+        if "Hung page" in markup:
+            release.wait(300)
+        return real(markup)
+
+    monkeypatch.setattr(article_page, "page_text", page_text)
+    urls = _urls(*(str(i) for i in range(40)))
+    articles = [_article(u) for u in urls]
+
+    def answer(request):
+        return _html(f"Hung page. {BODY}") if str(request.url) == urls[hung_at] else _html()
+
+    try:
+        async with respx.mock:
+            route = respx.get(url__startswith="https://pjwu.test/").mock(side_effect=answer)
+            async with _reading(articles) as pages:
+                out = await asyncio.wait_for(pages(articles), timeout=120)
+    finally:
+        release.set()
+
+    assert route.call_count == len(urls)
+    assert [a.url for a in out if a.content == TEASER] == [urls[hung_at]]
+    assert sum("Paragraph 11" in a.content for a in out) == len(urls) - 1
+    assert pages.gave_up == 0
+
+
+async def test_downloaded_pages_waiting_for_extraction_are_at_most_the_concurrency(
+    monkeypatch,
+) -> None:
+    real = article_page.page_text
+    lock = threading.Lock()
+    asked = extracted = backlog = 0
+
+    def slow_page_text(markup):
+        nonlocal extracted
+        time.sleep(0.02)
+        with lock:
+            extracted += 1
+        return real(markup)
+
+    def answer(request):
+        nonlocal asked, backlog
+        with lock:
+            asked += 1
+            backlog = max(backlog, asked - extracted)
+        return _html()
+
+    monkeypatch.setattr(article_page, "page_text", slow_page_text)
+    urls = _urls(*(str(i) for i in range(PAGE_CONCURRENCY * 3)))
+    async with respx.mock:
+        route = respx.get(url__startswith="https://pjwu.test/").mock(side_effect=answer)
+        async with _reading([_article(u) for u in urls]) as pages:
+            out = await pages([_article(u) for u in urls])
+
+    assert route.call_count == len(urls)
+    assert all("Paragraph 11" in a.content for a in out)
+    assert backlog <= PAGE_CONCURRENCY
