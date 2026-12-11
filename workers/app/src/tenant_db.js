@@ -77,6 +77,9 @@ const hasTable = (sql, name) =>
 
 // What removes an RSS source, for deleteSource and removeSources alike.
 const DELETE_SOURCE = "DELETE FROM sources WHERE name = ?";
+// A poll's record is kept by a source's name, so a source given an address not polled under that
+// name yet must not inherit another address's failures.
+const FORGET_POLLS = "DELETE FROM feed_health WHERE name = ?";
 
 // A stored setting or config: JSON, as the container's stores write it; the text itself if not.
 const stored = (value) => {
@@ -379,13 +382,14 @@ export class TenantDb extends DurableObject {
     const storage = this.ctx.storage;
     if (!hasTable(storage.sql, "sources")) return { refused: "not_seeded", status: 409 };
     return storage.transactionSync(() => {
-      const held = storage.sql.exec("SELECT type, config FROM sources WHERE name = ?", row.name).toArray()[0];
+      const held = storage.sql.exec("SELECT url, type, config FROM sources WHERE name = ?", row.name).toArray()[0];
       if (held && held.type !== row.type) return { refused: "source_taken", status: 409 };
       if (!held && storage.sql.exec(COUNTED_SOURCES).one().n >= cap) {
         return { refused: "source_cap", status: 409 };
       }
       const config = { ...(held ? stored(held.config) : {}), ...row.config };
       storage.sql.exec(SOURCE_UPSERT, row.name, row.url, row.type, JSON.stringify(config));
+      if (held?.url !== row.url) storage.sql.exec(FORGET_POLLS, row.name);
       return { source: { ...row, config } };
     });
   }
@@ -440,6 +444,7 @@ export class TenantDb extends DurableObject {
         if (added.length && counted + added.length > cap) return { refused: "source_cap", status: 409, held: counted, asked: added.length };
         for (const source of added) {
           storage.sql.exec("INSERT INTO sources (name, url, type, config) VALUES (?, ?, 'rss', ?)", source.name, source.url, JSON.stringify(source.config));
+          storage.sql.exec(FORGET_POLLS, source.name);
         }
         const inOrder = (list) => list.sort((a, b) => a.index - b.index).map(({ index, name, url }) => ({ index, name, url }));
         return { added: inOrder(added), held: inOrder(held) };

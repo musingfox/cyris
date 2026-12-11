@@ -736,6 +736,54 @@ describe("remove_sources", () => {
   });
 });
 
+describe("list_sources, of a feed's polls", () => {
+  const failed = (name, error) =>
+    db("alpha").query("INSERT INTO feed_health (name, consecutive_failures, last_error, last_failed_at) VALUES (?, 1, ?, '2026-12-11T05:00:00.000Z')", [name, error]);
+  const lineOf = (text, name) => text.split("\n").find((line) => line.startsWith(name + " · "));
+
+  it("says why the last poll failed, and nothing of a feed that worked or was not polled", async () => {
+    const token = await issue("alpha");
+    for (const name of ["down", "fine", "new"]) await db("alpha").query(SOURCE_UPSERT, [name, `https://${name}.example/feed`, "rss", "{}"]);
+    await failed("down", "redirect to https://secret.example/key refused:\n" + "x".repeat(400));
+    await failed("fine", "HTTP 503");
+    await db("alpha").query("UPDATE feed_health SET consecutive_failures = 0, last_ok_at = '2026-12-11T06:00:00.000Z' WHERE name = 'fine'");
+
+    const { text } = await list(token);
+
+    const told = ("redirect to https://secret.example/key refused: " + "x".repeat(400)).slice(0, 300);
+    expect(lineOf(text, "down")).toBe(`down · RSS · https://down.example/feed · skim ${t("mcp.source_failing", { error: told })}`);
+    for (const name of ["fine", "new"]) expect(lineOf(text, name)).toBe(`${name} · RSS · https://${name}.example/feed · skim`);
+    expect(logText()).toContain("mcp list_sources");
+    expect(logText()).not.toMatch(/secret\.example|down\.example/);
+  });
+
+  it("holds no failure of another address against a feed put back under its name or moved", async () => {
+    const token = await issue("alpha");
+    const failing = t("mcp.source_failing", { error: "not a readable RSS or Atom feed" });
+    const listed = async () => (await list(token)).text;
+    await add(token, [{ url: "https://blog.example.org/" }]);
+    await failed("blog.example.org", "not a readable RSS or Atom feed");
+    expect(lineOf(await listed(), "blog.example.org")).toContain(failing);
+
+    const asked = await remove(token, ["blog.example.org"]);
+    await remove(token, ["blog.example.org"], codeOf(asked.text));
+    await add(token, [{ url: "https://blog.example.org/feed" }]);
+    expect(lineOf(await listed(), "blog.example.org")).not.toContain(failing);
+
+    await failed("blog.example.org", "not a readable RSS or Atom feed");
+    const row = (url) => ({ name: "blog.example.org", url, type: "rss", config: { lane: "skim" } });
+    await db("alpha").saveSource(row("https://blog.example.org/feed"), CAP);
+    expect(lineOf(await listed(), "blog.example.org")).toContain(failing);
+    await db("alpha").saveSource(row("https://blog.example.org/atom"), CAP);
+    expect(lineOf(await listed(), "blog.example.org")).not.toContain(failing);
+
+    await failed("blog.example.org", "not a readable RSS or Atom feed");
+    await db("alpha").deleteSource("blog.example.org");
+    await db("alpha").saveSource(row("https://blog.example.org/atom"), CAP);
+    expect(lineOf(await listed(), "blog.example.org")).not.toContain(failing);
+  });
+});
+
 describe("list_sources, whatever a row holds", () => {
   it("lists an odd row as it is, and puts no outsider's text on a line of its own", async () => {
     const token = await issue("alpha");

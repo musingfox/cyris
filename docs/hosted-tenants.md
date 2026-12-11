@@ -1738,7 +1738,7 @@ counts, never the query
 
 A token made on or after ADR-0076 also manages sources. `list_sources` takes no argument and answers
 how many sources of the most allowed the tenant has, each one's name, type, address or sender and
-lane, under a line saying the names are outside content, then the onboarding catalog's topics and
+lane, and why its last poll failed when it did, under a line saying the names are outside content, then the onboarding catalog's topics and
 feeds. `add_sources` takes `feeds`, 1 to 30 objects of `url` and an optional `name`: a catalog address is
 stored as the wizard stores that pick, any other under its name or its host, made distinct from the
 names held. A feed whose address is already held, or repeated in the call, is left as it is and

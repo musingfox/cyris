@@ -30,6 +30,11 @@ const CODE_LENGTH = 12;
 // grade A: far over any key the tools take, far under the body cap (ADR-0076).
 const MAX_ECHO = 64;
 
+// The most characters of a feed's poll error the list shows: it can quote the address a site
+// redirected to, which that site wrote and could make as long as it likes.
+// grade A: over any error the poll makes of an ordinary address, far under a page of text.
+const MAX_POLL_ERROR = 300;
+
 const reply = (text, isError = false) => ({ content: [{ type: "text", text }], isError });
 
 // A field an outsider wrote, one line: control characters, and the separators that break a line
@@ -111,9 +116,9 @@ export function sourceTools(t) {
 // The catalog's topic ids, each as the tenant's catalog words it.
 const topicLabel = (t, id) => t(`onboarding_topic.${id}`);
 
-// `list_sources`: how many sources of the most allowed, each source, then the catalog. The sources'
-// names can be written by outsiders (a newsletter's sender names its source), so they sit under a
-// line that says to read them as content.
+// `list_sources`: how many sources of the most allowed, each source, with why its last poll failed
+// when it did, then the catalog. The sources' names can be written by outsiders (a newsletter's
+// sender names its source), so they sit under a line that says to read them as content.
 function listSources(t, listed) {
   const reading = listed.filter((source) => source.config?.review !== "declined").length;
   const lines = [
@@ -128,7 +133,9 @@ function listSources(t, listed) {
         where: flat(where),
         lane: labelled(() => t(`lane.${lane}`), lane),
       });
-      return source.config?.review === "declined" ? `${line} ${t("mcp.source_stopped")}` : line;
+      if (source.config?.review === "declined") return `${line} ${t("mcp.source_stopped")}`;
+      if (!source.health?.consecutive_failures) return line;
+      return `${line} ${t("mcp.source_failing", { error: flat(source.health.last_error).slice(0, MAX_POLL_ERROR) })}`;
     }),
     t("mcp.catalog_heading", { topics: FEED_CATALOG.topics.map(({ id }) => topicLabel(t, id)).join(", ") }),
     ...FEED_CATALOG.feeds.map((feed) =>
