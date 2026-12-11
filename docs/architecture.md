@@ -368,7 +368,10 @@ error the reader is not shown
 
 Votes cast on the published digest go to the promote Worker's KV and are drained at each digest
 run, which is what turns a click into a `triaged_at` stamp; a local install applies each vote as
-it is cast ([ADR-0044](decisions/0044-a-local-install-takes-votes.md)). A vote on a grouped item
+it is cast ([ADR-0044](decisions/0044-a-local-install-takes-votes.md)). The promote Worker refuses a
+vote whose `url` is not an http, https or `newsletter:` URL, and a sync that still finds an entry it
+cannot read applies the rest, logs why and acknowledges that entry by its `url`
+(`sync_promotions`), so one bad entry cannot stop later votes. A vote on a grouped item
 posts once for every URL in the group, so rows stamped at one instant may be one judgment.
 **`record_votes` writes each verdict and its stamp in one statement**, because a run landing
 between a verdict and its stamp would replace the verdict, and the stamp would then freeze the
