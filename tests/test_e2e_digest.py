@@ -708,18 +708,23 @@ def _llm_calls(records: list[dict]) -> list[tuple[str, list[str]]]:
 def test_each_llm_call_names_its_kind_and_the_articles_it_was_given(receipts) -> None:
     calls = by_route(receipts.records, "gemini_generate")
     kinds = [c["llm"]["kind"] for c in calls]
-    assert kinds == ["scoring", "filter", "sand_line", "summarize", "summarize"]
+    # Summarize runs beside the filter and the sand line, on the read lane's pages as they
+    # arrive, so its calls may reach the proxy anywhere after scoring's.
+    assert [k for k in kinds if k != "summarize"] == ["scoring", "filter", "sand_line"]
+    assert kinds[0] == "scoring" and kinds.count("summarize") == 2
     # Sorted, not sets: an article listed twice must show. The order within a prompt
     # is the store's, which no setting decides.
-    given = [sorted(titles) for _, titles in _llm_calls(receipts.records)]
-    assert given[:2] == [
+    given: dict[str, list[list[str]]] = {}
+    for kind, titles in _llm_calls(receipts.records):
+        given.setdefault(kind, []).append(sorted(titles))
+    assert [*given["scoring"], *given["filter"]] == [
         sorted(TITLE[k] for k in ("a1", "a2", "b1", "b2", "l1", "l2", "f1", "f2")),
         sorted(TITLE.values()),
     ]
     # One call for every sand topic, each listed by its heading.
-    assert given[2] == [CLUSTER["heading"]]
+    assert given["sand_line"] == [[CLUSTER["heading"]]]
     # One call per topic group, in the order the store returns the window.
-    assert sorted(given[3:5]) == sorted(
+    assert sorted(given["summarize"]) == sorted(
         [
             sorted(TITLE[k] for k in ("a1", "a2", "b1", "b2")),
             sorted(TITLE[k] for k in ("l1", "l2")),
