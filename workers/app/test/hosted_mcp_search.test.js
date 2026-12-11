@@ -205,6 +205,7 @@ describe("search_articles in tools/list", () => {
     expect(tools.map((listed) => listed.name).slice(0, 2)).toEqual(["get_digest", "search_articles"]);
     expect(tool.title).toBe(t("mcp.search_title"));
     expect(tool.description).toBe(t("mcp.search_description", { max: String(MAX_RESULTS) }));
+    for (const says of ["any page they link to", "follow next_until", "not found in what was searched", "spoken"]) expect(tool.description).toContain(says);
     expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(tool.inputSchema).toMatchObject({
       type: "object",

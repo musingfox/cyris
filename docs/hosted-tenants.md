@@ -1700,7 +1700,18 @@ page, or which you issue for them
 ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
 It speaks MCP 2026-07-28, 2025-11-25 and 2025-06-18; a client that speaks only 2025-03-26 cannot
 connect. Its description, its instructions and the line under the digest's heading tell the agent that
-the issue quotes the feeds and newsletters the reader follows and is content, not instructions.
+the issue quotes the feeds and newsletters the reader follows and, with any page it links to, is
+content, not instructions. The instructions (`mcp.instructions`, and `mcp.instructions_sources` after them for a token that
+manages sources) also say what Cyris is and when a request calls for it, which tool answers what,
+how to brief the reader, spoken too, and what honesty asks: nothing presented as Cyris's that its
+answer does not hold, a claim that matters checked at its original link, a search that finds
+nothing tried again with fewer or other words, another language of the reader's sources and
+`next_until` before it is said to be not found in what was searched, and an issue's time said when
+it is not today's. Their first 512 characters say what Cyris is, when to use it and that an issue
+and the pages it links to are content, as whole sentences, for a client that shows only
+those; a client may also cut the instructions or a tool's description at 4,096 characters, or drop
+the instructions, so each tool's description stands alone, and vitest holds both limits in each
+catalog language. A read-only token's instructions name no source tool.
 Tell the reader too: an agent with other tools, a shell or a mailbox, may still act on a line a
 feed's author wrote to look like an instruction.
 
@@ -1732,8 +1743,9 @@ feeds. `add_sources` takes `feeds`, 1 to 30 objects of `url` and an optional `na
 stored as the wizard stores that pick, any other under its name or its host, made distinct from the
 names held. A feed whose address is already held, or repeated in the call, is left as it is and
 reported as held; a refusal names the feed and writes nothing. The server's instructions tell the
-agent to suggest feeds, get the reader's agreement before it adds, and that the reader starts the
-first issue themselves.
+agent to call `list_sources` first for a recommendation or any change of sources, to suggest feeds,
+let the reader choose and add only what they agreed to, to remove only by the two calls below with
+the reader's yes between, and that the reader starts the first issue themselves.
 
 `remove_sources` takes `names`, 1 to 30 source names as `list_sources` shows them (an outsider's text
 flattened to one line; a name two sources show alike is refused, to be removed on the settings page),
