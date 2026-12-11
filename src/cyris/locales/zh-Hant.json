@@ -1128,6 +1128,7 @@
   "settings.loading_settings": {"text": "正在載入設定…", "source": "Loading settings…"},
   "settings.loading_sources": {"text": "正在載入來源…", "source": "Loading sources…"},
   "settings.loading_topics": {"text": "正在載入主題…", "source": "Loading topics…"},
+  "settings.max_value": {"text": "上限為 {$max}。", "source": "At most {$max}."},
   "settings.missing_notice": {
     "text": "尚未設定：{$labels}。儲存之前，下一期不會產生。",
     "source": "Not set yet: {$labels}. The next run stops until they are saved."

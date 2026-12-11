@@ -230,6 +230,8 @@ PROBE_VALUES = {key: _PROBE_VALUES[key] for key in GRADE_D_KEYS}
 # The page's words as the catalog of the stored language gives them, so a check reads
 # what the page says in the language its fixture stores, not an English literal.
 PAGE = translator(PROBE_VALUES["digest.output_language"])
+# The maximum line each cap in `capped-fields-say-their-most-in-words` has, by the cap.
+MAXIMA_WORDS = {n: PAGE("settings.max_value", max=n) for n in (400, 1000, 2000, 4000)}
 # The words a failed hours save puts before its error.
 HOURS_NOT_SAVED = json.dumps(PAGE("settings.hours_not_saved", error=""))
 
@@ -4119,6 +4121,46 @@ CHECKS += [
             expect(!cap.hasAttribute("max"), `max: ${cap.max}`);
         """,
         sabotage="""$("#max-articles").max = "400";""",
+    ),
+    Check(
+        id="capped-fields-say-their-most-in-words",
+        fixture="writable",
+        path="/settings#pipeline",
+        preload=answer_settings(
+            "data.limits = {...data.limits, max_articles_per_digest_max: 400, "
+            'max_values: {"vote_similarity.max_seeds": 1000, '
+            '"digest.scoring_snippet_length": 4000, '
+            '"digest.summarize_snippet_length": 4000, '
+            '"digest.filter_snippet_length": 2000}};'
+        ),
+        act="await settingsLoaded();",
+        script=f"""
+            const most = {{"max-articles": 400, "vote-seeds": 1000, "scoring-snippet": 4000,
+              "summarize-snippet": 4000, "filter-snippet": 2000}};
+            const words = {json.dumps(MAXIMA_WORDS)};
+            for (const [id, cap] of Object.entries(most)) {{
+              const line = $(`#${{id}}-max`);
+              expect(line && line.textContent === words[cap], `${{id}}: ${{line?.textContent}}`);
+              expect($(`#${{id}}`).getAttribute("aria-describedby").split(" ").includes(line.id),
+                `${{id}} is not described by its maximum`);
+            }}
+        """,
+        sabotage_preload=answer_settings(
+            "data.limits = {...data.limits, max_articles_per_digest_max: 400, max_values: null};"
+        ),
+    ),
+    Check(
+        id="uncapped-fields-show-no-maximum",
+        fixture="writable",
+        path="/settings#pipeline",
+        act="await settingsLoaded();",
+        script="""
+            const lines = [...document.querySelectorAll('[id$="-max"]')].map((el) => el.id);
+            expect(lines.length === 0, `maxima shown: ${lines}`);
+        """,
+        sabotage_preload=answer_settings(
+            'data.limits = {...data.limits, max_values: {"digest.scoring_snippet_length": 4000}};'
+        ),
     ),
     Check(
         id="locked-model-promises-no-call",

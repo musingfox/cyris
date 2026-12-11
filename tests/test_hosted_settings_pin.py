@@ -5,8 +5,8 @@ A tenant's reader writes its settings on the hosted Worker, which refuses these 
 but the run container can write any row of its own database through its gateway. So the run's
 settings load pins them, whatever the rows say: the provider and model the hosted policy names,
 the operator's Workers AI embedder and the policy's vote order (ADR-0049), every notify target
-blank, and an article cap above the policy's clamped to it. A self-hosted load reads its rows as it
-always has.
+blank, and an article cap, or a seed count or snippet length, above the policy's clamped to it. A
+self-hosted load reads its rows as it always has.
 """
 
 from pathlib import Path
@@ -212,31 +212,65 @@ def test_two_tenants_each_run_on_the_settings_and_sources_they_saved(
 
 
 # The largest whole number the Worker takes (a JS safe integer), and the least it refuses that JSON
-# writes with an exponent: the first is read back by the run as the int it was, the second as a
-# float config.py refuses.
+# writes with an exponent: the first is above every cap, so the run takes the cap in its place; the
+# second is read back as a float config.py refuses.
 LARGEST_TAKEN = 2**53 - 1
 SMALLEST_FLOAT_WRITTEN = 1e21
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "vote_similarity.max_seeds",
-        "digest.scoring_snippet_length",
-        "digest.summarize_snippet_length",
-        "digest.filter_snippet_length",
-    ],
-)
-def test_the_largest_whole_number_the_worker_takes_is_one_the_run_loads(
+@pytest.mark.parametrize("key", POLICY["max_values"])
+def test_the_largest_whole_number_the_worker_takes_runs_as_the_cap(
     key: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     table, field = TUNING[key][1]
 
     cfg = _hosted_load(tmp_path, monkeypatch, **{key: LARGEST_TAKEN})
 
-    assert getattr(getattr(cfg.app, table), field) == LARGEST_TAKEN
+    assert getattr(getattr(cfg.app, table), field) == POLICY["max_values"][key]
     with pytest.raises(ValueError):
         validate_setting(key, SMALLEST_FLOAT_WRITTEN)
+
+
+CAPPED = {
+    "digest.max_articles_per_digest": POLICY["max_articles_per_digest"],
+    **POLICY["max_values"],
+}
+
+
+@pytest.mark.parametrize("key", CAPPED)
+def test_a_value_above_its_cap_is_the_cap_and_the_stored_row_is_not_changed(key: str) -> None:
+    stored = {key: CAPPED[key] + 1}
+
+    pinned = pin_tenant_settings(stored)
+
+    assert pinned[key] == CAPPED[key]
+    assert stored == {key: CAPPED[key] + 1}
+
+
+@pytest.mark.parametrize("key", CAPPED)
+@pytest.mark.parametrize("offset", [0, -1])
+def test_a_value_at_or_under_its_cap_is_its_own(key: str, offset: int) -> None:
+    assert pin_tenant_settings({key: CAPPED[key] + offset})[key] == CAPPED[key] + offset
+
+
+@pytest.mark.parametrize("key", CAPPED)
+def test_a_capped_key_with_no_row_gets_none(key: str) -> None:
+    assert key not in pin_tenant_settings({})
+
+
+@pytest.mark.parametrize("key", CAPPED)
+@pytest.mark.parametrize("invalid", ["many", 0, -5, 1.5, None])
+def test_a_value_the_rule_refuses_is_left_for_the_load_to_report(key: str, invalid) -> None:
+    assert pin_tenant_settings({key: invalid})[key] == invalid
+
+
+def test_a_cap_over_one_key_leaves_the_other_keys_alone() -> None:
+    pinned = pin_tenant_settings(
+        {"vote_similarity.max_seeds": 10**6, "digest.scoring_snippet_length": 1500}
+    )
+
+    assert pinned["vote_similarity.max_seeds"] == POLICY["max_values"]["vote_similarity.max_seeds"]
+    assert pinned["digest.scoring_snippet_length"] == 1500
 
 
 def test_a_cap_the_rule_refuses_is_left_for_the_load_to_report() -> None:

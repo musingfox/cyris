@@ -616,6 +616,7 @@
   "settings.loading_settings": "Loading settings…",
   "settings.loading_sources": "Loading sources…",
   "settings.loading_topics": "Loading topics…",
+  "settings.max_value": "At most {$max}.",
   "settings.missing_notice": "Not set yet: {$labels}. The next run stops until they are saved.",
   "settings.model_hint_call": "Saving makes one real call to the provider first, so a typo is rejected here.",
   "settings.model_hint_none": "No model is called.",

@@ -252,8 +252,7 @@ function render() {
     else if (neededHours().includes(select)) select.prepend(new Option(t("settings.not_set"), "", true, true));
     else select.value = "";
   });
-  const cap = state.limits.max_articles_per_digest_max;
-  if (cap != null) $("max-articles").max = String(cap);
+  showMaxima();
   fillLanguages($("output-language"), state.languages, values["digest.output_language"]);
   fillTimezones($("timezone"), values["general.timezone"]);
   // A select would otherwise show its first option for a missing value. A missing
@@ -283,6 +282,27 @@ function render() {
   updateDependencies();
   markPlanHours();
   markLocked();
+}
+
+// Each key the edition caps, `limits.max_articles_per_digest_max` and `limits.max_values`, bounds its
+// control and says its most in words, in the small role below it, which is the control's
+// description. An edition with no caps answers null for each, and its page shows no maximum.
+function showMaxima() {
+  const caps = {
+    "digest.max_articles_per_digest": state.limits.max_articles_per_digest_max,
+    ...state.limits.max_values,
+  };
+  for (const [key, cap] of Object.entries(caps)) {
+    if (cap == null) continue;
+    const control = $(FIELDS[key].controls[0]);
+    control.max = String(cap);
+    const line = document.createElement("p");
+    line.className = "small";
+    line.id = `${control.id}-max`;
+    line.textContent = t("settings.max_value", {max: cap});
+    control.after(line);
+    describe(control, line.id, true);
+  }
 }
 
 // The hours the reader's plan holds: an hour past `limits.digest_times_max` is disabled, with the

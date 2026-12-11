@@ -382,7 +382,7 @@ describe("GET /api/settings on the hosted Worker", () => {
     expect(data.missing.filter((key) => !(key in data.locked))).toEqual([]);
   });
 
-  it("names the tenant's limits: the registry's most digest times, and the policy's article cap", async () => {
+  it("names the tenant's limits: the registry's most digest times, and the policy's article cap and caps", async () => {
     const session = await signIn();
 
     const one = await (await call("/api/settings", { session })).json();
@@ -390,6 +390,7 @@ describe("GET /api/settings on the hosted Worker", () => {
     const two = await (await call("/api/settings", { session })).json();
 
     expect(one.limits).toEqual(CASES.editions.hosted.limits);
+    expect(one.limits.max_values).toEqual(POLICY.max_values);
     expect(two.limits).toEqual({ ...CASES.editions.hosted.limits, digest_times_max: 2 });
   });
 

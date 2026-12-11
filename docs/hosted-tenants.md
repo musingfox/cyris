@@ -1630,7 +1630,7 @@ To check it on a trial tenant, after a deploy that built the page:
 5. As the operator, read it back: `POST /hosted/tenants/alpha/query` with `{"sql": "SELECT value
    FROM settings WHERE key = 'digest.output_language'"}` answers `"zh-Hant"`, and the same query for
    `general.digest_schedule` answers the new hour, the registry's schedule copied into the tenant.
-6. Open Pipeline: Articles per run refuses a value past 400.
+6. Open Pipeline: Articles per run refuses a value past 400, and says `At most 400.` below the field.
 7. Open Sources and add one feed: alpha's report as the operator lists it in its `sources`. A feed
    whose host is an IP literal (in any spelling the URL parser reads as an address), `localhost`, a
    `.localhost`, `.local`, `.internal` or `.arpa` name, either of this Worker's hosts or any

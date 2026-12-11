@@ -87,6 +87,18 @@ async def test_a_server_the_cli_starts_answers_the_self_hosted_edition() -> None
     assert data["limits"] == edition["limits"]
 
 
+def test_the_hosted_edition_names_the_policys_caps_and_the_self_hosted_one_none() -> None:
+    policy = json.loads((ROOT / "workers/app/src/hosted_settings_policy.json").read_text("utf-8"))
+    editions = CASES["editions"]
+
+    assert editions["hosted"]["limits"]["max_values"] == policy["max_values"]
+    assert (
+        editions["hosted"]["limits"]["max_articles_per_digest_max"]
+        == (policy["max_articles_per_digest"])
+    )
+    assert editions["self_hosted"]["limits"]["max_values"] is None
+
+
 def test_the_hosted_edition_locks_only_settings_for_one_of_the_two_reasons() -> None:
     """The constructor refuses any other key or reason, so the hosted locks are well formed."""
     TriageServer(locked=HOSTED_LOCKS)
