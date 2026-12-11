@@ -2,8 +2,8 @@
 // in a header (ChatGPT's connector takes only OAuth or none). It adds to the bearer and replaces
 // nothing: a grant opens what a token that manages sources opens, get_digest, search_articles,
 // list_sources, add_sources and remove_sources, and it never issues, reads or rotates the tenant's
-// MCP token. Why, and why a grant
-// lives no longer than the sign-in that approved it: docs/decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md;
+// MCP token. Why: docs/decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md; how long a
+// grant lives and what ends it: docs/decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md;
 // why a client may also register itself: docs/decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md.
 // No workerd-only imports of its own: vitest runs this under Node, the library's through the stub.
 //
@@ -13,15 +13,15 @@
 //   GET  /.well-known/oauth-authorization-server      RFC 8414 metadata (the library's)
 //   POST /oauth/register                               RFC 7591 dynamic client registration (the library's)
 //   POST /oauth/token                                  code exchange with PKCE, refresh, revocation (the library's),
-//                                                      each held to the approving session as /mcp is
+//                                                      each held to its tenant's connection stamp as /mcp is
 //   GET  /authorize?<request>                          the consent page, to a live session of an active tenant
 //   POST /authorize  {handle, decision}                the reader's answer
 // /oauth/token, /oauth/register and /authorize are limited per client address by OAUTH_LIMIT
 // (wrangler.hosted.toml).
 //
 // The library (@cloudflare/workers-oauth-provider) owns discovery, PKCE, codes and tokens, and keeps
-// them in OAUTH_KV. Cyris owns who: the tenant and the session come from the registry, never from
-// anything the client sends, and every request with a grant asks the registry again.
+// them in OAUTH_KV. Cyris owns who: the tenant and its connection stamp come from the registry, never
+// from anything the client sends, and every request with a grant asks the registry again.
 
 import { AuthorizationError, CimdFetchError, OAuthAuthorizationServer, OAuthError, OAuthResourceServer } from "@cloudflare/workers-oauth-provider";
 import { READER_HOST } from "./hosted_hosts.js";
@@ -29,7 +29,7 @@ import { AUTHORIZE_PATH, STYLE } from "./hosted_login.js";
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { MCP_PATH } from "./hosted_mcp.js";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
-import { SESSION_TTL_MS, clearedSessionCookie, crossSite, newToken, sameText } from "./hosted_session.js";
+import { clearedSessionCookie, crossSite, newToken, sameText } from "./hosted_session.js";
 import { CATALOGS, translator } from "./hosted_settings.js";
 import { acceptedCatalogTag } from "./hosted_settings_rules.js";
 import { tenantRegistry } from "./tenant_registry.js";
@@ -64,10 +64,14 @@ export const OAUTH_LIMITED_PATHS = new Set([TOKEN_PATH, REGISTER_PATH, AUTHORIZE
 // whatever the caller sends.
 export const limitKey = (request) => `${new URL(request.url).pathname} ${request.headers.get("CF-Connecting-IP") ?? ""}`;
 
-// How long a grant's refresh token lasts. A grant opens nothing once the session that approved it
-// ends, and no session outlives SESSION_TTL_MS, so a longer one would only keep dead grants in KV.
-// grade A: a session's own lifetime (ADR-0033, ADR-0084).
-export const GRANT_TTL_SECONDS = SESSION_TTL_MS / 1000;
+// How long a grant lasts with no refresh: from its approval, and again from each refresh.
+// grade A: the owner's bound on an idle AI tool (ADR-0088).
+const GRANT_IDLE_DAYS = 90;
+const GRANT_IDLE_SECONDS = GRANT_IDLE_DAYS * 24 * 60 * 60;
+// How long a registered client's record lasts. The library renews it only on a token request past
+// half of that, so a term under twice a grant's could take the client from under a live grant.
+// grade A: the least that never ends a grant early (ADR-0088).
+const REGISTRATION_SECONDS = 2 * GRANT_IDLE_SECONDS;
 
 // The cookie that holds an authorization request while its reader signs in: the request's query,
 // on this host alone, for long enough to ask for a sign-in link and open it. The mailed link names
@@ -88,10 +92,10 @@ const servers = new Map();
 // the Worker has no OAUTH_KV or no reader host. Built once per host and isolate. CIMD is on, with no
 // last good copy of a document kept in KV, since anyone may name a document at /oauth/token.
 // Dynamic client registration is on too, for clients without CIMD (Gemini's web app, grok.com),
-// under the library's own redirect rules and its default lifetime for a registered client; a
-// client's record names no reader, and a grant is made only at a reader's consent (ADR-0085). A code
-// exchange and a refresh are held to the approving session (`grantRefusal`): one whose session has
-// ended is refused and its grant revoked, and one whose tenant is not active is refused for now.
+// under the library's own redirect rules; a client's record names no reader, and a grant is made
+// only at a reader's consent (ADR-0085). A code exchange and a refresh are held to the tenant's
+// connection stamp (`grantRefusal`): one that no longer matches is refused and its grant revoked,
+// and one whose tenant is not active is refused for now.
 export function oauthServer(env) {
   const host = env[READER_HOST];
   if (!env[OAUTH_KV] || !host) return null;
@@ -107,10 +111,12 @@ export function oauthServer(env) {
       scopesSupported: [MCP_SCOPE],
       clientIdMetadataDocumentEnabled: true,
       clientIdMetadataDocumentFallback: false,
-      refreshTokenTTL: GRANT_TTL_SECONDS,
+      refreshTokenTTL: GRANT_IDLE_SECONDS,
+      refreshTokenIdleTTL: GRANT_IDLE_SECONDS,
+      clientRegistrationTTL: REGISTRATION_SECONDS,
       tokenExchangeCallback: async ({ props, env }) => {
-        const refused = await grantRefusal(props, (sessionHash) => tenantRegistry(env).session(sessionHash));
-        if (refused === ENDED) throw new OAuthError("invalid_grant", { description: "the sign-in that allowed this connection has ended" });
+        const refused = await grantRefusal(props, (tenant, stamp) => tenantRegistry(env).connectionStatus(tenant, stamp));
+        if (refused === ENDED) throw new OAuthError("invalid_grant", { description: "this connection has ended; connect again" });
         if (refused === INACTIVE) throw new OAuthError("temporarily_unavailable", { description: "the account is not active now" });
       },
     });
@@ -135,25 +141,25 @@ const ENDED = "ended";
 const INACTIVE = "inactive";
 
 // Why a grant's `props` open nothing now, or null when they open their tenant: ENDED when the
-// session that approved it is over or bound to another tenant than the grant names, which no later
-// request mends; INACTIVE when its tenant is not active, which a resume or a cancel does.
-// `session(sessionHash)` is the registry's live session, never a cached one.
-async function grantRefusal(props, session) {
-  const { tenant, session: sessionHash } = props ?? {};
-  if (typeof tenant !== "string" || typeof sessionHash !== "string") return ENDED;
-  const live = await session(sessionHash);
-  if (!live || live.tenant_id !== tenant) return ENDED;
-  return live.status === ACTIVE ? null : INACTIVE;
+// tenant no longer holds the stamp the grant carries, or it carries none, as one from before
+// ADR-0088, which no later request mends; INACTIVE when its tenant is not active, which a resume or
+// a cancel does. `connection(tenant, stamp)` is the registry's `connectionStatus`, never cached.
+async function grantRefusal(props, connection) {
+  const { tenant, stamp } = props ?? {};
+  if (typeof tenant !== "string" || typeof stamp !== "string") return ENDED;
+  const status = await connection(tenant, stamp);
+  if (status === null) return ENDED;
+  return status === ACTIVE ? null : INACTIVE;
 }
 
 // What a grant's token opens at /mcp: `{tenant, manages_sources}`, what a token that manages sources
 // opens, while `grantRefusal` finds nothing against it; else null. `validate(token)` is the
-// library's check of the token for /mcp, and `session(sessionHash)` the registry's live session,
-// both read on every request and never cached.
-export async function grantTenant(token, { validate, session }) {
+// library's check of the token for /mcp, and `connection(tenant, stamp)` the registry's
+// `connectionStatus`, both read on every request and never cached.
+export async function grantTenant(token, { validate, connection }) {
   const checked = await validate(token);
   if (!checked?.scope?.includes(MCP_SCOPE)) return null;
-  if (await grantRefusal(checked.props, session)) return null;
+  if (await grantRefusal(checked.props, connection)) return null;
   return { tenant: checked.props.tenant, manages_sources: true };
 }
 
@@ -218,7 +224,8 @@ function resumedQuery(request) {
   return null;
 }
 
-// Answers /authorize. `deps`: `api`, the library's helpers (`getOAuthApi`); `session`, the registry's
+// Answers /authorize. `deps`: `api`, the library's helpers (`getOAuthApi`); `connect(sessionHash)`,
+// the registry's `connectionStamp`; `session`, the registry's
 // live session for the request or null, its tenant's status with it, `sessionHash`, its key, and
 // `formToken`, the session's form token (hosted_session.js), which the consent form carries back, so
 // an answer is taken only from the session the card was shown to; `stale`, whether the request
@@ -313,7 +320,7 @@ async function consentPage(request, { api, session, formToken }, t, tag) {
     t("oauth.can"),
     t("oauth.cannot"),
     t("oauth.account", { email: session.email }),
-    t("oauth.lasts"),
+    t("oauth.lasts", { days: String(GRANT_IDLE_DAYS) }),
   ].filter(Boolean);
   const body =
     lines.map((line) => `<p>${escape(line)}</p>`).join("") +
@@ -324,10 +331,10 @@ async function consentPage(request, { api, session, formToken }, t, tag) {
   return page(t, tag, t("oauth.title", { client }), body, { headers: consent.headers, formTarget: new URL(described.redirectUri).origin });
 }
 
-// The reader's answer. Allowed, the grant names the session's tenant and the session itself, and
+// The reader's answer. Allowed, the grant names the session's tenant and its connection stamp, and
 // nothing that holds the reader's address: its user is an opaque value made for it alone, which the
 // library writes into its keys and tokens. Denied, the client is told so.
-async function answerConsent(request, { api, session, sessionHash, formToken, log }, expired) {
+async function answerConsent(request, { api, connect, session, sessionHash, formToken, log }, expired) {
   const form = new URLSearchParams(await request.text().catch(() => ""));
   const handle = form.get("handle") ?? "";
   if (!sameText(form.get("form") ?? "", formToken)) return expired();
@@ -337,12 +344,14 @@ async function answerConsent(request, { api, session, sessionHash, formToken, lo
       return redirect(denied.redirectTo, denied.headers);
     }
     const approved = await api.approveConsent(request, handle, { scope: [MCP_SCOPE] });
+    const props = await connect(sessionHash);
+    if (!props) return expired();
     const { redirectTo } = await api.completeAuthorization({
       request: approved.request,
       userId: newToken(),
       metadata: {},
       scope: [MCP_SCOPE],
-      props: { tenant: session.tenant_id, session: sessionHash },
+      props,
     });
     log("oauth grant", { tenant: session.tenant_id, client: approved.request.clientId });
     return redirect(redirectTo, approved.headers);

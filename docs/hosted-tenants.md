@@ -159,22 +159,24 @@ These hold whatever a step below does; the code named with each is where it is e
   ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). A browser's request from another site is refused 403,
   a body over 64 KiB 413, and a tenant past 60 calls a minute 429 (`workers/app/src/hosted_mcp.js`,
   [ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
-- **An OAuth grant opens one tenant, for as long as the sign-in that approved it.** Only a live
+- **An OAuth grant opens one tenant, until 90 days idle or its reader signs out of all devices.** Only a live
   session of an active tenant is shown the consent page at `/authorize`, and an answer is taken only
   from that session, in the browser the page was shown in, with its form token. The grant names that
-  session and its tenant, never anything the client sent, and every `/mcp` request with its token
-  asks the registry for the session: signed out, taken off the tenant, paused, pending deletion or
-  deleted, it is refused with the same 401 as a bad token. Its refresh at `/oauth/token` asks the
-  same: a grant whose session ended is refused and revoked, and one whose tenant is not active is
-  refused until it is. It opens what a token that manages sources opens, `get_digest`,
+  session's tenant and the tenant's connection stamp, a random value in the registry, never anything
+  the client sent, and every `/mcp` request with its token asks the registry whether the tenant still
+  holds that stamp: its reader signed out of all devices or taken off the tenant, or the tenant paused,
+  pending deletion or deleted, it is refused with the same 401 as a bad token. Signing out of one browser does not
+  end it. Its refresh at `/oauth/token` asks the same: a grant whose stamp is gone is refused and
+  revoked, and one whose tenant is not active is refused until it is. It opens what a token that manages sources opens, `get_digest`,
   `search_articles`, `list_sources`, `add_sources` and `remove_sources`, and it never issues, reads or replaces the MCP token. Clients
   register by a Client ID Metadata Document, of which no copy is kept, or at `/oauth/register`,
-  which keeps a record of the client alone, naming no reader, for 90 days from its last renewal; a
+  which keeps a record of the client alone, naming no reader, for 180 days from its last renewal; a
   registered client's name is shown as unverified. `/oauth/token`, `/oauth/register` and
   `/authorize` answer anyone, so each is limited per client address, 30 a minute per Cloudflare
   location, by the `OAUTH_LIMIT` binding, and past it answers 429 (`workers/app/src/hosted_oauth.js`,
   [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md),
-  [ADR-0085](decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md)).
+  [ADR-0085](decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md),
+  [ADR-0088](decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md)).
 - **A run container holds no credential and no binding**, no model key or Cloudflare token among
   them. It reaches its own tenant's object, your alert webhook, its spend ledger and its model only
   through the gateways its run object registers before every start, each bound to that tenant and
@@ -1420,7 +1422,8 @@ The settings page's Account category, on the hosted page alone
   pressed, it downloads the tenant's database as the daily backup exports it: every issue's
   content, the pages of the last 14 days' issues only, and none of the RSS buffer's rows
   (ADR-0066).
-- **Sign out of all devices** ends every session of the tenant at once.
+- **Sign out of all devices** ends every session of the tenant at once, and with them its MCP token and
+  every AI tool's OAuth connection ([ADR-0088](decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md)).
 - **Delete account** mails a link the same way. Once pressed, the tenant is `pending_deletion` for
   `deletion_grace_days` (14) days (*What the Worker refuses*), the reader is mailed the day it is due
   and how to cancel, and again `deletion_reminder_days` (3) days before it. The hourly tick then
@@ -1858,8 +1861,9 @@ the tenant, and no token. These are not in the audit log, which records your acc
    from the page's `Copy URL`. On a Team or Enterprise plan an Owner adds it, and the Free
    plan allows one; the page says so under the steps.
    The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's
-   digest, and it should answer with the issue the reader's `/` shows. The grant ends with the
-   sign-in that allowed it (ADR-0084); Claude then shows Connect again.
+   digest, and it should answer with the issue the reader's `/` shows. The grant outlives the
+   sign-in that allowed it, until 90 idle days or a sign-out of all devices (ADR-0088); Claude then
+   shows Connect again.
 4. Check what it refuses. Another tenant's token reads only its own tenant's issues, whatever the
    arguments say. An argument other than `at` (`date`, `time`, `period`) and an `at` that is not an
    ISO 8601 date-time are tool errors that say what the tool takes. An `at` before alpha's first
@@ -1875,7 +1879,8 @@ the tenant, and no token. These are not in the audit log, which records your acc
 
 `scripts/hosted.sh mcp-revoke alpha` revokes the token, and it opens nothing from its next request.
 `scripts/hosted.sh revoke alpha EMAIL`, which takes the reader off the tenant, revokes it too, so a
-reader invited next does not inherit it, and `delete-tenant` removes it with the tenant. A paused
+reader invited next does not inherit it, as the reader's own *Sign out of all devices* does, and
+`delete-tenant` removes it with the tenant. A paused
 tenant keeps its token and it opens nothing until the tenant is active again. One whose reader's
 deletion is pending keeps it in the same way, so a cancel opens it again. A tenant's calls are
 limited to 60 a minute per Cloudflare location by the `MCP_LIMIT` binding
@@ -1912,20 +1917,23 @@ The first names the metadata URL; the second names `READER_URL` as its authoriza
 `registration_endpoint: READER_URL/oauth/register`. A Worker deployed without `OAUTH_KV` answers
 the last two 404 and the first `Bearer realm="cyris"` alone.
 
-A grant lasts as long as the reader's sign-in in the browser that approved it, at most 14 days:
-signing out there, *Sign out of every device*, taking the reader off the tenant, pausing it, a
-pending deletion and `delete-tenant` each end it at its next call and its next refresh (a pause or
-a pending deletion only until it is over), and the tool asks the reader to connect again. There is no route to list or revoke one grant; those are the ways. Workers Logs has
+A grant lasts until it goes 90 days without a refresh
+([ADR-0088](decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md)).
+*Sign out of all devices*, taking the reader off the tenant, pausing it, a pending deletion and
+`delete-tenant` each end it at its next call and its next refresh (a pause or a pending deletion
+only until it is over), and the tool asks the reader to connect again; signing out of one browser
+does not. There is no route to list or revoke one grant; those are the ways, and each ends all of
+the tenant's. Workers Logs has
 an `oauth grant` line with the tenant and the client's id for each approval, `oauth authorize
 refused` with the tenant and the reason for a request the page refused, and the library's own
 `OAuth error response` warnings from the token endpoint, among them a refresh refused because the
-sign-in ended. None holds a token or an address. A 429 from `/oauth/token` that readers report is
+connection ended. None holds a token or an address. A 429 from `/oauth/token` that readers report is
 `OAUTH_LIMIT`: many readers' refreshes from one tool's servers share its count, and anyone with a
 ChatGPT workspace can use that count up with made-up codes. At the live test, note from how many
 addresses ChatGPT's token requests come (`CF-Connecting-IP` of `/oauth/token` in Workers Logs'
 invocation records), and whether the limit is ever reached. `/oauth/register` has a count of its
 own per address, which grok.com's registrations share; anyone can register a client, and each
-registration is a KV write that lasts 90 days unless the client is used.
+registration is a KV write that lasts 180 days unless the client is used.
 `OAUTH_KV` is in no backup, so a restored tenant's reader connects again.
 
 ### Waitlist
@@ -2158,8 +2166,8 @@ with them. Its export is the record of what to re-enter. Read it with `backup_to
 - `invite` each member again, which mails each reader a new link; a tenant takes one, and a
   second is refused (ADR-0060).
 
-What cannot be re-entered: sessions, sign-in links, the vote key, spend and the audit log. Readers sign in
-again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
+What cannot be re-entered: sessions, sign-in links, MCP tokens, AI tools' connections, the vote key,
+spend and the audit log. Readers sign in again, connect their AI tools again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
 address cannot be set either, only rotated to a new one, so each newsletter's sender must be
 told the new address (step 9).
 

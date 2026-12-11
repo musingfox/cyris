@@ -34,8 +34,8 @@
 // row (hosted_mcp_schedule.js, ADR-0068).
 //
 // While the Worker has OAuth (hosted_oauth.js, ADR-0084), a token that is not an MCP token may be an
-// OAuth grant's, which opens what a token that manages sources opens, for the tenant its reader's
-// session names; every refusal's 401 then names the metadata a client finds the authorization
+// OAuth grant's, which opens what a token that manages sources opens, for the tenant the
+// grant names; every refusal's 401 then names the metadata a client finds the authorization
 // server by. Without it, nothing here changes.
 
 import { crossSite } from "./cross_site.js";

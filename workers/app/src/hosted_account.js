@@ -171,7 +171,7 @@ export function createAccountLinks({ issue, send }) {
 
 // The settings page's two account writes, after hosted_shared_settings.js has checked the origin
 // and the form token. `account`: `ask(purpose)`, the session's createAccountLinks call, and
-// `signOutAll()`, which ends every session of its tenant.
+// `signOutAll()`, the registry's `signOutEverywhere` for its tenant.
 
 const ASK_REFUSALS = {
   gap: (t) => refused(t("account.refused_gap"), "gap", 429),
@@ -191,8 +191,8 @@ export async function askAccountLink(t, request, account) {
   return json({ ok: true, note: purpose === ACCOUNT_DELETE ? t("account.delete_mail_sent", sent) : t("account.export_mail_sent", sent) });
 }
 
-// Every session of the tenant ends, this one with it, and its cookie is cleared; the page then
-// goes to /login.
+// Every session of the tenant ends, this one with it, and every AI tool's connection and MCP token
+// (ADR-0088), and this session's cookie is cleared; the page then goes to /login.
 export async function signOutAll(account) {
   const { ended } = await account.signOutAll();
   return json({ ok: true, ended }, 200, { "Set-Cookie": clearedSessionCookie() });

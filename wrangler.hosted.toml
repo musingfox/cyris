@@ -176,7 +176,7 @@ namespace_id = "1067"
 
 # OAuth for the MCP endpoint (workers/app/src/hosted_oauth.js, ADR-0084): the clients, consent
 # requests, codes, grants and tokens of @cloudflare/workers-oauth-provider, by the name it reads.
-# Codes, tokens and secrets are kept as hashes, and a grant's tenant and session are encrypted; a
+# Codes, tokens and secrets are kept as hashes, and a grant's tenant and connection stamp are encrypted; a
 # grant names no address, and a client registered at /oauth/register names no reader (ADR-0085).
 # No id: `wrangler deploy` makes the namespace on its first deploy. Unbound, the Worker serves no
 # OAuth route and /mcp answers as before.

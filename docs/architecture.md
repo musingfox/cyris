@@ -442,17 +442,18 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   and drained by the runs. A hosted tenant has neither, and a local install has no vote queue.
   The hosted Worker's `OAUTH_KV` holds what `@cloudflare/workers-oauth-provider` keeps for OAuth to
   `/mcp` (`workers/app/src/hosted_oauth.js`): consent handles and codes (ten minutes), access
-  tokens (an hour) and grants with their refresh tokens (14 days, a session's lifetime), each
+  tokens (an hour) and grants with their refresh tokens (90 days from each refresh), each
   expiring by its KV TTL; no copy of a client's metadata document is kept. Tokens, codes and secrets
-  are kept as hashes; a grant's user is a random value, and its tenant and session hash are
+  are kept as hashes; a grant's user is a random value, and its tenant and connection stamp are
   encrypted under its token, so it holds no address. No backup or export reads it. A tenant's
-  deletion leaves its grants to expire: the deletion ends their sessions, and every request and
-  refresh with a grant asks the registry for its session, so they open nothing
-  ([ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)). It also holds
+  deletion leaves its grants to expire: the deletion removes the tenant's stamp from the registry's
+  `connection_stamps`, which every request and refresh with a grant is held to, so they open nothing
+  ([ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md),
+  [ADR-0088](decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md)). It also holds
   one record per client registered at `/oauth/register`: the metadata the client sent, its
   registration date, and a confidential client's secret as a hash, written before any reader is
-  involved, so it names no reader. Each expires 90 days after it was written, and the first
-  successful token request past half that writes it again for 90 days more
+  involved, so it names no reader. Each expires 180 days after it was written, and the first
+  successful token request past half that writes it again for 180 days more
   ([ADR-0085](decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md)).
 - **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
   registry, the copy of a hosted tenant's data that outlives its object
