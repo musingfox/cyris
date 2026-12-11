@@ -9,11 +9,11 @@ FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
 
 # supercronic: container-aware cron — logs to stdout, respects TZ + inherits env vars
 ARG TARGETARCH
-ARG SUPERCRONIC_VERSION=v0.2.47
+ARG SUPERCRONIC_VERSION=v0.2.52
 RUN set -eux; \
     case "$TARGETARCH" in \
-      amd64) SHA=dcb1403c188a9438c47d4bba82a9c357fc9351ce91627fb2bae627f0f5becfc4 ;; \
-      arm64) SHA=e1124aa34294e2bb8ab7002f347f4363ba35097f3daf4d3c44e9d813c1fb2bb8 ;; \
+      amd64) SHA=e618162b8c48b42027460defcfebf68349011c99c65e263a9965623a035be48f ;; \
+      arm64) SHA=24b5a952bd025cb4d49f900b9c68e3d7c525e155296b08457cb9bc6514be2a1d ;; \
       *) echo "unsupported arch: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     apt-get update; \
