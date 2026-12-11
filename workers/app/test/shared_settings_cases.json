@@ -20,7 +20,7 @@
   "editions": {
     "self_hosted": {
       "locked": {},
-      "limits": {"digest_times_min": 2, "digest_times_max": 2, "max_articles_per_digest_max": null}
+      "limits": {"digest_times_min": 2, "digest_times_max": 2, "max_articles_per_digest_max": null, "max_values": null}
     },
     "hosted": {
       "locked": {
@@ -35,7 +35,7 @@
         "notify.email_to": {"reason": "operator-set"},
         "notify.email_from": {"reason": "operator-set"}
       },
-      "limits": {"digest_times_min": 1, "digest_times_max": 1, "max_articles_per_digest_max": 400, "backup_hours_utc": [4, 5, 6]}
+      "limits": {"digest_times_min": 1, "digest_times_max": 1, "max_articles_per_digest_max": 400, "max_values": {"vote_similarity.max_seeds": 1000, "digest.scoring_snippet_length": 4000, "digest.summarize_snippet_length": 4000, "digest.filter_snippet_length": 2000}, "backup_hours_utc": [4, 5, 6]}
     }
   },
   "writes": [

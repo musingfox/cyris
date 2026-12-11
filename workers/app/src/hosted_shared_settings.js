@@ -128,13 +128,14 @@ const lockRefusal = (t, locks, key) =>
   refused(t("settings_api.locked", { label: t(`settings_field.${key}`), reason: t(`lock_reason.${locks[key].reason}`) }), key);
 
 // What the tenant may set, as `GET /api/settings` names it: as few digest times a day as a hosted
-// schedule holds, and as many as the registry's most, which the operator sets; and the policy's
-// article cap, and the UTC hours the operator's backup keeps clear, which the onboarding page
+// schedule holds, and as many as the registry's most, which the operator sets; the policy's
+// article cap and its `max_values`, each key's most; and the UTC hours the operator's backup keeps clear, which the onboarding page
 // leaves out when it suggests a publish hour.
 const limitsOf = (row, backupHours) => ({
   digest_times_min: Math.min(...HOSTED_TIMES),
   digest_times_max: row?.max_digest_times ?? DEFAULT_MAX_DIGEST_TIMES,
   max_articles_per_digest_max: POLICY.max_articles_per_digest,
+  max_values: POLICY.max_values,
   backup_hours_utc: backupHours,
 });
 

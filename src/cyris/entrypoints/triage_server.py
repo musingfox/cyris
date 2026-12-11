@@ -1027,12 +1027,14 @@ class TriageServer:
                 # shows the reason (ADR-0043).
                 "locked": {key: {"reason": reason} for key, reason in self._locked.items()},
                 # What this edition lets a reader set: as few and as many digest times as a
-                # self-hosted schedule holds, and an article cap the field itself bounds by
-                # none (`DigestConfig`). The hosted Worker answers its tenant's.
+                # self-hosted schedule holds, and an article cap, seed count and snippet
+                # lengths the fields themselves bound by none (`DigestConfig`): `max_values`,
+                # each such key's most, is null. The hosted Worker answers its tenant's.
                 "limits": {
                     "digest_times_min": min(SELF_HOSTED_TIMES),
                     "digest_times_max": max(SELF_HOSTED_TIMES),
                     "max_articles_per_digest_max": None,
+                    "max_values": None,
                 },
             }
         )
