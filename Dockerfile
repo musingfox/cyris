@@ -5,7 +5,7 @@
 # 2026-08-20 morning digests their Discord links. It now speaks the Pages
 # direct-upload REST protocol itself (adapters/output/pages_deploy.py), which
 # also removes the one thing in the pipeline that needed a subprocess at all.
-FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
 
 # supercronic: container-aware cron — logs to stdout, respects TZ + inherits env vars
 ARG TARGETARCH
@@ -34,6 +34,8 @@ COPY src ./src
 # uv writes no .pyc by default, and a fresh instance then compiles every dependency it imports
 # before the run starts, on a fraction of a vCPU.
 ENV UV_COMPILE_BYTECODE=1
+# uv would otherwise leave its cache, a second copy of every dependency, in the image.
+ENV UV_NO_CACHE=1
 RUN uv sync --frozen --no-dev
 # What uv does not compile: cyris itself, which is installed editable, and the stdlib, which
 # the base image ships as source only.
