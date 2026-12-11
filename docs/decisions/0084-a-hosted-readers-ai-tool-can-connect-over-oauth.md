@@ -8,6 +8,8 @@ decision-makers: "the owner"
 
 > Superseded in part by [ADR-0088](0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md) (2026-12-11): a grant is no longer bound to the session that approved it. It lasts until 90 days idle, and signing out of all devices ends it.
 
+> Amended by [ADR-0089](0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md) (2026-12-12): signing out of all devices no longer ends a grant; *Disconnect all AI tools*, in Settings > AI tools, does.
+
 > Amended by [ADR-0085](0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md) (2026-12-10): dynamic client registration is on beside CIMD, at `POST /oauth/register`, which the authorization server's metadata names as `registration_endpoint` and `OAUTH_LIMIT` limits as it does `/oauth/token`; a registered client's card says its name is unverified. The grant's contract is unchanged.
 
 ## Context and Problem Statement
