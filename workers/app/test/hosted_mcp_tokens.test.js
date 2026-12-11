@@ -124,6 +124,31 @@ async function opens(token) {
 }
 
 describe("the reader's own MCP token", () => {
+  // A body sent slowly holds the request open past the check of its session.
+  it.each([
+    ["signs out of all devices", async (session) => expect((await call("/api/account/sign-out", { method: "POST", session, headers: SAME_ORIGIN, body: {} })).status).toBe(200)],
+    ["is replaced by another", async () => {
+      await tenantRegistry(env).revoke("alpha", "ana@example.com");
+      await tenantRegistry(env).invite("alpha", "cleo@example.com");
+    }],
+  ])("is not made by a request still open when its reader %s", async (_, end) => {
+    const session = await signIn("ana@example.com");
+    await create(session);
+    const slow = new ReadableStream({
+      async pull(controller) {
+        await end(session);
+        controller.enqueue(new TextEncoder().encode(JSON.stringify({ replace: true })));
+        controller.close();
+      },
+    }, { highWaterMark: 0 });
+    const headers = { ...SAME_ORIGIN, "Content-Type": "application/json", Cookie: `${SESSION_COOKIE}=${session}`, [FORM_TOKEN_HEADER]: await formToken(session) };
+    const response = await worker.fetch(new Request(ORIGIN + API, { method: "POST", headers, body: slow, duplex: "half" }), env, ctx);
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "sign in first" });
+    expect(tokenRows()).toEqual([]);
+  });
+
   it("is made for the session's tenant, shown once with the line that connects Claude Code, and kept as its hash", async () => {
     const ana = await signIn("ana@example.com");
     expect(await held(ana)).toBeNull();

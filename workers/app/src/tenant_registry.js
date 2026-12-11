@@ -858,8 +858,11 @@ export class TenantRegistry extends DurableObject {
   // again. The reader's own page (hosted_mcp_tokens.js) asks for more: `activeOnly` refuses any
   // tenant that is not active (`inactive`), and `replace: false` refuses a tenant that holds a
   // token already (`held`), so a page that showed none never replaces one unconfirmed. Both are
-  // checked in this one synchronous turn, with the write.
-  issueMcpToken(tenant, tokenHash, { now = new Date(), activeOnly = false, replace = true } = {}) {
+  // checked in this one synchronous turn, with the write. So is `sessionHash`, the reader's session
+  // when the reader asks: one over or of another tenant by now, as when it was signed out of all
+  // devices while its request was still being read, is refused 401 (`session`, ADR-0088).
+  issueMcpToken(tenant, tokenHash, { now = new Date(), activeOnly = false, replace = true, sessionHash } = {}) {
+    if (sessionHash !== undefined && this.session(sessionHash, { now })?.tenant_id !== tenant) return { refused: "the session has ended", status: 401, code: "session" };
     const row = this.tenant(tenant);
     if (!row) return { refused: `${tenant} is not a registered tenant`, status: 404, code: "unknown" };
     if (row.status === DELETED) return { refused: `${tenant} was deleted`, status: 410, code: "inactive" };

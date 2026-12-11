@@ -298,9 +298,9 @@ async function onboardingRequest(request, path, deps) {
 // The shared settings page's JSON and /static/ files (ADR-0043): to a live session, for the
 // session's own tenant, which nothing in the request names.
 async function sharedRequest(request, path, deps) {
-  const { token, session } = await liveSession(request, deps);
+  const { token, sessionHash, session } = await liveSession(request, deps);
   if (!session) return signInFirst(request, token !== null);
-  return deps.sharedSettings(request, session.tenant_id, path, { formToken: await formToken(token), session });
+  return deps.sharedSettings(request, session.tenant_id, path, { formToken: await formToken(token), session, sessionHash });
 }
 
 // The OAuth consent page (hosted_oauth.js): to a live session, for the session's own tenant, which
@@ -407,7 +407,7 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `session(sessionHash)`, the registry's live session or null, its tenant's status with it,
 // `onboarding(request, tenant, path, {voteToken, formToken, session})`, which answers the onboarding
 // wizard and its routes (hosted_onboarding.js), `awaitingOnboarding(tenant)`, whether the tenant has
-// no source yet, `sharedSettings(request, tenant, path, {voteToken, formToken, session})`, which answers the shared
+// no source yet, `sharedSettings(request, tenant, path, {voteToken, formToken, session, sessionHash})`, which answers the shared
 // settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
 // `voteToken()` answers and every write held to `formToken`, the session's form token,
 // `pendingPage(request, tenant, formToken)`, the page a tenant whose deletion is pending shows,

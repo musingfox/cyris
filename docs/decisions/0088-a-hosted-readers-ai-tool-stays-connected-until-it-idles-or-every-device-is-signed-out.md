@@ -81,7 +81,8 @@ A tenant has one row or none. The stamp is no credential: knowing it opens nothi
 
 *Sign out of all devices* deletes the sessions, the stamp and the MCP token in one synchronous turn.
 Rotating alone is not enough: a device still signed in could press Allow again, or make a new MCP
-token. A tool cannot reconnect by itself, since `/authorize` always shows its card to a signed-in
+token. A reader's request for an MCP token checks its session again in the turn that writes the
+token, so one still open when the session ended makes none. A tool cannot reconnect by itself, since `/authorize` always shows its card to a signed-in
 reader and waits for Allow.
 
 There is no list of connections and no way to end one: the reader's one action ends all of them.
