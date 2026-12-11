@@ -29,7 +29,8 @@ case "${1:-gate}" in
     deps
     lint
     # -rs names every skipped test: outside CI a missing tool skips, and a bare count hides which.
-    uv run --locked pytest -n auto --dist worksteal -rs
+    uv run --locked pytest -n auto --dist worksteal -rs \
+      --cov --cov-report=term:skip-covered --cov-report=xml
     # Advisory only: names a docs/architecture.md section whose covered paths changed while it did
     # not. It prints and never fails, and `|| true` keeps even a crash from changing the status.
     uv run --locked python scripts/docs_path_reminder.py || true

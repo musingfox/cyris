@@ -68,6 +68,9 @@ agent-vault/source-parity.err
 
 # Test / coverage
 .coverage
+.coverage.*
+coverage.xml
+coverage/
 htmlcov/
 .pytest_cache/
 

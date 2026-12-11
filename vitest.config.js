@@ -28,5 +28,11 @@ export default defineConfig({
     // The OAuth provider imports `cloudflare:workers` itself; Node loads a dependency as it is, so
     // it is bundled through vite instead, where the alias above reaches its import too.
     server: { deps: { inline: ["@cloudflare/workers-oauth-provider"] } },
+    coverage: {
+      enabled: true,
+      provider: "v8",
+      include: ["workers/app/src/**", "workers/newsletter/src/**"],
+      reporter: ["text-summary", "json-summary", "lcov"],
+    },
   },
 });

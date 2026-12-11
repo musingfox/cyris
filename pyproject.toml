@@ -59,6 +59,12 @@ markers = [
     "js: a Worker JavaScript suite",
 ]
 
+[tool.coverage.run]
+branch = true
+source = ["cyris"]
+# The e2e tests run `cyris` as a child process; without this none of its lines count.
+patch = ["subprocess"]
+
 [dependency-groups]
 dev = [
     "pytest>=9",

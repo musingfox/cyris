@@ -353,6 +353,13 @@ def cyris_env(run_dir: Path, proxy_url: str, ca_file: Path) -> dict[str, str]:
         "CYRIS_GIT_SHA": GIT_SHA,
         # The container runs in UTC; without it the run takes the host's local zone.
         "TZ": "UTC",
+        # Set by coverage's subprocess patch when the suite is measured; a child without
+        # them is not measured.
+        **{
+            k: os.environ[k]
+            for k in ("COVERAGE_PROCESS_CONFIG", "COVERAGE_CORE")
+            if k in os.environ
+        },
     }
 
 
