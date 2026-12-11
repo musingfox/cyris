@@ -3,7 +3,7 @@
 // names the dialog (#sources/agent, #first-issue/agent), so a reload reopens it over the step it
 // was opened from. Only the hosted page has the dialog; on any other this module does nothing.
 import { t } from "./i18n.js";
-import { toolButtons, toolWay } from "./agent_tools.js";
+import { refusedOutright, toolButtons, toolWay } from "./agent_tools.js";
 import { saveLanes, sourceRow } from "./onboarding_lanes.js";
 
 const $ = (id) => document.getElementById(id);
@@ -259,7 +259,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
       if (view === "connect" && !focusElsewhere()) focusView();
     } catch (err) {
       // Refused, so none was made.
-      if (err === expired || err.data?.ok === false) lost = before;
+      if (refusedOutright(err, expired)) lost = before;
       if (mine !== opened) return;
       drawConnect();
       // Another tab may have made one since this page asked; the Worker's words say to reload.
@@ -459,10 +459,11 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     else say("err", t("onboarding.agent_reconnect_warning"));
   });
   $("o-agent-tools").replaceChildren(...toolButtons(choose));
-  // The link opens its page in a new tab by itself, so the copy never costs the press that opens it.
+  // Each link opens its page in a new tab by itself, so the copy never costs the press that opens it.
   $("o-agent-open").addEventListener("click", async () => {
     $("o-agent-trouble").open = !await copy("o-agent-token");
   });
+  $("o-agent-site").addEventListener("click", () => copy("o-agent-url"));
   dialog.querySelectorAll("[data-copy]").forEach((button) =>
     button.addEventListener("click", () => copy(
       button.dataset.copy || dialog.querySelector("[data-entry]:not([hidden])").id)));

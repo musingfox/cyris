@@ -266,18 +266,15 @@ SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "mcp_token.confirm_revoke",
     "mcp_token.copied",
     "mcp_token.copy_failed",
-    "mcp_token.creating",
     "mcp_token.held",
     "mcp_token.held_read_only",
-    "mcp_token.load_failed",
     "mcp_token.none",
-    "mcp_token.replace",
     "mcp_token.replace_warning",
-    "mcp_token.revoke",
     "mcp_token.revoke_warning",
     "mcp_token.revoking",
     "mcp_token.setup_message",
     "settings.access_not_set_up",
+    "settings.ai_tools_held",
     "settings.answered_without_reason",
     "settings.checking_embedder",
     "settings.checking_provider",
@@ -565,8 +562,8 @@ def render_settings_page(
     account: Mapping[str, str] | None = None,
 ) -> str:
     """The settings page every edition shares; the hosted Worker's is built with the reader
-    site's `links` and its `account` terms, which add the Account category
-    (scripts/build_shared_settings.py, ADR-0043, ADR-0061)."""
+    site's `links` and its `account` terms, which add the Inbox, AI tools and Account categories
+    (scripts/build_shared_settings.py, ADR-0043, ADR-0062, ADR-0067, ADR-0061)."""
     return _render_page("settings.html.j2", language, links, account)
 
 

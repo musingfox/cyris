@@ -244,7 +244,8 @@ class Fixture:
     """One server and the in-memory stores a check reads its receipt from.
 
     `values` is the server's own snapshot of the settings home, so a check's
-    setup can leave a key unset.
+    setup can leave a key unset. `mcp` is the hosted token routes' state: the `token` the digest
+    holds, as `GET /api/account/mcp` answers it, and every call made of them, in order.
     """
 
     app: web.Application
@@ -252,11 +253,67 @@ class Fixture:
     sources: dict[str, SourceConfig]
     values: dict
     topics: dict[str, TrackedTopic] = field(default_factory=dict)
+    mcp: dict = field(default_factory=dict)
 
 
-# An MCP token as the hosted Worker would make one, and the endpoint its answer names.
+# The MCP tokens the hosted Worker would make, the first and then the one that replaces it, the
+# endpoint its answers name, and when each was made, as the page writes it in the tenant's zone.
 MCP_TOKEN = "cyris_mcp_probe_secret"
+MCP_TOKEN_SECOND = "cyris_mcp_probe_second"
 MCP_ENDPOINT = "https://app.cyris.example/mcp"
+MCP_MADE_AT = "2026-10-20T02:00:00+00:00"
+MCP_MADE_SHOWN = "2026-10-20 10:00"
+MCP_ZONE = "Asia/Taipei"
+
+
+def mcp_command(token: str) -> str:
+    """The Claude Code line the Worker answers with a token it made (`connectCommand`)."""
+    return (
+        f"claude mcp add --transport http cyris {MCP_ENDPOINT}"
+        f' --header "Authorization: Bearer {token}"'
+    )
+
+
+def _mcp_routes(server: TriageServer, mcp: dict) -> None:
+    """The hosted Worker's `/api/account/mcp` (workers/app/src/hosted_mcp_tokens.js), over `mcp`."""
+    mcp.update(token=None, calls=[], made=0)
+
+    async def read_token(request: web.Request) -> web.Response:
+        answer = {"ok": True, "token": mcp["token"], "time_zone": MCP_ZONE}
+        return web.json_response({**answer, "endpoint": MCP_ENDPOINT})
+
+    async def make_token(request: web.Request) -> web.Response:
+        replace = (await request.json()).get("replace") is True
+        mcp["calls"].append(("POST", replace))
+        if mcp["token"] and not replace:
+            refused = {"ok": False, "error": PAGE("mcp_token.refused_held"), "reason": "mcp_held"}
+            return web.json_response(refused, status=409)
+        token = [MCP_TOKEN, MCP_TOKEN_SECOND][min(mcp["made"], 1)]
+        replaced = mcp["token"] is not None
+        mcp["made"] += 1
+        mcp["token"] = {"created_at": MCP_MADE_AT, "manages_sources": True}
+        return web.json_response(
+            {
+                "ok": True,
+                "token": token,
+                "created_at": MCP_MADE_AT,
+                "time_zone": MCP_ZONE,
+                "replaced": replaced,
+                "endpoint": MCP_ENDPOINT,
+                "command": mcp_command(token),
+                "note": PAGE("mcp_token.replaced" if replaced else "mcp_token.created"),
+            }
+        )
+
+    async def revoke_token(request: web.Request) -> web.Response:
+        mcp["calls"].append(("DELETE", None))
+        revoked, mcp["token"] = mcp["token"] is not None, None
+        note = PAGE("mcp_token.revoked" if revoked else "mcp_token.none_held")
+        return web.json_response({"ok": True, "revoked": revoked, "token": None, "note": note})
+
+    server._app.router.add_get("/api/account/mcp", read_token)
+    server._app.router.add_post("/api/account/mcp", make_token)
+    server._app.router.add_delete("/api/account/mcp", revoke_token)
 
 
 def build_fixture(kind: str) -> Fixture:
@@ -265,8 +322,9 @@ def build_fixture(kind: str) -> Fixture:
     `writable-largest` is `writable` with the page served at the largest type size;
     `writable-health` is `writable` with one feed failing; `writable-topics` is
     `writable` with two tracked topics, one set for another embedding model;
-    `writable-account` is `writable` as the hosted Worker serves it, with the Account category and
-    the MCP token routes (`/api/account/mcp`) it answers;
+    `writable-account` is `writable` as the hosted Worker serves it, with the AI tools and Account
+    categories and the MCP token routes (`/api/account/mcp`) it answers, the digest holding no
+    token; `writable-account-largest` is that at the largest type size;
     Every other writable fixture tracks no topic, so `rowNames` reads sources alone.
     """
     common = {"values": PROBE_VALUES, "sources": _seed_sources()}
@@ -279,6 +337,7 @@ def build_fixture(kind: str) -> Fixture:
         "writable-health",
         "writable-topics",
         "writable-account",
+        "writable-account-largest",
     ):
         settings = FakeSettings()
         store = FakeSourceStore(_seed_sources())
@@ -293,43 +352,14 @@ def build_fixture(kind: str) -> Fixture:
             topic_store=topics,
             **common,
         )
-        if kind == "writable-account":
+        mcp: dict = {}
+        if kind.startswith("writable-account"):
             account = account_terms()
             server._settings_page = lambda language: render_settings_page(
                 language, READER_SITE_LINKS, account
             )
-
-            async def read_token(request: web.Request) -> web.Response:
-                return web.json_response(
-                    {
-                        "ok": True,
-                        "token": None,
-                        "time_zone": "Asia/Taipei",
-                        "endpoint": MCP_ENDPOINT,
-                    }
-                )
-
-            async def make_token(request: web.Request) -> web.Response:
-                command = (
-                    f"claude mcp add --transport http cyris {MCP_ENDPOINT}"
-                    f' --header "Authorization: Bearer {MCP_TOKEN}"'
-                )
-                return web.json_response(
-                    {
-                        "ok": True,
-                        "token": MCP_TOKEN,
-                        "created_at": "2026-10-20T02:00:00+00:00",
-                        "time_zone": "Asia/Taipei",
-                        "replaced": False,
-                        "endpoint": MCP_ENDPOINT,
-                        "command": command,
-                        "note": "Token created.",
-                    }
-                )
-
-            server._app.router.add_get("/api/account/mcp", read_token)
-            server._app.router.add_post("/api/account/mcp", make_token)
-        if kind == "writable-largest":
+            _mcp_routes(server, mcp)
+        if kind in ("writable-largest", "writable-account-largest"):
             render = server._settings_page
             server._settings_page = lambda language: at_largest_type_scale(render(language))
         return Fixture(
@@ -338,6 +368,7 @@ def build_fixture(kind: str) -> Fixture:
             store.sources,
             server._values,
             topics.topics,
+            mcp,
         )
     raise ValueError(f"unknown fixture {kind!r}")
 
@@ -4273,41 +4304,798 @@ CHECKS += [
 
 
 SETUP_MESSAGE = PAGE("mcp_token.setup_message", endpoint=MCP_ENDPOINT, token=MCP_TOKEN)
-CHECKS += [
-    Check(
-        id="account-token-panel-shows-and-copies-the-setup-message",
-        fixture="writable-account",
-        path="/settings#account",
-        preload="""
+# The tools the wizard's import dialog offers, in its order (TOOLS in static/agent_tools.js), by
+# the key of each button's label and of the name the other lines call it by.
+TOOL_KEYS = [
+    ("claude_web", "claude"),
+    ("claude_code", "claude_code"),
+    ("chatgpt", "chatgpt"),
+    ("gemini_web", "gemini"),
+    ("gemini_cli", "gemini_cli"),
+    ("grok_web", "grok"),
+    ("grok_bot", "grok_bot"),
+    ("grok_build", "grok_build"),
+    ("other", "other_name"),
+]
+TOOL_NAMES = [PAGE(f"onboarding.agent_tool_{name}") for _, name in TOOL_KEYS]
+CLAUDE_WEB, CLAUDE_CODE, GEMINI_CLI, ANOTHER = 0, 1, 4, 8
+# The tools that sign in by OAuth: each one's index, who may use it and the site its link opens.
+SIGN_IN_TOOLS = [
+    (2, "chatgpt", "https://chatgpt.com/"),
+    (3, "gemini_web", "https://gemini.google.com/"),
+    (5, "grok_web", "https://grok.com/connectors"),
+    (6, "grok_bot", None),
+]
+AI_WORDS = {
+    "labels": [PAGE(f"onboarding.agent_tool_{label}") for label, _ in TOOL_KEYS],
+    "titles": [PAGE("onboarding.agent_connect", tool=name) for name in TOOL_NAMES],
+    "who": {str(i): PAGE(f"onboarding.agent_tool_{key}_who") for i, key, _ in SIGN_IN_TOOLS},
+    "sites": {str(i): site for i, _, site in SIGN_IN_TOOLS},
+    "tab": PAGE("settings.tab_ai_tools"),
+    "advanced": PAGE("settings.ai_tools_advanced"),
+    "caution": PAGE("mcp_token.help_caution"),
+    "org": PAGE("onboarding.agent_key_org"),
+    "loading": PAGE("onboarding.agent_key_loading"),
+    "none": PAGE("mcp_token.none"),
+    "heldState": PAGE("mcp_token.held", date=MCP_MADE_SHOWN),
+    "readOnlyState": PAGE("mcp_token.held_read_only", date=MCP_MADE_SHOWN),
+    "heldLine": PAGE("settings.ai_tools_held", tool=TOOL_NAMES[CLAUDE_CODE]),
+    "readOnlyLine": PAGE("onboarding.agent_read_only"),
+    "goOn": PAGE("onboarding.agent_go_on"),
+    "goOnLine": PAGE("onboarding.agent_held", tool=TOOL_NAMES[CLAUDE_CODE]),
+    "reconnectArmed": PAGE("onboarding.agent_reconnect_confirm"),
+    "reconnectWarning": PAGE("onboarding.agent_reconnect_warning"),
+    "replaceArmed": PAGE("mcp_token.confirm_replace"),
+    "replaceWarning": PAGE("mcp_token.replace_warning"),
+    "revokeArmed": PAGE("mcp_token.confirm_revoke"),
+    "revokeWarning": PAGE("mcp_token.revoke_warning"),
+    "open": PAGE("onboarding.agent_open", tool=TOOL_NAMES[CLAUDE_WEB]),
+    "run": PAGE("onboarding.agent_run", tool=TOOL_NAMES[GEMINI_CLI]),
+    "otherIntro": PAGE("onboarding.agent_other_intro"),
+    "setup": SETUP_MESSAGE,
+    "claudeCommand": mcp_command(MCP_TOKEN),
+    "secondCommand": mcp_command(MCP_TOKEN_SECOND),
+    "geminiCommand": (
+        "gemini mcp add --transport http --scope user"
+        f' --header "Authorization: Bearer {MCP_TOKEN}" cyris {MCP_ENDPOINT}'
+    ),
+    "created": PAGE("mcp_token.created"),
+    "copied": PAGE("mcp_token.copied"),
+    "or": PAGE("settings.ai_tools_or"),
+    "trouble": PAGE("settings.ai_tools_trouble"),
+    "urlCopiedStep": PAGE("onboarding.agent_tool_chatgpt_url"),
+    "revoked": PAGE("mcp_token.revoked"),
+    "lostLine": PAGE("onboarding.agent_key_lost"),
+    "reconnect": PAGE("onboarding.agent_reconnect"),
+    "openChatgpt": PAGE("onboarding.agent_oauth_open", tool=TOOL_NAMES[2]),
+    "token": MCP_TOKEN,
+    "second": MCP_TOKEN_SECOND,
+    "endpoint": MCP_ENDPOINT,
+}
+# Installed before the page loads: every copy is recorded, in order.
+CLIPBOARD = """
 window.__copied = [];
 Object.defineProperty(navigator, "clipboard", {value: {writeText: async (text) => {
   window.__copied.push(text);
 }}});
-""",
-        act="""
-            await waitFor(() => visible($("#mcp-create")), "Create token");
-            $("#mcp-create").click();
-            await waitFor(() => visible($("#mcp-issued")), "the issued panel");
-            $("#mcp-copy-setup").click();
+"""
+
+
+def lose_answer(method: str) -> str:
+    """A preload: the page's `method` of `/api/account/mcp` reaches the server, which acts on it,
+    and its answer is lost on the way back. A POST only when it replaces."""
+    return f"""
+{{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {{
+  const res = await realFetch(input, init);
+  const method = init && init.method;
+  if (String(input).endsWith("/api/account/mcp") && method === {json.dumps(method)}
+      && (method !== "POST" || JSON.parse(init.body).replace === true)) {{
+    throw new TypeError("the answer was lost");
+  }}
+  return res;
+}};
+}}
+"""
+
+
+def _holding_key(manages_sources: bool) -> Callable[[Fixture], None]:
+    """A check's setup: the digest holds a token made before the page loads."""
+
+    def setup(fixture: Fixture) -> None:
+        fixture.mcp["token"] = {"created_at": MCP_MADE_AT, "manages_sources": manages_sources}
+
+    return setup
+
+
+def _mcp_calls(wanted: list) -> Callable[[Fixture], str | None]:
+    """A receipt: the token routes took exactly `wanted`, each `(method, replace)`, in order."""
+
+    def receipt(fixture: Fixture) -> str | None:
+        calls = fixture.mcp["calls"]
+        return None if calls == wanted else f"token calls {calls}, wanted {wanted}"
+
+    return receipt
+
+
+# Waits for the guide of the tool at `i` and, for a tool that takes the key, for its answer.
+KEY_SETTLED = """await waitFor(() => $("#agent-result").getAttribute("aria-busy") !== "true"
+  && (visible($("#agent-issued")) || visible($("#agent-held")) || visible($("#agent-create"))),
+    "the key");"""
+CHECKS += [
+    Check(
+        id="ai-tools-tab-is-the-hosted-pages-own",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act="""await waitFor(() => same(panels(), ["ai-tools"]), "the AI tools tab");""",
+        script="""
+            const links = $$(".settings-nav a").map((link) => link.dataset.tab);
+            expect(same(links.slice(-3), ["tracking", "ai-tools", "account"]), `nav: ${links}`);
+            const link = navOf("ai-tools");
+            expect(link.getAttribute("href") === "#ai-tools", `href: ${link.getAttribute("href")}`);
+            expect(link.textContent.trim() === AI.tab, `named ${link.textContent.trim()}`);
+            expect(same(currentTabs(), ["#ai-tools"]), `current: ${currentTabs()}`);
+            expect(aiTab().contains($("#mcp-field")), "the key's field is not in the tab");
+            expect(!$('.tab[data-tab="account"] #mcp-field'),
+              "Account still holds the key's field");
+        """,
+        sabotage="""$('.tab[data-tab="account"] .form').append($("#mcp-field"));""",
+    ),
+    Check(
+        id="ai-tools-tab-is-not-on-the-local-page",
+        fixture="writable",
+        path="/settings#ai-tools",
+        act="await settingsLoaded();",
+        script="""
+            expect(!navOf("ai-tools"), "the local page links AI tools");
+            expect(!aiTab() && !$("#mcp-field") && !$("#agent-tools"),
+              "the local page has the tab");
+            expect(same(panels(), ["model"]), `shown: ${panels()}`);
+        """,
+        sabotage="""
+            const link = document.createElement("a");
+            link.dataset.tab = "ai-tools";
+            $(".settings-nav").append(link);
+        """,
+    ),
+    Check(
+        id="ai-tools-offers-the-dialogs-tools-in-its-order",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act="""await waitFor(() => $$("#agent-tools .btn").length, "the tools");""",
+        script="""
+            const buttons = $$("#agent-tools .btn"), labels = buttons.map((b) => b.textContent);
+            expect(same(labels, AI.labels), `tools: ${labels}`);
+            const {TOOLS} = await import("/static/agent_tools.js");
+            expect(same(labels, TOOLS.map((tool) => tool.label)), "not the dialog's own list");
+            expect(buttons.every((b) => b.getAttribute("aria-pressed") === "false"),
+              "one is pressed");
+        """,
+        sabotage="""$("#agent-tools").append($("#agent-tools .btn"));""",
+        receipt=_mcp_calls([]),
+    ),
+    Check(
+        id="ai-tools-claude-on-the-web-opens-claude-prefilled",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=CLIPBOARD,
+        act=f"""
+            await pick({CLAUDE_WEB});
+            await waitFor(() => visible($("#agent-open")), "the link");
+            // The press's own copy runs; the new tab it would open does not.
+            $("#agent-open").addEventListener("click", (e) => e.preventDefault());
+            $("#agent-open").click();
             await waitFor(() => window.__copied.length, "the copy");
-            ctx.shown = [$("#mcp-setup").textContent, visible($("#mcp-setup"))];
         """,
         script=f"""
-            const message = {json.dumps(SETUP_MESSAGE)};
-            expect(ctx.shown[0] === message && ctx.shown[1], `${{ctx.shown}}`);
-            expect(same(window.__copied, [message]), `${{window.__copied}}`);
-            expect(message.includes("Authorization: Bearer " + {json.dumps(MCP_TOKEN)})
-              && message.includes({json.dumps(MCP_ENDPOINT)}), "no endpoint or header");
-            $("#mcp-done").click();
-            expect($("#mcp-setup").textContent === "", "the message outlives Done");
+            const open = $("#agent-open");
+            const want = "https://claude.ai/customize/connectors?" + new URLSearchParams(
+              {{modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: AI.endpoint}});
+            expect(open.href === want, `href: ${{open.href}}`);
+            expect(open.target === "_blank" && open.classList.contains("primary"),
+              "not a primary new tab");
+            expect(open.textContent === AI.open, `words: ${{open.textContent}}`);
+            expect(same(window.__copied, [AI.token]), `copied: ${{window.__copied}}`);
+            expect(visible($("#agent-token")) && $("#agent-token").textContent === AI.token,
+              "no key shown");
+            const lines = $$('[data-connects="page"] p').filter(visible).map((p) => p.textContent);
+            expect(lines.includes(AI.trouble), "the key has no line saying what it is for");
+            const pressed = $$("#agent-tools .btn").map((b) => b.getAttribute("aria-pressed"));
+            expect(pressed.indexOf("true") === {CLAUDE_WEB}
+              && pressed.lastIndexOf("true") === {CLAUDE_WEB},
+              `pressed: ${{pressed}}`);
         """,
-        sabotage="""window.__copied[0] = window.__copied[0].replace(" Bearer ", " ");""",
+        sabotage="""$("#agent-open").href = "https://claude.ai/";""",
+        receipt=_mcp_calls([("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-a-tool-that-signs-in-gets-no-key",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act=f"""
+            await keyRead();
+            ctx.seen = [];
+            for (const i of {json.dumps([i for i, _, _ in SIGN_IN_TOOLS])}) {{
+              await pick(i);
+              await waitFor(() => $("#agent-who").textContent === AI.who[i], AI.labels[i]);
+              const site = $("#agent-site");
+              ctx.seen.push({{
+                i, url: $("#agent-url").textContent,
+                urlStep: $("#agent-oauth-steps > li:nth-child(2)").contains($("#agent-url")),
+                site: visible(site) ? site.href : null, primary: site.classList.contains("primary"),
+                key: $$("#agent-token, #agent-command, #agent-setup")
+                  .map((el) => el.textContent).join(""),
+                ask: visible($("#agent-ask")), copy: visible($('[data-copy="agent-url"]')),
+              }});
+            }}
+        """,
+        script="""
+            for (const seen of ctx.seen) {
+              const want = {i: seen.i, url: location.origin + "/mcp", urlStep: true,
+                site: AI.sites[seen.i], primary: true, key: "", ask: false, copy: true};
+              expect(same(seen, want), `${AI.labels[seen.i]}: ${JSON.stringify(seen)}`);
+            }
+            expect(!aiTab().textContent.includes("cyris_mcp_"), "a key is in the tab");
+            expect(!visible($("#agent-ask")) && !visible($("#agent-create")), "a key is offered");
+        """,
+        sabotage="""$("#agent-ask").hidden = false; $("#agent-create").hidden = false;""",
+        receipt=_mcp_calls([]),
+    ),
+    Check(
+        id="ai-tools-a-command-tool-gets-its-line-with-the-key",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=CLIPBOARD,
+        act=f"""
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+            $('[data-copy="agent-command"]').click();
+            await waitFor(() => window.__copied.length, "the copy");
+            ctx.claude = $("#agent-command").textContent;
+            await pick({GEMINI_CLI});
+            await waitFor(() => $("#agent-command").textContent.startsWith("gemini"),
+              "Gemini's line");
+        """,
+        script="""
+            expect(ctx.claude === AI.claudeCommand, `Claude Code: ${ctx.claude}`);
+            expect(same(window.__copied, [AI.claudeCommand]), `copied: ${window.__copied}`);
+            const line = $("#agent-command");
+            expect(visible(line) && line.textContent === AI.geminiCommand,
+              `Gemini CLI: ${line.textContent}`);
+            expect($('[data-copy="agent-command"]').classList.contains("primary"),
+              "its Copy is not primary");
+            expect($("#agent-run").textContent === AI.run, `run: ${$("#agent-run").textContent}`);
+        """,
+        sabotage="""
+            $("#agent-command").textContent = $("#agent-command").textContent.replace(AI.token, "");
+        """,
+        receipt=_mcp_calls([("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-another-tool-gets-the-url-then-the-message",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=CLIPBOARD,
+        act=f"""
+            await pick({ANOTHER});
+            await waitFor(() => $("#agent-setup").textContent, "the message");
+            $('[data-copy="agent-setup"]').click();
+            await waitFor(() => window.__copied.length, "the copy");
+        """,
+        script="""
+            const url = $("#agent-connector-url"), setup = $("#agent-setup");
+            expect(visible(url) && url.textContent === location.origin + "/mcp",
+              `url: ${url.textContent}`);
+            expect(url.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING,
+              "the message comes first");
+            expect(visible(setup) && setup.textContent === AI.setup,
+              `message: ${setup.textContent}`);
+            expect(same(window.__copied, [AI.setup]), `copied: ${window.__copied}`);
+            expect($("#agent-intro").textContent === AI.otherIntro,
+              `intro: ${$("#agent-intro").textContent}`);
+            // Two alternatives, not steps: no numbers, an "or" between, the primary on signing in.
+            const or = $$('p[data-connects="message"]').find((line) => line.textContent === AI.or);
+            expect(visible(or) && !url.closest("ol") && !setup.closest("ol"), "numbered, or no or");
+            expect((url.compareDocumentPosition(or) & Node.DOCUMENT_POSITION_FOLLOWING)
+              && (or.compareDocumentPosition(setup) & Node.DOCUMENT_POSITION_FOLLOWING),
+              "the or is not between the two ways");
+            const primary = (id) => $(`[data-copy="${id}"]`).classList.contains("primary");
+            expect(primary("agent-connector-url") && !primary("agent-setup"),
+              "the primary is not on signing in");
+        """,
+        sabotage="""$("#agent-guide").prepend($("#agent-issued"));""",
+        receipt=_mcp_calls([("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-a-held-key-says-so-and-offers-connect-again",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        setup=_holding_key(True),
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            {KEY_SETTLED}
+            const words = $$("button, p", aiTab()).filter(visible).map((el) => el.textContent);
+            ctx.held = [$("#agent-held").textContent, $("#agent-command").textContent,
+              words.includes(AI.goOn) || words.includes(AI.goOnLine)];
+            $("#agent-replace").click();
+            ctx.armed = [$("#agent-replace").textContent, $("#agent-result").textContent];
+            $("#agent-replace").click();
+            await waitFor(() => $("#agent-command").textContent, "the new line");
+        """,
+        script="""
+            expect(same(ctx.held, [AI.heldLine, "", false]), `held: ${ctx.held}`);
+            expect(same(ctx.armed, [AI.reconnectArmed, AI.reconnectWarning]),
+              `armed: ${ctx.armed}`);
+            expect($("#agent-command").textContent === AI.claudeCommand,
+              `line: ${$("#agent-command").textContent}`);
+            expect(visible($("#agent-remove-first")),
+              "a replaced key does not say to remove the old one");
+        """,
+        sabotage="""$("#agent-remove-first").hidden = true;""",
+        receipt=_mcp_calls([("POST", True)]),
+    ),
+    Check(
+        id="ai-tools-a-read-only-key-cannot-manage-sources",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        setup=_holding_key(False),
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            {KEY_SETTLED}
+        """,
+        script="""
+            expect($("#mcp-state").textContent === AI.readOnlyState,
+              `state: ${$("#mcp-state").textContent}`);
+            expect($("#agent-held").textContent === AI.readOnlyLine,
+              `guide: ${$("#agent-held").textContent}`);
+        """,
+        sabotage="""$("#mcp-state").textContent = AI.heldState;""",
+        receipt=_mcp_calls([]),
+    ),
+    Check(
+        id="ai-tools-advanced-is-closed-and-help-stays-in-view",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act="await keyRead();",
+        script="""
+            const fold = $("#agent-advanced");
+            expect(!fold.open, "Advanced opens unfolded");
+            expect($("summary", fold).textContent === AI.advanced,
+              `summary: ${$("summary", fold).textContent}`);
+            expect(fold.contains($("#mcp-create")) && !rendered($("#mcp-create")),
+              "the key's controls show");
+            for (const words of [AI.caution, AI.org]) {
+              const line = $$("p", aiTab()).find((p) => p.textContent === words);
+              expect(line && !fold.contains(line), `in the fold: ${words}`);
+              const after = $("#agent-tools").compareDocumentPosition(line);
+              expect(after & Node.DOCUMENT_POSITION_FOLLOWING, `before the tools: ${words}`);
+            }
+            // The caution is in view before any choice; the Team-plan line waits for a keyed tool.
+            expect(visible($$("p", aiTab()).find((p) => p.textContent === AI.caution)),
+              "the caution is not in view");
+        """,
+        sabotage="""$("#agent-advanced").open = true;""",
+    ),
+    Check(
+        id="ai-tools-advanced-creates-replaces-and-revokes-as-before",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=CLIPBOARD,
+        act="""
+            await keyRead();
+            $("#agent-advanced summary").click();
+            await waitFor(() => visible($("#mcp-create")), "Create");
+            $("#mcp-create").click();
+            await waitFor(() => visible($("#mcp-issued")), "the key's panel");
+            ctx.made = [$("#mcp-token").textContent, $("#mcp-state").textContent];
+            $("#mcp-copy-token").click();
+            await waitFor(() => window.__copied.length, "the copy");
+            $("#mcp-replace").click();
+            ctx.replace = [$("#mcp-replace").textContent, $("#mcp-result").textContent];
+            $("#mcp-replace").click();
+            await waitFor(() => $("#mcp-token").textContent === AI.second, "the new key");
+            $("#mcp-revoke").click();
+            ctx.revoke = [$("#mcp-revoke").textContent, $("#mcp-result").textContent];
+            $("#mcp-revoke").click();
+            await waitFor(() => $("#mcp-state").textContent === AI.none
+              && visible($("#mcp-create")), "the revoke");
+        """,
+        script="""
+            expect(same(ctx.made, [AI.token, AI.heldState]), `made: ${ctx.made}`);
+            expect(same(window.__copied, [AI.token]), `copied: ${window.__copied}`);
+            expect(same(ctx.replace, [AI.replaceArmed, AI.replaceWarning]),
+              `replace: ${ctx.replace}`);
+            expect(same(ctx.revoke, [AI.revokeArmed, AI.revokeWarning]), `revoke: ${ctx.revoke}`);
+            expect(!visible($("#mcp-issued")) && $("#mcp-token").textContent === "",
+              "the key outlives its revoke");
+        """,
+        sabotage="""$("#mcp-token").textContent = AI.second;""",
+        receipt=_mcp_calls([("POST", False), ("POST", True), ("DELETE", None)]),
+    ),
+    Check(
+        id="ai-tools-a-key-the-guide-makes-shows-in-advanced",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+        """,
+        script="""
+            expect($("#mcp-state").textContent === AI.heldState,
+              `state: ${$("#mcp-state").textContent}`);
+            const shown = ["mcp-create", "mcp-replace",
+              "mcp-revoke"].map((id) => !$("#" + id).hidden);
+            expect(same(shown, [false, true, true]), `Create, Replace, Revoke: ${shown}`);
+            expect($("#mcp-token").textContent === AI.token, "Advanced does not hold the key");
+        """,
+        sabotage="""$("#mcp-create").hidden = false;""",
+        receipt=_mcp_calls([("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-a-key-advanced-makes-fills-the-guide",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        setup=_holding_key(True),
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            {KEY_SETTLED}
+            ctx.before = $("#agent-command").textContent;
+            $("#agent-advanced summary").click();
+            $("#mcp-replace").click();
+            $("#mcp-replace").click();
+            await waitFor(() => $("#mcp-token").textContent === AI.token, "the new key");
+        """,
+        script="""
+            expect(ctx.before === "", `before: ${ctx.before}`);
+            const line = $("#agent-command");
+            expect(visible(line) && line.textContent === AI.claudeCommand,
+              `line: ${line.textContent}`);
+            expect(!visible($("#agent-held")), "the guide still says the key is held elsewhere");
+        """,
+        sabotage="""$("#agent-command").textContent = "";""",
+        receipt=_mcp_calls([("POST", True)]),
+    ),
+    Check(
+        id="ai-tools-a-key-advanced-revokes-leaves-the-guide",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+            $("#agent-advanced summary").click();
+            $("#mcp-revoke").click();
+            $("#mcp-revoke").click();
+            await waitFor(() => $("#mcp-state").textContent === AI.none, "the revoke");
+        """,
+        script="""
+            expect($("#agent-command").textContent === "",
+              `line: ${$("#agent-command").textContent}`);
+            expect(!aiTab().textContent.includes(AI.token), "the revoked key is still in the tab");
+            expect(visible($("#agent-create")), "the guide offers no new key");
+        """,
+        sabotage="""$("#agent-command").textContent = AI.claudeCommand;""",
+        receipt=_mcp_calls([("POST", False), ("DELETE", None)]),
+    ),
+    Check(
+        id="ai-tools-a-revoke-in-advanced-clears-the-guides-notice",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent && settled($("#agent-result")),
+              "the line");
+            ctx.before = [visible($("#agent-result")), $("#agent-result").textContent];
+            $("#agent-advanced summary").click();
+            $("#mcp-revoke").click();
+            $("#mcp-revoke").click();
+            await waitFor(() => $("#mcp-state").textContent === AI.none, "the revoke");
+        """,
+        script="""
+            expect(same(ctx.before, [true, AI.created]), `before: ${ctx.before}`);
+            expect(!visible($("#agent-result")),
+              `the guide says: ${$("#agent-result").textContent}`);
+            expect($("#mcp-result").textContent === AI.revoked,
+              `Advanced: ${$("#mcp-result").textContent}`);
+        """,
+        sabotage="""$("#agent-result").hidden = false;""",
+        receipt=_mcp_calls([("POST", False), ("DELETE", None)]),
+    ),
+    Check(
+        id="ai-tools-switching-tools-disarms-connect-again",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        setup=_holding_key(True),
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            {KEY_SETTLED}
+            $("#agent-replace").click();
+            ctx.armed = [$("#agent-replace").textContent, visible($("#agent-result"))];
+            await pick({GEMINI_CLI});
+        """,
+        script="""
+            expect(same(ctx.armed, [AI.reconnectArmed, true]), `armed: ${ctx.armed}`);
+            const button = $("#agent-replace");
+            expect(button.textContent === AI.reconnect && !button.classList.contains("armed"),
+              `still armed: ${button.textContent}`);
+            expect(!visible($("#agent-result")),
+              `the guide says: ${$("#agent-result").textContent}`);
+        """,
+        sabotage="""$("#agent-replace").classList.add("armed");""",
+        receipt=_mcp_calls([]),
+    ),
+    Check(
+        id="ai-tools-a-replace-whose-answer-is-lost-leaves-no-dead-key",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=lose_answer("POST"),
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+            $("#agent-advanced summary").click();
+            $("#mcp-replace").click();
+            $("#mcp-replace").click();
+            await waitFor(() => settled($("#mcp-result")) && visible($("#agent-held")), "the loss");
+        """,
+        script="""
+            expect($("#agent-command").textContent === "",
+              `line: ${$("#agent-command").textContent}`);
+            expect(!aiTab().textContent.includes(AI.token), "the replaced key is still in the tab");
+            expect($("#agent-held").textContent === AI.lostLine,
+              `guide: ${$("#agent-held").textContent}`);
+            expect(visible($("#agent-replace")), "no Connect again");
+            expect($("#mcp-result").classList.contains("err"), "Advanced reports no error");
+            expect($("#mcp-state").textContent === AI.heldState,
+              `state: ${$("#mcp-state").textContent}`);
+        """,
+        sabotage="""$("#agent-command").textContent = AI.claudeCommand;""",
+        receipt=_mcp_calls([("POST", False), ("POST", True)]),
+    ),
+    Check(
+        id="ai-tools-a-revoke-whose-answer-is-lost-leaves-no-dead-key",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=lose_answer("DELETE"),
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+            $("#agent-advanced summary").click();
+            $("#mcp-revoke").click();
+            $("#mcp-revoke").click();
+            await waitFor(() => $("#mcp-state").textContent === AI.none, "the state read again");
+        """,
+        script="""
+            expect($("#agent-command").textContent === "",
+              `line: ${$("#agent-command").textContent}`);
+            expect(!aiTab().textContent.includes(AI.token), "the revoked key is still in the tab");
+            expect(visible($("#agent-create")), "the guide offers no new key");
+            expect($("#mcp-result").classList.contains("err"), "Advanced reports no error");
+        """,
+        sabotage="""$("#agent-command").textContent = AI.claudeCommand;""",
+        receipt=_mcp_calls([("POST", False), ("DELETE", None)]),
+    ),
+    Check(
+        id="ai-tools-a-key-made-after-a-revoke-says-to-remove-the-old-one",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+            ctx.first = visible($("#agent-remove-first"));
+            $("#agent-advanced summary").click();
+            $("#mcp-revoke").click();
+            $("#mcp-revoke").click();
+            await waitFor(() => visible($("#agent-create")), "the revoke");
+            $("#agent-create").click();
+            await waitFor(() => $("#agent-command").textContent === AI.secondCommand,
+              "the new line");
+        """,
+        script="""
+            expect(ctx.first === false, "the first key says to remove an older one");
+            expect(visible($("#agent-remove-first")),
+              "the key after a revoke does not say to remove the old one");
+        """,
+        sabotage="""$("#agent-remove-first").hidden = true;""",
+        receipt=_mcp_calls([("POST", False), ("DELETE", None), ("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-opening-a-sign-in-tool-copies-its-url",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=CLIPBOARD
+        + """addEventListener("click", (event) => {
+  if (event.target.id === "agent-site") event.preventDefault();
+}, true);""",
+        act="""
+            await keyRead();
+            await pick(2);
+            await waitFor(() => visible($("#agent-site")), "the link");
+            $("#agent-site").click();
+            await waitFor(() => window.__copied.length, "the copy");
+        """,
+        script="""
+            expect(same(window.__copied, [location.origin + "/mcp"]), `copied: ${window.__copied}`);
+            expect($("#agent-site").textContent === AI.openChatgpt,
+              `words: ${$("#agent-site").textContent}`);
+            expect(visible($('[data-copy="agent-url"]')), "the URL's own Copy is gone");
+            const step = $("#agent-oauth-steps > li:nth-child(2)").firstChild.textContent;
+            expect(step === AI.urlCopiedStep, `the step says: ${step}`);
+        """,
+        sabotage="""window.__copied.length = 0;""",
+        receipt=_mcp_calls([]),
+    ),
+    Check(
+        id="ai-tools-the-team-line-follows-a-tool-that-takes-the-key",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act=f"""
+            await keyRead();
+            ctx.shown = [visible($("#agent-org"))];
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+            ctx.shown.push(visible($("#agent-org")));
+            await pick(2);
+        """,
+        script="""
+            expect(same(ctx.shown, [false, true]),
+              `before a choice, with Claude Code: ${ctx.shown}`);
+            expect($("#agent-org").textContent === AI.org, `line: ${$("#agent-org").textContent}`);
+            expect(!visible($("#agent-org")), "the Team-plan line shows for a tool that signs in");
+        """,
+        sabotage="""$("#agent-org").hidden = false;""",
+        receipt=_mcp_calls([("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-choosing-a-tool-on-a-phone-shows-its-action",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        width=375,
+        height=812,
+        act="""
+            await keyRead();
+            ctx.seen = [];
+            for (let i = 0; i < AI.labels.length; i++) {
+              scrollTo(0, 0);
+              await pick(i);
+              await waitFor(() => $("#agent-result").getAttribute("aria-busy") !== "true"
+                && $$("#agent-guide code").some((code) => visible(code) && code.textContent),
+                AI.labels[i]);
+              ctx.seen.push([i, inView(guideAction()),
+                document.activeElement === $("#agent-title")]);
+            }
+        """,
+        script="""
+            const wrong = ctx.seen.filter(([, seen, focused]) => !seen || !focused);
+            expect(!wrong.length, `out of view or unfocused: ${JSON.stringify(wrong)}`);
+            expect(inView(guideAction()) && document.activeElement === $("#agent-title"),
+              "the last tool's action is out of view");
+        """,
+        sabotage="""
+            scrollTo(0, 0);
+            $("#agent-tools .btn").focus();
+        """,
+        receipt=_mcp_calls([("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-the-guides-notice-sits-beside-what-it-reports",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=CLIPBOARD,
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent && settled($("#agent-result")),
+              "the line");
+            ctx.made = [$("#agent-title").nextElementSibling === $("#agent-result"),
+              $("#agent-result").textContent];
+            $('[data-copy="agent-command"]').click();
+            await waitFor(() => $("#agent-result").textContent === AI.copied, "the copy");
+        """,
+        script="""
+            expect(same(ctx.made, [true, AI.created]), `the made key's notice: ${ctx.made}`);
+            const copy = $('[data-copy="agent-command"]'), notice = $("#agent-result");
+            expect(copy.nextElementSibling === notice && visible(notice),
+              "the copy's notice is not beside its button");
+        """,
+        sabotage="""$("#agent-guide").append($("#agent-result"));""",
+        receipt=_mcp_calls([("POST", False)]),
+    ),
+    Check(
+        id="ai-tools-first-screen-says-one-sentence-then-the-tools",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        width=375,
+        act="""
+            await keyRead();
+            const head = headWords();
+            ctx.first = {head, primaries: $$(".btn.primary", aiTab()).filter(visible).length,
+              toolsInView: $("#agent-tools .btn").getBoundingClientRect().bottom <= innerHeight};
+            ctx.primaries = [];
+            for (let i = 0; i < AI.labels.length; i++) {
+              await pick(i);
+              await waitFor(() => $("#agent-result").getAttribute("aria-busy") !== "true"
+                && ($$("#agent-guide code").some((code) => visible(code) && code.textContent)),
+                AI.labels[i]);
+              ctx.primaries.push($$(".btn.primary", aiTab()).filter(visible).length);
+            }
+        """,
+        script="""
+            const sentences = ctx.first.head.split(/(?<=[.!?。！？])\\s*/).filter((s) => s.trim());
+            expect(sentences.length === 1, `before the tools: ${ctx.first.head}`);
+            expect(ctx.first.primaries <= 1 && ctx.first.toolsInView, JSON.stringify(ctx.first));
+            // Grok Bot's connector is added in its desktop app: it has no site to open.
+            const none = ctx.primaries.filter((n) => !n).length;
+            expect(ctx.primaries.every((n) => n <= 1) && none === 1,
+              `primary buttons per tool: ${ctx.primaries}`);
+            const now = headWords();
+            expect(now === ctx.first.head, `the head now: ${now}`);
+        """,
+        sabotage="""
+            const more = document.createElement("p");
+            more.className = "small";
+            more.textContent = "A second sentence.";
+            $(".tab-head", aiTab()).append(more);
+        """,
+    ),
+    Check(
+        id="fits-375-ai-tools",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        width=375,
+        act="""
+            await keyRead();
+            ctx.problems = [overflow("the tools")];
+            for (let i = 0; i < AI.labels.length; i++) {
+              await pick(i);
+              await waitFor(() => $("#agent-result").getAttribute("aria-busy") !== "true",
+                AI.labels[i]);
+              ctx.problems.push(overflow(AI.labels[i]));
+            }
+            $("#agent-advanced summary").click();
+            ctx.problems.push(overflow("Advanced"));
+        """,
+        script="""
+            const problems = [...ctx.problems, overflow("now")].filter(Boolean);
+            expect(!problems.length, problems.join("; "));
+        """,
+        sabotage=restyle("#agent-setup { white-space: pre !important; }"),
+    ),
+    Check(
+        id="tap-ai-tools-375",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        width=375,
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent, "the line");
+            $("#agent-advanced summary").click();
+        """,
+        script="""
+            expectTapTargets("#agent-tools .btn, #agent-guide .btn, #agent-advanced summary");
+            expectTapTargets("#mcp-field .btn");
+        """,
+        sabotage=restyle("#agent-tools .btn { height: 24px !important; }"),
     ),
 ]
 
 # The page fits at the largest type size too.
 CHECKS += [
-    largest_twin(check, check.id.replace("fits-", "fits-largest-"), "writable-largest")
+    largest_twin(
+        check,
+        check.id.replace("fits-", "fits-largest-"),
+        f"{check.fixture}-largest" if check.fixture == "writable-account" else "writable-largest",
+    )
     for check in CHECKS
     if check.id.startswith("fits-")
 ]
@@ -4369,6 +5157,33 @@ const topicsListed = () =>
   waitFor(() => $$("#topic-body tr").length && !$("#topic-body [data-loading]"), "the topic list");
 const topicRowOf = (name) => $(`#topic-body tr.src-row[data-name="${CSS.escape(name)}"]`);
 const visiblePanel = () => $$(".tab").find(visible);
+// The AI tools category: its words, the tool at `i` pressed and its guide shown, and the key's
+// state read, which the page asks for as it loads.
+const AI = """
+    + json.dumps(AI_WORDS)
+    + """;
+const aiTab = () => $('.tab[data-tab="ai-tools"]');
+// A closed <details> hides its content without taking its offsetParent, so `visible` alone would
+// call it shown.
+const rendered = (el) => visible(el) && el.checkVisibility();
+const headWords = () =>
+  $$(".tab-head p", aiTab()).filter(visible).map((p) => p.textContent).join(" ");
+// The guide's primary action, or its first button for a tool that has none (Grok Bot), and
+// whether it is in the window, clear of the sticky site bar.
+const guideAction = () =>
+  $$(".btn.primary", $("#agent-guide")).find(visible) ?? $$("#agent-guide .btn").find(visible);
+const inView = (el) => {
+  const r = el.getBoundingClientRect(), bar = $(".site-bar").getBoundingClientRect().bottom;
+  return r.top >= bar && r.bottom <= innerHeight;
+};
+const pick = async (i) => {
+  const button = await waitFor(() => $$("#agent-tools .btn")[i], "the tools");
+  button.click();
+  await waitFor(() => visible($("#agent-guide")) && $("#agent-title").textContent === AI.titles[i],
+    AI.labels[i]);
+};
+const keyRead = () => waitFor(() => !["", AI.loading].includes($("#mcp-state").textContent),
+  "the key's state");
 const layout1440 = (where) => {
   const nav = $(".settings-nav").getBoundingClientRect();
   const panel = visiblePanel().getBoundingClientRect();

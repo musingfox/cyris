@@ -131,6 +131,11 @@ export const TOOLS = [
   },
 ];
 
+// Whether a write of the key surely changed nothing: the server refused it in words, or the request
+// never left as the session's (`expired`, or a page's own refusal). Any other failure may hide an
+// answer lost on the way back, after the server made or revoked a key.
+export const refusedOutright = (err, expired) => err === expired || Boolean(err.refusal) || err.data?.ok === false;
+
 // One button per tool, in TOOLS' order, each telling `choose(tool, button)` it was pressed.
 export function toolButtons(choose) {
   return TOOLS.map((each) => {

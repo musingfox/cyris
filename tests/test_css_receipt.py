@@ -530,7 +530,16 @@ def test_the_probe_set_watches_no_footer_link():
 # settings page adds the ids of the checks that hold it.
 EXPECTED_IDS = {
     "site-bar-current",
-    "account-token-panel-shows-and-copies-the-setup-message",
+    "ai-tools-tab-is-the-hosted-pages-own",
+    "ai-tools-tab-is-not-on-the-local-page",
+    "ai-tools-offers-the-dialogs-tools-in-its-order",
+    "ai-tools-a-tool-that-signs-in-gets-no-key",
+    "ai-tools-a-command-tool-gets-its-line-with-the-key",
+    "ai-tools-another-tool-gets-the-url-then-the-message",
+    "ai-tools-advanced-creates-replaces-and-revokes-as-before",
+    "ai-tools-a-key-the-guide-makes-shows-in-advanced",
+    "ai-tools-a-key-advanced-revokes-leaves-the-guide",
+    "fits-375-ai-tools",
     "digest-language-offers-the-listed-languages-by-name",
     "digest-keeps-an-unlisted-stored-value",
     "digest-save-keeps-an-unlisted-value-it-did-not-change",
@@ -732,6 +741,7 @@ def test_every_probe_check_is_named_once_and_can_be_sabotaged():
         "writable-health",
         "writable-topics",
         "writable-account",
+        "writable-account-largest",
     }
     assert set(ids) >= EXPECTED_IDS
 
@@ -1551,7 +1561,7 @@ EXPECTED_ONBOARDING_IDS = {
     "import-chatgpt-asks-for-no-key-and-shows-no-token-or-command",
     "import-chatgpt-with-a-key-held-asks-for-no-key-and-shows-no-token-or-command",
     "import-chatgpt-copies-its-server-url-and-nothing-else",
-    "import-chatgpt-links-to-its-site-in-a-new-tab-and-copies-nothing",
+    "import-chatgpt-links-to-its-site-in-a-new-tab-and-copies-its-url",
     "import-chatgpt-goes-on-to-ask-without-a-key",
     "import-chatgpt-keeps-next-shut-until-the-sources-are-read",
     "import-chatgpt-chosen-while-a-token-read-is-out-makes-no-token",

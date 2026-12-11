@@ -6406,7 +6406,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         receipt=_tokens(),
     ),
     Check(
-        id="import-chatgpt-links-to-its-site-in-a-new-tab-and-copies-nothing",
+        id="import-chatgpt-links-to-its-site-in-a-new-tab-and-copies-its-url",
         fixture="hosted-held",
         path=f"{PAGE}#sources",
         preload=CLIPBOARD
@@ -6426,7 +6426,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
             expect(link.href === "https://chatgpt.com/" && link.target === "_blank"
               && link.rel.includes("noopener"), `${{link.href}} ${{link.target}}`);
             expect(link.textContent === {OPEN_CHATGPT}, link.textContent);
-            expect(!window.__copied.length, `${{window.__copied}}`);
+            expect(same(window.__copied, [location.origin + "/mcp"]), `${{window.__copied}}`);
         """,
         sabotage="""$("#o-agent-site").target = "_self";""",
         receipt=_tokens(),
@@ -6612,7 +6612,7 @@ window.fetch = async (input, init) => {
     ),
     *(
         Check(
-            id=f"import-{slug}-links-to-its-site-in-a-new-tab-and-copies-nothing",
+            id=f"import-{slug}-links-to-its-site-in-a-new-tab-and-copies-its-url",
             fixture="hosted-held",
             path=f"{PAGE}#sources",
             preload=CLIPBOARD
@@ -6632,7 +6632,7 @@ window.fetch = async (input, init) => {
                 expect(link.href === {json.dumps(site)} && link.target === "_blank"
                   && link.rel.includes("noopener"), `${{link.href}} ${{link.target}}`);
                 expect(link.textContent === {json.dumps(open_site)}, link.textContent);
-                expect(!window.__copied.length, `${{window.__copied}}`);
+                expect(same(window.__copied, [location.origin + "/mcp"]), `${{window.__copied}}`);
             """,
             sabotage="""$("#o-agent-site").target = "_self";""",
             receipt=_tokens(),

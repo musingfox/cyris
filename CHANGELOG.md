@@ -66,8 +66,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   privacy policy says so. A self-hosted or local install records nothing (ADR-0077).
 - On a hosted deployment, a reader's own AI tool can read their digest over MCP at the reader
   host's `/mcp`, with their tenant's token. The reader makes, replaces and revokes it under
-  Settings > Account > `AI tool access (MCP)`, which shows a new token once with the line that
-  connects Claude Code, and asks for a second press before replacing or revoking one; the
+  Settings > AI tools, whose guide shows a new key once inside the line or message that connects
+  their tool, and asks for a second press before replacing or revoking one; the
   operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). `get_digest` reads the newest issue as of a time,
   as text: each section, and each story's title, summary and link. It changes nothing. A token made
   from the release that adds `list_sources` and `add_sources` also lists the tenant's sources and the
@@ -222,6 +222,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment, the settings page has an AI tools category, just before Account, and
+  Account no longer holds the MCP token. The reader picks their AI tool from the list the
+  onboarding's import dialog offers and gets that tool's way to connect in the dialog's words: a
+  link that opens claude.ai's add-connector dialog prefilled, the URL to sign in with for a tool that
+  uses OAuth, which needs no key, the command, or the URL and then the message to paste. A tool that
+  takes the key gets one at its press when the digest holds none, shown once and already filled
+  into its command or message. The token, now called the connection key on the page, is managed
+  under `Advanced: connection key`, closed at first, with the same create, replace and revoke as
+  before; what the guide or Advanced makes or revokes, both show at once, and an answer that never
+  arrives leaves no key on screen. The two pages draw the tools from one module, so they cannot
+  drift apart. In both, the link that opens a tool which signs in, such as `Copy the URL and open
+  ChatGPT`, now copies the URL as it opens the site, and the step that pastes it says so; the
+  caution about a tool misled by text in an issue is shorter, and a settings fold's `+` or `−`
+  now stands apart from its name.
 - With the Anthropic provider, the filter's second and later batches read the start of their prompt
   from Anthropic's prompt cache: the system prompt and the topic list the run began with. The model
   reads the same text as before. A run's cost counts the cache as Anthropic bills it (a write at

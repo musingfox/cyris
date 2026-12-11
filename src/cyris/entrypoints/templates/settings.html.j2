@@ -53,9 +53,29 @@
     table.src .target { font-family: var(--font-mono); font-size: calc(14px * var(--type-scale)); color: var(--text-dim); word-break: break-all; }
     .account-panel { margin-bottom: var(--s-8); max-width: var(--measure); }
     .inbox-address, .mcp-secret { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
-    #mcp-setup { white-space: pre-wrap; }
     .inbox-address { padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-field); background: var(--bg-elev); }
     #mcp-field, #mcp-issued .panel-body, #mcp-issued .block { grid-template-columns: minmax(0, 1fr); }
+    /* The AI tools category: the tools as one group of buttons, the chosen one pressed as a
+       segmented control's cell is, then that tool's way to connect, the import dialog's own
+       (onboarding.html.j2), and Advanced, which holds the connection key. */
+    .agent-tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: var(--s-2); }
+    .agent-tools .btn[aria-pressed="true"] { background: var(--surface-2); border-color: var(--text-dim); color: var(--text); font-weight: 600; }
+    .agent-guide, .agent-stack { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--s-4); }
+    .agent-steps { display: grid; gap: var(--s-4); padding-left: var(--s-6); }
+    .agent-steps > li { padding-left: var(--s-2); }
+    .agent-steps code { display: block; margin-bottom: var(--s-3); }
+    .agent-guide code { font-family: var(--font-mono); color: var(--text); overflow-wrap: anywhere; }
+    #agent-setup { white-space: pre-wrap; }
+    /* The guide's notice moves beside what it reports on: under the heading, or after a Copy. */
+    .agent-steps #agent-result, #agent-url-box #agent-result { margin-top: var(--s-2); }
+    #agent-guide { scroll-margin-top: calc(var(--bar-h) + var(--s-4)); scroll-margin-bottom: var(--s-4); }
+    /* A picture of the tool's own form, not a form. */
+    .agent-form { margin-top: var(--s-3); padding: var(--s-1) var(--s-4); border: 1px dashed var(--border-strong); border-radius: var(--r-card); cursor: default; user-select: none; }
+    .agent-form > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); padding: var(--s-2) 0; }
+    .agent-form > div + div { border-top: 1px dashed var(--border); }
+    .agent-form dt { color: var(--text-dim); }
+    .agent-form .key > * { color: var(--accent); font-weight: 600; }
+    #agent-advanced > .field { margin-top: var(--s-4); }
     .inbox-mail { max-width: var(--measure); margin-top: var(--s-5); }
     /* Each grid from the Inbox form down to a mail's lists takes one column that may shrink to the
        page (minmax(0, 1fr)), not the implicit auto column, which grows to the longest URL's
@@ -99,6 +119,7 @@
         {%- endif %}
         <a class="label" href="#tracking" data-tab="tracking">{{ t("settings.tab_tracking") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         {%- if account %}
+        <a class="label" href="#ai-tools" data-tab="ai-tools">{{ t("settings.tab_ai_tools") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#account" data-tab="account">{{ t("settings.tab_account") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         {%- endif %}
       </nav>
@@ -393,6 +414,124 @@
             </table>
           </div>
         </div>
+        {#- The hosted edition's AI tools (ADR-0067, ADR-0076, ADR-0084), gated as Account is: the reader
+            picks their tool and gets its way to connect, which static/agent_tools.js draws as it
+            draws the wizard's import dialog; Advanced holds the connection key itself. The key is
+            shown once, filled from the answer that made it, and is never in the page as served. -#}
+        {% if account %}
+        <section class="tab" data-tab="ai-tools" hidden>
+          <div class="tab-head">
+            <h2 class="heading">{{ t("settings.tab_ai_tools") }}</h2>
+            <p class="small">{{ t("settings.ai_tools_intro") }}</p>
+          </div>
+          <div class="form">
+            <div class="field">
+              <span class="label" id="agent-tools-label">{{ t("settings.ai_tools_pick") }}</span>
+              {#- One button for each of TOOLS in agent_tools.js. -#}
+              <div class="agent-tools" id="agent-tools" role="group" aria-labelledby="agent-tools-label"></div>
+            </div>
+            <div class="agent-guide" id="agent-guide" hidden>
+              <h3 class="label" id="agent-title" tabindex="-1"></h3>
+              <p id="agent-intro" hidden></p>
+              {#- Another AI tool's two ways are alternatives, not steps: signing in by the URL first, then
+                  "or", then the key in a message (inside #agent-issued). -#}
+              <div class="agent-stack" data-connects="message">
+                <p>{{ t("onboarding.agent_connector_help") }}</p>
+                <code id="agent-connector-url"></code>
+                <button class="btn primary" type="button" data-copy="agent-connector-url">{{ t("mcp_token.copy") }}</button>
+              </div>
+              <p class="label" data-connects="message">{{ t("settings.ai_tools_or") }}</p>
+              <div class="agent-stack" id="agent-ask">
+                <p id="agent-held" hidden></p>
+                <button class="btn primary" type="button" id="agent-create" hidden>{{ t("mcp_token.create") }}</button>
+                <button class="btn danger" type="button" id="agent-replace" hidden>{{ t("onboarding.agent_reconnect") }}</button>
+                <button class="btn secondary" type="button" id="agent-retry" hidden>{{ t("onboarding.try_again") }}</button>
+              </div>
+              <div class="agent-stack" id="agent-issued" hidden>
+                <ol class="agent-steps" data-connects="page">
+                  <li id="agent-again"></li>
+                  <li><a class="btn primary" id="agent-open" target="_blank" rel="noopener noreferrer"></a></li>
+                  <li id="agent-continue"></li>
+                  <li>
+                    <p id="agent-fill"></p>
+                    <dl class="agent-form" id="agent-form"></dl>
+                  </li>
+                </ol>
+                <div class="agent-stack" data-connects="page">
+                  <span class="label">{{ t("onboarding.agent_trouble") }}</span>
+                  <p>{{ t("settings.ai_tools_trouble") }}</p>
+                  <code id="agent-token"></code>
+                  <button class="btn secondary" type="button" data-copy="agent-token">{{ t("mcp_token.copy") }}</button>
+                </div>
+                <ol class="agent-steps" data-connects="command">
+                  <li id="agent-remove-first">
+                    <p id="agent-removal-help"></p>
+                    <code id="agent-removal"></code>
+                    <button class="btn secondary" type="button" data-copy="agent-removal">{{ t("mcp_token.copy") }}</button>
+                  </li>
+                  <li>
+                    <code id="agent-command"></code>
+                    <button class="btn primary" type="button" data-copy="agent-command">{{ t("mcp_token.copy") }}</button>
+                  </li>
+                  <li><p id="agent-run"></p><p>{{ t("onboarding.agent_line_key") }}</p></li>
+                </ol>
+                <p data-connects="message">{{ t("onboarding.agent_setup_lead") }}</p>
+                <div class="agent-stack" data-connects="message">
+                  <p>{{ t("onboarding.agent_setup_help") }}</p>
+                  {#- The Copy comes before the long message, so it stays near the guide's start. -#}
+                  <button class="btn secondary" type="button" data-copy="agent-setup">{{ t("mcp_token.copy") }}</button>
+                  <code id="agent-setup"></code>
+                  <p class="small">{{ t("onboarding.agent_setup_private") }}</p>
+                </div>
+                {#- A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it. -#}
+                <div class="agent-stack" data-connects="oauth">
+                  <p id="agent-who"></p>
+                  <a class="btn primary" id="agent-site" target="_blank" rel="noopener noreferrer"></a>
+                  <ol class="agent-steps" id="agent-oauth-steps"></ol>
+                  <div id="agent-url-box">
+                    <code id="agent-url"></code>
+                    <button class="btn secondary" type="button" data-copy="agent-url">{{ t("mcp_token.copy") }}</button>
+                  </div>
+                </div>
+              </div>
+              <div class="notice" id="agent-result" role="status" hidden></div>
+            </div>
+            <p class="small">{{ t("mcp_token.help_caution") }}</p>
+            <p class="small" id="agent-org" hidden>{{ t("onboarding.agent_key_org") }}</p>
+            <details class="more" id="agent-advanced">
+              <summary>{{ t("settings.ai_tools_advanced") }}</summary>
+              <div class="field" id="mcp-field">
+                <span class="label">{{ t("mcp_token.label") }}</span>
+                <p class="small">{{ t("mcp_token.help_one") }}</p>
+                <p class="small" id="mcp-state">{{ t("onboarding.agent_key_loading") }}</p>
+                <div class="actions-line">
+                  <button class="btn secondary" type="button" id="mcp-create" hidden>{{ t("mcp_token.create") }}</button>
+                  <button class="btn danger" type="button" id="mcp-replace" hidden>{{ t("mcp_token.replace") }}</button>
+                  <button class="btn danger" type="button" id="mcp-revoke" hidden>{{ t("mcp_token.revoke") }}</button>
+                  <div class="notice" id="mcp-result" role="status" hidden></div>
+                </div>
+                <div class="panel" id="mcp-issued" tabindex="-1" hidden>
+                  <div class="panel-head"><span class="label">{{ t("mcp_token.issued_title") }}</span></div>
+                  <div class="panel-body">
+                    <p class="small">{{ t("mcp_token.issued_once") }}</p>
+                    <div class="block">
+                      <span class="label">{{ t("mcp_token.label") }}</span>
+                      <div class="actions-line">
+                        <code class="mcp-secret" id="mcp-token"></code>
+                        <button class="btn secondary" type="button" id="mcp-copy-token">{{ t("mcp_token.copy") }}</button>
+                      </div>
+                    </div>
+                    <div class="actions-line">
+                      <button class="btn secondary" type="button" id="mcp-done">{{ t("mcp_token.done") }}</button>
+                      <div class="notice" id="mcp-copy-result" role="status" hidden></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+        </section>
+        {% endif %}
         {#- The hosted edition's account (ADR-0061): only the hosted Worker's build passes `account`,
             the commitments its words state, from workers/app/src/hosted_legal.json; a local or cloud
             deployment has no account, so its page has no such category. -#}
@@ -444,67 +583,6 @@
               <div class="actions-line">
                 <button class="btn secondary" type="button" id="sign-out-all">{{ t("account.sign_out_all") }}</button>
                 <div class="notice" id="sign-out-result" role="status" hidden></div>
-              </div>
-            </div>
-            {#- The reader's own MCP token (ADR-0067, ADR-0076): an AI tool of theirs reads their digest and adds sources with it.
-                The token is shown once, in the panel below, filled from the answer that made it,
-                and is never in the page as served. -#}
-            <div class="field" id="mcp-field">
-              <span class="label">{{ t("mcp_token.label") }}</span>
-              <p class="small">{{ t("mcp_token.help") }}</p>
-              <p class="small">{{ t("mcp_token.help_one") }}</p>
-              <p class="small">{{ t("mcp_token.help_caution") }}</p>
-              <p class="small">{{ t("mcp_token.help_connector") }}</p>
-              <p class="small">{{ t("mcp_token.help_org") }}</p>
-              <p class="small" id="mcp-state">{{ t("mcp_token.loading") }}</p>
-              <div class="actions-line">
-                <button class="btn secondary" type="button" id="mcp-create" hidden>{{ t("mcp_token.create") }}</button>
-                <button class="btn danger" type="button" id="mcp-replace" hidden>{{ t("mcp_token.replace") }}</button>
-                <button class="btn danger" type="button" id="mcp-revoke" hidden>{{ t("mcp_token.revoke") }}</button>
-                <div class="notice" id="mcp-result" role="status" hidden></div>
-              </div>
-              <div class="panel" id="mcp-issued" tabindex="-1" hidden>
-                <div class="panel-head"><span class="label">{{ t("mcp_token.issued_title") }}</span></div>
-                <div class="panel-body">
-                  <p class="small">{{ t("mcp_token.issued_once") }}</p>
-                  <div class="block">
-                    <span class="label">{{ t("mcp_token.token_label") }}</span>
-                    <div class="actions-line">
-                      <code class="mcp-secret" id="mcp-token"></code>
-                      <button class="btn secondary" type="button" id="mcp-copy-token">{{ t("mcp_token.copy") }}</button>
-                    </div>
-                  </div>
-                  <div class="block">
-                    <span class="label">{{ t("mcp_token.command_label") }}</span>
-                    <p class="small">{{ t("mcp_token.command_help") }}</p>
-                    <div class="actions-line">
-                      <code class="mcp-secret" id="mcp-command"></code>
-                      <button class="btn secondary" type="button" id="mcp-copy-command">{{ t("mcp_token.copy") }}</button>
-                    </div>
-                  </div>
-                  <div class="block">
-                    <span class="label">{{ t("mcp_token.connector_label") }}</span>
-                    <p class="small">{{ t("mcp_token.connector_help") }}</p>
-                    <div class="actions-line">
-                      <code class="mcp-secret" id="mcp-url"></code>
-                      <button class="btn secondary" type="button" id="mcp-copy-url">{{ t("mcp_token.copy") }}</button>
-                    </div>
-                    <p class="small">{{ t("mcp_token.connector_key") }}</p>
-                    <p class="small">{{ t("mcp_token.connector_header") }}</p>
-                  </div>
-                  <div class="block">
-                    <span class="label">{{ t("mcp_token.setup_label") }}</span>
-                    <p class="small">{{ t("mcp_token.setup_help") }}</p>
-                    <div class="actions-line">
-                      <code class="mcp-secret" id="mcp-setup"></code>
-                      <button class="btn secondary" type="button" id="mcp-copy-setup">{{ t("mcp_token.copy") }}</button>
-                    </div>
-                  </div>
-                  <div class="actions-line">
-                    <button class="btn secondary" type="button" id="mcp-done">{{ t("mcp_token.done") }}</button>
-                    <div class="notice" id="mcp-copy-result" role="status" hidden></div>
-                  </div>
-                </div>
               </div>
             </div>
             <div class="field">
