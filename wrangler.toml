@@ -64,8 +64,8 @@ instance_type = "basic"
 # A deploy leaves an instance started within this many seconds running, so it does not stop a
 # digest run; --containers-rollout immediate honours it too. With 0, the default, a run was sent
 # SIGTERM 24 seconds after a deploy.
-# grade A: three times the slowest run measured (196 s, workers/app/src/index.js).
-rollout_active_grace_period = 600
+# grade A: as long as a run may last, RUN_INACTIVITY_TIMEOUT_MS in workers/app/src/index.js.
+rollout_active_grace_period = 900
 
 # Placement is nearest-to-request by default, and from Taiwan that can be Hong
 # Kong, where Gemini and OpenAI both refuse the API ("User location is not
@@ -115,7 +115,7 @@ class_name = "CyrisContainer"
 image = "Dockerfile"
 max_instances = 2
 instance_type = "basic"
-rollout_active_grace_period = 600
+rollout_active_grace_period = 900
 
 # Stated again for the same reason as production's: unconstrained, a Preview
 # container can start in Hong Kong, where Gemini and OpenAI refuse the API.

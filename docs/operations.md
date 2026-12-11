@@ -14,7 +14,7 @@ bunx wrangler deploy --env-file /dev/null
 ```
 
 It rebuilds the image locally and rolls the container. A deploy leaves an instance started in
-the last ten minutes running (`rollout_active_grace_period`), so it does not stop a digest run.
+the last fifteen minutes running (`rollout_active_grace_period`), so it does not stop a digest run.
 
 **The GitHub Actions release path.** Every push to `main` releases and then deploys
 production, with no person involved and no path filter
