@@ -1340,12 +1340,15 @@ const tokenRead = async () => {
   await sleep(100);
 };
 const tool = (index) => $$("#o-agent-tools button")[index].click();
-// With no token held, choosing a tool makes one; with one, it offers to go on.
-const makeToken = async (index = 0) => {
+// The token as the dialog shows it: inside the line or the message it fills in.
+const keyOnScreen = () => $("#o-agent-command").textContent + $("#o-agent-setup").textContent;
+// With no token held, choosing a tool that takes one (Claude Code by default) makes it; with one,
+// it offers to go on.
+const makeToken = async (index = 1) => {
   tool(index);
-  await waitFor(() => $("#o-agent-token").textContent, "the token");
+  await waitFor(keyOnScreen, "the token");
 };
-const chooseHeld = async (index = 0) => {
+const chooseHeld = async (index = 1) => {
   tool(index);
   await waitFor(() => visible($("#o-agent-replace")), "the held token");
 };
@@ -5088,13 +5091,13 @@ _CHECKS += [
         ),
     ),
     Check(
-        id="import-with-no-token-makes-one-and-links-without-it",
+        id="import-with-no-token-makes-one-for-a-tool-that-takes-it",
         fixture="hosted",
         path=f"{PAGE}#sources",
         act="""
             await openImport();
             await tokenRead();
-            ctx.before = [agentView(), $("#o-agent-token").textContent, agentTitle(),
+            ctx.before = [agentView(), keyOnScreen(), agentTitle(),
               $$("#o-agent-tools button").map((el) => el.textContent).join()];
             await makeToken();
         """,
@@ -5110,28 +5113,21 @@ _CHECKS += [
                 ]
             )
         }), `${{ctx.before}}`);
-            expect(agentView() === "connect" && agentTitle() === "Connect Claude", agentTitle());
-            expect($("#o-agent-token").textContent === {json.dumps(MCP_TOKEN)}, "no token");
-            const link = $("#o-agent-open");
-            const url = new URL(link.href);
-            expect(url.origin + url.pathname === "https://claude.ai/customize/connectors"
-              && url.searchParams.get("connectorUrl") === {json.dumps(MCP_ENDPOINT)}
-              && url.searchParams.get("connectorName") === "Cyris"
-              && url.searchParams.get("modal") === "add-custom-connector", link.href);
-            expect(!link.href.includes("cyris_mcp_"), "the link holds the token");
-            expect(link.target === "_blank" && link.rel.includes("noopener"), "not a new tab");
-            expect(visible($("#o-agent-next")) && !$("#o-agent-next").disabled, "Next is shut");
-            expect(!visible($("#o-agent-command")), "the command shows for a tool with a page");
-            expect(!visible($("#o-agent-again")), "a first token says to remove an older one");
-            press("o-agent-back");
-            tool(1);
-            expect(agentTitle() === "Connect Claude Code", agentTitle());
+            expect(agentView() === "connect" && agentTitle() === "Connect Claude Code",
+              agentTitle());
             expect($("#o-agent-command").textContent.includes({json.dumps(MCP_TOKEN)})
-              && visible($("#o-agent-command")) && !visible(link), "no command");
+              && visible($("#o-agent-command")), "no command with the token");
+            expect(visible($("#o-agent-next")) && !$("#o-agent-next").disabled, "Next is shut");
+            expect(!visible($("#o-agent-remove-first")),
+              "a first token says to remove an older one");
+            press("o-agent-back");
+            tool(0);
+            expect(agentTitle() === "Connect Claude" && !visible($("#o-agent-command"))
+              && visible($("#o-agent-site")), "Claude on the web asks for the key");
             press("o-agent-next");
-            expect(agentView() === "ask" && agentTitle() === "Ask Claude Code", agentTitle());
+            expect(agentView() === "ask" && agentTitle() === "Ask Claude", agentTitle());
         """,
-        sabotage="""$("#o-agent-open").href += "&token=cyris_mcp_x";""",
+        sabotage="""$("#o-agent-command").textContent = "claude mcp add --transport http cyris";""",
         receipt=_tokens({"replace": False}),
     ),
     Check(
@@ -5149,7 +5145,7 @@ _CHECKS += [
             expect(ctx.warned === {json.dumps(_EN("onboarding.agent_reconnect_warning"))}
               && ctx.armed === {json.dumps(_EN("onboarding.agent_reconnect_confirm"))}, ctx.warned);
             expect(visible($("#o-agent-go-on")) && !visible($("#o-agent-next"))
-              && !visible($("#o-agent-open")), "wrong state");
+              && !visible($("#o-agent-command")), "wrong state");
             press("o-agent-go-on");
             await onView("ask");
             expect(visible($("#o-agent-prompt-first")) && !visible($("#o-agent-prompt-more")),
@@ -5174,9 +5170,9 @@ _CHECKS += [
             press("o-agent-replace");
             ctx.armed = $("#o-agent-replace").textContent;
             await sleep(100);
-            ctx.early = $("#o-agent-token").textContent;
+            ctx.early = keyOnScreen();
             press("o-agent-replace");
-            await waitFor(() => $("#o-agent-token").textContent, "the token");
+            await waitFor(keyOnScreen, "the token");
         """,
         script=f"""
             expect(ctx.shut && ctx.early === "", `next shut: ${{ctx.shut}}, token: ${{ctx.early}}`);
@@ -5185,7 +5181,7 @@ _CHECKS += [
             expect(ctx.armed === confirm, ctx.armed);
             const next = $("#o-agent-next");
             expect(visible(next) && !next.disabled, "Next is still shut");
-            expect(visible($("#o-agent-again")), "nothing says to remove the old one there");
+            expect(visible($("#o-agent-remove-first")), "nothing says to remove the old one there");
         """,
         sabotage_preload=rewrite_post("/api/account/mcp", "body.replace = false;"),
         receipt=_tokens({"replace": True}),
@@ -5203,7 +5199,7 @@ _CHECKS += [
             expect(!kept.some((text) => text.includes("cyris_mcp_")), "the token is kept");
             expect(!dialogOpen() && location.hash === "#sources", location.hash);
         """,
-        sabotage="""sessionStorage.setItem("kept", $("#o-agent-token").textContent);""",
+        sabotage="""sessionStorage.setItem("kept", $("#o-agent-command").textContent);""",
     ),
     Check(
         id="import-token-answered-after-the-close-is-dropped",
@@ -5223,7 +5219,7 @@ window.fetch = async (input, init) => {
         act="""
             await openImport();
             await tokenRead();
-            tool(0);
+            tool(1);
             await sleep(50);
             press("o-agent-close");
             await waitFor(() => window.__answered, "the late token");
@@ -5232,7 +5228,7 @@ window.fetch = async (input, init) => {
         script="""
             expect(!document.documentElement.outerHTML.includes("cyris_mcp_"), "the token is kept");
         """,
-        sabotage="""$("#o-agent-token").textContent = "cyris_mcp_x";""",
+        sabotage="""$("#o-agent-command").textContent = "cyris_mcp_x";""",
     ),
     Check(
         id="import-is-found-by-the-poll-with-the-token-on-screen",
@@ -5577,10 +5573,10 @@ window.fetch = async (input, init) => {
             ctx.look = look;
             look("choose");
             await makeToken();
-            look("connect");
-            press("o-agent-back");
-            tool(1);
             look("command");
+            press("o-agent-back");
+            tool(0);
+            look("claude");
             press("o-agent-next");
             look("ask");
             await importOf({A_PICK}, {B_PICK});
@@ -5663,12 +5659,6 @@ Object.defineProperty(navigator, "clipboard", {value: {writeText: async (text) =
   window.__copied.push(text);
 }}});
 }"""
-# The connect link's page is named, not opened.
-OPENED = """addEventListener("click", (event) => {
-  if (event.target.id !== "o-agent-open") return;
-  event.preventDefault();
-  window.__opened = event.target.href;
-}, true);"""
 # The visits of one tab, counted: the third is a reload.
 THIRD_IS_RELOAD = """try {
   const visit = Number(sessionStorage.getItem("probe-visit")) + 1;
@@ -6050,10 +6040,10 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         receipt=_table(PICKS[0]),
     ),
     Check(
-        id="import-copies-the-token-the-command-and-the-prompt",
+        id="import-copies-the-command-and-the-prompt",
         fixture="hosted",
         path=f"{PAGE}#sources",
-        preload=CLIPBOARD + OPENED,
+        preload=CLIPBOARD,
         act="""
             await openImport();
             await makeToken();
@@ -6062,18 +6052,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
               await sleep(50);
               return agentSays();
             };
-            press("o-agent-open");
-            await sleep(50);
-            ctx.said = [agentSays()];
-            ctx.opened = [window.__opened, $("#o-agent-trouble").open];
-            window.__deny = true;
-            press("o-agent-open");
-            await sleep(50);
-            ctx.failed = [agentSays(), $("#o-agent-trouble").open, visible($("#o-agent-token"))];
-            window.__deny = false;
-            press("o-agent-back");
-            tool(1);
-            ctx.said.push(await copy());
+            ctx.said = [await copy()];
             press("o-agent-next");
             await onView("ask");
             ctx.said.push(await copy());
@@ -6082,11 +6061,8 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
         """,
         script=f"""
             const [ok, no] = {json.dumps([_EN("mcp_token.copied"), _EN("mcp_token.copy_failed")])};
-            expect(ctx.opened[0].startsWith("https://claude.ai/") && !ctx.opened[1],
-              `${{ctx.opened}}`);
-            expect(same(ctx.failed, [no, true, true]), `${{ctx.failed}}`);
-            expect(same(ctx.said, [ok, ok, ok, no]), `${{ctx.said}}`);
-            const wanted = [{json.dumps(MCP_TOKEN)}, $("#o-agent-command").textContent,
+            expect(same(ctx.said, [ok, ok, no]), `${{ctx.said}}`);
+            const wanted = [$("#o-agent-command").textContent,
               {json.dumps(_EN("onboarding.agent_prompt_first"))}];
             expect(same(window.__copied, wanted), `${{window.__copied}}`);
         """,
@@ -6162,8 +6138,8 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
             expect(message.includes("Authorization: Bearer " + {json.dumps(MCP_TOKEN)})
               && message.includes({json.dumps(MCP_ENDPOINT)})
               && message.includes("Streamable HTTP"), message);
-            expect(!visible($("#o-agent-again")) && !visible($("#o-agent-remove-first"))
-              && !visible($("#o-agent-command")), "a replacement is offered");
+            expect(!visible($("#o-agent-remove-first")) && !visible($("#o-agent-command")),
+              "a replacement is offered");
             expect(visible($("#o-agent-next")), "Next is shut");
         """,
         sabotage="""window.__copied[0] = window.__copied[0].replace("Authorization: ", "");""",
@@ -6362,8 +6338,7 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
             """,
             script=f"""
                 const hidden = ["o-agent-held", "o-agent-go-on", "o-agent-replace", "o-agent-retry",
-                  "o-agent-token", "o-agent-command", "o-agent-setup", "o-agent-removal",
-                  "o-agent-open", "o-agent-trouble"];
+                  "o-agent-command", "o-agent-setup", "o-agent-removal"];
                 const shown = hidden.filter((id) => visible($(`#${{id}}`)));
                 expect(!shown.length, `${{shown}}`);
                 expect(agentView() === "connect" && agentTitle() === "Connect ChatGPT",
@@ -6501,7 +6476,7 @@ window.fetch = async (input, init) => {
             const posts = window.__calls.filter((call) => call.startsWith("POST /api/account/mcp"));
             expect(!posts.length, `${posts}`);
             expect(agentView() === "connect" && agentTitle() === "Connect ChatGPT", agentTitle());
-            expect(!$("#o-agent-token").textContent, "a token reached the page");
+            expect(!keyOnScreen(), "a token reached the page");
         """,
         sabotage="""await tell("/api/account/mcp", {replace: false});""",
         receipt=_tokens(),
@@ -6520,8 +6495,7 @@ window.fetch = async (input, init) => {
             """,
             script="""
                 const hidden = ["o-agent-held", "o-agent-go-on", "o-agent-replace", "o-agent-retry",
-                  "o-agent-token", "o-agent-command", "o-agent-setup", "o-agent-removal",
-                  "o-agent-open", "o-agent-trouble"];
+                  "o-agent-command", "o-agent-setup", "o-agent-removal"];
                 const shown = hidden.filter((id) => visible($(`#${id}`)));
                 expect(!shown.length, `${shown}`);
                 const said = $("#o-agent").innerText;
@@ -6553,7 +6527,7 @@ window.fetch = async (input, init) => {
                 expect(!posts.length, `${{posts}}`);
                 expect(agentView() === "connect" && agentTitle() === {json.dumps(title)},
                   agentTitle());
-                expect(!$("#o-agent-token").textContent, "a token reached the page");
+                expect(!keyOnScreen(), "a token reached the page");
             """,
             sabotage="""await tell("/api/account/mcp", {replace: false});""",
             receipt=_tokens(),
@@ -6713,9 +6687,9 @@ window.fetch = async (input, init) => {
         act="""
             await openImport();
             await tokenRead();
-            tool(0);
-            tool(0);
-            await waitFor(() => $("#o-agent-token").textContent, "the token");
+            tool(1);
+            tool(1);
+            await waitFor(keyOnScreen, "the token");
             await sleep(300);
         """,
         script="""expect(visible($("#o-agent-issued")), "no token shown");""",
@@ -6815,7 +6789,7 @@ window.fetch = (input, init) => realFetch(input, {...init, redirect: "follow"});
             await openImport();
             await tokenRead();
             await tell("/api/account/mcp", {replace: false});
-            tool(0);
+            tool(1);
             await waitFor(() => visible($("#o-agent-replace")) && agentSays(), "the refusal");
         """,
         script=f"""
@@ -7548,41 +7522,69 @@ window.fetch = (input, init) => init && init.method === "POST"
         sabotage="""notice().textContent += "Failed to fetch";""",
     ),
 ]
+# What Claude on the web's sign-in says, in the catalog's words, as JS literals.
+CLAUDE_WORDS = {
+    "open": json.dumps(_EN("onboarding.agent_open_prefilled", tool="Claude")),
+    "steps": json.dumps(
+        [_EN(f"onboarding.agent_tool_claude_{step}") for step in ("continue", "connect", "allow")]
+    ),
+    "plans": json.dumps(_EN("onboarding.agent_tool_claude_plans")),
+    "copy": json.dumps(_EN("onboarding.agent_copy_url")),
+}
 _CHECKS += [
-    Check(
-        id="import-pictures-where-the-key-goes",
-        fixture="hosted",
-        path=f"{PAGE}#sources",
-        width=375,
-        height=812,
-        act="""
-            await openImport();
-            await makeToken();
-        """,
-        script=f"""
-            const steps = $$("#o-agent .agent-steps > li").filter(visible);
-            const marks = ["#o-agent-open", "#o-agent-continue", "#o-agent-form"];
-            expect(steps.length === 3 && marks.every((mark, n) => steps[n].matches(mark)
-              || steps[n].querySelector(mark)), "the steps are not open, continue, fill");
-            const form = $("#o-agent-form");
-            const rows = $$("div", form).map((row) => [...row.children]
-              .map((el) => `${{el.tagName}} ${{el.textContent}}`).join(" | "));
-            expect(form.tagName === "DL" && same(rows, [
-              "DT Sign-in method | DD API key",
-              "DT API key | DD {_EN("onboarding.agent_key_paste")}",
-              "DT Send as | DD Authorization: Bearer"]), rows.join("; "));
-            const controls = "a, button, input, select, textarea, [tabindex], [contenteditable]";
-            expect(!form.querySelector(controls), "a control is in the picture");
-            expect(!steps[2].textContent.includes({json.dumps(MCP_TOKEN)}), "it holds the key");
-            const tint = $$("dd", form).map((el) => getComputedStyle(el).color);
-            expect(tint[1] !== tint[0] && tint[0] === tint[2], "the key's row is not marked");
-            const fold = $("#o-agent-trouble").textContent;
-            expect(!fold.includes("API key") && fold.includes("Request headers"), fold);
-            const box = $("#o-agent");
-            const over = [box.scrollWidth - box.clientWidth, box.scrollHeight - box.clientHeight];
-            expect(over.every((by) => by <= 0), `the dialog scrolls by ${{over}}`);
-        """,
-        sabotage="""$("#o-agent-form dd").append(document.createElement("input"));""",
+    *(
+        Check(
+            id=f"import-claude-on-the-web-signs-in-by-its-prefilled-link-{fixture}",
+            fixture=fixture,
+            path=f"{PAGE}#sources",
+            width=375,
+            height=812,
+            preload=CLIPBOARD
+            + """addEventListener("click", (event) => {
+  if (event.target.id === "o-agent-site") event.preventDefault();
+}, true);""",
+            act="""
+                await openImport();
+                await tokenRead();
+                tool(0);
+                await waitFor(() => visible($("#o-agent-site")), "the link");
+                press("o-agent-site");
+                await sleep(100);
+            """,
+            script=f"""
+                expect(agentTitle() === "Connect Claude", agentTitle());
+                const site = $("#o-agent-site"), url = location.origin + "/mcp";
+                const want = "https://claude.ai/customize/connectors?" + new URLSearchParams(
+                  {{modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: url}});
+                expect(site.href === want, `href: ${{site.href}}`);
+                expect(site.target === "_blank" && site.rel.includes("noopener")
+                  && site.classList.contains("primary"), "not a primary new tab");
+                expect(site.textContent === {CLAUDE_WORDS["open"]}, site.textContent);
+                expect(!window.__copied.length, `the link copied: ${{window.__copied}}`);
+                const steps = $$("#o-agent-oauth-steps > li").map((li) => li.textContent);
+                expect(same(steps, {CLAUDE_WORDS["steps"]}), `steps: ${{steps}}`);
+                const note = $("#o-agent-note");
+                expect(visible(note) && note.textContent === {CLAUDE_WORDS["plans"]},
+                  note.textContent);
+                expect(note.nextElementSibling === $("#o-agent-url-box")
+                  && $("#o-agent-url").textContent === url
+                  && $("#o-agent-url-copy").textContent === {CLAUDE_WORDS["copy"]},
+                  "no URL to copy under the steps");
+                const offered = ["o-agent-held", "o-agent-replace", "o-agent-go-on",
+                  "o-agent-retry", "o-agent-command", "o-agent-setup", "o-agent-who"]
+                  .filter((id) => visible($(`#${{id}}`)));
+                expect(!offered.length, `${{offered}}`);
+                expect(!$("#o-agent").innerText.includes("cyris_mcp_"), "a token is on screen");
+                expect(visible($("#o-agent-next")) && !$("#o-agent-next").disabled, "Next is shut");
+                const box = $("#o-agent");
+                const over = [box.scrollWidth - box.clientWidth,
+                  box.scrollHeight - box.clientHeight];
+                expect(over.every((by) => by <= 0), `the dialog scrolls by ${{over}}`);
+            """,
+            sabotage="""$("#o-agent-site").href = "https://claude.ai/";""",
+            receipt=_tokens(),
+        )
+        for fixture in ("hosted", "hosted-held", "hosted-read-only")
     ),
     Check(
         id="import-says-the-line-holds-the-key",

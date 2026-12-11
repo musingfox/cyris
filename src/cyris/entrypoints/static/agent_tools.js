@@ -4,32 +4,32 @@
 import { t } from "./i18n.js";
 
 // The AI tools offered: what each one's button says, what the other screens call it, and how it connects.
-// A "page" tool has a page of its own, at `page(endpoint)`, where the token is pasted, and `place`
-// is where it lists what is connected, `next` and `add` its dialog's buttons and `form` that dialog's
-// fields and what goes in each, null for the key; a "command" tool is connected by one line and
-// disconnected by `removal`, which `removalHelp` introduces: `line(endpoint, token)`, or the one the
-// server answers with the token when it has none; a "message" tool has no line, and is sent a
-// message that asks it to connect itself, and offers `url(origin)` first for a tool that signs in by
-// itself; an "oauth" tool takes no token and no line: it signs in to
-// Cyris itself (ADR-0084), so the page shows `who` may use it, its `steps` in order, the one at
-// `urlStep` being where the reader pastes `url(origin)`, and `link`, the tool's own site, which a tool
-// with no site to open leaves out.
+// A "command" tool is connected by one line and disconnected by `removal`, which `removalHelp`
+// introduces: `line(endpoint, token)`, or the one the server answers with the token when it has none;
+// a "message" tool has no line, and is sent a message that asks it to connect itself, and offers
+// `url(origin)` first for a tool that signs in by itself; an "oauth" tool takes no token and no line:
+// it signs in to Cyris itself (ADR-0084), so the page shows `who` may use it, when the tool says so,
+// its `steps` in order and `note`, a line under them. Its one link is either `page(url)`, which
+// opens the tool's own add dialog with `url(origin)` filled in, so it copies nothing and the URL is
+// offered after the steps for a dialog that did not fill it; or `link`, the tool's own site, which
+// copies the URL as it opens and is left out by a tool with no site to open, the step at `urlStep`
+// being where the reader pastes the URL.
 export const TOOLS = [
   {
     label: t("onboarding.agent_tool_claude_web"),
     name: t("onboarding.agent_tool_claude"),
-    connects: "page",
-    place: t("onboarding.agent_tool_claude_place"),
-    // https://claude.com/docs/connectors/custom/add-unlisted
-    next: t("onboarding.agent_tool_claude_next"),
-    add: t("onboarding.agent_tool_claude_add"),
-    form: [
-      [t("onboarding.agent_tool_claude_sign_in"), t("onboarding.agent_tool_claude_key")],
-      [t("onboarding.agent_tool_claude_key"), null],
-      [t("onboarding.agent_tool_claude_send"), t("onboarding.agent_tool_claude_bearer")],
+    connects: "oauth",
+    // https://claude.com/docs/connectors/custom/add-unlisted (read 2026-12-11): the link opens the add
+    // dialog with the name and URL filled in, and Claude reads the server's sign-in and marks it Detected.
+    url: (origin) => `${origin}/mcp`,
+    page: (url) => `https://claude.ai/customize/connectors?${new URLSearchParams(
+      {modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: url})}`,
+    steps: [
+      t("onboarding.agent_tool_claude_continue"),
+      t("onboarding.agent_tool_claude_connect"),
+      t("onboarding.agent_tool_claude_allow"),
     ],
-    page: (endpoint) => `https://claude.ai/customize/connectors?${new URLSearchParams(
-      {modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: endpoint})}`,
+    note: t("onboarding.agent_tool_claude_plans"),
   },
   {
     label: t("onboarding.agent_tool_claude_code"),
@@ -148,16 +148,6 @@ export function toolButtons(choose) {
   });
 }
 
-function formRow([label, value]) {
-  const row = document.createElement("div");
-  row.className = value ? "" : "key";
-  const [term, entry] = ["dt", "dd"].map((tag) => document.createElement(tag));
-  term.textContent = label;
-  entry.textContent = value ?? t("onboarding.agent_key_paste");
-  row.append(term, entry);
-  return row;
-}
-
 // The drawing of one tool's way to connect, over the parts `part(name)` finds and the
 // `[data-connects]` parts inside `root`. The returned `draw(tool, made)` fills them for `tool`;
 // `made` is the key this page made, if any: its `endpoint`, its `key`, the line the server
@@ -166,14 +156,22 @@ export function toolWay(root, part) {
   let stepsOf = null;
 
   function drawSignIn(tool) {
-    part("who").textContent = tool.who;
-    part("url").textContent = tool.url(location.origin);
-    const site = part("site");
-    site.hidden = !tool.link;
-    if (tool.link) {
-      site.textContent = t("onboarding.agent_oauth_open", {tool: tool.name});
-      site.href = tool.link;
+    const url = tool.url(location.origin);
+    part("who").hidden = !tool.who;
+    part("who").textContent = tool.who ?? "";
+    part("url").textContent = url;
+    const site = part("site"), link = tool.page ? tool.page(url) : tool.link;
+    site.hidden = !link;
+    if (link) {
+      site.textContent = tool.page ? t("onboarding.agent_open_prefilled", {tool: tool.name})
+        : t("onboarding.agent_oauth_open", {tool: tool.name});
+      site.href = link;
     }
+    part("note").hidden = !tool.note;
+    part("note").textContent = tool.note ?? "";
+    // Under the steps of a dialog that should have been filled in, the URL is a small fallback.
+    part("url-copy").textContent = tool.page ? t("onboarding.agent_copy_url") : t("mcp_token.copy");
+    part("url-copy").classList.toggle("sm", Boolean(tool.page));
     // Redrawn by every answer, and a rebuilt Copy would lose the focus it holds.
     if (stepsOf === tool) return;
     stepsOf = tool;
@@ -182,7 +180,8 @@ export function toolWay(root, part) {
       step.textContent = words;
       return step;
     });
-    steps[tool.urlStep].append(part("url-box"));
+    if (tool.page) part("note").after(part("url-box"));
+    else steps[tool.urlStep].append(part("url-box"));
     part("oauth-steps").replaceChildren(...steps);
   }
 
@@ -193,19 +192,13 @@ export function toolWay(root, part) {
       : tool.connects === "message" ? t("onboarding.agent_other_intro")
       : t("onboarding.agent_key_intro", {tool: tool.name});
     root.querySelectorAll("[data-connects]").forEach((each) => { each.hidden = each.dataset.connects !== tool.connects; });
-    part("again").textContent = t("onboarding.agent_again", {tool: tool.name, place: tool.place ?? ""});
-    part("again").hidden = part("remove-first").hidden = !replaced;
+    part("remove-first").hidden = !replaced;
     part("connector-url").textContent = tool.connects === "message" ? tool.url(location.origin) : "";
     part("removal").textContent = tool.removal ?? "";
     part("removal-help").textContent = tool.removalHelp ?? "";
     part("command").textContent = endpoint && tool.connects === "command" ? tool.line?.(endpoint, key) ?? served : "";
     part("setup").textContent = endpoint && tool.connects === "message" ? t("mcp_token.setup_message", {endpoint, token: key}) : "";
-    part("open").textContent = t("onboarding.agent_open", {tool: tool.name});
-    part("continue").textContent = t("onboarding.agent_continue", {tool: tool.name, button: tool.next ?? ""});
-    part("fill").textContent = t("onboarding.agent_fill", {button: tool.add ?? ""});
-    part("form").replaceChildren(...(tool.form ?? []).map(formRow));
     part("run").textContent = t("onboarding.agent_run", {tool: tool.name});
-    if (endpoint && tool.page) part("open").href = tool.page(endpoint);
     if (signsIn) drawSignIn(tool);
   };
 }

@@ -4334,7 +4334,7 @@ AI_WORDS = {
     "tab": PAGE("settings.tab_ai_tools"),
     "advanced": PAGE("settings.ai_tools_advanced"),
     "caution": PAGE("mcp_token.help_caution"),
-    "org": PAGE("onboarding.agent_key_org"),
+    "stops": PAGE("settings.ai_tools_stops_others"),
     "loading": PAGE("onboarding.agent_key_loading"),
     "none": PAGE("mcp_token.none"),
     "heldState": PAGE("mcp_token.held", date=MCP_MADE_SHOWN),
@@ -4349,7 +4349,12 @@ AI_WORDS = {
     "replaceWarning": PAGE("mcp_token.replace_warning"),
     "revokeArmed": PAGE("mcp_token.confirm_revoke"),
     "revokeWarning": PAGE("mcp_token.revoke_warning"),
-    "open": PAGE("onboarding.agent_open", tool=TOOL_NAMES[CLAUDE_WEB]),
+    "openClaude": PAGE("onboarding.agent_open_prefilled", tool=TOOL_NAMES[CLAUDE_WEB]),
+    "claudeSteps": [
+        PAGE(f"onboarding.agent_tool_claude_{step}") for step in ("continue", "connect", "allow")
+    ],
+    "claudePlans": PAGE("onboarding.agent_tool_claude_plans"),
+    "copyUrl": PAGE("onboarding.agent_copy_url"),
     "run": PAGE("onboarding.agent_run", tool=TOOL_NAMES[GEMINI_CLI]),
     "otherIntro": PAGE("onboarding.agent_other_intro"),
     "setup": SETUP_MESSAGE,
@@ -4362,7 +4367,6 @@ AI_WORDS = {
     "created": PAGE("mcp_token.created"),
     "copied": PAGE("mcp_token.copied"),
     "or": PAGE("settings.ai_tools_or"),
-    "trouble": PAGE("settings.ai_tools_trouble"),
     "urlCopiedStep": PAGE("onboarding.agent_tool_chatgpt_url"),
     "revoked": PAGE("mcp_token.revoked"),
     "lostLine": PAGE("onboarding.agent_key_lost"),
@@ -4476,38 +4480,75 @@ CHECKS += [
         receipt=_mcp_calls([]),
     ),
     Check(
-        id="ai-tools-claude-on-the-web-opens-claude-prefilled",
+        id="ai-tools-claude-on-the-web-signs-in-by-its-prefilled-link",
         fixture="writable-account",
         path="/settings#ai-tools",
-        preload=CLIPBOARD,
+        preload=CLIPBOARD
+        + """addEventListener("click", (event) => {
+  if (event.target.id === "agent-site") event.preventDefault();
+}, true);""",
         act=f"""
+            await keyRead();
             await pick({CLAUDE_WEB});
-            await waitFor(() => visible($("#agent-open")), "the link");
-            // The press's own copy runs; the new tab it would open does not.
-            $("#agent-open").addEventListener("click", (e) => e.preventDefault());
-            $("#agent-open").click();
-            await waitFor(() => window.__copied.length, "the copy");
+            await waitFor(() => visible($("#agent-site")), "the link");
+            $("#agent-site").click();
+            await sleep(100);
         """,
         script=f"""
-            const open = $("#agent-open");
+            const site = $("#agent-site"), url = location.origin + "/mcp";
             const want = "https://claude.ai/customize/connectors?" + new URLSearchParams(
-              {{modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: AI.endpoint}});
-            expect(open.href === want, `href: ${{open.href}}`);
-            expect(open.target === "_blank" && open.classList.contains("primary"),
+              {{modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: url}});
+            expect(site.href === want, `href: ${{site.href}}`);
+            expect(site.target === "_blank" && site.classList.contains("primary"),
               "not a primary new tab");
-            expect(open.textContent === AI.open, `words: ${{open.textContent}}`);
-            expect(same(window.__copied, [AI.token]), `copied: ${{window.__copied}}`);
-            expect(visible($("#agent-token")) && $("#agent-token").textContent === AI.token,
-              "no key shown");
-            const lines = $$('[data-connects="page"] p').filter(visible).map((p) => p.textContent);
-            expect(lines.includes(AI.trouble), "the key has no line saying what it is for");
+            expect(site.textContent === AI.openClaude, `words: ${{site.textContent}}`);
+            expect(!window.__copied.length, `the link copied: ${{window.__copied}}`);
+            const steps = $$("#agent-oauth-steps > li").map((li) => li.textContent);
+            expect(same(steps, AI.claudeSteps), `steps: ${{steps}}`);
+            const note = $("#agent-note"), box = $("#agent-url-box");
+            expect(visible(note) && note.textContent === AI.claudePlans,
+              `note: ${{note.textContent}}`);
+            expect(note.nextElementSibling === box && $("#agent-url").textContent === url,
+              "no URL to copy under the steps");
+            const copy = $("#agent-url-copy");
+            const small = copy.classList.contains("sm");
+            expect(visible(copy) && copy.textContent === AI.copyUrl && small,
+              `the URL's Copy: ${{copy.textContent}}`);
+            expect(!aiTab().textContent.includes("cyris_mcp_"), "a key is in the tab");
+            const extra = ["agent-ask", "agent-who"].filter((id) => visible($(`#${{id}}`)));
+            expect(!extra.length, `a key or a who line shows: ${{extra}}`);
             const pressed = $$("#agent-tools .btn").map((b) => b.getAttribute("aria-pressed"));
             expect(pressed.indexOf("true") === {CLAUDE_WEB}
               && pressed.lastIndexOf("true") === {CLAUDE_WEB},
               `pressed: ${{pressed}}`);
         """,
-        sabotage="""$("#agent-open").href = "https://claude.ai/";""",
-        receipt=_mcp_calls([("POST", False)]),
+        sabotage="""$("#agent-site").href = "https://claude.ai/";""",
+        receipt=_mcp_calls([]),
+    ),
+    *(
+        Check(
+            id=f"ai-tools-claude-on-the-web-is-the-same-with-a-{kind}-key-held",
+            fixture="writable-account",
+            path="/settings#ai-tools",
+            setup=_holding_key(manages_sources),
+            act=f"""
+                await keyRead();
+                await pick({CLAUDE_WEB});
+                await waitFor(() => visible($("#agent-site")), "the link");
+            """,
+            script="""
+                const offered = ["agent-held", "agent-replace", "agent-create", "agent-retry"]
+                  .filter((id) => visible($(`#${id}`)));
+                expect(!offered.length, `the key's state shows: ${offered}`);
+                const url = encodeURIComponent(location.origin + "/mcp");
+                expect($("#agent-site").href.endsWith(`connectorUrl=${url}`),
+                  `href: ${$("#agent-site").href}`);
+                expect(!aiTab().textContent.includes("cyris_mcp_"), "a key is in the tab");
+            """,
+            sabotage="""$("#agent-ask").hidden = false;""",
+            receipt=_mcp_calls([]),
+        )
+        for kind, manages_sources in (("full", True), ("read-only", False))
     ),
     Check(
         id="ai-tools-a-tool-that-signs-in-gets-no-key",
@@ -4524,7 +4565,7 @@ CHECKS += [
                 i, url: $("#agent-url").textContent,
                 urlStep: $("#agent-oauth-steps > li:nth-child(2)").contains($("#agent-url")),
                 site: visible(site) ? site.href : null, primary: site.classList.contains("primary"),
-                key: $$("#agent-token, #agent-command, #agent-setup")
+                key: $$("#agent-command, #agent-setup")
                   .map((el) => el.textContent).join(""),
                 ask: visible($("#agent-ask")), copy: visible($('[data-copy="agent-url"]')),
               }});
@@ -4619,6 +4660,7 @@ CHECKS += [
             const words = $$("button, p", aiTab()).filter(visible).map((el) => el.textContent);
             ctx.held = [$("#agent-held").textContent, $("#agent-command").textContent,
               words.includes(AI.goOn) || words.includes(AI.goOnLine)];
+            ctx.stops = [visible($("#agent-stops")), $("#agent-stops").textContent];
             $("#agent-replace").click();
             ctx.armed = [$("#agent-replace").textContent, $("#agent-result").textContent];
             $("#agent-replace").click();
@@ -4626,6 +4668,7 @@ CHECKS += [
         """,
         script="""
             expect(same(ctx.held, [AI.heldLine, "", false]), `held: ${ctx.held}`);
+            expect(same(ctx.stops, [true, AI.stops]), `no warning before the press: ${ctx.stops}`);
             expect(same(ctx.armed, [AI.reconnectArmed, AI.reconnectWarning]),
               `armed: ${ctx.armed}`);
             expect($("#agent-command").textContent === AI.claudeCommand,
@@ -4651,6 +4694,8 @@ CHECKS += [
               `state: ${$("#mcp-state").textContent}`);
             expect($("#agent-held").textContent === AI.readOnlyLine,
               `guide: ${$("#agent-held").textContent}`);
+            expect(visible($("#agent-stops")) && $("#agent-stops").textContent === AI.stops,
+              "no warning that other tools stop");
         """,
         sabotage="""$("#mcp-state").textContent = AI.heldState;""",
         receipt=_mcp_calls([]),
@@ -4667,15 +4712,10 @@ CHECKS += [
               `summary: ${$("summary", fold).textContent}`);
             expect(fold.contains($("#mcp-create")) && !rendered($("#mcp-create")),
               "the key's controls show");
-            for (const words of [AI.caution, AI.org]) {
-              const line = $$("p", aiTab()).find((p) => p.textContent === words);
-              expect(line && !fold.contains(line), `in the fold: ${words}`);
-              const after = $("#agent-tools").compareDocumentPosition(line);
-              expect(after & Node.DOCUMENT_POSITION_FOLLOWING, `before the tools: ${words}`);
-            }
-            // The caution is in view before any choice; the Team-plan line waits for a keyed tool.
-            expect(visible($$("p", aiTab()).find((p) => p.textContent === AI.caution)),
-              "the caution is not in view");
+            const line = $$("p", aiTab()).find((p) => p.textContent === AI.caution);
+            expect(visible(line) && !fold.contains(line), "the caution is not in view");
+            const after = $("#agent-tools").compareDocumentPosition(line);
+            expect(after & Node.DOCUMENT_POSITION_FOLLOWING, "the caution is before the tools");
         """,
         sabotage="""$("#agent-advanced").open = true;""",
     ),
@@ -4852,6 +4892,7 @@ CHECKS += [
             expect($("#agent-held").textContent === AI.lostLine,
               `guide: ${$("#agent-held").textContent}`);
             expect(visible($("#agent-replace")), "no Connect again");
+            expect(visible($("#agent-stops")), "no warning that other tools stop");
             expect($("#mcp-result").classList.contains("err"), "Advanced reports no error");
             expect($("#mcp-state").textContent === AI.heldState,
               `state: ${$("#mcp-state").textContent}`);
@@ -4933,27 +4974,6 @@ CHECKS += [
         """,
         sabotage="""window.__copied.length = 0;""",
         receipt=_mcp_calls([]),
-    ),
-    Check(
-        id="ai-tools-the-team-line-follows-a-tool-that-takes-the-key",
-        fixture="writable-account",
-        path="/settings#ai-tools",
-        act=f"""
-            await keyRead();
-            ctx.shown = [visible($("#agent-org"))];
-            await pick({CLAUDE_CODE});
-            await waitFor(() => $("#agent-command").textContent, "the line");
-            ctx.shown.push(visible($("#agent-org")));
-            await pick(2);
-        """,
-        script="""
-            expect(same(ctx.shown, [false, true]),
-              `before a choice, with Claude Code: ${ctx.shown}`);
-            expect($("#agent-org").textContent === AI.org, `line: ${$("#agent-org").textContent}`);
-            expect(!visible($("#agent-org")), "the Team-plan line shows for a tool that signs in");
-        """,
-        sabotage="""$("#agent-org").hidden = false;""",
-        receipt=_mcp_calls([("POST", False)]),
     ),
     Check(
         id="ai-tools-choosing-a-tool-on-a-phone-shows-its-action",

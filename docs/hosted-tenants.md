@@ -1481,7 +1481,7 @@ registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
 their AI tool in a dialog (Claude on the web, Claude Code, ChatGPT, Gemini on the web, Gemini CLI, Grok on
 the web, Grok Bot, Grok Build, or another AI tool, which is offered the `/mcp` URL to sign in by and a
-message to connect itself with a token; ChatGPT, Gemini
+message to connect itself with a token; Claude on the web, ChatGPT, Gemini
 on the web, Grok on the web and Grok Bot sign in by OAuth instead of a token,
 [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
 ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
@@ -1754,9 +1754,13 @@ name.
 **The reader's own page.** Signed in, Settings > AI tools (`#ai-tools`, the category just before
 Account, on the hosted page alone) lists the tools the wizard's import dialog offers, in its order
 (`TOOLS` in `src/cyris/entrypoints/static/agent_tools.js`, which both pages load). Pressing one shows
-that tool's way to connect in the dialog's words: for Claude on the web a primary link that opens
-claude.ai's add-connector dialog prefilled with the MCP URL and copies the key; for ChatGPT, Gemini
-on the web, Grok on the web and Grok Bot, which sign in by OAuth (ADR-0084), the MCP URL to paste,
+that tool's way to connect in the dialog's words: for Claude on the web, which signs in by OAuth
+(ADR-0084), `Open Claude`, which opens claude.ai's add-connector dialog prefilled with the MCP URL
+and copies nothing, then removing a Cyris connector Claude already has, Continue, Add (keeping what
+is marked Detected), Connect if shown, and
+Cyris's Allow, with the URL and a small `Copy URL` for a dialog that did not fill it, and no key
+whatever the key's state; for ChatGPT, Gemini on the web, Grok on the web and Grok Bot, which sign
+in by OAuth too, the MCP URL to paste,
 with its own Copy, and a link to the tool's site that copies the URL as it opens it, and no key; for Claude Code, Gemini CLI and Grok Build the command with the key in it; for Another AI
 tool the MCP URL, or else the message holding the URL and the key, as two alternatives. A press on a tool that takes
 the key makes it when the digest has none, and shows it once, filled into that tool's line or
@@ -1765,8 +1769,9 @@ and moves focus to its heading. With a key held, the tool says so and offers `Co
 replaces it after a second press. After a revoke in this visit, the next key's steps say to remove
 the old Cyris from the tool first. A make, replace or revoke whose answer never arrives leaves no
 key on screen, since the one shown may no longer work: the page reads the state again and the
-guide says the key did not reach it. The caution about tools that act on what they read stays in
-view under the guide, and the Team-plan line shows under it for a tool that takes the key. `Advanced: connection key`, closed at first,
+guide says the key did not reach it. With a key held, whatever its kind or a lost answer, one line
+says before `Connect again` is pressed that a new key stops every tool using the old one. The
+caution about tools that act on what they read stays in view under the guide. `Advanced: connection key`, closed at first,
 holds the token itself, which the page calls the connection key: whether the digest has one and
 when it was made, never the key, saying a key from before ADR-0076 reads issues only until it is
 replaced; `Create connection key` makes one and shows it once with a `Copy`, and `Done`, a reload or
@@ -1780,7 +1785,8 @@ setting. To check it on the trial account, as alpha's reader:
 1. Under AI tools press Claude Code: a key is made and the command holds it. Copy the command,
    reload, and see under Advanced only `Your digest has a connection key, created …`.
 2. Connect Claude Code with the command (step 3 below) and read the day's digest. For claude.ai,
-   press Claude on the web instead; its link opens the add-connector dialog with the URL filled in.
+   press Claude on the web instead: no key is made, `Open Claude` opens the add-connector dialog
+   with the URL filled in, and Continue, Add, Connect and Cyris's Allow connect it.
 3. Open Advanced and press `Replace connection key` once: it turns into `Confirm replace` and the
    warning line shows; wait three seconds and it turns back. Press it twice: a new key is shown, the
    chosen tool's command holds it, and Claude Code's next call with the old one is refused 401.
@@ -1829,26 +1835,19 @@ the tenant, and no token. These are not in the audit log, which records your acc
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_digest","arguments":{},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
    ```
 
-   **A claude.ai connector.** Settings > AI tools > Claude on the web opens this dialog with the
-   URL filled in and pictures what to fill, which is what Claude's own page says ("Add a connector that isn't in the directory", on
-   claude.com). In claude.ai, Customize > Connectors > Add > Add custom connector, and enter the
-   reader's `READER_URL/mcp`. Then, by the dialog's sign-in choices:
-
-   - With an **API key** option: choose it, paste the token alone, and under **Send as** choose
-     `Authorization: Bearer`, which adds `Bearer ` itself.
-   - With only **Request headers**: choose **No sign-in**, add a header named `authorization`, and
-     enter `Bearer ` and the token as its value, since the dialog sends the value as typed.
-
-   Two things to tell the reader before they replace or hand over the token. Claude cannot change
-   a connector's authentication once it is added, so a replaced token means removing the connector
-   and adding it again. And on a Team or Enterprise plan an Owner enters the token once for the
-   whole organization: every member then reads the digest, and adds or removes sources, through that one token, so give it to an
-   Owner only if the reader means to share the digest with the organization. The settings page
-   says both: the first in Claude on the web's steps once a key is replaced, the second under the
-   tool guide.
+   **A claude.ai connector.** Claude on the web signs in over OAuth (ADR-0084), so no token is
+   handed over. Settings > AI tools > Claude on the web, or the wizard's dialog, has `Open Claude`,
+   which opens `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Cyris&connectorUrl=READER_URL/mcp`,
+   Claude's add dialog with both filled in ("Add a connector that isn't in the directory", on
+   claude.com, read 2026-12-11). A reader whose Claude already has a Cyris connector, such as one
+   added earlier with a key, removes it first. The reader presses Continue; Claude reads the server's sign-in and
+   marks it Detected, which they keep; then Add; then, if the connector shows Connect, they press it,
+   sign in to Cyris and press Allow at `/authorize`. A dialog that did not fill in the URL takes it
+   from the page's `Copy URL`. On a Team or Enterprise plan an Owner adds it, and the Free
+   plan allows one; the page says so under the steps.
    The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's
-   digest, and it should answer with the issue the reader's `/` shows. A refusal 401 after the
-   token was replaced is the old connector, not a fault: remove it and add it again.
+   digest, and it should answer with the issue the reader's `/` shows. The grant ends with the
+   sign-in that allowed it (ADR-0084); Claude then shows Connect again.
 4. Check what it refuses. Another tenant's token reads only its own tenant's issues, whatever the
    arguments say. An argument other than `at` (`date`, `time`, `period`) and an `at` that is not an
    ISO 8601 date-time are tool errors that say what the tool takes. An `at` before alpha's first

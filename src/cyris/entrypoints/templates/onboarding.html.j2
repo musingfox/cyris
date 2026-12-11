@@ -91,12 +91,6 @@
     .agent-tools { display: grid; gap: var(--s-3); width: 100%; }
     .agent-steps { display: grid; gap: var(--s-4); padding-left: 1.5em; }
     .agent-steps > li { padding-left: var(--s-2); }
-    /* A picture of the tool's own form, not a form. */
-    .agent-form { margin-top: var(--s-3); padding: var(--s-1) var(--s-4); border: 1px dashed var(--border-strong); border-radius: var(--r-card); cursor: default; user-select: none; }
-    .agent-form > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); padding: var(--s-2) 0; }
-    .agent-form > div + div { border-top: 1px dashed var(--border); }
-    .agent-form dt { color: var(--text-dim); }
-    .agent-form .key > * { color: var(--accent); font-weight: 600; }
     .agent-steps code { display: block; margin-bottom: var(--s-3); }
     #o-agent-setup { white-space: pre-wrap; }
     .agent code { font-family: var(--font-mono); overflow-wrap: anywhere; }
@@ -531,7 +525,6 @@
           <details class="more">
             <summary>{{ t("onboarding.agent_safety") }}</summary>
             <p class="small">{{ t("mcp_token.help_caution") }}</p>
-            <p class="small">{{ t("onboarding.agent_key_org") }}</p>
           </details>
         </section>
         <section class="agent-view" data-view="connect" hidden>
@@ -553,15 +546,6 @@
             <button class="btn secondary" type="button" id="o-agent-retry" hidden>{{ t("onboarding.try_again") }}</button>
           </div>
           <div class="agent-stack" id="o-agent-issued" hidden>
-            <ol class="agent-steps" data-connects="page">
-              <li id="o-agent-again"></li>
-              <li><a class="btn primary" id="o-agent-open" target="_blank" rel="noopener noreferrer"></a></li>
-              <li id="o-agent-continue"></li>
-              <li>
-                <p id="o-agent-fill"></p>
-                <dl class="agent-form" id="o-agent-form"></dl>
-              </li>
-            </ol>
             <ol class="agent-steps" data-connects="command">
               <li id="o-agent-remove-first">
                 <p id="o-agent-removal-help"></p>
@@ -583,21 +567,17 @@
                 <p class="small">{{ t("onboarding.agent_setup_private") }}</p>
               </li>
             </ol>
-            {# A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it. #}
+            {# A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it, or under the steps of a tool whose link fills it in. #}
             <div class="agent-stack" data-connects="oauth">
               <p id="o-agent-who"></p>
               <a class="btn primary" id="o-agent-site" target="_blank" rel="noopener noreferrer"></a>
               <ol class="agent-steps" id="o-agent-oauth-steps"></ol>
+              <p class="small" id="o-agent-note" hidden></p>
               <div id="o-agent-url-box">
                 <code id="o-agent-url"></code>
-                <button class="btn secondary" type="button" data-copy="o-agent-url">{{ t("mcp_token.copy") }}</button>
+                <button class="btn secondary" type="button" id="o-agent-url-copy" data-copy="o-agent-url">{{ t("mcp_token.copy") }}</button>
               </div>
             </div>
-            <details class="more" id="o-agent-trouble" data-connects="page">
-              <summary>{{ t("onboarding.agent_trouble") }}</summary>
-              <p class="small"><code id="o-agent-token"></code> <button class="btn secondary sm" type="button" data-copy="o-agent-token">{{ t("mcp_token.copy") }}</button></p>
-              <p class="small">{{ t("onboarding.agent_key_header") }}</p>
-            </details>
           </div>
         </section>
         <section class="agent-view" data-view="ask" hidden>

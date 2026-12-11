@@ -73,10 +73,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from the release that adds `list_sources` and `add_sources` also lists the tenant's sources and the
   catalog, and adds RSS feeds, all of a call or none; an older token reads issues only until it is
   replaced. Claude Code connects with `claude mcp add --transport http cyris
-  https://<reader host>/mcp --header "Authorization: Bearer <token>"`. The new-token panel also
-  gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
-  field says, before a token is replaced, that a connector must then be removed and added again and
-  that a Team or Enterprise plan shares the one token across the organization.
+  https://<reader host>/mcp --header "Authorization: Bearer <token>"`; claude.ai connects by
+  signing in (below), and the page says before a key is replaced that every tool using the old
+  one stops.
 - On a hosted deployment, the wizard's dialog for importing sources from the reader's AI tool also
   offers Gemini CLI and Grok Build, each with its own command (and the command that removes a
   replaced connection), and Another AI tool, which shows a message to paste to the tool so it adds
@@ -224,9 +223,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - On a hosted deployment, the settings page has an AI tools category, just before Account, and
   Account no longer holds the MCP token. The reader picks their AI tool from the list the
-  onboarding's import dialog offers and gets that tool's way to connect in the dialog's words: a
-  link that opens claude.ai's add-connector dialog prefilled, the URL to sign in with for a tool that
-  uses OAuth, which needs no key, the command, or the URL and then the message to paste. A tool that
+  onboarding's import dialog offers and gets that tool's way to connect in the dialog's words: for
+  Claude on the web, one press of `Open Claude`, which opens claude.ai's add-connector dialog
+  prefilled, then Continue, Add, Connect if shown and Cyris's Allow, with no key, there and in the
+  import dialog, where it took a pasted key before; the URL to sign in with for another tool that
+  uses OAuth, which needs no key; the command; or the URL and then the message to paste. A tool that
   takes the key gets one at its press when the digest holds none, shown once and already filled
   into its command or message. The token, now called the connection key on the page, is managed
   under `Advanced: connection key`, closed at first, with the same create, replace and revoke as

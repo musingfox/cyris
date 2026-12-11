@@ -169,18 +169,17 @@ async def test_only_the_hosted_page_has_the_mcp_token_field_and_holds_no_token(b
 
 
 def test_the_ai_tools_help_is_in_view_and_advanced_holds_the_key(built) -> None:
-    """The caution and the Team-plan line sit under the tool guide, outside Advanced, so help is
-    never folded (ui-language.md §4 settings fold); Advanced, closed as served, holds the key's
-    controls. Each slot a made key fills is empty in the page as built."""
+    """The caution sits under the tool guide, outside Advanced, so help is never folded
+    (ui-language.md §4 settings fold); Advanced, closed as served, holds the key's controls. Each
+    slot a made key fills is empty in the page as built."""
     for tag, page in built["pages"].items():
         tab = _tab(page["html"], "ai-tools")
         t = translator(tag)
         guide = tab.index('id="agent-guide"')
         fold = tab.index('<details class="more" id="agent-advanced">')
-        for key in ("mcp_token.help_caution", "onboarding.agent_key_org"):
-            assert guide < tab.index(str(escape(t(key)))) < fold, key
+        assert guide < tab.index(str(escape(t("mcp_token.help_caution")))) < fold
         assert fold < tab.index('id="mcp-field"') < tab.index('id="mcp-create"')
-        slots = ("agent-token", "agent-command", "agent-setup", "agent-connector-url", "mcp-token")
+        slots = ("agent-command", "agent-setup", "agent-connector-url", "agent-url", "mcp-token")
         for slot in slots:
             assert re.search(rf'<code (?:class="[^"]+" )?id="{slot}"></code>', tab), slot
 

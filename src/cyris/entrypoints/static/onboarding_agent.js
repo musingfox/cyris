@@ -75,8 +75,10 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   let issuing = null;
   // Whether a token was asked for and never reached the page: it may be held, yet no tool has it.
   let lost = false;
-  // The line the server answered, which is Claude Code's: a tool with a `line` builds its own;
-  // and whether the token made replaced one, which a tool connected before must drop first.
+  // The token this dialog made, in its memory alone; the line the server answered, which is Claude
+  // Code's: a tool with a `line` builds its own; and whether the token made replaced one, which a
+  // tool connected before must drop first.
+  let key = "";
   let served = "";
   let replaced = false;
   const signsIn = () => tool?.connects === "oauth";
@@ -170,7 +172,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   }
 
   function clearToken() {
-    $("o-agent-token").textContent = "";
+    key = "";
     $("o-agent-command").textContent = "";
     $("o-agent-setup").textContent = "";
     served = "";
@@ -195,7 +197,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (!tool) return;
     $("o-agent-held").textContent = lost ? t("onboarding.agent_key_lost")
       : token && !token.manages_sources ? t("onboarding.agent_read_only") : t("onboarding.agent_held", {tool: tool.name});
-    way(tool, {endpoint, key: $("o-agent-token").textContent, served, replaced});
+    way(tool, {endpoint, key, served, replaced});
   }
 
   async function loadToken() {
@@ -249,7 +251,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     try {
       const made = await post("/api/account/mcp", {replace});
       if (mine !== opened) return;
-      $("o-agent-token").textContent = made.token;
+      key = made.token;
       served = made.command;
       replaced = made.replaced;
       lost = false;
@@ -459,11 +461,9 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     else say("err", t("onboarding.agent_reconnect_warning"));
   });
   $("o-agent-tools").replaceChildren(...toolButtons(choose));
-  // Each link opens its page in a new tab by itself, so the copy never costs the press that opens it.
-  $("o-agent-open").addEventListener("click", async () => {
-    $("o-agent-trouble").open = !await copy("o-agent-token");
-  });
-  $("o-agent-site").addEventListener("click", () => copy("o-agent-url"));
+  // The link opens its page in a new tab by itself, so the copy never costs the press that opens it;
+  // a link that fills the URL in copies nothing.
+  $("o-agent-site").addEventListener("click", () => { if (!tool?.page) copy("o-agent-url"); });
   dialog.querySelectorAll("[data-copy]").forEach((button) =>
     button.addEventListener("click", () => copy(
       button.dataset.copy || dialog.querySelector("[data-entry]:not([hidden])").id)));

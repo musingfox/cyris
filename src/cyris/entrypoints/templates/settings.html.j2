@@ -69,12 +69,6 @@
     /* The guide's notice moves beside what it reports on: under the heading, or after a Copy. */
     .agent-steps #agent-result, #agent-url-box #agent-result { margin-top: var(--s-2); }
     #agent-guide { scroll-margin-top: calc(var(--bar-h) + var(--s-4)); scroll-margin-bottom: var(--s-4); }
-    /* A picture of the tool's own form, not a form. */
-    .agent-form { margin-top: var(--s-3); padding: var(--s-1) var(--s-4); border: 1px dashed var(--border-strong); border-radius: var(--r-card); cursor: default; user-select: none; }
-    .agent-form > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-4); padding: var(--s-2) 0; }
-    .agent-form > div + div { border-top: 1px dashed var(--border); }
-    .agent-form dt { color: var(--text-dim); }
-    .agent-form .key > * { color: var(--accent); font-weight: 600; }
     #agent-advanced > .field { margin-top: var(--s-4); }
     .inbox-mail { max-width: var(--measure); margin-top: var(--s-5); }
     /* Each grid from the Inbox form down to a mail's lists takes one column that may shrink to the
@@ -443,26 +437,13 @@
               <p class="label" data-connects="message">{{ t("settings.ai_tools_or") }}</p>
               <div class="agent-stack" id="agent-ask">
                 <p id="agent-held" hidden></p>
+                {#- Before Connect again is pressed: whatever the held key, a new one stops it. -#}
+                <p class="small" id="agent-stops" hidden>{{ t("settings.ai_tools_stops_others") }}</p>
                 <button class="btn primary" type="button" id="agent-create" hidden>{{ t("mcp_token.create") }}</button>
                 <button class="btn danger" type="button" id="agent-replace" hidden>{{ t("onboarding.agent_reconnect") }}</button>
                 <button class="btn secondary" type="button" id="agent-retry" hidden>{{ t("onboarding.try_again") }}</button>
               </div>
               <div class="agent-stack" id="agent-issued" hidden>
-                <ol class="agent-steps" data-connects="page">
-                  <li id="agent-again"></li>
-                  <li><a class="btn primary" id="agent-open" target="_blank" rel="noopener noreferrer"></a></li>
-                  <li id="agent-continue"></li>
-                  <li>
-                    <p id="agent-fill"></p>
-                    <dl class="agent-form" id="agent-form"></dl>
-                  </li>
-                </ol>
-                <div class="agent-stack" data-connects="page">
-                  <span class="label">{{ t("onboarding.agent_trouble") }}</span>
-                  <p>{{ t("settings.ai_tools_trouble") }}</p>
-                  <code id="agent-token"></code>
-                  <button class="btn secondary" type="button" data-copy="agent-token">{{ t("mcp_token.copy") }}</button>
-                </div>
                 <ol class="agent-steps" data-connects="command">
                   <li id="agent-remove-first">
                     <p id="agent-removal-help"></p>
@@ -483,21 +464,21 @@
                   <code id="agent-setup"></code>
                   <p class="small">{{ t("onboarding.agent_setup_private") }}</p>
                 </div>
-                {#- A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it. -#}
+                {#- A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it, or under the steps of a tool whose link fills it in. -#}
                 <div class="agent-stack" data-connects="oauth">
                   <p id="agent-who"></p>
                   <a class="btn primary" id="agent-site" target="_blank" rel="noopener noreferrer"></a>
                   <ol class="agent-steps" id="agent-oauth-steps"></ol>
+                  <p class="small" id="agent-note" hidden></p>
                   <div id="agent-url-box">
                     <code id="agent-url"></code>
-                    <button class="btn secondary" type="button" data-copy="agent-url">{{ t("mcp_token.copy") }}</button>
+                    <button class="btn secondary" type="button" id="agent-url-copy" data-copy="agent-url">{{ t("mcp_token.copy") }}</button>
                   </div>
                 </div>
               </div>
               <div class="notice" id="agent-result" role="status" hidden></div>
             </div>
             <p class="small">{{ t("mcp_token.help_caution") }}</p>
-            <p class="small" id="agent-org" hidden>{{ t("onboarding.agent_key_org") }}</p>
             <details class="more" id="agent-advanced">
               <summary>{{ t("settings.ai_tools_advanced") }}</summary>
               <div class="field" id="mcp-field">

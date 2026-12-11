@@ -1378,20 +1378,17 @@ if (agentTab) {
   function drawGuide() {
     $("agent-guide").hidden = !tool;
     buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(TOOLS[i] === tool)));
-    // The Team-plan line is about the key, which a tool that signs in never takes.
-    $("agent-org").hidden = !tool || signsIn();
     if (!tool) return;
     const endpoint = made?.endpoint ?? null;
     $("agent-title").textContent = t("onboarding.agent_connect", {tool: tool.name});
     $("agent-issued").hidden = !(endpoint || signsIn());
     $("agent-ask").hidden = Boolean(endpoint) || signsIn();
-    $("agent-held").hidden = !held;
+    $("agent-held").hidden = $("agent-stops").hidden = !held;
     $("agent-held").textContent = !held ? "" : lost ? t("onboarding.agent_key_lost")
       : held.manages_sources ? t("settings.ai_tools_held", {tool: tool.name}) : t("onboarding.agent_read_only");
     $("agent-create").hidden = held !== null;
     $("agent-replace").hidden = !held;
     $("agent-retry").hidden = held !== undefined || !unread;
-    $("agent-token").textContent = made?.token ?? "";
     way(tool, {endpoint, key: made?.token ?? "", served: made?.command ?? "", replaced: Boolean(made?.replaced)});
   }
 
@@ -1536,9 +1533,9 @@ if (agentTab) {
   $("agent-tools").replaceChildren(...buttons);
   agentTab.querySelectorAll("#agent-guide [data-copy]").forEach((button) =>
     button.addEventListener("click", () => copy(button.dataset.copy, "agent-result", button)));
-  // Each link opens its page in a new tab by itself, so the copy never costs the press that opens it.
-  $("agent-open").addEventListener("click", () => copy("agent-token", "agent-result", $("agent-open")));
-  $("agent-site").addEventListener("click", () => copy("agent-url", "agent-result", $("agent-site")));
+  // The link opens its page in a new tab by itself, so the copy never costs the press that opens it;
+  // a link that fills the URL in copies nothing.
+  $("agent-site").addEventListener("click", () => { if (!tool?.page) copy("agent-url", "agent-result", $("agent-site")); });
   $("agent-create").addEventListener("click", () =>
     issue($("agent-create"), false, "guide", () => returnFocus($("agent-title"))));
   $("agent-replace").addEventListener("click", () => {
