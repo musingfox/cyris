@@ -64,9 +64,10 @@ def test_pull_promotions_parses_response():
     with patch("cyris.adapters.promotions.httpx.get", return_value=_mock_response(payload)) as get:
         result = pull_promotions(WORKER_URL, TOKEN)
 
-    assert result == [
+    assert result.promotions == [
         PromotedArticle(url="https://example.com/a", digest_date="2026-07-10", ts="t")
     ]
+    assert result.unreadable == []
     assert get.call_args.kwargs["headers"]["Authorization"] == f"Bearer {TOKEN}"
 
 
@@ -76,6 +77,25 @@ def test_pull_promotions_raises_on_error():
         pytest.raises(httpx.HTTPStatusError),
     ):
         pull_promotions(WORKER_URL, TOKEN)
+
+
+def _sync_with(store, payload):
+    """One sync over `payload` as the Worker lists it: its result, and the calls it made."""
+    calls: list[tuple[str, object]] = []
+
+    def get(*args, **kwargs):
+        calls.append(("get", None))
+        return _mock_response(payload)
+
+    def post(*args, **kwargs):
+        calls.append(("ack", kwargs["json"]["urls"]))
+        return _mock_response({"ok": True})
+
+    with (
+        patch("cyris.adapters.promotions.httpx.get", side_effect=get),
+        patch("cyris.adapters.promotions.httpx.post", side_effect=post),
+    ):
+        return sync_promotions(WORKER_URL, TOKEN, store), calls
 
 
 def test_sync_accepts_and_acks(store):
@@ -453,3 +473,186 @@ def test_a_same_direction_vote_between_does_not_split_the_click():
 @pytest.mark.parametrize("at", [-30, 40], ids=["before-both", "after-both"])
 def test_a_turn_outside_the_two_clicks_does_not_split_them(at):
     assert unrecorded([_vote("b", 1, 20)], [_vote("b", 1, 0), _vote("b", -1, at)]) == []
+
+
+# An entry the Worker should never have queued: one malformed entry used to fail the whole
+# list's validation, so every sync after it, until someone deleted it from KV.
+VALID = {"url": "https://example.com/stored", "vote": "up"}
+SECRET = "SECRET-RAW-VALUE"
+
+
+def test_a_malformed_entry_does_not_stop_the_valid_votes_and_is_acked_by_its_url(store, caplog):
+    payload = [
+        {"url": 3, "vote": "up"},
+        VALID,
+        {"url": "https://example.com/bad-date", "vote": "up", "digest_date": 20261124},
+        {"url": "https://example.com/bad-ts", "vote": "down", "ts": [SECRET]},
+    ]
+
+    with caplog.at_level("WARNING", logger="cyris.adapters.promotions"):
+        synced, calls = _sync_with(store, payload)
+
+    assert synced.votes == 1
+    [article] = store.get_by_urls(["https://example.com/stored"])
+    assert article.state == ArticleState.ACCEPTED
+    assert calls == [
+        ("get", None),
+        (
+            "ack",
+            [
+                "https://example.com/stored",
+                3,
+                "https://example.com/bad-date",
+                "https://example.com/bad-ts",
+            ],
+        ),
+    ]
+
+
+def test_the_warning_counts_the_skipped_and_says_why_but_never_quotes_the_entry(store, caplog):
+    payload = [
+        VALID,
+        {"url": 3, "vote": SECRET},
+        {"url": "https://example.com/x", "digest_date": 7, "ts": [SECRET]},
+        {"vote": "up", "note": SECRET},
+        SECRET,
+    ]
+
+    with caplog.at_level("WARNING", logger="cyris.adapters.promotions"):
+        _sync_with(store, payload)
+
+    [warning] = [r for r in caplog.records if r.levelname == "WARNING"]
+    text = warning.getMessage()
+    assert text.startswith(
+        "Skipped 4 malformed promotion(s), 2 left queued for having no usable url"
+    )
+    assert "url: string_type" in text
+    assert "digest_date: string_type" in text
+    assert "ts: string_type" in text
+    assert SECRET not in caplog.text
+    assert "https://example.com/x" not in caplog.text
+
+
+def test_an_entry_with_no_usable_url_is_skipped_and_never_acked(store):
+    payload = [{"vote": "up"}, {"url": None, "vote": "up"}, "not an object", None, VALID]
+
+    synced, calls = _sync_with(store, payload)
+
+    assert synced.votes == 1
+    assert calls == [("get", None), ("ack", ["https://example.com/stored"])]
+
+
+def test_an_unpaired_surrogate_is_malformed_and_is_not_acked_with_its_encoding(store):
+    broken = "https://example.com/\ud800"
+    payload = [
+        {"url": broken, "vote": "up"},
+        {"url": "https://example.com/dated", "vote": "up", "digest_date": "2026-\udc00"},
+        VALID,
+    ]
+
+    synced, calls = _sync_with(store, payload)
+
+    assert synced.votes == 1
+    # The acknowledgement must stay encodable, so the entry whose url holds the surrogate waits.
+    assert calls == [
+        ("get", None),
+        ("ack", ["https://example.com/stored", "https://example.com/dated"]),
+    ]
+    for _, urls in calls[1:]:
+        assert all(u.encode("utf-8") for u in urls)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [["https://example.com/\ud800"], {"href": "https://example.com/\ud800"}, {"\ud800": 1}],
+    ids=["list", "value in an object", "key of an object"],
+)
+def test_a_surrogate_inside_a_non_string_url_is_not_acked_either(store, url):
+    synced, calls = _sync_with(store, [{"url": url, "vote": "up"}, VALID])
+
+    assert synced.votes == 1
+    assert calls == [("get", None), ("ack", ["https://example.com/stored"])]
+
+
+def test_only_malformed_entries_are_acked_without_applying_a_vote(store):
+    synced, calls = _sync_with(store, [{"url": 3}])
+
+    assert synced.votes == 0
+    assert calls == [("get", None), ("ack", [3])]
+    assert store.get_by_urls(["https://example.com/stored"])[0].state != ArticleState.ACCEPTED
+
+
+def test_a_queue_of_only_malformed_entries_writes_no_vote(store):
+    with patch("cyris.adapters.promotions.apply_promotions") as apply:
+        _sync_with(store, [{"url": 3}])
+
+    apply.assert_not_called()
+
+
+def test_only_entries_with_no_usable_url_make_no_ack_at_all(store):
+    synced, calls = _sync_with(store, [{"vote": "up"}])
+
+    assert synced.votes == 0
+    assert calls == [("get", None)]
+
+
+def test_nothing_is_acked_before_the_valid_votes_are_applied(store):
+    """A failed write leaves the malformed entry queued too: the ack waits for the votes."""
+    calls: list[str] = []
+    payload = [{"url": 3}, VALID]
+    with (
+        patch("cyris.adapters.promotions.httpx.get", return_value=_mock_response(payload)),
+        patch(
+            "cyris.adapters.promotions.httpx.post",
+            side_effect=lambda *a, **k: calls.append("ack") or _mock_response({}),
+        ),
+        patch(
+            "cyris.adapters.promotions.apply_promotions", side_effect=RuntimeError("write failed")
+        ),
+        pytest.raises(RuntimeError, match="write failed"),
+    ):
+        sync_promotions(WORKER_URL, TOKEN, store)
+
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "get",
+    [
+        {"side_effect": httpx.ConnectError("unreachable")},
+        {"return_value": _mock_response({}, 502)},
+    ],
+    ids=["network", "non-2xx"],
+)
+def test_a_network_or_non_2xx_failure_still_raises(store, get):
+    with (
+        patch("cyris.adapters.promotions.httpx.get", **get),
+        patch("cyris.adapters.promotions.httpx.post") as post,
+        pytest.raises(httpx.HTTPError),
+    ):
+        sync_promotions(WORKER_URL, TOKEN, store)
+
+    post.assert_not_called()
+
+
+@pytest.mark.parametrize("answer", [{"error": "x"}, "text", None, 3], ids=type.__name__)
+def test_an_answer_that_is_not_a_list_still_raises_and_acks_nothing(store, answer):
+    with (
+        patch("cyris.adapters.promotions.httpx.get", return_value=_mock_response(answer)),
+        patch("cyris.adapters.promotions.httpx.post") as post,
+        pytest.raises(ValueError, match="not a list"),
+    ):
+        sync_promotions(WORKER_URL, TOKEN, store)
+
+    post.assert_not_called()
+
+
+def test_a_failed_ack_still_raises_after_the_votes_are_applied(store):
+    with (
+        patch("cyris.adapters.promotions.httpx.get", return_value=_mock_response([VALID])),
+        patch("cyris.adapters.promotions.httpx.post", return_value=_mock_response({}, 502)),
+        pytest.raises(httpx.HTTPStatusError),
+    ):
+        sync_promotions(WORKER_URL, TOKEN, store)
+
+    assert store.get_by_urls(["https://example.com/stored"])[0].state == ArticleState.ACCEPTED

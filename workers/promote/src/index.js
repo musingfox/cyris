@@ -1,4 +1,24 @@
 const VOTES = new Set(["up", "down", "deep"]);
+// A page posts the article's own URL, and a newsletter article with no web link has only the
+// synthetic `newsletter:<id>` one (src/cyris/adapters/fetch/newsletter.py), so that scheme is a
+// real vote's. The Python side holds the same list (`PROMOTE_URL_SCHEMES`, adapters/promotions.py).
+const URL_SCHEMES = new Set(["http:", "https:", "newsletter:"]);
+// A lone surrogate cannot be encoded as UTF-8; the run's acknowledgement would not survive it.
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+// Whether the run's sync (`pull_promotions`) could not read this body's url. An entry it cannot
+// read is skipped and acknowledged, never applied, so the vote is refused here, where the page can
+// say so, rather than queued to be lost. The local server answers the same words (`url_refusal`,
+// src/cyris/adapters/promotions.py).
+function badUrl(url) {
+  if (typeof url !== "string" || LONE_SURROGATE.test(url)) return true;
+  try {
+    // The parser itself refuses an http(s) URL with no host.
+    return !URL_SCHEMES.has(new URL(url).protocol);
+  } catch {
+    return true;
+  }
+}
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -27,10 +47,15 @@ export default {
       // The app Worker's vote bearer opens this route only; no browser calls it (ADR-0072).
       if (await refuses(env.PROMOTE_VOTE_TOKEN)) return json({ error: "unauthorized" }, 401);
       const body = await request.json().catch(() => null);
-      if (!body?.url) return json({ error: "missing url" }, 400);
+      if (body?.url == null || body.url === "") return json({ error: "missing url" }, 400);
+      if (badUrl(body.url)) return json({ error: "bad url" }, 400);
       // Older published digests send no vote; they only ever meant "deep read".
       const vote = body.vote ?? "deep";
       if (!VOTES.has(vote)) return json({ error: "bad vote" }, 400);
+      const date = body.digest_date;
+      if (date != null && (typeof date !== "string" || LONE_SURROGATE.test(date))) {
+        return json({ error: "bad digest_date" }, 400);
+      }
       // Same key per URL, so a re-vote overwrites the previous one.
       const key = `promote:${await sha256(body.url)}`;
       await env.PROMOTIONS.put(

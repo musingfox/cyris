@@ -8,7 +8,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from fakes import SqliteD1
 
 from cyris.adapters import promotions
-from cyris.adapters.promotions import PromotedArticle, sync_promotions
+from cyris.adapters.promotions import PromotedArticle, Pulled, sync_promotions
 from cyris.adapters.store.blind_labels import D1BlindLabels, SampleRow
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.domain.models import ArticleState
@@ -149,7 +149,7 @@ class TestAnswer:
 
         def pull(*_):
             edge.append("pull")
-            return [PromotedArticle(url=url, vote=label)]
+            return Pulled([PromotedArticle(url=url, vote=label)])
 
         monkeypatch.setattr(promotions, "pull_promotions", pull)
         monkeypatch.setattr(promotions, "ack_promotions", lambda *_: edge.append("ack"))

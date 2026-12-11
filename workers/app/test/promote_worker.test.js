@@ -154,3 +154,78 @@ describe("no answer is open to another origin", () => {
     expect(headers.filter((h) => h.startsWith("access-control-"))).toEqual([]);
   });
 });
+
+// What a vote may carry into the queue. The run's sync skips and acknowledges an entry it cannot
+// read, so the vote behind it would be lost: it is refused here instead. The local server refuses
+// the same bodies with the same words (workers/app/test/vote_cases.json).
+describe("a vote that the sync could not read is refused, and queues nothing", () => {
+  const vote = (body, env) =>
+    promote.fetch(
+      new Request("https://promote.example/promote", {
+        method: "POST",
+        headers: { ...bearer(VOTE), "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+      env,
+    );
+
+  it.each([
+    ["a number", 3],
+    ["a boolean", true],
+    ["a list", ["https://example.com/a"]],
+    ["an object", { href: "https://example.com/a" }],
+  ])("refuses a url that is %s", async (_name, url) => {
+    const { kv, env } = deployment();
+    const resp = await vote({ url, vote: "up" }, env);
+    expect(resp.status).toBe(400);
+    expect(await resp.json()).toEqual({ error: "bad url" });
+    expect(kv.entries.size).toBe(0);
+  });
+
+  it.each([
+    ["no scheme", "example.com/a"],
+    ["a scheme the digest never links", "ftp://example.com/a"],
+    ["a script", "javascript:alert(1)"],
+    ["no host", "https://"],
+    ["an unpaired high surrogate", "https://example.com/\ud800"],
+    ["an unpaired low surrogate", "https://example.com/\udc00x"],
+  ])("refuses a url with %s", async (_name, url) => {
+    const { kv, env } = deployment();
+    const resp = await vote({ url, vote: "up" }, env);
+    expect(resp.status).toBe(400);
+    expect(await resp.json()).toEqual({ error: "bad url" });
+    expect(kv.entries.size).toBe(0);
+  });
+
+  it.each([
+    ["a number", 20260101],
+    ["a list", ["2026-11-24"]],
+    ["an unpaired surrogate", "2026-\ud800"],
+  ])("refuses a digest_date that is %s", async (_name, digest_date) => {
+    const { kv, env } = deployment();
+    const resp = await vote({ url: URL_VOTED, vote: "up", digest_date }, env);
+    expect(resp.status).toBe(400);
+    expect(await resp.json()).toEqual({ error: "bad digest_date" });
+    expect(kv.entries.size).toBe(0);
+  });
+
+  it.each([
+    ["an up vote", { vote: "up" }, "up"],
+    ["a down vote", { vote: "down" }, "down"],
+    ["a vote-less body, which older pages send", {}, "deep"],
+    ["a null digest_date", { vote: "up", digest_date: null }, "up"],
+    ["a string digest_date", { vote: "up", digest_date: "2026-11-24" }, "up"],
+  ])("queues %s", async (_name, rest, queued) => {
+    const { kv, env } = deployment();
+    const resp = await vote({ url: URL_VOTED, ...rest }, env);
+    expect(resp.status).toBe(200);
+    expect([...kv.entries.values()].map((v) => JSON.parse(v).vote)).toEqual([queued]);
+  });
+
+  it("still queues the synthetic url a newsletter article without a web link posts", async () => {
+    const { kv, env } = deployment();
+    const resp = await vote({ url: "newsletter:abc123", vote: "up" }, env);
+    expect(resp.status).toBe(200);
+    expect([...kv.entries.values()].map((v) => JSON.parse(v).url)).toEqual(["newsletter:abc123"]);
+  });
+});

@@ -36,7 +36,9 @@ from cyris.service_layer.vote_similarity import judge_by_votes
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).parents[1]
-CONTRACT = json.loads((ROOT / "workers/app/test/vote_cases.json").read_text(encoding="utf-8"))
+_CASES = json.loads((ROOT / "workers/app/test/vote_cases.json").read_text(encoding="utf-8"))
+# A body the file cannot hold as JSON text names an unpaired surrogate by `lone_surrogate`.
+CONTRACT = json.loads(json.dumps(_CASES).replace(_CASES["lone_surrogate"], "\\ud800"))
 STORED = CONTRACT["stored"]
 OWN = "127.0.0.1:8766"
 DATE = "2026-11-24"

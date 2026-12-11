@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -22,6 +23,7 @@ from cyris.adapters.mail import send_alert_mail
 from cyris.adapters.notify import send_discord_alert
 from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter
 from cyris.adapters.output.usage_log import usage_record
+from cyris.adapters.promotions import sync_promotions
 from cyris.adapters.run_alert import alert_message
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.adapters.store.digests import D1DigestStore
@@ -623,6 +625,47 @@ async def test_the_summarize_follow_setting_reaches_the_pipeline(tmp_path: Path,
 
     item = contents[0].fan_sections[0].items[0]
     assert item.summary == ("Explained." if on else "Newsletter body.")
+
+
+async def test_a_malformed_queued_vote_does_not_stop_the_runs_vote_sync(tmp_path: Path) -> None:
+    """The run applies every valid vote, goes on, and acknowledges the entry it skipped."""
+    voted = "https://example.com/voted"
+    deps, _ = make_deps(tmp_path, FakeLLM(), FakeSource([]))
+    deps.store.save(
+        [
+            Article(
+                id=1,
+                title="Voted",
+                url=voted,
+                content="Some text.",
+                published_at=datetime.now(UTC) - timedelta(hours=1),
+                source_name="A feed",
+                source_lane=Lane.READ,
+            )
+        ]
+    )
+    deps = replace(
+        deps, sync_promotions=partial(sync_promotions, "https://p.test", "t", deps.store)
+    )
+    deps, messages = _with_progress(deps)
+    listed = httpx.Response(
+        200,
+        json=[{"url": 3, "vote": "up"}, {"url": voted, "vote": "up"}],
+        request=httpx.Request("GET", "https://p.test/promotions"),
+    )
+    acked = httpx.Response(200, json={}, request=httpx.Request("POST", "https://p.test/ack"))
+
+    with (
+        patch("cyris.adapters.promotions.httpx.get", return_value=listed),
+        patch("cyris.adapters.promotions.httpx.post", return_value=acked) as post,
+    ):
+        report = await run_digest(deps, RunOptions())
+
+    assert report.status == "no_articles"
+    assert "Synced 1 digest vote(s)." in messages
+    assert post.call_args.kwargs["json"] == {"urls": [voted, 3]}
+    [article] = deps.store.get_by_urls([voted])
+    assert article.state == ArticleState.ACCEPTED
 
 
 async def test_run_digest_empty_content_has_no_dead_link_progress(tmp_path: Path) -> None:

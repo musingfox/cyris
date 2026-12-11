@@ -7,7 +7,10 @@ import { generateKeyPair, exportJWK, SignJWT, createLocalJWKSet } from "jose";
 import { handleRequest } from "../src/router.js";
 import "./timing_safe_equal_stub.js";
 import promote from "../../promote/src/index.js";
-import contract from "./vote_cases.json" with { type: "json" };
+import raw from "./vote_cases.json" with { type: "json" };
+
+// A body the file cannot hold as JSON text names an unpaired surrogate by `lone_surrogate`.
+const contract = JSON.parse(JSON.stringify(raw).replaceAll(raw.lone_surrogate, "\\ud800"));
 
 const TEAM = "team.example";
 const AUD = "AUD1";

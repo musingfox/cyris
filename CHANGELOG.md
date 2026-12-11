@@ -438,6 +438,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The promote Worker refuses a vote whose `url` is not a string that parses as an http, https or
+  `newsletter:` URL, or whose `digest_date` is not a string, with `400 bad url` or `400 bad
+  digest_date`, and queues nothing; a string with an unpaired surrogate is refused too. One such
+  entry in the queue failed every later `promote-sync`. `cyris triage-ui` refuses the same bodies
+  with the same words.
+- `cyris promote-sync` and the run's vote sync no longer fail on one malformed entry in the promote
+  Worker's queue. They apply every valid vote, log a warning that says how many entries were skipped
+  and why (never the entry), and acknowledge a skipped entry by its stored `url` so it does not come
+  back; one with no usable `url` is skipped and stays queued. A network or non-2xx failure still
+  raises, and nothing is acknowledged before the valid votes are applied.
 - An RSS article whose link carries a `#fragment` is no longer sent for its page: the link points
   into a page of many items, and the text taken from it was another item's. Its summary now reads
   the feed's own text. A link ending in a bare `#` is read as before.
