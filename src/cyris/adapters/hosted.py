@@ -20,10 +20,10 @@ Every line a hosted run writes names its tenant (`tag_output`): the container's 
 log, and every tenant's runs land in the one Workers Logs stream.
 
 What no tenant decides is pinned as its settings load (`pin_tenant_settings`): the provider, the
-model, the embedder, the vote order and the notify targets, and the article cap clamped, from the
-hosted Worker's own policy file. The tenant's reader writes the rest on the hosted Worker
-(ADR-0040), and the container can write any row of its own database, so the run does not take
-those rows from there.
+model, the embedder, the vote order and the notify targets, and the article cap and each of the
+policy's `max_values` clamped, from the hosted Worker's own policy file. The tenant's reader writes
+the rest on the hosted Worker (ADR-0040), and the container can write any row of its own database,
+so the run does not take those rows from there.
 """
 
 from __future__ import annotations
@@ -100,8 +100,10 @@ def pin_tenant_settings(stored: dict[str, Any]) -> dict[str, Any]:
 
     The provider and model are the policy's, the embedder the operator's Workers AI one and the
     vote order the policy's, never Clef (ADR-0049), and the notify targets blank, whatever the
-    rows say, and an article cap above the policy's is the policy's. A cap the rule refuses is
-    left as it is, so the load reports it as it reports any refused row.
+    rows say. The article cap and each key of the policy's `max_values` above its cap is the cap
+    (the caps are ADR-0069's), so a value saved before a cap existed is not what a run takes; the
+    stored row is not changed. A value the rule refuses, or none, is left as it is, so the load
+    reports it as it reports any refused row.
     """
     policy = hosted_policy()
     pinned = {
@@ -113,12 +115,14 @@ def pin_tenant_settings(stored: dict[str, Any]) -> dict[str, Any]:
         "digest.preference_source": policy["preference_source"],
         **dict.fromkeys(policy["blank_settings"], ""),
     }
-    try:
-        cap = validate_setting(ARTICLE_CAP_KEY, stored[ARTICLE_CAP_KEY])
-    except (KeyError, ValueError):
-        return pinned
-    if cap > policy["max_articles_per_digest"]:
-        pinned[ARTICLE_CAP_KEY] = policy["max_articles_per_digest"]
+    caps = {ARTICLE_CAP_KEY: policy["max_articles_per_digest"], **policy["max_values"]}
+    for key, most in caps.items():
+        try:
+            value = validate_setting(key, stored[key])
+        except (KeyError, ValueError):
+            continue
+        if value > most:
+            pinned[key] = most
     return pinned
 
 
