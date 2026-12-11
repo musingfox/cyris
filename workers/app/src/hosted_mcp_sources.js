@@ -1,16 +1,30 @@
-// The two source tools of the MCP endpoint, which a token that manages sources may call
-// (hosted_mcp.js, ADR-0076): list_sources, a tenant's sources and the onboarding catalog, and
+// The source tools of the MCP endpoint, which a token that manages sources may call
+// (hosted_mcp.js, ADR-0076): list_sources, a tenant's sources and the onboarding catalog,
 // add_sources, RSS feeds added all or none by the settings page's own rules
-// (hosted_settings_rules.js `rssSource`, `urlRefusal`, `max_sources`). No feed is fetched, as no
-// hosted save fetches one (ADR-0040). No workerd-only imports: vitest runs this under Node.
+// (hosted_settings_rules.js `rssSource`, `urlRefusal`, `max_sources`), and remove_sources, which
+// removes RSS sources and stops newsletters as the settings page does, in two calls: the first
+// changes nothing and answers a code made from the named sources as they stand, and only a second
+// call with that code removes them. The code holds no secret: it is a hash of those sources' rows,
+// so a change to any of them, or another set of names, makes a different one. No feed is fetched, as
+// no hosted save fetches one (ADR-0040). No workerd-only imports: vitest runs this under Node.
 
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
+import { tokenHash } from "./hosted_session.js";
 import { refusalText } from "./hosted_settings.js";
 import { POLICY, catalogFeed, rssSource, urlRefusal, withCatalog } from "./hosted_settings_rules.js";
+import { NEWSLETTER } from "./source_review.js";
 
 export const LIST_TOOL = "list_sources";
 export const ADD_TOOL = "add_sources";
-export const SOURCE_TOOLS = [LIST_TOOL, ADD_TOOL];
+export const REMOVE_TOOL = "remove_sources";
+export const SOURCE_TOOLS = [LIST_TOOL, ADD_TOOL, REMOVE_TOOL];
+// The tools that write, whose errors can carry an address or a name.
+export const WRITE_TOOLS = [ADD_TOOL, REMOVE_TOOL];
+
+// How many characters of a confirmation code the first call answers: 48 bits of the hash.
+// grade A: the code is no secret, only a stamp that a change to the sources makes stale; long enough
+// that a made-up one is never right by luck (ADR-0076).
+const CODE_LENGTH = 12;
 
 // The most characters of a bad argument's name an error repeats back.
 // grade A: far over any key the tools take, far under the body cap (ADR-0076).
@@ -20,7 +34,7 @@ const reply = (text, isError = false) => ({ content: [{ type: "text", text }], i
 
 // A field an outsider wrote, one line: control characters, and the separators that break a line
 // (U+0085, U+2028, U+2029), each become a space, so a name cannot start a line of its own.
-const flat = (value) => String(value ?? "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, " ");
+export const flat = (value) => String(value ?? "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, " ");
 
 // What `say` words, or `value` itself, flattened, when the catalog has no such key: a stored row can
 // hold a type or a lane this build does not know, and one row must not fail a list.
@@ -32,7 +46,7 @@ function labelled(say, value) {
   }
 }
 
-// The two tools, worded in `t`'s language.
+// The tools, worded in `t`'s language.
 export function sourceTools(t) {
   return [
     {
@@ -69,6 +83,27 @@ export function sourceTools(t) {
         additionalProperties: false,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    {
+      name: REMOVE_TOOL,
+      title: t("mcp.remove_sources_title"),
+      description: t("mcp.remove_sources_description", { max: String(POLICY.max_sources) }),
+      inputSchema: {
+        type: "object",
+        properties: {
+          names: {
+            type: "array",
+            description: t("mcp.param_remove_names"),
+            minItems: 1,
+            maxItems: POLICY.max_sources,
+            items: { type: "string" },
+          },
+          code: { type: "string", description: t("mcp.param_remove_code") },
+        },
+        required: ["names"],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
   ];
 }
@@ -165,9 +200,71 @@ async function addSources(t, args, { tenant, deps }) {
   return reply(lines.filter(Boolean).join("\n"));
 }
 
+// The code of `rows`, the stored sources a removal names: a hash of what each holds, so it is the
+// same while they are, and another once one of them changes or the names do.
+const removalCode = async (rows) =>
+  (await tokenHash(JSON.stringify(rows.map(({ name, type, url, config }) => [name, type, url, config])))).slice(0, CODE_LENGTH);
+
+// `remove_sources`: with no `code`, what `names` would remove and the code to confirm it; with one,
+// the removal itself, all of the named sources or none. A name is matched against the stored names
+// as list_sources shows them, flattened.
+async function removeSources(t, args, { tenant, deps }) {
+  const extra = Object.keys(args).find((key) => key !== "names" && key !== "code");
+  if (extra !== undefined) return reply(t("mcp.refused_sources_argument", { tool: REMOVE_TOOL, name: extra.slice(0, MAX_ECHO) }), true);
+  const { names, code } = args;
+  if (!Array.isArray(names) || names.length < 1 || names.length > POLICY.max_sources || names.some((name) => typeof name !== "string")) {
+    return reply(t("mcp.refused_remove_names", { max: String(POLICY.max_sources) }), true);
+  }
+  if (code !== undefined && typeof code !== "string") return reply(t("mcp.refused_remove_code"), true);
+  const listed = await deps.sources.list(tenant);
+  if (listed === null) return reply(refusalText(t, { reason: "not_seeded" }), true);
+  const named = new Set();
+  for (const name of names) {
+    const matches = listed.filter((source) => flat(source.name) === name);
+    const shown = flat(name.slice(0, MAX_ECHO));
+    if (matches.length === 0) return reply(t("mcp.refused_remove_unknown", { name: shown }), true);
+    if (matches.length > 1) return reply(t("mcp.refused_remove_ambiguous", { name: shown }), true);
+    named.add(matches[0]);
+  }
+  const rows = listed.filter((source) => named.has(source)).map(({ name, type, url, config }) => ({ name, type, url, config }));
+  const expected = await removalCode(rows);
+  const line = ({ name, type, url, config }) =>
+    t("mcp.source_named", { name: flat(name), url: flat(type === NEWSLETTER ? String(config?.email_match ?? "").replace(/^from:/, "") : (url ?? "")) });
+  const group = (newsletters, say) => {
+    const some = rows.filter((row) => (row.type === NEWSLETTER) === newsletters);
+    return some.length ? say(some.length, some.map(line).join("; ")) : null;
+  };
+  if (code === undefined) {
+    deps.log("mcp remove_sources asked", { tenant, named: rows.length });
+    return reply(
+      [
+        group(false, (count, list) => t("mcp.would_remove", { count: String(count), names: list })),
+        group(true, (count, list) => t("mcp.would_stop", { count: String(count), names: list })),
+        t("mcp.remove_ask", { code: expected }),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+  if (code !== expected) return reply(t("mcp.refused_remove_stale"), true);
+  const done = await deps.sources.remove(tenant, rows);
+  if (done.refused === "source_changed") return reply(t("mcp.refused_remove_stale"), true);
+  if (done.refused) return reply(refusalText(t, { reason: done.refused }), true);
+  deps.log("mcp remove_sources", { tenant, removed: rows.length });
+  return reply(
+    [
+      group(false, (count, list) => t("mcp.removed", { count: String(count), names: list })),
+      group(true, (count, list) => t("mcp.stopped", { count: String(count), names: list })),
+      t("mcp.remove_next"),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+}
+
 // A source tool's answer, `{content, isError}`. `deps.sources`: `list(tenant)`, the tenant's
 // sources (TenantDb.sourceList) or null when it is not set up; `add(tenant, items, cap)`,
-// TenantDb.addSources; `ownHosts()`, this Worker's host names, which no feed may name.
+// TenantDb.addSources; `remove(tenant, rows)`, TenantDb.removeSources; `ownHosts()`, this Worker's host names, which no feed may name.
 export async function callSourceTool(name, args, { tenant, t, deps }) {
   if (name === LIST_TOOL) {
     const extra = Object.keys(args)[0];
@@ -177,5 +274,6 @@ export async function callSourceTool(name, args, { tenant, t, deps }) {
     deps.log("mcp list_sources", { tenant, sources: listed.length });
     return listSources(t, listed);
   }
+  if (name === REMOVE_TOOL) return removeSources(t, args, { tenant, deps });
   return addSources(t, args, { tenant, deps });
 }

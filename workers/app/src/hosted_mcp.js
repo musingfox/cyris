@@ -1,9 +1,10 @@
 // The reader host's MCP endpoint, `POST /mcp`: a tenant's reader connects their own AI tool to it
-// with the tenant's MCP token and reads their digest through the read-only tool get_digest. A token
-// made since ADR-0076 also manages the tenant's sources, through list_sources and add_sources
-// (hosted_mcp_sources.js): a token made before it has no mark and keeps to get_digest, and a call
-// of a source tool by it is a tool error that writes and reads nothing. Why a bearer per tenant,
-// and what the endpoint answers and refuses:
+// with the tenant's MCP token and reads their digest through the read-only tools get_digest and
+// search_articles (hosted_mcp_search.js, ADR-0086). A token made since ADR-0076 also manages the
+// tenant's sources, through list_sources, add_sources and remove_sources (hosted_mcp_sources.js): a
+// token made before it has no mark and keeps to the two that read, and a call of a source tool by it
+// is a tool error that writes and reads nothing. Why a bearer per tenant, and what the endpoint
+// answers and refuses:
 // docs/decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md,
 // docs/decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md.
 // No workerd-only imports: vitest runs this under Node.
@@ -23,12 +24,14 @@
 // get_digest reads the tenant's object and the tenant's schedule in the registry, and nothing else:
 // it wakes no container and calls no model, and its one write is a row of the tenant's own
 // `reading_views`, channel `mcp`, when it answers an issue (ADR-0077); a call that answers none
-// writes nothing, and a record that fails changes nothing the caller sees. add_sources is the one
-// other write, to the tenant's `sources` and no other table, and it fetches nothing. get_digest takes one optional time, `at`, and reads
-// the newest issue saved at or before it, now when it is left out; an issue is named by a date and a
-// time, never a period, and every answer opens with a block of the instant it is as of, the issue and
-// its link, the tenant's schedule and the next issue, and nothing else of the registry row
-// (hosted_mcp_schedule.js, ADR-0068).
+// writes nothing, and a record that fails changes nothing the caller sees. search_articles reads the
+// tenant's published issues, `stored_articles` for the published dates of what it answers, and the
+// schedule, and writes nothing. add_sources and remove_sources are the other writes, to the tenant's
+// `sources` and no other table, and they fetch nothing. get_digest takes one optional time, `at`,
+// and reads the newest issue saved at or before it, now when it is left out; an issue is named by a
+// date and a time, never a period, and every answer opens with a block of the instant it is as of,
+// the issue and its link, the tenant's schedule and the next issue, and nothing else of the registry
+// row (hosted_mcp_schedule.js, ADR-0068).
 //
 // While the Worker has OAuth (hosted_oauth.js, ADR-0084), a token that is not an MCP token may be an
 // OAuth grant's, which opens what a token that manages sources opens, for the tenant its reader's
@@ -37,7 +40,8 @@
 
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
-import { ADD_TOOL, callSourceTool, SOURCE_TOOLS, sourceTools } from "./hosted_mcp_sources.js";
+import { SEARCH_TOOL, callSearchTool, searchTool } from "./hosted_mcp_search.js";
+import { callSourceTool, SOURCE_TOOLS, sourceTools, WRITE_TOOLS } from "./hosted_mcp_sources.js";
 import { answerBlock, answerZone, instantLabel, issueLabel, parseAt, savedTime } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
@@ -131,7 +135,8 @@ const UNAUTHORIZED = (challenge = 'Bearer realm="cyris"') => answer({ error: "un
 // OAuth grant's token opens, `{tenant, manages_sources}` or null (hosted_oauth.js `grantTenant`),
 // and the `WWW-Authenticate` every 401 then carries; `sources`, what hosted_mcp_sources.js's tools take; `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
 // the catalog tag the tenant's language reaches; `issue(tenant, {at})`, the
-// tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `schedule(tenant)`, the registry's schedule the hourly tick reads,
+// tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `search(tenant, asked)`,
+// the tenant's object's `searchArticles`; `schedule(tenant)`, the registry's schedule the hourly tick reads,
 // `{times, timeZone}` or null (`registrySchedule`); `read(tenant, {date, period})`, optional, the
 // tenant's object's `recordMcpReading`, called once an issue is answered; and `log(what, fields)`, a log line that names
 // no token.
@@ -309,10 +314,12 @@ async function legacy({ request, tenant, manages, id, method, params, deps }) {
   return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method}`);
 }
 
-// The tools `manages` lets the token call, worded in the tenant's language.
+// The tools `manages` lets the token call, worded in the tenant's language: the two that read the
+// tenant's issues for every token, and the source tools for one that manages sources.
 async function tools(tenant, manages, deps) {
   const t = translator(await deps.language(tenant));
-  return manages ? [await tool(tenant, deps), ...sourceTools(t)] : [await tool(tenant, deps)];
+  const reads = [await tool(tenant, deps), searchTool(t)];
+  return manages ? [...reads, ...sourceTools(t)] : reads;
 }
 
 // get_digest, worded in the tenant's language.
@@ -352,7 +359,7 @@ async function recordReading(tenant, issue, deps) {
 // never the token.
 async function toolCall({ request, tenant, manages, id, params, deps, done }) {
   const isSourceTool = SOURCE_TOOLS.includes(params.name);
-  if (params.name !== TOOL_NAME && !isSourceTool) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
+  if (params.name !== TOOL_NAME && params.name !== SEARCH_TOOL && !isSourceTool) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
   const args = params.arguments ?? {};
   if (args === null || typeof args !== "object" || Array.isArray(args)) return rpcError(id, INVALID_PARAMS, "arguments is an object");
   const t = translator(await deps.language(tenant));
@@ -364,9 +371,17 @@ async function toolCall({ request, tenant, manages, id, params, deps, done }) {
     } catch (error) {
       // A write's error can carry a feed address or a name, which no log line holds (ADR-0076): only
       // its class. A read's cannot, so its message is logged.
-      const why = params.name === ADD_TOOL ? String(error?.name ?? "Error") : String(error?.message ?? error);
+      const why = WRITE_TOOLS.includes(params.name) ? String(error?.name ?? "Error") : String(error?.message ?? error);
       deps.log("mcp source tool failed", { tenant, tool: params.name, error: why });
       return failed(t("mcp.sources_unreadable"));
+    }
+  }
+  if (params.name === SEARCH_TOOL) {
+    try {
+      return done(await callSearchTool(args, { tenant, t, origin: new URL(request.url).origin, deps }));
+    } catch (error) {
+      deps.log("mcp search_articles unreadable", { tenant, error: String(error?.message ?? error) });
+      return failed(t("mcp.unreadable"));
     }
   }
   const extra = Object.keys(args).find((name) => name !== "at");

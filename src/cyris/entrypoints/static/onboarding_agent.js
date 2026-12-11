@@ -23,7 +23,8 @@ const VIEWS = ["choose", "connect", "ask", "confirm"];
 // fields and what goes in each, null for the key; a "command" tool is connected by one line and
 // disconnected by `removal`, which `removalHelp` introduces: `line(endpoint, token)`, or the one the
 // server answers with the token when it has none; a "message" tool has no line, and is sent a
-// message that asks it to connect itself; an "oauth" tool takes no token and no line: it signs in to
+// message that asks it to connect itself, and offers `url(origin)` first for a tool that signs in by
+// itself; an "oauth" tool takes no token and no line: it signs in to
 // Cyris itself (ADR-0084), so the dialog shows `who` may use it, its `steps` in order, the one at
 // `urlStep` being where the reader pastes `url(origin)`, and `link`, the tool's own site, which a tool
 // with no site to open leaves out.
@@ -140,6 +141,7 @@ const TOOLS = [
     label: t("onboarding.agent_tool_other"),
     name: t("onboarding.agent_tool_other_name"),
     connects: "message",
+    url: (origin) => `${origin}/mcp`,
   },
 ];
 
@@ -203,7 +205,9 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   // The line the server answered, which is Claude Code's: a tool with a `line` builds its own.
   let served = "";
   const signsIn = () => tool?.connects === "oauth";
-  const connected = () => Boolean(endpoint || token?.manages_sources || signsIn());
+  // A "message" tool may sign in by URL, so like an "oauth" one it goes on in every key state.
+  const mayGoOn = () => signsIn() || tool?.connects === "message";
+  const connected = () => Boolean(endpoint || token?.manages_sources || mayGoOn());
   let baseline = storedBaseline();
   // The imported sources' rows by name, and the names that have already opened the confirm view.
   const rows = new Map();
@@ -252,7 +256,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
 
   // With no list to tell an import from, a tool's sources would pass for the reader's own.
   const drawNext = () => {
-    $("o-agent-next").hidden = view !== "connect" || !(endpoint || signsIn());
+    $("o-agent-next").hidden = view !== "connect" || !(endpoint || mayGoOn());
     $("o-agent-next").disabled = $("o-agent-go-on").disabled = !(connected() && baseline);
   };
 
@@ -325,10 +329,13 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (!tool) return;
     $("o-agent-held").textContent = lost ? t("onboarding.agent_key_lost")
       : token && !token.manages_sources ? t("onboarding.agent_read_only") : t("onboarding.agent_held", {tool: tool.name});
+    $("o-agent-intro").hidden = !(endpoint || signsIn() || tool.connects === "message");
     $("o-agent-intro").textContent = signsIn() ? t("onboarding.agent_oauth_intro", {tool: tool.name})
+      : tool.connects === "message" ? t("onboarding.agent_other_intro")
       : t("onboarding.agent_key_intro", {tool: tool.name});
     dialog.querySelectorAll("[data-connects]").forEach((part) => { part.hidden = part.dataset.connects !== tool.connects; });
     $("o-agent-again").textContent = t("onboarding.agent_again", {tool: tool.name, place: tool.place ?? ""});
+    $("o-agent-connector-url").textContent = tool.connects === "message" ? tool.url(location.origin) : "";
     $("o-agent-removal").textContent = tool.removal ?? "";
     $("o-agent-removal-help").textContent = tool.removalHelp ?? "";
     const key = $("o-agent-token").textContent;

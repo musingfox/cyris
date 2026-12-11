@@ -27,6 +27,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, a token that manages sources, and an OAuth grant, also has `remove_sources`:
+  it removes RSS sources and stops newsletters as the settings page does, in two calls. The first
+  changes nothing and names what would go with a code; only a second call with that code removes
+  them, all or none, and a code from before a change to those sources is refused. The tool tells
+  the agent to ask the reader between the two calls, and it is annotated destructive. Its answer
+  names each removed feed and address, so it can be added again. An older token reads issues only
+  until it is replaced. The settings page, the privacy policy (updated 2026-12-11, no advance
+  notice, as the owner decided for the closed beta) and the connection pages now say a connected
+  tool can remove sources too (ADR-0076).
+- On a hosted deployment, a reader's AI tool can search their past issues over MCP with
+  `search_articles`: a query, and optionally the first and last issue dates to search and how many
+  articles to answer (10, at most 50). It answers the matching articles of the issues the reader's
+  archive shows, found by their title, source or summary or the topic they are under, newest issue
+  date first. Each comes with its title, topic, source, summary, link, published date when known, and the
+  issue it appeared in with that issue's page. Every MCP token, old ones included, and every OAuth
+  grant can call it. It reads at most 100 issues a call; one that stops short names the `until` that
+  goes on to older issues with nothing repeated. When one date alone holds more matches than the
+  limit, the rest of that date needs a narrower query or a higher limit. It changes nothing and records no reading (ADR-0086).
 - On a hosted deployment whose Worker binds `OAUTH_KV`, an AI tool that takes only OAuth can connect
   to `/mcp` once the reader, signed in, allows it at `/authorize`, and then does what a token that
   manages sources does: reads the digest, lists sources and adds them. It stops when that sign-in
@@ -63,6 +81,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   offers Gemini CLI and Grok Build, each with its own command (and the command that removes a
   replaced connection), and Another AI tool, which shows a message to paste to the tool so it adds
   the server itself. The settings page's new-token panel shows the same message with a `Copy`.
+- On a hosted deployment, the wizard's Another AI tool choice first shows the reader host's `/mcp`
+  URL with a `Copy`, for a tool that can add a connector by its URL and sign in, with no key; the
+  message with the key follows, for a tool that cannot. The URL shows whether or not the reader
+  holds a key, and the reader can go on without replacing it (ADR-0084).
 - On a hosted deployment, `get_digest` takes one optional time, `at`, an ISO 8601 date-time (with an
   offset or `Z` that instant, without one the tenant's clock, omitted now), and answers the newest
   issue saved at or before it. An agent that calls it every day, with no argument or with the
