@@ -159,14 +159,14 @@ These hold whatever a step below does; the code named with each is where it is e
   ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). A browser's request from another site is refused 403,
   a body over 64 KiB 413, and a tenant past 60 calls a minute 429 (`workers/app/src/hosted_mcp.js`,
   [ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
-- **An OAuth grant opens one tenant, until 90 days idle or its reader signs out of all devices.** Only a live
+- **An OAuth grant opens one tenant, until 90 days idle or its reader disconnects all AI tools.** Only a live
   session of an active tenant is shown the consent page at `/authorize`, and an answer is taken only
   from that session, in the browser the page was shown in, with its form token. The grant names that
   session's tenant and the tenant's connection stamp, a random value in the registry, never anything
   the client sent, and every `/mcp` request with its token asks the registry whether the tenant still
-  holds that stamp: its reader signed out of all devices or taken off the tenant, or the tenant paused,
-  pending deletion or deleted, it is refused with the same 401 as a bad token. Signing out of one browser does not
-  end it. Its refresh at `/oauth/token` asks the same: a grant whose stamp is gone is refused and
+  holds that stamp: its reader disconnected all AI tools or was taken off the tenant, or the tenant paused,
+  pending deletion or deleted, it is refused with the same 401 as a bad token. Signing out, of one browser
+  or of all devices, does not end it ([ADR-0089](decisions/0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)). Its refresh at `/oauth/token` asks the same: a grant whose stamp is gone is refused and
   revoked, and one whose tenant is not active is refused until it is. It opens what a token that manages sources opens, `get_digest`,
   `search_articles`, `list_sources`, `add_sources` and `remove_sources`, and it never issues, reads or replaces the MCP token. Clients
   register by a Client ID Metadata Document, of which no copy is kept, or at `/oauth/register`,
@@ -1422,8 +1422,10 @@ The settings page's Account category, on the hosted page alone
   pressed, it downloads the tenant's database as the daily backup exports it: every issue's
   content, the pages of the last 14 days' issues only, and none of the RSS buffer's rows
   (ADR-0066).
-- **Sign out of all devices** ends every session of the tenant at once, and with them its MCP token and
-  every AI tool's OAuth connection ([ADR-0088](decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md)).
+- **Sign out of all devices** ends every session of the tenant at once, and leaves its AI tools
+  connected. *Disconnect all AI tools*, in Settings > AI tools, ends its MCP token and every OAuth
+  connection and leaves its sessions; a reader who suspects someone else uses the account presses both,
+  signing out first ([ADR-0089](decisions/0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)).
 - **Delete account** mails a link the same way. Once pressed, the tenant is `pending_deletion` for
   `deletion_grace_days` (14) days (*What the Worker refuses*), the reader is mailed the day it is due
   and how to cancel, and again `deletion_reminder_days` (3) days before it. The hourly tick then
@@ -1862,7 +1864,7 @@ the tenant, and no token. These are not in the audit log, which records your acc
    plan allows one; the page says so under the steps.
    The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's
    digest, and it should answer with the issue the reader's `/` shows. The grant outlives the
-   sign-in that allowed it, until 90 idle days or a sign-out of all devices (ADR-0088); Claude then
+   sign-in that allowed it, until 90 idle days or a *Disconnect all AI tools* (ADR-0088, ADR-0089); Claude then
    shows Connect again.
 4. Check what it refuses. Another tenant's token reads only its own tenant's issues, whatever the
    arguments say. An argument other than `at` (`date`, `time`, `period`) and an `at` that is not an
@@ -1879,7 +1881,7 @@ the tenant, and no token. These are not in the audit log, which records your acc
 
 `scripts/hosted.sh mcp-revoke alpha` revokes the token, and it opens nothing from its next request.
 `scripts/hosted.sh revoke alpha EMAIL`, which takes the reader off the tenant, revokes it too, so a
-reader invited next does not inherit it, as the reader's own *Sign out of all devices* does, and
+reader invited next does not inherit it, as the reader's own *Disconnect all AI tools* does, and
 `delete-tenant` removes it with the tenant. A paused
 tenant keeps its token and it opens nothing until the tenant is active again. One whose reader's
 deletion is pending keeps it in the same way, so a cancel opens it again. A tenant's calls are
@@ -1919,10 +1921,10 @@ the last two 404 and the first `Bearer realm="cyris"` alone.
 
 A grant lasts until it goes 90 days without a refresh
 ([ADR-0088](decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md)).
-*Sign out of all devices*, taking the reader off the tenant, pausing it, a pending deletion and
-`delete-tenant` each end it at its next call and its next refresh (a pause or a pending deletion
-only until it is over), and the tool asks the reader to connect again; signing out of one browser
-does not. There is no route to list or revoke one grant; those are the ways, and each ends all of
+*Disconnect all AI tools* ([ADR-0089](decisions/0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)), taking the reader off the tenant, pausing it, a
+pending deletion and `delete-tenant` each end it at its next call and its next refresh (a pause or a
+pending deletion only until it is over), and the tool asks the reader to connect again; signing out,
+of one browser or of all devices, does not. There is no route to list or revoke one grant; those are the ways, and each ends all of
 the tenant's. Workers Logs has
 an `oauth grant` line with the tenant and the client's id for each approval, `oauth authorize
 refused` with the tenant and the reason for a request the page refused, and the library's own

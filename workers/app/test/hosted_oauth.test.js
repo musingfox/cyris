@@ -252,12 +252,16 @@ const stampOf = (tenant) => registrySql().exec("SELECT stamp FROM connection_sta
 const grantKeys = () => [...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("grant:"));
 
 const signOut = (session) => fetchWorker(new Request(ORIGIN + "/logout", { method: "POST", headers: { ...FORM, Cookie: `${SESSION_COOKIE}=${session}` } }));
-// The settings page's own write.
-async function signOutEverywhere(session) {
+// The settings page's own writes.
+async function settingsWrite(path, session) {
   const headers = { Origin: ORIGIN, "Content-Type": "application/json", Cookie: `${SESSION_COOKIE}=${session}`, [FORM_TOKEN_HEADER]: await formToken(session) };
-  const answered = await fetchWorker(new Request(ORIGIN + "/api/account/sign-out", { method: "POST", headers, body: "{}" }));
+  const answered = await fetchWorker(new Request(ORIGIN + path, { method: "POST", headers, body: "{}" }));
   expect(answered.status).toBe(200);
 }
+const signOutEverywhere = (session) => settingsWrite("/api/account/sign-out", session);
+const disconnectTools = (session) => settingsWrite("/api/account/disconnect-tools", session);
+const settingsOpens = async (session) =>
+  (await fetchWorker(new Request(ORIGIN + "/api/settings", { headers: { Cookie: `${SESSION_COOKIE}=${session}` } }))).status;
 async function bearer(tenant) {
   const token = "cyris_mcp_" + base64url(crypto.getRandomValues(new Uint8Array(32)));
   tenantRegistry(env).issueMcpToken(tenant, await tokenHash(token));
@@ -476,7 +480,20 @@ describe("a CIMD client's grant", () => {
     await refusedGrant(await refresh((await second.json()).refresh_token));
   });
 
-  it("ends when its reader signs out of all devices, with the MCP token and an unexchanged code, and no other tenant's does", async () => {
+  it("outlasts its reader's sign-out of all devices, as the MCP token does", async () => {
+    const ana = await grant("ana@example.com");
+    const anaKey = await bearer("alpha");
+
+    await signOutEverywhere(ana.session);
+
+    expect(await settingsOpens(ana.session)).not.toBe(200);
+    for (const token of [ana.token, anaKey]) expect(await status(token)).toBe(200);
+    const refreshed = await refresh(ana.refresh);
+    expect(refreshed.status).toBe(200);
+    expect(await status((await refreshed.json()).access_token)).toBe(200);
+  });
+
+  it("ends when its reader disconnects all AI tools, with the MCP token and an unexchanged code, and no session or other tenant's grant does", async () => {
     const ana = await grant("ana@example.com");
     const bea = await grant("bea@example.com");
     const [anaKey, beaKey] = [await bearer("alpha"), await bearer("bravo")];
@@ -485,8 +502,9 @@ describe("a CIMD client's grant", () => {
     const code = new URL(waiting.headers.get("Location")).searchParams.get("code");
     for (const token of [ana.token, anaKey, bea.token, beaKey]) expect(await status(token)).toBe(200);
 
-    await signOutEverywhere(ana.session);
+    await disconnectTools(ana.session);
 
+    expect(await settingsOpens(ana.session)).toBe(200);
     expect(await status(ana.token)).toBe(401);
     expect((await addFeed(ana.token, "https://late.example.org/feed")).status).toBe(401);
     expect(await urls("alpha")).not.toContain("https://late.example.org/feed");
@@ -514,7 +532,7 @@ describe("a CIMD client's grant", () => {
     expect(grantKeys()).toEqual([]);
   });
 
-  it("opens nothing when its reader signs out of all devices while Allow is being answered", async () => {
+  it("opens nothing when its reader signs out of all devices, or disconnects all AI tools, while Allow is being answered", async () => {
     // Before the stamp is read, as the library spends the handle: no grant is made.
     const early = await signIn("ana@example.com");
     const first = await consent(early.session, authorizeQuery((await pkce()).challenge));
@@ -529,7 +547,7 @@ describe("a CIMD client's grant", () => {
     expect(grantKeys()).toEqual([]);
     spend.mockRestore();
 
-    // After it, as the grant is written: the grant is made, and its code opens nothing.
+    // A disconnect after it, as the grant is written: the grant is made, and its code opens nothing.
     const late = await signIn("bea@example.com");
     const { verifier, challenge } = await pkce();
     const second = await consent(late.session, authorizeQuery(challenge));
@@ -538,7 +556,7 @@ describe("a CIMD client's grant", () => {
     vi.spyOn(bound.OAUTH_KV, "put").mockImplementation(async (key, ...rest) => {
       if (key.startsWith("grant:") && !ended) {
         ended = true;
-        await signOutEverywhere(late.session);
+        await disconnectTools(late.session);
       }
       return put(key, ...rest);
     });
