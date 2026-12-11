@@ -5,7 +5,7 @@
 # 2026-08-20 morning digests their Discord links. It now speaks the Pages
 # direct-upload REST protocol itself (adapters/output/pages_deploy.py), which
 # also removes the one thing in the pipeline that needed a subprocess at all.
-FROM ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+FROM ghcr.io/astral-sh/uv:python3.14-bookworm-slim
 
 # supercronic: container-aware cron — logs to stdout, respects TZ + inherits env vars
 ARG TARGETARCH
