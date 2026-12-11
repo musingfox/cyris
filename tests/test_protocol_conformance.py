@@ -23,6 +23,7 @@ import pytest
 from cyris.adapters.ai_gateway_client import AIGatewayClient
 from cyris.adapters.anthropic_client import AnthropicClient
 from cyris.adapters.embedding import GeminiEmbedder, WorkersAIEmbedder
+from cyris.adapters.fetch.article_page import PageWaiter
 from cyris.adapters.fetch.newsletter_worker_source import CloudflareNewsletterSource
 from cyris.adapters.fetch.rss_source import RssSource
 from cyris.adapters.fetch.rss_worker_source import CloudflareRssSource
@@ -32,6 +33,7 @@ from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.adapters.store.topics import D1TopicStore
 from cyris.adapters.workers_ai_client import WorkersAIClient
 from cyris.service_layer.ports import (
+    ArticlePages,
     ArticleRepository,
     Embedder,
     FetchSource,
@@ -54,6 +56,7 @@ IMPLEMENTATIONS = [
     (FetchSource, RssSource),
     (FetchSource, CloudflareRssSource),
     (FetchSource, CloudflareNewsletterSource),
+    (ArticlePages, PageWaiter),
 ]
 
 

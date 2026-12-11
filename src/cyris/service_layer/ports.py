@@ -230,6 +230,31 @@ class FetchSource(Protocol):
         ...
 
 
+class ArticlePages(Protocol):
+    """A run's article pages, read beside the run: what `Deps.read_pages` yields.
+
+    Each article has one text for the whole run, its page's or its feed's, whoever asks
+    and whenever: an article is settled once and every later call returns that version.
+    """
+
+    # Why the reading stopped short, once it has crashed; None otherwise. The run puts it in
+    # its summary as `article_pages_error`.
+    error: str | None
+    # The articles a wait gave up on, which keep their feed text; the run's summary carries
+    # it as `article_pages_gave_up` when it is not 0.
+    gave_up: int
+    # Seconds from the start until every article was settled; None until then. The run's
+    # `stage_seconds["lengthen"]`.
+    seconds: float | None
+
+    async def __call__(self, articles: list[Article]) -> list[Article]:
+        """`articles` in the same order and number, each on its text for this run.
+
+        Waits on these articles' pages alone, and raises only when cancelled.
+        """
+        ...
+
+
 class EmbeddingUsage(Protocol):
     """What one embedding provider spent, for the side-by-side log.
 

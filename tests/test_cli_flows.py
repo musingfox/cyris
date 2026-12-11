@@ -19,6 +19,7 @@ from cyris.adapters.store.source_store import D1SourceStore
 from cyris.config import SourcesConfig
 from cyris.domain.models import Article, ArticleState, Lane
 from cyris.entrypoints.cli import app
+from cyris.service_layer.prompts import FILTER_SYSTEM, SCORING_SYSTEM, SUMMARIZE_SYSTEM
 
 pytestmark = pytest.mark.integration
 
@@ -193,13 +194,21 @@ class TestRunPipelineE2E:
                 json.dumps({"scores": [{"id": 0, "score": 85, "language": "en"}]})
             )
 
-            # All LLM calls go through the single AnthropicClient adapter;
-            # pipeline order is score -> filter -> summarize.
+            # All LLM calls go through the single AnthropicClient adapter. Each is answered by
+            # its system prompt, not its place: summarize and the filter run beside each other.
+            responses = {
+                SCORING_SYSTEM: score_response,
+                FILTER_SYSTEM: filter_response,
+                SUMMARIZE_SYSTEM: summarize_response,
+            }
+            by_opening = {base.split("\n", 1)[0]: r for base, r in responses.items()}
+
+            def answer(*, system, **_kwargs):
+                return by_opening[system.split("\n", 1)[0]]
+
             with patch("cyris.adapters.anthropic_client.anthropic.AsyncAnthropic") as mock_llm_cls:
                 mock_llm_client = AsyncMock()
-                mock_llm_client.messages.create = AsyncMock(
-                    side_effect=[score_response, filter_response, summarize_response]
-                )
+                mock_llm_client.messages.create = AsyncMock(side_effect=answer)
                 mock_llm_cls.return_value = mock_llm_client
 
                 # Run full pipeline

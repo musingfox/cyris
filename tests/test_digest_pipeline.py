@@ -1,5 +1,6 @@
 """Tests for DigestPipeline."""
 
+import asyncio
 import hashlib
 import json
 import re
@@ -906,3 +907,41 @@ class TestSandLine:
         assert result.sand_lines is not None and result.sand_lines["written"] == 0
         assert "error" in result.sand_lines
         assert not result.content.usage.fell_back_to_excerpts
+
+
+class _SkimHeldPages:
+    """Pages that hold every skim article's back until `release` is set."""
+
+    def __init__(self) -> None:
+        self.release = asyncio.Event()
+
+    async def __call__(self, articles: list[Article]) -> list[Article]:
+        if any(a.source_lane == Lane.SKIM for a in articles):
+            await self.release.wait()
+        return [a.model_copy(update={"content": f"PAGE {a.content}"}) for a in articles]
+
+
+async def test_summarize_waits_on_the_read_lanes_pages_alone(
+    sample_filter_articles, sample_summarize_articles, sample_sources
+):
+    llm = FakeLLM(json.dumps({"sections": []}))
+    pipeline = DigestPipeline(llm, **pipeline_settings())
+    pages = _SkimHeldPages()
+
+    processing = asyncio.create_task(
+        pipeline.process(
+            [*sample_filter_articles, *sample_summarize_articles],
+            sample_sources,
+            timezone=TEST_SETTINGS["general.timezone"],
+            pages=pages,
+        )
+    )
+    for _ in range(100):
+        await asyncio.sleep(0)
+    sent_while_held = [call["prompt"] for call in llm.calls]
+    pages.release.set()
+    await processing
+
+    [summarize] = sent_while_held
+    assert "PAGE " in summarize
+    assert "Topic group:" in summarize

@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from cyris.domain.models import (
     NO_LLM_MODEL,
+    Article,
     ArticleState,
     StoredArticle,
     TopicSummary,
@@ -21,7 +24,7 @@ from cyris.domain.selection import count_dead_links, digest_urls
 from cyris.domain.suppression import Suppression, suppression_until
 from cyris.domain.triage import RejectReason
 from cyris.service_layer.alerts import AlertKind, RunAlert
-from cyris.service_layer.digest_pipeline import DigestPipeline
+from cyris.service_layer.digest_pipeline import DigestPipeline, filter_order
 from cyris.service_layer.fetching import fetch_all_articles
 from cyris.service_layer.ports import EmbeddingRejectedError
 from cyris.service_layer.schedule import PERIOD_ORDER, Period, is_latest_issue
@@ -33,6 +36,7 @@ from cyris.utils.timezone import now_in_timezone
 
 if TYPE_CHECKING:
     from cyris.bootstrap import Deps
+    from cyris.service_layer.ports import ArticlePages
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +322,8 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
         # stages run beside others, so these can add up to more than `wall_seconds`.
         "stage_seconds": {},
         # Seconds the run waited, where it first needed them, for what ran beside it: scoring
-        # (its read-back included) and summarize. That wait, not their `stage_seconds`, is
+        # (its read-back included), summarize, and the article pages (`lengthen`, the filter's
+        # waits) when they are read beside the run. That wait, not their `stage_seconds`, is
         # what `wall_seconds` paid for them.
         "stage_waits": {},
     }
@@ -548,6 +553,41 @@ def _ack_newsletters(deps: "Deps") -> None:
         deps.ack_newsletters()
     except Exception as e:  # noqa: BLE001 - an unacked issue is only read again
         logger.warning("Newsletter ack failed: %s", e)
+
+
+@asynccontextmanager
+async def _reading_pages(
+    deps: "Deps", articles: list[Article], summary: dict
+) -> AsyncIterator["ArticlePages | None"]:
+    """`deps.read_pages` over `articles` in the filter's order, for the length of the block.
+
+    Yields None without `read_pages`, or when it fails to start: the run goes on with the
+    text it holds. On leaving, the reading's time, its give-ups and its error go in `summary`.
+    """
+    pages = None
+    try:
+        async with AsyncExitStack() as reading:
+            if deps.read_pages is not None:
+                try:
+                    pages = await reading.enter_async_context(
+                        deps.read_pages(
+                            filter_order(articles),
+                            summarize_snippet_length=deps.cfg.app.digest.summarize_snippet_length,
+                        )
+                    )
+                except Exception as e:
+                    logger.error("Reading article pages failed, the run keeps feed text: %s", e)
+                    summary["article_pages_error"] = str(e)
+            yield pages
+    finally:
+        # After the reading has stopped, so what it left is settled and timed.
+        if pages is not None:
+            if pages.seconds is not None:
+                summary["stage_seconds"]["lengthen"] = pages.seconds
+            if pages.gave_up:
+                summary["article_pages_gave_up"] = pages.gave_up
+            if pages.error is not None:
+                summary["article_pages_error"] = pages.error
 
 
 async def _run_digest(
@@ -887,8 +927,9 @@ async def _run_digest(
         return RunReport(status="no_pending", failed_sources=failed_sources)
 
     # After scoring and the holds, so only what this issue summarizes is fetched and
-    # the score stays on the feed's text; the longer text is never saved.
-    if deps.lengthen_articles is not None:
+    # the score stays on the feed's text; the longer text is never saved. `read_pages`, when
+    # wired, reads the same pages beside the pipeline instead.
+    if deps.read_pages is None and deps.lengthen_articles is not None:
         try:
             with stage("lengthen"):
                 digest_articles = await deps.lengthen_articles(
@@ -925,20 +966,23 @@ async def _run_digest(
         summarize_follow=cfg.app.digest.summarize_follow,
     )
 
-    result = await digest_pipeline.process(
-        digest_articles,
-        cfg.sources,
-        period=options.period,
-        timezone=tz,
-        date=options.rerun_of or options.date,
-        article_scores=scoring,
-        article_tags=scoring_tags,
-        preference=order,
-        recent_topics=recent_topics,
-        recent_expires=recent_expires,
-        stage_seconds=summary["stage_seconds"],
-        stage_waits=summary["stage_waits"],
-    )
+    # Leaving it stops the page reading: what it had not read keeps its feed text.
+    async with _reading_pages(deps, digest_articles, summary) as pages:
+        result = await digest_pipeline.process(
+            digest_articles,
+            cfg.sources,
+            period=options.period,
+            timezone=tz,
+            date=options.rerun_of or options.date,
+            article_scores=scoring,
+            article_tags=scoring_tags,
+            preference=order,
+            recent_topics=recent_topics,
+            recent_expires=recent_expires,
+            stage_seconds=summary["stage_seconds"],
+            stage_waits=summary["stage_waits"],
+            pages=pages,
+        )
     content = result.content
     content.ai_paused = deps.ai_paused
     content.started_at = _issue_start(

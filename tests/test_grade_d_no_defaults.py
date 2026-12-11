@@ -206,6 +206,7 @@ def _grade_d_parameters():
         (prompts.build_filter_system_prompt, "style_prompt"),
         (prompts.build_summarize_system_prompt, "style_prompt"),
         (article_page.lengthen_articles, "summarize_snippet_length"),
+        (article_page.read_pages, "summarize_snippet_length"),
     ]
 
 

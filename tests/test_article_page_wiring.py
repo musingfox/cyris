@@ -1,7 +1,7 @@
 """Only a digest run is wired to read teaser articles' pages.
 
-`build_deps` leaves `lengthen_articles` unset unless asked, and the CLI asks for
-it on `run` (a `--dry-run` too) and on a rerun alone: a rerender and the
+`build_deps` leaves `lengthen_articles` and `read_pages` unset unless asked, and the CLI
+asks for them on `run` (a `--dry-run` too) and on a rerun alone: a rerender and the
 comparison commands read no page.
 """
 
@@ -54,7 +54,9 @@ def _teaser() -> Article:
 
 
 def test_a_deps_built_without_asking_reads_no_page(tmp_path: Path) -> None:
-    assert bootstrap.build_deps(_config(tmp_path)).lengthen_articles is None
+    deps = bootstrap.build_deps(_config(tmp_path))
+
+    assert (deps.lengthen_articles, deps.read_pages) == (None, None)
 
 
 async def test_a_deps_asked_for_pages_reads_a_teaser_of_the_configured_feeds(
@@ -70,6 +72,23 @@ async def test_a_deps_asked_for_pages_reads_a_teaser_of_the_configured_feeds(
             )
         )
         (out,) = await lengthen([_teaser()], summarize_snippet_length=1000)
+
+    assert page.call_count == 1
+    assert "Paragraph 29" in out.content
+
+
+async def test_a_deps_asked_for_pages_reads_them_beside_the_run_too(tmp_path: Path) -> None:
+    read_pages = bootstrap.build_deps(_config(tmp_path), fetch_pages=True).read_pages
+    async with respx.mock:
+        page = respx.get(PAGE).mock(
+            return_value=httpx.Response(
+                200,
+                text=f"<html><body><article><p>{BODY}</p></article></body></html>",
+                headers={"Content-Type": "text/html"},
+            )
+        )
+        async with read_pages([_teaser()], summarize_snippet_length=1000) as pages:
+            (out,) = await pages([_teaser()])
 
     assert page.call_count == 1
     assert "Paragraph 29" in out.content

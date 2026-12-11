@@ -1,5 +1,6 @@
 """Tests for skim-lane processor."""
 
+import asyncio
 import json
 import logging
 import re
@@ -677,3 +678,75 @@ class TestFilterPassRateLog:
             await _run(sample_filter_articles, llm)
 
         assert _filter_messages(caplog, "Filter passed") == ["Filter passed 1 / 2 articles (50.0%)"]
+
+
+class _GatedPages:
+    """Pages whose second batch stays out until `release` is set; each article's page is its
+    content prefixed `PAGE`. Records each subset it is asked for."""
+
+    def __init__(self, held: set[str] = frozenset()) -> None:
+        self.release = asyncio.Event()
+        self.asked: list[list[str]] = []
+        self._held = held
+
+    async def __call__(self, articles: list[Article]) -> list[Article]:
+        self.asked.append([a.url for a in articles])
+        if self._held & {a.url for a in articles}:
+            await self.release.wait()
+        return [a.model_copy(update={"content": f"PAGE {a.content}"}) for a in articles]
+
+
+async def _run_with_pages(articles, llm, pages):
+    return await filter_articles(
+        articles,
+        llm,
+        filter_snippet_length=500,
+        output_language="zh-Hant",
+        style_prompt="",
+        topics=_book(),
+        pages=pages,
+    )
+
+
+class TestFilterPages:
+    async def test_batch_one_is_sent_while_batch_twos_pages_are_still_out(self):
+        articles = _articles(BATCH_SIZE + 1)
+        pages = _GatedPages(held={articles[-1].url})
+        llm = FakeLLM(_selecting(0))
+
+        filtering_task = asyncio.create_task(_run_with_pages(articles, llm, pages))
+        for _ in range(100):
+            await asyncio.sleep(0)
+        sent_before_release = len(llm.calls)
+        pages.release.set()
+        await filtering_task
+
+        assert sent_before_release == 1
+        assert len(llm.calls) == 2
+
+    async def test_each_batch_waits_on_its_own_pages_and_is_prompted_with_them(self):
+        articles = _articles(BATCH_SIZE + 1)
+        pages = _GatedPages()
+
+        await _run_with_pages(articles, FakeLLM(_selecting(0)), pages)
+
+        assert pages.asked == [
+            [a.url for a in articles[:BATCH_SIZE]],
+            [articles[-1].url],
+        ]
+
+    async def test_every_prompt_holds_the_page_text(self):
+        llm = FakeLLM(_selecting(0))
+
+        await _run_with_pages(_articles(BATCH_SIZE + 1), llm, _GatedPages())
+
+        assert [call["prompt"].count("PAGE Content") for call in llm.calls] == [BATCH_SIZE, 1]
+
+    async def test_with_no_model_every_page_is_awaited_and_its_text_kept(self):
+        articles = _articles(BATCH_SIZE + 1)
+        pages = _GatedPages()
+
+        items = await _run_with_pages(articles, None, pages)
+
+        assert pages.asked == [[a.url for a in articles]]
+        assert {item.summary for item in items} == {"PAGE Content"}

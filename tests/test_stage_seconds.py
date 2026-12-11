@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -194,6 +195,41 @@ async def test_the_stages_a_deployment_adds_are_timed(tmp_path: Path, clock: Fak
     assert seconds["lengthen"] == 3.0
     assert seconds["sync"] == 1.0
     assert "similarity" in seconds
+
+
+class _ClockedPages:
+    """Pages that take 2s each time they are asked for, and say they took 3s to read."""
+
+    error = None
+    gave_up = 0
+    seconds = 3.0
+
+    def __init__(self, clock: FakeClock) -> None:
+        self._clock = clock
+
+    async def __call__(self, articles: list[Article]) -> list[Article]:
+        self._clock.now += 2.0
+        return articles
+
+
+async def test_pages_read_beside_the_run_time_their_reading_and_the_filters_wait(
+    tmp_path: Path, clock: FakeClock
+) -> None:
+    @asynccontextmanager
+    async def read_pages(articles, **_kwargs):
+        yield _ClockedPages(clock)
+
+    db = SqliteD1()
+    skim = _article().model_copy(update={"source_lane": Lane.SKIM})
+    deps = replace(_deps(tmp_path, db, FakeLLM(), FakeSource([skim])), read_pages=read_pages)
+
+    await run_digest(deps, RunOptions())
+
+    [row] = db.query("SELECT summary FROM digest_runs").rows
+    summary = json.loads(row["summary"])
+    assert summary["stage_seconds"]["lengthen"] == 3.0
+    # The filter's one batch waited once; summarize's and the later steps' asks are not its.
+    assert summary["stage_waits"]["lengthen"] == 2.0
 
 
 async def test_the_model_calls_reach_the_stored_row_and_are_made_as_without_the_timer(
