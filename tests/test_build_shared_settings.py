@@ -4,7 +4,8 @@
 `/static/` files the page loads and the two parts of `GET /api/settings` only the Python side
 answers. Each is held here to what a bare TriageServer serves for the same path, so the hosted
 page is the local page, byte for byte, but for its links to the reader site (`ReaderSiteLinks`,
-ADR-0029) and its Inbox and Account categories (ADR-0062, ADR-0061). The built file is
+ADR-0029) and its Inbox, AI tools and Account categories (ADR-0062, ADR-0067, ADR-0061). The
+built file is
 committed, and held here to what the script builds now. What the Worker does with the file is
 `workers/app/test/hosted_shared_settings.test.js`'s.
 """
@@ -31,7 +32,7 @@ from cyris.entrypoints.triage_server import (
     render_onboarding_page,
     render_settings_page,
 )
-from cyris.i18n import catalogs
+from cyris.i18n import catalogs, translator
 
 pytestmark = pytest.mark.integration
 
@@ -130,59 +131,57 @@ def _categories(html: str) -> list[str]:
     return re.findall(r'data-tab="([^"]+)"', nav)
 
 
-def test_only_the_hosted_page_has_the_inbox_and_account_categories(built) -> None:
-    """A local or cloud deployment has no inbox and no account: the hosted page's Inbox follows
-    Sources (ADR-0062), and its Account is the last (ADR-0061)."""
+def test_only_the_hosted_page_has_the_inbox_ai_tools_and_account_categories(built) -> None:
+    """A local or cloud deployment has no inbox, no AI tools and no account: the hosted page's
+    Inbox follows Sources (ADR-0062), its AI tools come just before Account (ADR-0067), and its
+    Account is the last (ADR-0061)."""
     for tag, page in built["pages"].items():
         local = _categories(render_settings_page(tag))
-        assert "inbox" not in local and "account" not in local
+        assert not {"inbox", "ai-tools", "account"} & set(local)
         sources = local.index("sources") + 1
-        assert _categories(page["html"]) == [*local[:sources], "inbox", *local[sources:], "account"]
+        hosted = [*local[:sources], "inbox", *local[sources:], "ai-tools", "account"]
+        assert _categories(page["html"]) == hosted
         assert 'data-tab="inbox"' not in render_settings_page(tag)
         assert 'id="mail-tpl"' not in render_settings_page(tag)
+
+
+def _tab(html: str, name: str) -> str:
+    """One category's panel of a built page, up to the next category's."""
+    start = html.index(f'<section class="tab" data-tab="{name}"')
+    return html[start : html.index("</section>", start)]
 
 
 async def test_only_the_hosted_page_has_the_mcp_token_field_and_holds_no_token(built) -> None:
     """The reader's own MCP token is the hosted edition's (ADR-0067): a local or cloud deployment
     serves no such field, TriageServer's own /settings included, and the page as built holds no
-    token, which only the answer that made one carries."""
+    token, which only the answer that made one carries. The field is the AI tools category's, no
+    longer Account's."""
     served = (await _get("/settings")).decode()
     for tag, page in built["pages"].items():
         local = render_settings_page(tag)
         for html in (local, served):
             assert 'id="mcp-field"' not in html
+            assert 'id="agent-guide"' not in html
             assert "/api/account/mcp" not in html
-        assert 'id="mcp-field"' in page["html"]
-        assert page["html"].index('id="mcp-field"') > page["html"].index('data-tab="account"')
+        assert 'id="mcp-field"' in _tab(page["html"], "ai-tools")
+        assert 'id="mcp-field"' not in _tab(page["html"], "account")
         assert "cyris_mcp_" not in page["html"]
 
 
-def test_the_hosted_pages_mcp_field_says_how_to_connect_claude_ai(built) -> None:
-    """Claude's own button and field names stay English in every catalog. The two caveats a reader
-    needs before replacing or handing over a token are in the field as served, ahead of the panel
-    a made token opens; the URL slot is empty in the page as built, which the issue answer's
-    `endpoint` fills."""
-    script = (STATIC_DIR / "settings.js").read_text("utf-8")
-    assert '$("mcp-url").textContent = made.endpoint;' in script
-    assert '$("mcp-url").textContent = "";' in script
-    for page in built["pages"].values():
-        html = page["html"]
-        field = html[html.index('id="mcp-field"') :]
-        panel = field.index('id="mcp-issued"')
-        assert '<code class="mcp-secret" id="mcp-url"></code>' in field
-        assert 'id="mcp-copy-url"' in field
-        assert field.index("Team") < panel and field.index("Enterprise") < panel
-        assert field.count("claude.ai") >= 3 and field.index("claude.ai") < panel
-        for words in (
-            "Customize > Connectors",
-            "Add custom connector",
-            "Send as",
-            "Authorization: Bearer",
-            "Request headers",
-            "No sign-in",
-            "authorization",
-        ):
-            assert escape(words) in field or words in field, words
+def test_the_ai_tools_help_is_in_view_and_advanced_holds_the_key(built) -> None:
+    """The caution sits under the tool guide, outside Advanced, so help is never folded
+    (ui-language.md §4 settings fold); Advanced, closed as served, holds the key's controls. Each
+    slot a made key fills is empty in the page as built."""
+    for tag, page in built["pages"].items():
+        tab = _tab(page["html"], "ai-tools")
+        t = translator(tag)
+        guide = tab.index('id="agent-guide"')
+        fold = tab.index('<details class="more" id="agent-advanced">')
+        assert guide < tab.index(str(escape(t("mcp_token.help_caution")))) < fold
+        assert fold < tab.index('id="mcp-field"') < tab.index('id="mcp-create"')
+        slots = ("agent-command", "agent-setup", "agent-connector-url", "agent-url", "mcp-token")
+        for slot in slots:
+            assert re.search(rf'<code (?:class="[^"]+" )?id="{slot}"></code>', tab), slot
 
 
 def test_every_slot_the_inbox_script_fills_is_in_the_hosted_pages_mail_template(built) -> None:

@@ -1,5 +1,6 @@
 import { t } from "./i18n.js";
 import { mailCard } from "./inbox.js";
+import { TOOLS, refusedOutright, toolButtons, toolWay } from "./agent_tools.js";
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -9,9 +10,9 @@ const listJoin = (items) => items.length < 2 ? items.join("")
   : t("settings.list_last", {head: list(items.slice(0, -1)), last: items.at(-1)});
 let state = null;
 
-// Inbox and Account are the hosted edition's alone (ADR-0062, ADR-0061): a page without them has
-// no such category.
-const TABS = ["model", "digest", "pipeline", "notifications", "sources", "inbox", "tracking", "account"]
+// Inbox, AI tools and Account are the hosted edition's alone (ADR-0062, ADR-0067, ADR-0061): a page
+// without them has no such category.
+const TABS = ["model", "digest", "pipeline", "notifications", "sources", "inbox", "tracking", "ai-tools", "account"]
   .filter((tab) => document.querySelector(`.settings-nav a[data-tab="${tab}"]`));
 const SETTINGS_NOTICES = ["model-result", "digest-result", "pipeline-result", "notify-result"];
 
@@ -570,7 +571,7 @@ async function post(url, body, method = "POST") {
   // The setting or source field the refusal is about, for the page to mark.
   err.field = data.field;
   err.status = res.status;
-  err.body = data;
+  err.data = data;
   throw err;
 }
 
@@ -1311,6 +1312,283 @@ if (inboxTab) {
   loadInbox();
 }
 
+// AI tools (ADR-0067, ADR-0076, ADR-0084): the reader picks their tool and is shown its way to
+// connect, drawn as the wizard's import dialog draws it (agent_tools.js). A tool that takes the
+// connection key gets one at its press when the digest holds none; one that signs in takes none.
+// Advanced holds the key itself: whether the digest has one and when it was made, never the key,
+// except in the one answer that made it, and Create, Replace and Revoke, which take the spec's
+// destructive confirm with a line saying the key in use stops at once. The guide and Advanced show
+// one key, so what either makes or revokes both show at once, and the other side's notice, which
+// spoke of the key before, goes. That key is in the page's text and nowhere else, no storage and no
+// URL, and `Done`, a revoke, a reload or leaving the page drops it.
+const agentTab = document.querySelector('.tab[data-tab="ai-tools"]');
+if (agentTab) {
+  const way = toolWay(agentTab, (name) => $(`agent-${name}`));
+  // What the server last said of the key, null for none, or undefined while unread, and why its
+  // last read failed; the tenant's zone, which each answer of /api/account/mcp names; and the key
+  // this page made, with the endpoint, line and replacement its answer named, until it is dropped.
+  let held;
+  let unread = null;
+  let zone = "";
+  let made = null;
+  let tool = null;
+  let issuing = false;
+  let reading = null;
+  // Whether a key was asked for, or revoked, and the answer never came: what the page showed may
+  // no longer work, so it shows none, as the dialog does. And whether this visit revoked a key: a
+  // tool connected with it must drop it before taking the next, whatever that answer says.
+  let lost = false;
+  let revoked = false;
+  const signsIn = () => tool?.connects === "oauth";
+  const buttons = toolButtons(choose);
+  const SIDES = {
+    guide: {notices: ["agent-result"], buttons: ["agent-replace"]},
+    advanced: {notices: ["mcp-result", "mcp-copy-result"], buttons: ["mcp-replace", "mcp-revoke"]},
+  };
+
+  // The time is written in the tenant's zone, which each answer of /api/account/mcp names
+  // itself, so it never waits on /api/settings, whichever of the two answers first; the
+  // browser's zone only for a tenant with none.
+  const madeAt = (stamp, tenantZone) => {
+    const where = tenantZone || browserZone() || "UTC";
+    try {
+      return new Intl.DateTimeFormat("en-CA", {timeZone: where, year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).format(new Date(stamp)).replace(",", "");
+    } catch {
+      return String(stamp).slice(0, 16).replace("T", " ");
+    }
+  };
+
+  function drawAdvanced() {
+    // A token from before sources were managed over MCP reads issues only, and says so.
+    const date = held && madeAt(held.created_at, zone);
+    if (held !== undefined) {
+      $("mcp-state").textContent = !held ? t("mcp_token.none")
+        : held.manages_sources ? t("mcp_token.held", {date}) : t("mcp_token.held_read_only", {date});
+    }
+    $("mcp-create").hidden = held !== null;
+    $("mcp-replace").hidden = !held;
+    $("mcp-revoke").hidden = !held;
+    $("mcp-token").textContent = made?.token ?? "";
+    $("mcp-issued").hidden = !made;
+  }
+
+  // A reader whose digest holds a key this page did not make sees that, and `Connect again`;
+  // nothing here moves on, as the dialog's `Already connected, go on` does.
+  function drawGuide() {
+    $("agent-guide").hidden = !tool;
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(TOOLS[i] === tool)));
+    if (!tool) return;
+    const endpoint = made?.endpoint ?? null;
+    $("agent-title").textContent = t("onboarding.agent_connect", {tool: tool.name});
+    $("agent-issued").hidden = !(endpoint || signsIn());
+    $("agent-ask").hidden = Boolean(endpoint) || signsIn();
+    $("agent-held").hidden = $("agent-stops").hidden = !held;
+    $("agent-held").textContent = !held ? "" : lost ? t("onboarding.agent_key_lost")
+      : held.manages_sources ? t("settings.ai_tools_held", {tool: tool.name}) : t("onboarding.agent_read_only");
+    $("agent-create").hidden = held !== null;
+    $("agent-replace").hidden = !held;
+    $("agent-retry").hidden = held !== undefined || !unread;
+    way(tool, {endpoint, key: made?.token ?? "", served: made?.command ?? "", replaced: Boolean(made?.replaced)});
+  }
+
+  const draw = () => {
+    drawAdvanced();
+    drawGuide();
+  };
+
+  const armed = new Map();
+  const disarm = (button) => {
+    const was = armed.get(button);
+    if (!was) return;
+    clearTimeout(was.timer);
+    armed.delete(button);
+    button.classList.remove("armed");
+    button.textContent = was.words;
+    $(was.notice).hidden = true;
+  };
+  // The first press arms the button for 3 seconds and says what the second does, which acts.
+  const confirmed = (button, confirmWords, warning, notice) => {
+    if (armed.has(button)) {
+      disarm(button);
+      return true;
+    }
+    armed.set(button, {words: button.textContent, notice, timer: setTimeout(() => disarm(button), 3000)});
+    button.classList.add("armed");
+    button.textContent = confirmWords;
+    show("err", warning, notice);
+    return false;
+  };
+
+  // One side's notices and armed buttons go once what they spoke of has changed.
+  const hush = (side) => {
+    SIDES[side].buttons.forEach((id) => disarm($(id)));
+    SIDES[side].notices.forEach((id) => { $(id).hidden = true; });
+  };
+  // The key changed from `side`: both sides show it, and the other side's words about it go.
+  const changed = (side) => {
+    hush(side === "guide" ? "advanced" : "guide");
+    $("mcp-copy-result").hidden = true;
+    draw();
+  };
+
+  const read = () => reading ??= fetch("/api/account/mcp", {redirect: "manual"})
+    .then(parseAnswer)
+    .then((answer) => {
+      held = answer.token ?? null;
+      zone = answer.time_zone ?? zone;
+      unread = null;
+    })
+    .catch((e) => {
+      unread = e.refusal ? e.message : t("onboarding.agent_key_load_failed", {error: String(e)});
+      if (held === undefined) $("mcp-state").textContent = "";
+      show("err", unread, "mcp-result");
+    })
+    .finally(() => {
+      reading = null;
+      draw();
+    });
+
+  // The guide's one notice sits beside what it reports on (ui-language.md §4 notice): under the
+  // guide's heading for its key, which the press that made it moves focus to, or after a button.
+  const beside = (el) => el.after($("agent-result"));
+
+  // A long guide starts below the tools on a phone: the guide's start comes into view.
+  const reveal = () => $("agent-guide").scrollIntoView({block: "nearest"});
+
+  // `then` runs once the key is on the page, as the press that made it wants.
+  async function issue(button, replace, side, then = () => {}) {
+    if (issuing) return;
+    issuing = true;
+    const notice = SIDES[side].notices[0], chosen = tool;
+    // A notice of the guide speaks of the tool it was pressed for, and of no other.
+    const mine = () => side !== "guide" || tool === chosen;
+    button.disabled = true;
+    if (side === "guide") beside($("agent-title"));
+    show("busy", t("onboarding.agent_key_creating"), notice);
+    try {
+      const answer = await post("/api/account/mcp", {replace});
+      made = {token: answer.token, endpoint: answer.endpoint, command: answer.command, replaced: answer.replaced || revoked};
+      held = {created_at: answer.created_at, manages_sources: true};
+      zone = answer.time_zone ?? zone;
+      lost = revoked = false;
+      changed(side);
+      if (mine()) show("ok", answer.note, notice);
+      then();
+    } catch (err) {
+      // An answer that never came may hide a key made, and a replaced one that no longer works.
+      if (!refusedOutright(err)) {
+        lost = true;
+        made = null;
+        changed(side);
+      }
+      const reason = err.data?.reason;
+      if (mine()) {
+        show("err", side !== "guide" ? err.message : reason === "mcp_held" ? t("onboarding.agent_key_taken")
+          : reason === "mcp_inactive" ? t("onboarding.agent_key_inactive") : err.message, notice);
+      }
+      // The read says what the digest holds now.
+      read();
+    } finally {
+      issuing = false;
+      button.disabled = false;
+    }
+  }
+
+  // The reader's press on a tool that takes the key is what makes it, when there is none yet.
+  async function choose(chosen) {
+    tool = chosen;
+    hush("guide");
+    draw();
+    reveal();
+    $("agent-title").focus({preventScroll: true});
+    if (signsIn()) return;
+    if (held === undefined) {
+      beside($("agent-title"));
+      show("busy", t("onboarding.agent_key_loading"), "agent-result");
+      await read();
+      if (tool !== chosen) return;
+      if (held === undefined) {
+        show("err", unread, "agent-result");
+        return;
+      }
+      $("agent-result").hidden = true;
+    }
+    if (held === null && !made) await issue($("agent-create"), false, "guide");
+    if (tool === chosen) reveal();
+  }
+
+  async function copy(id, notice, button = null) {
+    if (button) beside(button);
+    try {
+      await navigator.clipboard.writeText($(id).textContent);
+      show("ok", t("mcp_token.copied"), notice);
+      return true;
+    } catch {
+      show("err", t("mcp_token.copy_failed"), notice);
+      return false;
+    }
+  }
+
+  $("agent-tools").replaceChildren(...buttons);
+  agentTab.querySelectorAll("#agent-guide [data-copy]").forEach((button) =>
+    button.addEventListener("click", () => copy(button.dataset.copy, "agent-result", button)));
+  // The link opens its page in a new tab by itself, so the copy never costs the press that opens it;
+  // a link that fills the URL in copies nothing.
+  $("agent-site").addEventListener("click", () => { if (!tool?.page) copy("agent-url", "agent-result", $("agent-site")); });
+  $("agent-create").addEventListener("click", () =>
+    issue($("agent-create"), false, "guide", () => returnFocus($("agent-title"))));
+  $("agent-replace").addEventListener("click", () => {
+    const button = $("agent-replace");
+    beside(button);
+    if (!confirmed(button, t("onboarding.agent_reconnect_confirm"), t("onboarding.agent_reconnect_warning"), "agent-result")) return;
+    issue(button, true, "guide", () => returnFocus($("agent-title")));
+  });
+  $("agent-retry").addEventListener("click", () => choose(tool));
+
+  const focusIssued = () => $("mcp-issued").focus();
+  $("mcp-create").addEventListener("click", () => issue($("mcp-create"), false, "advanced", focusIssued));
+  $("mcp-replace").addEventListener("click", () => {
+    const button = $("mcp-replace");
+    if (!confirmed(button, t("mcp_token.confirm_replace"), t("mcp_token.replace_warning"), "mcp-result")) return;
+    issue(button, true, "advanced", focusIssued);
+  });
+  $("mcp-revoke").addEventListener("click", async () => {
+    const button = $("mcp-revoke");
+    if (!confirmed(button, t("mcp_token.confirm_revoke"), t("mcp_token.revoke_warning"), "mcp-result")) return;
+    button.disabled = true;
+    show("busy", t("mcp_token.revoking"), "mcp-result");
+    try {
+      const done = await post("/api/account/mcp", null, "DELETE");
+      made = null;
+      held = null;
+      lost = false;
+      revoked = true;
+      changed("advanced");
+      show("ok", done.note, "mcp-result");
+      $("mcp-create").focus();
+    } catch (err) {
+      // The revoke may have landed: the key shown may no longer work.
+      if (!refusedOutright(err)) {
+        made = null;
+        revoked = true;
+        changed("advanced");
+      }
+      show("err", err.message, "mcp-result");
+      read();
+    } finally {
+      button.disabled = false;
+    }
+  });
+  $("mcp-copy-token").addEventListener("click", () => copy("mcp-token", "mcp-copy-result"));
+  $("mcp-done").addEventListener("click", () => {
+    made = null;
+    changed("advanced");
+    (held ? $("mcp-replace") : $("mcp-create")).focus();
+  });
+  read();
+}
+
 // Account (ADR-0061): an export and a deletion, each confirmed by a mailed link, and a sign-out
 // of every device. A link's panel spends its token only on a press: a mail scanner that opened
 // the link spent nothing.
@@ -1360,129 +1638,6 @@ if (accountTab) {
       button.disabled = false;
     }
   });
-
-  // The reader's own MCP token (ADR-0067): the page shows whether the digest has one and when it
-  // was made, never the token, except in the one answer that made it. That token is put in the
-  // issued panel's text and nowhere else, no storage and no URL, and `Done`, a reload or leaving
-  // the page drops it for good. Replace and Revoke take the spec's destructive confirm, with a
-  // line saying the token in use stops at once.
-  if ($("mcp-field")) {
-    let held = null;
-    // The time is written in the tenant's zone, which each answer of /api/account/mcp names
-    // itself, so it never waits on /api/settings, whichever of the two answers first; the
-    // browser's zone only for a tenant with none.
-    const madeAt = (stamp, tenantZone) => {
-      const zone = tenantZone || browserZone() || "UTC";
-      try {
-        return new Intl.DateTimeFormat("en-CA", {timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
-          hour: "2-digit", minute: "2-digit", hourCycle: "h23"}).format(new Date(stamp)).replace(",", "");
-      } catch {
-        return String(stamp).slice(0, 16).replace("T", " ");
-      }
-    };
-    const showHeld = (token, tenantZone) => {
-      held = token;
-      // A token from before sources were managed over MCP reads issues only, and says so.
-      const made = token && madeAt(token.created_at, tenantZone);
-      $("mcp-state").textContent = !token ? t("mcp_token.none")
-        : token.manages_sources ? t("mcp_token.held", {date: made}) : t("mcp_token.held_read_only", {date: made});
-      $("mcp-create").hidden = Boolean(token);
-      $("mcp-replace").hidden = !token;
-      $("mcp-revoke").hidden = !token;
-    };
-    const closeIssued = () => {
-      $("mcp-token").textContent = "";
-      $("mcp-command").textContent = "";
-      $("mcp-setup").textContent = "";
-      $("mcp-url").textContent = "";
-      $("mcp-copy-result").hidden = true;
-      $("mcp-issued").hidden = true;
-    };
-    const armed = new Map();
-    const disarm = (button, words) => {
-      clearTimeout(armed.get(button));
-      armed.delete(button);
-      button.classList.remove("armed");
-      button.textContent = words;
-      $("mcp-result").hidden = true;
-    };
-    // The first press arms the button for 3 seconds and says what the second does.
-    const arm = (button, confirmWords, warning, words) => {
-      if (armed.has(button)) return false;
-      button.classList.add("armed");
-      button.textContent = confirmWords;
-      show("err", warning, "mcp-result");
-      armed.set(button, setTimeout(() => disarm(button, words), 3000));
-      return true;
-    };
-    const issue = async (button, replace) => {
-      button.disabled = true;
-      show("busy", t("mcp_token.creating"), "mcp-result");
-      try {
-        const made = await post("/api/account/mcp", {replace});
-        $("mcp-token").textContent = made.token;
-        $("mcp-command").textContent = made.command;
-        $("mcp-setup").textContent = t("mcp_token.setup_message", {endpoint: made.endpoint, token: made.token});
-        $("mcp-url").textContent = made.endpoint;
-        $("mcp-issued").hidden = false;
-        $("mcp-issued").focus();
-        showHeld({created_at: made.created_at, manages_sources: true}, made.time_zone);
-        show("ok", made.note, "mcp-result");
-      } catch (err) {
-        show("err", err.message, "mcp-result");
-      } finally {
-        button.disabled = false;
-      }
-    };
-    $("mcp-create").addEventListener("click", () => issue($("mcp-create"), false));
-    $("mcp-replace").addEventListener("click", () => {
-      const button = $("mcp-replace");
-      if (arm(button, t("mcp_token.confirm_replace"), t("mcp_token.replace_warning"), t("mcp_token.replace"))) return;
-      disarm(button, t("mcp_token.replace"));
-      issue(button, true);
-    });
-    $("mcp-revoke").addEventListener("click", async () => {
-      const button = $("mcp-revoke");
-      if (arm(button, t("mcp_token.confirm_revoke"), t("mcp_token.revoke_warning"), t("mcp_token.revoke"))) return;
-      disarm(button, t("mcp_token.revoke"));
-      button.disabled = true;
-      show("busy", t("mcp_token.revoking"), "mcp-result");
-      try {
-        const done = await post("/api/account/mcp", null, "DELETE");
-        closeIssued();
-        showHeld(null);
-        show("ok", done.note, "mcp-result");
-        $("mcp-create").focus();
-      } catch (err) {
-        show("err", err.message, "mcp-result");
-      } finally {
-        button.disabled = false;
-      }
-    });
-    const copy = async (id) => {
-      try {
-        await navigator.clipboard.writeText($(id).textContent);
-        show("ok", t("mcp_token.copied"), "mcp-copy-result");
-      } catch {
-        show("err", t("mcp_token.copy_failed"), "mcp-copy-result");
-      }
-    };
-    $("mcp-copy-token").addEventListener("click", () => copy("mcp-token"));
-    $("mcp-copy-command").addEventListener("click", () => copy("mcp-command"));
-    $("mcp-copy-url").addEventListener("click", () => copy("mcp-url"));
-    $("mcp-copy-setup").addEventListener("click", () => copy("mcp-setup"));
-    $("mcp-done").addEventListener("click", () => {
-      closeIssued();
-      (held ? $("mcp-replace") : $("mcp-create")).focus();
-    });
-    fetch("/api/account/mcp", {redirect: "manual"})
-      .then(parseAnswer)
-      .then((answer) => showHeld(answer.token, answer.time_zone))
-      .catch((e) => {
-        $("mcp-state").textContent = "";
-        show("err", e.refusal ? e.message : t("mcp_token.load_failed", {error: String(e)}), "mcp-result");
-      });
-  }
 
   // The day a deletion confirmed now is due, in the tenant's zone once it is known, else this
   // browser's: the deletion is that day or later, so the panel's two lines hold either way.

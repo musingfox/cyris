@@ -1,4 +1,4 @@
-// A signed-in reader's own MCP token, from the Account category of their settings page: whether
+// A signed-in reader's own MCP token, from the AI tools category of their settings page: whether
 // their tenant holds one, and its issue, its replacement and its revocation (ADR-0067). The
 // operator's routes do the same from the operator host (hosted_router.js `mcp-token`,
 // `mcp-revoke`). No workerd-only imports: vitest runs this under Node.

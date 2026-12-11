@@ -270,7 +270,7 @@ describe("the reader's own MCP token", () => {
     expect(tokenRows()).toHaveLength(1);
   });
 
-  it("is a field of the hosted page's Account category, which holds no token as served", async () => {
+  it("is a field of the hosted page's AI tools category, which holds no token as served", async () => {
     const ana = await signIn("ana@example.com");
     await create(ana);
 
@@ -279,7 +279,9 @@ describe("the reader's own MCP token", () => {
     expect(page).toContain('id="mcp-field"');
     expect(page).not.toContain(MCP_TOKEN_PREFIX);
     for (const built of Object.values(BUILT.pages)) {
-      expect(built.html.indexOf('id="mcp-field"')).toBeGreaterThan(built.html.indexOf('data-tab="account"'));
+      const field = built.html.indexOf('id="mcp-field"');
+      expect(field).toBeGreaterThan(built.html.indexOf('<section class="tab" data-tab="ai-tools"'));
+      expect(field).toBeLessThan(built.html.indexOf('<section class="tab" data-tab="account"'));
     }
   });
 
@@ -296,10 +298,12 @@ describe("the reader's own MCP token", () => {
     // The page formats the time from the zone these answers carry, not from /api/settings' state,
     // which may not have arrived yet.
     const script = BUILT.files["/static/settings.js"].body;
-    const field = script.slice(script.indexOf('if ($("mcp-field"))'), script.indexOf("// The day a deletion confirmed now is due"));
-    expect(field).toContain("showHeld(answer.token, answer.time_zone)");
-    expect(field).toContain("showHeld({created_at: made.created_at, manages_sources: true}, made.time_zone)");
-    expect(field).toContain("const zone = tenantZone || browserZone()");
+    const field = script.slice(script.indexOf("if (agentTab) {"), script.indexOf("// Account (ADR-0061)"));
+    expect(field).toContain("held = answer.token ?? null;");
+    expect(field).toContain("held = {created_at: answer.created_at, manages_sources: true};");
+    expect(field.match(/zone = answer\.time_zone \?\? zone;/g)).toHaveLength(2);
+    expect(field).toContain("madeAt(held.created_at, zone)");
+    expect(field).toContain("const where = tenantZone || browserZone()");
     expect(field).not.toContain("state.values");
   });
 
@@ -308,6 +312,7 @@ describe("the reader's own MCP token", () => {
 
     expect(script).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie|history\.(push|replace)State\([^)]*token/);
     expect(script).toContain('post("/api/account/mcp", {replace})');
-    expect(script).toContain('$("mcp-token").textContent = "";');
+    expect(script).toContain('$("mcp-token").textContent = made?.token ?? "";');
+    expect(script).toContain("made = null;");
   });
 });
