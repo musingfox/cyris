@@ -66,17 +66,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   privacy policy says so. A self-hosted or local install records nothing (ADR-0077).
 - On a hosted deployment, a reader's own AI tool can read their digest over MCP at the reader
   host's `/mcp`, with their tenant's token. The reader makes, replaces and revokes it under
-  Settings > Account > `AI tool access (MCP)`, which shows a new token once with the line that
-  connects Claude Code, and asks for a second press before replacing or revoking one; the
+  Settings > AI tools, whose guide shows a new key once inside the line or message that connects
+  their tool, and asks for a second press before replacing or revoking one; the
   operator can do the same (`scripts/hosted.sh mcp-token TENANT`, `mcp-revoke TENANT`). `get_digest` reads the newest issue as of a time,
   as text: each section, and each story's title, summary and link. It changes nothing. A token made
   from the release that adds `list_sources` and `add_sources` also lists the tenant's sources and the
   catalog, and adds RSS feeds, all of a call or none; an older token reads issues only until it is
   replaced. Claude Code connects with `claude mcp add --transport http cyris
-  https://<reader host>/mcp --header "Authorization: Bearer <token>"`. The new-token panel also
-  gives the MCP URL and what to choose and fill in claude.ai's custom connector dialog, and the
-  field says, before a token is replaced, that a connector must then be removed and added again and
-  that a Team or Enterprise plan shares the one token across the organization.
+  https://<reader host>/mcp --header "Authorization: Bearer <token>"`; claude.ai connects by
+  signing in (below), and the page says before a key is replaced that every tool using the old
+  one stops.
 - On a hosted deployment, the wizard's dialog for importing sources from the reader's AI tool also
   offers Gemini CLI and Grok Build, each with its own command (and the command that removes a
   replaced connection), and Another AI tool, which shows a message to paste to the tool so it adds
@@ -222,6 +221,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment, the settings page has an AI tools category, just before Account, and
+  Account no longer holds the MCP token. The reader picks their AI tool from the list the
+  onboarding's import dialog offers and gets that tool's way to connect in the dialog's words: for
+  Claude on the web, one press of `Open Claude`, which opens claude.ai's add-connector dialog
+  prefilled, then Continue, Add, Connect if shown and Cyris's Allow, with no key, there and in the
+  import dialog, where it took a pasted key before; the URL to sign in with for another tool that
+  uses OAuth, which needs no key; the command; or the URL and then the message to paste. A tool that
+  takes the key gets one at its press when the digest holds none, shown once and already filled
+  into its command or message. The token, now called the connection key on the page, is managed
+  under `Advanced: connection key`, closed at first, with the same create, replace and revoke as
+  before; what the guide or Advanced makes or revokes, both show at once, and an answer that never
+  arrives leaves no key on screen. The two pages draw the tools from one module, so they cannot
+  drift apart. In both, the link that opens a tool which signs in, such as `Copy the URL and open
+  ChatGPT`, now copies the URL as it opens the site, and the step that pastes it says so; the
+  caution about a tool misled by text in an issue is shorter, and a settings fold's `+` or `−`
+  now stands apart from its name.
 - With the Anthropic provider, the filter's second and later batches read the start of their prompt
   from Anthropic's prompt cache: the system prompt and the topic list the run began with. The model
   reads the same text as before. A run's cost counts the cache as Anthropic bills it (a write at
