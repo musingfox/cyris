@@ -360,7 +360,12 @@ database, and the hosted Worker mails it to the tenant's members once the run is
 container holds nothing that sends and names no recipient
 ([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). **An issue whose publish failed is not digested
 again**: every non-dry run first publishes each stored issue the site lacks, which is also how a
-restored hosted tenant gets back the older pages its export left out (ADR-0066). An issue whose
+restored hosted tenant gets back the older pages its export left out (ADR-0066). A run stores its
+issue and its `digest_inputs` row before it changes any article's state, so a run killed between
+the two leaves its articles pending and a later run digests them again: an article may repeat, but
+none is lost accepted with no issue. Catch-up decides from `digest_runs`, not from the stored issue,
+except on a local install, whose tick skips a slot whose issue is already stored
+(`entrypoints/cli.py`), so there the next period's run takes those articles. An issue whose
 stored content no longer validates is skipped and named, and the rest still go. A failed run alerts
 the channels the reader configured; a hosted tenant's run also tells the operator, with the raw
 error the reader is not shown
