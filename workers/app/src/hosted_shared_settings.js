@@ -26,7 +26,8 @@
 //   GET  /api/topics                 STUB: read-only and empty
 //   POST /api/account/link           {purpose: "delete"|"export"}: a link mailed to the session's
 //                                    address (hosted_account.js, ADR-0061)
-//   POST /api/account/sign-out       every session of the tenant ended, this one with it
+//   POST /api/account/sign-out       every session of the tenant ended, this one with it,
+//                                    and every AI tool's connection and MCP token (ADR-0088)
 //   GET|POST|DELETE /api/account/mcp the tenant's MCP token: whether it holds one, a new one shown
 //                                    once, its revocation (hosted_mcp_tokens.js, ADR-0067)
 //   GET  /api/inbox                  the tenant's newsletter address and the mail waiting at it

@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted reader's AI tool can register itself for OAuth
 
+> Amended by [ADR-0088](0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md) (2026-12-11): a registered client's record lasts 180 days, not 90, and a grant is no longer bound to the session that approved it.
+
 ## Context and Problem Statement
 
 [ADR-0084](0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md) lets a hosted reader's AI tool

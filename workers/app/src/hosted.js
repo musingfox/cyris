@@ -219,14 +219,14 @@ const hosted = {
       return answer;
     };
     // OAuth for /mcp, null without the OAUTH_KV binding, which leaves every route as it was
-    // (ADR-0084). A grant's tenant and session are the registry's, read on every request.
+    // (ADR-0084). Whether a grant still opens its tenant is the registry's, read on every request.
     const oauth = oauthServer(env);
     const oauthGrant = oauth && {
       challenge: oauth.challenge,
       grant: (token) =>
         grantTenant(token, {
           validate: (presented) => oauth.authorization.validateToken(oauth.resource, presented, env),
-          session: (sessionHash) => registry().session(sessionHash),
+          connection: (tenant, stamp) => registry().connectionStatus(tenant, stamp),
         }),
     };
     // The sign-in mail goes through the Email Service binding, from the operator's sender, with
@@ -245,10 +245,10 @@ const hosted = {
       send,
     });
     // A session's account writes on its settings page: a link mailed to its own address, in its
-    // tenant's catalog, and the end of every session of its tenant.
+    // tenant's catalog, and the sign-out of all devices.
     const account = (tenant, session) => ({
       ask: async (purpose) => askLink(tenant, session.email, purpose, await tenantLanguage(tenant)),
-      signOutAll: () => registry().endTenantSessions(tenant),
+      signOutAll: () => registry().signOutEverywhere(tenant),
     });
     return handleHostedRequest(request, env, {
       accessKeys: accessKeys(env.CYRIS_ACCESS_TEAM_DOMAIN),
@@ -302,7 +302,7 @@ const hosted = {
       page: sitePage,
       // A provider's key is ready on the shared page when the operator set it on this Worker, whose
       // model gateway adds it to a run's calls; no container is handed it (ADR-0055).
-      sharedSettings: (request, tenant, path, { voteToken, formToken, session } = {}) =>
+      sharedSettings: (request, tenant, path, { voteToken, formToken, session, sessionHash = "" } = {}) =>
         handleSharedSettings(request, {
           path,
           backupHours: backupHours(),
@@ -312,11 +312,11 @@ const hosted = {
           // The inbound domain the reader's inbox writes the address with (router.js grades it);
           // unset, the inbox names no address (ADR-0062).
           inbox: { address: () => registry().inboundAddress(tenant), domain: env[HOSTED_INBOUND_DOMAIN] },
-          // The reader's own MCP token (ADR-0067): issued only to an active tenant, and replacing
-          // one only when the page asked to.
+          // The reader's own MCP token (ADR-0067): issued only to an active tenant, while its
+          // session is live, and replacing one only when the page asked to.
           mcpTokens: {
             held: () => registry().mcpToken(tenant),
-            issue: (tokenHash, { replace }) => registry().issueMcpToken(tenant, tokenHash, { activeOnly: true, replace }),
+            issue: (tokenHash, { replace }) => registry().issueMcpToken(tenant, tokenHash, { activeOnly: true, replace, sessionHash }),
             revoke: () => registry().revokeMcpToken(tenant),
             timeZone: async () => (await registry().tenant(tenant))?.timezone || null,
             log: (what, fields) => console.log(what, { tenant, ...fields }),
@@ -394,6 +394,7 @@ const hosted = {
       oauth: oauth && {
         serve: (request) => (OAUTH_RESOURCE_PATHS.has(new URL(request.url).pathname) ? oauth.metadata : oauth.authorization).fetch(request, env, ctx),
         api: oauth.authorization.getOAuthApi(env),
+        connect: (sessionHash) => registry().connectionStamp(sessionHash),
         // The OAUTH_LIMIT binding (wrangler.hosted.toml), counted per Cloudflare location; a Worker
         // without it, as in a test, is not limited.
         limit: async (key) => (env[OAUTH_LIMIT] ? (await env[OAUTH_LIMIT].limit({ key })).success : true),

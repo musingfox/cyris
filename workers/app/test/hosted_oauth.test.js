@@ -6,13 +6,13 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { translator } from "../src/hosted_settings.js";
-import { SESSION_COOKIE, tokenHash } from "../src/hosted_session.js";
+import { FORM_TOKEN_HEADER, SESSION_COOKIE, SESSION_TTL_MS, formToken, tokenHash } from "../src/hosted_session.js";
 import { RESUME_MAX_CHARS, oauthServer } from "../src/hosted_oauth.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
-// OAuth for /mcp (ADR-0084, ADR-0085), over the hosted Worker's real routes, the real registry and the real
+// OAuth for /mcp (ADR-0084, ADR-0085, ADR-0088), over the hosted Worker's real routes, the real registry and the real
 // tenant objects, with the library itself. Only the KV namespace, the client's metadata document
 // (its one fetch), the Access certs and the runtime's waitUntil are stand-ins.
 const DOMAIN = "app.cyris.example";
@@ -136,6 +136,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   for (const key of Object.keys(env)) delete env[key];
@@ -233,10 +234,40 @@ async function grant(email) {
   return { token: tokens.access_token, refresh: tokens.refresh_token, session };
 }
 
-function refresh(token) {
-  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: token, client_id: CLIENT_ID });
+function refresh(token, clientId = CLIENT_ID) {
+  const body = new URLSearchParams({ grant_type: "refresh_token", refresh_token: token, client_id: clientId });
   return fetchWorker(new Request(ORIGIN + "/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: body.toString() }));
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Moves the clock on to `days` after the test began it.
+function clock() {
+  const from = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"], now: from });
+  return (days) => vi.setSystemTime(from + days * DAY_MS);
+}
+
+const registrySql = () => bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql;
+const stampOf = (tenant) => registrySql().exec("SELECT stamp FROM connection_stamps WHERE tenant_id = ?", tenant).one().stamp;
+const grantKeys = () => [...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("grant:"));
+
+const signOut = (session) => fetchWorker(new Request(ORIGIN + "/logout", { method: "POST", headers: { ...FORM, Cookie: `${SESSION_COOKIE}=${session}` } }));
+// The settings page's own write.
+async function signOutEverywhere(session) {
+  const headers = { Origin: ORIGIN, "Content-Type": "application/json", Cookie: `${SESSION_COOKIE}=${session}`, [FORM_TOKEN_HEADER]: await formToken(session) };
+  const answered = await fetchWorker(new Request(ORIGIN + "/api/account/sign-out", { method: "POST", headers, body: "{}" }));
+  expect(answered.status).toBe(200);
+}
+async function bearer(tenant) {
+  const token = "cyris_mcp_" + base64url(crypto.getRandomValues(new Uint8Array(32)));
+  tenantRegistry(env).issueMcpToken(tenant, await tokenHash(token));
+  return token;
+}
+const status = async (token) => (await rpc("tools/list", {}, token)).status;
+const refusedGrant = async (answered) => {
+  expect(answered.status).toBe(400);
+  expect((await answered.json()).error).toBe("invalid_grant");
+};
 
 // One issue of `tenant` its site shows, its `digests` row and its page, as the run stores them.
 async function publish(tenant) {
@@ -300,6 +331,7 @@ describe("a CIMD client's grant", () => {
       t("oauth.can"),
       t("oauth.cannot"),
       t("oauth.account", { email: "ana@example.com" }),
+      t("oauth.lasts", { days: "90" }),
     ]) {
       expect(card.html).toContain(html(line));
     }
@@ -374,14 +406,14 @@ describe("a CIMD client's grant", () => {
     expect((await db("alpha").query("SELECT count(*) AS n FROM reading_views", [])).rows[0].n).toBe(0);
   });
 
-  it("reaches only the tenant of the session that approved it, whatever the grant says", async () => {
+  it("reaches only the tenant whose stamp it carries, whatever the grant says", async () => {
     const ana = await grant("ana@example.com");
     const bea = await grant("bea@example.com");
     await addFeed(bea.token, "https://bea.example.org/feed");
     expect(await urls("bravo")).toContain("https://bea.example.org/feed");
     expect(await urls("alpha")).not.toContain("https://bea.example.org/feed");
 
-    // A grant that names bravo but was approved in ana's session opens nothing.
+    // A grant that names bravo but carries alpha's stamp opens nothing.
     const api = oauthServer(env).authorization.getOAuthApi(env);
     const { verifier, challenge } = await pkce();
     const asked = await api.parseAuthRequest(new Request(ORIGIN + "/authorize?" + authorizeQuery(challenge)));
@@ -390,42 +422,139 @@ describe("a CIMD client's grant", () => {
       userId: "forged",
       metadata: {},
       scope: ["mcp"],
-      props: { tenant: "bravo", session: await tokenHash(ana.session) },
+      props: { tenant: "bravo", stamp: stampOf("alpha") },
     });
     // Its code is refused at the token endpoint, and its grant revoked there.
     const forged = await exchange(new URL(redirectTo).searchParams.get("code"), verifier);
     expect(forged.status).toBe(400);
     expect((await forged.json()).error).toBe("invalid_grant");
     expect([...bound.OAUTH_KV.held.keys()].filter((key) => key.startsWith("grant:forged:"))).toEqual([]);
+    // So is one from before ADR-0088, which names the session that approved it, live as it is.
+    const older = await pkce();
+    const before = await api.completeAuthorization({
+      request: await api.parseAuthRequest(new Request(ORIGIN + "/authorize?" + authorizeQuery(older.challenge))),
+      userId: "older",
+      metadata: {},
+      scope: ["mcp"],
+      props: { tenant: "alpha", session: await tokenHash(ana.session) },
+    });
+    await refusedGrant(await exchange(new URL(before.redirectTo).searchParams.get("code"), older.verifier));
+    expect(grantKeys().filter((key) => key.startsWith("grant:older:"))).toEqual([]);
     // ana's own grant still reaches alpha.
     expect((await rpc("tools/list", {}, ana.token)).status).toBe(200);
   });
 
-  it("is refused once the session that approved it ends", async () => {
-    const { token, session } = await grant("ana@example.com");
-    expect((await rpc("tools/list", {}, token)).status).toBe(200);
-    await fetchWorker(new Request(ORIGIN + "/logout", { method: "POST", headers: { ...FORM, Cookie: `${SESSION_COOKIE}=${session}` } }));
+  it("outlives the session that approved it, signed out or expired", async () => {
+    const ana = await grant("ana@example.com");
+    const bea = await grant("bea@example.com");
+    await signOut(ana.session);
+    expect((await get("/api/settings", { [SESSION_COOKIE]: ana.session })).status).not.toBe(200);
+    expect(await status(ana.token)).toBe(200);
+    const refreshed = await refresh(ana.refresh);
+    expect(refreshed.status).toBe(200);
+    expect(await status((await refreshed.json()).access_token)).toBe(200);
 
-    const refused = await rpc("tools/list", {}, token);
-    expect(refused.status).toBe(401);
-    expect(refused.headers.get("WWW-Authenticate")).toContain("resource_metadata=");
-    expect((await addFeed(token, "https://late.example.org/feed")).status).toBe(401);
-    expect(await urls("alpha")).not.toContain("https://late.example.org/feed");
+    clock()(SESSION_TTL_MS / DAY_MS + 1);
+    const later = await refresh(bea.refresh);
+    expect(later.status).toBe(200);
+    expect(await status((await later.json()).access_token)).toBe(200);
   });
 
-  it("is refreshed only while the session that approved it is live", async () => {
-    const live = await grant("ana@example.com");
-    const refreshed = await refresh(live.refresh);
-    expect(refreshed.status).toBe(200);
-    expect((await rpc("tools/list", {}, (await refreshed.json()).access_token)).status).toBe(200);
+  it("lasts 90 days from its approval, and from each refresh", async () => {
+    const used = await grant("ana@example.com");
+    const unused = await grant("bea@example.com");
+    const toDay = clock();
+    toDay(89);
+    const first = await refresh(used.refresh);
+    expect(first.status).toBe(200);
+    toDay(91);
+    await refusedGrant(await refresh(unused.refresh));
+    toDay(178);
+    const second = await refresh((await first.json()).refresh_token);
+    expect(second.status).toBe(200);
+    toDay(178 + 91);
+    await refusedGrant(await refresh((await second.json()).refresh_token));
+  });
 
-    const ended = await grant("bea@example.com");
-    await fetchWorker(new Request(ORIGIN + "/logout", { method: "POST", headers: { ...FORM, Cookie: `${SESSION_COOKIE}=${ended.session}` } }));
-    const refused = await refresh(ended.refresh);
+  it("ends when its reader signs out of all devices, with the MCP token and an unexchanged code, and no other tenant's does", async () => {
+    const ana = await grant("ana@example.com");
+    const bea = await grant("bea@example.com");
+    const [anaKey, beaKey] = [await bearer("alpha"), await bearer("bravo")];
+    const { verifier, challenge } = await pkce();
+    const waiting = await answer(await consent(ana.session, authorizeQuery(challenge)));
+    const code = new URL(waiting.headers.get("Location")).searchParams.get("code");
+    for (const token of [ana.token, anaKey, bea.token, beaKey]) expect(await status(token)).toBe(200);
+
+    await signOutEverywhere(ana.session);
+
+    expect(await status(ana.token)).toBe(401);
+    expect((await addFeed(ana.token, "https://late.example.org/feed")).status).toBe(401);
+    expect(await urls("alpha")).not.toContain("https://late.example.org/feed");
+    expect(await status(anaKey)).toBe(401);
+    const unexchanged = await exchange(code, verifier);
+    await refusedGrant(unexchanged);
+    await refusedGrant(await refresh(ana.refresh));
+    // Both of ana's grants are revoked: bea's alone is left.
+    expect(grantKeys()).toEqual([expect.stringContaining(bea.token.split(":")[0])]);
+    for (const token of [bea.token, beaKey]) expect(await status(token)).toBe(200);
+    expect((await refresh(bea.refresh)).status).toBe(200);
+
+    // The reader connects again, which revives nothing.
+    vi.setSystemTime(Date.now() + 2 * 60 * 1000);
+    const again = await grant("ana@example.com");
+    expect(await status(again.token)).toBe(200);
+    expect(await status(ana.token)).toBe(401);
+  });
+
+  it("is not made by an Allow whose session signed out of all devices after the card was shown", async () => {
+    const { session } = await signIn("ana@example.com");
+    const card = await consent(session, authorizeQuery((await pkce()).challenge));
+    await signOutEverywhere(session);
+    expect((await answer(card)).status).toBe(401);
+    expect(grantKeys()).toEqual([]);
+  });
+
+  it("opens nothing when its reader signs out of all devices while Allow is being answered", async () => {
+    // Before the stamp is read, as the library spends the handle: no grant is made.
+    const early = await signIn("ana@example.com");
+    const first = await consent(early.session, authorizeQuery((await pkce()).challenge));
+    const spend = vi.spyOn(bound.OAUTH_KV, "delete").mockImplementationOnce(async (key) => {
+      bound.OAUTH_KV.held.delete(key);
+      await signOutEverywhere(early.session);
+    });
+    const refused = await answer(first);
+    expect(spend).toHaveBeenCalled();
     expect(refused.status).toBe(400);
-    expect((await refused.json()).error).toBe("invalid_grant");
-    // The grant itself is gone, so a later refresh finds nothing either.
-    expect((await refresh(ended.refresh)).status).toBe(400);
+    expect(await refused.text()).toContain(html(t("oauth.expired")));
+    expect(grantKeys()).toEqual([]);
+    spend.mockRestore();
+
+    // After it, as the grant is written: the grant is made, and its code opens nothing.
+    const late = await signIn("bea@example.com");
+    const { verifier, challenge } = await pkce();
+    const second = await consent(late.session, authorizeQuery(challenge));
+    const put = bound.OAUTH_KV.put;
+    let ended = false;
+    vi.spyOn(bound.OAUTH_KV, "put").mockImplementation(async (key, ...rest) => {
+      if (key.startsWith("grant:") && !ended) {
+        ended = true;
+        await signOutEverywhere(late.session);
+      }
+      return put(key, ...rest);
+    });
+    const approved = await answer(second);
+    expect(ended).toBe(true);
+    await refusedGrant(await exchange(new URL(approved.headers.get("Location")).searchParams.get("code"), verifier));
+  });
+
+  it("that its reader approved does not open for the reader invited after them", async () => {
+    const ana = await grant("ana@example.com");
+    await tenantRegistry(env).revoke("alpha", "ana@example.com");
+    await tenantRegistry(env).invite("alpha", "cleo@example.com");
+    const cleo = await grant("cleo@example.com");
+    expect(await status(cleo.token)).toBe(200);
+    expect(await status(ana.token)).toBe(401);
+    await refusedGrant(await refresh(ana.refresh));
   });
 
   it("is not refreshed while its tenant is paused, and is kept for when it is active", async () => {
@@ -436,6 +565,19 @@ describe("a CIMD client's grant", () => {
     expect((await paused.json()).error).toBe("temporarily_unavailable");
     await tenantRegistry(env).register("alpha", { status: "active" });
     expect((await refresh(token)).status).toBe(200);
+  });
+
+  it("is refused while its reader's deletion is pending, and opens and refreshes again once that is cancelled", async () => {
+    const { token, refresh: refreshToken } = await grant("ana@example.com");
+    const setStatus = (status) => registrySql().exec("UPDATE tenants SET status = ? WHERE id = 'alpha'", status);
+    setStatus("pending_deletion");
+    expect(await status(token)).toBe(401);
+    const refused = await refresh(refreshToken);
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toBe("temporarily_unavailable");
+    setStatus("active");
+    expect(await status(token)).toBe(200);
+    expect((await refresh(refreshToken)).status).toBe(200);
   });
 
   it("is refused once the tenant is paused, and opens again when it is active", async () => {
@@ -471,9 +613,11 @@ describe("a CIMD client's grant", () => {
     expect(stored).not.toContain("ana@example.com");
     expect(stored).not.toContain("alpha");
     expect(stored).not.toContain(await tokenHash(session));
+    expect(stored).not.toContain(stampOf("alpha"));
     const [userId] = token.split(":");
     expect(userId).not.toMatch(/alpha|ana/);
     expect(JSON.stringify(logged)).not.toContain(token);
+    expect(JSON.stringify(logged)).not.toContain(stampOf("alpha"));
   });
 
   it("is not made when the reader denies, and the client is told", async () => {
@@ -519,14 +663,15 @@ describe("a CIMD client's grant", () => {
     expect(fetched).toEqual([]);
   });
 
-  it("refuses at /mcp a grant whose props name another tenant than its session's", async () => {
+  it("refuses at /mcp a grant whose props name another tenant than its stamp's, or a session and no stamp", async () => {
     // The token endpoint already refuses such a grant, so here the library's check of the token
     // answers the props as a grant that got past it would; the registry and /mcp are the real ones.
-    const ana = await signIn("ana@example.com");
-    const anaHash = await tokenHash(ana.session);
-    const opened = (tenant) =>
+    await grant("ana@example.com");
+    const { session } = await grant("bea@example.com");
+    const stamp = stampOf("alpha");
+    const opened = (props) =>
       vi.spyOn(oauthServer(env).authorization, "validateToken").mockResolvedValue({
-        props: { tenant, session: anaHash },
+        props,
         audience: RESOURCE,
         expiresAt: Math.floor(Date.now() / 1000) + 3600,
         scope: ["mcp"],
@@ -535,15 +680,19 @@ describe("a CIMD client's grant", () => {
       });
     const before = await urls("bravo");
 
-    opened("bravo");
+    opened({ tenant: "bravo", stamp });
     const refused = await rpc("tools/list", {}, "u:g:secret");
     expect(refused.status).toBe(401);
     expect((await addFeed("u:g:secret", "https://mismatch.example.org/feed")).status).toBe(401);
     expect(await urls("bravo")).toEqual(before);
 
-    // The same grant naming the session's own tenant opens it.
-    opened("alpha");
-    expect((await rpc("tools/list", {}, "u:g:secret")).status).toBe(200);
+    // One from before ADR-0088 names the session that approved it and no stamp, live as it is.
+    opened({ tenant: "bravo", session: await tokenHash(session) });
+    expect(await status("u:g:secret")).toBe(401);
+
+    // The same grant naming the stamp's own tenant opens it.
+    opened({ tenant: "alpha", stamp });
+    expect(await status("u:g:secret")).toBe(200);
   });
 
   it("answers HEAD with no card, no lookup and nothing in KV", async () => {
@@ -655,12 +804,30 @@ describe("a client that registers itself", () => {
     expect(await urls("alpha")).toContain("https://grok.example.org/feed");
     expect(await urls("bravo")).toEqual(bravoBefore);
 
-    // Its record names no reader, and expires unless a token request renews it.
+    // Its record names no reader, and expires unless a token request renews it (ADR-0088).
     const record = bound.OAUTH_KV.held.get("client:" + client.client_id);
     for (const reader of ["ana@example.com", "alpha", await tokenHash(session)]) expect(record.value).not.toContain(reader);
     const days = (record.expires - Date.now()) / 86400000;
-    expect(days).toBeGreaterThan(89);
-    expect(days).toBeLessThanOrEqual(90);
+    expect(days).toBeGreaterThan(179);
+    expect(days).toBeLessThanOrEqual(180);
+  });
+
+  // 44 is just short of half of a 90-day registration and 89 of the 180-day one: from there the
+  // library has renewed nothing, so the registration is all that is left to outlast the idle time.
+  it.each([44, 89])("last used on day %i, still refreshes 89 idle days later", async (used) => {
+    const client = await (await register(GROK)).json();
+    const ids = { clientId: client.client_id, redirectUri: GROK_CALLBACK };
+    const { session } = await signIn("ana@example.com");
+    const { verifier, challenge } = await pkce();
+    const approved = await answer(await consent(session, authorizeQuery(challenge, "s", ids)));
+    const tokens = await (await exchange(new URL(approved.headers.get("Location")).searchParams.get("code"), verifier, ids)).json();
+
+    const toDay = clock();
+    toDay(used);
+    const refreshed = await refresh(tokens.refresh_token, client.client_id);
+    expect(refreshed.status).toBe(200);
+    toDay(used + 89);
+    expect((await refresh((await refreshed.json()).refresh_token, client.client_id)).status).toBe(200);
   });
 
   it("leaves a CIMD client whose callback is on another host published by its document's host", async () => {

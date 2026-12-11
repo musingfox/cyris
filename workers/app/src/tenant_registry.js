@@ -40,6 +40,7 @@ import {
   SIGN_IN_TTL_MS,
   VOTE_TOKEN_TTL_MS,
   isEmail,
+  newToken,
   normalEmail,
   sameText,
 } from "./hosted_session.js";
@@ -105,7 +106,9 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // tenant and the address it was mailed to, and kept a day so the cap on asking can count it.
 // `mcp_tokens` is each tenant's one bearer for its MCP endpoint (hosted_mcp.js, ADR-0067), keyed by
 // its tenant and holding the token's SHA-256 and whether it manages sources (ADR-0076), never the
-// token: the operator's route hands the token out once, as it is made.
+// token: the operator's route hands the token out once, as it is made. `connection_stamps` is the
+// random value every OAuth grant of a tenant carries (ADR-0088), made at the first Allow that finds
+// none; deleting it ends them all. It is no credential: knowing it opens nothing.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -195,6 +198,10 @@ CREATE TABLE IF NOT EXISTS mcp_tokens (
   token_hash TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL,
   manages_sources INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS connection_stamps (
+  tenant_id TEXT PRIMARY KEY,
+  stamp TEXT NOT NULL
 );
 ${SPEND_ROLLUP_SCHEMA}
 ${SPEND_REPORTS_SCHEMA}
@@ -408,6 +415,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM inbound_addresses WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM spend_reports WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM mcp_tokens WHERE tenant_id = ?", id);
+    this.#endConnections(id);
     sql.exec("DELETE FROM members WHERE tenant_id = ?", id);
     sql.exec("UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?", DELETED, stamp(now), id);
     return { tenant: this.tenant(id), deleted };
@@ -446,6 +454,7 @@ export class TenantRegistry extends DurableObject {
       inbound_addresses: count(sql.exec("SELECT count(*) AS n FROM inbound_addresses WHERE tenant_id = ?", id)),
       spend_reports: count(sql.exec("SELECT count(*) AS n FROM spend_reports WHERE tenant_id = ?", id)),
       mcp_tokens: count(sql.exec("SELECT count(*) AS n FROM mcp_tokens WHERE tenant_id = ?", id)),
+      connection_stamps: count(sql.exec("SELECT count(*) AS n FROM connection_stamps WHERE tenant_id = ?", id)),
       members: count(sql.exec("SELECT count(*) AS n FROM members WHERE tenant_id = ?", id)),
     };
   }
@@ -819,7 +828,8 @@ export class TenantRegistry extends DurableObject {
 
   // Takes `email` off `tenant`'s list, and with it every session and sign-in link it holds, so the
   // next request of any of its sessions is refused, and the tenant's MCP token, which was handed to
-  // that one reader (ADR-0060, ADR-0067), so a reader invited after them never inherits it. Answers
+  // that one reader (ADR-0060, ADR-0067), and its OAuth connections, so a reader invited after them never
+  // inherits either. Answers
   // `{revoked: {email, tenant_id, sessions, mcp_tokens}}`, the sessions ended and the tokens revoked.
   revoke(tenant, rawEmail) {
     const email = normalEmail(rawEmail);
@@ -832,6 +842,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM sign_in_asks WHERE email = ?", email);
     sql.exec("DELETE FROM members WHERE email = ?", email);
     const { revoked: mcp_tokens } = this.revokeMcpToken(tenant);
+    this.#endConnections(tenant);
     return { revoked: { email, tenant_id: tenant, sessions, mcp_tokens } };
   }
 
@@ -847,8 +858,11 @@ export class TenantRegistry extends DurableObject {
   // again. The reader's own page (hosted_mcp_tokens.js) asks for more: `activeOnly` refuses any
   // tenant that is not active (`inactive`), and `replace: false` refuses a tenant that holds a
   // token already (`held`), so a page that showed none never replaces one unconfirmed. Both are
-  // checked in this one synchronous turn, with the write.
-  issueMcpToken(tenant, tokenHash, { now = new Date(), activeOnly = false, replace = true } = {}) {
+  // checked in this one synchronous turn, with the write. So is `sessionHash`, the reader's session
+  // when the reader asks: one over or of another tenant by now, as when it was signed out of all
+  // devices while its request was still being read, is refused 401 (`session`, ADR-0088).
+  issueMcpToken(tenant, tokenHash, { now = new Date(), activeOnly = false, replace = true, sessionHash } = {}) {
+    if (sessionHash !== undefined && this.session(sessionHash, { now })?.tenant_id !== tenant) return { refused: "the session has ended", status: 401, code: "session" };
     const row = this.tenant(tenant);
     if (!row) return { refused: `${tenant} is not a registered tenant`, status: 404, code: "unknown" };
     if (row.status === DELETED) return { refused: `${tenant} was deleted`, status: 410, code: "inactive" };
@@ -896,6 +910,33 @@ export class TenantRegistry extends DurableObject {
       )
       .toArray();
     return row ? { tenant: row.tenant_id, manages_sources: row.manages_sources === 1 } : null;
+  }
+
+  // What a grant approved in the live session keyed by `sessionHash` carries, `{tenant, stamp}`
+  // (ADR-0088), making the tenant's stamp if it has none; null when the session is not live. The
+  // session is checked and the stamp read in one synchronous turn, so a `signOutEverywhere` either
+  // comes first and leaves no session, or comes after and leaves the grant a stamp no longer held.
+  connectionStamp(sessionHash, { now = new Date() } = {}) {
+    const session = this.session(sessionHash, { now });
+    if (!session) return null;
+    const sql = this.ctx.storage.sql;
+    sql.exec("INSERT OR IGNORE INTO connection_stamps (tenant_id, stamp) VALUES (?, ?)", session.tenant_id, newToken());
+    const { stamp } = sql.exec("SELECT stamp FROM connection_stamps WHERE tenant_id = ?", session.tenant_id).one();
+    return { tenant: session.tenant_id, stamp };
+  }
+
+  // The status of `tenant` while `stamp` is the one it holds, else null. Read on every request with
+  // a grant, never cached, so deleting the stamp ends each at its next one.
+  connectionStatus(tenant, stamp) {
+    const [row] = this.ctx.storage.sql
+      .exec("SELECT t.status FROM connection_stamps c JOIN tenants t ON t.id = c.tenant_id WHERE c.tenant_id = ? AND c.stamp = ?", tenant, stamp)
+      .toArray();
+    return row ? row.status : null;
+  }
+
+  // Ends every OAuth connection of `tenant`.
+  #endConnections(tenant) {
+    this.ctx.storage.sql.exec("DELETE FROM connection_stamps WHERE tenant_id = ?", tenant);
   }
 
   // `tenant`'s invite list in address order, each with its live session count.
@@ -1066,12 +1107,15 @@ export class TenantRegistry extends DurableObject {
     return { ended: true };
   }
 
-  // Ends every session of `tenant`, the one asking among them: the reader's sign-out of all
-  // devices (ADR-0061). Answers `{ended}`, how many.
-  endTenantSessions(tenant) {
+  // Ends everything that lets `tenant`'s reader in, the session asking among it: its sessions, its
+  // OAuth connections and its MCP token (ADR-0061, ADR-0088), in one synchronous turn, since a
+  // session left live could allow a tool or make a token again. Answers `{ended}`, how many sessions.
+  signOutEverywhere(tenant) {
     const sql = this.ctx.storage.sql;
     const ended = sql.exec("SELECT count(*) AS n FROM sessions WHERE tenant_id = ?", tenant).one().n;
     sql.exec("DELETE FROM sessions WHERE tenant_id = ?", tenant);
+    this.#endConnections(tenant);
+    this.revokeMcpToken(tenant);
     return { ended };
   }
 

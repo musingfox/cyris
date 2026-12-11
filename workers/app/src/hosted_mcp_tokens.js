@@ -36,8 +36,8 @@ const ISSUE_REFUSALS = {
 };
 
 // `tokens`: the session's tenant's MCP token in the registry: `held()`, its `{created_at}` or
-// null; `issue(tokenHash, {replace})`, the registry's `issueMcpToken` for that tenant with
-// `activeOnly`; `revoke()`, its `revokeMcpToken`; `timeZone()`, the IANA zone of the tenant's
+// null; `issue(tokenHash, {replace})`, the registry's `issueMcpToken` for that tenant and session
+// with `activeOnly`; `revoke()`, its `revokeMcpToken`; `timeZone()`, the IANA zone of the tenant's
 // schedule in the registry, or null; and `log(what, fields)`, a line that names the tenant and never
 // a token.
 export async function handleMcpTokens(t, request, tokens) {
@@ -55,6 +55,8 @@ export async function handleMcpTokens(t, request, tokens) {
   const replace = read.body?.replace === true;
   const token = newMcpToken();
   const issued = await tokens.issue(await tokenHash(token), { replace });
+  // The router's own answer to a request with no live session.
+  if (issued.code === "session") return json({ error: "sign in first" }, 401);
   if (issued.refused) {
     const words = ISSUE_REFUSALS[issued.code];
     return json({ ok: false, error: words ? words(t) : refusalText(t, { reason: "body" }), reason: `mcp_${issued.code}` }, issued.status ?? 409);

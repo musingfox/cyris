@@ -521,7 +521,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "inbound_addresses", "invites", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "inbound_addresses", "invites", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
@@ -736,12 +736,23 @@ describe("the registry's account links and pending deletions", () => {
     expect(registry.tenantErased("alpha", { now: due }).tenant.erased_at).toBe(due.toISOString().replace(".000Z", "+00:00"));
   });
 
-  it("ends every session of one tenant at once, and no other tenant's", () => {
+  it("signs one tenant out everywhere at once, its sessions, connections and MCP token, and no other tenant", () => {
     const registry = accountRegistry();
+    const stamps = Object.fromEntries(["alpha", "bravo"].map((tenant) => [tenant, registry.connectionStamp(`session-${tenant}`, { now: AT }).stamp]));
+    // The same one for every grant until it is deleted.
+    expect(registry.connectionStamp("session-alpha", { now: AT })).toEqual({ tenant: "alpha", stamp: stamps.alpha });
+    expect(registry.connectionStamp("nobody's", { now: AT })).toBeNull();
+    for (const tenant of ["alpha", "bravo"]) registry.issueMcpToken(tenant, (tenant === "alpha" ? "a" : "b").repeat(64), { now: AT });
     registry.issueSignIn("ana@example.com", "code-again", { now: later(SIGN_IN_GAP_MS) });
     registry.redeemSignIn("code-again", "session-again", { now: later(SIGN_IN_GAP_MS) });
 
-    expect(registry.endTenantSessions("alpha")).toEqual({ ended: 2 });
+    expect(registry.signOutEverywhere("alpha")).toEqual({ ended: 2 });
+    expect(registry.connectionStatus("alpha", stamps.alpha)).toBeNull();
+    expect(registry.mcpTenant("a".repeat(64))).toBeNull();
+    expect(registry.connectionStamp("session-alpha", { now: AT })).toBeNull();
+    expect(registry.connectionStatus("bravo", stamps.alpha)).toBeNull();
+    expect(registry.connectionStatus("bravo", stamps.bravo)).toBe("active");
+    expect(registry.mcpTenant("b".repeat(64))).toMatchObject({ tenant: "bravo" });
     expect(registry.session("session-alpha", { now: AT })).toBeNull();
     expect(registry.session("session-again", { now: AT })).toBeNull();
     expect(registry.session("session-bravo", { now: AT })).toMatchObject({ tenant_id: "bravo", status: "active" });
@@ -753,14 +764,14 @@ describe("the registry's account links and pending deletions", () => {
 describe("the registry's deletion of a tenant", () => {
   const TENANT_RUN = { getByName: () => ({ startRun: async () => ({ started: true }) }) };
   const ISSUE = { period: "morning", date: "2026-11-18", origin: "operator" };
-  const GONE = ["invites", "sessions", "sign_in_asks", "account_links", "inbound_addresses", "spend_reports", "mcp_tokens", "members"];
+  const GONE = ["invites", "sessions", "sign_in_asks", "account_links", "inbound_addresses", "spend_reports", "mcp_tokens", "connection_stamps", "members"];
   const KEPT = ["runs", "spend_rollup", "audit_log"];
   const rowsOf = (registry, table, tenant) =>
     registry.ctx.storage.sql.exec(`SELECT * FROM ${table} WHERE tenant_id = ?`, tenant).toArray();
   const counts = (registry, tables, tenant) => Object.fromEntries(tables.map((table) => [table, rowsOf(registry, table, tenant).length]));
 
   // alpha and bravo, each with a member who asked for a link and signed in, then for an export
-  // link, an address, an MCP token, a run that ended, a month's spend and an audit record.
+  // link, an address, an MCP token, a connection stamp, a run that ended, a month's spend and an audit record.
   async function populated() {
     const registry = registryObject({ TENANT_RUN });
     for (const [tenant, email] of [
@@ -771,6 +782,7 @@ describe("the registry's deletion of a tenant", () => {
       registry.invite(tenant, email, { now: AT });
       registry.issueSignIn(email, `code-${tenant}`, { now: AT });
       registry.redeemSignIn(`code-${tenant}`, `session-${tenant}`, { now: AT });
+      registry.connectionStamp(`session-${tenant}`, { now: AT });
       registry.issueAccountLink(tenant, email, "export", `link-${tenant}`, { now: AT });
       registry.rotateInboundAddress(tenant, { now: AT, address: `${tenant}-address` });
       registry.issueMcpToken(tenant, tenant[0].repeat(64).replace(/[^a-f]/g, "c"), { now: AT });
@@ -1258,7 +1270,7 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     expect(shown.status).toBe(200);
     expect(await shown.json()).toEqual({
       tenant: expect.objectContaining({ id: "alpha", status: "active" }),
-      rows: { invites: 1, sessions: 1, sign_in_asks: 0, account_links: 0, inbound_addresses: 1, spend_reports: 0, mcp_tokens: 0, members: 1 },
+      rows: { invites: 1, sessions: 1, sign_in_asks: 0, account_links: 0, inbound_addresses: 1, spend_reports: 0, mcp_tokens: 0, connection_stamps: 0, members: 1 },
       tables,
       last_export: { unread: "the Worker has no BACKUP binding" },
     });
