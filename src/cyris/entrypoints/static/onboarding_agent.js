@@ -3,6 +3,7 @@
 // names the dialog (#sources/agent, #first-issue/agent), so a reload reopens it over the step it
 // was opened from. Only the hosted page has the dialog; on any other this module does nothing.
 import { t } from "./i18n.js";
+import { toolButtons, toolWay } from "./agent_tools.js";
 import { saveLanes, sourceRow } from "./onboarding_lanes.js";
 
 const $ = (id) => document.getElementById(id);
@@ -17,134 +18,6 @@ const ARMED_MS = 3000;
 // what the tool added from them.
 const BASELINE_KEY = "cyris-onboarding-agent-baseline";
 const VIEWS = ["choose", "connect", "ask", "confirm"];
-// The AI tools the dialog offers: what each one's button says, what the other screens call it, and how it connects.
-// A "page" tool has a page of its own, at `page(endpoint)`, where the token is pasted, and `place`
-// is where it lists what is connected, `next` and `add` its dialog's buttons and `form` that dialog's
-// fields and what goes in each, null for the key; a "command" tool is connected by one line and
-// disconnected by `removal`, which `removalHelp` introduces: `line(endpoint, token)`, or the one the
-// server answers with the token when it has none; a "message" tool has no line, and is sent a
-// message that asks it to connect itself, and offers `url(origin)` first for a tool that signs in by
-// itself; an "oauth" tool takes no token and no line: it signs in to
-// Cyris itself (ADR-0084), so the dialog shows `who` may use it, its `steps` in order, the one at
-// `urlStep` being where the reader pastes `url(origin)`, and `link`, the tool's own site, which a tool
-// with no site to open leaves out.
-const TOOLS = [
-  {
-    label: t("onboarding.agent_tool_claude_web"),
-    name: t("onboarding.agent_tool_claude"),
-    connects: "page",
-    place: t("onboarding.agent_tool_claude_place"),
-    // https://claude.com/docs/connectors/custom/add-unlisted
-    next: t("onboarding.agent_tool_claude_next"),
-    add: t("onboarding.agent_tool_claude_add"),
-    form: [
-      [t("onboarding.agent_tool_claude_sign_in"), t("onboarding.agent_tool_claude_key")],
-      [t("onboarding.agent_tool_claude_key"), null],
-      [t("onboarding.agent_tool_claude_send"), t("onboarding.agent_tool_claude_bearer")],
-    ],
-    page: (endpoint) => `https://claude.ai/customize/connectors?${new URLSearchParams(
-      {modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: endpoint})}`,
-  },
-  {
-    label: t("onboarding.agent_tool_claude_code"),
-    name: t("onboarding.agent_tool_claude_code"),
-    connects: "command",
-    // The name and the scope of the server's own line (`connectCommand` in hosted_mcp.js), which names no scope.
-    removal: "claude mcp remove cyris",
-    removalHelp: t("onboarding.agent_removal"),
-  },
-  {
-    label: t("onboarding.agent_tool_chatgpt"),
-    name: t("onboarding.agent_tool_chatgpt"),
-    connects: "oauth",
-    // https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
-    // No link opens its dialog: none is documented.
-    who: t("onboarding.agent_tool_chatgpt_who"),
-    url: (origin) => `${origin}/mcp`,
-    link: "https://chatgpt.com/",
-    steps: [
-      t("onboarding.agent_tool_chatgpt_add"),
-      t("onboarding.agent_tool_chatgpt_url"),
-      t("onboarding.agent_tool_chatgpt_auth"),
-      t("onboarding.agent_tool_chatgpt_allow"),
-      t("onboarding.agent_tool_chatgpt_use"),
-    ],
-    urlStep: 1,
-  },
-  {
-    label: t("onboarding.agent_tool_gemini_web"),
-    name: t("onboarding.agent_tool_gemini"),
-    connects: "oauth",
-    // https://support.google.com/gemini/answer/17209137
-    who: t("onboarding.agent_tool_gemini_web_who"),
-    url: (origin) => `${origin}/mcp`,
-    link: "https://gemini.google.com/",
-    steps: [
-      t("onboarding.agent_tool_gemini_web_add"),
-      t("onboarding.agent_tool_gemini_web_url"),
-      t("onboarding.agent_tool_gemini_web_allow"),
-    ],
-    urlStep: 1,
-  },
-  {
-    label: t("onboarding.agent_tool_gemini_cli"),
-    name: t("onboarding.agent_tool_gemini_cli"),
-    connects: "command",
-    // https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md
-    // The scope is stated: its default is the project, and a server there is gone from every other folder.
-    line: (endpoint, token) =>
-      `gemini mcp add --transport http --scope user --header "Authorization: Bearer ${token}" cyris ${endpoint}`,
-    removal: "gemini mcp remove cyris --scope user",
-    removalHelp: t("onboarding.agent_removal_user"),
-  },
-  {
-    label: t("onboarding.agent_tool_grok_web"),
-    name: t("onboarding.agent_tool_grok"),
-    connects: "oauth",
-    // https://docs.grok.com/grok/connectors
-    who: t("onboarding.agent_tool_grok_web_who"),
-    url: (origin) => `${origin}/mcp`,
-    link: "https://grok.com/connectors",
-    steps: [
-      t("onboarding.agent_tool_grok_web_add"),
-      t("onboarding.agent_tool_grok_web_url"),
-      t("onboarding.agent_tool_grok_web_allow"),
-    ],
-    urlStep: 1,
-  },
-  {
-    label: t("onboarding.agent_tool_grok_bot"),
-    name: t("onboarding.agent_tool_grok_bot"),
-    connects: "oauth",
-    // https://docs.grok.com/grok-bot/computer-and-apps
-    // Its connector is added in its desktop app, so it has no site to open.
-    who: t("onboarding.agent_tool_grok_bot_who"),
-    url: (origin) => `${origin}/mcp`,
-    steps: [
-      t("onboarding.agent_tool_grok_bot_add"),
-      t("onboarding.agent_tool_grok_bot_url"),
-      t("onboarding.agent_tool_grok_bot_allow"),
-    ],
-    urlStep: 1,
-  },
-  {
-    label: t("onboarding.agent_tool_grok_build"),
-    name: t("onboarding.agent_tool_grok_build"),
-    connects: "command",
-    // https://docs.grok.com/build/cli/reference
-    line: (endpoint, token) =>
-      `grok mcp add --transport http cyris ${endpoint} --header "Authorization: Bearer ${token}"`,
-    removal: "grok mcp remove cyris",
-    removalHelp: t("onboarding.agent_removal_user"),
-  },
-  {
-    label: t("onboarding.agent_tool_other"),
-    name: t("onboarding.agent_tool_other_name"),
-    connects: "message",
-    url: (origin) => `${origin}/mcp`,
-  },
-];
-
 const hashEntry = () => /^#(sources|first-issue)(?:\/later)?\/agent$/.exec(location.hash)?.[1] ?? null;
 
 // The hosted Worker sends a read with no session to the sign-in page: followed, it would be read
@@ -192,7 +65,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   let saving = false;
   let timer = null;
   let tool = null;
-  let stepsOf = null;
+  const way = toolWay(dialog, (name) => $(`o-agent-${name}`));
   // What the server last said of the reader's token, null for none, or undefined while unread; and
   // the endpoint of the one this dialog made, once it has.
   let token;
@@ -202,8 +75,10 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   let issuing = null;
   // Whether a token was asked for and never reached the page: it may be held, yet no tool has it.
   let lost = false;
-  // The line the server answered, which is Claude Code's: a tool with a `line` builds its own.
+  // The line the server answered, which is Claude Code's: a tool with a `line` builds its own;
+  // and whether the token made replaced one, which a tool connected before must drop first.
   let served = "";
+  let replaced = false;
   const signsIn = () => tool?.connects === "oauth";
   // A "message" tool may sign in by URL, so like an "oauth" one it goes on in every key state.
   const mayGoOn = () => signsIn() || tool?.connects === "message";
@@ -299,17 +174,8 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     $("o-agent-command").textContent = "";
     $("o-agent-setup").textContent = "";
     served = "";
+    replaced = false;
     endpoint = null;
-  }
-
-  function formRow([label, value]) {
-    const row = document.createElement("div");
-    row.className = value ? "" : "key";
-    const [term, entry] = ["dt", "dd"].map((tag) => document.createElement(tag));
-    term.textContent = label;
-    entry.textContent = value ?? t("onboarding.agent_key_paste");
-    row.append(term, entry);
-    return row;
   }
 
   function drawConnect() {
@@ -329,46 +195,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (!tool) return;
     $("o-agent-held").textContent = lost ? t("onboarding.agent_key_lost")
       : token && !token.manages_sources ? t("onboarding.agent_read_only") : t("onboarding.agent_held", {tool: tool.name});
-    $("o-agent-intro").hidden = !(endpoint || signsIn() || tool.connects === "message");
-    $("o-agent-intro").textContent = signsIn() ? t("onboarding.agent_oauth_intro", {tool: tool.name})
-      : tool.connects === "message" ? t("onboarding.agent_other_intro")
-      : t("onboarding.agent_key_intro", {tool: tool.name});
-    dialog.querySelectorAll("[data-connects]").forEach((part) => { part.hidden = part.dataset.connects !== tool.connects; });
-    $("o-agent-again").textContent = t("onboarding.agent_again", {tool: tool.name, place: tool.place ?? ""});
-    $("o-agent-connector-url").textContent = tool.connects === "message" ? tool.url(location.origin) : "";
-    $("o-agent-removal").textContent = tool.removal ?? "";
-    $("o-agent-removal-help").textContent = tool.removalHelp ?? "";
-    const key = $("o-agent-token").textContent;
-    $("o-agent-command").textContent = endpoint && tool.connects === "command" ? tool.line?.(endpoint, key) ?? served : "";
-    $("o-agent-setup").textContent = endpoint && tool.connects === "message" ? t("mcp_token.setup_message", {endpoint, token: key}) : "";
-    $("o-agent-open").textContent = t("onboarding.agent_open", {tool: tool.name});
-    $("o-agent-continue").textContent = t("onboarding.agent_continue", {tool: tool.name, button: tool.next ?? ""});
-    $("o-agent-fill").textContent = t("onboarding.agent_fill", {button: tool.add ?? ""});
-    $("o-agent-form").replaceChildren(...(tool.form ?? []).map(formRow));
-    $("o-agent-run").textContent = t("onboarding.agent_run", {tool: tool.name});
-    if (endpoint && tool.page) $("o-agent-open").href = tool.page(endpoint);
-    if (signsIn()) drawSignIn();
-  }
-
-  function drawSignIn() {
-    $("o-agent-who").textContent = tool.who;
-    $("o-agent-url").textContent = tool.url(location.origin);
-    const site = $("o-agent-site");
-    site.hidden = !tool.link;
-    if (tool.link) {
-      site.textContent = t("onboarding.agent_oauth_open", {tool: tool.name});
-      site.href = tool.link;
-    }
-    // Redrawn by every answer, and a rebuilt Copy would lose the focus it holds.
-    if (stepsOf === tool) return;
-    stepsOf = tool;
-    const steps = tool.steps.map((words) => {
-      const step = document.createElement("li");
-      step.textContent = words;
-      return step;
-    });
-    steps[tool.urlStep].append($("o-agent-url-box"));
-    $("o-agent-oauth-steps").replaceChildren(...steps);
+    way(tool, {endpoint, key: $("o-agent-token").textContent, served, replaced});
   }
 
   async function loadToken() {
@@ -424,7 +251,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
       if (mine !== opened) return;
       $("o-agent-token").textContent = made.token;
       served = made.command;
-      $("o-agent-again").hidden = $("o-agent-remove-first").hidden = !made.replaced;
+      replaced = made.replaced;
       lost = false;
       endpoint = made.endpoint;
       drawConnect();
@@ -631,14 +458,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (confirmed(button, t("onboarding.agent_reconnect_confirm"), hush)) issue(true);
     else say("err", t("onboarding.agent_reconnect_warning"));
   });
-  $("o-agent-tools").replaceChildren(...TOOLS.map((each) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "btn secondary";
-    button.textContent = each.label;
-    button.addEventListener("click", () => choose(each));
-    return button;
-  }));
+  $("o-agent-tools").replaceChildren(...toolButtons(choose));
   // The link opens its page in a new tab by itself, so the copy never costs the press that opens it.
   $("o-agent-open").addEventListener("click", async () => {
     $("o-agent-trouble").open = !await copy("o-agent-token");
