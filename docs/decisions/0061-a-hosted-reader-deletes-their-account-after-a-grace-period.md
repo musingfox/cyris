@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted reader exports their data, signs out everywhere and deletes their account, after a grace period
 
+> Amended by [ADR-0088](0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md) (2026-12-11): *Sign out of all devices* also ends the MCP token and every AI tool's OAuth connection.
+
 ## Context and Problem Statement
 
 The privacy policy said "There is no page for this yet": a reader who wanted a copy of their data or

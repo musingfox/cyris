@@ -22,6 +22,8 @@ decision-makers: ""
 
 > Amended by [ADR-0086](0086-an-agent-searches-a-hosted-readers-past-issues-over-mcp.md) (2026-12-11): a second read-only tool, `search_articles`, which every token kind may call, searches the articles of the tenant's published issues and writes nothing; the endpoint no longer has one tool.
 
+> Amended by [ADR-0088](0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md) (2026-12-11): *Sign out of all devices* also revokes the token.
+
 ## Context and Problem Statement
 
 A hosted reader may want their own AI tool, such as Claude Code, to read their digest. The tool
