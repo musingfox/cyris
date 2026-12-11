@@ -5,8 +5,9 @@ name: Deploy the container Worker
 # the image build on purpose: building and deploying fail in different ways — "the
 # image cannot be made" and "the image cannot go live" — and steps of one job would
 # collapse both into one red X. A deploy lands whatever the hour: the hourly cron
-# in `wrangler.toml` is not avoided, and a digest-hour run that the roll kills is
-# retried by the next ticks' catch-up (architecture.md §5, *The schedule and its catch-up*).
+# in `wrangler.toml` is not avoided. `rollout_active_grace_period` there keeps the roll off
+# a digest run, and one that dies anyway is retried by the next ticks' catch-up
+# (architecture.md §5, *The schedule and its catch-up*).
 #
 # With no input it deploys the image release-image.yml recorded for the
 # workflow's commit in the `image/<sha7>` git tag, never the registry's

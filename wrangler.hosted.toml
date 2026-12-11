@@ -99,6 +99,8 @@ image = "./Dockerfile"
 # (ADR-0032).
 max_instances = 4
 instance_type = "basic"
+# grade A: a deploy must not stop a tenant's run; wrangler.toml says why it is this long.
+rollout_active_grace_period = 900
 
 # One region, the one every tenant database is hinted to (`LOCATION_HINT` in
 # workers/app/src/tenant_db.js), so the 123 queries of a run stay in it.
