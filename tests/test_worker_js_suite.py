@@ -35,7 +35,9 @@ def _skip_unless_ci(reason: str) -> None:
 def test_app_worker_vitest_suite():
     if not VITEST.exists():
         _skip_unless_ci("bun install at the repo root (vitest binary missing)")
-    result = subprocess.run([str(VITEST), "run"], cwd=ROOT, capture_output=True, text=True)
+    result = subprocess.run(
+        [str(VITEST), "run", "--coverage"], cwd=ROOT, capture_output=True, text=True
+    )
     assert result.returncode == 0, result.stdout + "\n" + result.stderr
 
 

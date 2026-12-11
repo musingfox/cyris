@@ -9,7 +9,10 @@ jobs:
   lint-test:
     runs-on: ubuntu-latest
     steps:
+      # The whole history, so origin/main is there for the diff-coverage step in scripts/check.sh.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true

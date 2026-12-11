@@ -31,6 +31,12 @@ case "${1:-gate}" in
     # -rs names every skipped test: outside CI a missing tool skips, and a bare count hides which.
     uv run --locked pytest -n auto --dist worksteal -rs \
       --cov --cov-report=term:skip-covered --cov-report=xml
+    uv run --locked python scripts/coverage_floor.py coverage.xml
+    # grade A: the owner's bar for the lines a change adds or edits, Python and the app and
+    # newsletter Workers alike (workers/rss is unmeasured). Without origin/main it fails rather
+    # than pass on an empty diff; CI fetches it.
+    uv run --locked diff-cover coverage.xml coverage/cobertura-coverage.xml \
+      --compare-branch=origin/main --fail-under=90
     # Advisory only: names a docs/architecture.md section whose covered paths changed while it did
     # not. It prints and never fails, and `|| true` keeps even a crash from changing the status.
     uv run --locked python scripts/docs_path_reminder.py || true
