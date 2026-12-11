@@ -154,9 +154,18 @@ function absoluteLink(link, base) {
 }
 
 // `base`, the feed's URL, resolves an entry's relative link; an entry whose link is still no
-// http(s) address is not buffered at all.
+// http(s) address is not buffered at all. A body with none of the three roots, such as a web page,
+// throws, so its poll fails rather than finding nothing for ever; a feed with no entry is no error.
 export function parseFeed(xml, sourceName, base) {
-  const doc = parser.parse(xml);
+  const unreadable = () => new Error("not a readable RSS or Atom feed");
+  let doc;
+  try {
+    doc = parser.parse(xml);
+  } catch {
+    // The parser's own message quotes the body, which a reader's agent would be shown.
+    throw unreadable();
+  }
+  if ([doc?.rss, doc?.feed, doc?.["rdf:RDF"]].every((root) => root === undefined)) throw unreadable();
   const entries = [
     ...asArray(doc?.rss?.channel?.item),
     ...asArray(doc?.feed?.entry),

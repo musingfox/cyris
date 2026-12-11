@@ -64,8 +64,8 @@ test("parses Atom and picks the alternate link, not the edit link", () => {
   assert.equal(rows[0].content, "atom body");
 });
 
-test("malformed feed yields no rows instead of throwing", () => {
-  assert.deepEqual(parseFeed("<html>not a feed</html>", "C"), []);
+test("a page that is not a feed throws instead of yielding no rows", () => {
+  assert.throws(() => parseFeed("<html>not a feed</html>", "C"), /not a readable RSS or Atom feed/);
 });
 
 test("decodes numeric character references in a title", () => {
