@@ -41,13 +41,13 @@ def test_app_worker_vitest_suite():
     assert result.returncode == 0, result.stdout + "\n" + result.stderr
 
 
-def _run_rss_suites(names: list[str]) -> None:
+def _run_rss_suites(names: list[str], under: tuple[str, ...] = ()) -> None:
     # The package script passes a glob for the shell to expand; naming the files
     # keeps that out of `subprocess`, and an empty list would run zero tests and
     # report success.
     assert names, "no test files under workers/rss/test/"
     result = subprocess.run(
-        ["node", "--test", *(f"test/{name}" for name in names)],
+        [*under, "node", "--test", *(f"test/{name}" for name in names)],
         cwd=RSS_WORKER,
         capture_output=True,
         text=True,
@@ -80,5 +80,14 @@ def test_rss_worker_node_suite():
         # `fast-xml-parser`, which the root install does not provide.
         _skip_unless_ci("bun install in workers/rss (node_modules missing)")
 
-    suites = sorted(p.name for p in (RSS_WORKER / "test").glob("*.test.js"))
-    _run_rss_suites([name for name in suites if name != FEEDS_SUITE])
+    # c8 and not node's own coverage: each test file is a process, and node merges what they cover
+    # in directory order, so the same run reports different branch totals.
+    # grade A: about 1.5 points under what origin/main measured on 2026-12-11 (lines 97.44,
+    # branches 87.5), so ordinary drift passes and a large loss does not.
+    _run_rss_suites(
+        sorted(p.name for p in (RSS_WORKER / "test").glob("*.test.js")),
+        under=(
+            "node_modules/.bin/c8", "--include=src/**", "--reporter=cobertura",
+            "--reporter=text-summary", "--check-coverage", "--lines=96", "--branches=86",
+        ),
+    )  # fmt: skip
