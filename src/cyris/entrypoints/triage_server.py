@@ -299,6 +299,7 @@ SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "settings.load_settings_failed",
     "settings.load_sources_failed",
     "settings.load_topics_failed",
+    "settings.max_value",
     "settings.missing_notice",
     "settings.model_hint_call",
     "settings.model_hint_none",
