@@ -1,8 +1,11 @@
 """Pull promote-button clicks from the Cloudflare Worker into the local store."""
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel
@@ -22,6 +25,69 @@ TIMEOUT_SECONDS = 15
 # click, not a second vote. Sixty seconds leaves the 10 a wide margin; a reader voting
 # the same way again within a minute means nothing new either.
 ONE_CLICK_WINDOW = timedelta(seconds=60)
+
+
+# grade A: the schemes a vote button can post. A page posts an article's own URL, and a newsletter
+# article with no web link has only the synthetic `newsletter:<id>` one
+# (`adapters/fetch/newsletter.py`); the promote Worker's `URL_SCHEMES`
+# (workers/promote/src/index.js) is this list.
+PROMOTE_URL_SCHEMES = frozenset({"http", "https", "newsletter"})
+_WEB_SCHEMES = frozenset({"http", "https"})
+# The characters no host may hold, as the URL standard's parser (the Worker's `new URL`) refuses
+# them: whitespace and control characters, `%`, and the delimiters `# / ? @ \ < > [ ] ^ |`.
+_NOT_IN_A_HOST = re.compile(r"[\x00-\x20\x7f%#/?@\\<>\[\]^|]")
+
+
+def _encodable(value: Any) -> bool:
+    """False when `value` holds a string with an unpaired surrogate, which UTF-8 cannot encode.
+
+    The acknowledgement's JSON body would not survive one, so an entry holding it can be neither
+    acknowledged nor, on the page's side, queued (`url_refusal`).
+    """
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            return False
+        return True
+    if isinstance(value, list):
+        return all(_encodable(v) for v in value)
+    if isinstance(value, dict):
+        return all(_encodable(k) and _encodable(v) for k, v in value.items())
+    return True
+
+
+def url_refusal(url: object) -> str | None:
+    """The answer the promote Worker gives a vote's `url`, or None when it queues it.
+
+    `missing url` for none or an empty one; `bad url` for anything but a string that parses as an
+    http, https or `newsletter:` URL (`PROMOTE_URL_SCHEMES`) and holds no unpaired surrogate. The
+    local server (`triage_server._handle_vote`) answers the same words, held equal by
+    `workers/app/test/vote_cases.json`.
+    """
+    if url is None or url == "":
+        return "missing url"
+    if not isinstance(url, str) or not _encodable(url):
+        return "bad url"
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname
+        # `port` is read, not used: it raises for one that is not a number or past 65535.
+        parts.port  # noqa: B018
+    except ValueError:
+        return "bad url"
+    if parts.scheme not in PROMOTE_URL_SCHEMES:
+        return "bad url"
+    if parts.scheme in _WEB_SCHEMES and (not host or _NOT_IN_A_HOST.search(host)):
+        return "bad url"
+    return None
+
+
+def digest_date_refusal(digest_date: object) -> str | None:
+    """The promote Worker's answer to a vote's `digest_date`, or None: absent, null or a string."""
+    if digest_date is None or (isinstance(digest_date, str) and _encodable(digest_date)):
+        return None
+    return "bad digest_date"
 
 
 @dataclass(frozen=True)

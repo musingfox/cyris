@@ -1,5 +1,6 @@
 {
-  "_comment": "The contract the digest and raw pages' vote script speaks to /api/vote (src/cyris/adapters/output/templates/_promote_script.html.j2, _probe_script.html.j2), answered the same by both editions. workers/app/test/vote_contract.test.js holds the app Worker (workers/app/src/router.js, handleVote) and the promote Worker behind it (workers/promote/src/index.js) to every case, and reads what each accepted vote left in the promote queue; tests/test_local_votes.py holds a local `cyris triage-ui` (TriageServer) on a SQLite file to the same cases and reads the stamped row. `verdict` is the state the vote sets on its article once applied, `accepted` or `rejected`, or null for a request that queues and stamps nothing. A case whose `url` is not `stored` names an article the store lacks: the cloud edition queues it and its sync stamps nothing (`apply_promotions`), so the local one answers the same and writes no row. docs/decisions/0044-a-local-install-takes-votes.md",
+  "_comment": "The contract the digest and raw pages' vote script speaks to /api/vote (src/cyris/adapters/output/templates/_promote_script.html.j2, _probe_script.html.j2), answered the same by both editions. workers/app/test/vote_contract.test.js holds the app Worker (workers/app/src/router.js, handleVote) and the promote Worker behind it (workers/promote/src/index.js) to every case, and reads what each accepted vote left in the promote queue; tests/test_local_votes.py holds a local `cyris triage-ui` (TriageServer) on a SQLite file to the same cases and reads the stamped row. `verdict` is the state the vote sets on its article once applied, `accepted` or `rejected`, or null for a request that queues and stamps nothing. A case whose `url` is not `stored` names an article the store lacks: the cloud edition queues it and its sync stamps nothing (`apply_promotions`), so the local one answers the same and writes no row. docs/decisions/0044-a-local-install-takes-votes.md. JSON text cannot be committed with an unpaired surrogate (the pre-commit hook's jq refuses it), so a body holding the text named by `lone_surrogate` is read by both suites with each occurrence replaced by the one UTF-16 code unit U+D800.",
+  "lone_surrogate": "<lone-surrogate>",
   "stored": "https://example.com/stored",
   "cases": [
     {
@@ -88,6 +89,150 @@
       "body": { "url": "https://example.com/stored", "vote": "sideways" },
       "status": 400,
       "answer": { "error": "bad vote" },
+      "verdict": null
+    },
+    {
+      "case": "a null digest date",
+      "method": "POST",
+      "body": { "url": "https://example.com/stored", "vote": "up", "digest_date": null },
+      "status": 200,
+      "answer": { "ok": true },
+      "verdict": "accepted"
+    },
+    {
+      "case": "the synthetic url of a newsletter article that has no web link",
+      "method": "POST",
+      "body": { "url": "newsletter:3f2a9c", "vote": "up", "digest_date": "2026-11-24" },
+      "status": 200,
+      "answer": { "ok": true },
+      "verdict": "accepted"
+    },
+    {
+      "case": "a url that is a number",
+      "method": "POST",
+      "body": { "url": 3, "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url that is a list",
+      "method": "POST",
+      "body": { "url": ["https://example.com/stored"], "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url that is an object",
+      "method": "POST",
+      "body": { "url": { "href": "https://example.com/stored" }, "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url with no scheme",
+      "method": "POST",
+      "body": { "url": "example.com/stored", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url of a scheme the digest never links",
+      "method": "POST",
+      "body": { "url": "ftp://example.com/stored", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a script as a url",
+      "method": "POST",
+      "body": { "url": "javascript:alert(1)", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url whose host is not closed",
+      "method": "POST",
+      "body": { "url": "http://[::1", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url whose port is not a number",
+      "method": "POST",
+      "body": { "url": "https://example.com:abc/a", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url whose port is out of range",
+      "method": "POST",
+      "body": { "url": "https://example.com:99999/a", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url whose host holds a space",
+      "method": "POST",
+      "body": { "url": "https://exa mple.com/a", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url whose host holds a character no host may hold",
+      "method": "POST",
+      "body": { "url": "https://exam<ple.com/", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url whose host is a bad percent escape",
+      "method": "POST",
+      "body": { "url": "https://%zz/", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url with no host",
+      "method": "POST",
+      "body": { "url": "https://", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a url with an unpaired surrogate",
+      "method": "POST",
+      "body": { "url": "https://example.com/<lone-surrogate>", "vote": "up" },
+      "status": 400,
+      "answer": { "error": "bad url" },
+      "verdict": null
+    },
+    {
+      "case": "a digest date that is a number",
+      "method": "POST",
+      "body": { "url": "https://example.com/stored", "vote": "up", "digest_date": 20261124 },
+      "status": 400,
+      "answer": { "error": "bad digest_date" },
+      "verdict": null
+    },
+    {
+      "case": "a digest date with an unpaired surrogate",
+      "method": "POST",
+      "body": { "url": "https://example.com/stored", "vote": "up", "digest_date": "2026-<lone-surrogate>" },
+      "status": 400,
+      "answer": { "error": "bad digest_date" },
       "verdict": null
     },
     {

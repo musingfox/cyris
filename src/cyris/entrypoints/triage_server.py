@@ -2189,7 +2189,12 @@ class TriageServer:
         (ADR-0044). The Host and Origin check is what lets only this server's own pages
         write here; a local install has no sign-in (ADR-0025).
         """
-        from cyris.adapters.promotions import PromotedArticle, apply_promotions
+        from cyris.adapters.promotions import (
+            PromotedArticle,
+            apply_promotions,
+            digest_date_refusal,
+            url_refusal,
+        )
 
         if request.method == "HEAD":
             return web.json_response({"authorized": True})
@@ -2208,20 +2213,22 @@ class TriageServer:
         if isinstance(body, dict) and "source" in body:
             return self._page_decision(body)
         url = body.get("url") if isinstance(body, dict) else None
-        if not isinstance(url, str) or not url:
-            return web.json_response({"error": "missing url"}, status=400)
+        if refusal := url_refusal(url):
+            return web.json_response({"error": refusal}, status=400)
         vote = body.get("vote")
         vote = NO_PAGE_VOTE if vote is None else vote
         if vote not in PAGE_VOTES:
             return web.json_response({"error": "bad vote"}, status=400)
         digest_date = body.get("digest_date")
+        if refusal := digest_date_refusal(digest_date):
+            return web.json_response({"error": refusal}, status=400)
         # The click's time, as the promote Worker stamps its queue entry with its own clock,
         # and the `triaged_at` stamp's, which a sync would put at the sync's time.
         clicked = self._clock()
         promotion = PromotedArticle(
             url=url,
             vote=vote,
-            digest_date=digest_date if isinstance(digest_date, str) else None,
+            digest_date=digest_date,
             ts=clicked.isoformat(),
         )
         try:

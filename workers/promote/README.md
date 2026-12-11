@@ -23,9 +23,16 @@ none; those pages only ever meant "I read this properly".
 
 | Method | Path | Bearer | Purpose |
 |--------|------|--------|---------|
-| POST | `/promote` | `PROMOTE_VOTE_TOKEN` | Body `{url, vote, digest_date}` — `vote` is `up`, `down` or `deep` |
+| POST | `/promote` | `PROMOTE_VOTE_TOKEN` | Body `{url, vote, digest_date}` — `vote` is `up`, `down` or `deep` (absent means `deep`) |
 | GET  | `/promotions` | `PROMOTE_SYNC_TOKEN` | Everything queued (`cyris promote-sync` pulls this) |
 | POST | `/ack` | `PROMOTE_SYNC_TOKEN` | Body `{"urls":[...]}` — drop the keys already applied |
+
+`url` must be a string that parses as an `http`, `https` or `newsletter:` URL (a newsletter article
+with no web link posts the synthetic `newsletter:<id>` one), and `digest_date` absent, null or a
+string; neither may hold an unpaired surrogate. Anything else is `400` (`missing url`, `bad url`,
+`bad vote`, `bad digest_date`) and queues nothing, because `cyris promote-sync` reads the queue as a
+list of promotions and an entry it cannot read is skipped and acknowledged, never applied. The
+local server answers the same words (`workers/app/test/vote_cases.json`).
 
 A bearer opens its own routes only, and a route answers 401 to the other. No answer carries a
 CORS header: the app Worker and the run call this Worker from servers, never from a page.
