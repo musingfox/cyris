@@ -615,6 +615,25 @@ describe("a queued run's end reaches the operator once, from the run queue or th
     ]);
   });
 
+  it("starts a lost run's retry as a catch-up, its first start as what it was queued as", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T08:00:00Z"));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { container, registry } = await queuedRun();
+    await registry.queueRun("alpha", { ...morning, origin: "tick" });
+    await drainAlarms(registry);
+
+    // It may have saved its issue before it died: its retry finishes that issue, not replace it.
+    container.running = false;
+    vi.setSystemTime(Date.now() + RUN_LEASE_MS + 1_000);
+    await drainAlarms(registry);
+
+    const [retry, lost] = registry.runs("alpha");
+    expect([retry.origin, retry.retry_of, lost.retry_of]).toEqual(["tick", lost.id, null]);
+    expect(container.starts.map((start) => start.env.CYRIS_RUN_CATCH_UP)).toEqual([undefined, "1"]);
+    expect(container.starts[1].env).toMatchObject({ CYRIS_RUN_PERIOD: "morning", CYRIS_RUN_DATE: "2026-11-20" });
+  });
+
   it("does not tell a lost run again when its run object, or its run, already told how it stopped", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.spyOn(console, "log").mockImplementation(() => {});

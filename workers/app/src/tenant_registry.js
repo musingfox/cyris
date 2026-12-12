@@ -47,7 +47,6 @@ import {
 import { BASE32, randomAddress } from "./inbound_address.js";
 import {
   DEFAULT_DAILY_RUN_CAP,
-  CATCH_UP,
   DEFAULT_MAX_DIGEST_TIMES,
   LOST,
   RUNS_SCHEMA,
@@ -60,6 +59,7 @@ import {
   nextPassAt,
   queueRun,
   recentRuns,
+  startsAsCatchUp,
   tenantRun,
 } from "./run_queue.js";
 import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
@@ -222,6 +222,8 @@ const ADDED_COLUMNS = [
   ...SPEND_COLUMNS,
   ...DELETION_COLUMNS.map((column) => ["tenants", column, "TEXT"]),
   ["tenants", "erased_at", "TEXT"],
+  // The lost run a queued run retries (run_queue.js `expireLeases`); null on every other row.
+  ["runs", "retry_of", "INTEGER"],
   // Only a token made after ADR-0076 manages sources: a row from before it keeps the default 0.
   ["mcp_tokens", "manages_sources", "INTEGER NOT NULL DEFAULT 0"],
 ];
@@ -528,7 +530,8 @@ export class TenantRegistry extends DurableObject {
   }
 
   // One pass of the run queue, then the next: a minute on while a run waits, and at the earliest
-  // held run's lease end (run_queue.js `nextPassAt`). A catch-up's start says it is one.
+  // held run's lease end (run_queue.js `nextPassAt`). A catch-up's start, and a lost run's retry's,
+  // says it is one (`startsAsCatchUp`).
   async alarm() {
     const told = [];
     const start = (run) =>
@@ -536,7 +539,7 @@ export class TenantRegistry extends DurableObject {
         period: run.period,
         date: run.date,
         run: { id: run.id, attempt: run.attempts },
-        ...(run.origin === CATCH_UP ? { catchUp: true } : {}),
+        ...(startsAsCatchUp(run) ? { catchUp: true } : {}),
       });
     await dispatchRuns(this.ctx.storage.sql, start, { finished: this.#finished, tell: this.#tell(told) });
     await this.#arm(Date.now(), false);
