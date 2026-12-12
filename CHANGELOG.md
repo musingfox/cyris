@@ -440,6 +440,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A run cut after it saved its issue, by a deploy's SIGTERM or a dead container, no longer loses
+  that issue's articles. The Worker's catch-up ran the same issue again over only what arrived
+  later, and replaced the saved issue and its page. The catch-up now finishes the saved issue
+  instead: it marks the listed articles accepted, publishes, notifies and records the run, with no
+  LLM call. A reader the cut run had already notified is notified twice. On hosted, a run the
+  queue starts again after its container died with no stop report does the same. A manual
+  `cyris run` and `POST /run` still make the issue again (ADR-0089).
 - The promote Worker refuses a vote whose `url` is not a string that parses as an http, https or
   `newsletter:` URL, or whose `digest_date` is not a string, with `400 bad url` or `400 bad
   digest_date`, and queues nothing; a string with an unpaired surrogate is refused too. One such

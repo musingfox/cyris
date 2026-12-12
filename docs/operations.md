@@ -395,6 +395,11 @@ the step or receipt, and the last browser console errors.
   retries while `digest_runs` has no `ok`, non-dry row of that period since the hour began, so
   an `error` row is retried too, and Workers Logs shows `catching up a digest hour with no ok
   run` with the period and the issue's date. The issue costs that hour's delay, not the issue.
+  When the killed run had already saved its issue, the catch-up finishes that issue instead of
+  making it again: it marks the issue's articles accepted, publishes it, notifies, and records
+  `ok`, with no LLM call. Its log says `Finishing the <date> <period> issue a cut run saved`, and
+  its `run_summary` has `finished_saved_issue: true`. A reader the killed run had already notified
+  gets the message twice ([ADR-0089](decisions/0089-a-catch-up-finishes-an-issue-a-cut-run-saved.md)).
   After those 3 hours nothing retries it: start it by hand with `POST /run?period=<period>&date=<YYYY-MM-DD>`
   as in [step 7 of the install](install-cloudflare.md#7-run-the-first-digest-now), the date
   being the missed issue's, which the Worker takes when it is today or yesterday.

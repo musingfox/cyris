@@ -182,6 +182,17 @@ describe("a hosted tenant's run container", () => {
     expect(embedderless.container.starts).toHaveLength(1);
   });
 
+  it("tells only a catch-up's run that it is one", async () => {
+    const tick = await runObject("alpha");
+    const catchUp = await runObject("alpha");
+
+    await tick.object.startRun({ period: "morning", date: "2026-11-18" });
+    await catchUp.object.startRun({ period: "morning", date: "2026-11-18", catchUp: true });
+
+    expect(tick.container.starts[0].env).not.toHaveProperty("CYRIS_RUN_CATCH_UP");
+    expect(catchUp.container.starts[0].env).toMatchObject({ CYRIS_RUN_DATE: "2026-11-18", CYRIS_RUN_CATCH_UP: "1" });
+  });
+
   it("is started with its own reader's address and no other tenant's", async () => {
     const { object, container, env } = await runObject("alpha");
     await tenantRegistry(env).invite("alpha", "Reader@Mail.example");
@@ -602,6 +613,25 @@ describe("a queued run's end reaches the operator once, from the run queue or th
       "[alpha] Digest run lost: no stop report, queued again\n```\nperiod=morning date=2026-11-20 run=lost starts=1\n" +
         "no stop reported within 20 minutes; queued again\n```",
     ]);
+  });
+
+  it("starts a lost run's retry as a catch-up, its first start as what it was queued as", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-20T08:00:00Z"));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { container, registry } = await queuedRun();
+    await registry.queueRun("alpha", { ...morning, origin: "tick" });
+    await drainAlarms(registry);
+
+    // It may have saved its issue before it died: its retry finishes that issue, not replace it.
+    container.running = false;
+    vi.setSystemTime(Date.now() + RUN_LEASE_MS + 1_000);
+    await drainAlarms(registry);
+
+    const [retry, lost] = registry.runs("alpha");
+    expect([retry.origin, retry.retry_of, lost.retry_of]).toEqual(["tick", lost.id, null]);
+    expect(container.starts.map((start) => start.env.CYRIS_RUN_CATCH_UP)).toEqual([undefined, "1"]);
+    expect(container.starts[1].env).toMatchObject({ CYRIS_RUN_PERIOD: "morning", CYRIS_RUN_DATE: "2026-11-20" });
   });
 
   it("does not tell a lost run again when its run object, or its run, already told how it stopped", async () => {

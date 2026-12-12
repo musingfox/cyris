@@ -80,6 +80,15 @@ export const RUN_LEASE_MS = 20 * 60_000;
 
 const DAY_MS = 24 * 60 * 60_000;
 
+// The origin of a run the tick queued to catch up a digest hour with no ok run (hosted.js). Its
+// start tells the run so, which then finishes an issue a cut run saved rather than make it again.
+export const CATCH_UP = "catch-up";
+
+// Whether `run`'s start tells the run it is a catch-up (ADR-0089): a catch-up's, and a row queued in
+// place of a lost one (`retry_of`), whatever its origin, since the lost start may have saved its
+// issue and a full run would replace it. A first attempt of any other origin is a full run.
+export const startsAsCatchUp = (run) => run.origin === CATCH_UP || run.retry_of != null;
+
 export const QUEUED = "queued";
 export const STARTING = "starting";
 export const RUNNING = "running";
@@ -105,14 +114,15 @@ CREATE TABLE IF NOT EXISTS runs (
   queued_at TEXT NOT NULL,
   started_at TEXT,
   ended_at TEXT,
-  outcome TEXT
+  outcome TEXT,
+  retry_of INTEGER
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_runs_live_issue ON runs(tenant_id, period, date)
   WHERE state IN ('queued', 'starting', 'running');
 CREATE INDEX IF NOT EXISTS idx_runs_tenant ON runs(tenant_id, started_at);
 `;
 
-const RUN_COLUMNS = "id, tenant_id, period, date, origin, state, attempts, queued_at, started_at, ended_at, outcome";
+const RUN_COLUMNS = "id, tenant_id, period, date, origin, state, attempts, queued_at, started_at, ended_at, outcome, retry_of";
 // A run still to end.
 export const LIVE_STATES = [QUEUED, STARTING, RUNNING];
 const LIVE = `state IN ('${LIVE_STATES.join("', '")}')`;
@@ -279,7 +289,8 @@ const lostStarts = (sql, run) =>
 // Ends each held run whose lease is over, and answers how many it queued again. `finished(run)`
 // answers whether the tenant's digest_runs holds an ok run of that period since the run started:
 // then the run made its issue and only its report was lost, and it is `done`. Otherwise it is
-// `lost` and a new row of the same issue is queued in its place, with its attempts, unless its
+// `lost` and a new row of the same issue is queued in its place, with its origin and attempts and
+// the lost row's id as `retry_of`, which starts it as a catch-up (`startsAsCatchUp`), unless its
 // issue has lost MAX_LOST_STARTS with this one, when it is `failed`; `tell` hears of either as a
 // lease that ended it. The lost row keeps its start, so it counts against the cap and the tenant waits behind those
 // that have not run. A row that changed while `finished` was awaited is left to whoever changed it.
@@ -303,7 +314,7 @@ export async function expireLeases(sql, nowMs, finished = async () => false, tel
     } else {
       tell(end(sql, still, LOST, `no stop reported within ${minutes} minutes; queued again`, nowMs), "lease");
       sql.exec(
-        "INSERT INTO runs (tenant_id, period, date, origin, state, attempts, queued_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO runs (tenant_id, period, date, origin, state, attempts, queued_at, retry_of) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         still.tenant_id,
         still.period,
         still.date,
@@ -311,6 +322,7 @@ export async function expireLeases(sql, nowMs, finished = async () => false, tel
         QUEUED,
         still.attempts,
         stamp(nowMs),
+        still.id,
       );
       requeued += 1;
     }

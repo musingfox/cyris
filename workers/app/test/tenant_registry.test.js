@@ -958,6 +958,23 @@ describe("the hosted Worker's hourly tick", () => {
     expect(bound.REGISTRY.gets.map((get) => get.name)).toEqual([REGISTRY_NAME]);
   });
 
+  it("starts a digest hour with no ok run as a catch-up, which its run is told", async () => {
+    await tenantRegistry(env).register("alpha");
+    await tenantRegistry(env).setSchedule("alpha", { times: ["08:00", "20:00"], timeZone: "UTC", maxDigestTimes: 2 });
+    await tenantRegistry(env).invite("alpha", "reader@alpha.example");
+    scheduled(bound.TENANT_DB, "alpha");
+    vi.setSystemTime(new Date("2026-11-18T09:00:00Z"));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    await worker.scheduled();
+    await drainAlarms(registryOf(bound));
+
+    expect(bound.starts).toEqual([
+      ["alpha", { period: "morning", date: "2026-11-18", run: { id: 1, attempt: 1 }, catchUp: true }],
+    ]);
+    vi.restoreAllMocks();
+  });
+
   it("starts no active tenant off its digest hours", async () => {
     await tenantRegistry(env).register("alpha");
     await tenantRegistry(env).setSchedule("alpha", { times: ["08:00", "20:00"], timeZone: "UTC", maxDigestTimes: 2 });
