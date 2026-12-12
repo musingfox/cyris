@@ -376,9 +376,10 @@ again**: every non-dry run first publishes each stored issue the site lacks, whi
 restored hosted tenant gets back the older pages its export left out (ADR-0066). A run stores its
 issue and its `digest_inputs` row before it changes any article's state, so a run killed between
 the two leaves its articles pending and a later run digests them again: an article may repeat, but
-none is lost accepted with no issue. Catch-up decides from `digest_runs`, not from the stored issue,
-except on a local install, whose tick skips a slot whose issue is already stored
-(`entrypoints/cli.py`), so there the next period's run takes those articles. An issue whose
+none is lost accepted with no issue. The Worker's catch-up decides from `digest_runs` whether to
+run, and a catch-up run whose issue is already saved finishes it rather than making it again
+(*The schedule and its catch-up*, below). A local install's tick skips a slot whose issue is
+already stored (`entrypoints/cli.py`), so there the next period's run takes those articles. An issue whose
 stored content no longer validates is skipped and named, and the rest still go. A failed run alerts
 the channels the reader configured; a hosted tenant's run also tells the operator, with the raw
 error the reader is not shown
@@ -711,6 +712,18 @@ A catch-up whose read of the schedule or of `digest_runs` fails starts nothing, 
 hour, because a missed catch-up loses nothing the lost run had not already lost (ADR-0054). A local
 install's unconditional tick makes the same catch-up in `cyris run --if-due` itself, and cannot
 recover a feed's entries that dropped while the machine slept (`docs/install-local.md`).
+
+**A catch-up whose issue is already saved finishes it, and makes it again only when none is**
+([ADR-0089](decisions/0089-a-catch-up-finishes-an-issue-a-cut-run-saved.md)). A run cut after its
+save has no `ok` row, but its articles may already be accepted. Made again, the issue would hold
+only what arrived since and replace the saved one. The app Worker's catch-up, and a hosted run
+queued with origin `catch-up` (`CATCH_UP` in `run_queue.js`), start the container with
+`CYRIS_RUN_CATCH_UP`, which the entrypoint passes as `cyris run --catch-up`. That run marks the saved
+issue's listed URLs accepted and leaves every other input as it is. It publishes the issue with its
+raw page rebuilt from `digest_inputs`, notifies again, and records `ok`, with no LLM call
+(`run_digest._finish_saved_issue`). It skips the republish and the vote sync, which the next run
+does. Every other run, `POST /run` and a manual `cyris run` included, makes its issue again. A
+local install's `--if-due` tick never passes the flag: it skips a slot whose issue is stored.
 
 Votes therefore sync at the digest runs and their catch-ups only, not hourly. **Hour granularity is
 the contract, not a rounding**: the write surface refuses `08:30` rather than firing at 08:00 and

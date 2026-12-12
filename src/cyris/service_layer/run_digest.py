@@ -214,7 +214,8 @@ def _republish_missing(deps: "Deps", summary: dict, *, chooses_no_llm: bool) -> 
     again; the issue survives as its D1 `digests` row, and its raw page is rebuilt
     from the `digest_inputs` row when one exists. A run killed between the save and
     the states left its articles pending: its issue is published here all the same,
-    and a later run digests those articles again. A hosted tenant restored from an
+    and a later run digests those articles again, unless the Worker's catch-up has
+    finished it first (`_finish_saved_issue`). A hosted tenant restored from an
     export holds none of the older issues' pages that export left out (ADR-0066),
     so its first run publishes them all here. An issue whose stored content no longer
     reads, such as one saved before `DigestContent` changed, is named in
@@ -1264,8 +1265,9 @@ async def _run_digest(
                 summary["digest_store_error"] = str(e)
 
         # The issue is stored before any article state changes: a run killed between
-        # the two leaves its articles pending, so the next run judges them again. A
-        # repeated article is the price; the other order lost them, accepted with no issue.
+        # the two leaves its articles pending, so the next run judges them again, or the
+        # Worker's catch-up finishes the stored issue (`_finish_saved_issue`). A repeated
+        # article is the price; the other order lost them, accepted with no issue.
         # After the last change to `content`, before any page is written or published:
         # the row must reproduce the page the reader gets, and a failed publish must not
         # cost the period its content. Its raw page is predicted from the rows in hand,

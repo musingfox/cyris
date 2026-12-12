@@ -209,7 +209,8 @@ export function settledDigestHours(now, times, timeZone, counts = SELF_HOSTED_TI
 //   costs an issue.
 // - `{ period, date }` to catch up the last digest hour, while it is less than
 //   CATCH_UP_HOURS old and `digest_runs` holds no ok, non-dry run of its period
-//   since it began. An error row is not done, so this retries it too.
+//   since it began. An error row is not done, so this retries it too. Its run is
+//   started as a catch-up, which finishes an issue a cut run saved (ADR-0089).
 // - null to leave the container asleep, which is also the answer when
 //   `digest_runs` cannot be read: a missed catch-up loses nothing the lost run
 //   had not already lost.
