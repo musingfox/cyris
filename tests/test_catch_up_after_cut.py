@@ -196,3 +196,71 @@ async def test_without_a_saved_issue_or_the_flag_the_run_makes_the_issue(
     [key] = digests.issues()
     assert key == (date, "morning")
     assert later.url in digest_urls(digests.load(*key).content)
+
+
+def _refused(_pages, _slug) -> bool:
+    return False
+
+
+def _raising(_pages, _slug) -> bool:
+    raise RuntimeError("Pages unavailable")
+
+
+@pytest.mark.parametrize("publish", [_refused, _raising], ids=["refused", "raised"])
+async def test_a_finished_issue_whose_publish_fails_is_caught_up_again(
+    tmp_path: Path, publish
+) -> None:
+    deps, notifications = await _cut_run(tmp_path, _cut_after_states, [_article(1, "Story")])
+    [key] = deps.digest_store.issues()
+    recorded: list[dict] = []
+
+    report = await run_digest(
+        replace(deps, llm=FakeLLM(), publish_site=publish, record_run=recorded.append),
+        RunOptions(period=key[1], date=key[0], catch_up=True),
+    )
+
+    # Not ok, so the next tick catches the hour up again; the reader still hears of the issue.
+    assert report.slug is None
+    assert [s["status"] for s in recorded] == ["publish_failed"]
+    assert notifications[-1] == "discord"
+
+
+class _Unwritable:
+    """The local writer, whose every page write fails."""
+
+    def __init__(self, writer) -> None:
+        self._writer = writer
+
+    def __getattr__(self, name):
+        return getattr(self._writer, name)
+
+    def write_raw(self, *_args, **_kwargs):
+        raise OSError("disk full")
+
+    def write(self, *_args, **_kwargs):
+        raise OSError("disk full")
+
+
+@pytest.mark.parametrize("writable", [True, False], ids=["written", "unwritable"])
+async def test_a_finished_local_issue_links_its_page_once_written(
+    tmp_path: Path, writable: bool
+) -> None:
+    deps, _ = make_deps(tmp_path, _llm(1), FakeSource([_article(1, "Story")]))
+    db = SqliteD1()
+    deps = replace(deps, digest_store=D1DigestStore(db), digest_input_store=D1DigestInputStore(db))
+    with pytest.raises(asyncio.CancelledError):
+        await run_digest(_cut_after_states(deps, _Site()), RunOptions())
+    [key] = deps.digest_store.issues()
+    deps.cfg.app.html_output.base_url = "https://digest.example"
+    writer = deps.html_writer if writable else _Unwritable(deps.html_writer)
+    recorded: list[dict] = []
+
+    report = await run_digest(
+        replace(deps, llm=FakeLLM(), html_writer=writer, record_run=recorded.append),
+        RunOptions(period=key[1], date=key[0], catch_up=True),
+    )
+
+    assert report.status == "ok"
+    slug = Path(deps.html_writer.digest_filename(*key)).stem
+    assert recorded[0]["digest_url"] == (f"https://digest.example/{slug}" if writable else "")
+    assert (report.html_path is not None) is writable
