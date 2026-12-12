@@ -317,6 +317,15 @@ def _mcp_routes(server: TriageServer, mcp: dict) -> None:
     server._app.router.add_post("/api/account/mcp", make_token)
     server._app.router.add_delete("/api/account/mcp", revoke_token)
 
+    async def disconnect_tools(request: web.Request) -> web.Response:
+        mcp["calls"].append(("DISCONNECT", None))
+        mcp_tokens, mcp["token"] = int(mcp["token"] is not None), None
+        note = PAGE("settings.ai_tools_disconnected")
+        answer = {"ok": True, "connections": 1, "mcp_tokens": mcp_tokens, "note": note}
+        return web.json_response(answer)
+
+    server._app.router.add_post("/api/account/disconnect-tools", disconnect_tools)
+
 
 def build_fixture(kind: str) -> Fixture:
     """A `readonly` deployment (no settings store, no source table) or a `writable` one.
@@ -4391,6 +4400,9 @@ AI_WORDS = {
     "replaceWarning": PAGE("mcp_token.replace_warning"),
     "revokeArmed": PAGE("mcp_token.confirm_revoke"),
     "revokeWarning": PAGE("mcp_token.revoke_warning"),
+    "disconnectArmed": PAGE("settings.ai_tools_disconnect_confirm"),
+    "disconnectWarning": PAGE("settings.ai_tools_disconnect_warning"),
+    "disconnected": PAGE("settings.ai_tools_disconnected"),
     "openClaude": PAGE("onboarding.agent_open_prefilled", tool=TOOL_NAMES[CLAUDE_WEB]),
     "claudeSteps": [
         PAGE(f"onboarding.agent_tool_claude_{step}") for step in ("continue", "connect", "allow")
@@ -4888,6 +4900,39 @@ CHECKS += [
         """,
         sabotage="""$("#agent-result").hidden = false;""",
         receipt=_mcp_calls([("POST", False), ("DELETE", None)]),
+    ),
+    Check(
+        id="ai-tools-disconnect-takes-the-confirm-then-drops-the-key",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        act=f"""
+            await keyRead();
+            await pick({CLAUDE_CODE});
+            await waitFor(() => $("#agent-command").textContent && settled($("#agent-result")),
+              "the line");
+            $("#disconnect-tools").click();
+            ctx.armed = [$("#disconnect-tools").textContent, $("#disconnect-result").textContent,
+              $("#agent-command").textContent];
+            $("#disconnect-tools").click();
+            await waitFor(() => settled($("#disconnect-result")), "the disconnect");
+        """,
+        script="""
+            expect(same(ctx.armed, [AI.disconnectArmed, AI.disconnectWarning, AI.claudeCommand]),
+              `first press: ${ctx.armed}`);
+            expect($("#disconnect-result").textContent === AI.disconnected,
+              `disconnect: ${$("#disconnect-result").textContent}`);
+            expect($("#agent-command").textContent === "",
+              `line: ${$("#agent-command").textContent}`);
+            expect(!aiTab().textContent.includes(AI.token),
+              "the disconnected key is still in the tab");
+            expect($("#mcp-state").textContent === AI.none,
+              `state: ${$("#mcp-state").textContent}`);
+            expect(visible($("#agent-create")), "the guide offers no new key");
+            expect(!visible($("#agent-result")),
+              `the guide says: ${$("#agent-result").textContent}`);
+        """,
+        sabotage="""$("#agent-command").textContent = AI.claudeCommand;""",
+        receipt=_mcp_calls([("POST", False), ("DISCONNECT", None)]),
     ),
     Check(
         id="ai-tools-switching-tools-disarms-connect-again",

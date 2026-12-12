@@ -24,6 +24,8 @@ decision-makers: ""
 
 > Amended by [ADR-0088](0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md) (2026-12-11): *Sign out of all devices* also revokes the token.
 
+> Amended by [ADR-0089](0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md) (2026-12-12): *Sign out of all devices* no longer revokes the token; *Disconnect all AI tools*, in Settings > AI tools, does.
+
 ## Context and Problem Statement
 
 A hosted reader may want their own AI tool, such as Claude Code, to read their digest. The tool

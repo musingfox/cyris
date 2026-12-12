@@ -479,6 +479,14 @@
               <div class="notice" id="agent-result" role="status" hidden></div>
             </div>
             <p class="small">{{ t("mcp_token.help_caution") }}</p>
+            <div class="field" id="disconnect-field">
+              <span class="label">{{ t("settings.ai_tools_disconnect") }}</span>
+              <p class="small">{{ t("settings.ai_tools_disconnect_help") }}</p>
+              <div class="actions-line">
+                <button class="btn danger" type="button" id="disconnect-tools">{{ t("settings.ai_tools_disconnect") }}</button>
+                <div class="notice" id="disconnect-result" role="status" hidden></div>
+              </div>
+            </div>
             <details class="more" id="agent-advanced">
               <summary>{{ t("settings.ai_tools_advanced") }}</summary>
               <div class="field" id="mcp-field">

@@ -1364,6 +1364,7 @@ if (agentTab) {
   const SIDES = {
     guide: {notices: ["agent-result"], buttons: ["agent-replace"]},
     advanced: {notices: ["mcp-result", "mcp-copy-result"], buttons: ["mcp-replace", "mcp-revoke"]},
+    disconnect: {notices: ["disconnect-result"], buttons: ["disconnect-tools"]},
   };
 
   // The time is written in the tenant's zone, which each answer of /api/account/mcp names
@@ -1445,9 +1446,9 @@ if (agentTab) {
     SIDES[side].buttons.forEach((id) => disarm($(id)));
     SIDES[side].notices.forEach((id) => { $(id).hidden = true; });
   };
-  // The key changed from `side`: both sides show it, and the other side's words about it go.
+  // The key changed from `side`: every side shows it, and the other sides' words about it go.
   const changed = (side) => {
-    hush(side === "guide" ? "advanced" : "guide");
+    Object.keys(SIDES).filter((other) => other !== side).forEach(hush);
     $("mcp-copy-result").hidden = true;
     draw();
   };
@@ -1597,6 +1598,40 @@ if (agentTab) {
       show("err", err.message, "mcp-result");
       read();
     } finally {
+      button.disabled = false;
+    }
+  });
+  // Every OAuth connection ends with the key, and the reader stays signed in (ADR-0089).
+  $("disconnect-tools").addEventListener("click", async () => {
+    const button = $("disconnect-tools");
+    // One key write at a time: a key made while the disconnect is out could outlive it unseen.
+    if (issuing) return;
+    if (!confirmed(button, t("settings.ai_tools_disconnect_confirm"), t("settings.ai_tools_disconnect_warning"), "disconnect-result")) return;
+    issuing = true;
+    button.disabled = true;
+    show("busy", t("settings.ai_tools_disconnecting"), "disconnect-result");
+    // A tool connected with the key it ends must drop it before taking the next.
+    const dropKey = () => {
+      if (held || made) revoked = true;
+      made = null;
+    };
+    try {
+      const done = await post("/api/account/disconnect-tools");
+      dropKey();
+      held = null;
+      lost = false;
+      changed("disconnect");
+      show("ok", done.note, "disconnect-result");
+    } catch (err) {
+      // The disconnect may have landed: the key shown may no longer work.
+      if (!refusedOutright(err)) {
+        dropKey();
+        changed("disconnect");
+      }
+      show("err", err.message, "disconnect-result");
+      read();
+    } finally {
+      issuing = false;
       button.disabled = false;
     }
   });

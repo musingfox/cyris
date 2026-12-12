@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted reader's AI tool stays connected until it idles 90 days or every device is signed out
 
+> Superseded in part by [ADR-0089](0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md) (2026-12-12): *Sign out of all devices* ends the web sessions alone; a new *Disconnect all AI tools* in Settings > AI tools ends every OAuth connection and the MCP token. The stamp, its checks and the lifetimes stand.
+
 ## Context and Problem Statement
 
 [ADR-0084](0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md) bound each OAuth grant to the

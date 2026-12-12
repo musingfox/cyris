@@ -134,6 +134,7 @@ describe("the reader's own MCP token", () => {
   ])("is not made by a request still open when its reader %s", async (_, end) => {
     const session = await signIn("ana@example.com");
     await create(session);
+    const before = tokenRows().map((row) => row.token_hash);
     const slow = new ReadableStream({
       async pull(controller) {
         await end(session);
@@ -146,7 +147,8 @@ describe("the reader's own MCP token", () => {
 
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "sign in first" });
-    expect(tokenRows()).toEqual([]);
+    // A sign-out leaves the key it had; neither ending leaves one this request made.
+    expect(tokenRows().filter((row) => !before.includes(row.token_hash))).toEqual([]);
   });
 
   it("is made for the session's tenant, shown once with the line that connects Claude Code, and kept as its hash", async () => {

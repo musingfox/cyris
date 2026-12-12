@@ -44,7 +44,7 @@ import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import BUILT from "./shared_settings.build.json";
 import FONTS from "./shared_fonts.build.json";
-import { LINK_API, SIGN_OUT_API, askAccountLink, signOutAll } from "./hosted_account.js";
+import { DISCONNECT_API, LINK_API, SIGN_OUT_API, askAccountLink, disconnectTools, signOutAll } from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
 import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
 import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
@@ -93,6 +93,7 @@ export const isSharedPath = (path) =>
   Object.hasOwn(EMPTY_READS, path) ||
   path === LINK_API ||
   path === SIGN_OUT_API ||
+  path === DISCONNECT_API ||
   path === INBOX_API ||
   path === MCP_TOKEN_API ||
   path.startsWith(STATIC);
@@ -561,7 +562,7 @@ function serveStatic(request, path) {
 // (`tenantLocks`) unless a test names others; `voteToken()`, the session's vote token for the
 // page, or none; `formToken`, the session's form token (hosted_session.js `formToken`), which
 // the page carries and every write must send back: with none, every write is refused; `account`,
-// the session's account writes (hosted_account.js `askAccountLink`, `signOutAll`); `inbox`, what
+// the session's account writes (hosted_account.js `askAccountLink`, `signOutAll`, `disconnectTools`); `inbox`, what
 // hosted_inbox.js `inboxAnswer` takes but the tenant's mail, which is read from `db`; `mcpTokens`,
 // what hosted_mcp_tokens.js `handleMcpTokens` takes for the session's tenant, or none, which
 // answers its path 404; and `pending`, whether the tenant's deletion is pending, which refuses
@@ -586,7 +587,7 @@ export async function handleSharedSettings(
   },
 ) {
   const method = request.method === "HEAD" ? "GET" : request.method;
-  const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API];
+  const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API, DISCONNECT_API];
   const allowed =
     posts.includes(path) ? ["POST"]
     : path === SOURCES_API ? ["GET", "POST"]
@@ -626,6 +627,7 @@ export async function handleSharedSettings(
   }
   if (path === LINK_API) return askAccountLink(t, request, account);
   if (path === SIGN_OUT_API) return signOutAll(account);
+  if (path === DISCONNECT_API) return disconnectTools(t, account);
   if (path === MCP_TOKEN_API) return handleMcpTokens(t, request, mcpTokens);
   if (path === SOURCES_API) {
     const hosts = [...new Set([new URL(request.url).hostname, ...ownHosts].map((host) => host.toLowerCase()))];

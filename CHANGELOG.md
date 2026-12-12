@@ -48,9 +48,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - On a hosted deployment whose Worker binds `OAUTH_KV`, an AI tool that takes only OAuth can connect
   to `/mcp` once the reader, signed in, allows it at `/authorize`, and then does what a token that
   manages sources does: reads the digest, lists sources and adds them. It stops after 90 days idle, when
-  the reader signs out of all devices, which also revokes the MCP token, or while the tenant is not
-  active, at `/mcp` and at its next refresh; signing out of one browser does not stop it. A tool
-  connected before this must be connected again (ADR-0088). Clients register by a Client
+  the reader presses *Disconnect all AI tools* in Settings > AI tools, which also revokes the MCP
+  token and leaves the reader signed in, or while the tenant is not active, at `/mcp` and at its next
+  refresh; signing out, of one browser or of all devices, does not stop it. A tool connected before
+  this must be connected again (ADR-0088, ADR-0089). Clients register by a Client
   ID Metadata Document. `/oauth/token` and `/authorize` are limited per client address by the
   `OAUTH_LIMIT` binding. While OAuth is on, `/mcp`'s 401 names its metadata. The MCP token is
   unchanged, and without the binding nothing changes (ADR-0084).

@@ -14,6 +14,7 @@
 //   POST /account/cancel             ends the grace period (a form on the pending page)
 //   POST /api/account/link {purpose} mails a delete or an export link (the settings page)
 //   POST /api/account/sign-out       ends every session of the tenant (the settings page)
+//   POST /api/account/disconnect-tools  ends every AI tool of the tenant (the settings page)
 //   every page of the reader site    while the deletion is pending, the page that cancels it
 //
 // The token rides in the link's fragment and then in a POST body, never in a URL a server or a
@@ -50,6 +51,7 @@ const ACTION_PATHS = { [ACCOUNT_DELETE]: "/account/delete", [ACCOUNT_EXPORT]: "/
 export const ACCOUNT_PATHS = new Set([CONFIRM_PATH, CANCEL_PATH, ...Object.values(ACTION_PATHS)]);
 export const LINK_API = "/api/account/link";
 export const SIGN_OUT_API = "/api/account/sign-out";
+export const DISCONNECT_API = "/api/account/disconnect-tools";
 // Where the settings page takes a reader once the cancel has landed: its Account category, with
 // the notice that says so (settings.js reads the hash).
 export const CANCELLED_PAGE = "/settings#cancelled";
@@ -169,9 +171,10 @@ export function createAccountLinks({ issue, send }) {
   };
 }
 
-// The settings page's two account writes, after hosted_shared_settings.js has checked the origin
-// and the form token. `account`: `ask(purpose)`, the session's createAccountLinks call, and
-// `signOutAll()`, the registry's `signOutEverywhere` for its tenant.
+// The settings page's account writes, after hosted_shared_settings.js has checked the origin and
+// the form token. `account`: `ask(purpose)`, the session's createAccountLinks call,
+// `signOutAll()`, the registry's `signOutEverywhere` for its tenant, and `disconnectTools()`, its
+// `disconnectTools`.
 
 const ASK_REFUSALS = {
   gap: (t) => refused(t("account.refused_gap"), "gap", 429),
@@ -191,11 +194,18 @@ export async function askAccountLink(t, request, account) {
   return json({ ok: true, note: purpose === ACCOUNT_DELETE ? t("account.delete_mail_sent", sent) : t("account.export_mail_sent", sent) });
 }
 
-// Every session of the tenant ends, this one with it, and every AI tool's connection and MCP token
-// (ADR-0088), and this session's cookie is cleared; the page then goes to /login.
+// Every session of the tenant ends, this one with it, and this session's cookie is cleared; the
+// page then goes to /login. The AI tools stay connected (ADR-0089).
 export async function signOutAll(account) {
   const { ended } = await account.signOutAll();
   return json({ ok: true, ended }, 200, { "Set-Cookie": clearedSessionCookie() });
+}
+
+// Every AI tool of the tenant is disconnected, its OAuth connections and its MCP token, and every
+// session stays signed in (ADR-0089).
+export async function disconnectTools(t, account) {
+  const { connections, mcp_tokens } = await account.disconnectTools();
+  return json({ ok: true, connections, mcp_tokens, note: t("settings.ai_tools_disconnected") });
 }
 
 // The account pages: the pending page and the page a link opens with no session. Neither is the

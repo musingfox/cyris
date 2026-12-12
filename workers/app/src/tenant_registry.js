@@ -914,8 +914,9 @@ export class TenantRegistry extends DurableObject {
 
   // What a grant approved in the live session keyed by `sessionHash` carries, `{tenant, stamp}`
   // (ADR-0088), making the tenant's stamp if it has none; null when the session is not live. The
-  // session is checked and the stamp read in one synchronous turn, so a `signOutEverywhere` either
-  // comes first and leaves no session, or comes after and leaves the grant a stamp no longer held.
+  // session is checked and the stamp read in one synchronous turn, so a `signOutEverywhere` that
+  // comes first leaves no session to approve, and a `disconnectTools` that comes after leaves the
+  // grant a stamp no longer held.
   connectionStamp(sessionHash, { now = new Date() } = {}) {
     const session = this.session(sessionHash, { now });
     if (!session) return null;
@@ -1107,16 +1108,24 @@ export class TenantRegistry extends DurableObject {
     return { ended: true };
   }
 
-  // Ends everything that lets `tenant`'s reader in, the session asking among it: its sessions, its
-  // OAuth connections and its MCP token (ADR-0061, ADR-0088), in one synchronous turn, since a
-  // session left live could allow a tool or make a token again. Answers `{ended}`, how many sessions.
+  // Ends every session of `tenant`, the session asking among it (ADR-0061), and leaves its AI tools
+  // connected (ADR-0089). Answers `{ended}`, how many sessions.
   signOutEverywhere(tenant) {
     const sql = this.ctx.storage.sql;
     const ended = sql.exec("SELECT count(*) AS n FROM sessions WHERE tenant_id = ?", tenant).one().n;
     sql.exec("DELETE FROM sessions WHERE tenant_id = ?", tenant);
-    this.#endConnections(tenant);
-    this.revokeMcpToken(tenant);
     return { ended };
+  }
+
+  // Ends every AI tool of `tenant`: its OAuth connections and its MCP token, and leaves its sessions
+  // (ADR-0089). No session is checked, since ending access is never unsafe. Answers
+  // `{connections, mcp_tokens}`, how many of each were ended, 0 or 1.
+  disconnectTools(tenant) {
+    const sql = this.ctx.storage.sql;
+    const connections = sql.exec("SELECT count(*) AS n FROM connection_stamps WHERE tenant_id = ?", tenant).one().n;
+    this.#endConnections(tenant);
+    const { revoked: mcp_tokens } = this.revokeMcpToken(tenant);
+    return { connections, mcp_tokens };
   }
 
   // A reader's account links (ADR-0061). Each is a sign-in link's sibling: issued only to a live
