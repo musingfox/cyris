@@ -70,8 +70,14 @@ PY
     status=0
     # A manual POST /run sets the period, and may name the issue's date (the
     # onboarding's first issue); the tick sets neither and lets --if-due decide.
+    # The Worker's catch-up of a digest hour with no ok run names both and sets
+    # CYRIS_RUN_CATCH_UP, so an issue a cut run saved is finished, not made again.
+    catch_up=
+    if [ -n "${CYRIS_RUN_CATCH_UP:-}" ]; then
+      catch_up=--catch-up
+    fi
     if [ -n "${CYRIS_RUN_PERIOD:-}" ] && [ -n "${CYRIS_RUN_DATE:-}" ]; then
-      step cyris run --period "$CYRIS_RUN_PERIOD" --date "$CYRIS_RUN_DATE" $CONF || status=$?
+      step cyris run --period "$CYRIS_RUN_PERIOD" --date "$CYRIS_RUN_DATE" $catch_up $CONF || status=$?
     elif [ -n "${CYRIS_RUN_PERIOD:-}" ]; then
       step cyris run --period "$CYRIS_RUN_PERIOD" $CONF || status=$?
     else
