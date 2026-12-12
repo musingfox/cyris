@@ -717,13 +717,15 @@ recover a feed's entries that dropped while the machine slept (`docs/install-loc
 ([ADR-0089](decisions/0089-a-catch-up-finishes-an-issue-a-cut-run-saved.md)). A run cut after its
 save has no `ok` row, but its articles may already be accepted. Made again, the issue would hold
 only what arrived since and replace the saved one. The app Worker's catch-up, and a hosted run
-queued with origin `catch-up` (`CATCH_UP` in `run_queue.js`), start the container with
+queued with origin `catch-up` (`CATCH_UP` in `run_queue.js`) or queued again in place of a lost
+one (`retry_of`, set by `expireLeases`; any origin), start the container with
 `CYRIS_RUN_CATCH_UP`, which the entrypoint passes as `cyris run --catch-up`. That run marks the saved
 issue's listed URLs accepted and leaves every other input as it is. It publishes the issue with its
 raw page rebuilt from `digest_inputs`, notifies again, and records `ok`, with no LLM call
 (`run_digest._finish_saved_issue`). It skips the republish and the vote sync, which the next run
 does. Every other run, `POST /run` and a manual `cyris run` included, makes its issue again. A
-local install's `--if-due` tick never passes the flag: it skips a slot whose issue is stored.
+local install's `--if-due` tick never passes the flag: it skips a slot whose issue is stored. The
+app Worker retries no run that died; only its catch-up starts one again.
 
 Votes therefore sync at the digest runs and their catch-ups only, not hourly. **Hour granularity is
 the contract, not a rounding**: the write surface refuses `08:30` rather than firing at 08:00 and

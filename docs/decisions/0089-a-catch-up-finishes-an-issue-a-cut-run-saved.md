@@ -18,6 +18,12 @@ run sees only what arrived later, since the cut run's articles are no longer pen
 then replaces the stored issue and the published page, and the cut issue's articles are in no
 issue at all.
 
+A hosted run can be lost the same way without waiting for the catch-up. When its container dies
+with no stop report, the registry's queue ends the row as `lost` once its lease runs out and queues
+a new row of the same issue (`expireLeases` in `run_queue.js`). That row keeps the lost row's
+origin. A tick's or an operator's retry would then be a full run, which replaces the saved issue
+and writes `ok`, so the catch-up never comes.
+
 On 2026-12-12 the owner decided:
 
 * only the automatic catch-up finishes a cut issue. It passes a flag the run reads. A manual
@@ -27,7 +33,15 @@ On 2026-12-12 the owner decided:
 * the saved issue knows only the URLs it accepted, so only those are marked accepted. Every other
   input keeps its state, and a pending one stays pending;
 * a local install's `--if-due` tick already skips a slot whose issue is stored, and stays as it
-  is.
+  is;
+* a run the hosted queue retries in place of a lost one carries the same flag, whatever its
+  origin. When its issue is saved it finishes the issue, and when none is saved it is a full run. A
+  first attempt of a tick, operator or onboarding run stays a full run.
+
+The app Worker has no automatic retry of a run that died. Its run container is built with no
+`startRetry` and no `onStop` (`workers/app/src/index.js:147-150`), and without them a start is one
+`start()` with no retry (`workers/app/src/container.js:25-28`). A run that dies there is started
+again only by the tick's catch-up.
 
 ## Decision Drivers
 
@@ -49,7 +63,8 @@ Chosen option: "a catch-up whose issue is saved finishes it from what was saved"
 the only one that runs the steps the cut may have skipped without making the issue again.
 
 The Worker's catch-up sets `CYRIS_RUN_CATCH_UP`: the app Worker's tick when `planTick` names a
-period, and the hosted registry's queue for a run of origin `catch-up`. `docker/entrypoint.sh`
+period, and the hosted registry's queue for a run of origin `catch-up` or a row whose `retry_of`
+names the lost row it replaces (`startsAsCatchUp` in `run_queue.js`). `docker/entrypoint.sh`
 turns it into `cyris run --catch-up`, and the run takes it as `RunOptions.catch_up`. Before
 anything else writes, such a run loads its `(date, period)` issue. When the issue is saved, the
 run marks the issue's listed URLs accepted and publishes the issue, with its raw page rebuilt from
@@ -68,13 +83,16 @@ it.
 * Bad, because a reader whose cut run had already notified them is notified twice.
 * Bad, because an input the cut run would have rejected stays pending, and a later run may list
   it.
+* Neutral, because the registry's `runs` table gains a nullable `retry_of` column, added in place
+  on a registry created before it as its other added columns are.
 
 ### Confirmation
 
 `tests/test_catch_up_after_cut.py` cuts a run after `update_states` and after the publish, runs
 the catch-up, and asserts that each article the first run listed is in the saved issue and the
 published page, and that no LLM call was made. The Worker suites assert that only a catch-up's
-start carries `CYRIS_RUN_CATCH_UP`.
+start, and a lost run's retry's, carries `CYRIS_RUN_CATCH_UP`, and that the first start of the same
+run does not.
 
 ## Pros and Cons of the Options
 
