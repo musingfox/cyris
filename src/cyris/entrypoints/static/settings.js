@@ -994,7 +994,7 @@ function loaded(d) {
   // among them, as the cap counts (ADR-0050); one with no cap answers null and shows nothing.
   const cap = $("sources-cap");
   cap.hidden = d.max_sources == null;
-  const used = sources.filter((s) => s.review !== "declined").length;
+  const used = sources.filter((s) => s.type === "rss" && s.review !== "declined").length;
   if (d.max_sources != null) cap.textContent = t("settings.sources_used", {count: used, max: d.max_sources});
   if (!d.writable) show("err", NO_SOURCE_TABLE, "sources-notice");
   // No source publishes no issue, so the category is marked like a missing

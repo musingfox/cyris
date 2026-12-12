@@ -6,6 +6,7 @@
 // test hands them an object over local SQLite. No workerd-only imports: vitest runs this under Node.
 
 import { latestPage, sha256Hex } from "./hosted_pages.js";
+import { COUNTED_NEWSLETTERS, POLICY } from "./hosted_settings_rules.js";
 
 export const SETTING_UPSERT =
   "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) " +
@@ -175,8 +176,13 @@ export async function addNewsletterSource({ db, params }) {
   if (made.refused) return { refused: made.refused, status: 400 };
   const { name, url, type, config } = made.row;
   if (!("sources" in (await db.tables()))) return { refused: "seed the tenant first", status: 409 };
-  const [held] = (await db.query("SELECT type FROM sources WHERE name = ?", [name])).rows;
+  const [held] = (await db.query("SELECT type, json_extract(config, '$.review') AS review FROM sources WHERE name = ?", [name])).rows;
   if (held && held.type !== type) return { refused: `${name} is already a ${held.type} source`, status: 409 };
+  // A new source takes a place under the cap, and so does a stopped one, which the rewrite restores.
+  if (!held || held.review === "declined") {
+    const [{ n }] = (await db.query(COUNTED_NEWSLETTERS, [])).rows;
+    if (n >= POLICY.max_newsletter_sources) return { refused: `the tenant already holds ${n} newsletter sources, the most it can`, status: 409 };
+  }
   await db.query(SOURCE_UPSERT, [name, url, type, JSON.stringify(config)]);
   return { source: made.row };
 }

@@ -233,7 +233,7 @@ class CloudflareNewsletterSource:
         """Mark messages this run left queued; the KV queue has no such mark."""
 
     def _source_cap(self) -> int | None:
-        """How many sources this deployment may hold in all, or None for no cap."""
+        """How many newsletter sources this deployment may hold, or None for no cap."""
         return None
 
     def __init__(
@@ -318,9 +318,13 @@ class CloudflareNewsletterSource:
             return _Filing(None, keep=True)
         cap = self._source_cap()
         # A stopped source reads nothing, so it holds no place under the cap.
-        held = sum(1 for s in sources.values() if s.review != SOURCE_REVIEW_DECLINED)
+        held = sum(
+            1
+            for s in sources.values()
+            if s.type == NEWSLETTER_SOURCE_TYPE and s.review != SOURCE_REVIEW_DECLINED
+        )
         if cap is not None and held >= cap:
-            logger.info("Newsletter source not created, %d sources held: %s", held, key)
+            logger.info("Newsletter source not created, %d newsletter sources held: %s", held, key)
             return _Filing(None, keep=True)
         source = SourceConfig(
             name=key,
@@ -535,7 +539,7 @@ class TenantNewsletterSource(CloudflareNewsletterSource):
         """The hosted policy's cap, which the Worker holds at a save and a run's write skips."""
         from cyris.adapters.hosted import hosted_policy
 
-        return hosted_policy()["max_sources"]
+        return hosted_policy()["max_newsletter_sources"]
 
     def _hold(self, ids: list[str]) -> None:
         """Stamp each message this run left queued, so the Worker may evict it before new mail.

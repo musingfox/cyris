@@ -14,10 +14,12 @@ import POLICY from "./hosted_settings_policy.json";
 import { LANES, SCHEDULE_KEY, TIMEZONE_KEY } from "./hosted_seed.js";
 import { HOSTED_TIMES, digestHours } from "./schedule.js";
 
-// The sources that count toward the policy's `max_sources`, and that a tenant reads from: every row
-// but a stopped one (ADR-0050).
+// The sources a tenant reads from: every row but a stopped one (ADR-0050).
 export const COUNTED_SOURCES =
   "SELECT count(*) AS n FROM sources WHERE coalesce(json_extract(config, '$.review'), '') != 'declined'";
+// Each cap counts its own kind (ADR-0090): `max_sources` the feeds, `max_newsletter_sources` the newsletters.
+export const COUNTED_FEEDS = `${COUNTED_SOURCES} AND type = 'rss'`;
+export const COUNTED_NEWSLETTERS = `${COUNTED_SOURCES} AND type = 'newsletter'`;
 
 export { POLICY, SCHEDULE_KEY, TIMEZONE_KEY };
 

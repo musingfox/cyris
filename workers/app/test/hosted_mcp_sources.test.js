@@ -79,7 +79,7 @@ afterEach(() => {
 const registrySql = () => bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql;
 const db = (tenant) => bound.TENANT_DB.getByName(tenant);
 const rows = async (tenant) => (await db(tenant).query("SELECT name, url, type, config FROM sources ORDER BY name", [])).rows;
-const counted = async (tenant) => (await db(tenant).query("SELECT count(*) AS n FROM sources WHERE coalesce(json_extract(config, '$.review'), '') != 'declined'", [])).rows[0].n;
+const counted = async (tenant) => (await db(tenant).query("SELECT count(*) AS n FROM sources WHERE coalesce(json_extract(config, '$.review'), '') != 'declined' AND type = 'rss'", [])).rows[0].n;
 
 // Fills the tenant with filler RSS sources until it holds ${total}.
 async function fill(tenant, total) {
@@ -460,7 +460,7 @@ describe("add_sources", () => {
     expect(names).toContain("a".repeat(77) + " 2");
   });
 
-  it("passes at the cap and writes nothing over it, newsletters counted", async () => {
+  it("passes at the cap and writes nothing over it, newsletters not counted", async () => {
     const token = await issue("alpha");
     await db("alpha").query(SOURCE_UPSERT, ["A letter", null, "newsletter", JSON.stringify({ lane: "skim", email_match: "from:a@b.example" })]);
     await fill("alpha", CAP - 2);

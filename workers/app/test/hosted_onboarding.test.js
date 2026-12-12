@@ -7,6 +7,7 @@ import ZH_HANT from "../../../src/cyris/locales/zh-Hant.json" with { type: "json
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
+import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { firstIssueKey } from "../src/first_issue_key.js";
 import { CARDS_TOTAL, ONBOARDING_PAGE } from "../src/hosted_onboarding.js";
@@ -198,6 +199,7 @@ describe("the wizard's sources step", () => {
     const offered = {
       topics: FEED_CATALOG.topics.map(({ id }) => ({ id, label: EN[`onboarding_topic.${id}`] })),
       feeds: FEED_CATALOG.feeds,
+      max_sources: POLICY.max_sources,
     };
     expect(before).toEqual({ status: 200, body: { awaiting: true, ...offered } });
     expect(held).toEqual({ status: 200, body: { awaiting: false, ...offered } });

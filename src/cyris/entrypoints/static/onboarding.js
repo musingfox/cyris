@@ -1164,12 +1164,34 @@ function drawFeeds() {
   drawScreen();
 }
 
+// The most RSS feeds the deployment reads, as GET /api/onboarding/feeds answers
+// on the hosted edition; no cap elsewhere.
+let MAX_SOURCES = Infinity;
+
+// The feeds that count toward the cap before Next: those held, a stopped one and the
+// newsletters left out, and those this page added since it read them.
+function heldCount() {
+  const held = (heldList ?? []).filter((source) => source.type === "rss" && source.review !== "declined");
+  const urls = new Set(held.map((source) => source.url));
+  const added = [...FEEDS, ...OWN].filter((row) =>
+    row.state === "added" && !urls.has(row.entry.url) && !held.some((source) => source.name === row.entry.name));
+  return held.length + added.length;
+}
+
+const atCap = () => heldCount() + pickedFeeds().filter((row) => row.state !== "added").length >= MAX_SOURCES;
+
 // How many feeds Next sends, and past SLOW_PICKS, how long the next step waits
-// for them. It warns; it does not stop the reader.
+// for them, which only warns. At the cap, every other feed's checkbox is disabled.
 function drawPicked() {
+  const full = atCap();
+  for (const row of [...FEEDS, ...OWN]) {
+    row.box.disabled = row.state === "added" || (full && !row.box.checked);
+    row.label.classList.toggle("unavailable", row.box.disabled);
+  }
   const count = pickedFeeds().filter((row) => !(AGENT && row.box.disabled)).length;
   const lines = [t("onboarding.picked", {count})];
   if (count > SLOW_PICKS) lines.push(t("onboarding.picked_slow", {slow: SLOW_PICKS}));
+  if (full) lines.push(t("onboarding.picked_full", {max: MAX_SOURCES}));
   $("o-picked").textContent = lines.join(" ");
 }
 
@@ -1260,6 +1282,7 @@ function showHeld(listed) {
     setState(row, row.box.checked ? "added" : "");
   }
   if (moved.length) drawFeeds();
+  else drawPicked();
 }
 
 // A row's state, "added", "not_added" or "", shown by its name on its right before
@@ -1293,6 +1316,7 @@ function renderFeeds(data) {
     drawScreen();
     return;
   }
+  MAX_SOURCES = data.max_sources ?? Infinity;
   FEEDS = data.feeds.map((entry) => {
     // The list's own grouping is not a source's field: the body posted is the rest.
     const {topics, ...source} = entry;
@@ -1368,6 +1392,10 @@ async function addOwnFeed() {
   if (!url) {
     mark(["o-own-url"]);
     showOwn("err", t("onboarding.paste_first"));
+    return;
+  }
+  if (atCap()) {
+    showOwn("err", t("onboarding.picked_full", {max: MAX_SOURCES}));
     return;
   }
   const rows = [...FEEDS, ...OWN];
