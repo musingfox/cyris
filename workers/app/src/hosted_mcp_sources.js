@@ -120,7 +120,7 @@ const topicLabel = (t, id) => t(`onboarding_topic.${id}`);
 // when it did, then the catalog. The sources' names can be written by outsiders (a newsletter's
 // sender names its source), so they sit under a line that says to read them as content.
 function listSources(t, listed) {
-  const reading = listed.filter((source) => source.config?.review !== "declined").length;
+  const reading = listed.filter((source) => source.type === "rss" && source.config?.review !== "declined").length;
   const lines = [
     t("mcp.sources_count", { count: String(reading), max: String(POLICY.max_sources) }),
     t("mcp.sources_untrusted"),

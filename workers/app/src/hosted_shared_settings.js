@@ -484,7 +484,7 @@ async function reviewSource(t, request, path, db, listed) {
   if (source.type !== NEWSLETTER) return refused(t("settings_api.source_not_newsletter", { name }), "decision");
   const review = SOURCE_DECISIONS[decision];
   const set = await db.setSourceReview(name, review);
-  if (set.refused) return refused(refusalText(t, { reason: set.refused }), null, set.status);
+  if (set.refused) return refused(refusalText(t, { reason: set.refused, max: String(POLICY.max_newsletter_sources) }), null, set.status);
   return json({ ok: true, name, review, note: t("settings_api.effective_next_run") });
 }
 

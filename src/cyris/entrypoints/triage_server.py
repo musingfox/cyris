@@ -468,6 +468,7 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "onboarding.paste_first",
     "onboarding.pick_provider",
     "onboarding.picked",
+    "onboarding.picked_full",
     "onboarding.picked_slow",
     "onboarding.plan_no_sources",
     "onboarding.plan_published",

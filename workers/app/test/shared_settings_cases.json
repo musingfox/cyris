@@ -750,7 +750,7 @@
     }
   ],
   "sources": {
-    "_comment": "The Sources tab's contract. Each case seeds the tenant's own tables (`rows`: `sources` rows, `feed_health` and `articles`: stored_articles rows' `source_name` and `first_seen_at`), sends one request and holds the answer. Run by workers/app/test/hosted_shared_settings.test.js against the hosted Worker and, for each case whose `editions` holds self_hosted (the default is both), by tests/test_shared_settings_cases.py against TriageServer. A `hosted` case is a rule only a hosted tenant is held to (the URL rules, the field lock, the cap, ADR-0040), so TriageServer, which sets none, takes no such case, and a `self_hosted` case is one the hosted Worker cannot take (a hosted tenant saves no newsletter source); `fill_to_cap` first adds feeds named `Filler <n>` until the table holds `max_sources`, newsletters counted; `{pad:N}` in a string is N letters `a`. A list case's `answer` leaves out `max_sources`, which `max_sources` states for each edition. `reads_back` is the list after a write, health left out; `null` means the table is as it was (a write that took holds only `holds`, entries the list must contain, and `count`, how many sources it lists). A refused write changes nothing.",
+    "_comment": "The Sources tab's contract. Each case seeds the tenant's own tables (`rows`: `sources` rows, `feed_health` and `articles`: stored_articles rows' `source_name` and `first_seen_at`), sends one request and holds the answer. Run by workers/app/test/hosted_shared_settings.test.js against the hosted Worker and, for each case whose `editions` holds self_hosted (the default is both), by tests/test_shared_settings_cases.py against TriageServer. A `hosted` case is a rule only a hosted tenant is held to (the URL rules, the field lock, the cap, ADR-0040), so TriageServer, which sets none, takes no such case, and a `self_hosted` case is one the hosted Worker cannot take (a hosted tenant saves no newsletter source); `fill_to_cap` first adds feeds named `Filler <n>` until the table holds `max_sources` RSS feeds, newsletters not counted; `{pad:N}` in a string is N letters `a`. A list case's `answer` leaves out `max_sources`, which `max_sources` states for each edition. `reads_back` is the list after a write, health left out; `null` means the table is as it was (a write that took holds only `holds`, entries the list must contain, and `count`, how many sources it lists). A refused write changes nothing.",
     "max_sources": {"hosted": 30, "self_hosted": null},
     "cases": [
       {
@@ -1288,7 +1288,7 @@
         "path": "/api/sources",
         "body": {"name": "One more", "url": "https://more.example/feed"},
         "status": 409,
-        "answer": {"ok": false, "error": "This digest already has 30 sources, the most it can have. Remove one first.", "field": "name"},
+        "answer": {"ok": false, "error": "This digest already has 30 RSS feeds, the most it can have. Remove one first.", "field": "name"},
         "reads_back": null,
         "fill_to_cap": true
       },
@@ -1304,7 +1304,7 @@
         "answer": {"ok": true, "name": "Filler 1", "note": "Effective next run."},
         "reads_back": null,
         "holds": [{"name": "Filler 1", "type": "rss", "lane": "read", "url": "https://moved.example/feed", "email_match": null, "homepage": null, "tags": [], "review": null}],
-        "count": 30
+        "count": 31
       }
     ]
   }

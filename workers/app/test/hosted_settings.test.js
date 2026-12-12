@@ -157,11 +157,12 @@ describe("TenantDb's settings and sources", () => {
     expect(db.query("SELECT count(*) AS n FROM sources").rows[0].n).toBe(POLICY.max_sources);
   });
 
-  it("counts newsletter sources against the cap, and still rewrites a source it holds when full", async () => {
+  it("counts no newsletter source against the feed cap, and still rewrites a source it holds when full", async () => {
     const db = await seeded();
     db.query("INSERT INTO sources (name, url, type, config) VALUES (?, NULL, 'newsletter', ?)", ["Letter", '{"email_match":"from:a@b.example"}']);
     const held = db.query("SELECT count(*) AS n FROM sources").rows[0].n;
-    for (let i = held; i < POLICY.max_sources; i++) db.saveSource(rss(`Feed ${i}`), POLICY.max_sources);
+    // The newsletter takes no place, so one more feed fills the cap.
+    for (let i = held - 1; i < POLICY.max_sources; i++) db.saveSource(rss(`Feed ${i}`), POLICY.max_sources);
 
     expect(db.saveSource(rss("One more"), POLICY.max_sources).refused).toBe("source_cap");
     expect(db.saveSource({ ...rss("Feed 20"), config: { lane: "read", tags: [] } }, POLICY.max_sources).source).toBeTruthy();
@@ -179,6 +180,22 @@ describe("TenantDb's settings and sources", () => {
     }
 
     expect(db.saveSource(rss("One more"), POLICY.max_sources).source).toBeTruthy();
+  });
+
+  it("restores no stopped newsletter source past the cap, and lets a counted one be kept or stopped when full", async () => {
+    const db = await seeded();
+    const letter = (name, review) =>
+      db.query("INSERT INTO sources (name, url, type, config) VALUES (?, NULL, 'newsletter', ?)", [name, JSON.stringify({ email_match: `from:${name}`, review })]);
+    letter("stopped@x.example", "declined");
+    letter("new@x.example", "new");
+    for (let i = 1; i < POLICY.max_newsletter_sources; i++) letter(`held${i}@x.example`, "kept");
+
+    expect(db.setSourceReview("stopped@x.example", "kept")).toEqual({ refused: "newsletter_cap", status: 409 });
+    expect(db.sourceReviews()["stopped@x.example"]).toBe("declined");
+    expect(db.setSourceReview("new@x.example", "kept")).toEqual({ changed: 1 });
+    expect(db.saveSource(rss("A feed"), POLICY.max_sources).source).toBeTruthy();
+    expect(db.setSourceReview("new@x.example", "declined")).toEqual({ changed: 1 });
+    expect(db.setSourceReview("stopped@x.example", "kept")).toEqual({ changed: 1 });
   });
 
   it("keeps what else a rewritten source's config held, its tags too", async () => {
