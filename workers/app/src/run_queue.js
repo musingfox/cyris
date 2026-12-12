@@ -80,6 +80,10 @@ export const RUN_LEASE_MS = 20 * 60_000;
 
 const DAY_MS = 24 * 60 * 60_000;
 
+// The origin of a run the tick queued to catch up a digest hour with no ok run (hosted.js). Its
+// start tells the run so, which then finishes an issue a cut run saved rather than make it again.
+export const CATCH_UP = "catch-up";
+
 export const QUEUED = "queued";
 export const STARTING = "starting";
 export const RUNNING = "running";

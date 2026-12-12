@@ -47,6 +47,7 @@ import {
 import { BASE32, randomAddress } from "./inbound_address.js";
 import {
   DEFAULT_DAILY_RUN_CAP,
+  CATCH_UP,
   DEFAULT_MAX_DIGEST_TIMES,
   LOST,
   RUNS_SCHEMA,
@@ -527,7 +528,7 @@ export class TenantRegistry extends DurableObject {
   }
 
   // One pass of the run queue, then the next: a minute on while a run waits, and at the earliest
-  // held run's lease end (run_queue.js `nextPassAt`).
+  // held run's lease end (run_queue.js `nextPassAt`). A catch-up's start says it is one.
   async alarm() {
     const told = [];
     const start = (run) =>
@@ -535,6 +536,7 @@ export class TenantRegistry extends DurableObject {
         period: run.period,
         date: run.date,
         run: { id: run.id, attempt: run.attempts },
+        ...(run.origin === CATCH_UP ? { catchUp: true } : {}),
       });
     await dispatchRuns(this.ctx.storage.sql, start, { finished: this.#finished, tell: this.#tell(told) });
     await this.#arm(Date.now(), false);

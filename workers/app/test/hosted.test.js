@@ -182,6 +182,17 @@ describe("a hosted tenant's run container", () => {
     expect(embedderless.container.starts).toHaveLength(1);
   });
 
+  it("tells only a catch-up's run that it is one", async () => {
+    const tick = await runObject("alpha");
+    const catchUp = await runObject("alpha");
+
+    await tick.object.startRun({ period: "morning", date: "2026-11-18" });
+    await catchUp.object.startRun({ period: "morning", date: "2026-11-18", catchUp: true });
+
+    expect(tick.container.starts[0].env).not.toHaveProperty("CYRIS_RUN_CATCH_UP");
+    expect(catchUp.container.starts[0].env).toMatchObject({ CYRIS_RUN_DATE: "2026-11-18", CYRIS_RUN_CATCH_UP: "1" });
+  });
+
   it("is started with its own reader's address and no other tenant's", async () => {
     const { object, container, env } = await runObject("alpha");
     await tenantRegistry(env).invite("alpha", "Reader@Mail.example");

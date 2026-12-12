@@ -49,7 +49,7 @@ import { createSitePage } from "./hosted_site.js";
 import { addNewsletterSource, seedSchedule, seedTenant, startSettings, tenantReport, writeSchedule } from "./hosted_seed.js";
 import { HOSTED_INBOUND_DOMAIN, HOSTED_WORKER_NAME } from "./router.js";
 import { ANALYTICS_TOKEN, workerTraffic } from "./cf_analytics.js";
-import { registrySchedule } from "./run_queue.js";
+import { CATCH_UP, registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
 import { answerQuery, tenantDb, tenantRows } from "./tenant_db.js";
 import { failedStep } from "./tenant_migrations.js";
@@ -538,8 +538,8 @@ const hosted = {
           unreadable: null,
         });
         if (!plan) return;
-        const { period, date, origin = "catch-up" } = plan;
-        if (origin === "catch-up") console.log("catching up a digest hour with no ok run", { tenant, period, date });
+        const { period, date, origin = CATCH_UP } = plan;
+        if (origin === CATCH_UP) console.log("catching up a digest hour with no ok run", { tenant, period, date });
         const answer = await call(registry.queueRun(tenant, { period, date, origin }));
         if (answer.refused) console.log("run not queued", { tenant, period, date, origin, reason: answer.refused });
         else tick.queued += 1;
