@@ -77,7 +77,9 @@ cancelled this way, production gets what the deploy started by hand deploys; to 
 `main`'s head back, start the release on `main` again.
 
 On a fork they need, under Settings → Secrets and variables → Actions (or in the `release` and
-`production` environments the jobs name, which GitHub creates on first use):
+`production` environments the jobs name, which GitHub creates on first use. An environment's
+secret reaches only the jobs that name it: `release` needs `CLOUDFLARE_CONTAINERS_TOKEN`, and
+`production` needs that and the two Access secrets):
 
 | Kind | Name | Value |
 |---|---|---|

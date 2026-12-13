@@ -249,10 +249,10 @@ def _guarded(context: dict, current: str = "true", attempt: str = "1") -> dict:
     }
 
 
-def _dispatch(deploy: bool, hosted: bool = False) -> dict:
+def _dispatch(deploy: bool, hosted: bool = False, publish: bool = False) -> dict:
     return {
         "github": {"event_name": "workflow_dispatch"},
-        "inputs": {"deploy": deploy, "hosted": hosted},
+        "inputs": {"deploy": deploy, "hosted": hosted, "publish": publish},
     }
 
 
@@ -282,10 +282,11 @@ def _current_job() -> dict:
 
 
 def test_release_workflow_asks_for_the_head_only_when_a_deploy_is_wanted() -> None:
-    """A dispatch that deploys neither Worker has nothing for the guard to hold back."""
+    """A dispatch that ships to no target has nothing for the guard to hold back."""
     condition = _current_job()["if"]
     assert _truthy(_github_expression(condition, _dispatch(True)))
     assert _truthy(_github_expression(condition, _dispatch(False, hosted=True)))
+    assert _truthy(_github_expression(condition, _dispatch(False, publish=True)))
     assert not _truthy(_github_expression(condition, _dispatch(False)))
 
 
@@ -300,10 +301,13 @@ def test_release_workflow_deploys_the_hosted_worker_only_when_ticked_and_current
     assert not _truthy(_github_expression(job["if"], _guarded(_dispatch(True))))
 
 
-def test_release_workflow_publishes_only_a_checked_commit_and_only_when_ticked() -> None:
+def test_release_workflow_publishes_only_the_checked_head_and_only_when_ticked() -> None:
     job = _release_workflow()["jobs"]["publish"]
-    assert job["needs"] == "release"
-    assert job["if"] == "inputs.publish"
+    assert set(job["needs"]) == {"release", "current"}
+    ticked = _dispatch(False, publish=True)
+    assert _truthy(_github_expression(job["if"], _guarded(ticked)))
+    assert not _truthy(_github_expression(job["if"], _guarded(ticked, current="false")))
+    assert not _truthy(_github_expression(job["if"], _guarded(_dispatch(True))))
     steps = [step.get("id") for step in job["steps"] if "id" in step]
     assert steps == ["claim", "push", "github_release"]
 

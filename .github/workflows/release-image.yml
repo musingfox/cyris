@@ -236,7 +236,7 @@ jobs:
   # steps, and deploy.yml dispatched by hand (a pin by digest) must not pass through it.
   current:
     needs: release
-    if: inputs.deploy || inputs.hosted
+    if: inputs.deploy || inputs.hosted || inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -334,8 +334,12 @@ jobs:
   # anything is pushed and the GitHub Release marks it done, so a half-failed run can
   # be re-run and a published version is never written again.
   publish:
-    needs: release
-    if: inputs.publish
+    needs: [release, current]
+    # The head only, as the deploys: an old run re-run would move `:latest` back.
+    if: >-
+      inputs.publish
+      && needs.current.outputs.current == 'true'
+      && needs.current.outputs.attempt == github.run_attempt
     runs-on: ubuntu-latest
     environment: release
     permissions:
