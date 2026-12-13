@@ -4592,6 +4592,38 @@ _CHECKS += [
         "fits-model-375",
     )
 ]
+
+
+def _label_tracking(kind: str, tag: str) -> Check:
+    """Every label the wizard shows, its step labels and its field names, tracks as the page's
+    language sets the label role (ui-language.md §3; owner, 2026-12-13): 0.1em, and 0.04em in
+    Traditional Chinese. In English the step labels keep the wizard's own 0.06em."""
+    chinese = tag != "en"
+    wanted = 0.04 if chinese else 0.1
+    return Check(
+        id="label-tracking" + ("-zh-hant" if chinese else ""),
+        fixture=kind,
+        path=f"{PAGE}#basics",
+        act="await loaded();",
+        script=f"""
+            expect(document.documentElement.lang === {json.dumps(tag)},
+              `lang: ${{document.documentElement.lang}}`);
+            const em = (el) => parseFloat(getComputedStyle(el).letterSpacing)
+              / parseFloat(getComputedStyle(el).fontSize);
+            const labels = $$(".label").filter(visible);
+            expect(labels.some((el) => el.closest(".steps"))
+              && labels.some((el) => el.matches("label")), "no step or field label shows");
+            const want = (el) => {json.dumps(chinese)} || !el.closest(".steps") ? {wanted} : 0.06;
+            const off = labels.filter((el) => Math.abs(em(el) - want(el)) > 0.002);
+            expect(!off.length, off.map((el) => `${{named(el)}} tracks ${{em(el).toFixed(3)}}em`)
+              .join(", "));
+        """,
+        # The other language's tracking.
+        sabotage=restyle(f".label {{ letter-spacing: {0.1 if chinese else 0.04}em !important; }}"),
+    )
+
+
+_CHECKS += [_label_tracking("empty", "en"), _label_tracking("zh-hant", "zh-Hant")]
 _CHECKS += [
     Check(
         id="the-buttons-are-pills-and-the-primary-is-lit",

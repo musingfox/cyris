@@ -182,7 +182,7 @@ original baseline was judged too large, and the multiplier's three steps are for
 | title | Geist 600, 18–19px, line height 1.3 | List items, source names; triage card title 26px, the archive headline card's title 22px |
 | body | Geist 400, 18px, line height 1.65, `--text-dim` | Descriptions, summaries |
 | small | Geist 400, 14px, line height 1.5, `--text-dim` | Field help, table content |
-| label | Geist Mono 500, 12px, uppercase, letter spacing 0.1em, `--text-dim` | Tabs, field names, states, section markers, the onboarding step label |
+| label | Geist Mono 500, 12px, uppercase, letter spacing 0.1em (Traditional Chinese 0.04em, by the page's `lang`, wherever the role is drawn; owner, 2026-12-13), `--text-dim` | Tabs, field names, states, section markers, the onboarding step label |
 | action | Geist 500, 13px, normal case, letter spacing 0, line height 1.5 (a primary button 600) (owner, 2026-12-06) | Buttons, the site bar's links, a segmented control's cells, a fold's summary |
 | data | Geist Mono 400, 14px, `tabular-nums`; archive dates 19px | Dates, scores, counts, URLs, commands |
 
@@ -222,7 +222,7 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 | **way** | One of two routes of equal weight that a press takes at once: the hosted Sources step's. Two buttons of one size side by side, one above the other when the row is narrow: `--bg` background, 1px `--border-strong`, `--r-card`, `--s-5` padding, a name at 18px and one small line saying what happens. Hover is `--surface`. Neither is primary |
 | **list row / table row** | The class name is `.list-row` (`.row` is taken by the digest stats card). `--s-3` top and bottom, `--s-5` left and right, rows divided by a bottom line, `--surface` on hover. Table headers use the label role on `--surface` at 70%. A table sits in its own `overflow-x: auto` container, a `--r-card` panel (owner, 2026-12-06); the interest page's tag table takes the same cells inside its panel |
 | **pill** | Geist Mono 12px, `2px 10px`, 1px `--border-strong` border, `--surface-2` background, `--r-tag`. The tour's `Demo` mark is a plain pill (§6 *tour*). The score variant has `--accent` text, an `--accent-dim` border and an `--accent-tint` background, and only a score takes it: a source's lane is a plain pill, because no lane is the positive one (§1) |
-| **state text** | Geist Mono 11px, uppercase, letter spacing 0.1em. accepted is `--accent`; pending is `--text-dim`; rejected is `--text-dim` |
+| **state text** | Geist Mono 11px, uppercase, letter spacing 0.1em (Traditional Chinese 0.04em, as the label role's). accepted is `--accent`; pending is `--text-dim`; rejected is `--text-dim` |
 | **notice** | Save results and errors: a 2px bar on the left (`--accent` or `--warn`), the matching tint background, `--r-field` corners (owner, 2026-12-06), small role, `white-space: pre-wrap`, placed beside the button that triggered it. An error message says what happened and how to fix it |
 | **destructive confirm** | No `window.confirm`. On the first press, the danger button turns into `Confirm …` in place and takes an `--warn-tint` background; only a second press within 3 seconds acts, otherwise it reverts |
 | **section marker** | The label role, preceded by a 24px × 1px `--accent` line, spaced `--s-3` |

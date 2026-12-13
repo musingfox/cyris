@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- In Traditional Chinese the label role, Geist Mono capitals, is tracked at 0.04em instead of
+  0.1em: settings tabs and field names, the wizard's step labels, a digest item's meta row, the
+  interest table's heads and the mail's labels. A page keys it on its `lang`; the mail writes it
+  by value, since a mail client drops a rule on `<html lang>`.
 - Hosted onboarding has three steps, Basics, Sources and First issue: the Votes step is gone, and
   the tour teaches voting on a digest page while the first issue is made (ADR-0097). Sources offers
   Discover from my AI tool before Pick them myself, and its confirm goes on to the first issue. A

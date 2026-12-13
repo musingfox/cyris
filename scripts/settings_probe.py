@@ -877,7 +877,46 @@ def _unset(*keys: str) -> Callable[[Fixture], None]:
     return setup
 
 
+# The label role's tracking, by the page's language (ui-language.md §3; owner, 2026-12-13):
+# 0.1em, and 0.04em in Traditional Chinese.
+LABEL_TRACKING = {"en": 0.1, "zh-Hant": 0.04}
+
+
+def _label_tracking(tag: str) -> Check:
+    """Every label the page shows, its category tabs and its field names, tracks as its language
+    sets the label role."""
+    chinese = tag != "en"
+    return Check(
+        id="label-tracking" + ("-zh-hant" if chinese else ""),
+        fixture="writable" if chinese else "readonly",
+        path="/settings#digest",
+        setup=_holding(TRADITIONAL_CHINESE) if chinese else None,
+        act="""
+            await waitFor(() => visible($('label.label[for="output-language"]')), "the fields");
+        """,
+        script=f"""
+            expect(document.documentElement.lang === {json.dumps(tag)},
+              `lang: ${{document.documentElement.lang}}`);
+            const em = (el) => parseFloat(getComputedStyle(el).letterSpacing)
+              / parseFloat(getComputedStyle(el).fontSize);
+            const labels = $$(".label").filter(visible);
+            expect(labels.some((el) => el.matches("a[data-tab]"))
+              && labels.some((el) => el.matches("label")), "no tab or field label shows");
+            const off = labels.filter((el) => Math.abs(em(el) - {LABEL_TRACKING[tag]}) > 0.002);
+            expect(!off.length, off.map((el) => `${{named(el)}} tracks ${{em(el).toFixed(3)}}em`)
+              .join(", "));
+        """,
+        # The other language's tracking.
+        sabotage=restyle(
+            ".label { letter-spacing: "
+            f"{LABEL_TRACKING['en' if chinese else 'zh-Hant']}em !important; }}"
+        ),
+    )
+
+
 CHECKS: list[Check] = [
+    _label_tracking("en"),
+    _label_tracking("zh-Hant"),
     Check(
         id="site-bar-current",
         fixture="readonly",

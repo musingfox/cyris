@@ -35,7 +35,7 @@ from css_rules import (
 )
 
 import cyris.entrypoints
-from cyris.adapters.output.email_digest import LIGHT_PALETTE, tokens
+from cyris.adapters.output.email_digest import LIGHT_PALETTE, render_digest_email, tokens
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
@@ -1147,11 +1147,64 @@ def test_every_item_title_takes_the_title_role_from_one_rule() -> None:
 def test_every_meta_row_is_one_base_rule() -> None:
     digest = _parsed("digest")
     # A sand card pins its meta row to the bottom, and nothing more (spec section 6).
-    assert sorted(key for key in digest if ".meta" in key) == [".meta", ".news-cluster > .meta"]
+    assert sorted(key for key in digest if ".meta" in key) == [
+        ".meta",
+        ".news-cluster > .meta",
+        LABEL_IN_CHINESE.replace(".label", ".meta"),
+    ]
     assert digest[".news-cluster > .meta"] == {"margin-top: auto"}
     layout = {"display: flex", "flex-wrap: wrap", "align-items: center", "gap: var(--s-3)"}
-    # A meta row speaks in the one label voice, so its type is the .label rule's, exactly.
+    # A meta row speaks in the one label voice, so its type is the .label rule's, exactly, in
+    # either tracking.
     assert digest[".meta"] == layout | digest[".label"]
+    assert digest[LABEL_IN_CHINESE.replace(".label", ".meta")] == digest[LABEL_IN_CHINESE]
+
+
+# Spec section 3, the label row (owner, 2026-12-13): Traditional Chinese tracks the label role at
+# 0.04em, by the page's language, everywhere the role is drawn.
+LABEL_IN_CHINESE = 'html[lang^="zh"] .label'
+LABEL_TRACKING = {"en": ".1em", "zh-Hant": ".04em"}
+
+
+@pytest.mark.parametrize("source", ["_components.css.j2", "style.css"])
+def test_the_label_role_tracks_traditional_chinese_tighter(source: str) -> None:
+    rules = _button_rules(source)
+    # The label role, and the state text it speaks a state in (spec §4 state text).
+    for selector in (".label", ".state"):
+        assert "letter-spacing: .1em" in rules[selector]
+        assert rules[LABEL_IN_CHINESE.replace(".label", selector)] == {"letter-spacing: .04em"}
+
+
+def test_the_raw_pages_states_track_as_the_label_role() -> None:
+    """The raw page's state badges take the shared rule, so a zh-Hant page tracks them at 0.04em."""
+    rules = _parsed("raw")
+    assert rules[LABEL_IN_CHINESE.replace(".label", ".state")] == {"letter-spacing: .04em"}
+
+
+def test_the_interest_tables_labels_track_as_the_label_role() -> None:
+    rules = parse_style_block(_source("interest"))
+    assert rules['html[lang^="zh"] .panel > table th, html[lang^="zh"] .graph-tip-data'] == {
+        "letter-spacing: .04em"
+    }
+
+
+def _email_in(tag: str) -> str:
+    content = DigestContent(
+        date="2026-01-02",
+        period="morning",
+        sources_processed=0,
+        articles_received=0,
+        articles_included=0,
+        output_language=tag,
+    )
+    return render_digest_email(content)
+
+
+@pytest.mark.parametrize("tag", sorted(LABEL_TRACKING))
+def test_the_mails_labels_track_by_its_language_by_value(tag: str) -> None:
+    """A mail client drops a rule keyed on `<html lang>`, so the mail writes it by value."""
+    rules = parse_style_block(_email_in(tag))
+    assert f"letter-spacing: {LABEL_TRACKING[tag]}" in rules[".brand, .section-tag, .meta"]
 
 
 def test_the_masthead_takes_the_digest_head_rules() -> None:
