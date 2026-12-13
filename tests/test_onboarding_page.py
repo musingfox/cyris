@@ -259,6 +259,25 @@ class TestTheFrame:
         assert re.findall(r'<section class="step" data-step="([^"]+)" hidden>', page) == STEPS
         assert 'id="o-progress">Step 1 of 4<' in page
 
+    def test_the_hosted_quiet_page_offers_the_tour_first_and_hidden_until_its_script_says(
+        self,
+    ) -> None:
+        """While the first issue is made or left for later, the quiet page's one primary opens the
+        tour over a demo issue, which comes back to the quiet page (ADR-0092)."""
+        page = render_onboarding_page(agent_import=True)
+        nav = re.search(
+            r'<section class="wait" id="o-wait" hidden>.*?<div class="opening-nav">(.*?)</div>',
+            page,
+            re.S,
+        )
+
+        controls = re.findall(r'<(?:a|button) class="btn ([^"]+)"[^>]*\bid="([^"]+)"', nav[1])
+        assert controls[0] == ("primary", "o-wait-tour")
+        link = re.search(r'<a [^>]*id="o-wait-tour"[^>]*>([^<]*)</a>', nav[1])
+        assert 'href="/tour?step=welcome&amp;from=wait" hidden' in link[0]
+        assert link[1] == "See how it works"
+        assert 'id="o-wait-tour"' not in render_onboarding_page()
+
     def test_no_step_is_a_placeholder_any_more(self, page: str) -> None:
         assert "data-coming-next" not in page
         assert "Coming next" not in page

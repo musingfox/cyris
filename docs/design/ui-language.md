@@ -32,7 +32,9 @@ page added later.
    follows the landing page's look (owner, 2026-12-06), so two things are lit or raised on purpose:
    the primary button carries `--glow-primary`, a soft accent glow that a disabled button loses, and
    a surface the page raises over its background casts `--shadow-card`: the topic, source and import dialogs, the
-   archive's latest-issue card, the triage card and onboarding's step. A resting reading surface casts
+   archive's latest-issue card, the triage card, onboarding's step, and the tour's coach and its demo
+   link's line (§4 *coach*, §6 *tour*; owner, 2026-12-13), which show only on the tour's own pages,
+   never on an issue a run wrote. A resting reading surface casts
    none, so a Topics card or a panel of rows is flat (owner, 2026-12-06). Both glow and shadow are tokens (`_tokens.css.j2`). The other glow is the digest's hover focus (§4 *Interaction*),
    whose accent glow and drop shadow mark the one item under the pointer and are gone when it leaves
    (owner, 2026-11-02).
@@ -46,7 +48,7 @@ page added later.
    segmented controls, tags, pills and the settings category list's items are pills, `--r-tag`; inputs,
    selects, notices and a story's image use `--r-field`; toggle tiles, choice lists, checklists, panels,
    tables, the stats card, the Features panel, Topics cards and the archive's headline card use
-   `--r-card`; the triage card, the topic, source and import dialogs, and onboarding's step card use `--r-step`,
+   `--r-card`; the triage card, the topic, source and import dialogs, onboarding's step card and the tour's coach use `--r-step`,
    and `--r-step-sm` below 720px (the topic dialog is the whole screen there, with no radius). Every
    radius is one of these tokens or a dot's `50%`. `--r-control` is the old control radius, which only
    the sign-in mail's button still uses (§6 *sign-in mail*): restyle that component to the tokens above
@@ -109,8 +111,10 @@ removed there, not here.
   sweep and fades, and every size it draws, are in its script
   (`adapters/output/scripts/interest_map.js`), which runs them. The topic dialog's zoom, fade, backdrop and
   touch pull (§4 *topic dialog*; owner, 2026-11-12) are the same kind of exception: their numbers live in
-  `_topic_dialog_script.html.j2`, which runs them, and the backdrop's in its rule in `digest.html.j2`. A new colour exception is
-  added to `COLOUR_EXCEPTIONS`; any other is written into this bullet.
+  `_topic_dialog_script.html.j2`, which runs them, and the backdrop's in its rule in `digest.html.j2`. The
+  tour's coach column, `min(400px, 38vw)`, and its phone sheet's most, 60% of the window, are layout
+  the owner settled on with the coach (§4 *coach*; owner, 2026-12-13), written in `static/tour.css`.
+  A new colour exception is added to `COLOUR_EXCEPTIONS`; any other is written into this bullet.
 - **`--iris: #c6ff3d` is the logo mark's colour, and the landing page alone declares it.** The landing
   page declares it in its `:root` with `--iris-plate: #07070a` (§2 *Light palette*), and light replaces
   neither, so the mark is the same colour in both themes. They stay out of the token set because the
@@ -214,9 +218,10 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 | **topic dialog** | A sand card's members, opened from the card (§6 *digest*; owner, 2026-11-12, settled on a throwaway copy of the 2026-11-12 morning issue, a planning note outside this repo). A native `<dialog>` opened with `showModal()`, one per card, after the cards in their section so hovering it never hovers a card. It is a card raised over the page (owner, 2026-12-06): `--r-step`, `--shadow-card`, `--bg-elev`, a 1px `--border-strong` edge at 75%, at most `--measure-wide` wide and the window's height less `--s-12` above and below, past which it scrolls itself; the page under it does not scroll. Its backdrop is `--bg` at 72%, with no blur. A sticky head, `--s-4` by `--s-6` with a `--border` line below, holds the topic's heading in the heading role (§3), an `h2`, and a small secondary `Close` button. The body, `--s-5` above and `--s-6` at the sides and below, holds the card's whole line in the body role, then a meta row of `N articles` and the topic's vote group, then every member of this issue's sand block as a list carrying `lang=""` (§1): each row is `--s-4` top and bottom with a `--border` line above it, its title link in the title role at 18px (an `h3`), its source names in the label role `--s-1` below, and the member's own stored excerpt, whole (at most 200 characters, §6 *digest*; an issue stored before 2026-11-17 holds 80), in the small role and `--text-dim`, `--s-2` below that and breaking an unbroken run as a Briefs summary does. A member with no stored excerpt shows no excerpt line. It holds nothing else: no pebble, no earlier issue, nothing fetched. Below 720px it is the whole screen with no edge, radius or shadow. The app's pages are dark only (§2 *Light palette*), so it has no light form. **Opening:** the card's heading text is a `<button type="button">` inside its `h3`, with `aria-haspopup="dialog"`, so Tab reaches it and Enter or Space opens it; it keeps the heading's look and turns `--accent` on hover, as a title link does. A click on any blank part of the card opens it too; a click on a vote, a link or another control does its own job, and a click that ends a text selection does nothing. Opening puts focus on `Close`. The button also carries `commandfor` and `command="show-modal"`, and `Close` `command="close"`, so a browser that has invoker commands opens and closes it without script; the script cancels those commands and runs its own, with the zoom. **Closing:** Esc, `Close`, a click that begins and ends on the backdrop, or the touch pull below. Every close zooms back into the card, then closes, and focus goes back to the card's heading button. **Zoom:** opening animates the dialog's `transform` from the clicked card's box to its own, a translate and a scale on each axis from `transform-origin: 0 0`, while its opacity goes from 0 to 1 over the first 40% and the backdrop fades with it; closing plays the same frames back into the same card, then calls `close()`. It runs 650ms both ways on `cubic-bezier(.2, .8, .2, 1)`, the hover lift's curve without its overshoot, in the Web Animations API (§2 exception; §4 *Transitions*). Esc reaches it through `cancel`, whose `preventDefault()` holds the close for the zoom; a browser that will not hold it (Chromium, for a second Esc with no activation between) closes at once. A close asked for during the opening reverses it where it is; one asked for while closing is ignored; `close` cancels whatever animation is left. Under `prefers-reduced-motion: reduce` nothing animates: it opens and closes at once. **Touch pull:** as a layer's (§4 *Interaction*, *Layers*, *Pull*), only a touch that starts with the dialog already scrolled to its bottom counts, so the gesture that scrolls it there never closes it; 160px of upward pull closes it, and leaving the bottom or lifting the finger resets it. While pulling, a zero-height sticky row on the dialog's bottom edge shows `Keep pulling to close` in the label role beside a 1px `--border-strong` line that fills `--accent` with the pull, as the layer edge's does. The wheel never closes it. **Votes:** its vote group is the card's, the same `data-story-id` and URLs, and the two move together (§4 *Interaction*, *Votes*). While it is open the layer switcher stands still (§4 *Interaction*, *Layers*). Without script, in a browser without invoker commands, the button does nothing and the members are not reachable from the page; the mail and Discord do not list them (§6 *email*). It replaced the card's `N articles` fold (`<details class="src-fold">`) on 2026-11-12 |
 | **source dialog** | A decision on a source cyris made from forwarded mail, opened from its mark on a story card (§6 *digest*; owner, 2026-11-26; ADR-0050). **Mark:** a pill in the card's meta row after its source names, `New source` for a source waiting on the reader and `Stopped` for one the reader stopped, the stopped one in `--warn` text on a `--warn` border and `--warn-tint`. Only story cards carry it. Signed out it is a plain tag. Once the page's probe admits the reader, with the gating that opens the votes, it becomes a `<button type="button">` with `aria-haspopup="dialog"`, whose hover turns its text `--text`, and takes taps over 44px as the small button does (§4 *tap area*). **Dialog:** one native `<dialog>` per page, after the story cards, opened with `showModal()` and filled from the mark that opened it. It is the topic dialog's panel and backdrop at `--measure` wide, never the whole screen, with no zoom and no pull. Its sticky head holds the source's name as the `h2`, carrying `lang=""`, and a small secondary `Close`; its body holds `N items from it in this issue` in the label role, counting every item of the issue that names the source, then one line in the body role saying what its state means (a stopped source's says that mail arriving while it is stopped is deleted and does not come back), then, when every item of the source in this issue arrived forwarded from the reader's own address, one line in the small role saying so, then the decisions its state takes: `Keep` (primary) and `Stop` (danger) for a new source, `Restore` (primary) for a stopped one, and `Stop` for one kept on this page. Opening puts focus on `Close`; Esc, `Close` or a click that begins and ends on the backdrop closes it, and focus goes back to the mark. **Deciding:** a decision closes the dialog and repaints every mark of that source at once (`Kept`, `Stopped`), then posts `{source, decision}` to `/api/vote` behind it. A source's decisions are sent one after another, so they land in the reader's order. A refusal or no answer puts the marks back to the state the door last confirmed, once no later decision of that source is still out, and shows a `notice err` after each card's meta row with the reason and a small secondary `Retry`, which gives focus to the mark before the notice goes. **Correcting:** the probe's answer lists the review each source holds, and a mark it contradicts is repainted, or hidden when the source now holds none; the page adds no mark it was not rendered with. |
 | **import dialog** | The hosted wizard's import of sources from the reader's AI tool (§6 *onboarding*; ADR-0076). The source dialog's panel and backdrop, `--s-4` from the window's sides, with a sticky head (the title, a small secondary `Close`) and a sticky foot holding its one notice and its buttons, so neither scrolls away. It shows one screen at a time, named by the head's title, which is the screen's one heading and takes focus as the screen opens. A screen says at most one sentence before what to press, but for the lanes' block on the confirm list and the connect screen's numbered steps, and has at most one primary button; what most readers never need is in one closed fold (`details.more`). The tools offered are data (`TOOLS` in `static/agent_tools.js`, which settings' AI tools category draws from too, with the same drawing of each tool's way to connect), and no other words name one. A tool whose own add dialog a link can open with the URL filled in, Claude on the web, signs in with one primary `Open …` that opens it in a new tab and copies nothing, at most three numbered steps in the tool's own button words, and the URL with a small `Copy URL` for a dialog that did not fill it (owner, 2026-12-11). No line says who may use a tool: that is the tool's rule, which changes outside Cyris (owner, 2026-12-12). A foot with nothing in it is not drawn. Opening puts focus on `Close`; Esc or `Close` closes it and focus goes back to what opened it. A click on the backdrop does not close it, because closing clears a token shown once |
+| **coach** | The tour's card (§6 *tour*; owner, 2026-12-13, settled on a throwaway prototype, branch `muster/onboarding-demo` at `282ed82a`). One `<section role="region">` named `Tour`, fixed bottom right `--s-4` from both edges, in the column the page leaves it while a tour runs (§6 *tour*), so it covers nothing a step points at; below 720px a sheet across the window's foot, `--s-2` from its sides, above the layer dock, at most 60% of the window high. It never moves elsewhere. A raised card: `--bg-elev`, a 1px `--border-strong` at 75%, `--r-step` (`--r-step-sm` below 720px), `--shadow-card`, `--s-5` inside (`--s-4` below 720px). From top to bottom: a head with the chapter in the label role and a small secondary `Leave tour` on the right; for a step of a chapter, a 1px `--border-strong` line filled `--accent` as far as the chapter has gone; the step's title, an `h2` in the title role at 19px; at most one sentence in the small role; the **task line**, the step's one action, in the small role in `--text` on a 2px `--accent` bar, drawn as a notice is but saying what to do rather than what was saved; and the actions. A step that asks the reader to do something on the page has no button but `Leave tour`: doing it moves on. A card that only informs has one primary button whose words say where it goes. The welcome card has `Start` alone. The head and the actions stay in view while what is between them scrolls; nothing is cut or ellipsized. Each step moves focus to its title (`tabindex="-1"`), which draws no ring, so a screen reader reads the step and a keyboard reader goes on from there. A wheel or a touch on the card scrolls the card and never pulls a layer. Esc leaves the tour, except in an open dialog, where it closes the dialog alone. It does not move yet, and points at nothing but by its words: the pointer and the tour's motion are still to come |
 | **way** | One of two routes of equal weight that a press takes at once: the hosted Sources step's. Two buttons of one size side by side, one above the other when the row is narrow: `--bg` background, 1px `--border-strong`, `--r-card`, `--s-5` padding, a name at 18px and one small line saying what happens. Hover is `--surface`. Neither is primary |
 | **list row / table row** | The class name is `.list-row` (`.row` is taken by the digest stats card). `--s-3` top and bottom, `--s-5` left and right, rows divided by a bottom line, `--surface` on hover. Table headers use the label role on `--surface` at 70%. A table sits in its own `overflow-x: auto` container, a `--r-card` panel (owner, 2026-12-06); the interest page's tag table takes the same cells inside its panel |
-| **pill** | Geist Mono 12px, `2px 10px`, 1px `--border-strong` border, `--surface-2` background, `--r-tag`. The score variant has `--accent` text, an `--accent-dim` border and an `--accent-tint` background, and only a score takes it: a source's lane is a plain pill, because no lane is the positive one (§1) |
+| **pill** | Geist Mono 12px, `2px 10px`, 1px `--border-strong` border, `--surface-2` background, `--r-tag`. The tour's `Demo` mark is a plain pill (§6 *tour*). The score variant has `--accent` text, an `--accent-dim` border and an `--accent-tint` background, and only a score takes it: a source's lane is a plain pill, because no lane is the positive one (§1) |
 | **state text** | Geist Mono 11px, uppercase, letter spacing 0.1em. accepted is `--accent`; pending is `--text-dim`; rejected is `--text-dim` |
 | **notice** | Save results and errors: a 2px bar on the left (`--accent` or `--warn`), the matching tint background, `--r-field` corners (owner, 2026-12-06), small role, `white-space: pre-wrap`, placed beside the button that triggered it. An error message says what happened and how to fix it |
 | **destructive confirm** | No `window.confirm`. On the first press, the danger button turns into `Confirm …` in place and takes an `--warn-tint` background; only a second press within 3 seconds acts, otherwise it reverts |
@@ -327,6 +332,7 @@ Labels (/labels): reached by its URL alone, behind the same sign-in as Settings;
 Account confirm (/account/confirm): reached by a mailed account link alone, with no sign-in; not on the site bar
 Help (/help), Privacy (/privacy), Terms (/terms): the hosted Worker's document pages, with no sign-in; linked from each other's site bar, every sign-in page, and Help from the settings page's Inbox
 Feedback (a `mailto:` to the support address): the hosted edition's alone, on the site bar of every hosted page, just before `Sign out`, and in a section of `/help` (§6 *feedback*)
+Tour (/tour): the hosted edition's demo issue (§6 *tour*), reached from the onboarding quiet page; not on the site bar
 ```
 
 - Every page has the site bar at the top; digest and raw also have the issue bar. Navigation does not go
@@ -896,8 +902,10 @@ reload on a later step must keep the reader in the wizard. The same container se
     (owner, 2026-12-09); it is hidden from assistive tech, and no other state of the page has it.
     A published issue opens by itself, or is a primary `Read it` when the import dialog is open over
     the page; a run that made none says why in one sentence, with a primary `Try again`; `Skip`, at
-    `#first-issue/later`, names the next publish hour, with a primary `Make it now`, and turns into the
-    waiting page when a run starts. One secondary
+    `#first-issue/later`, names the next publish hour, with a secondary `Make it now`, and turns into the
+    waiting page when a run starts. While the issue is made or left for later, the page's one primary
+    button, first, is `See how it works`, which opens the tour (§6 *tour*; owner, 2026-12-13); the
+    tour comes back here, where a published issue opens by itself as it does for any reader. One secondary
     button opens the import dialog.
   - **The address block (owner, 2026-12-10).** While the quiet page waits, and when a run fails or
     the first issue is left for later, one secondary block sits below the buttons: the reader's
@@ -911,6 +919,43 @@ reload on a later step must keep the reader in the wizard. The same container se
     when the address cannot be read, or there is none, the block is not drawn and nothing is said
     of it (`static/onboarding_first_issue.js`). A reload, a new tab or `/` finds the start or the run on the
     server, not in the tab (`static/onboarding_first_issue.js`).
+
+### tour
+
+The hosted edition's demo (ADR-0092; owner, 2026-12-12 and 2026-12-13): an invented issue drawn by
+the product's own digest template, with a coach (§4) that teaches the digest page, forwarding
+newsletters and connecting an AI tool, in three chapters. `/tour` is the digest page; the step is in
+the address, `?step=<id>&from=wait|settings`, so a reload resumes and nothing is stored. The build
+adds the tour to the demo issue alone (`src/cyris/entrypoints/tour_pages.py`); no template names it,
+so no issue a run wrote carries it.
+
+- **The Demo mark.** A plain `Demo` pill sits in the issue bar after the date, at all times.
+  Centred in the site bar it covered `Settings`, and in Traditional Chinese the archive link, at
+  375 and 390px (the tour probe's `tour-badge-clear-*`), so it is not there.
+- **The column.** From 720px up, while a step shows, the page leaves a column of `min(400px, 38vw)`
+  on the right, the dock, edges and reading progress stopping at it, and the coach sits in it,
+  covering nothing. Below 720px the coach is a sheet over the dock and the page scrolls clear of it.
+- **Chapter 1, the page:** a welcome card (`Start`), then Features, moved on by scrolling past the
+  layer's end, which the layers script counts as a pull (or by the dock's Skip).
+- **Leaving.** `Leave tour`, Esc and the end card's one button go back where the tour was opened:
+  the quiet page (`/onboarding#first-issue`), which opens the first issue by itself once it is
+  made, or the settings page. The tour itself never asks whether the first issue is made.
+- **What it writes.** Nothing. The page holds no vote token and no form token, its policy lets it
+  fetch only the catalog files, and a stand-in in the page (`static/tour_stub.js`) answers the
+  routes its own code calls: the probe as a signed-in reader's, a vote taken and kept nowhere. A
+  demo link, an article's or the issue bar's, opens nothing and says so for a few seconds in one
+  line raised over the page (`role="status"`, small role, `--text` on the task line's tint over
+  `--bg-elev`, opaque, a 2px `--accent` bar, `--r-field`, `--shadow-card`): in the coach's column
+  just above the coach, where no article is, and below 720px just above the sheet.
+- **The masthead in the column.** The issue title and the stats column take their sizes from the
+  page's width, not the window's, so the date stays on one line beside the stats.
+- **At 390px** nothing of the tour is hidden or cut: what does not fit scrolls inside the coach
+  with its head and its action in view (the tour probe's `tour-fits-390`).
+- **Still to come (the tour's plan, M3 to M8):** the pointer and the tour's motion; the rest of
+  chapter 1 (Topics, Briefs, a topic opened, a vote and what it does to the next issue); chapter 2
+  on a demo settings page at `/tour/settings`; chapter 3 in a panel in the coach's column; and the
+  settings page's entries that replay a chapter. Until then each of chapters 2 and 3 is one card
+  saying it comes later, with one button on, and the end card, `You're ready`, has one button back.
 
 ### interest
 
