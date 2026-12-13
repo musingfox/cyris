@@ -184,8 +184,8 @@ export class TenantDb extends DurableObject {
   // One poll of the tenant's RSS feeds into its own buffer (tenant_buffer.js), which the hourly
   // tick asks for: the feed requests are this object's invocation's, not the tick's. `ownHosts`,
   // the hosted Worker's names, are hosts no feed of the tenant's may be fetched from. A call while
-  // a poll is out shares it, so a reader's press beside the votes step's poll, or the tick's, fetches
-  // no feed twice.
+  // a poll is out shares it, so the first issue's start beside the tick's poll fetches no feed
+  // twice.
   pollRss({ ownHosts = [] } = {}) {
     this.#refuseErased();
     this.#refuseUnmigrated();
@@ -254,13 +254,13 @@ export class TenantDb extends DurableObject {
 
   // One vote the hosted Worker took from a reader whose session names this tenant, into the
   // tenant's own vote queue (tenant_votes.js); the Worker took the tenant from the session, and
-  // the object checks that the article is its own: stored, or, with `buffered`, the onboarding
-  // votes step's, in its RSS buffer (ADR-0065).
-  recordVote(vote, { buffered = false } = {}) {
+  // the object checks that the article is its own, one it stored (ADR-0039). The hosted wizard has
+  // no votes step, so no vote is on an article only the RSS buffer holds (ADR-0097).
+  recordVote(vote) {
     if (this.#erased) return { refused: ERASED_REFUSAL, status: 410 };
     const unmigrated = this.#unmigratedReason();
     if (unmigrated) return { refused: unmigrated.message, status: 503 };
-    return queueVote(this.ctx.storage, vote, { buffered });
+    return queueVote(this.ctx.storage, vote);
   }
 
   // One reading report the hosted Worker took from a page whose token names this tenant, into the

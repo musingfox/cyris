@@ -1,9 +1,10 @@
 // The onboarding wizard on the hosted Worker (ADR-0064): the page TriageServer renders from
-// onboarding.html.j2, built per catalog without the steps whose keys the operator holds
-// (scripts/build_shared_settings.py), and the routes it calls that the settings page's do not
-// answer, over the session's tenant's own object. Its settings, schedule and sources steps write
-// through the settings page's routes (hosted_shared_settings.js). No workerd-only imports: vitest
-// runs this under Node.
+// onboarding.html.j2, built per catalog without the steps whose keys the operator holds and without
+// the votes step (scripts/build_shared_settings.py, ADR-0097), and the routes it calls that the
+// settings page's do not answer, over the session's tenant's own object. The self-hosted votes
+// step's two routes, `/api/onboarding/cards` and `/votes`, are not among them (ADR-0097). Its
+// settings, schedule and sources steps write through the settings page's routes
+// (hosted_shared_settings.js). No workerd-only imports: vitest runs this under Node.
 //
 //   GET  /onboarding                    the wizard, in the catalog the tenant's output language reaches
 //   GET  /api/onboarding/headlines      the opening's sample headlines
@@ -11,9 +12,6 @@
 //                                       yet, or no source
 //   POST /api/onboarding/feed-check     {url, taken}: a feed the catalog lacks, checked and named,
 //                                       while the tenant has no issue yet
-//   POST /api/onboarding/cards          the tenant's feeds polled now, and the vote cards dealt from its buffer
-//   POST /api/onboarding/votes          {votes: [{url, vote}]}: each queued for the tenant's next run (ADR-0065)
-//                                       both while the tenant has no issue yet
 //   GET  /api/onboarding/first-issue    the first issue's key, the newest run, and the one still queued
 //   POST /run?period=P&date=D           the first issue, started: the tenant's object polls its feeds and
 //                                       then queues it in the registry, while the site shows none
@@ -33,7 +31,6 @@ import { sharedPagePolicy } from "./hosted_shared_settings.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { RUN_PERIODS } from "./router.js";
 import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
-import { pollForCards, rssFeeds } from "./onboarding_poll.js";
 import { LIVE_STATES } from "./run_queue.js";
 
 // The wizard's path at the reader site's root: the self-hosted wizard's (`ONBOARDING_PATH` in
@@ -43,8 +40,6 @@ const HEADLINES_API = "/api/onboarding/headlines";
 const FEEDS_API = "/api/onboarding/feeds";
 const FEED_CHECK_API = "/api/onboarding/feed-check";
 const FIRST_ISSUE_API = "/api/onboarding/first-issue";
-const CARDS_API = "/api/onboarding/cards";
-const VOTES_API = "/api/onboarding/votes";
 // The wizard's start of the first issue, the path the app Worker's manual run takes (router.js).
 const RUN_PATH = "/run";
 const ROUTES = {
@@ -52,8 +47,6 @@ const ROUTES = {
   [FEEDS_API]: "GET",
   [FEED_CHECK_API]: "POST",
   [FIRST_ISSUE_API]: "GET",
-  [CARDS_API]: "POST",
-  [VOTES_API]: "POST",
   [RUN_PATH]: "POST",
 };
 
@@ -64,29 +57,6 @@ export const isOnboardingApi = (path) => Object.hasOwn(ROUTES, path);
 export const ONBOARDING_ORIGIN = "onboarding";
 
 const OUTPUT_LANGUAGE = "digest.output_language";
-
-// The cards drawn from each feed and from all of them, and how far back the buffer is read: the
-// self-hosted wizard's own (`CARDS_PER_SOURCE`, `CARDS_TOTAL` and `BUFFER_DAYS` in
-// src/cyris/adapters/fetch/onboarding_cards.py), which tests/test_hosted_config.py holds this to.
-// grade A: each card is a decision the reader is asked for; the owner's numbers of 2026-10-20.
-export const CARDS_PER_SOURCE = 3;
-export const CARDS_TOTAL = 12;
-// grade A: the buffer's depth, workers/rss's RETENTION_DAYS.
-export const BUFFER_DAYS = 8;
-// How long a feed polled by the tick, or by an earlier deal, is not polled again for the cards: a
-// reader's press reaches only feeds their tenant names, and this bounds how often it makes one
-// fetch each, while a feed added since is polled at once.
-// grade A: a bound on the feed requests a reader's presses make, well under the tick's hour.
-export const CARDS_POLL_GAP_MS = 10 * 60_000;
-// A card's text, from the start of its content: `excerpt`'s length in
-// src/cyris/service_layer/degrade.py.
-// grade A: the self-hosted card's excerpt length.
-const EXCERPT_CHARS = 200;
-// How much of each drawn row's content the draw reads, markup included, to cut the excerpt from.
-// grade A: a bound on what a deal reads out of the object, twenty times the excerpt it keeps.
-const CONTENT_READ_CHARS = 4000;
-// A card's two answers, as the self-hosted wizard's (`VOTES` in triage_server.py).
-const VOTES = ["up", "down"];
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -143,7 +113,7 @@ async function feedsAnswer(t, db) {
 // catalog lacks, held to the rules the settings page's Sources tab saves one by
 // (hosted_settings_rules.js `urlRefusal`), and named by its host apart from every name the page
 // lists in `taken` and the tenant holds. Nothing is fetched: a hosted save fetches no feed
-// (ADR-0040), and the votes step's poll is what reads it first (ADR-0064). Writes nothing.
+// (ADR-0040), and the poll before the first issue's run is what reads it first. Writes nothing.
 async function checkFeed(t, request, db, ownHosts) {
   const closed = await onboardingClosed(t, db);
   if (closed) return closed;
@@ -297,111 +267,6 @@ async function startFirstIssue(t, request, { db, tenant, row, runs, ownHosts, no
   return json({ ok: true, started: true }, 202);
 }
 
-// The few entities a feed's text keeps after its markup is stripped, decoded as `html.unescape`
-// decodes them.
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
-const unescape = (text) =>
-  text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name) => {
-    if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? whole;
-    const code = name[1] === "x" || name[1] === "X" ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1));
-    return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-  });
-
-// A card's text: its content with markup dropped and entities decoded, cut as `excerpt` cuts it.
-function excerpt(content) {
-  const text = unescape(String(content ?? "").replace(/<[^>]+>/g, " ")).split(/\s+/).filter(Boolean).join(" ");
-  return text.length <= EXCERPT_CHARS ? text : `${text.slice(0, EXCERPT_CHARS).trimEnd()}…`;
-}
-
-// Each feed's oldest articles in the buffer, at most CARDS_PER_SOURCE and never more than its older
-// half, as `draw_cards` in onboarding_cards.py draws them: a voted article leaves the first issue's
-// candidates, and the newest are what that issue is for. Read in SQL, so only the drawn rows leave
-// the object; COUNTS names how many each feed holds, so a feed with none is told apart.
-const DRAWN =
-  "SELECT url, title, substr(content, 1, ?) AS content, published_at, source_name FROM (" +
-  "SELECT url, title, content, published_at, source_name, " +
-  "row_number() OVER (PARTITION BY source_name ORDER BY published_at, url) AS k, " +
-  "count(*) OVER (PARTITION BY source_name) AS n FROM articles WHERE fetched_at >= ? AND source_name IN ({names})" +
-  ") WHERE k <= min(?, n / 2) ORDER BY source_name, k";
-const COUNTS = "SELECT source_name, count(*) AS n FROM articles WHERE fetched_at >= ? AND source_name IN ({names}) GROUP BY source_name";
-
-// `POST /api/onboarding/cards` in TriageServer's shape (`_handle_post_onboarding_cards`): the
-// tenant's own feeds polled into its buffer now, by the tick's own poll and its holds
-// (TenantDb.pollRss, ADR-0057), unless each was polled in the last CARDS_POLL_GAP_MS, then the cards
-// dealt from the buffer, alternating feeds and cut at CARDS_TOTAL. A failed poll still deals from
-// what the buffer holds, and says why. Its URLs are the ones the run reads, so a vote lands on the
-// row the first issue would have used.
-async function dealCards(t, db, ownHosts, now) {
-  const closed = await onboardingClosed(t, db);
-  if (closed) return closed;
-  const feeds = rssFeeds((await db.sourceList()) ?? []);
-  if (!feeds.length) return json({ ok: true, sources: 0, cards: [], empty: [], poll_error: null });
-  let pollError = null;
-  try {
-    await pollForCards(db, ownHosts, now.getTime() - CARDS_POLL_GAP_MS);
-  } catch (error) {
-    // The poll's error can carry a feed URL with its credentials (ADR-0035): the reader gets a
-    // catalog line, and the operator's Workers Logs get the text.
-    console.warn("onboarding poll failed:", String(error?.message ?? error));
-    pollError = t("onboarding_api.poll_failed");
-  }
-  const names = feeds.map((feed) => feed.name);
-  const marks = names.map(() => "?").join(", ");
-  const from = new Date(now.getTime() - BUFFER_DAYS * 86400_000).toISOString();
-  const drawn = (await db.query(DRAWN.replace("{names}", marks), [CONTENT_READ_CHARS, from, ...names, CARDS_PER_SOURCE])).rows;
-  const counts = new Map((await db.query(COUNTS.replace("{names}", marks), [from, ...names])).rows.map((row) => [row.source_name, row.n]));
-  const columns = names.map((name) => drawn.filter((row) => row.source_name === name));
-  const cards = [];
-  for (let row = 0; row < CARDS_PER_SOURCE; row++) {
-    for (const column of columns) if (row < column.length) cards.push(column[row]);
-  }
-  return json({
-    ok: true,
-    sources: feeds.length,
-    cards: cards.slice(0, CARDS_TOTAL).map((row) => ({
-      url: row.url,
-      title: unescape(row.title ?? ""),
-      source: row.source_name,
-      excerpt: excerpt(row.content),
-      published_at: row.published_at,
-    })),
-    empty: names.filter((name) => !counts.get(name)),
-    poll_error: pollError,
-  });
-}
-
-// `POST /api/onboarding/votes` in TriageServer's shape (`_handle_post_onboarding_votes`): each
-// marked card's vote, queued in the tenant's own vote queue for its next run, which stores the card
-// from the buffer and then applies the vote by the one write rule, so the reader's press is still
-// what stamps `triaged_at` (ADR-0039, ADR-0065). A card no longer in the buffer, pruned since it
-// was dealt, is named in `missing` and the others still count; with none left, nothing is queued.
-async function recordVotes(t, request, db) {
-  const closed = await onboardingClosed(t, db);
-  if (closed) return closed;
-  const read = await bodyOf(request);
-  const votes = read.body?.votes;
-  // As many as one deal has cards: what one press of Next sends.
-  const valid =
-    Array.isArray(votes) &&
-    votes.length > 0 &&
-    votes.length <= CARDS_TOTAL &&
-    votes.every((one) => one && typeof one.url === "string" && VOTES.includes(one.vote)) &&
-    new Set(votes.map((one) => one.url)).size === votes.length;
-  if (read.refused || !valid) return refused(t("onboarding_api.votes_refused"), 400);
-  const accepted = [];
-  const rejected = [];
-  const missing = [];
-  for (const { url, vote } of votes) {
-    const answer = await db.recordVote({ url, vote }, { buffered: true });
-    if (answer.queued) (vote === "up" ? accepted : rejected).push(url);
-    else if (answer.status === 404) missing.push(url);
-    else if (answer.status === 429) return refused(t("onboarding_api.votes_full"), 429);
-    else return refused(t("onboarding_api.unreadable"), answer.status ?? 503);
-  }
-  if (!accepted.length && !rejected.length) return refused(t("onboarding_api.votes_gone"), 409, { missing });
-  return json({ ok: true, accepted, rejected, missing });
-}
-
 // `deps`: `path`, the wizard's page or one of its routes; `db`, the session's tenant's object
 // (TenantDb), and `tenant`, its id; `registryRow()`, its registry row, whose schedule the
 // first issue is dated by; `runs()`, the registry's runs of the tenant, newest first; `mail`,
@@ -431,7 +296,5 @@ export async function handleOnboarding(
   }
   const hosts = [...new Set([new URL(request.url).hostname, ...ownHosts].map((host) => host.toLowerCase()))];
   if (path === FEED_CHECK_API) return checkFeed(t, request, db, hosts);
-  if (path === CARDS_API) return dealCards(t, db, hosts, now());
-  if (path === VOTES_API) return recordVotes(t, request, db);
   return startFirstIssue(t, request, { db, tenant, row: await registryRow(), runs, ownHosts: hosts, now: now() });
 }

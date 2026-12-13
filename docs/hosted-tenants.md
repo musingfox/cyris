@@ -1505,7 +1505,10 @@ of each, `skim` or `read`, and its confirm goes on to First issue. A page left o
 `#votes`, or reloaded there, opens First issue. Picking by hand stays open until the
 tenant's first issue; First issue offers the dialog too, while the issue is made. A pick by hand is saved with the catalog's own tags
 and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
-one by, with no fetch, and named by its host. First issue dates the issue as a self-hosted wizard
+one by, with no fetch, and named by its host. The Worker does not answer the self-hosted Votes
+step's `/api/onboarding/cards` and `/api/onboarding/votes`; a vote queued on a buffered card
+before ADR-0097 is still stored from the buffer by the tenant's next run
+([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)). First issue dates the issue as a self-hosted wizard
 does, for one hour a day: today's morning issue once the tenant's hour has begun today, else
 yesterday's. Start is kept in the tenant's object, whose alarm polls the feeds unless each one's last
 poll went well, joining a poll already out, since the run reads the buffer as it stands; then it
@@ -1527,10 +1530,10 @@ closed, and, to the pilot's tenant alone (below), that an email tells when it is
 chapters 2 and 3 are a card each saying they come later.
 An issue stored whose page is not is offered as a run to try again. A reader may start
 one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
-check, cards and votes are refused too, since the settings page adds a feed and the issues take the
-votes. Skip on First issue leaves it to the tenant's next hour. Without the mark
-`?from=onboarding`, `/settings` sends a tenant with no source back to
-the wizard. The wizard's writes carry the page's form token, as the settings page's do (ADR-0060).
+check is refused too, since the settings page adds a feed. Skip on First issue leaves it to the
+tenant's next hour. Without the mark `?from=onboarding`, `/settings` sends a tenant with no source
+back to the wizard. The wizard's writes carry the page's form token, as the settings page's do
+(ADR-0060).
 
 To check it in a browser, on the trial, after a deploy that built the page:
 

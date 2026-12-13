@@ -1,10 +1,8 @@
-// The polls the onboarding wizard needs of a tenant's feeds (TenantDb.pollRss): before its vote cards
-// are dealt, and before its first issue's run is queued. No workerd-only imports: vitest runs this
-// under Node.
+// The poll the onboarding wizard needs of a tenant's feeds (TenantDb.pollRss) before its first
+// issue's run is queued. No workerd-only imports: vitest runs this under Node.
 
-// The tenant's RSS feeds among `listed` (TenantDb.sourceList), in its order: the sources a card can
-// come from, as `rss_sources` in onboarding_cards.py names them.
-export const rssFeeds = (listed) => listed.filter((source) => source.type === "rss" && source.url);
+// The tenant's RSS feeds among `listed` (TenantDb.sourceList), in its order.
+const rssFeeds = (listed) => listed.filter((source) => source.type === "rss" && source.url);
 
 // When a feed was last polled, well or not (ms), or 0 for never: its health record is what a poll
 // writes (tenant_buffer.js), stamped as that poll began.
@@ -22,9 +20,6 @@ async function pollWhile(db, ownHosts, due) {
     await db.pollRss({ ownHosts });
   }
 }
-
-// For the vote cards: every feed polled since `since` (ms). Throws what the poll does.
-export const pollForCards = (db, ownHosts, since) => pollWhile(db, ownHosts, (feed) => polledAt(feed) < since);
 
 // For the first issue's run, which reads the buffer as it stands: every feed's last poll a good one,
 // or tried again once. A poll that fails whole is logged, not thrown: the run then works from what

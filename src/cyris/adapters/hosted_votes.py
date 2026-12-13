@@ -2,15 +2,17 @@
 
 A reader's vote on a hosted page reaches the tenant's `hosted_votes` table through the hosted
 Worker (`workers/app/src/hosted_vote.js`), which takes the tenant from the reader's session and
-refuses a URL the tenant's `stored_articles` lacks, but for the onboarding wizard's votes, which
-are on cards its RSS buffer holds and no run has stored yet. The Worker only queues the vote. This
-module is the other half and the one writer of what a vote means: it stores a voted card from the
-buffer as the run's RSS read maps it, as a self-hosted wizard stores one, then hands the queue to
+refuses a URL the tenant's `stored_articles` lacks. The hosted wizard's votes step, which queued
+votes on cards its RSS buffer held and no run had stored yet, is gone (ADR-0097), but such a vote
+queued before then may still wait. The Worker only queues the vote. This module is the other half
+and the one writer of what a vote means: it stores a voted card from the buffer as the run's RSS
+read maps it, as a self-hosted wizard stores one, then hands the queue to
 `apply_promotions`, the rule `promote-sync` writes the self-hosted queue with, so the stamp on
 `triaged_at`, the topic vote and their one-click window are written by one piece of code, and a
 hosted run's similarity reads a hosted vote exactly as a self-hosted run reads a synced one.
 docs/decisions/0039-a-hosted-vote-is-queued-by-the-worker-and-applied-by-the-run.md and
-docs/decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md
+docs/decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md and
+docs/decisions/0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md
 """
 
 from __future__ import annotations
