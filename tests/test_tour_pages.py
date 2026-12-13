@@ -1,4 +1,4 @@
-"""The tour is put into a drawn digest page at one anchor each, or the build stops (ADR-0092).
+"""The tour is put into a drawn digest page at one anchor each, or the build stops (ADR-0093).
 
 `tour_pages._dress` adds the tour's catalog file, stylesheet and stand-in to the head, the notice
 for words that fail to load to the body, the Demo pill to the issue bar after the date and the page

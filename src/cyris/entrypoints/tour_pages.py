@@ -1,4 +1,4 @@
-"""The tour's demo pages, drawn by the product's own renderers from an invented issue (ADR-0092).
+"""The tour's demo pages, drawn by the product's own renderers from an invented issue (ADR-0093).
 
 The hosted Worker serves them at `/tour` to a reader waiting for their first issue; it runs no
 Python, so `scripts/build_shared_settings.py` renders them here, once per UI catalog, into

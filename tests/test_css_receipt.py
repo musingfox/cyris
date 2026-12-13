@@ -1592,7 +1592,7 @@ def test_the_onboarding_probe_sets_every_runtime_setting():
     assert onboarding_probe.PROBE_VALUES["notify.discord_webhook_url"] == ""
 
 
-# The checks `scripts/tour_probe.py` must carry (ADR-0092): the walk from the waiting page's link to
+# The checks `scripts/tour_probe.py` must carry (ADR-0093): the walk from the waiting page's link to
 # the end and back, the stories step moved on by a scroll past the layer's end, no request leaving
 # the page's stand-in, the page fitting a phone in each catalog, and the Demo pill covering none of
 # the site bar's links at 375 and 390px, the demo link's line opaque and in the coach's column, and

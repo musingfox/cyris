@@ -1,4 +1,4 @@
-// The tour over the demo pages (UI spec §6 tour, §4 coach; ADR-0092). The build adds it to the demo
+// The tour over the demo pages (UI spec §6 tour, §4 coach; ADR-0093). The build adds it to the demo
 // issue alone (src/cyris/entrypoints/tour_pages.py); no template names it, so no issue a run wrote
 // carries it. The step is in the address, `?step=<id>&from=wait|settings`, so a reload resumes and
 // nothing is stored. Leaving, or the end card's one button, goes back where the tour was opened:

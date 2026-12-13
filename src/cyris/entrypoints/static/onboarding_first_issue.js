@@ -5,7 +5,7 @@
 // hash #first-issue/later names. Beside the wait, but not in an issue's done state, it shows the
 // reader's newsletter address from GET /api/inbox, and leaves the block out when that gives none.
 // While the issue is made or left for later, its primary opens the tour over a demo issue (/tour,
-// ADR-0092), which comes back here, where a published issue opens by itself as ever.
+// ADR-0093), which comes back here, where a published issue opens by itself as ever.
 // Only the hosted page has it; on any other this module does nothing.
 import { t } from "./i18n.js";
 import { read } from "./onboarding_agent.js";
@@ -26,7 +26,7 @@ const QUIET = ["starting", "running", "failed", "later", "done"];
 const WAITING = ["starting", "running"];
 // What a run begun elsewhere, by the tick or another tab, can still change.
 const WATCHED = [...WAITING, "failed", "later"];
-// When the page offers the tour (ADR-0092): while there is time to spend before the issue.
+// When the page offers the tour (ADR-0093): while there is time to spend before the issue.
 const TOURED = [...WAITING, "later"];
 
 // `expired` is the error a lapsed session reads as; `startRun(period, date)` posts the run and

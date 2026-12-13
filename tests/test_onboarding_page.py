@@ -263,7 +263,7 @@ class TestTheFrame:
         self,
     ) -> None:
         """While the first issue is made or left for later, the quiet page's one primary opens the
-        tour over a demo issue, which comes back to the quiet page (ADR-0092)."""
+        tour over a demo issue, which comes back to the quiet page (ADR-0093)."""
         page = render_onboarding_page(agent_import=True)
         nav = re.search(
             r'<section class="wait" id="o-wait" hidden>.*?<div class="opening-nav">(.*?)</div>',

@@ -1,4 +1,4 @@
-// The demo page's stand-in for the routes its own code calls (ADR-0092). A classic script, first in
+// The demo page's stand-in for the routes its own code calls (ADR-0093). A classic script, first in
 // the page's head, so it is in place before the page's inline scripts run: the capability probe
 // asks GET /api/vote as the page is parsed, which a module, run only after parsing, would miss.
 // The page holds no vote token and no form token, and its policy lets it fetch only /static/i18n/,

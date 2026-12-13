@@ -55,7 +55,7 @@ from css_computed import find_browser  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
 STYLE = Path(cyris.entrypoints.__file__).parent / "static" / "style.css"
-# The tour's sheet, which the build adds to its demo issue alone (ADR-0092).
+# The tour's sheet, which the build adds to its demo issue alone (ADR-0093).
 TOUR_STYLE = STYLE.with_name("tour.css")
 WEBSITE = REPO / "website" / "index.html"
 

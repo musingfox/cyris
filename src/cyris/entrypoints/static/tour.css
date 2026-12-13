@@ -1,4 +1,4 @@
-/* The tour over the demo issue (UI spec §6 tour, §4 coach; ADR-0092). Every colour, radius, space
+/* The tour over the demo issue (UI spec §6 tour, §4 coach; ADR-0093). Every colour, radius, space
    and type size is the page's own token; the build adds this sheet to the demo page alone, never to
    an issue a run wrote. Nothing here moves: the tour's motion is a later milestone's, by script. */
 

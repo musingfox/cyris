@@ -1,4 +1,4 @@
-"""The tour's demo pages built into the hosted Worker are the ones the renderers draw (ADR-0092).
+"""The tour's demo pages built into the hosted Worker are the ones the renderers draw (ADR-0093).
 
 `scripts/build_shared_settings.py` writes `workers/app/src/tour.build.json`: each catalog's demo
 issue, `HtmlDigestWriter.render`'s page with the tour added by `tour_pages.render_tour_digest`, the
