@@ -70,3 +70,31 @@ def test_a_date_that_is_not_a_real_yyyy_mm_dd_is_refused(
     assert result.exit_code == 2
     assert "--date must be a real YYYY-MM-DD date" in result.output
     assert started == []
+
+
+def test_the_workers_catch_up_reaches_the_run(tmp_path: Path, started: list) -> None:
+    result = _run(tmp_path, "--period", "evening", "--date", "2026-10-19", "--catch-up")
+
+    assert result.exit_code == 0, result.output
+    [options] = started
+    assert (options.date, options.period, options.catch_up) == ("2026-10-19", "evening", True)
+
+
+def test_a_manual_run_is_no_catch_up(tmp_path: Path, started: list) -> None:
+    result = _run(tmp_path, "--period", "evening", "--date", "2026-10-19")
+
+    assert result.exit_code == 0, result.output
+    assert started[0].catch_up is False
+
+
+@pytest.mark.parametrize(
+    "extra", [["--period", "evening"], ["--if-due"], ["--dry-run", "--date", "2026-10-19"]]
+)
+def test_a_catch_up_without_a_named_issue_is_refused(
+    tmp_path: Path, started: list, extra: list[str]
+) -> None:
+    result = _run(tmp_path, *extra, "--catch-up")
+
+    assert result.exit_code == 2
+    assert "--catch-up needs --period and --date" in result.output
+    assert started == []

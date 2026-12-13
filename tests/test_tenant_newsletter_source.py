@@ -381,10 +381,15 @@ async def test_a_sender_no_source_could_be_made_for_is_held_as_before() -> None:
 
 async def test_a_tenant_at_the_policys_source_cap_gets_no_new_source() -> None:
     gateway = FakeGateway("alpha")
-    cap = hosted_policy()["max_sources"]
+    cap = hosted_policy()["max_newsletter_sources"]
     assert cap > MAX_NEW_SOURCES_PER_RUN
     full = {
-        f"feed{i}": SourceConfig(name=f"feed{i}", url=f"https://f{i}.example/rss")
+        f"held{i}@x.example": SourceConfig(
+            name=f"held{i}@x.example",
+            type="newsletter",
+            lane=Lane.READ,
+            email_match=f"from:held{i}@x.example",
+        )
         for i in range(cap)
     }
     _queue(gateway, [_issue("nl:1", sender="writer@else.example")])
@@ -401,7 +406,7 @@ async def test_a_tenant_at_the_policys_source_cap_gets_no_new_source() -> None:
 
 async def test_stopped_sources_hold_no_place_under_the_policys_source_cap() -> None:
     gateway = FakeGateway("alpha")
-    cap = hosted_policy()["max_sources"]
+    cap = hosted_policy()["max_newsletter_sources"]
     stopped = {
         f"spam{i}@x.example": SourceConfig(
             name=f"spam{i}@x.example",
@@ -452,9 +457,18 @@ async def test_a_tenant_gets_a_new_source_only_while_under_the_policys_cap(
     over_cap: int, gets_one: bool
 ) -> None:
     gateway = FakeGateway("alpha")
-    held = hosted_policy()["max_sources"] + over_cap
-    feeds = {
+    held = hosted_policy()["max_newsletter_sources"] + over_cap
+    # Feeds are capped apart, so however many are held they take no newsletter's place.
+    sources = {
         f"feed{i}": SourceConfig(name=f"feed{i}", url=f"https://f{i}.example/rss")
+        for i in range(hosted_policy()["max_sources"])
+    } | {
+        f"held{i}@x.example": SourceConfig(
+            name=f"held{i}@x.example",
+            type="newsletter",
+            lane=Lane.READ,
+            email_match=f"from:held{i}@x.example",
+        )
         for i in range(held)
     }
     _queue(gateway, [_issue("nl:1", sender="writer@else.example")])
@@ -462,7 +476,7 @@ async def test_a_tenant_gets_a_new_source_only_while_under_the_policys_cap(
 
     await _source(
         _client("alpha", gateway), create_source=lambda s: made.append(s) or True
-    ).fetch_articles(AFTER, BEFORE, feeds)
+    ).fetch_articles(AFTER, BEFORE, sources)
 
     assert [s.name for s in made] == (["writer@else.example"] if gets_one else [])
 

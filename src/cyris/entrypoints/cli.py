@@ -386,12 +386,23 @@ def run(
             help="Issue date, YYYY-MM-DD; default today in the deployment's timezone",
         ),
     ] = None,
+    catch_up: Annotated[
+        bool,
+        typer.Option(
+            "--catch-up",
+            help="The Worker's catch-up of a digest hour with no ok run: an issue of --date "
+            "already saved is finished from what was saved, not made again",
+        ),
+    ] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging")] = False,
 ) -> None:
     """Run the full pipeline: fetch, score, route, and digest."""
     _refuse_as_operator("run")
     if output is not None and not dry_run:
         _usage_error("--output is only available with --dry-run")
+    if catch_up and (date is None or if_due or dry_run):
+        # The Worker names the missed hour's issue; `--if-due` has its own catch-up.
+        _usage_error("--catch-up needs --period and --date, without --if-due or --dry-run")
     if date is not None:
         # The tick dates its issue by the clock it fires on; naming another
         # date is a manual run's choice, such as the onboarding's first issue.
@@ -466,7 +477,7 @@ def run(
             date = now.strftime("%Y-%m-%d")
 
     if dry_run or cfg.app.store.is_cloudflare:
-        _run_pipeline(cfg, period, dry_run, force, date, output, if_due)
+        _run_pipeline(cfg, period, dry_run, force, date, output, if_due, catch_up)
         return
 
     # A local install's server and its scheduler each start runs on one file, with no
@@ -506,7 +517,7 @@ def run(
                 f"`cyris run --period {period}` makes it again."
             )
             return
-        _run_pipeline(cfg, period, dry_run, force, date, output, if_due)
+        _run_pipeline(cfg, period, dry_run, force, date, output, if_due, catch_up)
     finally:
         os.close(lock)
 
@@ -568,6 +579,7 @@ def _run_pipeline(
     date: str | None,
     output: Path | None,
     if_due: bool,
+    catch_up: bool = False,
 ) -> None:
     from cyris.bootstrap import build_deps
     from cyris.service_layer.run_digest import RunOptions, RunReport, run_digest
@@ -580,7 +592,7 @@ def _run_pipeline(
         if not dry_run:
             _alert_could_not_start(cfg, e, scheduled=if_due, period=period)
         raise
-    options = RunOptions(period=period, dry_run=dry_run, force=force, date=date)
+    options = RunOptions(period=period, dry_run=dry_run, force=force, date=date, catch_up=catch_up)
 
     # The Container stops a run with SIGTERM, whose default kills the process
     # without unwinding — `run_digest`'s `finally`, which records the run, would

@@ -6,6 +6,10 @@ decision-makers: ""
 
 # A hosted tenant edits its settings and sources on a page the hosted Worker renders
 
+> Superseded in part by [ADR-0090](0090-a-hosted-tenants-newsletter-sources-are-capped-apart-from-its-feeds.md)
+> (2026-12-12): the cap of 30 sources with newsletters counted is history. Feeds and newsletter
+> sources are capped apart.
+
 > Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the settings JSON also takes the account writes, and refuses every route while the tenant's deletion is pending.
 
 > Amended by [ADR-0060](0060-a-hosted-tenant-has-one-reader-and-its-sign-in-shares-nothing-with-another.md)

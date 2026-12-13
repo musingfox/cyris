@@ -20,6 +20,7 @@ const holdUnmatched = (TENANT_DB, tenant, sender, at) =>
   ]);
 import { tenantRegistry } from "../src/tenant_registry.js";
 import CASES from "./newsletter_source_cases.json";
+import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import { namespace, registryNamespace } from "./sql_storage.js";
 import { HOSTS, originFor } from "./hosts.js";
 
@@ -559,6 +560,28 @@ describe("the operator's newsletter-source route", () => {
     expect(taken.status).toBe(409);
     expect(await taken.json()).toEqual({ error: "Hacker News is already a rss source" });
     expect(sourceRows("alpha")).toEqual([]);
+  });
+
+  it("adds no newsletter source past the cap, nor restores a stopped one by rewriting it", async () => {
+    await call("POST", "/hosted/tenants/alpha/register");
+    await call("POST", "/hosted/tenants/alpha/seed");
+    const db = bound.TENANT_DB.getByName("alpha");
+    const { query } = CASES.written[0];
+    await add("alpha", query);
+    const fill = () => {
+      for (let i = db.query("SELECT count(*) AS n FROM sources WHERE type = 'newsletter' AND coalesce(json_extract(config, '$.review'), '') != 'declined'").rows[0].n; i < POLICY.max_newsletter_sources; i++) {
+        db.query("INSERT INTO sources (name, url, type, config) VALUES (?, NULL, 'newsletter', '{}')", [`held ${crypto.randomUUID()}`]);
+      }
+    };
+    fill();
+
+    expect((await add("alpha", query)).status).toBe(200);
+    const over = await add("alpha", { name: "One more", from: "more@news.example" });
+    expect(over.status).toBe(409);
+    db.setSourceReview(query.name, "declined");
+    fill();
+    expect((await add("alpha", query)).status).toBe(409);
+    expect(sourceRows("alpha").find((row) => row.name === query.name)?.config.review).toBe("declined");
   });
 
   it("gives two tenants the same newsletter source, and one issue reaches both their queues", async () => {

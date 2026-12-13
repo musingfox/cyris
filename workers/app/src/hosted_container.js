@@ -114,7 +114,9 @@ export class TenantContainer extends DurableObject {
   // One run of this tenant's digest: `period` names it, as POST /run?period= does, and `date`,
   // checked by the caller, names the issue's date. The registry's run queue, the one caller,
   // names both, so a run that waited past its hour still makes its issue (ADR-0032), and `run`,
-  // `{ id, attempt }`, the row and start this is, which its stop report names.
+  // `{ id, attempt }`, the row and start this is, which its stop report names. `catchUp`, set only
+  // for the queue's catch-up of a digest hour with no ok run, tells the run to finish an issue a
+  // cut run saved rather than make it again (CYRIS_RUN_CATCH_UP, docker/entrypoint.sh).
   // Only an active tenant of the registry is started, whoever asks: the queue asks the registry
   // first, and this asks again so no other path can start an unregistered one.
   // A start that throws is rethrown, and is the run queue's to tell: the queue holds every start it
@@ -123,7 +125,7 @@ export class TenantContainer extends DurableObject {
   // tells the operator itself only when the registry cannot say it holds the start, as when it
   // cannot be read, since then nothing else will. A tenant the registry does not hold as active is
   // a refusal, not a failed run, and alerts nobody.
-  async startRun({ period, date, run } = {}) {
+  async startRun({ period, date, run, catchUp = false } = {}) {
     if (!TENANT.test(this.tenant ?? "")) throw new Error(`not a tenant's run container: ${this.tenant}`);
     let registered;
     let members;
@@ -142,6 +144,7 @@ export class TenantContainer extends DurableObject {
       const envVars = hostedContainerEnv(this.env, this.tenant, members);
       if (period) envVars.CYRIS_RUN_PERIOD = period;
       if (date) envVars.CYRIS_RUN_DATE = date;
+      if (catchUp) envVars.CYRIS_RUN_CATCH_UP = "1";
       const named = run ? { id: run.id, attempt: run.attempt } : undefined;
       return { started: await this.lifecycle.start(envVars, named), tenant: this.tenant };
     } catch (error) {

@@ -66,6 +66,7 @@ const REFUSALS = {
   url_local: (t, v) => t("hosted_settings.refused_url_local", v),
   url_service: (t, v) => t("hosted_settings.refused_url_service", v),
   source_cap: (t, v) => t("hosted_settings.refused_source_cap", v),
+  newsletter_cap: (t, v) => t("hosted_settings.refused_newsletter_cap", v),
   source_taken: (t, v) => t("hosted_settings.refused_source_taken", v),
 };
 export const REFUSAL_REASONS = Object.freeze(Object.keys(REFUSALS));
@@ -82,6 +83,7 @@ export const STATUS = {
   too_large: 413,
   not_seeded: 409,
   source_cap: 409,
+  newsletter_cap: 409,
   source_taken: 409,
   source_missing: 404,
 };

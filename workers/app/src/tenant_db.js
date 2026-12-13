@@ -12,7 +12,7 @@ import FIELDS from "../../../src/cyris/settings_fields.json";
 import { dumpObject, restoreObject } from "./sqlite_dump.js";
 import { NEWEST_SAVED_FIRST, PUBLISHED_ISSUES, oldIssuePages } from "./hosted_pages.js";
 import { SETTING_ADD, SETTING_UPSERT, SOURCE_UPSERT, stamp } from "./hosted_seed.js";
-import { COUNTED_SOURCES, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE, addressKey, distinctName } from "./hosted_settings_rules.js";
+import { COUNTED_FEEDS, COUNTED_NEWSLETTERS, POLICY, SCHEDULE_KEY, TIMEZONE_KEY, WRITABLE, addressKey, distinctName } from "./hosted_settings_rules.js";
 import { pollForRun } from "./onboarding_poll.js";
 import { pollTenantBuffer } from "./tenant_buffer.js";
 import { storeNewsletter } from "./tenant_inbound.js";
@@ -384,7 +384,7 @@ export class TenantDb extends DurableObject {
     return storage.transactionSync(() => {
       const held = storage.sql.exec("SELECT url, type, config FROM sources WHERE name = ?", row.name).toArray()[0];
       if (held && held.type !== row.type) return { refused: "source_taken", status: 409 };
-      if (!held && storage.sql.exec(COUNTED_SOURCES).one().n >= cap) {
+      if (!held && storage.sql.exec(COUNTED_FEEDS).one().n >= cap) {
         return { refused: "source_cap", status: 409 };
       }
       const config = { ...(held ? stored(held.config) : {}), ...row.config };
@@ -440,7 +440,7 @@ export class TenantDb extends DurableObject {
           byAddress.set(key, name);
           added.push({ index, name, url: item.url, config: item.config });
         }
-        const counted = storage.sql.exec(COUNTED_SOURCES).one().n;
+        const counted = storage.sql.exec(COUNTED_FEEDS).one().n;
         if (added.length && counted + added.length > cap) return { refused: "source_cap", status: 409, held: counted, asked: added.length };
         for (const source of added) {
           storage.sql.exec("INSERT INTO sources (name, url, type, config) VALUES (?, ?, 'rss', ?)", source.name, source.url, JSON.stringify(source.config));
@@ -472,7 +472,12 @@ export class TenantDb extends DurableObject {
     const held = sql.exec("SELECT type, config FROM sources WHERE name = ?", name).toArray()[0];
     if (!held) return { changed: 0 };
     if (held.type !== "newsletter") return { refused: "not_newsletter", status: 400 };
-    const config = { ...(stored(held.config) ?? {}), review };
+    const was = stored(held.config) ?? {};
+    // A restore takes a place under the cap again (ADR-0050).
+    if (was.review === "declined" && review !== "declined" && sql.exec(COUNTED_NEWSLETTERS).one().n >= POLICY.max_newsletter_sources) {
+      return { refused: "newsletter_cap", status: 409 };
+    }
+    const config = { ...was, review };
     sql.exec("UPDATE sources SET config = ? WHERE name = ?", JSON.stringify(config), name);
     return { changed: 1 };
   }

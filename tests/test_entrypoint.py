@@ -387,7 +387,7 @@ class TestRunRolePassesTheManualRunsChoice:
     def _run_args(self, tmp_path: Path, extra_env: dict[str, str]) -> list[str]:
         env, calls = _stubbed_env(tmp_path, "run", "exit 0", "exit 0")
         _stub(tmp_path / "bin", "cyris", f"echo \"cyris $*\" >> '{calls}'")
-        for name in ("CYRIS_RUN_PERIOD", "CYRIS_RUN_DATE"):
+        for name in ("CYRIS_RUN_PERIOD", "CYRIS_RUN_DATE", "CYRIS_RUN_CATCH_UP"):
             env.pop(name, None)
         env.update(extra_env)
         subprocess.run(["sh", str(ENTRYPOINT)], env=env, cwd=tmp_path, check=True)
@@ -405,6 +405,18 @@ class TestRunRolePassesTheManualRunsChoice:
         assert self._run_args(tmp_path, {"CYRIS_RUN_PERIOD": "morning"}) == [
             "cyris run --period morning"
         ]
+
+    def test_the_workers_catch_up_reaches_the_run(self, tmp_path: Path) -> None:
+        runs = self._run_args(
+            tmp_path,
+            {
+                "CYRIS_RUN_PERIOD": "evening",
+                "CYRIS_RUN_DATE": "2026-10-19",
+                "CYRIS_RUN_CATCH_UP": "1",
+            },
+        )
+
+        assert runs == ["cyris run --period evening --date 2026-10-19 --catch-up"]
 
     def test_the_tick_asks_the_schedule_and_never_names_a_date(self, tmp_path: Path) -> None:
         runs = self._run_args(tmp_path, {"CYRIS_RUN_DATE": "2026-10-19"})

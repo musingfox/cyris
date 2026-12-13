@@ -675,3 +675,20 @@ describe("the registry's schedule columns", () => {
     expect(REGISTRY_SCHEMA).toContain("CREATE TABLE IF NOT EXISTS runs");
   });
 });
+
+describe("the registry's runs column for a lost run's retry", () => {
+  it("is added to a runs table created before it, which keeps its rows, each retrying nothing", () => {
+    const sql = sqlStorage();
+    sql.exec(
+      "CREATE TABLE runs (id INTEGER PRIMARY KEY AUTOINCREMENT, tenant_id TEXT NOT NULL, period TEXT NOT NULL, " +
+        "date TEXT NOT NULL, origin TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, " +
+        "queued_at TEXT NOT NULL, started_at TEXT, ended_at TEXT, outcome TEXT)",
+    );
+    sql.exec("INSERT INTO runs (tenant_id, period, date, origin, state, queued_at) VALUES ('alpha', 'morning', '2026-11-20', 'tick', 'done', 'then')");
+
+    new TenantRegistry({ storage: alarmStorage(sql) }, {});
+
+    expect(sql.exec("SELECT origin, retry_of FROM runs").toArray().map((row) => ({ ...row }))).toEqual([{ origin: "tick", retry_of: null }]);
+    expect(() => new TenantRegistry({ storage: alarmStorage(sql) }, {})).not.toThrow();
+  });
+});

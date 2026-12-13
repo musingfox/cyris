@@ -1091,7 +1091,7 @@ async function arrange(tenant, { rows = [], feed_health: health = [], articles =
   const db = dbOf(tenant);
   for (const table of ["sources", "feed_health", "stored_articles"]) await db.query(`DELETE FROM ${table}`);
   for (const row of rows) await put(db, row);
-  for (let n = 1; fill && (await sourceRows(tenant)).length < SOURCES.max_sources.hosted; n++) {
+  for (let n = 1; fill && (await sourceRows(tenant)).filter((row) => row.type === "rss").length < SOURCES.max_sources.hosted; n++) {
     await put(db, { name: `Filler ${n}`, type: "rss", url: `https://filler${n}.example/feed`, config: { lane: "skim" } });
   }
   for (const row of health) {

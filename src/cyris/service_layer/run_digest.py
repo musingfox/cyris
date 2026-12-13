@@ -54,6 +54,11 @@ class RunOptions:
     # publish hours are still to come. None dates it today in the deployment's
     # timezone when the pipeline writes it.
     date: str | None = None
+    # Set only by the Worker's catch-up of a digest hour with no ok run. Its issue already
+    # saved means a run was cut after the save: this run finishes that one from what it
+    # saved (`_finish_saved_issue`) instead of making the issue again over what arrived
+    # since. No saved issue, a dry run or a rerun: a full run, as without it.
+    catch_up: bool = False
 
 
 @dataclass
@@ -128,6 +133,14 @@ def _with_archive(deps: "Deps", pages: dict[str, str], *, lead) -> dict[str, byt
     return {**{path: html.encode("utf-8") for path, html in pages.items()}, **assets}
 
 
+def _recorded_rows(deps: "Deps", key: tuple[str, str]) -> list[StoredArticle]:
+    """The stored rows of `key`'s recorded inputs, in the order the run was given them,
+    each as its state is now. A recorded URL whose row is gone is skipped."""
+    urls = deps.digest_input_store.load(*key) or []
+    by_url = {a.url: a for a in deps.store.get_by_urls(urls)}
+    return [by_url[url] for url in urls if url in by_url]
+
+
 def _raw_page_for(deps: "Deps", key: tuple[str, str], stored) -> tuple[bool, dict[str, str]]:
     """The raw page of a republished issue, rebuilt from its recorded inputs.
 
@@ -138,9 +151,7 @@ def _raw_page_for(deps: "Deps", key: tuple[str, str], stored) -> tuple[bool, dic
     if not stored.raw_page or deps.digest_input_store is None:
         return False, {}
     try:
-        urls = deps.digest_input_store.load(*key) or []
-        by_url = {a.url: a for a in deps.store.get_by_urls(urls)}
-        rows = [by_url[url] for url in urls if url in by_url]
+        rows = _recorded_rows(deps, key)
         if not rows:
             return False, {}
         writer = deps.html_writer
@@ -203,7 +214,8 @@ def _republish_missing(deps: "Deps", summary: dict, *, chooses_no_llm: bool) -> 
     again; the issue survives as its D1 `digests` row, and its raw page is rebuilt
     from the `digest_inputs` row when one exists. A run killed between the save and
     the states left its articles pending: its issue is published here all the same,
-    and a later run digests those articles again. A hosted tenant restored from an
+    and a later run digests those articles again, unless the Worker's catch-up has
+    finished it first (`_finish_saved_issue`). A hosted tenant restored from an
     export holds none of the older issues' pages that export left out (ADR-0066),
     so its first run publishes them all here. An issue whose stored content no longer
     reads, such as one saved before `DigestContent` changed, is named in
@@ -541,6 +553,175 @@ def _worker_domain(deps: "Deps") -> str:
     return hosts[0] if hosts else ""
 
 
+def _published_url(deps: "Deps", content, slug: str) -> str:
+    """The online URL of `content`'s issue, published as `slug`.
+
+    Cloudflare Pages serves the extensionless clean URL; a hosted tenant's site its reader
+    URL (`Deps.issue_path`).
+    """
+    promote = deps.cfg.app.promote
+    host = promote.custom_domain or _worker_domain(deps)
+    if not host:
+        return f"https://{promote.pages_project}.pages.dev/{slug}"
+    path = (
+        deps.issue_path(content.date, content.period) if deps.issue_path is not None else f"/{slug}"
+    )
+    return f"https://{host}{path}"
+
+
+async def _notify(
+    deps: "Deps",
+    content,
+    summary: dict,
+    *,
+    digest_url: str,
+    publish_failed: bool,
+    raw_page: bool,
+    degraded: bool,
+) -> None:
+    """The issue's Discord message, and its mail: kept for the hosted Worker, or sent."""
+    notify = deps.cfg.app.notify
+
+    def stage():
+        return timed(summary["stage_seconds"], "notify")
+
+    if not notify.discord_webhook_url:
+        # A run that notifies nobody looks exactly like a run that notified
+        # everybody, from the log. Say which one it was.
+        logger.info("No Discord webhook configured — skipping the digest notification")
+
+    with stage():
+        summary["discord_notification"] = await deps.send_discord(
+            notify.discord_webhook_url,
+            content,
+            digest_url=digest_url,
+            publish_failed=publish_failed,
+            degraded=degraded,
+        )
+
+    if deps.keep_digest_mail is not None:
+        with stage():
+            summary["mail_notification"] = await deps.keep_digest_mail(
+                content,
+                digest_url=digest_url,
+                publish_failed=publish_failed,
+                raw_page=raw_page,
+                degraded=degraded,
+            )
+    elif not notify.email_to:
+        logger.info("No email address configured — skipping the digest mail")
+        summary["mail_notification"] = {"status": "skipped"}
+    elif deps.send_email is None:
+        missing = "CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is missing"
+        logger.warning("An email address is set, but %s, so no mail can be sent", missing)
+        summary["mail_notification"] = {"status": "failed", "reason": missing}
+    else:
+        with stage():
+            summary["mail_notification"] = await deps.send_email(
+                notify.email_to,
+                notify.email_from,
+                content,
+                digest_url=digest_url,
+                publish_failed=publish_failed,
+                raw_page=raw_page,
+                degraded=degraded,
+            )
+
+
+async def _finish_saved_issue(deps: "Deps", summary: dict, stored) -> RunReport:
+    """The steps a cut run left after saving its issue, done from what it saved; no LLM call.
+
+    The saved issue lists only the URLs it accepted, so those alone are marked: every other
+    recorded input keeps its state, and one still pending is judged by a later run. The
+    issue is published over whatever the cut run published, its raw page rebuilt from its
+    recorded inputs as a republish does, and the reader is notified, again if the cut run
+    already had: a duplicate is the price, a missing message is not. The `ok` row the
+    caller records is what stops the next tick catching the hour up once more.
+    """
+    content = stored.content
+    key = (content.date, content.period)
+    summary["finished_saved_issue"] = True
+    progress = deps.on_progress
+    progress(f"Finishing the {content.date} {content.period} issue a cut run saved.")
+
+    def stage(name: str):
+        return timed(summary["stage_seconds"], name)
+
+    accepted = {url: (ArticleState.ACCEPTED, None) for url in digest_urls(content)}
+    with stage("persist"):
+        updated_count = deps.store.update_states(accepted, digest_date=content.date)
+    logger.info("Updated states for %d articles", updated_count)
+
+    degraded = is_degraded_run(
+        content.usage,
+        chooses_no_llm=deps.cfg.app.llm_provider.chooses_no_llm,
+        ai_paused=content.ai_paused is not None,
+    )
+    summary["degraded"] = degraded
+    summary["received"] = content.articles_received
+    summary["included"] = content.articles_included
+
+    report = RunReport(status="ok")
+    digest_url = ""
+    publish_failed = False
+    raw_page = False
+    writer = deps.html_writer
+    if writer is not None:
+        filename = writer.digest_filename(*key)
+        slug = Path(filename).stem
+        if deps.publish_site is not None:
+            published = False
+            try:
+                with stage("render"):
+                    raw_page, extra = _raw_page_for(deps, key, stored)
+                    page = writer.render(content, raw_page=raw_page, degraded=degraded)
+                    pages = _with_archive(deps, {f"/{filename}": page, **extra}, lead=content)
+                with stage("publish"):
+                    published = deps.publish_site(pages, slug)
+                report.html_path = Path(filename)  # published, not written
+            except Exception as e:
+                logger.error("Failed to publish the HTML digest: %s", e)
+            if published:
+                report.slug = slug
+                digest_url = _published_url(deps, content, slug)
+            else:
+                publish_failed = True
+        else:
+            # Own try/except, as the run's: a broken raw page must not cost the digest page.
+            if stored.raw_page and deps.digest_input_store is not None:
+                try:
+                    with stage("render"):
+                        rows = _recorded_rows(deps, key)
+                        if rows:
+                            writer.write_raw(
+                                *key, rows, content.output_language, started_at=content.started_at
+                            )
+                            raw_page = True
+                except Exception as e:
+                    logger.error("Failed to write raw HTML page: %s", e)
+            try:
+                with stage("render"):
+                    report.html_path = writer.write(content, raw_page=raw_page, degraded=degraded)
+                progress(f"HTML digest written to {report.html_path}")
+            except Exception as e:
+                logger.error("Failed to write HTML digest: %s", e)
+            if report.html_path is not None and deps.cfg.app.html_output.base_url:
+                digest_url = f"{deps.cfg.app.html_output.base_url}/{slug}"
+
+    await _notify(
+        deps,
+        content,
+        summary,
+        digest_url=digest_url,
+        publish_failed=publish_failed,
+        raw_page=raw_page,
+        degraded=degraded,
+    )
+    summary["status"] = "publish_failed" if publish_failed else "ok"
+    summary["digest_url"] = digest_url
+    return report
+
+
 def _ack_newsletters(deps: "Deps") -> None:
     """Ack the newsletter mail this run's fetch processed, once nothing of it is left to store.
 
@@ -605,9 +786,20 @@ async def _run_digest(
         return timed(summary["stage_seconds"], name)
 
     tz = cfg.app.general.timezone
-    notify = cfg.app.notify
     now = now_in_timezone(tz)
     window_start = now - timedelta(hours=cfg.app.general.digest_window_hours)
+
+    # Before anything else writes: a catch-up whose issue a cut run saved finishes that run.
+    # Made again, the issue would hold only what arrived since and replace the saved one,
+    # losing its articles from every issue. A failed read raises, so this tick records an
+    # error and the next one tries again, rather than risking that replacement. The
+    # republish and the vote sync are left to the next run.
+    finishing = options.catch_up and not options.dry_run and options.rerun_of is None
+    if finishing and deps.digest_store is not None:
+        date = options.date or now.strftime("%Y-%m-%d")
+        stored = deps.digest_store.load(date, options.period)
+        if stored is not None:
+            return await _finish_saved_issue(deps, summary, stored)
 
     # A provider whose key is missing builds no client, and its digest is plain
     # excerpts. Say so on every run: a quietly worse digest is the failure least
@@ -1073,8 +1265,9 @@ async def _run_digest(
                 summary["digest_store_error"] = str(e)
 
         # The issue is stored before any article state changes: a run killed between
-        # the two leaves its articles pending, so the next run judges them again. A
-        # repeated article is the price; the other order lost them, accepted with no issue.
+        # the two leaves its articles pending, so the next run judges them again, or the
+        # Worker's catch-up finishes the stored issue (`_finish_saved_issue`). A repeated
+        # article is the price; the other order lost them, accepted with no issue.
         # After the last change to `content`, before any page is written or published:
         # the row must reproduce the page the reader gets, and a failed publish must not
         # cost the period its content. Its raw page is predicted from the rows in hand,
@@ -1199,65 +1392,22 @@ async def _run_digest(
             if deps.publish_site is not None:
                 if published:
                     report.slug = slug
-                    # Cloudflare Pages serves the extensionless clean URL; a hosted tenant's
-                    # site its reader URL (`Deps.issue_path`).
-                    host = cfg.app.promote.custom_domain or _worker_domain(deps)
-                    if host:
-                        path = (
-                            deps.issue_path(content.date, content.period)
-                            if deps.issue_path is not None
-                            else f"/{slug}"
-                        )
-                        digest_url = f"https://{host}{path}"
-                    else:
-                        digest_url = f"https://{cfg.app.promote.pages_project}.pages.dev/{slug}"
+                    digest_url = _published_url(deps, content, slug)
                 else:
                     publish_failed = True
             elif report.html_path is not None and cfg.app.html_output.base_url:
                 digest_url = f"{cfg.app.html_output.base_url}/{slug}"
 
     if not options.dry_run and not rerun:
-        if not notify.discord_webhook_url:
-            # A run that notifies nobody looks exactly like a run that notified
-            # everybody, from the log. Say which one it was.
-            logger.info("No Discord webhook configured — skipping the digest notification")
-
-        with stage("notify"):
-            summary["discord_notification"] = await deps.send_discord(
-                notify.discord_webhook_url,
-                content,
-                digest_url=digest_url,
-                publish_failed=publish_failed,
-                degraded=degraded,
-            )
-
-        if deps.keep_digest_mail is not None:
-            with stage("notify"):
-                summary["mail_notification"] = await deps.keep_digest_mail(
-                    content,
-                    digest_url=digest_url,
-                    publish_failed=publish_failed,
-                    raw_page=raw_page,
-                    degraded=degraded,
-                )
-        elif not notify.email_to:
-            logger.info("No email address configured — skipping the digest mail")
-            summary["mail_notification"] = {"status": "skipped"}
-        elif deps.send_email is None:
-            missing = "CLOUDFLARE_ACCOUNT_ID or CLOUDFLARE_API_TOKEN is missing"
-            logger.warning("An email address is set, but %s, so no mail can be sent", missing)
-            summary["mail_notification"] = {"status": "failed", "reason": missing}
-        else:
-            with stage("notify"):
-                summary["mail_notification"] = await deps.send_email(
-                    notify.email_to,
-                    notify.email_from,
-                    content,
-                    digest_url=digest_url,
-                    publish_failed=publish_failed,
-                    raw_page=raw_page,
-                    degraded=degraded,
-                )
+        await _notify(
+            deps,
+            content,
+            summary,
+            digest_url=digest_url,
+            publish_failed=publish_failed,
+            raw_page=raw_page,
+            degraded=degraded,
+        )
 
     summary["status"] = "publish_failed" if publish_failed else "ok"
     if rerun and publish_failed:

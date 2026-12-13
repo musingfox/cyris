@@ -6,6 +6,10 @@ decision-makers: "the owner"
 
 # Mail from an unknown sender becomes a newsletter source the reader keeps or stops
 
+> Superseded in part by [ADR-0090](0090-a-hosted-tenants-newsletter-sources-are-capped-apart-from-its-feeds.md)
+> (2026-12-12): the cap of 30 sources with newsletters counted is history. Feeds and newsletter
+> sources are capped apart.
+
 ## Context and Problem Statement
 
 A newsletter reached a digest only through a source whose `email_match` named its sender. A

@@ -1,6 +1,6 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { env } from "./cloudflare_workers_stub.js";
-import { CyrisContainer } from "../src/index.js";
+import worker, { CyrisContainer } from "../src/index.js";
 
 function fakeContext(name) {
   const container = {
@@ -77,4 +77,44 @@ describe("the default Worker's container stop", () => {
       log.mockRestore();
     });
   }
+});
+
+// The hourly tick over D1 answered in memory: a schedule of 08:00 and 20:00 UTC, and no run of it.
+describe("the default Worker's tick", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    for (const key of Object.keys(env)) delete env[key];
+  });
+
+  it("tells a catch-up's run that it is one, and a digest hour's run nothing", async () => {
+    const started = [];
+    Object.assign(env, {
+      CLOUDFLARE_ACCOUNT_ID: "account",
+      CYRIS_STORE_DATABASE_ID: "database",
+      CLOUDFLARE_API_TOKEN: "token",
+      CYRIS: { getByName: () => ({ startRun: async (envVars) => started.push(envVars) }) },
+    });
+    const settings = [
+      { key: "general.digest_schedule", value: JSON.stringify(["08:00", "20:00"]) },
+      { key: "general.timezone", value: JSON.stringify("UTC") },
+    ];
+    vi.stubGlobal("fetch", async (_url, init) => {
+      const results = JSON.parse(init.body).sql.includes("FROM settings") ? settings : [];
+      return Response.json({ success: true, result: [{ results }] });
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+
+    vi.setSystemTime(new Date("2026-11-18T09:00:00Z"));
+    await worker.scheduled();
+    vi.setSystemTime(new Date("2026-11-18T20:00:00Z"));
+    await worker.scheduled();
+
+    expect(started.map((vars) => [vars.CYRIS_RUN_PERIOD, vars.CYRIS_RUN_DATE, vars.CYRIS_RUN_CATCH_UP])).toEqual([
+      ["morning", "2026-11-18", "1"],
+      [undefined, undefined, undefined],
+    ]);
+  });
 });

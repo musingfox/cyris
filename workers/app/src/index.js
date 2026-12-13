@@ -184,10 +184,13 @@ const injectStyle = (response, html) =>
 // so it stops billing without waiting for a sleep timer. A period skips the
 // schedule check, so a manual run works outside the two digest hours; a date,
 // which the router allows only beside a period, names the issue's date.
-async function startRun(period, date) {
+// `catchUp`, which only the tick's catch-up passes, tells the run to finish an
+// issue a cut run saved rather than make it again (docker/entrypoint.sh).
+async function startRun(period, date, catchUp = false) {
   const envVars = containerEnv("run");
   if (period) envVars.CYRIS_RUN_PERIOD = period;
   if (date) envVars.CYRIS_RUN_DATE = date;
+  if (catchUp) envVars.CYRIS_RUN_CATCH_UP = "1";
   await env.CYRIS.getByName(RUN_INSTANCE).startRun(envVars);
   return { started: "run", at: new Date().toISOString() };
 }
@@ -209,16 +212,18 @@ export default {
 
   // Hourly, and 22 of every 24 ticks are not a digest hour: asking first keeps
   // the container asleep through those instead of waking it to ask itself. The
-  // two ticks after a digest hour whose run never finished catch that issue up.
+  // two ticks after a digest hour whose run never finished catch that issue up:
+  // only a catch-up's plan names a period.
   async scheduled() {
     const plan = await planTick({ env, fetchImpl: (input, init) => fetch(input, init) });
     if (!plan) {
       console.log("not a digest hour, nor one to catch up; the run container stays asleep");
       return;
     }
-    if (plan.period) {
+    const catchUp = Boolean(plan.period);
+    if (catchUp) {
       console.log("catching up a digest hour with no ok run", { period: plan.period, date: plan.date });
     }
-    await startRun(plan.period, plan.date);
+    await startRun(plan.period, plan.date, catchUp);
   },
 };

@@ -28,7 +28,7 @@ import HEADLINES from "../../../src/cyris/onboarding_headlines.json";
 import BUILT from "./shared_settings.build.json";
 import { PUBLISHED_ISSUES, VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { addressKey, catalogTag, distinctName, urlRefusal } from "./hosted_settings_rules.js";
+import { POLICY, addressKey, catalogTag, distinctName, urlRefusal } from "./hosted_settings_rules.js";
 import { sharedPagePolicy } from "./hosted_shared_settings.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { RUN_PERIODS } from "./router.js";
@@ -134,6 +134,8 @@ async function feedsAnswer(t, db) {
     awaiting,
     topics: offered ? FEED_CATALOG.topics.map(({ id }) => ({ id, label: t(`onboarding_topic.${id}`) })) : [],
     feeds: offered ? FEED_CATALOG.feeds : [],
+    // The wizard stops picking at the cap a save is refused past (hosted_shared_settings.js).
+    ...(offered && { max_sources: POLICY.max_sources }),
   });
 }
 
