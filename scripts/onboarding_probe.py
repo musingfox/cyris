@@ -574,6 +574,8 @@ class Fixture:
     # An issue stored that the site does not show, and a start whose run is not queued yet.
     unpublished: bool = False
     start: dict | None = None
+    # Whether the hosted Worker says the tenant's issues are mailed.
+    mail: bool = False
     # How often `/` was asked for.
     roots: int = 0
 
@@ -699,7 +701,7 @@ def add_hosted_routes(
         if request.path != "/api/onboarding/first-issue":
             return response
         answer = json.loads(response.text)
-        held = {"made": fixture.made, "unpublished": fixture.unpublished}
+        held = {"made": fixture.made, "unpublished": fixture.unpublished, "mail": fixture.mail}
         return web.json_response(answer | held | {"queue": fixture.queue, "start": fixture.start})
 
     @web.middleware
@@ -4703,9 +4705,9 @@ def _table(*entries: dict) -> Callable[[Fixture], str | None]:
 
 
 _EN = translator("en")
-MAKING, CLOSE, READING, FAILED, LATER, DONE = (
+MAKING, CLOSE, CLOSE_MAIL, READING, FAILED, LATER, DONE = (
     json.dumps(_EN(f"onboarding.wait_{key}"))
-    for key in ("making", "close", "reading", "failed", "later", "done")
+    for key in ("making", "close", "close_mail", "reading", "failed", "later", "done")
 )
 
 
@@ -4759,6 +4761,43 @@ _STARTED = (
     await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run queued");
 """
 )
+
+# The first issue made and published, as the hosted Worker answers it.
+_MADE = (
+    "data.made = true; data.queue = null; data.start = null; data.run = {id: 1, status: 'ok',"
+    f" digest_url: location.origin + {json.dumps(HOSTED_ISSUE)}}};"
+)
+# The tour's way back (static/tour.js `BACK.wait`).
+_FROM_TOUR = f"{PAGE}?from=tour#first-issue"
+# Preloads: the address gains the tour's mark, or loses it, before the page reads it.
+_MARKED = 'history.replaceState(null, "", "?from=tour" + location.hash);'
+_UNMARKED = 'history.replaceState(null, "", location.pathname + location.hash);'
+# What the page come back from the tour shows of a made issue: Read it, the one primary, and no
+# move.
+_OFFERS_READ = f"""
+    expect(location.pathname === "/onboarding", location.href);
+    expect(waitSays() === {DONE}, waitSays());
+    const primaries = $$("#o-wait .btn.primary").filter(visible).map((el) => el.id);
+    expect(same(primaries, ["o-wait-read"]), `primaries: ${{primaries}}`);
+    const read = $("#o-wait-read");
+    expect(read.getAttribute("href").endsWith({json.dumps(HOSTED_ISSUE)}), read.href);
+    expect(read.textContent.trim() === {json.dumps(_EN("onboarding.wait_read"))}, read.textContent);
+"""
+
+
+def _running(fixture: Fixture) -> None:
+    """A setup: the registry holds the tenant's run, queued a minute ago and under way."""
+    queued_at = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
+    fixture.queue = {"live": True, "queued_at": queued_at}
+
+
+# The note of a run under way, once the page has read it.
+_NOTED = f"""
+    await onWait({MAKING});
+    const note = () => $("#o-wait-note").textContent;
+    await waitFor(() => [{CLOSE}, {CLOSE_MAIL}].includes(note()), "the note");
+    ctx.note = $("#o-wait-note").textContent;
+"""
 
 _CHECKS += [
     Check(
@@ -4913,6 +4952,85 @@ _CHECKS += [
             expect(document.body.textContent === "The first issue", "not the issue");
         """,
         sabotage_preload=first_issue_answer("data.made = false;"),
+    ),
+    # Arriving with the first issue made, the page opens it by itself (b), unless the tour brought
+    # the reader back: then it stays with Read it as its primary (a; ADR-0096), as it does when the
+    # run ends while it waits (e). The tour's mark leaves the address on arrival (d).
+    Check(
+        id="waiting-page-opens-a-made-issue-on-arrival",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        preload=first_issue_answer(_MADE),
+        gestures=({"wait": 3000},),
+        script=f"""
+            expect(location.pathname === {json.dumps(HOSTED_ISSUE)}, location.href);
+            expect(document.body.textContent === "The first issue", "not the issue");
+        """,
+        # The address says the reader came back from the tour.
+        sabotage_preload=_MARKED,
+    ),
+    Check(
+        id="waiting-page-back-from-the-tour-offers-a-made-issue",
+        fixture="hosted-first-issue",
+        path=_FROM_TOUR,
+        preload=first_issue_answer(_MADE),
+        # Long enough for the page to have read the route and settled, and for a poll after.
+        gestures=({"wait": 7000},),
+        script=_OFFERS_READ,
+        sabotage_preload=_UNMARKED,
+    ),
+    Check(
+        id="waiting-page-back-from-the-tour-drops-the-mark",
+        fixture="hosted-first-issue",
+        path=_FROM_TOUR,
+        preload=first_issue_answer(_MADE),
+        act=f"await onWait({DONE});",
+        script="""
+            expect(location.search === "" && location.hash === "#first-issue", location.href);
+        """,
+        # The page cannot change its address.
+        sabotage_preload="history.replaceState = () => {};",
+    ),
+    Check(
+        id="waiting-page-back-from-the-tour-offers-the-issue-its-run-made",
+        fixture="hosted-first-issue",
+        path=_FROM_TOUR,
+        setup=_running,
+        act=f"""
+            await onWait({MAKING});
+            await waitFor(() => $("#o-wait-note").textContent === {CLOSE}, "the run under way");
+            await runDoes({{end: "ok"}});
+        """,
+        # The page's next read finds the issue made, and one more read after it.
+        gestures=({"wait": 11000},),
+        script=_OFFERS_READ,
+        sabotage_preload=_UNMARKED,
+    ),
+    # While a run is under way the note says the page may be closed; only when the route says the
+    # tenant's issues are mailed does it add that an email tells of the issue (c).
+    Check(
+        id="waiting-note-promises-no-mail-unasked",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        setup=_running,
+        act=_NOTED,
+        script=f"""
+            expect(ctx.note === {CLOSE}, ctx.note);
+            expect(!/\\d/.test(ctx.note), ctx.note);
+        """,
+        sabotage_preload=first_issue_answer("data.mail = true;"),
+    ),
+    Check(
+        id="waiting-note-tells-of-the-mail",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        setup=lambda fixture: (_running(fixture), setattr(fixture, "mail", True)),
+        act=_NOTED,
+        script=f"""
+            expect(ctx.note === {CLOSE_MAIL}, ctx.note);
+            expect(!/\\d/.test(ctx.note), ctx.note);
+        """,
+        sabotage_preload=first_issue_answer("data.mail = false;"),
     ),
     Check(
         id="waiting-page-links-an-issue-on-another-site",

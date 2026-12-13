@@ -502,6 +502,7 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "onboarding.vote_up",
     "onboarding.votes_gone",
     "onboarding.wait_close",
+    "onboarding.wait_close_mail",
     "onboarding.wait_done",
     "onboarding.wait_failed",
     "onboarding.wait_later",

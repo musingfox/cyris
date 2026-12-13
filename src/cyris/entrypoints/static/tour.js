@@ -2,7 +2,8 @@
 // issue alone (src/cyris/entrypoints/tour_pages.py); no template names it, so no issue a run wrote
 // carries it. The step is in the address, `?step=<id>&from=wait|settings`, so a reload resumes and
 // nothing is stored. Leaving, or the end card's one button, goes back where the tour was opened:
-// the waiting page, which opens the first issue by itself once it is made, or the settings page.
+// the waiting page, marked `?from=tour` so that it offers the first issue once it is made rather
+// than opening it (ADR-0096), or the settings page.
 // The tour itself reads nothing of the reader's: it never asks for the first issue.
 //
 // SKELETON: chapter 1 is its first step only, and chapters 2 and 3 and the end are stand-in cards
@@ -15,7 +16,7 @@ const root = document.documentElement;
 
 // Where the tour goes back to, by the `from` it was opened with; the waiting page when it names none.
 const BACK = {
-  wait: "/onboarding#first-issue",
+  wait: "/onboarding?from=tour#first-issue",
   settings: "/settings",
 };
 const DEFAULT_FROM = "wait";

@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Hosted onboarding: back from the tour, the waiting page no longer opens the first issue by
+  itself. Once the issue is made it shows `Read it`, and the reader opens it (ADR-0096). Any other
+  arrival still opens a made issue by itself. While the run is under way, the page says the issue
+  usually takes a few minutes and the page may be closed. Only to a tenant whose issues are mailed,
+  it adds that an email will tell them when the issue is ready. `GET /api/onboarding/first-issue`
+  answers `mail` by the mail sender's own check.
 - "Release container image" can also deploy the hosted Worker (`hosted`) and publish a public image
   and a GitHub Release (`publish`). Both deploys wait for approval in the `production` environment
   (ADR-0095).

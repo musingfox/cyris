@@ -47,8 +47,10 @@ PAGE = "/tour"
 WAIT_LINK = re.search(r'id="o-wait-tour" href="([^"]+)"', SHARED["onboarding"]["en"]["html"])[
     1
 ].replace("&amp;", "&")
-# Where the tour goes back to from the waiting page (static/tour.js `BACK.wait`).
+# Where the tour goes back to from the waiting page (static/tour.js `BACK.wait`), marked so the
+# page offers a made issue rather than opening it (ADR-0096).
 WAITING_PAGE = "/onboarding"
+WAITING_MARK = "?from=tour"
 WAITING_STEP = "#first-issue"
 # A support address no mail reaches, for the Feedback link the Worker adds to the site bar.
 SUPPORT = "support@example.invalid"
@@ -413,6 +415,7 @@ CHECKS = [
         script=f"""
             await waitFor(() => location.pathname === {json.dumps(WAITING_PAGE)},
               "the waiting page");
+            expect(location.search === {json.dumps(WAITING_MARK)}, location.href);
             expect(location.hash === {json.dumps(WAITING_STEP)}, location.hash);
         """,
         # The end's one button does nothing.
