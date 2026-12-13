@@ -125,13 +125,12 @@ def _release_workflow() -> dict:
     return yaml.safe_load((ROOT / ".github/workflows/release-image.yml").read_text())
 
 
-def test_release_workflow_runs_on_every_push_to_main_and_on_dispatch() -> None:
-    """Every push to main releases; no path filter decides which pushes count (ADR 0024)."""
+def test_release_workflow_runs_only_when_dispatched() -> None:
+    """Merging to main releases nothing, so it deploys nothing (ADR 0093)."""
     workflow = _release_workflow()
     # PyYAML reads a bare `on:` key as the boolean True.
     triggers = workflow[True]
-    assert set(triggers) == {"push", "workflow_dispatch"}
-    assert triggers["push"] == {"branches": ["main"]}
+    assert set(triggers) == {"workflow_dispatch"}
     deploy = triggers["workflow_dispatch"]["inputs"]["deploy"]
     assert deploy["type"] == "boolean"
     assert deploy["default"] is True
@@ -151,7 +150,7 @@ def _github_expression(expression: str, context: dict) -> object:
     (docs.github.com/en/actions/reference/workflows-and-actions/expressions): a
     comparison of two types converts both to numbers, null and false both to 0;
     strings compare case-insensitively; `&&` and `||` return an operand, not a
-    boolean. A property that does not exist, `inputs.deploy` on a push, is an empty
+    boolean. A property that does not exist is an empty
     string (docs.github.com/en/actions/reference/workflows-and-actions/contexts).
     """
     body = expression.strip()
@@ -246,18 +245,8 @@ def _guarded(context: dict, current: str = "true", attempt: str = "1") -> dict:
     }
 
 
-PUSH = {"github": {"event_name": "push"}, "inputs": {}}
-
-
 def _dispatch(deploy: bool) -> dict:
     return {"github": {"event_name": "workflow_dispatch"}, "inputs": {"deploy": deploy}}
-
-
-def test_the_expression_model_reproduces_the_null_equals_false_pitfall() -> None:
-    """Red fixture: the condition that reads naturally skips the deploy on every push."""
-    assert not _truthy(_github_expression("inputs.deploy != false", PUSH))
-    assert _truthy(_github_expression("inputs.deploy == false", PUSH))
-    assert _truthy(_github_expression("${{ github.event_name == 'PUSH' }}", PUSH))
 
 
 def _deploy_job() -> dict:
@@ -275,9 +264,8 @@ def test_release_workflow_deploys_only_after_a_successful_release() -> None:
         assert not re.search(r"\b(always|failure|cancelled)\(", condition)
 
 
-def test_release_workflow_deploys_on_push_and_by_default_skipping_only_on_false() -> None:
+def test_release_workflow_deploys_unless_the_dispatch_unticks_it() -> None:
     condition = _deploy_job()["if"]
-    assert _truthy(_github_expression(condition, _guarded(PUSH)))
     assert _truthy(_github_expression(condition, _guarded(_dispatch(True))))
     assert not _truthy(_github_expression(condition, _guarded(_dispatch(False))))
 
@@ -289,7 +277,6 @@ def _current_job() -> dict:
 def test_release_workflow_asks_for_the_head_only_when_a_deploy_is_wanted() -> None:
     """A dispatch that unticks `deploy` has nothing for the guard to hold back."""
     condition = _current_job()["if"]
-    assert _truthy(_github_expression(condition, PUSH))
     assert _truthy(_github_expression(condition, _dispatch(True)))
     assert not _truthy(_github_expression(condition, _dispatch(False)))
 
@@ -298,13 +285,13 @@ def test_release_workflow_deploys_only_while_its_commit_is_the_head_of_its_ref()
     """A re-run keeps its GITHUB_SHA, and the release queue's order is not guaranteed.
 
     Either can bring an older commit to the deploy job after a newer one; the guard's
-    answer holds it back on a push and on a dispatch alike.
+    answer holds it back.
     """
     condition = _deploy_job()["if"]
-    for wanted in (PUSH, _dispatch(True)):
-        assert _truthy(_github_expression(condition, _guarded(wanted)))
-        assert not _truthy(_github_expression(condition, _guarded(wanted, current="false")))
-        assert not _truthy(_github_expression(condition, _guarded(wanted, current="")))
+    wanted = _dispatch(True)
+    assert _truthy(_github_expression(condition, _guarded(wanted)))
+    assert not _truthy(_github_expression(condition, _guarded(wanted, current="false")))
+    assert not _truthy(_github_expression(condition, _guarded(wanted, current="")))
 
 
 def test_release_workflow_ignores_a_head_answer_from_an_earlier_attempt() -> None:
@@ -313,8 +300,9 @@ def test_release_workflow_ignores_a_head_answer_from_an_earlier_attempt() -> Non
     That answer was given when the commit was still the head; it says nothing about now.
     """
     condition = _deploy_job()["if"]
-    assert not _truthy(_github_expression(condition, _guarded(PUSH, attempt="0")))
-    assert not _truthy(_github_expression(condition, _guarded(PUSH, attempt="")))
+    wanted = _dispatch(True)
+    assert not _truthy(_github_expression(condition, _guarded(wanted, attempt="0")))
+    assert not _truthy(_github_expression(condition, _guarded(wanted, attempt="")))
 
 
 def test_release_workflow_reads_the_head_of_its_ref_from_the_remote() -> None:

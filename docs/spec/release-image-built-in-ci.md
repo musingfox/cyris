@@ -16,7 +16,7 @@ The image a release deploys must be built and pushed by CI, not by a
 workstation. No step on the deploy path may require a local Docker daemon, a
 local registry login, or a local keychain.
 
-A job in `.github/workflows/`, run on every push to `main` and on dispatch, builds
+A job in `.github/workflows/`, run when a person dispatches it, builds
 the image with `docker build --build-arg GIT_SHA=$GITHUB_SHA` and pushes it to the Cloudflare
 registry under two tags: the immutable `:<sha>`, and the mutable `:release`.
 The deployed configuration names neither: a routine deploy reads the digest
@@ -43,7 +43,7 @@ release entirely while leaving no trace in the repository, since nothing here
 observes what a laptop can do.
 
 The binding now exists: the `release_workflow` selection of `tests/test_release_image.py`
-asserts that the push-and-dispatch trigger, the check gate, the build, both pushes and the
+asserts that the dispatch-only trigger, the check gate, the build, both pushes and the
 registry read-back are all in the workflow and in that order, and that the deploy runs as a
 separate job after a release that succeeds, only while the released commit heads its
 ref. The selection is narrow on

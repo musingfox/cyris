@@ -1,13 +1,9 @@
 name: Release container image
 
-# Every push to main releases, and a release that succeeds deploys the commit it
-# released (ADR 0024). A dispatch does the same unless `deploy` is unticked, which
-# is how an image is published without going live. There is no path filter: the
-# owner has not decided which pushes may skip a release, so none do.
+# A person dispatches a release; merging to main releases nothing (ADR 0093). A
+# release that succeeds deploys the commit it released unless `deploy` is unticked,
+# which is how an image is published without going live.
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       deploy:
@@ -230,7 +226,7 @@ jobs:
   # steps, and deploy.yml dispatched by hand (a pin by digest) must not pass through it.
   current:
     needs: release
-    if: github.event_name == 'push' || inputs.deploy
+    if: inputs.deploy
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -269,15 +265,12 @@ jobs:
   # context, so its resolve step reads the `image/<sha7>` that git_tag just recorded
   # for this run's commit, never `:release` and never a newer head of main.
   #
-  # `inputs.deploy` does not exist on a push, so it evaluates to an empty string, and
-  # GitHub compares '' and false as 0 and 0: `inputs.deploy != false` would skip every
-  # push. The event is named instead, and on a dispatch the boolean input decides.
   # The guard's answer counts only from this attempt: re-running just this job would
   # otherwise reuse a `current` given when an older commit was still the head.
   deploy:
     needs: [release, current]
     if: >-
-      (github.event_name == 'push' || inputs.deploy)
+      inputs.deploy
       && needs.current.outputs.current == 'true'
       && needs.current.outputs.attempt == github.run_attempt
     permissions:

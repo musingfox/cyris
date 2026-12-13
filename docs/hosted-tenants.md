@@ -30,7 +30,7 @@ of the operator's routes only, is
 [ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md).
 
 `cyris-hosted` is a separate Worker from `cyris-app`. Nothing here deploys or changes
-`wrangler.toml`, which a push to main deploys to production (ADR-0024). Unlike that deploy, which
+`wrangler.toml`, which a release deploys to production (ADR-0093). Unlike that deploy, which
 runs in CI, this one runs from your checkout, so `scripts/hosted.sh deploy` gates itself (step 1).
 
 Every command runs, as pasted, from the root of a checkout of this repository. `scripts/hosted.sh` asks for each value by name:
