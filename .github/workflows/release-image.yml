@@ -1,6 +1,6 @@
 name: Release container image
 
-# A person dispatches a release; merging to main releases nothing (ADR 0093). A
+# A person dispatches a release; merging to main releases nothing (ADR 0094). A
 # release that succeeds deploys the commit it released unless `deploy` is unticked,
 # which is how an image is published without going live.
 on:
