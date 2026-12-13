@@ -17,10 +17,10 @@ Setup, the gate and test subsets are in `CONTRIBUTING.md`. Run `scripts/check.sh
 push: `main` has no branch protection, so a red CI run stops nothing from landing. A push to
 `main` also deploys the app Worker to production once the release's own `scripts/check.sh`
 passes (ADR 0024). Only the app Worker deploys through a workflow. The hosted Worker deploys by
-hand through `scripts/hosted.sh deploy`, which runs `scripts/check.sh` itself and ships only a
-clean checkout at `origin/main`. The `rss`, `promote` and `newsletter` Workers and the website
-(`website/`, `bun run deploy:website`) deploy outside any workflow, with no gate. A merged change
-to anything but the app Worker is not live until someone deploys it.
+hand through `scripts/hosted.sh deploy`, which checks `origin/main` out into a temp worktree,
+runs `scripts/check.sh` there and ships only that. The `rss`, `promote` and `newsletter` Workers
+and the website (`website/`, `bun run deploy:website`) deploy outside any workflow, with no gate.
+A merged change to anything but the app Worker is not live until someone deploys it.
 
 ### Cloudflare CLI
 
