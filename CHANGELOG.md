@@ -7,6 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Merging to `main` no longer releases or deploys. Start "Release container image" by hand to put
+  `main` live, or publish an image only with `deploy` unticked (ADR-0094).
 - Settings › AI tools and the import dialog no longer say who may use a tool (a plan, a role, a
   region) or what a plan allows. That is each tool's own rule and changes outside Cyris. The
   catalog keys `onboarding.agent_tool_*_who` and `onboarding.agent_tool_claude_plans` are gone.

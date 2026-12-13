@@ -84,7 +84,7 @@ a breaking change. The allowed types are `feat`, `fix`, `docs`, `style`, `refact
 ## Pull requests and CI
 
 `.github/workflows/ci.yml` runs `scripts/check.sh` on every pull request and on every
-push to `main`. In CI a test whose tool is missing fails instead of skipping.
+push to `main`. Neither deploys anything. In CI a test whose tool is missing fails instead of skipping.
 
 ## Before you change code
 

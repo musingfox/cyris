@@ -16,10 +16,15 @@ bunx wrangler deploy --env-file /dev/null
 It rebuilds the image locally and rolls the container. A deploy leaves an instance started in
 the last fifteen minutes running (`rollout_active_grace_period`), so it does not stop a digest run.
 
-**The GitHub Actions release path.** Every push to `main` releases and then deploys
-production, with no person involved and no path filter
-([ADR-0024](decisions/0024-a-push-to-main-releases-and-deploys.md)). The deploy lands
-whatever the hour, a publish hour included. Two workflows do it:
+**The GitHub Actions release path.** A person starts the release, and
+merging to `main` deploys nothing
+([ADR-0094](decisions/0094-a-release-is-dispatched-by-hand.md)). To put `main`'s head live:
+
+```
+gh workflow run "Release container image" --ref main
+```
+
+The deploy lands whatever the hour, a publish hour included. Two workflows do it:
 
 - `.github/workflows/release-image.yml` ("Release container image") runs
   `scripts/check.sh`, builds a `linux/amd64` image with the commit baked in
@@ -28,10 +33,9 @@ whatever the hour, a publish hour included. Two workflows do it:
   skips the build and push for a commit it has already published, because the image
   is not reproducible. If the registry still answers the previous `:release` after a
   minute, the run ends with a warning and records the digest anyway; nothing deploys
-  from `:release`. It runs on every push to `main`, and can be started by hand
-  (`workflow_dispatch`). When the release succeeds, its second job, `deploy`, runs
-  `deploy.yml` on the same commit. A push always gets that job. A run started by hand
-  gets it unless its `deploy` box is unticked, which publishes the image without
+  from `:release`. It runs only when started by hand (`workflow_dispatch`). When the release succeeds, its second job, `deploy`, runs
+  `deploy.yml` on the same commit. A run
+  gets that job unless its `deploy` box is unticked, which publishes the image without
   deploying it. A red check stops the release, so the deploy never runs.
 - `.github/workflows/deploy.yml` ("Deploy the container Worker") deploys an image that
   is already in the registry. The release calls it, and it can also be started by hand.
@@ -42,10 +46,8 @@ whatever the hour, a publish hour included. Two workflows do it:
 
 Releases run one at a time, and each run's deploy finishes before the next release
 starts. Only one release waits at a time: any release that queues behind it replaces
-it, whether a newer push or a run started by hand, even one with `deploy` unticked or on
-another branch. A push whose waiting release is replaced that way is never released, so
-it never deploys, and of three quick pushes the middle one may be lost like this. To
-recover, start "Release container image" by hand on `main` with `deploy` ticked; it
+it, even one with `deploy` unticked or on another branch. A replaced release never runs, so
+it never deploys. To recover, start "Release container image" by hand on `main` with `deploy` ticked; it
 releases and deploys `main`'s head.
 
 GitHub's docs say the queue runs first-in-first-out by when each run started waiting,
@@ -85,11 +87,11 @@ Both paths push to the same registry repository, named by `[[containers]] name` 
 
 ### The trial deployment, after production
 
-A push to `main` deploys production straight after its release, so a release reaches the
+A release deploys production straight away, so it reaches the
 trial deployment ([trial-deployment.md](trial-deployment.md)) after production, not
 before it. This project's trial is `trial1`.
 
-1. Merge to `main`. The release runs, and its deploy job deploys production.
+1. Merge to `main` and start "Release container image". Its deploy job deploys production.
 2. From the checkout that provisioned the trial, with that commit checked out, run
    `scripts/deploy_trial.py`. It deploys the image the release recorded, and fails
    unless the trial reports that commit and `cyris doctor`, run locally on the trial's
@@ -194,8 +196,8 @@ gh workflow run "Deploy the container Worker" -f image_tag=sha256:<digest>
 
 The workflow's `verify` step confirms the rollout; `cyris doctor --deployment` answers the same question by hand, allowing for the warm-instance lag above.
 
-A pin lasts until the next push to `main`, whose release deploys that push's commit over
-it. A push made before the fault is fixed on `main` puts the fault back.
+A pin lasts until the next release, which deploys its own commit over it. A release started
+before the fault is fixed on `main` puts the fault back.
 
 **On the `wrangler deploy` path**, there is no recorded digest: check out the older
 commit and `bunx wrangler deploy --env-file /dev/null` again. That builds a new image
