@@ -137,4 +137,4 @@ On the deployed Worker, a real client keeps working after *Sign out of all devic
   [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) as ADR-0088 did, the
   other way: *Sign out of all devices* no longer ends the MCP token or any OAuth connection;
   *Disconnect all AI tools* does.
-* ADR-0087 is held by an open proposal, so this record is 0089.
+* ADR-0087 is held by an open proposal, and 0089 and 0090 were taken while this one was open, so this record is 0091.

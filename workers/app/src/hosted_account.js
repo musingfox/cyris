@@ -195,14 +195,14 @@ export async function askAccountLink(t, request, account) {
 }
 
 // Every session of the tenant ends, this one with it, and this session's cookie is cleared; the
-// page then goes to /login. The AI tools stay connected (ADR-0089).
+// page then goes to /login. The AI tools stay connected (ADR-0091).
 export async function signOutAll(account) {
   const { ended } = await account.signOutAll();
   return json({ ok: true, ended }, 200, { "Set-Cookie": clearedSessionCookie() });
 }
 
 // Every AI tool of the tenant is disconnected, its OAuth connections and its MCP token, and every
-// session stays signed in (ADR-0089).
+// session stays signed in (ADR-0091).
 export async function disconnectTools(t, account) {
   const { connections, mcp_tokens } = await account.disconnectTools();
   return json({ ok: true, connections, mcp_tokens, note: t("settings.ai_tools_disconnected") });

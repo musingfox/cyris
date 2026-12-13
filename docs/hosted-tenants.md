@@ -166,7 +166,7 @@ These hold whatever a step below does; the code named with each is where it is e
   the client sent, and every `/mcp` request with its token asks the registry whether the tenant still
   holds that stamp: its reader disconnected all AI tools or was taken off the tenant, or the tenant paused,
   pending deletion or deleted, it is refused with the same 401 as a bad token. Signing out, of one browser
-  or of all devices, does not end it ([ADR-0089](decisions/0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)). Its refresh at `/oauth/token` asks the same: a grant whose stamp is gone is refused and
+  or of all devices, does not end it ([ADR-0091](decisions/0091-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)). Its refresh at `/oauth/token` asks the same: a grant whose stamp is gone is refused and
   revoked, and one whose tenant is not active is refused until it is. It opens what a token that manages sources opens, `get_digest`,
   `search_articles`, `list_sources`, `add_sources` and `remove_sources`, and it never issues, reads or replaces the MCP token. Clients
   register by a Client ID Metadata Document, of which no copy is kept, or at `/oauth/register`,
@@ -1425,7 +1425,7 @@ The settings page's Account category, on the hosted page alone
 - **Sign out of all devices** ends every session of the tenant at once, and leaves its AI tools
   connected. *Disconnect all AI tools*, in Settings > AI tools, ends its MCP token and every OAuth
   connection and leaves its sessions; a reader who suspects someone else uses the account presses both,
-  signing out first ([ADR-0089](decisions/0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)).
+  signing out first ([ADR-0091](decisions/0091-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)).
 - **Delete account** mails a link the same way. Once pressed, the tenant is `pending_deletion` for
   `deletion_grace_days` (14) days (*What the Worker refuses*), the reader is mailed the day it is due
   and how to cancel, and again `deletion_reminder_days` (3) days before it. The hourly tick then
@@ -1864,7 +1864,7 @@ the tenant, and no token. These are not in the audit log, which records your acc
    plan allows one; the page says so under the steps.
    The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's
    digest, and it should answer with the issue the reader's `/` shows. The grant outlives the
-   sign-in that allowed it, until 90 idle days or a *Disconnect all AI tools* (ADR-0088, ADR-0089); Claude then
+   sign-in that allowed it, until 90 idle days or a *Disconnect all AI tools* (ADR-0088, ADR-0091); Claude then
    shows Connect again.
 4. Check what it refuses. Another tenant's token reads only its own tenant's issues, whatever the
    arguments say. An argument other than `at` (`date`, `time`, `period`) and an `at` that is not an
@@ -1921,7 +1921,7 @@ the last two 404 and the first `Bearer realm="cyris"` alone.
 
 A grant lasts until it goes 90 days without a refresh
 ([ADR-0088](decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md)).
-*Disconnect all AI tools* ([ADR-0089](decisions/0089-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)), taking the reader off the tenant, pausing it, a
+*Disconnect all AI tools* ([ADR-0091](decisions/0091-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)), taking the reader off the tenant, pausing it, a
 pending deletion and `delete-tenant` each end it at its next call and its next refresh (a pause or a
 pending deletion only until it is over), and the tool asks the reader to connect again; signing out,
 of one browser or of all devices, does not. There is no route to list or revoke one grant; those are the ways, and each ends all of

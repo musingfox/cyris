@@ -1601,7 +1601,7 @@ if (agentTab) {
       button.disabled = false;
     }
   });
-  // Every OAuth connection ends with the key, and the reader stays signed in (ADR-0089).
+  // Every OAuth connection ends with the key, and the reader stays signed in (ADR-0091).
   $("disconnect-tools").addEventListener("click", async () => {
     const button = $("disconnect-tools");
     // One key write at a time: a key made while the disconnect is out could outlive it unseen.

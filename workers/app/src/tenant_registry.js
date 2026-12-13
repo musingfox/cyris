@@ -1109,7 +1109,7 @@ export class TenantRegistry extends DurableObject {
   }
 
   // Ends every session of `tenant`, the session asking among it (ADR-0061), and leaves its AI tools
-  // connected (ADR-0089). Answers `{ended}`, how many sessions.
+  // connected (ADR-0091). Answers `{ended}`, how many sessions.
   signOutEverywhere(tenant) {
     const sql = this.ctx.storage.sql;
     const ended = sql.exec("SELECT count(*) AS n FROM sessions WHERE tenant_id = ?", tenant).one().n;
@@ -1118,7 +1118,7 @@ export class TenantRegistry extends DurableObject {
   }
 
   // Ends every AI tool of `tenant`: its OAuth connections and its MCP token, and leaves its sessions
-  // (ADR-0089). No session is checked, since ending access is never unsafe. Answers
+  // (ADR-0091). No session is checked, since ending access is never unsafe. Answers
   // `{connections, mcp_tokens}`, how many of each were ended, 0 or 1.
   disconnectTools(tenant) {
     const sql = this.ctx.storage.sql;
