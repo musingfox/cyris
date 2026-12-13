@@ -72,7 +72,7 @@ def test_every_catalog_has_the_page_triageserver_renders_in_it(built) -> None:
 
 # The wizard's steps on the hosted edition: the local wizard's, but the two whose keys the
 # operator holds (ADR-0064).
-HOSTED_STEPS = ["basics", "sources", "votes", "first-issue"]
+HOSTED_STEPS = ["basics", "sources", "first-issue"]
 
 
 def _steps(html: str) -> list[str]:
@@ -82,14 +82,15 @@ def _steps(html: str) -> list[str]:
 def test_every_catalog_has_the_wizard_triageserver_renders_without_the_operators_steps(
     built,
 ) -> None:
-    """The hosted wizard is the local one, with the reader site's links (ADR-0064)."""
+    """The hosted wizard is the local one, with the reader site's links (ADR-0064), and without
+    the votes step (ADR-0097): basics, sources and first issue."""
     assert set(built["onboarding"]) == set(catalogs())
     for tag, page in built["onboarding"].items():
         hidden = build_script.ONBOARDING_HIDDEN_STEPS
         hosted = render_onboarding_page(tag, READER_SITE_LINKS, hidden, agent_import=True)
         assert page["html"] == hosted
         assert _steps(page["html"]) == HOSTED_STEPS
-        local = [*HOSTED_STEPS[:3], "notify", "model", HOSTED_STEPS[3]]
+        local = [*HOSTED_STEPS[:2], "votes", "notify", "model", HOSTED_STEPS[2]]
         assert _steps(render_onboarding_page(tag)) == local
 
 
@@ -104,13 +105,15 @@ def test_only_the_hosted_wizard_has_the_import_from_an_ai_tool_and_holds_no_toke
 
 def test_the_hidden_steps_write_only_what_the_operator_holds() -> None:
     """The notifications step writes only the notify targets a hosted run pins blank, and the
-    model step's own choice is the policy's provider and model, which no tenant writes."""
+    model step's own choice is the policy's provider and model, which no tenant writes. The votes
+    step is left off for another reason, the owner's (ADR-0097): the tour teaches voting on a
+    digest page, and the first issue starts one step sooner."""
     policy = json.loads((ROOT / "workers/app/src/hosted_settings_policy.json").read_text("utf-8"))
     routes = {key: field["route"] for key, field in SETTINGS_FIELDS.items()}
     notify = {key for key, route in routes.items() if route in ("notify", "email")}
     model = {key for key, route in routes.items() if route == "llm"}
 
-    assert build_script.ONBOARDING_HIDDEN_STEPS == ("notify", "model")
+    assert build_script.ONBOARDING_HIDDEN_STEPS == ("notify", "model", "votes")
     assert notify and notify <= set(policy["blank_settings"])
     assert model and not (notify | model) & set(policy["writable_settings"])
 

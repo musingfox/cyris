@@ -662,8 +662,11 @@ reload on a later step must keep the reader in the wizard. The same container se
 
 - **Six steps, in order:** basics (output language, timezone and the publish hour or hours),
   sources, votes, notifications, model, first issue. The hosted edition leaves out notifications and
-  model (ADR-0064), so its wizard has four. The step a hash opens is the step shown, as settings' categories are, so a reload keeps the
-  place: the Worker's `PROTECTED` matches `/onboarding` exactly, and a hash never leaves the browser.
+  model (ADR-0064) and votes (ADR-0097), so its wizard has three: basics, sources and first issue.
+  A hash that names a step the edition leaves out opens the listed step after it, so a hosted
+  `#votes` opens the first issue. The step a hash opens is the step shown, as settings' categories
+  are, so a reload keeps the place: the Worker's `PROTECTED` matches `/onboarding` exactly, and a
+  hash never leaves the browser.
   With no hash the opening (below) shows instead.
 - **Opening** (owner, 2026-12-06). Before asking anything, the page shows what cyris does: a flood of
   headlines flows into the logo, and the digest's three layers come out of it.
@@ -779,10 +782,11 @@ reload on a later step must keep the reader in the wizard. The same container se
     more stays checked and shown, in a first checklist legended `Picked, outside the chosen topics`,
     and leaves it only when unchecked, so `Next` never sends a feed the reader cannot see. `Back`
     returns to the topics screen and keeps every check. Below the checklists, just above the
-    buttons, one small line counts `N feeds picked`, a polite live region; past 12 it adds that the
-    Votes step fetches every picked feed before it deals cards, which takes about a minute for 12
-    and longer for more. It warns and blocks nothing; 12 is what the poll's wait holds to a minute
-    (`SLOW_PICKS` in `src/cyris/entrypoints/static/onboarding.js`).
+    buttons, one small line counts `N feeds picked`, a polite live region; past 12, on an edition
+    that has the votes step, it adds that the Votes step fetches every picked feed before it deals
+    cards, which takes about a minute for 12 and longer for more. It warns and blocks nothing; 12 is
+    what the poll's wait holds to a minute (`SLOW_PICKS` in
+    `src/cyris/entrypoints/static/onboarding.js`).
   - **Add your own feed** sits below the checklists on the feeds screen, for a feed the list lacks:
     a field (§4) labelled `Add your own feed`, its URL input and a secondary `Add` button side by
     side and wrapping one under the other when the row is too narrow, with one small help line above
@@ -817,24 +821,28 @@ reload on a later step must keep the reader in the wizard. The same container se
     one screen, one line saying to add more later under Sources in Settings, and `Next` only moves
     on. The hosted edition offers them until the first issue, and a feed the table holds shows as
     `Added`.
-  - **Two ways, hosted only** (ADR-0076). There `#sources` opens on two ways (§4): `Pick them myself`
-    goes to the topics, at `#sources/topics`, and `Discover from my AI tool` opens the import
-    dialog (§4) at `#sources/agent`. `Next` is not shown; `Skip` is. The dialog's screens are choosing
-    a tool, connecting it (choosing one makes the token, which the wizard calls the connection key, when there is none; it
+  - **Two ways, hosted only** (ADR-0076). There `#sources` opens on two ways (§4), the AI tool first
+    (owner, 2026-12-12): `Discover from my AI tool` opens the import dialog (§4) at
+    `#sources/agent`, and `Pick them myself` goes to the topics, at `#sources/topics`. `Next` is not
+    shown; `Skip` is. The dialog's screens are choosing a tool, connecting it (choosing one makes
+    the token, which the wizard calls the connection key, when there is none; it
     is in the page only until the dialog closes; "Another AI tool" shows the reader host's `/mcp` URL to sign in by first, and lets the reader go on, whatever the key's state), and a message to copy, which also waits. From
     the moment it opens it watches the sources: one that appears and that the reader did not add
     by hand turns it, on any screen, to a list of what was imported, each with a small danger `Remove`
     that takes the destructive confirm, `Find more` back to the message, with a secondary button back to that list, and a primary `Confirm` that
-    saves the changed lanes and goes on to Votes. The watch is in `src/cyris/entrypoints/static/onboarding_agent.js`.
+    saves the changed lanes and goes on to the first issue (ADR-0097). The watch is in
+    `src/cyris/entrypoints/static/onboarding_agent.js`.
   - **Confirm your sources, hosted only.** The feeds screen's `Next` goes on to `#sources/confirm`, which
-    lists every RSS source held and whose own `Next` saves the changed lanes; with none held it is
-    passed by. Its rows, the import list's too, are one component (`static/onboarding_lanes.js`): the
-    source's name and a segmented control (§4) of `skim` and `read`, open on the lane stored.
+    lists every RSS source held and whose own `Next` saves the changed lanes and goes on to the
+    first issue (ADR-0097); with none held it is passed by. Its rows, the import list's too, are
+    one component (`static/onboarding_lanes.js`): the source's name and a segmented control (§4) of
+    `skim` and `read`, open on the lane stored.
     `follow` is too close to `read` to offer (owner, 2026-12-09), so only a source stored as it shows
     it. Above the list, one block says how to choose, with one example of each, and no row repeats it.
     The buttons stay at the window's foot however long the list is. A save that fails stays, names
     the source and keeps the choices.
-- **Votes** deals cards from the deployment's RSS feeds as soon as the step opens
+- **Votes.** The hosted edition has no votes step (ADR-0097); the rest of this item is the
+  self-hosted wizard's. It deals cards from the deployment's RSS feeds as soon as the step opens
   (`POST /api/onboarding/cards`), read through the run's own fetch, so a card's link is the URL the
   first issue reads. While they are fetched, a small line marked `aria-busy` says so and that it can
   take a minute or two, the rss Worker's poll of the feeds just picked. The cards sit in one panel (§4),

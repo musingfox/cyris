@@ -203,11 +203,12 @@
     </div>
 
     {# The steps the script walks, in order. An edition leaves off a step whose keys are not its
-       reader's (`hidden_steps`): the hosted one, notify and model (ADR-0064). Its panel stays, shut. #}
+       reader's (`hidden_steps`): the hosted one, notify and model (ADR-0064), and votes, which its
+       tour teaches on a digest page (ADR-0097). Its panel stays, shut. #}
     <ol class="steps" id="o-steps">
       <li class="label" data-step="basics">{{ t("onboarding.step_basics") }}</li>
       <li class="label" data-step="sources">{{ t("onboarding.step_sources") }}</li>
-      <li class="label" data-step="votes">{{ t("onboarding.step_votes") }}</li>
+      {% if "votes" not in hidden_steps %}<li class="label" data-step="votes">{{ t("onboarding.step_votes") }}</li>{% endif %}
       {% if "notify" not in hidden_steps %}<li class="label" data-step="notify">{{ t("onboarding.step_notify") }}</li>{% endif %}
       {% if "model" not in hidden_steps %}<li class="label" data-step="model">{{ t("onboarding.step_model") }}</li>{% endif %}
       <li class="label" data-step="first-issue">{{ t("onboarding.step_first_issue") }}</li>
@@ -260,8 +261,8 @@
       </div>
       {% if agent_import %}
       <div class="ways" data-screen="ways" id="o-ways">
-        <button class="way" type="button" id="o-way-self"><span class="name">{{ t("onboarding.way_self") }}</span><span class="small">{{ t("onboarding.way_self_help") }}</span></button>
         <button class="way" type="button" id="o-way-agent" aria-haspopup="dialog"><span class="name">{{ t("onboarding.way_agent") }}</span><span class="small">{{ t("onboarding.way_agent_help") }}</span></button>
+        <button class="way" type="button" id="o-way-self"><span class="name">{{ t("onboarding.way_self") }}</span><span class="small">{{ t("onboarding.way_self_help") }}</span></button>
       </div>
       {% endif %}
       <div class="field" data-screen="topics" id="o-topics-screen" hidden>
@@ -285,7 +286,7 @@
         </div>
         <div id="o-own"></div>
         {# Fixed above the buttons: how many feeds Next sends, and past SLOW_PICKS
-           in onboarding.js, that the Votes step waits for each of them. #}
+           in onboarding.js, on an edition with the Votes step, that it waits for each of them. #}
         <p class="small" id="o-picked" aria-live="polite"></p>
       </div>
       <p class="small" id="o-feeds-had" hidden>{{ t("onboarding.sources_had") }}</p>

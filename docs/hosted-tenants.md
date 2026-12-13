@@ -1487,25 +1487,25 @@ A reader whose tenant has no issue yet is sent from `READER_URL/` to `READER_URL
 wizard a local install serves, built per catalog into the committed
 `workers/app/src/shared_settings.build.json` that step 1 deploys, without its Notifications and
 Model steps, whose keys are yours
-([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). Its steps
-are Basics, Sources, Votes and First issue. Basics saves through the settings
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)), and without
+its Votes step, which the tour teaches on a digest page instead
+([ADR-0097](decisions/0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md)).
+Its steps are Basics, Sources and First issue. Basics saves through the settings
 page's own routes: the output language into the tenant, the time zone and the hours into the
 registry, one hour unless you allowed the tenant two. Sources first asks how to
-find them: the reader picks from the onboarding catalog's topics and then their feeds, or connects
-their AI tool in a dialog (Claude on the web, Claude Code, ChatGPT, Gemini on the web, Gemini CLI, Grok on
+find them, the AI tool first: the reader connects their AI tool in a dialog (Claude on the web,
+Claude Code, ChatGPT, Gemini on the web, Gemini CLI, Grok on
 the web, Grok Bot, Grok Build, or another AI tool, which is offered the `/mcp` URL to sign in by and a
 message to connect itself with a token; Claude on the web, ChatGPT, Gemini
 on the web, Grok on the web and Grok Bot sign in by OAuth instead of a token,
 [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
-([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). Either way ends on
-the sources and the lane of each, `skim` or `read`. Picking by hand stays open until the
+([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)), or picks from
+the onboarding catalog's topics and then their feeds. Either way ends on the sources and the lane
+of each, `skim` or `read`, and its confirm goes on to First issue. A page left open on the old
+`#votes`, or reloaded there, opens First issue. Picking by hand stays open until the
 tenant's first issue; First issue offers the dialog too, while the issue is made. A pick by hand is saved with the catalog's own tags
 and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
-one by, with no fetch, and named by its host. Votes polls the tenant's feeds now, by the tick's own
-poll, unless each was polled in the last ten minutes, and deals up to twelve of their older articles
-from its buffer; each vote is queued in `hosted_votes`, and the tenant's next run stores the card from
-the buffer and applies the vote as it applies a page's
-([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)). First issue dates the issue as a self-hosted wizard
+one by, with no fetch, and named by its host. First issue dates the issue as a self-hosted wizard
 does, for one hour a day: today's morning issue once the tenant's hour has begun today, else
 yesterday's. Start is kept in the tenant's object, whose alarm polls the feeds unless each one's last
 poll went well, joining a poll already out, since the run reads the buffer as it stands; then it
@@ -1537,25 +1537,23 @@ To check it in a browser, on the trial, after a deploy that built the page:
 1. Run `scripts/hosted.sh invite <step 0's external inbox>`, open the invitation's link and press
    Sign in. The browser lands on `READER_URL/onboarding`, through `/`, and the opening plays: Skip
    intro, then Show me how.
-2. The step list shows four steps, Basics, Sources, Votes and First issue, and the
-   progress line reads `Step 1 of 4`.
+2. The step list shows three steps, Basics, Sources and First issue, and the
+   progress line reads `Step 1 of 3`.
 3. On Basics, only the morning hour is offered. Choose `繁體中文 (Traditional Chinese)`, your time
    zone and an hour, then Next: the page reloads in Traditional Chinese, on Sources.
 4. As the operator, `POST /hosted/tenants/<id>/query` with
    `{"sql": "SELECT value FROM settings WHERE key = 'general.digest_schedule'"}` answers that hour,
    where `<id>` is the id `tenant made at its reader's first sign-in` logged.
-5. On Sources, press Pick them myself, choose a topic, press Next, check two feeds, then paste a feed's address under the
+5. On Sources, the two ways read Discover from my AI tool, then Pick them myself. Press Pick them
+   myself, choose a topic, press Next, check two feeds, then paste a feed's address under the
    own-feed field and press Add: it is listed under Your feeds, named by its host. Paste
    `http://localhost/feed`: it is refused with `A feed URL names a public domain, not a local or
    internal one.` Press Next: Confirm your sources lists the three, each on `瀏覽`, and the tenant's report lists
-   them in `sources`. Choose `必讀` for one and press Next: `POST /hosted/tenants/<id>/query` with
+   them in `sources`. Choose `必讀` for one and press Next: the page goes on to First issue,
+   `Step 3 of 3`, and `POST /hosted/tenants/<id>/query` with
    `{"sql": "SELECT name, config FROM sources"}` shows that one's lane as `read`, its tags kept.
-6. On Votes, the cards are dealt within a few seconds: each names its feed, and the feeds
-   alternate. Mark two cards Interested and one Not interested, and press Next: the notice counts
-   the votes. The tenant's report lists `hosted_votes` with 3 rows; after the first issue's run, 0,
-   and `POST /hosted/tenants/<id>/query` with `{"sql": "SELECT url, state FROM stored_articles
-   WHERE triaged_at IS NOT NULL"}` lists the three cards, two `accepted` and one `rejected`.
-7. On First issue, press Start: the page reads `Making your first issue` with no timer, and
+   Open `READER_URL/onboarding#votes`: it opens First issue, at `#first-issue`.
+6. On First issue, press Start: the page reads `Making your first issue` with no timer, and
    says it usually takes a few minutes, with no figure, that the page may be closed and that the
    issue will be found here on coming back; on the pilot's tenant alone it adds that an email will
    tell when the issue is ready. Below
@@ -1570,9 +1568,9 @@ To check it in a browser, on the trial, after a deploy that built the page:
    `你的第一期完成了` and offers `閱讀第一期`, which opens the issue. The tenant's
    report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
    row with `status` `ok`.
-8. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
+7. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
    `READER_URL/onboarding#first-issue` goes to the issue.
-9. As another new reader, on Sources press Discover from my AI tool, choose one, connect
+8. As another new reader, on Sources press Discover from my AI tool, choose one, connect
    it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Gemini on the
    web, Gemini CLI, Grok on the web, Grok Bot, Grok Build and Another AI tool. The two CLIs' lines are
    `gemini mcp add --transport http --scope user
@@ -1609,9 +1607,9 @@ To check it in a browser, on the trial, after a deploy that built the page:
    the web by Dynamic Client Registration (ADR-0085). Next goes on to "Ask ChatGPT" once the sources are read.
    A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
    (a tool with no `link` shows no Open button). When it has added the feeds, the dialog lists them
-   within a few seconds; Confirm opens Votes.
-10. In the browser's console, no script, style or fetch of the page, or of the tour's page, was
-    refused by its policy.
+   within a few seconds; Confirm opens First issue.
+9. In the browser's console, no script, style or fetch of the page, or of the tour's page, was
+   refused by its policy.
 
 ### The reader's settings page
 

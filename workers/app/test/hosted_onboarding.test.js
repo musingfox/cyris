@@ -155,7 +155,7 @@ describe("where a new reader lands", () => {
 });
 
 describe("GET /onboarding", () => {
-  it("is the wizard TriageServer renders, built per catalog without the operator's steps, with the session's form token", async () => {
+  it("is the wizard TriageServer renders, built per catalog without the operator's steps and votes, with the session's form token", async () => {
     const { session } = await newReader();
 
     const response = await call(ONBOARDING_PAGE, { session });
@@ -165,7 +165,7 @@ describe("GET /onboarding", () => {
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(untokened(html)).toBe(BUILT.onboarding.en.html);
     expect(FORM_META.exec(html)[1]).toBe(await formToken(session));
-    expect([...html.matchAll(/<li class="label" data-step="([^"]+)">/g)].map((m) => m[1])).toEqual(["basics", "sources", "votes", "first-issue"]);
+    expect([...html.matchAll(/<li class="label" data-step="([^"]+)">/g)].map((m) => m[1])).toEqual(["basics", "sources", "first-issue"]);
     const policy = response.headers.get("Content-Security-Policy");
     for (const hash of [...BUILT.onboarding.en.script_hashes, ...BUILT.onboarding.en.style_hashes]) expect(policy).toContain(`'${hash}'`);
     expect(policy).toContain("form-action 'none'");
