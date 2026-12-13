@@ -24,6 +24,12 @@ merging to `main` deploys nothing
 gh workflow run "Release container image" --ref main
 ```
 
+The run takes three choices
+([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)): `deploy`
+(`cyris-app`, on by default), `hosted` (`cyris-hosted`) and `publish` (the public image at
+`ghcr.io` and a GitHub Release, at the version in `pyproject.toml`). Pass each as
+`-f hosted=true`. A deploy waits until the owner approves it in the `production` environment.
+
 The deploy lands whatever the hour, a publish hour included. Two workflows do it:
 
 - `.github/workflows/release-image.yml` ("Release container image") runs
@@ -70,7 +76,10 @@ deploy joins this queue is unverified until a real run shows it (ADR-0024). If a
 cancelled this way, production gets what the deploy started by hand deploys; to bring
 `main`'s head back, start the release on `main` again.
 
-On a fork they need, under Settings → Secrets and variables → Actions:
+On a fork they need, under Settings → Secrets and variables → Actions (or in the `release` and
+`production` environments the jobs name, which GitHub creates on first use. An environment's
+secret reaches only the jobs that name it: `release` needs `CLOUDFLARE_CONTAINERS_TOKEN`, and
+`production` needs that and the two Access secrets):
 
 | Kind | Name | Value |
 |---|---|---|

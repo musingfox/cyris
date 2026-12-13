@@ -257,6 +257,11 @@ acts as, since none of them reads `.env`.
 
 ## 1. Deploy
 
+After the first setup, the release workflow can deploy it too: run "Release container image" with
+`hosted` ticked and approve the `production` environment. It needs the secret
+`CLOUDFLARE_HOSTED_TOKEN` there
+([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)).
+
 The Worker binds two R2 buckets (`BACKUP` and `READING` in `wrangler.hosted.toml`): the one its
 daily backup writes to, and the one its daily copy of readings writes to (step 11.6). A deploy that
 binds a bucket the account does not have fails, and `scripts/hosted.sh deploy` creates neither.

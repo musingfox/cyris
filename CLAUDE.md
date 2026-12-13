@@ -17,11 +17,11 @@ Setup, the gate and test subsets are in `CONTRIBUTING.md`. Run `scripts/check.sh
 push: `main` has no branch protection, so a red CI run stops nothing from landing. Merging to
 `main` deploys nothing. The app Worker deploys through a workflow that a person dispatches
 (`gh workflow run "Release container image" --ref main`, ADR 0094), after the release's own
-`scripts/check.sh` passes. The hosted Worker deploys by
-hand through `scripts/hosted.sh deploy`, which checks `origin/main` out into a temp worktree,
-runs `scripts/check.sh` there and ships only that. The `rss`, `promote` and `newsletter` Workers
-and the website (`website/`, `bun run deploy:website`) deploy outside any workflow, with no gate.
-A merged change is not live until someone deploys it.
+`scripts/check.sh` passes. The release workflow can deploy the hosted Worker too (`-f hosted=true`,
+ADR-0095); `scripts/hosted.sh deploy` stays for a deploy from your machine, which checks
+`origin/main` out into a temp worktree, runs `scripts/check.sh` there and ships only that. The
+`rss`, `promote` and `newsletter` Workers and the website (`website/`, `bun run deploy:website`)
+deploy outside any workflow, with no gate. A merged change is not live until someone deploys it.
 
 ### Cloudflare CLI
 

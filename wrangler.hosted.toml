@@ -5,8 +5,8 @@
 # Its own file, not an environment of wrangler.toml: wrangler.toml stays exactly
 # what a release deploys to production (ADR-0094), and a second environment
 # there would make every production deploy warn that none was named. This file
-# is deployed by hand to the trial account (docs/hosted-tenants.md), never by a
-# workflow: `wrangler deploy --config wrangler.hosted.toml`. It shares no name,
+# is deployed by the release workflow's approved `hosted` job or by hand
+# (docs/hosted-tenants.md, ADR-0095). It shares no name,
 # class, binding, container application or migration with wrangler.toml, which
 # tests/test_hosted_config.py holds. It sits at the repo root for the reason
 # wrangler.toml does: the image is built from the whole repository.

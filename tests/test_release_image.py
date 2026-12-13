@@ -118,7 +118,8 @@ def test_release_workflow_runs_checks_before_building() -> None:
         assert "wrangler containers push" not in run
         assert "git tag" not in run
     actions = {step.get("uses") for step in _release_job()["steps"][: steps["check"][0]]}
-    assert {"actions/checkout@v4", "astral-sh/setup-uv@v5", "oven-sh/setup-bun@v2"} <= actions
+    names = {action.split("@")[0] for action in actions if action}
+    assert {"actions/checkout", "astral-sh/setup-uv", "oven-sh/setup-bun"} <= names
 
 
 def _release_workflow() -> dict:
@@ -131,9 +132,12 @@ def test_release_workflow_runs_only_when_dispatched() -> None:
     # PyYAML reads a bare `on:` key as the boolean True.
     triggers = workflow[True]
     assert set(triggers) == {"workflow_dispatch"}
-    deploy = triggers["workflow_dispatch"]["inputs"]["deploy"]
-    assert deploy["type"] == "boolean"
-    assert deploy["default"] is True
+    inputs = triggers["workflow_dispatch"]["inputs"]
+    assert {name: (spec["type"], spec["default"]) for name, spec in inputs.items()} == {
+        "deploy": ("boolean", True),
+        "hosted": ("boolean", False),
+        "publish": ("boolean", False),
+    }
 
 
 def _truthy(value: object) -> bool:
@@ -245,8 +249,11 @@ def _guarded(context: dict, current: str = "true", attempt: str = "1") -> dict:
     }
 
 
-def _dispatch(deploy: bool) -> dict:
-    return {"github": {"event_name": "workflow_dispatch"}, "inputs": {"deploy": deploy}}
+def _dispatch(deploy: bool, hosted: bool = False, publish: bool = False) -> dict:
+    return {
+        "github": {"event_name": "workflow_dispatch"},
+        "inputs": {"deploy": deploy, "hosted": hosted, "publish": publish},
+    }
 
 
 def _deploy_job() -> dict:
@@ -275,10 +282,34 @@ def _current_job() -> dict:
 
 
 def test_release_workflow_asks_for_the_head_only_when_a_deploy_is_wanted() -> None:
-    """A dispatch that unticks `deploy` has nothing for the guard to hold back."""
+    """A dispatch that ships to no target has nothing for the guard to hold back."""
     condition = _current_job()["if"]
     assert _truthy(_github_expression(condition, _dispatch(True)))
+    assert _truthy(_github_expression(condition, _dispatch(False, hosted=True)))
+    assert _truthy(_github_expression(condition, _dispatch(False, publish=True)))
     assert not _truthy(_github_expression(condition, _dispatch(False)))
+
+
+def test_release_workflow_deploys_the_hosted_worker_only_when_ticked_and_current() -> None:
+    job = _release_workflow()["jobs"]["hosted"]
+    assert set(job["needs"]) == {"release", "current"}
+    assert job["environment"] == "production"
+    ticked = _dispatch(False, hosted=True)
+    assert _truthy(_github_expression(job["if"], _guarded(ticked)))
+    assert not _truthy(_github_expression(job["if"], _guarded(ticked, current="false")))
+    assert not _truthy(_github_expression(job["if"], _guarded(ticked, attempt="0")))
+    assert not _truthy(_github_expression(job["if"], _guarded(_dispatch(True))))
+
+
+def test_release_workflow_publishes_only_the_checked_head_and_only_when_ticked() -> None:
+    job = _release_workflow()["jobs"]["publish"]
+    assert set(job["needs"]) == {"release", "current"}
+    ticked = _dispatch(False, publish=True)
+    assert _truthy(_github_expression(job["if"], _guarded(ticked)))
+    assert not _truthy(_github_expression(job["if"], _guarded(ticked, current="false")))
+    assert not _truthy(_github_expression(job["if"], _guarded(_dispatch(True))))
+    steps = [step.get("id") for step in job["steps"] if "id" in step]
+    assert steps == ["claim", "push", "github_release"]
 
 
 def test_release_workflow_deploys_only_while_its_commit_is_the_head_of_its_ref() -> None:

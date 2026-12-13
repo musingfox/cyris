@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- "Release container image" can also deploy the hosted Worker (`hosted`) and publish a public image
+  and a GitHub Release (`publish`). Both deploys wait for approval in the `production` environment
+  (ADR-0095).
 - Merging to `main` no longer releases or deploys. Start "Release container image" by hand to put
   `main` live, or publish an image only with `deploy` unticked (ADR-0094).
 - Settings › AI tools and the import dialog no longer say who may use a tool (a plan, a role, a

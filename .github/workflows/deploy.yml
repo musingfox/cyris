@@ -54,6 +54,9 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Asks the owner to approve before the job runs. Its secrets take the place of
+    # the repository's, which a caller still passes by name.
+    environment: production
     # Two deploys would race each other's `wrangler deploy` and the container
     # rollout behind it. Serialise rather than cancel: cancelling mid-deploy is
     # what would leave the Worker and its container application disagreeing.
@@ -67,7 +70,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # `wrangler deploy` bundles the Worker, and workers/app/src/index.js imports
       # @cloudflare/containers. Without this the bundle fails on a missing module
       # — the first dispatch died exactly here, after the image had been resolved.
