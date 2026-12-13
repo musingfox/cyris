@@ -218,8 +218,9 @@ async function tenantState(t, db, key) {
 // is still to end, else its newest, whether it is still to end and when it was queued; and `start`,
 // the reader's start whose run is not queued yet (TenantDb.startFirstIssue), or why it never was. A
 // page opened anew knows a run by the last two, since `digest_runs` gets a row only at a run's end,
-// and none from a run whose container never came up.
-async function firstIssue(t, db, row, runs, now) {
+// and none from a run whose container never came up. `mail`, whether the tenant's issues are mailed
+// (receivesIssueMail), is all the quiet page goes by before it says an email will tell of the issue.
+async function firstIssue(t, db, row, runs, now, mail) {
   const held = scheduleNow(row, now);
   if (!held) return refused(t("onboarding_api.no_schedule"), 409);
   const key = firstIssueKey(held.local, held.times);
@@ -251,6 +252,7 @@ async function firstIssue(t, db, row, runs, now) {
     unpublished: state.unpublished,
     queue: last,
     start: start && { live: start.live, at: new Date(start.at).toISOString(), error: start.live ? null : (START_REFUSALS[start.code] ?? START_REFUSALS.late)(t) },
+    mail,
   });
 }
 
@@ -402,13 +404,14 @@ async function recordVotes(t, request, db) {
 
 // `deps`: `path`, the wizard's page or one of its routes; `db`, the session's tenant's object
 // (TenantDb), and `tenant`, its id; `registryRow()`, its registry row, whose schedule the
-// first issue is dated by; `runs()`, the registry's runs of the tenant, newest first;
-// `formToken`, the session's form token, which every write must send back; `voteToken()`,
-// the session's vote token for the page, or none; `pending`, whether the tenant's deletion is
+// first issue is dated by; `runs()`, the registry's runs of the tenant, newest first; `mail`,
+// whether its issues are mailed (hosted_issue_mail.js receivesIssueMail); `formToken`, the
+// session's form token, which every write must send back; `voteToken()`, the session's vote
+// token for the page, or none; `pending`, whether the tenant's deletion is
 // pending; `ownHosts`, this Worker's host names, which no feed may name; and `now()`.
 export async function handleOnboarding(
   request,
-  { path, db, tenant, registryRow, runs, formToken = null, voteToken = null, pending = false, ownHosts = [], now = () => new Date() },
+  { path, db, tenant, registryRow, runs, mail = false, formToken = null, voteToken = null, pending = false, ownHosts = [], now = () => new Date() },
 ) {
   const method = request.method === "HEAD" ? "GET" : request.method;
   const allowed = path === ONBOARDING_PAGE ? "GET" : ROUTES[path];
@@ -420,7 +423,7 @@ export async function handleOnboarding(
   if (path === ONBOARDING_PAGE) return servePage(request, tag, formToken, voteToken && request.method === "GET" ? await voteToken() : null);
   if (path === HEADLINES_API) return json({ headlines: HEADLINES.headlines });
   if (path === FEEDS_API) return feedsAnswer(t, db);
-  if (path === FIRST_ISSUE_API) return firstIssue(t, db, await registryRow(), runs, now());
+  if (path === FIRST_ISSUE_API) return firstIssue(t, db, await registryRow(), runs, now(), mail);
   // A same-origin fetch only, with the page's form token, as every settings write (ADR-0060).
   if (!sameOrigin(request)) return refused(refusalText(t, { reason: "cross_origin" }), STATUS.cross_origin, { reason: "cross_origin" });
   if (!formToken || !sameText(request.headers.get(FORM_TOKEN_HEADER) ?? "", formToken)) {

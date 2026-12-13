@@ -39,6 +39,7 @@ import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
 import { awaitingOnboarding, handleOnboarding } from "./hosted_onboarding.js";
+import { receivesIssueMail } from "./hosted_issue_mail.js";
 import { handleTour } from "./hosted_tour.js";
 import { handleHostedRequest } from "./hosted_router.js";
 import { MCP_LIMIT } from "./hosted_mcp.js";
@@ -338,6 +339,7 @@ const hosted = {
           tenant,
           registryRow: () => registry().tenant(tenant),
           runs: () => registry().runs(tenant),
+          mail: receivesIssueMail(env, tenant),
           voteToken,
           formToken,
           pending: session?.status === PENDING_DELETION,
