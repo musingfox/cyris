@@ -554,7 +554,7 @@ and switching does not reload.
 
 ### labels
 
-`/labels` answers the blind-label sample `cyris labels draw` keeps in D1, one item at a time. The same
+`/labels` answers the latest blind-label draw `cyris labels draw` keeps in D1 (earlier draws stay for the report, ADR-0092), one item at a time. The same
 container serves it as serves settings, behind the same sign-in, and it reuses raw's triage card with
 these differences, which keep it blind:
 

@@ -230,8 +230,10 @@ failure mode**: each publish is a full snapshot of the site, and the two would r
 Every vote lands on an article a reader already saw, so nothing measures what the filter
 throws away. A blind-label round does: it draws filter candidates, kept and rejected,
 news and not, shows them on `/labels` without the pipeline's verdict, and scores the
-filter and the embedding preference against the answers. The sample and its answers are
-D1 `blind_labels` (described in `src/cyris/adapters/store/schema.sql`).
+filter and the embedding preference against the answers. The draws and their answers are
+D1 `blind_labels` (described in `src/cyris/adapters/store/schema.sql`). Every draw is kept
+for good, with each article's title, source and content frozen at the draw, as a fixed
+evaluation set (ADR-0092): nothing here deletes a draw, and `/labels` shows only the latest.
 
 1. If the deployment's image predates `/labels`, ship one first, as in
    [Two ways to ship a new image](#two-ways-to-ship-a-new-image).
@@ -244,8 +246,10 @@ D1 `blind_labels` (described in `src/cyris/adapters/store/schema.sql`).
 
    `--since` is the first run whose filter you trust. The draw takes about
    100 items, an equal share from each of four strata, and at least 30 the pipeline
-   rejected, and prints how many of each it took. A second draw is refused while a sample
-   is kept; `--replace` discards the kept sample and its answers.
+   rejected, and prints how many of each it took. It never takes an item an earlier draw took,
+   answered or skipped. A new draw is refused while the latest still has open items; `--replace`
+   draws anyway, leaves those items unanswered, and deletes nothing. Once the latest is
+   finished, `cyris labels draw` adds the next draw with no flag.
 3. On a phone, open `https://cyris-app.<subdomain>.workers.dev/labels` and sign in
    through Cloudflare Access; the page sits behind the same Access application as `/settings`,
    on a custom domain too. Swipe right or press Up for an article you want more of, left or Down for
@@ -258,13 +262,20 @@ D1 `blind_labels` (described in `src/cyris/adapters/store/schema.sql`).
    uv run cyris labels report
    ```
 
-   It prints the filter's precision and recall against the labels, by news class and
-   overall, each stratum weighted by its share of the pool, and the AUC of the embedding
-   preference (nearest upvote minus nearest downvote cosine, titles only) with a 95%
-   bootstrap interval. The preference's seeds are every human vote outside the sample, so
-   no label scores itself. It embeds each seed and each labeled title once with the
-   configured embedder and prints that spend; it writes nothing. A report run before the
-   last item reports on the items answered so far.
+   It reports every draw, then the pool of them. For each draw it prints the filter's
+   precision and recall against the labels, by news class and overall, each stratum weighted
+   by its share of the pool, and then, each with a 95% bootstrap interval: the filter's
+   precision and recall; the AUC of the embedding preference (nearest upvote minus nearest
+   downvote cosine, titles only), weighted by stratum share; the preference's precision and
+   recall when it keeps as many labeled items as the filter kept in that draw; and the
+   preference's difference from the filter in each, resampled in pairs. The pooled section is
+   the equal-weight mean of the draws' values, its interval from resampling within each draw.
+   A draw's seeds are the human votes stamped before it was drawn, outside every item of every
+   draw, so no label scores itself. It embeds each draw's seeds and labeled titles with the
+   configured embedder and prints that spend; it writes nothing. `--draw DRAWN_AT` reports one
+   draw. A report run before the last item reports on the items answered so far. A labeled item
+   whose article was gone before its text was frozen (only a draw made before ADR-0092) is
+   left out, and the report says how many per draw.
 
 ## Pruning old issues
 
