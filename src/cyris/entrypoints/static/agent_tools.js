@@ -8,8 +8,9 @@ import { t } from "./i18n.js";
 // introduces: `line(endpoint, token)`, or the one the server answers with the token when it has none;
 // a "message" tool has no line, and is sent a message that asks it to connect itself, and offers
 // `url(origin)` first for a tool that signs in by itself; an "oauth" tool takes no token and no line:
-// it signs in to Cyris itself (ADR-0084), so the page shows its `steps` in order. Its one link is either `page(url)`, which
-// opens the tool's own add dialog with `url(origin)` filled in, so it copies nothing and the URL is
+// it signs in to Cyris itself (ADR-0084), so the page shows its `steps` in order. Its one link is
+// either `page(url)`, which opens the tool's own add dialog with `url(origin)` filled in, so it
+// copies nothing and the URL is
 // offered after the steps for a dialog that did not fill it; or `link`, the tool's own site, which
 // copies the URL as it opens and is left out by a tool with no site to open, the step at `urlStep`
 // being where the reader pastes the URL.

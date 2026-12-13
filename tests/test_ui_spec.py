@@ -1,6 +1,7 @@
 """Receipts that the reader-facing pages follow docs/design/ui-language.md."""
 
 import functools
+import importlib.util
 import json
 import os
 import re
@@ -35,6 +36,7 @@ from css_rules import (
 
 import cyris.entrypoints
 from cyris.adapters.output.email_digest import LIGHT_PALETTE, tokens
+from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
 from cyris.domain.models import DigestContent
@@ -117,6 +119,16 @@ def test_every_page_says_its_chrome_is_in_the_catalog_it_is_worded_from(page, ta
     assert re.search(r"<html\b[^>]*>", html).group() == f'<html lang="{tag}">'
 
 
+def _build_script():
+    """`scripts/build_shared_settings.py`, whose `account_terms` the hosted page is built with."""
+    spec = importlib.util.spec_from_file_location(
+        "build", REPO / "scripts/build_shared_settings.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 @pytest.mark.parametrize("tag", ["en", "zh-Hant"])
 def test_no_page_says_who_may_use_a_tool(tag: str) -> None:
     """Who may use a third-party tool is that tool's rule, not a line of ours (§4 import dialog)."""
@@ -127,8 +139,15 @@ def test_no_page_says_who_may_use_a_tool(tag: str) -> None:
         if re.fullmatch(r"onboarding\.agent_tool_\w+_who|onboarding\.agent_tool_claude_plans", k)
     ]
     assert keys == []
-    for page in ("settings", "onboarding"):
-        assert "agent-who" not in _page_in(page, tag)
+    # The hosted forms: the AI tools category and the import dialog exist only with these.
+    hosted = {
+        "settings": render_settings_page(tag, READER_SITE_LINKS, _build_script().account_terms()),
+        "onboarding": render_onboarding_page(tag, READER_SITE_LINKS, agent_import=True),
+    }
+    assert 'id="agent-tools"' in hosted["settings"]
+    assert 'id="o-agent-site"' in hosted["onboarding"]
+    for html in hosted.values():
+        assert "agent-who" not in html
 
 
 def _render_partial(name: str) -> str:
