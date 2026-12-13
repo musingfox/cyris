@@ -61,7 +61,7 @@ Either works; the first trial (2026-10-06) runs on production's.
 - **The first image is production's.** The wizard takes the newest `image/*` tag the
   release workflow writes (see [operations.md](operations.md)) and asks you to confirm
   it is the one production runs, so the trial tests the code the tester will keep
-  getting. After that, a push to `main` deploys production first, and a trial staged on
+  getting. After that, a release deploys production first, and a trial staged on
   gets each release after it.
 - **The trial has its own API token**, with the permissions of
   [install step 3](install-cloudflare.md#3-create-an-api-token) and no more, so it can be
@@ -113,7 +113,7 @@ Either works; the first trial (2026-10-06) runs on production's.
 
 ## After each release
 
-A push to `main` deploys production first, and the trial gets the release after it; the
+A release deploys production first, and the trial gets it after that; the
 flow is in [operations.md](operations.md#the-trial-deployment-after-production). From the checkout that
 provisioned the trial, `scripts/deploy_trial.py` puts the release on it, and
 `scripts/reset_trial.py` first clears it back to waiting for onboarding when the release

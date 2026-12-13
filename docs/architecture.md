@@ -753,8 +753,9 @@ Cloudflare
 
 **The release image is built by CI, not by a workstation.** `.github/workflows/release-image.yml`
 builds and pushes it, and `.github/workflows/deploy.yml` deploys it through a config derived from
-the fork-neutral `wrangler.toml` (`docs/spec/wrangler-toml-stays-fork-neutral.md`); a push to `main`
-deploys production ([ADR-0024](decisions/0024-a-push-to-main-releases-and-deploys.md)). A deploy
+the fork-neutral `wrangler.toml` (`docs/spec/wrangler-toml-stays-fork-neutral.md`). A person starts
+the release; merging to `main` deploys nothing
+([ADR-0094](decisions/0094-a-release-is-dispatched-by-hand.md)). A deploy
 names the digest the release recorded in its `image/<short-sha>` git tag and never reads
 `:release`, which the registry has answered stale after a push. Going back is a reference to an
 image already in the registry, never a rebuild of the old commit
