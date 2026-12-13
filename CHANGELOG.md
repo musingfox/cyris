@@ -230,6 +230,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Blind-label draws are kept: `cyris labels draw` no longer deletes an earlier draw, each draw freezes
+  its articles' title, source and content in D1 `blind_labels`, and a later draw leaves out every item
+  an earlier one took. `--replace` now only allows a draw while the latest one has open items.
+  `cyris labels report` reports each draw and then all of them pooled, with the preference measured
+  at the filter's keep count and its difference from the filter (ADR-0092). A deployment gains three
+  `blind_labels` columns at its next boot.
+
 - On a hosted deployment, a reader's AI tool is told how to use Cyris well without the reader
   explaining. The MCP server's instructions and the descriptions of `get_digest`, `search_articles`,
   `list_sources`, `add_sources` and `remove_sources` now say what Cyris is and when a request calls

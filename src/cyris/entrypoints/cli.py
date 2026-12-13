@@ -1814,7 +1814,7 @@ def labels_draw(
         int, typer.Option(help="Fewest pipeline-rejected items the sample may hold")
     ] = 30,
     replace: Annotated[
-        bool, typer.Option(help="Discard the kept sample and its answers first")
+        bool, typer.Option(help="Draw again while the latest draw still has open items")
     ] = False,
     config_path: Annotated[Path, typer.Option("--config", help="Config file path")] = Path(
         "cyris.toml"
@@ -1824,7 +1824,9 @@ def labels_draw(
     ),
 ) -> None:
     """Draw the sample /labels shows: filter candidates since a cutoff, stratified by
-    news and by the pipeline's verdict, that no human has judged yet."""
+    news and by the pipeline's verdict, that no human has judged and no earlier draw took.
+
+    Every draw is kept; none is ever deleted."""
     from cyris.diagnostics.blind_labels import STRATA, draw_sample, stratum_of
 
     try:
@@ -1837,11 +1839,11 @@ def labels_draw(
         raise typer.Exit(1)
 
     _, labels = _blind_labels(config_path, sources_path)
-    if (kept := labels.size()) and not replace:
-        answered, _ = labels.progress()
+    answered, kept = labels.progress()
+    if answered < kept and not replace:
         typer.echo(
-            f"A sample is already drawn: {kept} items, {answered} answered. "
-            "Pass --replace to discard it and its answers."
+            f"The latest draw is unfinished: {kept} items, {answered} answered. Finish it on "
+            "/labels, or pass --replace to draw again and leave its open items unanswered."
         )
         raise typer.Exit(1)
 
@@ -1851,7 +1853,7 @@ def labels_draw(
     except ValueError as e:
         typer.echo(f"Nothing drawn: {e}.")
         raise typer.Exit(1) from e
-    labels.replace_sample(rows, seed=seed, since=cutoff, drawn_at=datetime.now(UTC))
+    labels.add_draw(rows, seed=seed, since=cutoff, drawn_at=datetime.now(UTC))
 
     pooled = Counter(stratum_of(r.news, r.state) for r in pool)
     drawn = Counter(stratum_of(r.news, r.pipeline_state) for r in rows)
@@ -1866,12 +1868,39 @@ def _ratio(value: float | None) -> str:
     return "n/a" if value is None else f"{value:.3f}"
 
 
+def _interval(ci: tuple[float, float] | None) -> str:
+    return "no interval" if ci is None else f"{ci[0]:.3f} to {ci[1]:.3f}"
+
+
+# What each `Measures` field is called in the report, in `METRICS` order.
+_METRIC_NAMES = {
+    "filter_precision": "filter precision",
+    "filter_recall": "filter recall",
+    "pref_precision": "preference precision",
+    "pref_recall": "preference recall",
+    "auc": "preference AUC",
+    "precision_diff": "precision, pref - filter",
+    "recall_diff": "recall, pref - filter",
+}
+
+
+def _echo_metrics(measures, cis) -> None:
+    """The metric table of one draw or of the pool, each with its bootstrap interval."""
+    from cyris.diagnostics.blind_labels import METRICS
+
+    typer.echo(f"  {'':26} {'value':>6}  95% CI")
+    for name in METRICS:
+        value = _ratio(getattr(measures, name))
+        typer.echo(f"  {_METRIC_NAMES[name]:26} {value:>6}  {_interval(cis[name])}")
+
+
 @labels_app.command("report")
 def labels_report(
-    resamples: Annotated[int, typer.Option(help="Bootstrap resamples for the AUC's interval")] = (
-        1000
-    ),
+    resamples: Annotated[int, typer.Option(help="Bootstrap resamples for each interval")] = 1000,
     bootstrap_seed: Annotated[int, typer.Option(help="Seed for the bootstrap")] = 0,
+    draw: Annotated[
+        str | None, typer.Option(help="Report only the draw made at this DRAWN_AT")
+    ] = None,
     config_path: Annotated[Path, typer.Option("--config", help="Config file path")] = Path(
         "cyris.toml"
     ),
@@ -1879,16 +1908,22 @@ def labels_report(
         "sources.yaml"
     ),
 ) -> None:
-    """Score the filter and the embedding preference against the blind labels.
+    """Score the filter and the embedding preference against every blind draw.
 
-    Reads D1 and embeds titles with the configured embedder; writes nothing.
+    Each draw is reported, then the pool of them: the equal-weight mean of the draws'
+    values, its interval from resampling within each draw. Reads D1 and embeds titles
+    with the configured embedder; writes nothing.
     """
+    from cyris.adapters.store.d1_store import _iso
     from cyris.bootstrap import embedding_model, make_embedder
     from cyris.diagnostics.blind_labels import (
         STRATA,
-        auc,
-        bootstrap_auc,
+        bootstrap_measures,
         filter_score,
+        intervals,
+        mean_measures,
+        measure,
+        pooled_replicates,
         preference_scores,
         stratum_of,
     )
@@ -1900,76 +1935,116 @@ def labels_report(
         typer.echo(f"Configuration error: {e}")
         raise typer.Exit(1) from e
 
-    rows = labels.labeled()
-    if not rows:
+    draws = labels.draws()
+    if draw is not None:
+        try:
+            wanted = _iso(datetime.fromisoformat(draw))
+        except ValueError as e:
+            typer.echo(f"--draw {draw} is not an ISO 8601 time, such as a drawn_at below.")
+            raise typer.Exit(1) from e
+        if wanted not in {d.drawn_at for d in draws}:
+            known = ", ".join(d.drawn_at for d in draws) or "none"
+            typer.echo(f"No draw was made at {wanted}. Draws: {known}.")
+            raise typer.Exit(1)
+        draws = [d for d in draws if d.drawn_at == wanted]
+    by_draw = {d.drawn_at: labels.labeled(d.drawn_at) for d in draws}
+    if not any(by_draw.values()):
         typer.echo("No item is labeled up or down yet: answer some on /labels first.")
         raise typer.Exit(1)
-    answered, total = labels.progress()
-    seed, since = labels.drawn()
-    ups = sum(r.up for r in rows)
-    typer.echo(
-        f"Blind labels: {len(rows)} labeled ({ups} up, {len(rows) - ups} down), "
-        f"{answered - len(rows)} skipped, {total - answered} unanswered of {total}."
-    )
-    typer.echo(f"Drawn with seed {seed} from filter candidates first seen since {since}.\n")
-
-    typer.echo(f"  {'stratum':20} {'pool':>6} {'labeled':>8} {'up':>4} {'down':>5}")
-    for news, rejected in STRATA:
-        cell = [r for r in rows if stratum_of(r.news, r.pipeline_state) == (news, rejected)]
-        pool = str(cell[0].stratum_size) if cell else "-"
-        up = sum(r.up for r in cell)
-        name = f"{'news' if news else 'non-news'} · {'rejected' if rejected else 'kept'}"
-        typer.echo(f"  {name:20} {pool:>6} {len(cell):>8} {up:>4} {len(cell) - up:>5}")
-    kept = Counter(r.pipeline_state for r in rows if not stratum_of(r.news, r.pipeline_state)[1])
-    typer.echo(
-        f"Kept at draw: {kept['accepted']} accepted, {kept['pending']} pending "
-        "(pending: cut by a cap, suppressed, or not yet judged).\n"
-    )
-
-    typer.echo("The filter against the labels: an upvote is the positive, and the filter")
-    typer.echo("keeps what it did not reject. Each stratum is weighted by its pool share.")
-    typer.echo(f"{'':10} {'labeled':>8} {'precision':>10} {'recall':>7}")
-    for name, group in (
-        ("news", [r for r in rows if r.news]),
-        ("non-news", [r for r in rows if not r.news]),
-        ("overall", rows),
-    ):
-        score = filter_score(group)
-        typer.echo(
-            f"{name:10} {score.labeled:>8} {_ratio(score.precision):>10} {_ratio(score.recall):>7}"
-        )
 
     vote = cfg.app.vote_similarity
-    votes = labels.human_votes()
+    model = embedding_model(vote.provider, vote.model)
     embedder = make_embedder(vote.provider, vote.model)
-    scores = asyncio.run(preference_scores(embedder, {r.url: r.title for r in rows}, votes))
-    scored = [r for r in rows if r.url in scores]
-    values = [scores[r.url] for r in scored]
-    positives = [r.up for r in scored]
-    up_seeds = sum(v.up for v in votes)
     typer.echo(
-        "\nEmbedding preference: cosine of the title to the nearest upvote minus the nearest "
-        f"downvote, {embedding_model(vote.provider, vote.model)}."
+        f"Blind labels: {len(draws)} draw(s), scored against the embedding preference, "
+        f"cosine of the title to the nearest upvote minus the nearest downvote, {model}.\n"
+    )
+    results = []
+    replicates = []
+    for d in draws:
+        rows = by_draw[d.drawn_at]
+        ups = sum(r.up for r in rows)
+        skipped = d.answered - len(rows) - d.left_out
+        typer.echo(
+            f"Draw {d.drawn_at}: seed {d.seed}, filter candidates first seen since {d.pool_since}."
+        )
+        typer.echo(
+            f"  {len(rows)} labeled ({ups} up, {len(rows) - ups} down), {skipped} skipped, "
+            f"{d.size - d.answered} unanswered of {d.size}."
+        )
+        if d.left_out:
+            typer.echo(
+                f"  {d.left_out} labeled left out: their article was gone before its title "
+                "was frozen."
+            )
+        if not rows:
+            typer.echo("  Nothing labeled up or down: left out of the pool.\n")
+            continue
+
+        typer.echo(f"  {'stratum':20} {'pool':>6} {'labeled':>8} {'up':>4} {'down':>5}")
+        for news, rejected in STRATA:
+            cell = [r for r in rows if stratum_of(r.news, r.pipeline_state) == (news, rejected)]
+            pool = str(cell[0].stratum_size) if cell else "-"
+            up = sum(r.up for r in cell)
+            name = f"{'news' if news else 'non-news'} · {'rejected' if rejected else 'kept'}"
+            typer.echo(f"  {name:20} {pool:>6} {len(cell):>8} {up:>4} {len(cell) - up:>5}")
+        kept = Counter(
+            r.pipeline_state for r in rows if not stratum_of(r.news, r.pipeline_state)[1]
+        )
+        typer.echo(
+            f"  Kept at draw: {kept['accepted']} accepted, {kept['pending']} pending "
+            "(pending: cut by a cap, suppressed, or not yet judged).\n"
+        )
+
+        typer.echo("  The filter against the labels: an upvote is the positive, and the filter")
+        typer.echo("  keeps what it did not reject. Each stratum is weighted by its pool share.")
+        typer.echo(f"  {'':10} {'labeled':>8} {'precision':>10} {'recall':>7}")
+        for name, group in (
+            ("news", [r for r in rows if r.news]),
+            ("non-news", [r for r in rows if not r.news]),
+            ("overall", rows),
+        ):
+            score = filter_score(group)
+            typer.echo(
+                f"  {name:10} {score.labeled:>8} {_ratio(score.precision):>10} "
+                f"{_ratio(score.recall):>7}"
+            )
+
+        votes = labels.human_votes(datetime.fromisoformat(d.drawn_at))
+        scores = asyncio.run(preference_scores(embedder, {r.url: r.title for r in rows}, votes))
+        up_seeds = sum(v.up for v in votes)
+        typer.echo(
+            f"\n  Seeds: {up_seeds} up, {len(votes) - up_seeds} down human votes stamped before "
+            f"the draw, every drawn item left out. {len(scores)} of {len(rows)} items scored."
+        )
+        point = measure(rows, scores)
+        boot = bootstrap_measures(
+            rows,
+            scores,
+            resamples=resamples,
+            seed=bootstrap_seed + len(results),
+        )
+        typer.echo(
+            f"  The preference keeps its top {point.kept} items by score, as many as the filter "
+            "kept; the AUC is weighted by stratum share. Intervals: "
+            f"{resamples} bootstrap resamples within the draw.\n"
+        )
+        _echo_metrics(point, intervals(boot))
+        typer.echo("")
+        results.append(point)
+        replicates.append(boot)
+
+    pooled = mean_measures(results)
+    typer.echo(
+        f"Pooled over {len(results)} draw(s), {pooled.labeled} labeled items: the equal-weight "
+        "mean of each draw's value."
     )
     typer.echo(
-        f"Seeds: {up_seeds} up, {len(votes) - up_seeds} down human votes, the sample left out."
+        f"Intervals: {resamples} bootstrap resamples within each draw, averaged resample by "
+        "resample.\n"
     )
-    point = auc(values, positives)
-    interval = bootstrap_auc(values, positives, resamples=resamples, seed=bootstrap_seed)
-    if point is None:
-        typer.echo(f"AUC n/a: the {len(scored)} scored items are not both up and down.")
-    elif interval is None:
-        typer.echo(
-            f"AUC {point:.3f}, no 95% interval: fewer than 2 of the {resamples} bootstrap "
-            f"resamples drew both an up and a down label. Over {len(scored)} labeled items, "
-            "unweighted."
-        )
-    else:
-        typer.echo(
-            f"AUC {point:.3f}, 95% CI {interval[0]:.3f} to {interval[1]:.3f} "
-            f"({resamples} bootstrap resamples), over {len(scored)} labeled items, unweighted."
-        )
-    typer.echo(f"Embedding spend: {json.dumps(embedder.usage.as_dict())}")
+    _echo_metrics(pooled, intervals(pooled_replicates(replicates)))
+    typer.echo(f"\nEmbedding spend: {json.dumps(embedder.usage.as_dict())}")
 
 
 settings_app = typer.Typer(help="Fill D1's runtime settings from a settings file")

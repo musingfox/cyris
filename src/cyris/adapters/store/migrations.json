@@ -23,6 +23,29 @@
         "DROP TABLE IF EXISTS area_birth_threshold",
         "DROP TABLE IF EXISTS areas"
       ]
+    },
+    {
+      "_comment": "Blind-label draws are kept whole (ADR-0092): each draw freezes its articles' title, source name and content. One column a step, so a boot cut short between two is finished by the next; the backfill (0007) has no precondition and touches only rows still without a title.",
+      "id": "0004_blind_labels_title",
+      "statements": ["ALTER TABLE blind_labels ADD COLUMN title TEXT"],
+      "requires": { "table": "blind_labels", "column": "title", "present": false }
+    },
+    {
+      "id": "0005_blind_labels_source_name",
+      "statements": ["ALTER TABLE blind_labels ADD COLUMN source_name TEXT"],
+      "requires": { "table": "blind_labels", "column": "source_name", "present": false }
+    },
+    {
+      "id": "0006_blind_labels_content",
+      "statements": ["ALTER TABLE blind_labels ADD COLUMN content TEXT"],
+      "requires": { "table": "blind_labels", "column": "content", "present": false }
+    },
+    {
+      "_comment": "Freeze what a draw made before the columns existed, from the article where it is still stored; a row whose article is gone keeps a NULL title, which the report leaves out.",
+      "id": "0007_blind_labels_backfill",
+      "statements": [
+        "UPDATE blind_labels SET title = (SELECT a.title FROM stored_articles a WHERE a.url = blind_labels.url), source_name = (SELECT a.source_name FROM stored_articles a WHERE a.url = blind_labels.url), content = (SELECT a.content FROM stored_articles a WHERE a.url = blind_labels.url) WHERE title IS NULL AND EXISTS (SELECT 1 FROM stored_articles a WHERE a.url = blind_labels.url)"
+      ]
     }
   ]
 }
