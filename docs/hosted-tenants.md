@@ -31,7 +31,7 @@ of the operator's routes only, is
 
 `cyris-hosted` is a separate Worker from `cyris-app`. Nothing here deploys or changes
 `wrangler.toml`, which a push to main deploys to production (ADR-0024). Unlike that deploy, which
-runs in CI, this one runs from your checkout, so `scripts/hosted.sh deploy` gates itself (step 1).
+runs in CI, this one runs on your machine, so `scripts/hosted.sh deploy` gates itself (step 1).
 
 Every command runs, as pasted, from the root of a checkout of this repository. `scripts/hosted.sh` asks for each value by name:
 
@@ -272,20 +272,21 @@ CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create cyris-h
 scripts/hosted.sh deploy
 ```
 
-After you confirm the account, the script deploys only a clean checkout whose HEAD is
-`origin/main`, and it has no flag or variable that skips any of this. In this order it:
+After you confirm the account, the script deploys what git holds at `origin/main` and nothing
+else, and it has no flag or variable that skips any of this. Your checkout may be on any branch,
+with edits and untracked files: `wrangler deploy` builds the container image from the directory it
+runs in, so the script never runs it in yours. In this order it:
 
-1. refuses if `git status --porcelain` shows a tracked change, or `git ls-files --others` lists an
-   untracked path that the repository's own `.gitignore` files do not cover, and lists up to 10
-   of them. `.git/info/exclude` and a global excludes file do not count: they hide a file from
-   git, not from `wrangler deploy`, which builds the container image from the checkout as it is.
-2. runs `git fetch origin main` and refuses unless HEAD is the commit it fetched, naming both
-   shas. A failed fetch refuses too.
-3. runs `scripts/check.sh`, its output on your terminal, and refuses if it exits non-zero. It then
-   checks the tree and HEAD once more as in 1 and 2, since the check can rewrite files, and
-   refuses if either changed.
+1. runs `git fetch origin main`, and refuses if the fetch fails.
+2. checks the fetched commit out into a detached `git worktree` in a temp directory, which it
+   removes however the deploy ends. The account is still the `CLOUDFLARE_ACCOUNT_ID` line of your
+   checkout's `.env`; nothing is copied into the worktree.
+3. runs `scripts/check.sh` there, its output on your terminal, and refuses if it exits non-zero.
+   It then refuses if the check left a tracked change or an untracked path that the repository's
+   own `.gitignore` files do not cover (it lists up to 10; `.git/info/exclude` and a global
+   excludes file do not count, since the image build copies those files), or moved HEAD.
 4. runs `wrangler deploy --config wrangler.hosted.toml --env-file /dev/null --tag <first 12 of the
-   sha> --message "cyris-hosted <full sha>"`.
+   sha> --message "cyris-hosted <full sha>"` there.
 
 `wrangler deployments list` shows the full sha as the deployment's `Message`, and the short one as
 the `Tag` of its version. The deploy attaches the Worker's two custom domains, the
