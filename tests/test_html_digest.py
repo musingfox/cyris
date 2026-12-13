@@ -63,6 +63,9 @@ def test_render_with_featured_article(sample_digest_content):
 # What the tour's build adds to its demo page, and only to it (ADR-0093): any of it in an issue a
 # run wrote would put the tour on a reader's real issue.
 TOUR_MARKS = ("/static/tour", "tour_stub", "tour_digest", "tour.css", "i18n-catalog", "tour-")
+# The tour pointer's two glows are in the token set every page declares (ui-language.md §2), as
+# every token is; a declaration lights nothing, so they are no part of the tour on an issue.
+TOUR_GLOW_TOKENS = re.compile(r"--glow-tour-(?:explained|control):[^;]*;")
 
 
 @pytest.mark.parametrize("hosted", [False, True])
@@ -75,6 +78,8 @@ def test_an_issue_never_names_the_tour(tmp_path, sample_digest_content, tag, hos
 
     for content in (sample_digest_content, demo_issue(tag)):
         html = writer.render(content)
+        assert len(TOUR_GLOW_TOKENS.findall(html)) == 2
+        html = TOUR_GLOW_TOKENS.sub("", html)
         assert [mark for mark in TOUR_MARKS if mark in html] == []
 
 

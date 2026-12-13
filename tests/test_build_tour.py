@@ -97,6 +97,7 @@ def test_the_tours_files_are_the_static_files_only_its_pages_load(shared, tour) 
         "/static/tour.css",
         "/static/tour.js",
         "/static/tour_digest.js",
+        "/static/tour_route.js",
         "/static/tour_stub.js",
     }
     assert not set(tour["files"]) & {*shared["files"], *shared["fonts"]}

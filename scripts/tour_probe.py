@@ -4,10 +4,13 @@
 pytest holds the built page (`tests/test_build_tour.py`) and vitest the Worker's route and policy
 (`workers/app/test/hosted_tour.test.js`), but not what the tour does in a browser: that it walks
 from the waiting page's link to its end and back, that every request the page makes is answered by
-its stand-in or is one of its own files, that it fits a phone, and that its Demo pill covers none of
-the site bar's links. This serves the committed `workers/app/src/tour.build.json` page, with the
-policy and the Feedback link the hosted Worker gives it, and the `/static/` files of the committed
-builds, in-process, and keeps every request it serves as a receipt.
+its stand-in or is one of its own files, that it fits a phone, that its Demo pill covers none of
+the site bar's links, and that its pointer lights exactly the element a step names, in that
+element's shape, with one line from the coach that ends on the glow, climbs a phone's left margin,
+shows nothing under the sheet and holds still under reduced motion. This serves the committed
+`workers/app/src/tour.build.json` page, with the policy and the Feedback link the hosted Worker
+gives it, and the `/static/` files of the committed builds, in-process, and keeps every request it
+serves as a receipt.
 
 Every check carries a sabotage that breaks the thing it reads. `--self-test` runs each check clean,
 where it must pass, and sabotaged, where it must fail, so a check that cannot fail is reported
@@ -52,6 +55,14 @@ WAIT_LINK = re.search(r'id="o-wait-tour" href="([^"]+)"', SHARED["onboarding"]["
 WAITING_PAGE = "/onboarding"
 WAITING_MARK = "?from=tour"
 WAITING_STEP = "#first-issue"
+# The pointer's geometry as the page sets it (static/tour_route.js): the glow's gap round its
+# target, how far out from the target the line ends, its dot's radius and its turns'.
+GEOMETRY = {
+    name: float(
+        re.search(rf"export const {name} = ([\d.]+);", FILES["/static/tour_route.js"]["body"])[1]
+    )
+    for name in ("GAP", "REACH", "DOT_R", "BEND")
+}
 # A support address no mail reaches, for the Feedback link the Worker adds to the site bar.
 SUPPORT = "support@example.invalid"
 
@@ -172,25 +183,97 @@ const press = (hook) => $(`[data-tour="${{hook}}"]`, coach()).click();
 // stand-in chapters' one button each.
 const walkToEnd = async (look = () => {{}}) => {{
   await onStep(WELCOME);
-  look("welcome");
+  await look("welcome");
   press("start");
   await onStep(STORIES);
-  look("stories");
+  await look("stories");
   await waitFor(() => visible($(".layer-skip")), "the dock's Skip");
   $(".layer-skip").click();
   await onStep(CH2);
-  look("newsletters");
+  await look("newsletters");
   press("next");
   await onStep(CH3);
-  look("tools");
+  await look("tools");
   press("next");
   await onStep(END);
-  look("end");
+  await look("end");
 }};
 // Drawn at all: `visible` asks for an offset parent, which a fixed element never has.
 const shown = (el) => !!el && el.getClientRects().length > 0;
 const overlaps = (a, b) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+// The pointer (spec §4 tour pointer). What each step names, found by the probe on its own: from the
+// element's id down, so no page-wide query the tour itself makes can stand in for it.
+const POINTED = {{
+  stories: () => document.getElementById("story-1")?.getElementsByClassName("item-title")[0]
+    ?.getElementsByTagName("a")[0],
+}};
+const {{ GAP, REACH, DOT_R, BEND }} = {json.dumps(GEOMETRY)};
+// The box the line ends on: REACH outside the named target's.
+const reached = (el) => {{
+  const r = el.getBoundingClientRect();
+  return {{ left: r.left - REACH, top: r.top - REACH,
+    right: r.right + REACH, bottom: r.bottom + REACH }};
+}};
+const glowOf = (kind) => $(`[data-tour="glow-${{kind}}"]`);
+const lineSvg = () => $(".tour-line-svg");
+// The coach's box as drawn, read so that nothing set on the element itself can misreport it.
+const coachBox = () => coach().getClientRects()[0];
+// The line's route in the window's pixels, as drawn: its path's corners and ends, each command's
+// end point, moved by wherever its SVG is drawn.
+const route = () => {{
+  const d = $('[data-tour="line"]').getAttribute("d");
+  const at = lineSvg().getBoundingClientRect();
+  return [...d.matchAll(/([MLA])([^MLA]*)/g)].map(([, command, args]) => {{
+    const n = args.trim().split(/[\\s,]+/).map(Number);
+    return {{ command, n, x: n.at(-2) + at.left, y: n.at(-1) + at.top }};
+  }});
+}};
+const NEAR = 3;
+const onEdge = (p, b) =>
+  ((Math.abs(p.x - b.left) <= NEAR || Math.abs(p.x - b.right) <= NEAR)
+    && p.y >= b.top - NEAR && p.y <= b.bottom + NEAR)
+  || ((Math.abs(p.y - b.top) <= NEAR || Math.abs(p.y - b.bottom) <= NEAR)
+    && p.x >= b.left - NEAR && p.x <= b.right + NEAR);
+const centre = (el) => {{
+  const r = el.getBoundingClientRect();
+  return {{ x: r.left + r.width / 2, y: r.top + r.height / 2 }};
+}};
+// What is wrong with the pointer on the step shown, or "": a step that names a target lights
+// exactly that element, its glow its box with the gap all round at its own radius grown by the
+// gap, and draws a line from the coach to that glow; a step that names none lights nothing.
+const pointerProblems = (step) => {{
+  const target = POINTED[step]?.();
+  const explained = glowOf("explained");
+  const problems = [];
+  if (shown(glowOf("control"))) problems.push(`${{step}}: a control glow shows`);
+  if (!target) {{
+    if (shown(explained) || shown(lineSvg())) problems.push(`${{step}}: lit with nothing named`);
+    return problems;
+  }}
+  if (!shown(explained)) return [`${{step}}: no glow`];
+  if (explained.tourTarget !== target)
+    problems.push(`${{step}}: the glow is on ${{named(explained.tourTarget)}}, `
+      + `not the named ${{named(target)}}`);
+  const g = explained.getBoundingClientRect();
+  const t = target.getBoundingClientRect();
+  const off = ["left", "top", "right", "bottom"].map((side) =>
+    Math.round((side === "left" || side === "top" ? t[side] - g[side] : g[side] - t[side]) * 10)
+      / 10);
+  if (off.some((gap) => Math.abs(gap - GAP) > 2))
+    problems.push(`${{step}}: the glow sits ${{off}} px outside its target, not ${{GAP}}`);
+  // Never a container's: not the card round it.
+  const article = target.closest("article").getBoundingClientRect();
+  if (Math.abs(g.width - article.width) <= 2 * GAP + 2
+    && Math.abs(g.height - article.height) <= 2 * GAP + 2)
+    problems.push(`${{step}}: the glow is the card's box`);
+  const radius = (el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0;
+  if (Math.abs(radius(explained) - (radius(target) + GAP)) > 0.5)
+    problems.push(`${{step}}: the glow's radius is ${{radius(explained)}}, `
+      + `not its target's ${{radius(target)}} and the gap`);
+  if (!shown(lineSvg())) problems.push(`${{step}}: no line`);
+  return problems;
+}};
 """
 
 
@@ -380,6 +463,255 @@ def _badge_clear(kind: str, width: int) -> Check:
     )
 
 
+def ruled(css: str) -> str:
+    """A sabotage installed before the page loads: `css` added to the tour's stylesheet once it has
+    loaded, through the CSSOM, which the page's policy leaves open where it refuses a `<style>`."""
+    return f"""{{
+addEventListener("load", () => {{
+  const sheet = [...document.styleSheets].find((s) => (s.href || "").endsWith("/static/tour.css"));
+  sheet.insertRule({json.dumps(css)}, sheet.cssRules.length);
+}});
+}}"""
+
+
+# A sabotage, installed before the page loads: the tour's own query for a step's target answers with
+# the card round it, as a step that named the container would light it.
+GLOW_ON_CARD = """{
+const real = Document.prototype.querySelector;
+Document.prototype.querySelector = function (selector) {
+  const found = real.call(this, selector);
+  return selector.endsWith(".item-title a") && found ? found.closest("article") : found;
+};
+}"""
+# A sabotage, installed before the page loads: the page's script is told no reader asked for less
+# motion, whatever the browser says.
+MOTION_IGNORED = """{
+const real = window.matchMedia.bind(window);
+window.matchMedia = (query) => query.includes("prefers-reduced-motion")
+  ? Object.assign(real("(min-width: 1px) and (max-width: 0px)"), { media: query })
+  : real(query);
+}"""
+# The Features step, its target lit and its line drawn, its motion over.
+_ON_STORIES_LIT = """
+    await onStep(STORIES);
+    await waitFor(() => shown(glowOf("explained")) && shown(lineSvg()), "the glow and its line");
+    await sleep(900);
+"""
+
+
+def _glow_on_target(kind: str, width: int, height: int) -> Check:
+    """Override 1 of the tour's M3: every step that points lights exactly the element it names, its
+    glow that element's box with the gap all round at its own radius, never a container's; a step
+    that names nothing lights nothing. Walked from the welcome card to the end."""
+    return Check(
+        id=f"pointer-glow-is-the-named-target-{width}" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=WAIT_LINK,
+        width=width,
+        height=height,
+        sabotage_preload=GLOW_ON_CARD,
+        act="""
+            ctx.problems = [];
+            await walkToEnd(async (step) => {
+              if (POINTED[step]) await waitFor(() => shown(glowOf("explained")), "the glow");
+              await sleep(100);
+              ctx.problems.push(...pointerProblems(step));
+            });
+        """,
+        script="""expect(!ctx.problems.length, ctx.problems.join("; "));""",
+    )
+
+
+def _line_reaches_glow(kind: str) -> Check:
+    return Check(
+        id="pointer-line-reaches-glow-1440" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=f"{PAGE}?step=stories&from=wait",
+        width=1440,
+        height=900,
+        act=_ON_STORIES_LIT,
+        script="""
+            const points = route();
+            const target = POINTED.stories();
+            const card = coachBox();
+            const [start, out] = points;
+            const end = points.at(-1);
+            // Every run is horizontal or vertical, every turn a quarter circle.
+            for (let i = 1; i < points.length; i++) {
+              const a = points[i - 1], b = points[i];
+              if (b.command === "L") expect(Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5,
+                `a slanted run from ${a.x},${a.y} to ${b.x},${b.y}`);
+              if (b.command === "A") expect(b.n[0] === b.n[1]
+                && Math.abs(Math.abs(b.x - a.x) - b.n[0]) < 0.5
+                && Math.abs(Math.abs(b.y - a.y) - b.n[0]) < 0.5,
+                `a turn that is not a quarter circle: ${b.n}`);
+            }
+            expect(onEdge(start, card),
+              `the line starts at ${start.x},${start.y}, off the coach's edge`);
+            expect(out.x < card.left || out.x > card.right
+              || out.y < card.top || out.y > card.bottom,
+              "the line leaves the coach inward");
+            expect(onEdge(end, reached(target)),
+              `the line ends at ${end.x},${end.y}, not ${REACH}px out from its target`);
+            const dot = $('[data-tour="line-end"]').getBoundingClientRect();
+            const mid = { x: dot.left + dot.width / 2, y: dot.top + dot.height / 2 };
+            expect(Math.hypot(mid.x - end.x, mid.y - end.y) <= NEAR,
+              "the dot is not at the line's end");
+            // The dot rests in the glow's light, clear of the target's text.
+            const t = target.getBoundingClientRect();
+            const clear = Math.max(t.left - dot.right, dot.left - t.right, t.top - dot.bottom,
+              dot.top - t.bottom);
+            expect(clear >= REACH - DOT_R - 1, `the dot is ${clear}px from its target's text`);
+            expect(getComputedStyle($('[data-tour="line"]')).strokeDashoffset.startsWith("0"),
+              "the line has not drawn out");
+        """,
+        # The line drawn a little below where it was routed.
+        sabotage=restyled(".tour-line-svg", {"translate": "0 24px"}),
+    )
+
+
+def _line_left_margin(kind: str) -> Check:
+    """On a phone the step scrolls its title above the sheet, and the line climbs the window's
+    left margin, left of the page's content, into the title's left edge."""
+    return Check(
+        id="pointer-line-left-margin-390" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=WAIT_LINK,
+        width=390,
+        height=844,
+        act="""
+            await onStep(WELCOME);
+            press("start");
+        """
+        + _ON_STORIES_LIT,
+        script="""
+            const title = POINTED.stories().getBoundingClientRect();
+            const sheet = coachBox();
+            const bar = $(".site-bar").getBoundingClientRect().bottom;
+            expect(title.bottom <= sheet.top && title.top >= bar,
+              `the title is at ${title.top}-${title.bottom}, not above the sheet at ${sheet.top}`);
+            const content = document.getElementById("story-1").getBoundingClientRect().left;
+            const points = route();
+            const vertical = points.slice(1).filter((p, i) => p.command === "L"
+              && Math.abs(p.x - points[i].x) < 0.5 && Math.abs(p.y - points[i].y) > 1);
+            expect(vertical.length, "the line has no vertical run");
+            const off = vertical.filter((p) => p.x >= content);
+            expect(!off.length, `a vertical run at x ${off.map((p) => Math.round(p.x))}, `
+              + `not left of the content at ${content}`);
+            expect(onEdge(points.at(-1), reached(POINTED.stories())),
+              "the line does not end by its target");
+            // Every turn is a full quarter circle, the bottom one off the sheet as well.
+            const turns = points.filter((p) => p.command === "A").map((p) => p.n[0]);
+            expect(turns.length && turns.every((r) => r === BEND),
+              `the line turns at radii ${turns}`);
+        """,
+        # The line moved in over the page's text.
+        sabotage=restyled(".tour-line-svg", {"translate": "40px 0"}),
+    )
+
+
+def _none_under_sheet(kind: str) -> Check:
+    """A target the reader has scrolled back under the sheet gets neither glow nor line."""
+    return Check(
+        id="pointer-none-under-sheet-390" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=f"{PAGE}?step=stories&from=wait",
+        width=390,
+        height=844,
+        act=_ON_STORIES_LIT
+        + """
+            // The reader scrolls up until the title is under the sheet.
+            const title = POINTED.stories().getBoundingClientRect();
+            scrollBy({ top: title.top - (coachBox().top + 24), behavior: "instant" });
+            await sleep(200);
+        """,
+        script="""
+            const title = POINTED.stories().getBoundingClientRect();
+            expect(overlaps(title, coachBox()), `the title at ${title.top} is not under the sheet`);
+            expect(!shown(glowOf("explained")) && !shown(glowOf("control")),
+              "a glow shows under the sheet");
+            expect(!shown(lineSvg()), "a line ends under the sheet");
+        """,
+        # The tour mismeasures the sheet: its own box, as the page reads it, is empty.
+        sabotage="""
+            coach().getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+            await sleep(100);
+        """,
+    )
+
+
+def _still(kind: str) -> Check:
+    """Under reduced motion the pointer and the coach are simply there: nothing animates."""
+    return Check(
+        id="pointer-still-reduced-motion" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=WAIT_LINK,
+        width=1440,
+        height=900,
+        media=(("prefers-reduced-motion", "reduce"),),
+        sabotage_preload=MOTION_IGNORED,
+        act="""
+            await onStep(WELCOME);
+            press("start");
+            await onStep(STORIES);
+            await waitFor(() => shown(glowOf("explained")) && shown(lineSvg()),
+              "the glow and its line");
+        """,
+        script="""
+            const moving = document.getAnimations().map((a) => named(a.effect?.target));
+            expect(!moving.length, `still moving: ${moving.join(", ")}`);
+            expect(getComputedStyle(glowOf("explained")).opacity === "1",
+              "the glow is not at rest");
+            expect(getComputedStyle($('[data-tour="line"]')).strokeDashoffset.startsWith("0"),
+              "the line is not drawn whole");
+            expect(getComputedStyle($('[data-tour="line-end"]')).opacity === "1",
+              "the dot is not there");
+        """,
+    )
+
+
+def _head_and_action(kind: str, height: int) -> Check:
+    """At 390 wide each card's head and actions are in view, inside the card, above the dock and
+    pressable. On a short window, 390 by 360, a card longer than the sheet's most scrolls between
+    them, so neither is cut."""
+    short = height < 844
+    return Check(
+        id="coach-head-and-action-in-view-390"
+        + ("-short" if short else "")
+        + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=WAIT_LINK,
+        width=390,
+        height=height,
+        act="""
+            ctx.problems = [];
+            await walkToEnd(async (step) => {
+              await sleep(600);
+              const card = coachBox();
+              const dock = $(".layer-dock").getBoundingClientRect();
+              if (card.top < 0 || card.bottom > dock.top + 0.5)
+                ctx.problems.push(`${step}: the coach is at ${card.top}-${card.bottom}`);
+              for (const part of [".tour-head", ".tour-actions"]) {
+                const r = $(part, coach()).getBoundingClientRect();
+                if (r.top < card.top - 0.5 || r.bottom > card.bottom + 0.5)
+                  ctx.problems.push(`${step}: ${part} is cut by the coach`);
+              }
+              const action = $(".tour-actions .btn", coach());
+              if (action && !lands(action, centre(action).x, centre(action).y))
+                ctx.problems.push(`${step}: its action cannot be pressed`);
+            });
+        """,
+        script="""expect(!ctx.problems.length, ctx.problems.join("; "));""",
+        # Short: the body no longer gives way, so the card keeps its most and its foot is cut.
+        # Tall: the sheet sits at the window's foot, under the dock.
+        sabotage_preload=ruled(
+            ".tour-body { flex: none !important; }"
+            if short
+            else ".tour-coach { bottom: 0 !important; z-index: 1 !important; }"
+        ),
+    )
+
+
 CHECKS = [
     Check(
         id="tour-skeleton-walk",
@@ -484,6 +816,42 @@ CHECKS = [
     *(_toast(kind, width, height) for kind in KINDS for width, height in ((1280, 800), (390, 844))),
     *(_date_one_line(kind, 1280, 800) for kind in KINDS),
     _date_one_line("en", 1440, 900),
+    *(
+        _glow_on_target(kind, width, height)
+        for kind in KINDS
+        for width, height in ((1440, 900), (390, 844))
+    ),
+    *(_line_reaches_glow(kind) for kind in KINDS),
+    *(_line_left_margin(kind) for kind in KINDS),
+    *(_none_under_sheet(kind) for kind in KINDS),
+    _still("en"),
+    *(_head_and_action(kind, 844) for kind in KINDS),
+    # English words are the longer: the zh-Hant cards fit the short sheet whole.
+    _head_and_action("en", 360),
+    Check(
+        id="focus-on-step-title-no-ring",
+        fixture="en",
+        path=WAIT_LINK,
+        focused=True,
+        act="""
+            await onStep(WELCOME);
+            $('[data-tour="start"]', coach()).focus();
+        """,
+        # Started from the keyboard, so the browser would draw a ring on what takes focus next.
+        gestures=({"key": "Enter"},),
+        script="""
+            await onStep(STORIES);
+            const title = $(".tour-title", coach());
+            expect(document.activeElement === title,
+              `focus is on ${named(document.activeElement)}`);
+            const ring = getComputedStyle(title);
+            expect(ring.outlineStyle === "none" || parseFloat(ring.outlineWidth) === 0,
+              `the title draws a ring: ${ring.outline}`);
+        """,
+        sabotage_preload=ruled(
+            ".tour-title:focus { outline: 1px solid var(--accent) !important; }"
+        ),
+    ),
 ]
 
 

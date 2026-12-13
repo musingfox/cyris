@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The tour points. On the Features step a soft `--accent` halo lights the first feature's title
+  link in its own shape, and one line runs from the coach to it, up the coach's own column on a
+  desktop and up the window's left margin on a phone, where the step first scrolls the title
+  above the sheet. A target still under the sheet gets neither. The coach rises in, each step's
+  words come in after it, and the glow breathes once; under reduced motion nothing moves. Two
+  tokens, `--glow-tour-explained` and `--glow-tour-control`, are the pointer's light.
 - In Traditional Chinese the label role, Geist Mono capitals, is tracked at 0.04em instead of
   0.1em: settings tabs and field names, the wizard's step labels, a digest item's meta row, the
   interest table's heads and the mail's labels. A page keys it on its `lang`; the mail writes it
