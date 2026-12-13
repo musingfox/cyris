@@ -33,6 +33,7 @@ from cyris.adapters.fetch.feed_check import FeedRefusal
 from cyris.config import SETTINGS_FIELDS
 from cyris.domain.interest_graph import InterestNode
 from cyris.domain.models import ArticleState, Lane, SourceType
+from cyris.entrypoints.tour_pages import render_tour_digest
 from cyris.entrypoints.triage_server import (
     BROWSER_MESSAGES,
     STATIC_DIR,
@@ -69,17 +70,22 @@ FAMILIES: dict[str, tuple[str, ...]] = {
 }
 # A family's keys, for the checks that a call is read for the keys it names.
 LANE_KEYS = {f"lane.{lane}" for lane in Lane}
+# Each page worded from a catalog file, by its template, or for the tour's demo issue, whose page
+# script the build adds to a drawn issue (ADR-0092), by its own name.
 RENDERERS = {
     "settings.html.j2": render_settings_page,
     "labels.html.j2": render_labels_page,
     "onboarding.html.j2": render_onboarding_page,
+    "tour": render_tour_digest,
 }
 
 JS_CALL = re.compile(r"(?<![\w$])t\(")
 JS_FUNCTION_NAME = re.compile(r"\bfunction\s+$")
 JS_LITERAL_ARG = re.compile(r"""\s*(["'])([^"'\\\n]+)\1\s*[,)]""")
 JS_FAMILY_ARG = re.compile(r"\s*`([\w.]*\.)\$\{[^{}`]+\}`\s*[,)]")
-SCRIPT_SRC = re.compile(r"""<script\b[^>]*\bsrc="/static/([\w./-]+\.js)\"""")
+# A page script is a module: only a module imports `t`. The tour's stand-in for the routes its page
+# calls is a classic script, which can import nothing, so it formats no message.
+SCRIPT_SRC = re.compile(r"""<script type="module" src="/static/([\w./-]+\.js)\"""")
 IMPORT = re.compile(r"""^\s*import\b[^;]*?\bfrom\s+["']\./([\w./-]+\.js)["']""", re.MULTILINE)
 CATALOG_META = re.compile(r'<meta name="i18n-catalog" content="([^"]+)">')
 # Any element naming the catalog: the page's one meta, or an inline block it must not carry.
@@ -252,11 +258,12 @@ def _script_keys(script: Path) -> set[str]:
     return keys
 
 
-def _page_scripts(template: str) -> list[Path]:
-    return [
-        STATIC_DIR / name
-        for name in SCRIPT_SRC.findall((TEMPLATES_DIR / template).read_text(encoding="utf-8"))
-    ]
+def _page_scripts(page: str) -> list[Path]:
+    """The page scripts `page` loads: every one its template names, or, for a page no template
+    names them in, every one its English rendering loads."""
+    template = TEMPLATES_DIR / page
+    text = template.read_text(encoding="utf-8") if template.is_file() else RENDERERS[page](ENGLISH)
+    return [STATIC_DIR / name for name in SCRIPT_SRC.findall(text)]
 
 
 def _named_file(page: str) -> str:

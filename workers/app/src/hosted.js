@@ -39,6 +39,7 @@ import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
 import { awaitingOnboarding, handleOnboarding } from "./hosted_onboarding.js";
+import { handleTour } from "./hosted_tour.js";
 import { handleHostedRequest } from "./hosted_router.js";
 import { MCP_LIMIT } from "./hosted_mcp.js";
 import { OAUTH_LIMIT, OAUTH_RESOURCE_PATHS, grantTenant, oauthServer } from "./hosted_oauth.js";
@@ -342,6 +343,9 @@ const hosted = {
           pending: session?.status === PENDING_DELETION,
           ownHosts: ownHosts(env),
         }),
+      // The tour's demo issue, worded in the session's tenant's catalog (ADR-0092).
+      tour: (request, tenant, { session } = {}) =>
+        handleTour(request, { db: tenantDb(env, tenant), pending: session?.status === PENDING_DELETION }),
       awaitingOnboarding: async (tenant) => awaitingOnboarding(await tenantDb(env, tenant).sourceList()),
       invite: (tenant, email) => registry().invite(tenant, email),
       inviteAddress: (email) => registry().inviteAddress(email),

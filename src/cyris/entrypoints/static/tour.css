@@ -1,0 +1,98 @@
+/* The tour over the demo issue (UI spec §6 tour, §4 coach; ADR-0092). Every colour, radius, space
+   and type size is the page's own token; the build adds this sheet to the demo page alone, never to
+   an issue a run wrote. Nothing here moves: the tour's motion is a later milestone's, by script. */
+
+/* The column the page leaves the coach while a step shows (spec §6 tour), from 720px up.
+   grade A: layout, the owner's of 2026-12-13 (spec §2 lists it with the tour's literals). */
+:root { --tour-side: min(400px, 38vw); --tour-coach-h: 0px; --tour-page: 100vw; }
+html.tour-room { --tour-page: calc(100vw - var(--tour-side)); }
+html.tour-room body { padding-right: var(--tour-side); }
+html.tour-room .layer-dock,
+html.tour-room .layer-edge,
+html.tour-room .read-progress { right: var(--tour-side); }
+/* The masthead takes its sizes from the page's width, which the column narrows: the issue title
+   role's 8.75vw and the stats column's 37vw (digest.html.j2) are of what the page has left, so the
+   date stays on one line beside the stats. */
+html.tour-room .issue-title { font-size: calc(clamp(56px, var(--tour-page) * .0875, 119px) * var(--type-scale)); }
+html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(var(--tour-page) * .37), 320px); }
+
+/* The Demo mark: a plain pill in the issue bar, after the date, at all times. Centred in the site
+   bar it covered the site bar's links at 375 and 390px (spec §6 tour, the tour probe). */
+.tour-badge { flex: none; }
+
+/* The coach (spec §4 coach): one raised card, bottom right, in the column the page leaves it. Its
+   head and its actions stay in view; what is between them scrolls. */
+.tour-coach {
+    position: fixed;
+    right: var(--s-4);
+    bottom: var(--s-4);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    width: calc(var(--tour-side) - 2 * var(--s-4));
+    max-height: calc(100dvh - var(--bar-h) - 2 * var(--s-4));
+    overflow: clip;
+    background: var(--bg-elev);
+    border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+    border-radius: var(--r-step);
+    box-shadow: var(--shadow-card);
+}
+.tour-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-5) var(--s-5) 0; }
+.tour-head .label { flex: 1 1 auto; min-width: 0; }
+.tour-head .btn { flex: none; margin-left: auto; }
+.tour-progress { flex: none; height: 1px; margin: var(--s-3) var(--s-5) 0; background: var(--border-strong); }
+.tour-progress i { display: block; width: 0; height: 100%; background: var(--accent); }
+.tour-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-4) var(--s-5) 0; }
+.tour-title { font-size: calc(19px * var(--type-scale)); font-weight: 600; line-height: 1.3; color: var(--text); }
+/* The tour moves focus to each step's title for a screen reader; nothing pressed it, so it draws no
+   ring. Its controls keep the page's :focus-visible. */
+.tour-title[tabindex="-1"]:focus { outline: none; }
+.tour-text { margin-top: var(--s-2); }
+/* The task line (spec §4 coach): the step's one action, drawn as a notice is, in --text. */
+.tour-task { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-left: 2px solid var(--accent); border-radius: var(--r-field); background: var(--accent-tint); color: var(--text); }
+.tour-actions { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-5); }
+.tour-actions:empty { padding: 0 0 var(--s-5); }
+
+/* What a demo link says when it is pressed: it opens nothing. A line raised over the page (spec §1
+   principle 2), opaque, the task line's tint over --bg-elev, in the coach's column just above the
+   coach, where no article is. */
+.tour-toast {
+    position: fixed;
+    right: var(--s-4);
+    bottom: calc(var(--s-4) + var(--tour-coach-h) + var(--s-2));
+    z-index: 31;
+    width: calc(var(--tour-side) - 2 * var(--s-4));
+    padding: var(--s-3) var(--s-4);
+    border-left: 2px solid var(--accent);
+    border-radius: var(--r-field);
+    background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev));
+    box-shadow: var(--shadow-card);
+    color: var(--text);
+}
+
+/* The spec's one breakpoint (§2). The coach is a sheet across the window's foot, above the layer
+   dock, at most 60% of the window high, and the page scrolls clear of it. */
+@media (max-width: 720px) {
+    html.tour-room body { padding-right: 0; }
+    html.tour-room .layer-dock,
+    html.tour-room .layer-edge,
+    html.tour-room .read-progress { right: 0; }
+    html.tour-room body.layered { padding-bottom: calc(var(--s-12) + var(--tour-coach-h) + var(--s-4)); }
+    .tour-coach {
+        left: var(--s-2);
+        right: var(--s-2);
+        bottom: calc(var(--s-12) + var(--s-2));
+        width: auto;
+        max-height: 60dvh;
+        border-radius: var(--r-step-sm);
+    }
+    .tour-head { padding: var(--s-4) var(--s-4) 0; }
+    .tour-progress { margin: var(--s-3) var(--s-4) 0; }
+    .tour-body { padding: var(--s-3) var(--s-4) 0; }
+    .tour-task { margin-top: var(--s-3); }
+    .tour-actions { padding: var(--s-4); }
+    .tour-actions:empty { padding: 0 0 var(--s-4); }
+    html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr); }
+    /* The page has no free column: the line sits just above the sheet, opaque over what it covers. */
+    .tour-toast { left: var(--s-2); right: var(--s-2); width: auto; bottom: calc(var(--s-12) + var(--s-2) + var(--tour-coach-h) + var(--s-2)); }
+}
