@@ -5683,7 +5683,6 @@ TOOL_LABELS = [
     )
 ]
 OPEN_CHATGPT = json.dumps(_EN("onboarding.agent_oauth_open", tool="ChatGPT"))
-CHATGPT_WHO = _EN("onboarding.agent_tool_chatgpt_who")
 CHATGPT_STEPS = [
     _EN(f"onboarding.agent_tool_chatgpt_{key}") for key in ("add", "url", "auth", "allow", "use")
 ]
@@ -5691,13 +5690,12 @@ CHATGPT_STEPS = [
 
 def _oauth_tool(slug: str, index: int, key: str, name: str, site: str | None) -> tuple:
     """The other tools that sign in by OAuth: the check's slug, the button's index, then what the
-    screen says, in the catalog's words (who may use it, the steps, the title, the link's text),
+    screen says, in the catalog's words (the steps, the title, the link's text),
     and the site its link opens, None for no link."""
     called = _EN(f"onboarding.agent_tool_{name}")
     return (
         slug,
         index,
-        _EN(f"onboarding.agent_tool_{key}_who"),
         [_EN(f"onboarding.agent_tool_{key}_{part}") for part in ("add", "url", "allow")],
         _EN("onboarding.agent_connect", tool=called),
         _EN("onboarding.agent_oauth_open", tool=called),
@@ -6346,7 +6344,6 @@ window.setTimeout = (fn, ms, ...rest) => ms === 3000 ? 0 : real(fn, ms, ...rest)
                 const said = $("#o-agent").innerText;
                 expect(!/token|cyris_mcp_|Bearer/i.test(said),
                   said.match(/.{{20}}(token|Bearer).{{20}}/i)?.[0]);
-                expect($("#o-agent-who").textContent === {json.dumps(CHATGPT_WHO)}, "who");
                 expect(same($$("#o-agent-oauth-steps > li").map((li) => li.firstChild.textContent),
                   {json.dumps(CHATGPT_STEPS)}), "the steps");
             """,
@@ -6532,11 +6529,11 @@ window.fetch = async (input, init) => {
             sabotage="""await tell("/api/account/mcp", {replace: false});""",
             receipt=_tokens(),
         )
-        for slug, index, _, _, title, *_ in OAUTH_TOOLS
+        for slug, index, _, title, *_ in OAUTH_TOOLS
     ),
     *(
         Check(
-            id=f"import-{slug}-says-who-may-use-it-and-the-steps-in-order",
+            id=f"import-{slug}-says-the-steps-in-order",
             fixture="hosted-held",
             path=f"{PAGE}#sources",
             act=f"""
@@ -6547,7 +6544,6 @@ window.fetch = async (input, init) => {
                 await sleep(300);
             """,
             script=f"""
-                expect($("#o-agent-who").textContent === {json.dumps(who)}, "who");
                 expect(same($$("#o-agent-oauth-steps > li").map((li) => li.firstChild.textContent),
                   {json.dumps(steps)}), "the steps");
             """,
@@ -6555,7 +6551,7 @@ window.fetch = async (input, init) => {
                   $("#o-agent-oauth-steps").lastElementChild);""",
             receipt=_tokens(),
         )
-        for slug, index, who, steps, *_ in OAUTH_TOOLS
+        for slug, index, steps, *_ in OAUTH_TOOLS
     ),
     *(
         Check(
@@ -6611,7 +6607,7 @@ window.fetch = async (input, init) => {
             sabotage="""$("#o-agent-site").target = "_self";""",
             receipt=_tokens(),
         )
-        for slug, index, _, _, _, open_site, site in OAUTH_TOOLS
+        for slug, index, _, _, open_site, site in OAUTH_TOOLS
         if site
     ),
     Check(
@@ -6634,23 +6630,6 @@ window.fetch = async (input, init) => {
         """,
         sabotage="""$("#o-agent-site").hidden = false;
             $("#o-agent-site").textContent = "Open Grok Bot";""",
-        receipt=_tokens(),
-    ),
-    Check(
-        id="import-chatgpt-says-its-dots-use-the-same-connection",
-        fixture="hosted",
-        path=f"{PAGE}#sources",
-        act="""
-            await openImport();
-            await tokenRead();
-            tool(2);
-            await waitFor(() => visible($("#o-agent-who")), "who");
-        """,
-        script="""
-            expect($("#o-agent-who").textContent.includes("ChatGPT dots"),
-              $("#o-agent-who").textContent);
-        """,
-        sabotage="""$("#o-agent-who").textContent = "ChatGPT Business only.";""",
         receipt=_tokens(),
     ),
     Check(
@@ -7528,7 +7507,6 @@ CLAUDE_WORDS = {
     "steps": json.dumps(
         [_EN(f"onboarding.agent_tool_claude_{step}") for step in ("continue", "connect", "allow")]
     ),
-    "plans": json.dumps(_EN("onboarding.agent_tool_claude_plans")),
     "copy": json.dumps(_EN("onboarding.agent_copy_url")),
 }
 _CHECKS += [
@@ -7563,15 +7541,12 @@ _CHECKS += [
                 expect(!window.__copied.length, `the link copied: ${{window.__copied}}`);
                 const steps = $$("#o-agent-oauth-steps > li").map((li) => li.textContent);
                 expect(same(steps, {CLAUDE_WORDS["steps"]}), `steps: ${{steps}}`);
-                const note = $("#o-agent-note");
-                expect(visible(note) && note.textContent === {CLAUDE_WORDS["plans"]},
-                  note.textContent);
-                expect(note.nextElementSibling === $("#o-agent-url-box")
+                expect($("#o-agent-oauth-steps").nextElementSibling === $("#o-agent-url-box")
                   && $("#o-agent-url").textContent === url
                   && $("#o-agent-url-copy").textContent === {CLAUDE_WORDS["copy"]},
                   "no URL to copy under the steps");
                 const offered = ["o-agent-held", "o-agent-replace", "o-agent-go-on",
-                  "o-agent-retry", "o-agent-command", "o-agent-setup", "o-agent-who"]
+                  "o-agent-retry", "o-agent-command", "o-agent-setup"]
                   .filter((id) => visible($(`#${{id}}`)));
                 expect(!offered.length, `${{offered}}`);
                 expect(!$("#o-agent").innerText.includes("cyris_mcp_"), "a token is on screen");
