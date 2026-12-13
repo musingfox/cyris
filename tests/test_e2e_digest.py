@@ -366,6 +366,17 @@ EXPECTED_D1 = [
     "INSERT OR IGNORE INTO schema_migrations",
     "UPDATE sources SET config",
     "INSERT OR IGNORE INTO schema_migrations",
+    # The three blind-label column steps are pending too, and `schema.sql` already built the
+    # columns: each reads its precondition and is recorded. The backfill has none: it runs,
+    # a no-op on a table with no draw, and is recorded.
+    "PRAGMA table_info",
+    "INSERT OR IGNORE INTO schema_migrations",
+    "PRAGMA table_info",
+    "INSERT OR IGNORE INTO schema_migrations",
+    "PRAGMA table_info",
+    "INSERT OR IGNORE INTO schema_migrations",
+    "UPDATE blind_labels SET title",
+    "INSERT OR IGNORE INTO schema_migrations",
     "SELECT settings",
     "SELECT sources",
     # An empty table: the run tracks no topic, so it embeds nothing.

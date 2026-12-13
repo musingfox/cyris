@@ -69,7 +69,15 @@ afterEach(() => vi.restoreAllMocks());
 describe("a hosted tenant's schema, brought to this build's as its object wakes", () => {
   it("runs the one list of steps the run's boot runs", () => {
     expect(MIGRATIONS).toEqual(LISTED.steps);
-    expect(MIGRATIONS.map((step) => step.id)).toEqual(["0001_tier_to_lane", "0002_stored_articles_image_url", "0003_drop_areas"]);
+    expect(MIGRATIONS.map((step) => step.id)).toEqual([
+      "0001_tier_to_lane",
+      "0002_stored_articles_image_url",
+      "0003_drop_areas",
+      "0004_blind_labels_title",
+      "0005_blind_labels_source_name",
+      "0006_blind_labels_content",
+      "0007_blind_labels_backfill",
+    ]);
   });
 
   it("migrates an existing tenant's database before its first entry reads it, its rows rewritten", () => {

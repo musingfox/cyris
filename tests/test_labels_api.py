@@ -35,7 +35,7 @@ def deployment(*urls: str) -> SqliteD1:
     db = SqliteD1()
     for i, url in enumerate(urls):
         put(db, url, f"Title {i}", f"<p>Body &amp; {i}</p>")
-    D1BlindLabels(db).replace_sample(
+    D1BlindLabels(db).add_draw(
         [
             SampleRow(
                 url=url,

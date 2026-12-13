@@ -281,15 +281,19 @@ CREATE TABLE IF NOT EXISTS vote_similarity_shadow (
   PRIMARY KEY (run_at, candidate_url)
 );
 
--- The blind-label sample: filter candidates drawn for the reader to label with the
+-- The blind-label draws: filter candidates drawn for the reader to label with the
 -- pipeline's verdict hidden, and each answer. Its own table because a label rewrites
 -- `stored_articles.state` and stamps `triaged_at` exactly as a digest vote does, which
 -- erases the verdict that put the row in its stratum and leaves a label
 -- indistinguishable from a vote; a skip has no home there at all. So the verdict and
 -- the news split are frozen here at draw time, and `stratum_size` is how many pool
 -- rows shared the stratum, which the report weights by. `label` is NULL until answered.
--- Keyed by draw as well as URL, so a new draw goes in whole before the old one is
--- deleted; readers take the latest `drawn_at` (adapters/store/blind_labels.py).
+-- Every draw is kept, append-only (ADR-0092): the draws are a golden eval set, so a
+-- new draw never deletes an earlier one. `/labels` shows only the latest `drawn_at`
+-- (adapters/store/blind_labels.py); `cyris labels report` scores every draw. `title`,
+-- `source_name` and `content` are copied from `stored_articles` at draw time, so a draw
+-- outlives the pruning of its articles; NULL only on a row whose article was gone
+-- before the columns existed (MIGRATIONS 0004-0007).
 CREATE TABLE IF NOT EXISTS blind_labels (
   url            TEXT NOT NULL,
   position       INTEGER NOT NULL,
@@ -301,6 +305,9 @@ CREATE TABLE IF NOT EXISTS blind_labels (
   drawn_at       TEXT NOT NULL,
   label          TEXT CHECK (label IN ('up', 'down', 'skip')),
   labeled_at     TEXT,
+  title          TEXT,
+  source_name    TEXT,
+  content        TEXT,
   PRIMARY KEY (drawn_at, url)
 );
 

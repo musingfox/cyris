@@ -1,4 +1,4 @@
-"""D1 `blind_labels`: the filter pool, the drawn sample, and each label against it."""
+"""D1 `blind_labels`: the filter pool, every draw kept whole, and each label against the latest."""
 
 import json
 from datetime import UTC, datetime
@@ -7,6 +7,7 @@ import pytest
 from fakes import CountingD1, SqliteD1
 
 from cyris.adapters.store.blind_labels import D1BlindLabels, SampleRow
+from cyris.adapters.store.d1_store import _iso
 from cyris.domain.models import ArticleState
 
 pytestmark = pytest.mark.unit
@@ -95,7 +96,7 @@ class TestSample:
         db = SqliteD1()
         labels = D1BlindLabels(db)
 
-        labels.replace_sample(
+        labels.add_draw(
             [row("u1", 0, ArticleState.REJECTED, news=True, size=7)],
             seed=3,
             since=SINCE,
@@ -114,58 +115,95 @@ class TestSample:
                 "drawn_at": "2026-10-08T12:00:00.000000+00:00",
                 "label": None,
                 "labeled_at": None,
+                "title": None,
+                "source_name": None,
+                "content": None,
             }
         ]
-        assert labels.size() == 1
+        assert labels.progress() == (0, 1)
 
     def test_the_draw_names_its_seed_and_cutoff(self) -> None:
         db = SqliteD1()
         labels = D1BlindLabels(db)
         assert labels.drawn() is None
 
-        labels.replace_sample([row("u1", 0)], seed=5, since=SINCE, drawn_at=DRAWN)
+        labels.add_draw([row("u1", 0)], seed=5, since=SINCE, drawn_at=DRAWN)
 
         assert labels.drawn() == (5, "2026-09-18T10:00:00.000000+00:00")
 
-    def test_replacing_drops_the_previous_sample(self) -> None:
+    def test_a_new_draw_keeps_every_row_of_the_earlier_one(self) -> None:
         db = SqliteD1()
         labels = D1BlindLabels(db)
-        labels.replace_sample([row("old", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
+        labels.add_draw([row("old", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
 
-        labels.replace_sample([row("new", 0)], seed=2, since=SINCE, drawn_at=LATER)
+        labels.add_draw([row("new", 0)], seed=2, since=SINCE, drawn_at=LATER)
 
-        assert [r["url"] for r in db.query("SELECT url FROM blind_labels").rows] == ["new"]
+        assert [
+            r["url"] for r in db.query("SELECT url FROM blind_labels ORDER BY drawn_at").rows
+        ] == [
+            "old",
+            "new",
+        ]
 
-    def test_a_draw_no_later_than_the_kept_one_is_refused(self) -> None:
+    def test_a_draw_no_later_than_the_latest_is_refused(self) -> None:
         db = SqliteD1()
         labels = D1BlindLabels(db)
-        labels.replace_sample([row("old", 0)], seed=1, since=SINCE, drawn_at=LATER)
+        labels.add_draw([row("old", 0)], seed=1, since=SINCE, drawn_at=LATER)
 
         with pytest.raises(ValueError, match="later than"):
-            labels.replace_sample([row("new", 0)], seed=2, since=SINCE, drawn_at=DRAWN)
+            labels.add_draw([row("new", 0)], seed=2, since=SINCE, drawn_at=DRAWN)
 
         assert [r["url"] for r in db.query("SELECT url FROM blind_labels").rows] == ["old"]
 
-    def test_a_draw_at_the_kept_draws_instant_is_refused(self) -> None:
+    def test_a_draw_at_the_latest_draws_instant_is_refused(self) -> None:
         db = SqliteD1()
         labels = D1BlindLabels(db)
-        labels.replace_sample([row("old", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
+        labels.add_draw([row("old", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
 
         with pytest.raises(ValueError, match="later than"):
-            labels.replace_sample([row("new", 0)], seed=2, since=SINCE, drawn_at=DRAWN)
+            labels.add_draw([row("new", 0)], seed=2, since=SINCE, drawn_at=DRAWN)
 
         assert [r["url"] for r in db.query("SELECT url FROM blind_labels").rows] == ["old"]
+
+    def test_a_draw_freezes_its_articles_title_source_and_content(self) -> None:
+        db = SqliteD1()
+        put(db, "a", title="A", content="<p>Body</p>")
+        labels = D1BlindLabels(db)
+
+        labels.add_draw([row("a", 0), row("gone", 1)], seed=1, since=SINCE, drawn_at=DRAWN)
+
+        assert db.query("SELECT url, title, source_name, content FROM blind_labels").rows == [
+            {"url": "a", "title": "A", "source_name": "Source", "content": "<p>Body</p>"},
+            {"url": "gone", "title": None, "source_name": None, "content": None},
+        ]
 
     def test_a_hundred_rows_go_in_one_statement_under_the_parameter_budget(self) -> None:
         db = BudgetD1()
 
-        D1BlindLabels(db).replace_sample(
+        D1BlindLabels(db).add_draw(
             [row(f"u{i}", i) for i in range(100)], seed=1, since=SINCE, drawn_at=DRAWN
         )
 
-        # A read of the kept draw, one INSERT holding every row, one DELETE of the old draw.
-        assert db.query_count == 3
+        # A read of the latest draw, then one INSERT holding every row.
+        assert db.query_count == 2
         assert D1BlindLabels(db).progress() == (0, 100)
+
+    def test_draws_are_listed_oldest_first_with_their_counts(self) -> None:
+        db = SqliteD1()
+        put(db, "a", title="A")
+        labels = D1BlindLabels(db)
+        assert labels.draws() == []
+        labels.add_draw([row("a", 0), row("b", 1)], seed=1, since=SINCE, drawn_at=DRAWN)
+        labels.add_draw([row("c", 0)], seed=2, since=SINCE, drawn_at=LATER)
+        db.query("UPDATE blind_labels SET label = 'up' WHERE url IN ('a', 'b')")
+        db.query("UPDATE blind_labels SET label = 'skip' WHERE url = 'c'")
+
+        first, second = labels.draws()
+
+        assert (first.drawn_at, first.seed, first.size) == (_iso(DRAWN), 1, 2)
+        assert (first.pool_since, first.answered, first.left_out) == (_iso(SINCE), 2, 1)
+        assert (second.drawn_at, second.seed, second.size) == (_iso(LATER), 2, 1)
+        assert (second.answered, second.left_out) == (1, 0)
 
 
 class FailingD1(SqliteD1):
@@ -194,54 +232,32 @@ class BudgetD1(CountingD1):
         return super().query(sql, params)
 
 
-class TestReplacingIsAllOrNothing:
-    """A replace that fails part way leaves one whole sample, the old or the new."""
+class TestAddingIsAllOrNothing:
+    """A draw that fails adds nothing: the earlier draw and its answers stay whole."""
 
-    def kept(self, db: FailingD1) -> D1BlindLabels:
+    def test_a_failed_insert_keeps_the_earlier_draw_and_its_answers(self) -> None:
+        db = FailingD1("")
         put(db, "old", title="Old")
         labels = D1BlindLabels(db)
-        labels.replace_sample([row("old", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
+        labels.add_draw([row("old", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
         labels.record("old", "up", DRAWN)
-        return labels
-
-    def new_rows(self, db: FailingD1) -> list[SampleRow]:
         for i in range(30):
             put(db, f"new{i}", title=f"New {i}")
-        return [row(f"new{i}", i) for i in range(30)]
-
-    def test_a_failed_insert_keeps_the_old_sample_and_its_answers(self) -> None:
-        db = FailingD1("")
-        labels = self.kept(db)
-        rows = self.new_rows(db)
         db.refused = "INSERT INTO blind_labels"
 
         with pytest.raises(Exception, match="unavailable"):
-            labels.replace_sample(rows, seed=2, since=SINCE, drawn_at=LATER)
+            labels.add_draw(
+                [row(f"new{i}", i) for i in range(30)], seed=2, since=SINCE, drawn_at=LATER
+            )
 
         assert labels.progress() == (1, 1)
         assert labels.drawn() == (1, "2026-09-18T10:00:00.000000+00:00")
         assert [r.url for r in labels.labeled()] == ["old"]
 
-    def test_a_failed_cleanup_leaves_the_new_sample_whole(self) -> None:
-        db = FailingD1("")
-        labels = self.kept(db)
-        rows = self.new_rows(db)
-        db.refused = "DELETE FROM blind_labels"
-
-        with pytest.raises(Exception, match="unavailable"):
-            labels.replace_sample(rows, seed=2, since=SINCE, drawn_at=LATER)
-
-        assert labels.size() == 30
-        assert labels.progress() == (0, 30)
-        assert labels.drawn()[0] == 2
-        assert labels.labeled() == []
-        assert labels.next_card().url == "new0"
-        assert labels.record("old", "down", LATER) is False
-
 
 def sampled(db: SqliteD1, *urls: str) -> D1BlindLabels:
     labels = D1BlindLabels(db)
-    labels.replace_sample(
+    labels.add_draw(
         [row(url, i) for i, url in enumerate(urls)], seed=1, since=SINCE, drawn_at=DRAWN
     )
     return labels
@@ -332,7 +348,7 @@ class TestReportReads:
         put(db, "b", title="B")
         put(db, "c", title="C")
         labels = D1BlindLabels(db)
-        labels.replace_sample(
+        labels.add_draw(
             [
                 row("a", 0, ArticleState.REJECTED, news=True, size=4),
                 row("b", 1),
@@ -358,12 +374,122 @@ class TestReportReads:
         put(db, "labeled", title="Labeled", triaged_at=AFTER)
         sampled(db, "labeled")
 
-        votes = D1BlindLabels(db).human_votes()
+        votes = D1BlindLabels(db).human_votes(LATER)
 
         assert sorted((v.url, v.title, v.up) for v in votes) == [
             ("seed-down", "Down", False),
             ("seed-up", "Up", True),
         ]
+
+    def test_human_votes_stop_at_the_cutoff(self) -> None:
+        db = SqliteD1()
+        put(db, "before", title="Before", triaged_at=AFTER)
+        put(db, "at", title="At", triaged_at=_iso(DRAWN))
+        put(db, "after", title="After", triaged_at=_iso(LATER))
+
+        votes = D1BlindLabels(db).human_votes(DRAWN)
+
+        assert [v.url for v in votes] == ["before"]
+
+    def test_human_votes_leave_out_the_urls_of_every_draw_not_only_the_latest(self) -> None:
+        db = SqliteD1()
+        put(db, "first-draw", triaged_at=AFTER)
+        put(db, "second-draw", triaged_at=AFTER)
+        put(db, "seed", triaged_at=AFTER)
+        labels = D1BlindLabels(db)
+        labels.add_draw([row("first-draw", 0)], seed=1, since=SINCE, drawn_at=DRAWN)
+        labels.add_draw([row("second-draw", 0)], seed=2, since=SINCE, drawn_at=LATER)
+
+        assert [v.url for v in labels.human_votes(LATER)] == ["seed"]
+
+
+class TestEveryDrawIsKept:
+    """The golden set: a new draw adds to the old and the old outlives its articles."""
+
+    def two_draws(self, db: SqliteD1) -> D1BlindLabels:
+        for url in ("a1", "a2", "b1"):
+            put(db, url, title=f"Title {url}", content=f"Body {url}")
+        labels = D1BlindLabels(db)
+        labels.add_draw([row("a1", 0), row("a2", 1)], seed=1, since=SINCE, drawn_at=DRAWN)
+        labels.record("a1", "up", DRAWN)
+        labels.record("a2", "skip", DRAWN)
+        labels.add_draw([row("b1", 0)], seed=2, since=SINCE, drawn_at=LATER)
+        return labels
+
+    def test_the_earlier_draws_rows_and_labels_stay_and_labels_shows_the_new_draw(self) -> None:
+        db = SqliteD1()
+        labels = self.two_draws(db)
+
+        assert db.query(
+            "SELECT url, label FROM blind_labels WHERE drawn_at = ? ORDER BY position",
+            [_iso(DRAWN)],
+        ).rows == [{"url": "a1", "label": "up"}, {"url": "a2", "label": "skip"}]
+        assert labels.next_card().url == "b1"
+        assert labels.progress() == (0, 1)
+        assert labels.drawn() == (2, _iso(SINCE))
+        assert labels.record("a2", "up", LATER) is False
+
+    def test_an_earlier_draws_labeled_rows_keep_their_text_after_the_article_is_pruned(
+        self,
+    ) -> None:
+        db = SqliteD1()
+        labels = self.two_draws(db)
+        db.query("DELETE FROM stored_articles")
+
+        [earlier] = labels.labeled(_iso(DRAWN))
+
+        assert (earlier.url, earlier.title, earlier.source, earlier.content) == (
+            "a1",
+            "Title a1",
+            "Source",
+            "Body a1",
+        )
+        assert labels.labeled() == []
+
+    def test_a_card_comes_from_the_frozen_text_when_the_article_is_gone(self) -> None:
+        db = SqliteD1()
+        labels = self.two_draws(db)
+        db.query("DELETE FROM stored_articles")
+
+        card = labels.next_card()
+
+        assert (card.url, card.title, card.source, card.content) == (
+            "b1",
+            "Title b1",
+            "Source",
+            "Body b1",
+        )
+
+    def test_a_row_with_no_frozen_title_has_no_card_and_is_left_out_of_labeled(self) -> None:
+        db = SqliteD1()
+        put(db, "kept", title="Kept")
+        labels = D1BlindLabels(db)
+        labels.add_draw(
+            [row("never-stored", 0), row("kept", 1)], seed=1, since=SINCE, drawn_at=DRAWN
+        )
+
+        assert labels.next_card().url == "kept"
+
+        labels.record("never-stored", "up", DRAWN)
+        labels.record("kept", "down", DRAWN)
+        assert [r.url for r in labels.labeled()] == ["kept"]
+        assert labels.draws()[0].left_out == 1
+
+    def test_the_pool_leaves_out_a_url_an_earlier_draw_skipped_or_took(self) -> None:
+        db = SqliteD1()
+        for url in ("skipped", "labeled", "unanswered", "fresh"):
+            put(db, url)
+        labels = D1BlindLabels(db)
+        labels.add_draw(
+            [row("skipped", 0), row("labeled", 1), row("unanswered", 2)],
+            seed=1,
+            since=SINCE,
+            drawn_at=DRAWN,
+        )
+        labels.record("skipped", "skip", DRAWN)
+        labels.record("labeled", "up", DRAWN)
+
+        assert [r.url for r in labels.pool(SINCE)] == ["fresh"]
 
 
 def test_the_pool_draws_only_skim_lane_rows() -> None:
