@@ -14,7 +14,7 @@ Cyris is an AI-powered information digest agent. It fetches articles from RSS fe
 ## Commands
 
 Setup, the gate and test subsets are in `CONTRIBUTING.md`. Run `scripts/check.sh` before you
-push: `main` has no branch protection, so a red CI run stops nothing from landing. Merging to
+push: `main` takes a commit only once CI's `lint-test` passed it. Merging to
 `main` deploys nothing. The app Worker deploys through a workflow that a person dispatches
 (`gh workflow run "Release container image" --ref main`, ADR 0094), after the release's own
 `scripts/check.sh` passes. The release workflow can deploy the hosted Worker too (`-f hosted=true`,
