@@ -245,10 +245,11 @@ const hosted = {
       send,
     });
     // A session's account writes on its settings page: a link mailed to its own address, in its
-    // tenant's catalog, and the sign-out of all devices.
+    // tenant's catalog, the sign-out of all devices, and the disconnect of every AI tool.
     const account = (tenant, session) => ({
       ask: async (purpose) => askLink(tenant, session.email, purpose, await tenantLanguage(tenant)),
       signOutAll: () => registry().signOutEverywhere(tenant),
+      disconnectTools: () => registry().disconnectTools(tenant),
     });
     return handleHostedRequest(request, env, {
       accessKeys: accessKeys(env.CYRIS_ACCESS_TEAM_DOMAIN),

@@ -7,6 +7,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
+import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { MAIL_ALERT_WINDOW_MS, OPERATOR_WEBHOOK, mailAlertThrottle } from "../src/hosted_alerts.js";
 import WORDING from "../src/hosted_alerts.json" with { type: "json" };
@@ -604,6 +605,34 @@ describe("signing out of every device", () => {
       expect(page.headers.get("Location")).toBe("/login");
     }
     expect((await call("/api/settings", { session: bea })).status).toBe(200);
+  });
+});
+
+describe("disconnecting every AI tool", () => {
+  it("ends the tenant's connection stamp and MCP token, keeps every session, and leaves another tenant's", async () => {
+    const ana = await signIn("ana@example.com");
+    const bea = await signIn("bea@example.com");
+    for (const tenant of ["alpha", "bravo"]) tenantRegistry(env).issueMcpToken(tenant, (tenant === "alpha" ? "a" : "b").repeat(64));
+    const stamps = { alpha: (await tenantRegistry(env).connectionStamp(await tokenHash(ana))).stamp, bravo: (await tenantRegistry(env).connectionStamp(await tokenHash(bea))).stamp };
+
+    const stale = await call("/api/account/disconnect-tools", { method: "POST", session: ana, formOf: bea });
+    expect(stale.status).toBe(403);
+    expect(tenantRegistry(env).mcpTenant("a".repeat(64))).toMatchObject({ tenant: "alpha" });
+    const done = await call("/api/account/disconnect-tools", { method: "POST", session: ana, formOf: ana });
+
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ ok: true, connections: 1, mcp_tokens: 1, note: EN["settings.ai_tools_disconnected"] });
+    expect(await tenantRegistry(env).connectionStatus("alpha", stamps.alpha)).toBeNull();
+    expect(await tenantRegistry(env).connectionStatus("bravo", stamps.bravo)).toBe("active");
+    expect(done.headers.get("Set-Cookie")).toBeNull();
+    expect(tenantRegistry(env).mcpTenant("a".repeat(64))).toBeNull();
+    expect(tenantRegistry(env).mcpTenant("b".repeat(64))).toMatchObject({ tenant: "bravo" });
+    for (const session of [ana, bea]) expect((await call("/api/settings", { session })).status).toBe(200);
+  });
+
+  it("is the AI tools category's danger button, which posts to it", () => {
+    for (const page of Object.values(BUILT.pages)) expect(page.html).toContain('<button class="btn danger" type="button" id="disconnect-tools">');
+    expect(BUILT.files["/static/settings.js"].body).toContain('post("/api/account/disconnect-tools")');
   });
 });
 

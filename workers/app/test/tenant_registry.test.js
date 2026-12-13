@@ -736,7 +736,7 @@ describe("the registry's account links and pending deletions", () => {
     expect(registry.tenantErased("alpha", { now: due }).tenant.erased_at).toBe(due.toISOString().replace(".000Z", "+00:00"));
   });
 
-  it("signs one tenant out everywhere at once, its sessions, connections and MCP token, and no other tenant", () => {
+  it("signs one tenant out everywhere at once, and no other tenant, and leaves its AI tools connected", () => {
     const registry = accountRegistry();
     const stamps = Object.fromEntries(["alpha", "bravo"].map((tenant) => [tenant, registry.connectionStamp(`session-${tenant}`, { now: AT }).stamp]));
     // The same one for every grant until it is deleted.
@@ -747,8 +747,8 @@ describe("the registry's account links and pending deletions", () => {
     registry.redeemSignIn("code-again", "session-again", { now: later(SIGN_IN_GAP_MS) });
 
     expect(registry.signOutEverywhere("alpha")).toEqual({ ended: 2 });
-    expect(registry.connectionStatus("alpha", stamps.alpha)).toBeNull();
-    expect(registry.mcpTenant("a".repeat(64))).toBeNull();
+    expect(registry.connectionStatus("alpha", stamps.alpha)).toBe("active");
+    expect(registry.mcpTenant("a".repeat(64))).toMatchObject({ tenant: "alpha" });
     expect(registry.connectionStamp("session-alpha", { now: AT })).toBeNull();
     expect(registry.connectionStatus("bravo", stamps.alpha)).toBeNull();
     expect(registry.connectionStatus("bravo", stamps.bravo)).toBe("active");
@@ -756,6 +756,25 @@ describe("the registry's account links and pending deletions", () => {
     expect(registry.session("session-alpha", { now: AT })).toBeNull();
     expect(registry.session("session-again", { now: AT })).toBeNull();
     expect(registry.session("session-bravo", { now: AT })).toMatchObject({ tenant_id: "bravo", status: "active" });
+  });
+
+  it("disconnects one tenant's AI tools at once, its connections and MCP token, and leaves its sessions and every other tenant", () => {
+    const registry = accountRegistry();
+    const stamps = Object.fromEntries(["alpha", "bravo"].map((tenant) => [tenant, registry.connectionStamp(`session-${tenant}`, { now: AT }).stamp]));
+    for (const tenant of ["alpha", "bravo"]) registry.issueMcpToken(tenant, (tenant === "alpha" ? "a" : "b").repeat(64), { now: AT });
+
+    expect(registry.disconnectTools("alpha")).toEqual({ connections: 1, mcp_tokens: 1 });
+    expect(registry.connectionStatus("alpha", stamps.alpha)).toBeNull();
+    expect(registry.mcpTenant("a".repeat(64))).toBeNull();
+    expect(registry.session("session-alpha", { now: AT })).toMatchObject({ tenant_id: "alpha", status: "active" });
+    expect(registry.connectionStatus("bravo", stamps.bravo)).toBe("active");
+    expect(registry.mcpTenant("b".repeat(64))).toMatchObject({ tenant: "bravo" });
+    // The next Allow makes a new stamp, which the old grant does not carry.
+    const next = registry.connectionStamp("session-alpha", { now: AT }).stamp;
+    expect(next).not.toBe(stamps.alpha);
+    expect(registry.connectionStatus("alpha", next)).toBe("active");
+    expect(registry.disconnectTools("alpha")).toEqual({ connections: 1, mcp_tokens: 0 });
+    expect(registry.disconnectTools("alpha")).toEqual({ connections: 0, mcp_tokens: 0 });
   });
 });
 
