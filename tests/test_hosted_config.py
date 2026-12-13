@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+import yaml
 
 from cyris.adapters.fetch import onboarding_cards
 from cyris.adapters.fetch.newsletter_worker_source import UNMATCHED_HOLD_DAYS
@@ -285,12 +286,15 @@ def test_a_pending_container_monitor_keeps_the_tenant_object_in_memory() -> None
     )
 
 
-def test_the_hosted_file_is_deployed_by_no_workflow() -> None:
-    """Only wrangler.toml deploys on a push; the hosted Worker goes to the trial account by hand."""
-    workflows = sorted((ROOT / ".github/workflows").glob("*.yml"))
+def test_the_hosted_file_is_deployed_only_by_the_releases_approved_job() -> None:
+    """A workflow reaches the hosted Worker only in the job the owner approves (ADR-0095)."""
+    deploying = []
+    for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for name, job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].items():
+            if any("wrangler.hosted" in step.get("run", "") for step in job.get("steps", [])):
+                deploying.append((path.name, name, job.get("environment")))
 
-    assert workflows
-    assert [p.name for p in workflows if "wrangler.hosted" in p.read_text(encoding="utf-8")] == []
+    assert deploying == [("release-image.yml", "hosted", "production")]
 
 
 def test_the_hosted_worker_exports_exactly_the_classes_it_binds() -> None:
