@@ -4370,7 +4370,7 @@ TOOL_KEYS = [
 ]
 TOOL_NAMES = [PAGE(f"onboarding.agent_tool_{name}") for _, name in TOOL_KEYS]
 CLAUDE_WEB, CLAUDE_CODE, GEMINI_CLI, ANOTHER = 0, 1, 4, 8
-# The tools that sign in by OAuth: each one's index, who may use it and the site its link opens.
+# The tools that sign in by OAuth: each one's index and the site its link opens.
 SIGN_IN_TOOLS = [
     (2, "chatgpt", "https://chatgpt.com/"),
     (3, "gemini_web", "https://gemini.google.com/"),
@@ -4380,7 +4380,6 @@ SIGN_IN_TOOLS = [
 AI_WORDS = {
     "labels": [PAGE(f"onboarding.agent_tool_{label}") for label, _ in TOOL_KEYS],
     "titles": [PAGE("onboarding.agent_connect", tool=name) for name in TOOL_NAMES],
-    "who": {str(i): PAGE(f"onboarding.agent_tool_{key}_who") for i, key, _ in SIGN_IN_TOOLS},
     "sites": {str(i): site for i, _, site in SIGN_IN_TOOLS},
     "tab": PAGE("settings.tab_ai_tools"),
     "advanced": PAGE("settings.ai_tools_advanced"),
@@ -4407,7 +4406,6 @@ AI_WORDS = {
     "claudeSteps": [
         PAGE(f"onboarding.agent_tool_claude_{step}") for step in ("continue", "connect", "allow")
     ],
-    "claudePlans": PAGE("onboarding.agent_tool_claude_plans"),
     "copyUrl": PAGE("onboarding.agent_copy_url"),
     "run": PAGE("onboarding.agent_run", tool=TOOL_NAMES[GEMINI_CLI]),
     "otherIntro": PAGE("onboarding.agent_other_intro"),
@@ -4559,18 +4557,17 @@ CHECKS += [
             expect(!window.__copied.length, `the link copied: ${{window.__copied}}`);
             const steps = $$("#agent-oauth-steps > li").map((li) => li.textContent);
             expect(same(steps, AI.claudeSteps), `steps: ${{steps}}`);
-            const note = $("#agent-note"), box = $("#agent-url-box");
-            expect(visible(note) && note.textContent === AI.claudePlans,
-              `note: ${{note.textContent}}`);
-            expect(note.nextElementSibling === box && $("#agent-url").textContent === url,
+            const box = $("#agent-url-box");
+            expect($("#agent-oauth-steps").nextElementSibling === box
+              && $("#agent-url").textContent === url,
               "no URL to copy under the steps");
             const copy = $("#agent-url-copy");
             const small = copy.classList.contains("sm");
             expect(visible(copy) && copy.textContent === AI.copyUrl && small,
               `the URL's Copy: ${{copy.textContent}}`);
             expect(!aiTab().textContent.includes("cyris_mcp_"), "a key is in the tab");
-            const extra = ["agent-ask", "agent-who"].filter((id) => visible($(`#${{id}}`)));
-            expect(!extra.length, `a key or a who line shows: ${{extra}}`);
+            const extra = ["agent-ask"].filter((id) => visible($(`#${{id}}`)));
+            expect(!extra.length, `a key shows: ${{extra}}`);
             const pressed = $$("#agent-tools .btn").map((b) => b.getAttribute("aria-pressed"));
             expect(pressed.indexOf("true") === {CLAUDE_WEB}
               && pressed.lastIndexOf("true") === {CLAUDE_WEB},
@@ -4613,7 +4610,7 @@ CHECKS += [
             ctx.seen = [];
             for (const i of {json.dumps([i for i, _, _ in SIGN_IN_TOOLS])}) {{
               await pick(i);
-              await waitFor(() => $("#agent-who").textContent === AI.who[i], AI.labels[i]);
+              await waitFor(() => $("#agent-title").textContent === AI.titles[i], AI.labels[i]);
               const site = $("#agent-site");
               ctx.seen.push({{
                 i, url: $("#agent-url").textContent,

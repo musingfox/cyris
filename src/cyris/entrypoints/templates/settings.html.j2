@@ -466,10 +466,8 @@
                 </div>
                 {#- A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it, or under the steps of a tool whose link fills it in. -#}
                 <div class="agent-stack" data-connects="oauth">
-                  <p id="agent-who"></p>
                   <a class="btn primary" id="agent-site" target="_blank" rel="noopener noreferrer"></a>
                   <ol class="agent-steps" id="agent-oauth-steps"></ol>
-                  <p class="small" id="agent-note" hidden></p>
                   <div id="agent-url-box">
                     <code id="agent-url"></code>
                     <button class="btn secondary" type="button" id="agent-url-copy" data-copy="agent-url">{{ t("mcp_token.copy") }}</button>

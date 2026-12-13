@@ -8,8 +8,7 @@ import { t } from "./i18n.js";
 // introduces: `line(endpoint, token)`, or the one the server answers with the token when it has none;
 // a "message" tool has no line, and is sent a message that asks it to connect itself, and offers
 // `url(origin)` first for a tool that signs in by itself; an "oauth" tool takes no token and no line:
-// it signs in to Cyris itself (ADR-0084), so the page shows `who` may use it, when the tool says so,
-// its `steps` in order and `note`, a line under them. Its one link is either `page(url)`, which
+// it signs in to Cyris itself (ADR-0084), so the page shows its `steps` in order. Its one link is either `page(url)`, which
 // opens the tool's own add dialog with `url(origin)` filled in, so it copies nothing and the URL is
 // offered after the steps for a dialog that did not fill it; or `link`, the tool's own site, which
 // copies the URL as it opens and is left out by a tool with no site to open, the step at `urlStep`
@@ -29,7 +28,6 @@ export const TOOLS = [
       t("onboarding.agent_tool_claude_connect"),
       t("onboarding.agent_tool_claude_allow"),
     ],
-    note: t("onboarding.agent_tool_claude_plans"),
   },
   {
     label: t("onboarding.agent_tool_claude_code"),
@@ -45,7 +43,6 @@ export const TOOLS = [
     connects: "oauth",
     // https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
     // No link opens its dialog: none is documented.
-    who: t("onboarding.agent_tool_chatgpt_who"),
     url: (origin) => `${origin}/mcp`,
     link: "https://chatgpt.com/",
     steps: [
@@ -62,7 +59,6 @@ export const TOOLS = [
     name: t("onboarding.agent_tool_gemini"),
     connects: "oauth",
     // https://support.google.com/gemini/answer/17209137
-    who: t("onboarding.agent_tool_gemini_web_who"),
     url: (origin) => `${origin}/mcp`,
     link: "https://gemini.google.com/",
     steps: [
@@ -88,7 +84,6 @@ export const TOOLS = [
     name: t("onboarding.agent_tool_grok"),
     connects: "oauth",
     // https://docs.grok.com/grok/connectors
-    who: t("onboarding.agent_tool_grok_web_who"),
     url: (origin) => `${origin}/mcp`,
     link: "https://grok.com/connectors",
     steps: [
@@ -104,7 +99,6 @@ export const TOOLS = [
     connects: "oauth",
     // https://docs.grok.com/grok-bot/computer-and-apps
     // Its connector is added in its desktop app, so it has no site to open.
-    who: t("onboarding.agent_tool_grok_bot_who"),
     url: (origin) => `${origin}/mcp`,
     steps: [
       t("onboarding.agent_tool_grok_bot_add"),
@@ -157,8 +151,6 @@ export function toolWay(root, part) {
 
   function drawSignIn(tool) {
     const url = tool.url(location.origin);
-    part("who").hidden = !tool.who;
-    part("who").textContent = tool.who ?? "";
     part("url").textContent = url;
     const site = part("site"), link = tool.page ? tool.page(url) : tool.link;
     site.hidden = !link;
@@ -167,8 +159,6 @@ export function toolWay(root, part) {
         : t("onboarding.agent_oauth_open", {tool: tool.name});
       site.href = link;
     }
-    part("note").hidden = !tool.note;
-    part("note").textContent = tool.note ?? "";
     // Under the steps of a dialog that should have been filled in, the URL is a small fallback.
     part("url-copy").textContent = tool.page ? t("onboarding.agent_copy_url") : t("mcp_token.copy");
     part("url-copy").classList.toggle("sm", Boolean(tool.page));
@@ -180,7 +170,7 @@ export function toolWay(root, part) {
       step.textContent = words;
       return step;
     });
-    if (tool.page) part("note").after(part("url-box"));
+    if (tool.page) part("oauth-steps").after(part("url-box"));
     else steps[tool.urlStep].append(part("url-box"));
     part("oauth-steps").replaceChildren(...steps);
   }

@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Settings › AI tools and the import dialog no longer say who may use a tool (a plan, a role, a
+  region) or what a plan allows. That is each tool's own rule and changes outside Cyris. The
+  catalog keys `onboarding.agent_tool_*_who` and `onboarding.agent_tool_claude_plans` are gone.
+
 ### Security
 
 - The promote Worker takes one bearer per route, compares it in constant time and sends no CORS

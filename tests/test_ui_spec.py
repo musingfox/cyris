@@ -117,6 +117,20 @@ def test_every_page_says_its_chrome_is_in_the_catalog_it_is_worded_from(page, ta
     assert re.search(r"<html\b[^>]*>", html).group() == f'<html lang="{tag}">'
 
 
+@pytest.mark.parametrize("tag", ["en", "zh-Hant"])
+def test_no_page_says_who_may_use_a_tool(tag: str) -> None:
+    """Who may use a third-party tool is that tool's rule, not a line of ours (§4 import dialog)."""
+    catalog = json.loads((REPO / "src" / "cyris" / "locales" / f"{tag}.json").read_text())
+    keys = [
+        k
+        for k in catalog
+        if re.fullmatch(r"onboarding\.agent_tool_\w+_who|onboarding\.agent_tool_claude_plans", k)
+    ]
+    assert keys == []
+    for page in ("settings", "onboarding"):
+        assert "agent-who" not in _page_in(page, tag)
+
+
 def _render_partial(name: str) -> str:
     return HtmlDigestWriter("unused-by-these-tests").env.get_template(name).render()
 

@@ -569,10 +569,8 @@
             </ol>
             {# A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it, or under the steps of a tool whose link fills it in. #}
             <div class="agent-stack" data-connects="oauth">
-              <p id="o-agent-who"></p>
               <a class="btn primary" id="o-agent-site" target="_blank" rel="noopener noreferrer"></a>
               <ol class="agent-steps" id="o-agent-oauth-steps"></ol>
-              <p class="small" id="o-agent-note" hidden></p>
               <div id="o-agent-url-box">
                 <code id="o-agent-url"></code>
                 <button class="btn secondary" type="button" id="o-agent-url-copy" data-copy="o-agent-url">{{ t("mcp_token.copy") }}</button>
