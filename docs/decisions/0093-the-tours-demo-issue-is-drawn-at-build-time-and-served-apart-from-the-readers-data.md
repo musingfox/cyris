@@ -16,8 +16,8 @@ A new hosted reader waits minutes for their first issue. The owner decided on 20
 2026-12-13 that the wait should teach: from the waiting page, a tour over a demo issue and the
 settings page, in three chapters (the page, forwarding newsletters, the reader's AI tool). The tour
 runs on a digest page and the settings page as they are, so a reader learns the pages they will
-use. A throwaway prototype (branch `muster/onboarding-demo`, `282ed82a`) drew both pages with the
-product's own renderers from an invented issue and invented answers, and the owner accepted it. The
+use. A throwaway prototype the owner approved drew both pages with the product's own renderers
+from an invented issue and invented answers. The
 hosted Worker runs no Python ([ADR-0043](0043-one-settings-page-an-edition-locks-a-key.md)),
 a reader waiting for a first issue has no issue and no run container up, and a demo vote or setting
 must never reach the reader's tenant.
