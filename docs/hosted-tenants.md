@@ -1505,6 +1505,15 @@ queues the issue in the registry, whatever became of the reader's page, or gives
 `START_LIMIT_MS` (`tenant_db.js`), as a run with `origin` `onboarding`, held to the
 tenant's daily cap and allowance. The page waits on that start and the registry's queue, so a reload, a new tab or
 `/` shows the wait while that run is live, and it opens the issue by itself once the site shows it.
+While it waits, and when the reader leaves the issue for later, its one primary is See how it works,
+which opens `READER_URL/tour`, the tour over a demo issue
+([ADR-0092](decisions/0092-the-tours-demo-issue-is-drawn-at-build-time-and-served-apart-from-the-readers-data.md)):
+an invented issue drawn by the digest template, the same for every tenant but its language, built
+into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
+no token, reads nothing of the tenant's but its output language, may fetch only the catalog files,
+and writes nothing; Leave tour, Esc and its end card's button come back to the waiting page, which
+opens the issue by itself if it was made meanwhile. For now its chapter 1 is its first step, and
+chapters 2 and 3 are a card each saying they come later.
 An issue stored whose page is not is offered as a run to try again. A reader may start
 one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
 check, cards and votes are refused too, since the settings page adds a feed and the issues take the
@@ -1538,7 +1547,11 @@ To check it in a browser, on the trial, after a deploy that built the page:
 7. On First issue, press Start: the page reads `Making your first issue` with no timer, and
    says the issue keeps being made if the page is closed and will be found here on coming back. Below
    it the page shows the tenant's newsletter address with a Copy button, as Settings' Inbox shows it
-   (`GET /api/inbox`); Copy puts exactly that address on the clipboard. Open `READER_URL/` in a new tab: it shows the same
+   (`GET /api/inbox`); Copy puts exactly that address on the clipboard. The page's one primary button,
+   first, is `看看怎麼用`: press it. `READER_URL/tour?step=welcome&from=wait` shows a demo issue in
+   Traditional Chinese, a `示範` pill after its date and the coach bottom right; press 開始, scroll past
+   the end of 專題 until 主題 shows, press each of the next two cards' one button, then 回到等待頁:
+   the browser is back on the waiting page. Open `READER_URL/` in a new tab: it shows the same
    page. Within about five minutes both go to `READER_URL/<YYYYMMDD>-1` by themselves. The tenant's
    report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
    row with `status` `ok`.
@@ -1582,7 +1595,8 @@ To check it in a browser, on the trial, after a deploy that built the page:
    A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
    (a tool with no `link` shows no Open button). When it has added the feeds, the dialog lists them
    within a few seconds; Confirm opens Votes.
-10. In the browser's console, no script, style or fetch of the page was refused by its policy.
+10. In the browser's console, no script, style or fetch of the page, or of the tour's page, was
+    refused by its policy.
 
 ### The reader's settings page
 

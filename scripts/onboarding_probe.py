@@ -4808,11 +4808,66 @@ _CHECKS += [
             expect(!/\\d/.test(ctx.said[0]) && ctx.said[0] === ctx.later,
               `${{ctx.said[0]}} / ${{ctx.later}}`);
             const pressable = $$("#o-wait .btn").filter(visible).map((el) => el.id);
-            expect(same(pressable, ["o-wait-agent", "o-wait-copy"]), `${{pressable}}`);
+            expect(same(pressable, ["o-wait-tour", "o-wait-agent", "o-wait-copy"]),
+              `${{pressable}}`);
             expect(location.hash === "#first-issue", location.hash);
             expect($("#o-finish").getAttribute("href") === "/", "Finish goes to Settings");
         """,
         sabotage="""$(".step-nav").hidden = false;""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    # While the issue is made, or left for later, the quiet page's one primary is the tour over a
+    # demo issue, first (ADR-0092); a run that made none offers Try again alone.
+    Check(
+        id="wait-offers-tour",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED,
+        script=f"""
+            const primaries = $$("#o-wait .btn.primary").filter(visible).map((el) => el.id);
+            expect(same(primaries, ["o-wait-tour"]), `primaries: ${{primaries}}`);
+            const first = $$("#o-wait .btn").filter(visible)[0];
+            expect(first.id === "o-wait-tour", `first: ${{first.id}}`);
+            const tour = $("#o-wait-tour");
+            expect(tour.getAttribute("href") === "/tour?step=welcome&from=wait", tour.href);
+            expect(tour.textContent.trim() === {json.dumps(_EN("onboarding.wait_tour"))},
+              tour.textContent);
+        """,
+        sabotage="""$("#o-wait-tour").hidden = true;""",
+        receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+    Check(
+        id="wait-offers-tour-later",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue/later",
+        act=f"""
+            await loaded();
+            await onWait({LATER});
+        """,
+        script="""
+            const primaries = $$("#o-wait .btn.primary").filter(visible).map((el) => el.id);
+            expect(same(primaries, ["o-wait-tour"]), `primaries: ${primaries}`);
+            const now = $("#o-wait-go");
+            expect(visible(now) && now.classList.contains("secondary"),
+              `Make it now: ${now.className}`);
+        """,
+        sabotage="""$("#o-wait-go").className = "btn primary";""",
+    ),
+    Check(
+        id="wait-offers-no-tour-after-a-failure",
+        fixture="hosted-first-issue",
+        path=f"{PAGE}#first-issue",
+        act=_STARTED
+        + f"""
+            await runDoes({{end: "no_articles"}});
+            await onWait({FAILED});
+        """,
+        script="""
+            const primaries = $$("#o-wait .btn.primary").filter(visible).map((el) => el.id);
+            expect(same(primaries, ["o-wait-go"]), `primaries: ${primaries}`);
+            expect(!visible($("#o-wait-tour")), "the tour is offered");
+        """,
+        sabotage="""$("#o-wait-tour").hidden = false;""",
         receipt=_runs(ISSUE_RUN, settings=ON),
     ),
     Check(

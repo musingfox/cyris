@@ -354,6 +354,7 @@
   "onboarding.wait_now": {"text": "現在就製作", "source": "Make it now"},
   "onboarding.wait_read": {"text": "閱讀第一期", "source": "Read it"},
   "onboarding.wait_reading": {"text": "Cyris 正在讀取你的來源，你可以先關閉這個頁面。", "source": "Cyris is reading your sources first, and you may close this page."},
+  "onboarding.wait_tour": {"text": "看看怎麼用", "source": "See how it works"},
   "onboarding.way_agent": {"text": "從我的 AI 工具發掘", "source": "Discover from my AI tool"},
   "onboarding.way_agent_help": {"text": "它會依照對你的了解推薦來源，由你決定要加哪些。", "source": "It suggests sources from what it knows about you, and you choose which to add."},
   "onboarding.way_self": {"text": "自己選", "source": "Pick them myself"},
