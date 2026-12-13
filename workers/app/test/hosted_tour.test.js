@@ -9,7 +9,7 @@ import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
 import { namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
-// The tour's demo issue on the hosted Worker (ADR-0092): the page the build drew, served to a live
+// The tour's demo issue on the hosted Worker (ADR-0093): the page the build drew, served to a live
 // session in its tenant's catalog, with no token that would let it write, under a policy that lets
 // it fetch the catalog files alone, and reading nothing of the tenant's but its output language.
 

@@ -1,5 +1,5 @@
 {
- "_comment": "The tour's demo issue (ADR-0092), one per UI catalog: invented throughout. Every outlet, article, address and person is made up, and every URL is under the reserved TLD .invalid. src/cyris/entrypoints/tour_pages.py draws it with the real digest renderer; tests/test_build_tour.py holds every domain to .invalid.",
+ "_comment": "The tour's demo issue (ADR-0093), one per UI catalog: invented throughout. Every outlet, article, address and person is made up, and every URL is under the reserved TLD .invalid. src/cyris/entrypoints/tour_pages.py draws it with the real digest renderer; tests/test_build_tour.py holds every domain to .invalid.",
  "date": "2026-12-11",
  "period": "morning",
  "started_at": "2026-12-11T07:05:00+08:00",

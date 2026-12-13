@@ -1,4 +1,4 @@
-// The tour's demo issue on the hosted Worker (ADR-0092): the digest page HtmlDigestWriter draws from
+// The tour's demo issue on the hosted Worker (ADR-0093): the digest page HtmlDigestWriter draws from
 // an invented issue, with the tour added, built per catalog by scripts/build_shared_settings.py into
 // tour.build.json. A waiting reader reaches it from the onboarding wizard's quiet page; it is the
 // same for every tenant, and reads nothing of the tenant's but the output language its catalog is

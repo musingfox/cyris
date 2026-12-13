@@ -4817,7 +4817,7 @@ _CHECKS += [
         receipt=_runs(ISSUE_RUN, settings=ON),
     ),
     # While the issue is made, or left for later, the quiet page's one primary is the tour over a
-    # demo issue, first (ADR-0092); a run that made none offers Try again alone.
+    # demo issue, first (ADR-0093); a run that made none offers Try again alone.
     Check(
         id="wait-offers-tour",
         fixture="hosted-first-issue",

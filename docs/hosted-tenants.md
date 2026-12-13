@@ -1507,7 +1507,7 @@ tenant's daily cap and allowance. The page waits on that start and the registry'
 `/` shows the wait while that run is live, and it opens the issue by itself once the site shows it.
 While it waits, and when the reader leaves the issue for later, its one primary is See how it works,
 which opens `READER_URL/tour`, the tour over a demo issue
-([ADR-0092](decisions/0092-the-tours-demo-issue-is-drawn-at-build-time-and-served-apart-from-the-readers-data.md)):
+([ADR-0093](decisions/0093-the-tours-demo-issue-is-drawn-at-build-time-and-served-apart-from-the-readers-data.md)):
 an invented issue drawn by the digest template, the same for every tenant but its language, built
 into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
 no token, reads nothing of the tenant's but its output language, may fetch only the catalog files,

@@ -60,7 +60,7 @@ def test_render_with_featured_article(sample_digest_content):
     assert "<style>" in html
 
 
-# What the tour's build adds to its demo page, and only to it (ADR-0092): any of it in an issue a
+# What the tour's build adds to its demo page, and only to it (ADR-0093): any of it in an issue a
 # run wrote would put the tour on a reader's real issue.
 TOUR_MARKS = ("/static/tour", "tour_stub", "tour_digest", "tour.css", "i18n-catalog", "tour-")
 

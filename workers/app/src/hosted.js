@@ -343,7 +343,7 @@ const hosted = {
           pending: session?.status === PENDING_DELETION,
           ownHosts: ownHosts(env),
         }),
-      // The tour's demo issue, worded in the session's tenant's catalog (ADR-0092).
+      // The tour's demo issue, worded in the session's tenant's catalog (ADR-0093).
       tour: (request, tenant, { session } = {}) =>
         handleTour(request, { db: tenantDb(env, tenant), pending: session?.status === PENDING_DELETION }),
       awaitingOnboarding: async (tenant) => awaitingOnboarding(await tenantDb(env, tenant).sourceList()),

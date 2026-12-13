@@ -71,7 +71,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
 # A family's keys, for the checks that a call is read for the keys it names.
 LANE_KEYS = {f"lane.{lane}" for lane in Lane}
 # Each page worded from a catalog file, by its template, or for the tour's demo issue, whose page
-# script the build adds to a drawn issue (ADR-0092), by its own name.
+# script the build adds to a drawn issue (ADR-0093), by its own name.
 RENDERERS = {
     "settings.html.j2": render_settings_page,
     "labels.html.j2": render_labels_page,

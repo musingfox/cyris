@@ -510,7 +510,7 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "onboarding.wait_now",
     "onboarding.wait_reading",
     "onboarding.your_feeds",
-    # The tour's demo page (static/tour.js, ADR-0092), which the hosted Worker alone serves.
+    # The tour's demo page (static/tour.js, ADR-0093), which the hosted Worker alone serves.
     "layer.stories",
     "tour.badge",
     "tour.ch1_label",

@@ -61,7 +61,7 @@
 //   /api/onboarding/*, POST /run?period=P&date=D            the wizard's JSON and its start of the first issue
 //                                                           (hosted_onboarding.js)
 //   GET  /tour?step=S&from=F                                the tour's demo issue, the same for every tenant,
-//                                                           from the wizard's quiet page (hosted_tour.js, ADR-0092)
+//                                                           from the wizard's quiet page (hosted_tour.js, ADR-0093)
 //   GET  /settings                                          the settings page every edition shares
 //   /api/settings, /api/settings/values, /api/{sources,topics}, /api/account/..., /static/...
 //                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043);
@@ -254,7 +254,7 @@ async function siteRequest(request, path, deps) {
   if (path === ONBOARDING_PAGE) {
     return siteHeaders(await feedback(await deps.onboarding(request, tenant, path, { voteToken, formToken: await formToken(token), session })));
   }
-  // The tour's demo issue is the Worker's own page too (ADR-0092): the same for every tenant, worded
+  // The tour's demo issue is the Worker's own page too (ADR-0093): the same for every tenant, worded
   // in its catalog, with no token of the session's, since nothing on it may write.
   if (path === TOUR_PAGE) return siteHeaders(await feedback(await deps.tour(request, tenant, { session })));
   // A tenant with no source waits for onboarding, so its settings page sends it there, unless the

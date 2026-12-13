@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the tour's demo issue in headless Chromium and check what a waiting reader gets (ADR-0092).
+"""Drive the tour's demo issue in headless Chromium and check what a waiting reader gets (ADR-0093).
 
 pytest holds the built page (`tests/test_build_tour.py`) and vitest the Worker's route and policy
 (`workers/app/test/hosted_tour.test.js`), but not what the tour does in a browser: that it walks

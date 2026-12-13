@@ -543,7 +543,7 @@ export function serveFont(request, path) {
 
 // One built /static/ file, kept by the browser and asked for again each time, as TriageServer
 // serves /static/ (`no-cache` with an ETag); private, since only a session reaches all but the fonts.
-// The tour's own files are in its build (hosted_tour.js, ADR-0092).
+// The tour's own files are in its build (hosted_tour.js, ADR-0093).
 function serveStatic(request, path) {
   const file = [BUILT.files, FONTS.files, TOUR.files].find((files) => Object.hasOwn(files, path))?.[path];
   if (!file) return json({ error: "not found" }, 404);

@@ -40,7 +40,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   opens the first issue by itself if it was made meanwhile. `Make it now`, on a first issue left for
   later, is now a secondary button beside it. For now the tour walks a welcome and the Features layer,
   and its newsletter and AI tool chapters are a card each saying they come later. It goes live with
-  `scripts/hosted.sh deploy` (ADR-0092).
+  `scripts/hosted.sh deploy` (ADR-0093).
 - On a hosted deployment, a token that manages sources, and an OAuth grant, also has `remove_sources`:
   it removes RSS sources and stops newsletters as the settings page does, in two calls. The first
   changes nothing and names what would go with a code; only a second call with that code removes

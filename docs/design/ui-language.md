@@ -560,7 +560,7 @@ and switching does not reload.
 
 ### labels
 
-`/labels` answers the latest blind-label draw `cyris labels draw` keeps in D1 (earlier draws stay for the report, ADR-0092), one item at a time. The same
+`/labels` answers the latest blind-label draw `cyris labels draw` keeps in D1 (earlier draws stay for the report, ADR-0093), one item at a time. The same
 container serves it as serves settings, behind the same sign-in, and it reuses raw's triage card with
 these differences, which keep it blind:
 
@@ -922,7 +922,7 @@ reload on a later step must keep the reader in the wizard. The same container se
 
 ### tour
 
-The hosted edition's demo (ADR-0092; owner, 2026-12-12 and 2026-12-13): an invented issue drawn by
+The hosted edition's demo (ADR-0093; owner, 2026-12-12 and 2026-12-13): an invented issue drawn by
 the product's own digest template, with a coach (§4) that teaches the digest page, forwarding
 newsletters and connecting an AI tool, in three chapters. `/tour` is the digest page; the step is in
 the address, `?step=<id>&from=wait|settings`, so a reload resumes and nothing is stored. The build
