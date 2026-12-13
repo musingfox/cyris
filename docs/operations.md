@@ -18,7 +18,7 @@ the last fifteen minutes running (`rollout_active_grace_period`), so it does not
 
 **The GitHub Actions release path.** A person starts the release, and
 merging to `main` deploys nothing
-([ADR-0093](decisions/0093-a-release-is-dispatched-by-hand.md)). To put `main`'s head live:
+([ADR-0094](decisions/0094-a-release-is-dispatched-by-hand.md)). To put `main`'s head live:
 
 ```
 gh workflow run "Release container image" --ref main

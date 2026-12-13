@@ -94,7 +94,7 @@ wrangler.preview-*.toml
 
 # launch film workspace (product-launch-motion skill); renders and voice files stay out of the public repo
 launch-video/
-# Local agent-tool scratch dirs; listed here, not only in .git/info/exclude, so the hosted deploy gate sees them as ignored.
+# Local agent-tool scratch dirs.
 .diagnose/
 .narrow/
 .claude/worktrees/

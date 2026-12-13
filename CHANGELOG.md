@@ -8,10 +8,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Merging to `main` no longer releases or deploys. Start "Release container image" by hand to put
-  `main` live, or publish an image only with `deploy` unticked (ADR-0093).
+  `main` live, or publish an image only with `deploy` unticked (ADR-0094).
 - Settings › AI tools and the import dialog no longer say who may use a tool (a plan, a role, a
   region) or what a plan allows. That is each tool's own rule and changes outside Cyris. The
   catalog keys `onboarding.agent_tool_*_who` and `onboarding.agent_tool_claude_plans` are gone.
+- `scripts/hosted.sh deploy` builds the hosted Worker and its image from a temp worktree of the
+  fetched `origin/main`, which it removes afterwards, and runs `scripts/check.sh` there. Your
+  checkout no longer has to be clean or at `origin/main`: its branch, edits and untracked files
+  neither stop a deploy nor reach the image.
 
 ### Security
 
@@ -35,6 +39,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the onboarding waiting page's one primary button, while the first issue
+  is made or left for later, is `See how it works`: a tour over a demo issue at `/tour`, drawn by the
+  digest template from an invented issue and built into `workers/app/src/tour.build.json`. It writes
+  nothing, reads nothing of the tenant's but its language, and comes back to the waiting page, which
+  opens the first issue by itself if it was made meanwhile. `Make it now`, on a first issue left for
+  later, is now a secondary button beside it. For now the tour walks a welcome and the Features layer,
+  and its newsletter and AI tool chapters are a card each saying they come later. It goes live with
+  `scripts/hosted.sh deploy` (ADR-0093).
 - On a hosted deployment, a token that manages sources, and an OAuth grant, also has `remove_sources`:
   it removes RSS sources and stops newsletters as the settings page does, in two calls. The first
   changes nothing and names what would go with a code; only a second call with that code removes

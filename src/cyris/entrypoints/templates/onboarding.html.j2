@@ -476,6 +476,9 @@
       <p id="o-wait-line"></p>
       <p class="small" id="o-wait-note"></p>
       <div class="opening-nav">
+        {# While the issue is made or left for later, the page's one primary: the tour over a demo
+           issue (ADR-0093), which comes back here. #}
+        <a class="btn primary" id="o-wait-tour" href="/tour?step=welcome&amp;from=wait" hidden>{{ t("onboarding.wait_tour") }}</a>
         <button class="btn primary" type="button" id="o-wait-go" hidden></button>
         <a class="btn primary" id="o-wait-read" href="/" hidden>{{ t("onboarding.wait_read") }}</a>
         <button class="btn secondary" type="button" id="o-wait-agent" aria-haspopup="dialog">{{ t("onboarding.wait_more") }}</button>

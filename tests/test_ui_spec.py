@@ -55,6 +55,8 @@ from css_computed import find_browser  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.guard]
 
 STYLE = Path(cyris.entrypoints.__file__).parent / "static" / "style.css"
+# The tour's sheet, which the build adds to its demo issue alone (ADR-0093).
+TOUR_STYLE = STYLE.with_name("tour.css")
 WEBSITE = REPO / "website" / "index.html"
 
 
@@ -62,6 +64,8 @@ def _source(name: str) -> str:
     """A page or stylesheet the literal guards read; settings is the page as served."""
     if name == "style.css":
         return STYLE.read_text()
+    if name == "tour.css":
+        return TOUR_STYLE.read_text()
     if name == "settings":
         return render_settings_page()
     if name == "labels":
@@ -79,7 +83,17 @@ def _source(name: str) -> str:
     return dict(zip(("index", "digest", "raw"), receipt_fixtures(), strict=True))[name]
 
 
-GUARDED = ["index", "digest", "raw", "style.css", "settings", "labels", "onboarding", "interest"]
+GUARDED = [
+    "index",
+    "digest",
+    "raw",
+    "style.css",
+    "settings",
+    "labels",
+    "onboarding",
+    "interest",
+    "tour.css",
+]
 
 
 def _page_in(page: str, tag: str) -> str:
@@ -329,7 +343,9 @@ HOVER_FOCUS_GLOW = (
 DIGEST_HOVER_GLOW = frozenset({(f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}", HOVER_FOCUS_GLOW)})
 
 
-@pytest.mark.parametrize("page", ["index", "digest", "raw", "settings", "labels", "onboarding"])
+@pytest.mark.parametrize(
+    "page", ["index", "digest", "raw", "settings", "labels", "onboarding", "tour.css"]
+)
 def test_every_transition_changes_colour_over_the_fast_token(page: str) -> None:
     exempt = {"raw": RAW_CARD_MOTION, "labels": RAW_CARD_MOTION, "digest": DIGEST_HOVER_MOTION}
     allowed = exempt.get(page, frozenset()) | BRAND_MARK_TURN
@@ -921,6 +937,8 @@ RAISED_SURFACES = {
     "style.css": set(),
     "settings": set(),
     "interest": set(),
+    # The tour's coach and its demo link's line, raised over the page (§1 principle 2, §4 coach).
+    "tour.css": {".tour-coach", ".tour-toast"},
 }
 
 
@@ -1262,7 +1280,7 @@ def test_the_digest_breaks_only_at_the_spec_breakpoint() -> None:
 PILL_PADDING = frozenset({(".pill", "padding: 2px 10px")})
 
 
-@pytest.mark.parametrize("page", ["digest", "index"])
+@pytest.mark.parametrize("page", ["digest", "index", "tour.css"])
 def test_every_digest_and_archive_spacing_is_on_the_scale(page: str) -> None:
     assert spacing_literals(_source(page), PILL_PADDING) == []
 
@@ -1569,14 +1587,24 @@ def test_a_style_attribute_is_reported() -> None:
     assert style_attributes("<style>p { margin: 0; }</style><p>x</p>") == []
 
 
-@pytest.mark.parametrize("source", ["style.css", "settings", "labels", "onboarding"])
+@pytest.mark.parametrize("source", ["style.css", "settings", "labels", "onboarding", "tour.css"])
 def test_no_size_is_written_in_rem(source: str) -> None:
     assert rem_values(_source(source)) == []
 
 
 @pytest.mark.parametrize(
     "source",
-    ["style.css", "settings", "labels", "onboarding", "index", "digest", "raw", "interest"],
+    [
+        "style.css",
+        "settings",
+        "labels",
+        "onboarding",
+        "index",
+        "digest",
+        "raw",
+        "interest",
+        "tour.css",
+    ],
 )
 def test_every_radius_is_a_shape_token(source: str) -> None:
     assert off_token_radii(_source(source)) == []

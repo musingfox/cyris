@@ -755,7 +755,7 @@ Cloudflare
 builds and pushes it, and `.github/workflows/deploy.yml` deploys it through a config derived from
 the fork-neutral `wrangler.toml` (`docs/spec/wrangler-toml-stays-fork-neutral.md`). A person starts
 the release; merging to `main` deploys nothing
-([ADR-0093](decisions/0093-a-release-is-dispatched-by-hand.md)). A deploy
+([ADR-0094](decisions/0094-a-release-is-dispatched-by-hand.md)). A deploy
 names the digest the release recorded in its `image/<short-sha>` git tag and never reads
 `:release`, which the registry has answered stale after a push. Going back is a reference to an
 image already in the registry, never a rebuild of the old commit
@@ -868,6 +868,9 @@ site's, and every other path is one of the Worker's routes or the 404:
 /onboarding · /api/onboarding/* · POST /run?period=&date=
                            the shared onboarding wizard, without notify and model, its JSON, and
                            its start of the first issue, queued in the registry (ADR-0064)
+/tour?step=&from=          the tour's demo issue, the same for every tenant but its catalog, built
+                           by scripts/build_shared_settings.py into tour.build.json; no token, and
+                           it may fetch only /static/i18n/ (ADR-0093); its files are /static/*
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
 POST /api/read             an issue page's reading report, by the vote token in its body, no cookie;
                            raises the `reading_views` row the page's own `cyris-view` names

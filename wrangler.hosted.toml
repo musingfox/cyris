@@ -3,7 +3,7 @@
 # (docs/decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md).
 #
 # Its own file, not an environment of wrangler.toml: wrangler.toml stays exactly
-# what a release deploys to production (ADR-0093), and a second environment
+# what a release deploys to production (ADR-0094), and a second environment
 # there would make every production deploy warn that none was named. This file
 # is deployed by hand to the trial account (docs/hosted-tenants.md), never by a
 # workflow: `wrangler deploy --config wrangler.hosted.toml`. It shares no name,

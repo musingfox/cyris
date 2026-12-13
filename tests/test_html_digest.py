@@ -25,6 +25,7 @@ from cyris.domain.models import (
     UsageStats,
 )
 from cyris.domain.selection import digest_urls
+from cyris.entrypoints.tour_pages import demo_issue
 from cyris.i18n import translator
 
 pytestmark = pytest.mark.unit
@@ -57,6 +58,24 @@ def test_render_with_featured_article(sample_digest_content):
     assert "GPT-5 Released" in html
     assert "2026-03-16" in html
     assert "<style>" in html
+
+
+# What the tour's build adds to its demo page, and only to it (ADR-0093): any of it in an issue a
+# run wrote would put the tour on a reader's real issue.
+TOUR_MARKS = ("/static/tour", "tour_stub", "tour_digest", "tour.css", "i18n-catalog", "tour-")
+
+
+@pytest.mark.parametrize("hosted", [False, True])
+@pytest.mark.parametrize("tag", ["en", "zh-Hant"])
+def test_an_issue_never_names_the_tour(tmp_path, sample_digest_content, tag, hosted):
+    """The tour is added by the build to the demo issue alone: `render` never draws it, for an
+    issue of the demo's own content either."""
+    links = READER_SITE_LINKS if hosted else html_digest.SITE_LINKS
+    writer = HtmlDigestWriter(tmp_path, language=tag, links=links, hosted=hosted)
+
+    for content in (sample_digest_content, demo_issue(tag)):
+        html = writer.render(content)
+        assert [mark for mark in TOUR_MARKS if mark in html] == []
 
 
 def test_render_escapes_feed_controlled_fields(sample_digest_content):

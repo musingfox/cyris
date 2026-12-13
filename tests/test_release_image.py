@@ -126,7 +126,7 @@ def _release_workflow() -> dict:
 
 
 def test_release_workflow_runs_only_when_dispatched() -> None:
-    """Merging to main releases nothing, so it deploys nothing (ADR 0093)."""
+    """Merging to main releases nothing, so it deploys nothing (ADR 0094)."""
     workflow = _release_workflow()
     # PyYAML reads a bare `on:` key as the boolean True.
     triggers = workflow[True]

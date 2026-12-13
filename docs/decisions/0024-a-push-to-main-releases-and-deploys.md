@@ -6,7 +6,7 @@ decision-makers: ""
 
 # A push to main releases and deploys
 
-> Superseded in part by [ADR-0093](0093-a-release-is-dispatched-by-hand.md) (2026-12-13). A push
+> Superseded in part by [ADR-0094](0094-a-release-is-dispatched-by-hand.md) (2026-12-13). A push
 > to `main` no longer releases or deploys; a person dispatches the release. The deploy job, its
 > head guard and the pin by digest below still stand.
 

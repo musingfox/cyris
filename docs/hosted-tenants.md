@@ -30,8 +30,8 @@ of the operator's routes only, is
 [ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md).
 
 `cyris-hosted` is a separate Worker from `cyris-app`. Nothing here deploys or changes
-`wrangler.toml`, which a release deploys to production (ADR-0093). Unlike that deploy, which
-runs in CI, this one runs from your checkout, so `scripts/hosted.sh deploy` gates itself (step 1).
+`wrangler.toml`, which a release deploys to production (ADR-0094). Unlike that deploy, which
+runs in CI, this one runs on your machine, so `scripts/hosted.sh deploy` gates itself (step 1).
 
 Every command runs, as pasted, from the root of a checkout of this repository. `scripts/hosted.sh` asks for each value by name:
 
@@ -272,20 +272,21 @@ CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create cyris-h
 scripts/hosted.sh deploy
 ```
 
-After you confirm the account, the script deploys only a clean checkout whose HEAD is
-`origin/main`, and it has no flag or variable that skips any of this. In this order it:
+After you confirm the account, the script deploys what git holds at `origin/main` and nothing
+else, and it has no flag or variable that skips any of this. Your checkout may be on any branch,
+with edits and untracked files: `wrangler deploy` builds the container image from the directory it
+runs in, so the script never runs it in yours. In this order it:
 
-1. refuses if `git status --porcelain` shows a tracked change, or `git ls-files --others` lists an
-   untracked path that the repository's own `.gitignore` files do not cover, and lists up to 10
-   of them. `.git/info/exclude` and a global excludes file do not count: they hide a file from
-   git, not from `wrangler deploy`, which builds the container image from the checkout as it is.
-2. runs `git fetch origin main` and refuses unless HEAD is the commit it fetched, naming both
-   shas. A failed fetch refuses too.
-3. runs `scripts/check.sh`, its output on your terminal, and refuses if it exits non-zero. It then
-   checks the tree and HEAD once more as in 1 and 2, since the check can rewrite files, and
-   refuses if either changed.
+1. runs `git fetch origin main`, and refuses if the fetch fails.
+2. checks the fetched commit out into a detached `git worktree` in a temp directory, which it
+   removes however the deploy ends. The account is still the `CLOUDFLARE_ACCOUNT_ID` line of your
+   checkout's `.env`; nothing is copied into the worktree.
+3. runs `scripts/check.sh` there, its output on your terminal, and refuses if it exits non-zero.
+   It then refuses if the check left a tracked change or an untracked path that the repository's
+   own `.gitignore` files do not cover (it lists up to 10; `.git/info/exclude` and a global
+   excludes file do not count, since the image build copies those files), or moved HEAD.
 4. runs `wrangler deploy --config wrangler.hosted.toml --env-file /dev/null --tag <first 12 of the
-   sha> --message "cyris-hosted <full sha>"`.
+   sha> --message "cyris-hosted <full sha>"` there.
 
 `wrangler deployments list` shows the full sha as the deployment's `Message`, and the short one as
 the `Tag` of its version. The deploy attaches the Worker's two custom domains, the
@@ -1505,6 +1506,15 @@ queues the issue in the registry, whatever became of the reader's page, or gives
 `START_LIMIT_MS` (`tenant_db.js`), as a run with `origin` `onboarding`, held to the
 tenant's daily cap and allowance. The page waits on that start and the registry's queue, so a reload, a new tab or
 `/` shows the wait while that run is live, and it opens the issue by itself once the site shows it.
+While it waits, and when the reader leaves the issue for later, its one primary is See how it works,
+which opens `READER_URL/tour`, the tour over a demo issue
+([ADR-0093](decisions/0093-the-tours-demo-issue-is-drawn-at-build-time-and-served-apart-from-the-readers-data.md)):
+an invented issue drawn by the digest template, the same for every tenant but its language, built
+into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
+no token, reads nothing of the tenant's but its output language, may fetch only the catalog files,
+and writes nothing; Leave tour, Esc and its end card's button come back to the waiting page, which
+opens the issue by itself if it was made meanwhile. For now its chapter 1 is its first step, and
+chapters 2 and 3 are a card each saying they come later.
 An issue stored whose page is not is offered as a run to try again. A reader may start
 one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
 check, cards and votes are refused too, since the settings page adds a feed and the issues take the
@@ -1538,7 +1548,11 @@ To check it in a browser, on the trial, after a deploy that built the page:
 7. On First issue, press Start: the page reads `Making your first issue` with no timer, and
    says the issue keeps being made if the page is closed and will be found here on coming back. Below
    it the page shows the tenant's newsletter address with a Copy button, as Settings' Inbox shows it
-   (`GET /api/inbox`); Copy puts exactly that address on the clipboard. Open `READER_URL/` in a new tab: it shows the same
+   (`GET /api/inbox`); Copy puts exactly that address on the clipboard. The page's one primary button,
+   first, is `看看怎麼用`: press it. `READER_URL/tour?step=welcome&from=wait` shows a demo issue in
+   Traditional Chinese, a `示範` pill after its date and the coach bottom right; press 開始, scroll past
+   the end of 專題 until 主題 shows, press each of the next two cards' one button, then 回到等待頁:
+   the browser is back on the waiting page. Open `READER_URL/` in a new tab: it shows the same
    page. Within about five minutes both go to `READER_URL/<YYYYMMDD>-1` by themselves. The tenant's
    report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
    row with `status` `ok`.
@@ -1582,7 +1596,8 @@ To check it in a browser, on the trial, after a deploy that built the page:
    A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
    (a tool with no `link` shows no Open button). When it has added the feeds, the dialog lists them
    within a few seconds; Confirm opens Votes.
-10. In the browser's console, no script, style or fetch of the page was refused by its policy.
+10. In the browser's console, no script, style or fetch of the page, or of the tour's page, was
+    refused by its policy.
 
 ### The reader's settings page
 

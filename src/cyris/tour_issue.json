@@ -1,0 +1,312 @@
+{
+ "_comment": "The tour's demo issue (ADR-0093), one per UI catalog: invented throughout. Every outlet, article, address and person is made up, and every URL is under the reserved TLD .invalid. src/cyris/entrypoints/tour_pages.py draws it with the real digest renderer; tests/test_build_tour.py holds every domain to .invalid.",
+ "date": "2026-12-11",
+ "period": "morning",
+ "started_at": "2026-12-11T07:05:00+08:00",
+ "sources_processed": 7,
+ "articles_received": 64,
+ "url_base": "https://demo.invalid/",
+ "new_sender": "editor@slowtide-letters.invalid",
+ "issues": {
+  "en": {
+   "featured": [
+    {
+     "slug": "elevator",
+     "title": "Adding a lift to an old walk-up: the money is rarely what stalls it",
+     "source": "Long Lane Daily",
+     "summary": "Applications for the grant rise every year, yet fewer than half of the lifts get built. A reporter visited three four-storey blocks: what stalls them is the ground-floor owners' consent, the width of the stairwell, and who pays for upkeep afterwards.",
+     "score": 8.6,
+     "tags": ["housing", "ageing"]
+    },
+    {
+     "slug": "coffee",
+     "title": "A year of dear beans: how small cafés got through it",
+     "source": "Glimmer Finance",
+     "summary": "Three cafés with fewer than ten seats each took a different road: a shorter menu, selling beans instead, or opening only at weekends. The owners say the hardest part was deciding which regulars they could keep.",
+     "score": 7.9,
+     "tags": ["small shops", "prices"]
+    },
+    {
+     "slug": "slowtide",
+     "title": "How a small press picks its books: an editor's week",
+     "source": "editor@slowtide-letters.invalid",
+     "summary": "This week she turned down two manuscripts and kept one. She walks through what a book passes on its way from submission to the list, and why she always reads the last chapter first.",
+     "score": 7.4
+    }
+   ],
+   "followed": [
+    {
+     "slug": "translator",
+     "title": "A translator's day: bringing a Nordic crime novel into English",
+     "source": "North Window Review",
+     "summary": "From proofreading in the morning to checking place names at midnight, a freelance translator on how she handles the book's dry jokes, and why one word for snow can take an afternoon."
+    }
+   ],
+   "topics": [
+    {
+     "heading": "Mountain roads after the typhoon: how the repairs are going",
+     "summary": "Three main roads in are open again to one lane; the slowest stretch needs weeks more. What residents care about most is whether the school bus and the road to hospital come first.",
+     "tags": ["transport", "disaster prep"],
+     "members": [
+      {
+       "slug": "roads-1",
+       "title": "South branch road reopens to one lane, still shut at night",
+       "source": "Coastline Wire",
+       "summary": "The roads office says one lane runs under control by day and stays closed at night for fear of falling rock."
+      },
+      {
+       "slug": "roads-2",
+       "title": "The hill school's bus takes the long way round",
+       "source": "Long Lane Daily",
+       "summary": "The bus adds forty minutes a day, and parents take turns waiting with the children at the junction."
+      },
+      {
+       "slug": "roads-3",
+       "title": "Why does the slope give way at every rain? A geology teacher explains",
+       "source": "Twin Creeks Environment",
+       "summary": "The typhoon's rain soaked the soil, and on old slip ground even a mended roadbed is easily damaged again."
+      }
+     ]
+    },
+    {
+     "heading": "Scooter battery-swap stations spread to small towns",
+     "summary": "Swap stations are appearing beside petrol stations and corner shops in small towns; what riders ask most is whether there will be a charged battery at the weekend.",
+     "tags": ["transport", "energy"],
+     "members": [
+      {
+       "slug": "swap-1",
+       "title": "Twenty new swap stations in small towns in a month",
+       "source": "Moss Tech Review",
+       "summary": "Most new stations sit along the main roads, where commuters complained most of gaps, the operator says."
+      },
+      {
+       "slug": "swap-2",
+       "title": "No battery at the weekend? Riders and the operator disagree",
+       "source": "Coastline Wire",
+       "summary": "Stations in tourist spots often have queues at weekends; the operator says it moves batteries around, but not enough in the high season."
+      }
+     ]
+    },
+    {
+     "heading": "The library stays open late: who comes in the evening",
+     "summary": "Two branches are trying out opening until ten at night, and it is not only students who come, but office workers looking for a quiet corner after work.",
+     "tags": ["reading", "public space"],
+     "members": [
+      {
+       "slug": "library-1",
+       "title": "Three months of evening opening, and loans are up",
+       "source": "Long Lane Daily",
+       "summary": "The library counts more visitors after seven than it expected, and the study area is most often full."
+      },
+      {
+       "slug": "library-2",
+       "title": "A second living room after work: the evening library's regulars",
+       "source": "North Window Review",
+       "summary": "A reporter spent an evening in the reading room and met a nurse studying for an exam, a father helping with homework, and a retired teacher reading the papers."
+      },
+      {
+       "slug": "library-3",
+       "title": "Where the staff for the late hours comes from",
+       "source": "Glimmer Finance",
+       "summary": "The library covers the evenings with shifts and volunteers; the union worries about the rota over time."
+      },
+      {
+       "slug": "library-4",
+       "title": "A neighbourhood book club moves into the evening reading room",
+       "source": "Twin Creeks Environment",
+       "summary": "The club used to borrow the community hall, and now meets at the branch every Thursday night."
+      }
+     ]
+    }
+   ],
+   "headlines": [
+    {
+     "slug": "metro",
+     "title": "Metro runs later at weekends until the end of January",
+     "source": "Coastline Wire",
+     "summary": "The last trains on Friday and Saturday leave half an hour later; weekdays are unchanged."
+    },
+    {
+     "slug": "weather",
+     "title": "Cloudy weekend, with a wide gap between night and day in the west",
+     "source": "Lighthouse Weather",
+     "summary": "About 14 degrees at dawn, back up to around 23 in the day."
+    },
+    {
+     "slug": "museum",
+     "title": "Tickets for the art museum's winter show go on sale today",
+     "source": "Long Lane Daily",
+     "summary": "It runs until the end of February; weekday afternoons are quieter."
+    },
+    {
+     "slug": "books",
+     "title": "Riverside second-hand book fair on Sunday",
+     "source": "North Window Review",
+     "summary": "About forty stalls, and you can bring old books to swap."
+    },
+    {
+     "slug": "recycling",
+     "title": "New sorting rules for rubbish start in March",
+     "source": "Twin Creeks Environment",
+     "summary": "Drink cartons and paper cups go apart, with three months of notice first."
+    },
+    {
+     "slug": "cups",
+     "title": "More tea shops give the own-cup discount on every drink",
+     "source": "Glimmer Finance",
+     "summary": "The discount is the same, but it now covers more drinks."
+    }
+   ]
+  },
+  "zh-Hant": {
+   "featured": [
+    {
+     "slug": "elevator",
+     "title": "老公寓加裝電梯，卡關的往往不是錢",
+     "source": "長巷日報",
+     "summary": "補助申請量逐年增加，真正完工的卻不到一半。記者走訪三棟四樓公寓，卡關的多半是一樓住戶的同意、樓梯間的寬度，以及誰來負擔日後的保養。",
+     "score": 8.6,
+     "tags": ["居住", "高齡"]
+    },
+    {
+     "slug": "coffee",
+     "title": "豆價上漲一年，小咖啡館怎麼撐過來",
+     "source": "微光財經",
+     "summary": "三家不到十個座位的店，各自選了不同的路：縮短菜單、改賣豆子，或乾脆只開週末。老闆們說，最難的是決定哪些客人留得住。",
+     "score": 7.9,
+     "tags": ["小店", "物價"]
+    },
+    {
+     "slug": "slowtide",
+     "title": "小出版社怎麼選書：一位編輯的週記",
+     "source": "editor@slowtide-letters.invalid",
+     "summary": "這一週她退了兩份稿、留下一份，談一本書從投稿到排進出版計畫要過的幾關，以及為什麼她總先讀最後一章。",
+     "score": 7.4
+    }
+   ],
+   "followed": [
+    {
+     "slug": "translator",
+     "title": "譯者的一天：把北歐推理小說譯成中文",
+     "source": "北窗書評",
+     "summary": "從早上校對到深夜查地名，一位自由譯者談她怎麼處理書裡的冷笑話，以及為什麼一個「雪」字要想上半天。"
+    }
+   ],
+   "topics": [
+    {
+     "heading": "颱風過後，山區道路搶修進度",
+     "summary": "三條主要聯外道路已恢復單線通行，最慢的一段預計還要數週。居民最在意的是校車與送醫路線能不能先通。",
+     "tags": ["交通", "防災"],
+     "members": [
+      {
+       "slug": "roads-1",
+       "title": "南橫支線搶通單線，夜間仍封閉",
+       "source": "海線通訊社",
+       "summary": "工務單位說，白天開放單線管制通行，晚上因落石風險暫不開放。"
+      },
+      {
+       "slug": "roads-2",
+       "title": "山上小學的校車改走替代道路",
+       "source": "長巷日報",
+       "summary": "校車每天多繞四十分鐘，家長輪流在路口陪孩子等車。"
+      },
+      {
+       "slug": "roads-3",
+       "title": "邊坡為什麼一下雨就垮？地質老師這樣解釋",
+       "source": "雙溪環境報",
+       "summary": "颱風帶來的雨量讓土壤飽和，加上舊有的崩塌地，修好的路基也容易再受損。"
+      }
+     ]
+    },
+    {
+     "heading": "電動機車換電站往鄉鎮擴點",
+     "summary": "換電站開始出現在鄉鎮的加油站與超商旁，騎士最關心的是假日會不會沒電池可換。",
+     "tags": ["交通", "能源"],
+     "members": [
+      {
+       "slug": "swap-1",
+       "title": "鄉鎮換電站一個月多了二十座",
+       "source": "青苔科技評論",
+       "summary": "新設的站點多在省道沿線，業者說先補上通勤族最常抱怨的空白路段。"
+      },
+      {
+       "slug": "swap-2",
+       "title": "假日沒電池可換？騎士與業者各說各話",
+       "source": "海線通訊社",
+       "summary": "觀光區的換電站週末常常排隊，業者表示會調度電池，但旺季仍不夠用。"
+      }
+     ]
+    },
+    {
+     "heading": "圖書館延長夜間開放，都是誰在用",
+     "summary": "兩座分館試辦開到晚上十點，來的人不只是學生，還有下班後想找個安靜角落的上班族。",
+     "tags": ["閱讀", "公共空間"],
+     "members": [
+      {
+       "slug": "library-1",
+       "title": "分館夜間開放試辦三個月，借閱量增加",
+       "source": "長巷日報",
+       "summary": "館方統計，晚上七點後的入館人數比預期多，自修區最常客滿。"
+      },
+      {
+       "slug": "library-2",
+       "title": "下班後的第二個客廳：夜間圖書館的常客",
+       "source": "北窗書評",
+       "summary": "記者在閱覽室待了一晚，遇到備考的護理師、帶孩子寫功課的父親，以及來看報的退休教師。"
+      },
+      {
+       "slug": "library-3",
+       "title": "延長開放的人力從哪裡來",
+       "source": "微光財經",
+       "summary": "館方以輪班和志工補足夜間人力，工會則擔心長期下來的排班負擔。"
+      },
+      {
+       "slug": "library-4",
+       "title": "社區讀書會搬進夜間閱覽室",
+       "source": "雙溪環境報",
+       "summary": "原本借用里民活動中心的讀書會，現在每週四晚上改在分館聚會。"
+      }
+     ]
+    }
+   ],
+   "headlines": [
+    {
+     "slug": "metro",
+     "title": "捷運週末延長末班車，實施到明年一月底",
+     "source": "海線通訊社",
+     "summary": "週五、週六末班車延後半小時，平日不變。"
+    },
+    {
+     "slug": "weather",
+     "title": "本週末多雲，西半部早晚溫差大",
+     "source": "燈塔天氣站",
+     "summary": "清晨低溫約十四度，白天回升到二十三度上下。"
+    },
+    {
+     "slug": "museum",
+     "title": "市立美術館冬季特展今天開始售票",
+     "source": "長巷日報",
+     "summary": "展期到二月底，平日下午入場人數較少。"
+    },
+    {
+     "slug": "books",
+     "title": "河濱二手書市集週日登場",
+     "source": "北窗書評",
+     "summary": "約四十個攤位，可以帶舊書來交換。"
+    },
+    {
+     "slug": "recycling",
+     "title": "垃圾分類新規定明年三月上路",
+     "source": "雙溪環境報",
+     "summary": "鋁箔包與紙容器要分開回收，宣導期三個月。"
+    },
+    {
+     "slug": "cups",
+     "title": "多家茶飲店自備杯折價擴大到全品項",
+     "source": "微光財經",
+     "summary": "折價金額不變，適用的飲料變多了。"
+    }
+   ]
+  }
+ }
+}

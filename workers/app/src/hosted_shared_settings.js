@@ -44,6 +44,7 @@ import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import BUILT from "./shared_settings.build.json";
 import FONTS from "./shared_fonts.build.json";
+import TOUR from "./tour.build.json";
 import { DISCONNECT_API, LINK_API, SIGN_OUT_API, askAccountLink, disconnectTools, signOutAll } from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
 import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
@@ -542,8 +543,9 @@ export function serveFont(request, path) {
 
 // One built /static/ file, kept by the browser and asked for again each time, as TriageServer
 // serves /static/ (`no-cache` with an ETag); private, since only a session reaches all but the fonts.
+// The tour's own files are in its build (hosted_tour.js, ADR-0093).
 function serveStatic(request, path) {
-  const file = [BUILT.files, FONTS.files].find((files) => Object.hasOwn(files, path))?.[path];
+  const file = [BUILT.files, FONTS.files, TOUR.files].find((files) => Object.hasOwn(files, path))?.[path];
   if (!file) return json({ error: "not found" }, 404);
   const headers = { "Content-Type": file.type, "Cache-Control": "private, no-cache", ETag: file.etag };
   const asked = (request.headers.get("If-None-Match") ?? "").split(",").map((tag) => tag.trim().replace(/^W\//, ""));

@@ -47,14 +47,24 @@ SECRETS_TYPED = [
     "cf-analytics-SECRET",
 ]
 
-# Records its argv and stdin, one JSON line per call, and answers as wrangler would.
+# Records its argv, stdin and where it ran, one JSON line per call, and answers as wrangler would.
+# A deploy also records the files of the directory it builds from, .git aside, and the sha256 of
+# the config it was given.
 BUN = """#!/usr/bin/env python3
-import json, os, sys
+import hashlib, json, os, sys
 args = sys.argv[1:]
 stdin = "" if sys.stdin.isatty() else sys.stdin.read()
+call = {"cmd": "bun", "args": args, "stdin": stdin, "cwd": os.getcwd()}
+call["env"] = {k: v for k, v in os.environ.items() if k.startswith("CLOUDFLARE")}
+if args[2:3] == ["deploy"]:
+    call["files"] = []
+    for d, dirs, fs in os.walk("."):
+        dirs[:] = [x for x in dirs if x != ".git"]
+        call["files"] += [os.path.relpath(os.path.join(d, f)) for f in fs if f != ".git"]
+    with open(args[args.index("--config") + 1], "rb") as config:
+        call["config_sha256"] = hashlib.sha256(config.read()).hexdigest()
 with open(os.environ["CALLS"], "a") as log:
-    seen = {k: v for k, v in os.environ.items() if k.startswith("CLOUDFLARE")}
-    log.write(json.dumps({"cmd": "bun", "args": args, "stdin": stdin, "env": seen}) + "\\n")
+    log.write(json.dumps(call) + "\\n")
 if args[2:4] == ["secret", "list"]:
     # The names the Worker has set, as wrangler lists them; LIST_FAILS is a wrangler that cannot.
     if os.environ.get("LIST_FAILS"):
@@ -69,20 +79,32 @@ elif args[2:3] == ["deploy"]:
 """.replace("ACCOUNT", ACCOUNT).replace("URL", STALE_URL)
 
 # The gate's stand-ins log to gate.jsonl, not CALLS, so the tests of wrangler's calls never see
-# them. GIT_STATUS is the porcelain output for tracked paths and GIT_UNTRACKED the untracked ones
-# the repo's .gitignore does not cover; GIT_HEAD and GIT_ORIGIN the shas HEAD and the fetched
-# origin/main are; GIT_FETCH_FAILS makes the fetch fail. `deploy_seen` says whether wrangler had
-# deployed when the stub ran, which is how the tests check the order.
+# them. `status` shows no tracked change; GIT_UNTRACKED is the untracked paths the repo's
+# .gitignore does not cover; GIT_ORIGIN the sha of the fetched origin/main, which HEAD is too;
+# GIT_FETCH_FAILS makes the fetch fail.
+# `worktree add` copies the two files the deploy runs from this checkout, as a checkout of the
+# commit would hold them. `deploy_seen` says whether wrangler had deployed when the stub ran, which
+# is how the tests check the order.
 GIT = """#!/usr/bin/env python3
-import json, os, sys
+import json, os, shutil, sys
 args = sys.argv[1:]
+cwd = os.getcwd()
 deployed = os.path.exists(os.environ["CALLS"]) and any(
     json.loads(l)["args"][2:3] == ["deploy"] for l in open(os.environ["CALLS"])
 )
 with open(os.environ["GATE"], "a") as log:
-    log.write(json.dumps({"cmd": "git", "args": args, "deploy_seen": deployed}) + "\\n")
-if args[:1] == ["status"]:
-    sys.stdout.write(os.environ.get("GIT_STATUS", ""))
+    log.write(json.dumps({"cmd": "git", "args": args, "cwd": cwd, "deploy_seen": deployed}) + "\\n")
+if args[:2] == ["worktree", "add"]:
+    tree = args[-2]
+    for rel in ("scripts/check.sh", "wrangler.hosted.toml"):
+        os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
+        shutil.copy2(os.path.join(cwd, rel), os.path.join(tree, rel))
+elif args[:2] == ["worktree", "remove"]:
+    shutil.rmtree(args[-1])
+elif args == ["worktree", "prune"]:
+    pass
+elif args[:1] == ["status"]:
+    pass
 elif args[:1] == ["ls-files"]:
     sys.stdout.write(os.environ.get("GIT_UNTRACKED", ""))
 elif args[:1] == ["fetch"]:
@@ -90,7 +112,7 @@ elif args[:1] == ["fetch"]:
         sys.stderr.write("fatal: unable to access origin\\n")
         sys.exit(128)
 elif args == ["rev-parse", "HEAD"]:
-    print(os.environ.get("GIT_HEAD", SHA))
+    print(os.environ.get("GIT_ORIGIN", SHA))
 elif args == ["rev-parse", "FETCH_HEAD"]:
     print(os.environ.get("GIT_ORIGIN", SHA))
 else:
@@ -98,18 +120,25 @@ else:
 """.replace("SHA", repr(SHA))
 
 # Stands in for scripts/check.sh, which the repo fixture writes where the script looks for it: the
-# real one installs dependencies and runs the suite. CHECK_FAILS is its exit status; CHECK_DIRTIES
-# leaves an untracked file behind, as a check that writes a file would; CHECK_COMMITS moves HEAD.
+# real one installs dependencies and runs the suite. It records where it ran and the files there.
+# CHECK_FAILS is its exit status; CHECK_DIRTIES names a file it writes there, as a check that
+# writes a file would (a tracked one, or one left behind); CHECK_COMMITS moves HEAD.
 CHECK = """#!/usr/bin/env python3
 import json, os, subprocess, sys
 deployed = os.path.exists(os.environ["CALLS"]) and any(
     json.loads(l)["args"][2:3] == ["deploy"] for l in open(os.environ["CALLS"])
 )
+files = []
+for d, dirs, fs in os.walk("."):
+    dirs[:] = [x for x in dirs if x != ".git"]
+    files += [os.path.relpath(os.path.join(d, f)) for f in fs if f != ".git"]
 with open(os.environ["GATE"], "a") as log:
-    log.write(json.dumps({"cmd": "check", "args": sys.argv[1:], "deploy_seen": deployed}) + "\\n")
+    log.write(json.dumps({"cmd": "check", "args": sys.argv[1:], "cwd": os.getcwd(),
+                          "files": files, "deploy_seen": deployed}) + "\\n")
 print("check: running the suite")
 if os.environ.get("CHECK_DIRTIES"):
-    open("check-droppings.txt", "w").write("left by the check\\n")
+    with open(os.environ["CHECK_DIRTIES"], "a") as dropped:
+        dropped.write("left by the check\\n")
 if os.environ.get("CHECK_COMMITS"):
     subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
@@ -354,62 +383,28 @@ def _deployed(calls: list[dict]) -> bool:
     return any(c["args"][2] == "deploy" for c in calls)
 
 
-@pytest.mark.parametrize(
-    ("status", "untracked", "listed"),
-    [
-        (" M src/cyris/app.py\n", "", ["src/cyris/app.py"]),
-        ("", "notes.txt\n", ["notes.txt"]),
-        ("M  staged.py\n", "new.py\n", ["staged.py", "new.py"]),
-    ],
-)
-def test_deploy_refuses_a_tree_with_a_tracked_change_or_an_untracked_path(
-    repo: Path, status: str, untracked: str, listed: list[str]
-) -> None:
-    done, calls = _run(
-        repo, ["deploy"], [ACCOUNT, "yes"], GIT_STATUS=status, GIT_UNTRACKED=untracked
-    )
-
-    assert done.returncode == 1
-    assert "working tree is not clean" in done.stderr
-    for path in listed:
-        assert path in done.stderr
-    assert not _deployed(calls)
-    # Nothing past the tree check ran: not the fetch, not the check.
-    assert [g["args"][0] for g in _gate(repo)] == ["status", "ls-files"]
-    assert not (repo / ".env.hosted").read_text(encoding="utf-8")
-
-
 def test_the_tree_check_lists_untracked_files_one_by_one_and_stops_at_ten(repo: Path) -> None:
     untracked = "".join(f"scratch/file{i:02d}.txt\n" for i in range(13))
 
     done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], GIT_UNTRACKED=untracked)
 
     assert done.returncode == 1
+    assert "not clean after scripts/check.sh (13 path(s))" in done.stderr
     assert not _deployed(calls)
-    [status_call] = [g for g in _gate(repo) if g["args"][0] == "status"]
+    gate = _gate(repo)
+    [check] = [g for g in gate if g["cmd"] == "check"]
+    [status_call] = [g for g in gate if g["args"][:1] == ["status"]]
     assert "--porcelain" in status_call["args"]
-    [ls_call] = [g for g in _gate(repo) if g["args"][0] == "ls-files"]
+    [ls_call] = [g for g in gate if g["args"][:1] == ["ls-files"]]
     assert "--others" in ls_call["args"]
     # The repo's .gitignore files and no other source of excludes: see the real-git tests.
     assert "--exclude-per-directory=.gitignore" in ls_call["args"]
     assert "--exclude-standard" not in ls_call["args"]
+    # The tree looked at is the one the check ran in, not this checkout.
+    assert status_call["cwd"] == ls_call["cwd"] == check["cwd"] != str(repo.resolve())
     assert "scratch/file09.txt" in done.stderr
     assert "scratch/file10.txt" not in done.stderr
     assert "and 3 more" in done.stderr
-
-
-def test_deploy_refuses_a_head_that_is_not_the_fetched_origin_main(repo: Path) -> None:
-    origin = "f" * 40
-
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], GIT_ORIGIN=origin)
-
-    assert done.returncode == 1
-    assert SHA in done.stderr
-    assert origin in done.stderr
-    assert not _deployed(calls)
-    gate = _gate(repo)
-    assert [g["cmd"] for g in gate if g["args"][0] == "fetch"] == ["git"]
-    assert "check" not in [g["cmd"] for g in gate]
 
 
 def test_deploy_refuses_when_the_fetch_fails(repo: Path) -> None:
@@ -418,9 +413,8 @@ def test_deploy_refuses_when_the_fetch_fails(repo: Path) -> None:
     assert done.returncode == 1
     assert "git fetch origin main failed" in done.stderr
     assert not _deployed(calls)
-    gate = _gate(repo)
-    assert [g["args"] for g in gate if g["cmd"] == "git"][2] == ["fetch", "origin", "main"]
-    assert "check" not in [g["cmd"] for g in gate]
+    # Nothing past the fetch ran: no worktree was made, no check run.
+    assert [(g["cmd"], g["args"]) for g in _gate(repo)] == [("git", ["fetch", "origin", "main"])]
 
 
 def test_deploy_runs_the_check_first_and_does_not_deploy_when_it_fails(repo: Path) -> None:
@@ -431,34 +425,48 @@ def test_deploy_runs_the_check_first_and_does_not_deploy_when_it_fails(repo: Pat
     assert "check: running the suite" in done.stdout
     assert "failed" in done.stderr
     assert not _deployed(calls)
-    assert [g["args"][0] for g in _gate(repo) if g["cmd"] == "git"] == [
-        "status",
-        "ls-files",
-        "fetch",
-        "rev-parse",
-        "rev-parse",
+    assert [g["args"][:2] for g in _gate(repo)] == [
+        ["fetch", "origin"],
+        ["rev-parse", "FETCH_HEAD"],
+        ["worktree", "add"],
+        [],
+        ["worktree", "remove"],
+        ["worktree", "prune"],
     ]
 
 
-def test_a_clean_origin_main_checkout_runs_the_check_and_then_deploys(repo: Path) -> None:
+def test_deploy_checks_and_deploys_in_a_worktree_of_the_fetched_commit_then_removes_it(
+    repo: Path,
+) -> None:
     done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
 
     assert done.returncode == 0, done.stderr
     assert "check: running the suite" in done.stdout
-    [check] = [g for g in _gate(repo) if g["cmd"] == "check"]
-    assert check["deploy_seen"] is False
-    assert _deployed(calls)
-    # The tree and HEAD are looked at again once the check is done, before wrangler builds.
-    assert [g["args"][0] for g in _gate(repo) if g["cmd"] == "git"] == [
-        "status",
-        "ls-files",
-        "fetch",
-        "rev-parse",
-        "rev-parse",
-        "status",
-        "ls-files",
-        "rev-parse",
+    gate = _gate(repo)
+    # The tree and HEAD are looked at once the check is done, before wrangler builds, and the
+    # worktree goes only after it has.
+    assert [(g["cmd"], g["args"][:2], g["deploy_seen"]) for g in gate] == [
+        ("git", ["fetch", "origin"], False),
+        ("git", ["rev-parse", "FETCH_HEAD"], False),
+        ("git", ["worktree", "add"], False),
+        ("check", [], False),
+        ("git", ["status", "--porcelain"], False),
+        ("git", ["ls-files", "--others"], False),
+        ("git", ["rev-parse", "HEAD"], False),
+        ("git", ["worktree", "remove"], True),
+        ("git", ["worktree", "prune"], True),
     ]
+    add, remove = gate[2], gate[7]
+    tree = Path(add["args"][-2]).resolve()
+    assert add["args"] == ["worktree", "add", "--detach", add["args"][-2], SHA]
+    assert remove["args"] == ["worktree", "remove", "--force", add["args"][-2]]
+    # Both are git calls on this checkout; everything between runs in the worktree.
+    assert add["cwd"] == remove["cwd"] == str(repo.resolve())
+    assert tree.parent == repo.resolve()  # TMPDIR
+    assert {g["cwd"] for g in gate[3:7]} == {str(tree)}
+    [deploy] = [c for c in calls if c["args"][2] == "deploy"]
+    assert deploy["cwd"] == str(tree)
+    assert not tree.exists()
 
 
 def test_the_check_is_the_repos_own_and_no_environment_variable_swaps_or_skips_it(
@@ -471,19 +479,21 @@ def test_the_check_is_the_repos_own_and_no_environment_variable_swaps_or_skips_i
     assert not _deployed(calls)
 
 
-def test_the_deployment_carries_the_full_sha_in_its_message_and_a_tag(repo: Path) -> None:
+def test_the_deployment_carries_the_fetched_sha_in_its_message_and_a_tag(repo: Path) -> None:
     sha = "fedcba9876543210fedcba9876543210fedcba98"
 
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], GIT_HEAD=sha, GIT_ORIGIN=sha)
+    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], GIT_ORIGIN=sha)
 
     assert done.returncode == 0, done.stderr
+    [add] = [g["args"] for g in _gate(repo) if g["args"][:2] == ["worktree", "add"]]
+    assert add[-1] == sha
     [deploy] = [c["args"] for c in calls if c["args"][2] == "deploy"]
     assert deploy[deploy.index("--message") + 1] == f"cyris-hosted {sha}"
     assert deploy[deploy.index("--tag") + 1] == sha[:12]
 
 
 def test_nothing_of_the_gate_runs_before_the_account_is_confirmed(repo: Path) -> None:
-    _run(repo, ["deploy"], [ACCOUNT, "no"], GIT_UNTRACKED="x\n")
+    _run(repo, ["deploy"], [ACCOUNT, "no"])
 
     assert _gate(repo) == []
 
@@ -492,14 +502,15 @@ def test_nothing_of_the_gate_runs_before_the_account_is_confirmed(repo: Path) ->
 GIT_ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
 
-def _git(cwd: Path, *args: str) -> None:
-    subprocess.run(
+def _git(cwd: Path, *args: str) -> str:
+    return subprocess.run(
         ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
         cwd=cwd,
         check=True,
         capture_output=True,
+        text=True,
         env={"PATH": os.environ["PATH"], **GIT_ISOLATED},
-    )
+    ).stdout
 
 
 def _commit_and_push(repo: Path, *paths: str) -> None:
@@ -510,10 +521,10 @@ def _commit_and_push(repo: Path, *paths: str) -> None:
 
 @pytest.fixture
 def real_git_repo(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """`repo` as a real git checkout at origin/main, so the gate is judged by git itself.
+    """`repo` as a real git checkout at origin/main, so the deploy is judged by git itself.
 
-    The stubs above replay what git prints; these tests hold what git reports for an ignore
-    rule, which a stub cannot. Only the fake `git` goes: the rest of the stubs stay.
+    The stubs above replay what git prints; these tests hold what git checks out and reports for
+    an ignore rule, which a stub cannot. Only the fake `git` goes: the rest of the stubs stay.
     """
     (repo / "bin/git").unlink()
     origin = tmp_path_factory.mktemp("origin")
@@ -529,59 +540,121 @@ def real_git_repo(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
     return repo
 
 
-def test_a_clean_real_checkout_at_origin_main_deploys(real_git_repo: Path) -> None:
-    done, calls = _run(real_git_repo, ["deploy"], [ACCOUNT, "yes"], **GIT_ISOLATED)
+@pytest.fixture
+def build_tmp(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The TMPDIR the deploy makes its worktree in, apart from the checkout."""
+    return tmp_path_factory.mktemp("build-tmp")
+
+
+def _deploy(repo: Path, build_tmp: Path, **env: str) -> tuple[subprocess.CompletedProcess, list]:
+    return _run(repo, ["deploy"], [ACCOUNT, "yes"], TMPDIR=str(build_tmp), **GIT_ISOLATED, **env)
+
+
+def test_a_clean_real_checkout_at_origin_main_deploys(real_git_repo: Path, build_tmp: Path) -> None:
+    done, calls = _deploy(real_git_repo, build_tmp)
 
     assert done.returncode == 0, done.stderr
     assert _deployed(calls)
 
 
-def test_an_untracked_file_hidden_only_by_info_exclude_still_stops_the_deploy(
-    real_git_repo: Path,
+def test_nothing_of_the_operators_checkout_but_what_origin_main_holds_reaches_the_build(
+    real_git_repo: Path, build_tmp: Path
 ) -> None:
-    """`COPY src ./src` in the Dockerfile copies it, whatever .git/info/exclude says."""
-    (real_git_repo / "src").mkdir()
-    (real_git_repo / "src/leak.py").write_text("SECRET = 1\n", encoding="utf-8")
-    with (real_git_repo / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
-        exclude.write("src/leak.py\n")
+    """A branch, a commit not pushed, a tracked edit and untracked files, one hidden only by
+    .git/info/exclude: none stops the deploy, and none is where the check and wrangler run."""
+    repo = real_git_repo
+    origin_sha = _git(repo, "rev-parse", "HEAD").strip()
+    config = repo / "wrangler.hosted.toml"
+    origin_config = hashlib.sha256(config.read_bytes()).hexdigest()
+    _git(repo, "switch", "-q", "-c", "notes")
+    (repo / "notes-committed.txt").write_text("on a branch\n", encoding="utf-8")
+    _git(repo, "add", "notes-committed.txt")
+    _git(repo, "commit", "-q", "-m", "chore: notes")
+    with config.open("a", encoding="utf-8") as edited:
+        edited.write("# the operator's edit\n")
+    (repo / ".scratch").mkdir()
+    (repo / ".scratch/notes.md").write_text("personal\n", encoding="utf-8")
+    (repo / "leak.py").write_text("SECRET = 1\n", encoding="utf-8")
+    with (repo / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("leak.py\n")
 
-    done, calls = _run(real_git_repo, ["deploy"], [ACCOUNT, "yes"], **GIT_ISOLATED)
+    done, calls = _deploy(repo, build_tmp)
+
+    assert done.returncode == 0, done.stderr
+    [deploy] = [c for c in calls if c["args"][2] == "deploy"]
+    [check] = [g for g in _gate(repo) if g["cmd"] == "check"]
+    assert check["cwd"] == deploy["cwd"]
+    assert Path(deploy["cwd"]).resolve().parent == build_tmp.resolve()
+    for ran in (check, deploy):
+        assert "scripts/check.sh" in ran["files"]
+        for path in (".scratch/notes.md", "notes-committed.txt", "leak.py"):
+            assert path not in ran["files"]
+    assert deploy["config_sha256"] == origin_config
+    tagged = ["--tag", origin_sha[:12], "--message", f"cyris-hosted {origin_sha}"]
+    assert deploy["args"][3:7] == tagged
+    # The checkout is as it was.
+    assert _git(repo, "branch", "--show-current").strip() == "notes"
+    assert (repo / ".scratch/notes.md").exists()
+
+
+@pytest.mark.parametrize(
+    "env",
+    [{}, {"CHECK_FAILS": "3"}, {"CHECK_DIRTIES": "check-droppings.txt"}],
+    ids=["deployed", "check-failed", "tree-dirty"],
+)
+def test_the_worktree_is_removed_however_the_deploy_ends(
+    real_git_repo: Path, build_tmp: Path, env: dict[str, str]
+) -> None:
+    done, calls = _deploy(real_git_repo, build_tmp, **env)
+
+    assert done.returncode == (0 if not env else 1), done.stderr
+    [check] = [g for g in _gate(real_git_repo) if g["cmd"] == "check"]
+    assert Path(check["cwd"]).resolve().parent == build_tmp.resolve()
+    assert list(build_tmp.iterdir()) == []
+    worktrees = _git(real_git_repo, "worktree", "list", "--porcelain")
+    assert worktrees.count("worktree ") == 1
+    assert not (real_git_repo / ".git/worktrees").exists() or not any(
+        (real_git_repo / ".git/worktrees").iterdir()
+    )
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    ["check-droppings.txt", "wrangler.hosted.toml", "excluded.txt"],
+    ids=["untracked", "tracked-edit", "hidden-by-info-exclude"],
+)
+def test_a_check_that_changes_the_worktree_stops_the_deploy(
+    real_git_repo: Path, build_tmp: Path, dropped: str
+) -> None:
+    """`COPY src ./src` in the Dockerfile copies a file whatever .git/info/exclude says."""
+    with (real_git_repo / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("excluded.txt\n")
+
+    done, calls = _deploy(real_git_repo, build_tmp, CHECK_DIRTIES=dropped)
 
     assert done.returncode == 1
-    assert "src/leak.py" in done.stderr
+    assert "not clean after scripts/check.sh" in done.stderr
+    assert dropped in done.stderr
     assert not _deployed(calls)
-    assert _gate(real_git_repo) == []
+    # What the check changed was the worktree's; this checkout is as it was.
+    assert _git(real_git_repo, "status", "--porcelain", "--untracked-files=all") == ""
 
 
 def test_a_file_the_repos_own_gitignore_covers_does_not_stop_the_deploy(
-    real_git_repo: Path,
+    real_git_repo: Path, build_tmp: Path
 ) -> None:
     (real_git_repo / "build").mkdir()
     (real_git_repo / "build/.gitignore").write_text("*.o\n", encoding="utf-8")
     _commit_and_push(real_git_repo, "build/.gitignore")
-    (real_git_repo / "build/main.o").write_text("object\n", encoding="utf-8")
 
-    done, calls = _run(real_git_repo, ["deploy"], [ACCOUNT, "yes"], **GIT_ISOLATED)
+    done, calls = _deploy(real_git_repo, build_tmp, CHECK_DIRTIES="build/main.o")
 
     assert done.returncode == 0, done.stderr
     assert _deployed(calls)
 
 
-def test_a_check_that_leaves_a_file_behind_stops_the_deploy(real_git_repo: Path) -> None:
-    done, calls = _run(
-        real_git_repo, ["deploy"], [ACCOUNT, "yes"], CHECK_DIRTIES="1", **GIT_ISOLATED
-    )
-
-    assert done.returncode == 1
-    assert "not clean after scripts/check.sh" in done.stderr
-    assert "check-droppings.txt" in done.stderr
-    assert not _deployed(calls)
-
-
-def test_a_check_that_moves_head_stops_the_deploy(real_git_repo: Path) -> None:
-    done, calls = _run(
-        real_git_repo, ["deploy"], [ACCOUNT, "yes"], CHECK_COMMITS="1", **GIT_ISOLATED
-    )
+def test_a_check_that_moves_head_stops_the_deploy(real_git_repo: Path, build_tmp: Path) -> None:
+    done, calls = _deploy(real_git_repo, build_tmp, CHECK_COMMITS="1")
 
     assert done.returncode == 1
     assert "HEAD moved" in done.stderr

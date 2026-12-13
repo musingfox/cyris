@@ -31,6 +31,7 @@ import labels_probe  # noqa: E402
 import onboarding_probe  # noqa: E402
 import raw_probe  # noqa: E402
 import settings_probe  # noqa: E402
+import tour_probe  # noqa: E402
 from css_computed import (  # noqa: E402
     BREAKPOINTS,
     PROBES_PATH,
@@ -1532,6 +1533,9 @@ EXPECTED_ONBOARDING_IDS = {
     "import-rows-name-their-own-source",
     "waiting-page-says-the-sources-are-read-before-the-run",
     "start-becomes-the-waiting-page",
+    "wait-offers-tour",
+    "wait-offers-tour-later",
+    "wait-offers-no-tour-after-a-failure",
     "waiting-page-is-what-a-reload-and-a-new-tab-open",
     "waiting-page-opens-the-issue-by-itself",
     "waiting-page-links-an-issue-on-another-site",
@@ -1586,6 +1590,63 @@ def test_the_onboarding_probe_sets_every_runtime_setting():
     """No step may meet a missing-value marker it did not ask for."""
     assert set(onboarding_probe.PROBE_VALUES) == set(GRADE_D_KEYS)
     assert onboarding_probe.PROBE_VALUES["notify.discord_webhook_url"] == ""
+
+
+# The checks `scripts/tour_probe.py` must carry (ADR-0093): the walk from the waiting page's link to
+# the end and back, the stories step moved on by a scroll past the layer's end, no request leaving
+# the page's stand-in, the page fitting a phone in each catalog, and the Demo pill covering none of
+# the site bar's links at 375 and 390px, the demo link's line opaque and in the coach's column, and
+# the masthead's date on one line beside the coach.
+EXPECTED_TOUR_IDS = {
+    "tour-skeleton-walk",
+    "tour-stories-by-scroll",
+    "tour-no-request-leaves",
+    "tour-fits-390",
+    "tour-fits-390-zh-Hant",
+    "tour-badge-clear-375",
+    "tour-badge-clear-390",
+    "tour-badge-clear-375-zh-Hant",
+    "tour-badge-clear-390-zh-Hant",
+    "tour-toast-clear-of-text-1280",
+    "tour-toast-clear-of-text-1280-zh-Hant",
+    "tour-toast-opaque-390",
+    "tour-toast-opaque-390-zh-Hant",
+    "tour-date-one-line-1280",
+    "tour-date-one-line-1280-zh-Hant",
+    "tour-date-one-line-1440",
+}
+
+
+def test_every_tour_probe_check_is_named_once_and_can_be_sabotaged():
+    assert cdp_probe.registry_problems(tour_probe.CHECKS, tour_probe.KINDS) == []
+    assert {check.id for check in tour_probe.CHECKS} >= EXPECTED_TOUR_IDS
+    assert tour_probe.Check is cdp_probe.Check
+
+
+def test_the_tour_probe_starts_where_the_waiting_page_links():
+    assert tour_probe.WAIT_LINK == "/tour?step=welcome&from=wait"
+
+
+async def test_the_tour_probe_serves_the_built_page_under_the_workers_policy():
+    fixture = tour_probe.build_fixture("en")
+    client = TestClient(TestServer(fixture.app))
+    await client.start_server()
+    try:
+        page = await client.get(tour_probe.WAIT_LINK)
+        html = await page.text()
+        stub = await client.get("/static/tour_stub.js")
+        missing = await client.get("/api/vote")
+    finally:
+        await client.close()
+    policy = page.headers["Content-Security-Policy"]
+    assert "connect-src http://" in policy and policy.count("connect-src") == 1
+    assert re.search(r"connect-src \S+/static/i18n/;", policy)
+    assert 'class="label feedback-link"' in html
+    assert stub.status == 200
+    # The page's routes are its stand-in's to answer: the fixture serves none of them.
+    assert missing.status == 404
+    served = [f"GET {tour_probe.PAGE}", "GET /static/tour_stub.js", "GET /api/vote"]
+    assert fixture.requests == served
 
 
 async def test_the_onboarding_probe_serves_the_real_wizard_and_its_script():
