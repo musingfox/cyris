@@ -18,7 +18,8 @@ What the file holds, so the Worker serves the page exactly as the local edition 
   `workers/app/src/hosted_legal.json` (`account_terms`, ADR-0062, ADR-0061): the two ways it
   differs from the local page.
 * `onboarding`: each catalog's wizard, as `pages` holds each page, with the reader site's links and
-  without the steps whose keys the operator holds (`ONBOARDING_HIDDEN_STEPS`, ADR-0064), and with
+  without the steps whose keys the operator holds (`ONBOARDING_HIDDEN_STEPS`, ADR-0064) and the
+  votes step (ADR-0097), and with
   the import from the reader's AI tool, which only this edition's MCP endpoint serves (ADR-0076).
 * `files`: each `/static/` path a page loads and each module those import, with its type and its
   ETag; and each catalog's browser messages, `/static/i18n/<tag>.json`, as `TriageServer` serves
@@ -84,9 +85,11 @@ FONTS = re.compile(r"url\((/static/[^)]+)\)")
 CATALOG = re.compile(r'<meta name="i18n-catalog" content="(/static/i18n/[^"]+)">')
 IMPORTS = re.compile(r"""^\s*import\b[^;]*?\bfrom\s+["'](\./[^"']+)["']""", re.MULTILINE)
 # The wizard's steps the hosted edition leaves off: notifications, whose targets a hosted run pins
-# blank, and the model, whose provider and model are the policy's (ADR-0040, ADR-0055).
-# grade A: each step's every choice is the operator's on the hosted edition (ADR-0064).
-ONBOARDING_HIDDEN_STEPS = ("notify", "model")
+# blank, and the model, whose provider and model are the policy's (ADR-0040, ADR-0055); and votes,
+# which the tour teaches on a digest page while the first issue is made (ADR-0097).
+# grade A: notify's and model's every choice is the operator's on the hosted edition (ADR-0064);
+# votes is the owner's call to start the first issue one step sooner (ADR-0097).
+ONBOARDING_HIDDEN_STEPS = ("notify", "model", "votes")
 INLINE = {
     "script_hashes": re.compile(r"<script>(.*?)</script>", re.DOTALL),
     "style_hashes": re.compile(r"<style>(.*?)</style>", re.DOTALL),

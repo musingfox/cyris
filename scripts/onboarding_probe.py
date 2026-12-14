@@ -42,6 +42,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from aiohttp import web
+from build_shared_settings import ONBOARDING_HIDDEN_STEPS
 from cdp_probe import (
     LARGEST_TYPE_SCALE,
     NO_SITE_BAR_AREAS,
@@ -822,7 +823,7 @@ def build_fixture(kind: str) -> Fixture:
     )
     if kind.startswith("hosted"):
         server._onboarding_page = lambda language: render_onboarding_page(
-            language, READER_SITE_LINKS, ("notify", "model"), agent_import=True
+            language, READER_SITE_LINKS, ONBOARDING_HIDDEN_STEPS, agent_import=True
         )
     if kind.endswith("-largest"):
         render = server._onboarding_page
@@ -5167,7 +5168,7 @@ window.fetch = (input, init) => realFetch(input, {...init, redirect: "follow"});
               && same(ctx.back, ["#first-issue/later", {LATER}]), `${{ctx.over}} ${{ctx.back}}`);
             expect(location.hash === "#first-issue", location.hash);
         """,
-        sabotage="""location.hash = "votes";""",
+        sabotage="""location.hash = "basics";""",
         receipt=_runs(ISSUE_RUN, settings=ON),
     ),
 ]
@@ -5185,10 +5186,61 @@ _CHECKS += [
             expect(!topicsScreen() && !feedsScreen(), "the list shows too");
             expect(!visible($("#o-next")) && visible($("#o-skip")), "Next shows or Skip does not");
             press("o-skip");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
         sabotage="""$("#o-way-agent").style.padding = "40px";
             $("#o-way-self").style.alignSelf = "start";""",
+    ),
+    Check(
+        id="hosted-three-steps",
+        fixture="hosted",
+        path=FIRST,
+        act="""
+            await loaded();
+            ctx.first = progress();
+            location.hash = "sources";
+            await onStep("sources");
+            ctx.second = progress();
+        """,
+        script="""
+            const names = $$("#o-steps li").map((li) => li.dataset.step);
+            expect(same(names, ["basics", "sources", "first-issue"]), `listed: ${names}`);
+            expect(ctx.first === "Step 1 of 3" && ctx.second === "Step 2 of 3",
+              `${ctx.first} ${ctx.second}`);
+            expect(!$$(".step").some((panel) => panel.dataset.step === "votes" && visible(panel)),
+              "the votes panel shows");
+        """,
+        sabotage="""$('#o-steps li[data-step="first-issue"]').insertAdjacentHTML("beforebegin",
+            '<li class="label" data-step="votes">Votes</li>');""",
+    ),
+    Check(
+        id="agent-way-first",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        act="await loaded(); await feedsDrawn();",
+        script=f"""
+            const ways = $$("#o-ways .way").filter(visible);
+            expect(same(ways.map((el) => el.id), ["o-way-agent", "o-way-self"]),
+              `ways: ${{ways.map((el) => el.id)}}`);
+            const [agent, self] = ways.map((el) => el.getBoundingClientRect());
+            expect(agent.top < self.top || (agent.top === self.top && agent.left < self.left),
+              "the AI tool is not drawn first");
+            const name = ways[0].querySelector(".name").textContent;
+            expect(name === {json.dumps(_EN("onboarding.way_agent"))}, name);
+        """,
+        sabotage="""$("#o-ways").append($("#o-way-agent"));""",
+    ),
+    Check(
+        id="old-votes-hash-to-first-issue",
+        fixture="hosted",
+        path=f"{PAGE}#votes",
+        act="""await loaded(); await onStep("first-issue");""",
+        script="""
+            expect(location.hash === "#first-issue", location.hash);
+            expect(same(marked(), ["first-issue"]), `marked: ${marked()}`);
+            expect(progress() === "Step 3 of 3", `progress: ${progress()}`);
+        """,
+        sabotage="""location.hash = "basics"; await onStep("basics");""",
     ),
     Check(
         id="a-local-sources-step-has-no-ways-and-no-import",
@@ -5543,28 +5595,41 @@ window.fetch = async (input, init) => {
         receipt=_table(),
     ),
     Check(
-        id="import-confirmed-from-sources-deals-the-votes-afresh",
+        id="import-confirm-to-first-issue",
         fixture="hosted-held",
-        path=f"{PAGE}#votes",
+        path=f"{PAGE}#sources",
+        # Every address the page goes by, so a confirm that went on to #votes, which the hosted
+        # wizard then sends on to the first issue, is told apart from one that went there itself.
+        preload="""{
+window.__hashes = [];
+addEventListener("hashchange", (event) => window.__hashes.push(new URL(event.newURL).hash));
+for (const name of ["pushState", "replaceState"]) {
+  const real = history[name].bind(history);
+  history[name] = (state, title, url) => {
+    if (url != null) window.__hashes.push(new URL(url, location.href).hash);
+    return real(state, title, url);
+  };
+}
+}""",
         act=f"""
             await loaded();
-            await cardsDrawn();
-            ctx.none = cardRows().length;
-            location.hash = "sources";
             await openImport();
             await importOf({A_PICK});
             press("o-agent-confirm");
-            await onStep("votes");
-            await waitFor(() => cardRows().length, "the cards");
+            await onStep("first-issue");
         """,
-        script=f"""
-            expect(ctx.none === 0, "cards were dealt with no source");
-            expect(cardSource(cardRows()[0]) === {A_PICK}, "the import is not dealt");
-            expect(!dialogOpen() && location.hash === "#votes", location.hash);
+        script="""
+            expect(!dialogOpen() && location.hash === "#first-issue", location.hash);
+            expect(progress() === "Step 3 of 3", `progress: ${progress()}`);
             expect(!sessionStorage.getItem(BASELINE), "the import is not over");
-            expect(document.activeElement.tagName === "H2", "focus was lost");
+            const heading = $('.step[data-step="first-issue"] h2');
+            expect(document.activeElement === heading, "focus is not on the first issue's heading");
+            expect(!window.__hashes.includes("#votes"), `went by: ${window.__hashes}`);
         """,
-        sabotage="""cardRows()[0].querySelector(".label").textContent = "";""",
+        # The confirm going on to #votes, as one that named the step would.
+        sabotage_preload="""document.addEventListener("close", (event) => {
+  if (event.target.id === "o-agent") setTimeout(() => { location.hash = "votes"; });
+}, true);""",
     ),
     Check(
         id="import-confirmed-from-a-first-issue-with-no-source-reads-its-plan-again",
@@ -5603,7 +5668,7 @@ window.fetch = async (input, init) => {
             await waitFor(topicsScreen, "the topics");
         """,
         script="""expect(location.hash === "#sources/topics", location.hash);""",
-        sabotage="""location.hash = "votes"; await sleep(50);""",
+        sabotage="""location.hash = "basics"; await sleep(50);""",
     ),
     Check(
         id="import-leaves-a-running-first-issue-alone",
@@ -6856,36 +6921,6 @@ window.fetch = (input, init) => {
         receipt=_tokens({"replace": False}),
     ),
     Check(
-        id="import-deals-cards-already-dealt-again",
-        fixture="hosted-has-pick",
-        path=f"{PAGE}#votes",
-        act=f"""
-            await loaded();
-            await cardsDrawn();
-            ctx.before = [...new Set(cardRows().map(cardSource))];
-            location.hash = "sources";
-            await openImport();
-            await importOf({B_PICK});
-            press("o-agent-confirm");
-            await onStep("votes");
-            await sleep(1500);
-        """,
-        script=f"""
-            expect(same(ctx.before, [{A_PICK}]), `before: ${{ctx.before}}`);
-            const now = [...new Set(cardRows().map(cardSource))];
-            expect(now.includes({B_PICK}), `cards from: ${{now}}`);
-        """,
-        sabotage_preload="""{
-const realFetch = window.fetch;
-let first = null;
-window.fetch = async (input, init) => {
-  if (String(input) !== "/api/onboarding/cards") return realFetch(input, init);
-  first ??= realFetch(input, init);
-  return (await first).clone();
-};
-}""",
-    ),
-    Check(
         id="import-reads-nothing-once-closed",
         fixture="hosted-held",
         path=f"{PAGE}#sources",
@@ -7329,7 +7364,7 @@ _CHECKS += [
             press("o-next");
             await toConfirm();
             press("o-next");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
         script=f"""
             const heading = {json.dumps(_EN("onboarding.agent_confirm_heading"))};
@@ -7349,9 +7384,9 @@ _CHECKS += [
         act="""
             await loaded(); await feedsDrawn();
             if (location.hash === "#sources/feeds") press("o-next");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
-        script="""expect(location.hash === "#votes", location.hash);""",
+        script="""expect(location.hash === "#first-issue", location.hash);""",
         sabotage="""location.hash = "sources/feeds";""",
     ),
     Check(
@@ -7365,9 +7400,9 @@ _CHECKS += [
               setLane({A_PICK}, "read");
             }}
             press("o-skip");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
-        script="""expect(location.hash === "#votes", location.hash);""",
+        script="""expect(location.hash === "#first-issue", location.hash);""",
         sabotage="""await tell("/api/sources", {name: "x", url: "https://e.test/x"});""",
         receipt=_bodies(),
     ),
@@ -7385,7 +7420,7 @@ _CHECKS += [
             setLane({C_FOLLOWED}, "follow");
             ctx.lanes = lanes({A_PICK});
             press("o-next");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
         script="""
             expect(ctx.hash === "#sources/confirm", ctx.hash);
@@ -7422,7 +7457,7 @@ _CHECKS += [
             ctx.said = notice().textContent;
             ctx.held = confirmScreen() && lanes({B_PICK});
             press("o-next");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
         script=f"""
             expect(ctx.said.includes({B_PICK}) && ctx.said.includes({json.dumps(REFUSAL)})
@@ -7443,7 +7478,7 @@ _CHECKS += [
             setLane({A_PICK}, "read");
             await fetch("/api/sources/" + encodeURIComponent({A_PICK}), {{method: "DELETE"}});
             press("o-next");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
         script="",
         sabotage_preload=DELETE_UNSENT,
@@ -7468,7 +7503,7 @@ _CHECKS += [
             expect(location.hash === "#sources/confirm" && laneRows().length === 1, location.hash);
             expect(!visible(notice()), notice().textContent);
         """,
-        sabotage="""press("o-next"); await onStep("votes");""",
+        sabotage="""press("o-next"); await onStep("first-issue");""",
     ),
     Check(
         id="import-confirm-saves-the-changed-lane-alone",
@@ -7485,12 +7520,12 @@ _CHECKS += [
             await importOf({B_PICK});
             ctx.kept = lanes({A_PICK});
             press("o-agent-confirm");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
         script="""
             expect(ctx.before === "*skim read" && ctx.kept === "skim *read",
               `${ctx.before} ${ctx.kept}`);
-            expect(location.hash === "#votes", location.hash);
+            expect(location.hash === "#first-issue", location.hash);
         """,
         sabotage_preload=CHANGES_EVERY_LANE,
         receipt=_bodies(lane_body(PICKS[0], "read")),
@@ -7541,7 +7576,7 @@ _CHECKS += [
             await sleep(300);
             ctx.held = dialogOpen() && lanes({A_PICK});
             press("o-agent-confirm");
-            await onStep("votes");
+            await onStep("first-issue");
         """,
         script=f"""
             expect(ctx.said.includes({A_PICK}), ctx.said);

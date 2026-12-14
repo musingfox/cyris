@@ -251,13 +251,22 @@ class TestTheFrame:
             ".map((item) => item.dataset.step);" in ONBOARDING_JS
         )
 
-    def test_a_hidden_step_is_left_off_the_list_and_its_panel_kept_shut(self) -> None:
-        page = render_onboarding_page(hidden_steps=("notify", "model"))
+    @pytest.mark.parametrize(
+        ("hidden", "progress"),
+        [(("notify", "model"), "Step 1 of 4"), (("notify", "model", "votes"), "Step 1 of 3")],
+    )
+    def test_a_hidden_step_is_left_off_the_list_and_its_panel_kept_shut(
+        self, hidden: tuple[str, ...], progress: str
+    ) -> None:
+        """The hosted edition leaves off notify and model (ADR-0064) and votes (ADR-0097); a
+        left-off step's panel stays, so the script can send its old hash on to the next listed
+        step."""
+        page = render_onboarding_page(hidden_steps=hidden)
 
         listed = re.findall(r'<li class="label" data-step="([^"]+)">', page)
-        assert listed == [step for step in STEPS if step not in ("notify", "model")]
+        assert listed == [step for step in STEPS if step not in hidden]
         assert re.findall(r'<section class="step" data-step="([^"]+)" hidden>', page) == STEPS
-        assert 'id="o-progress">Step 1 of 4<' in page
+        assert f'id="o-progress">{progress}<' in page
 
     def test_the_hosted_quiet_page_offers_the_tour_first_and_hidden_until_its_script_says(
         self,

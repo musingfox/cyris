@@ -10,8 +10,9 @@
 // each picked feed through POST /api/sources, the route the settings form adds
 // a source with; a feed the list lacks is checked by its address first
 // (POST /api/onboarding/feed-check) and then posted with the picks. The
-// votes step deals cards from those feeds (POST /api/onboarding/cards) and
-// writes the marked ones as votes (POST /api/onboarding/votes).
+// votes step, which the hosted edition leaves off (ADR-0097), deals cards from
+// those feeds (POST /api/onboarding/cards) and writes the marked ones as votes
+// (POST /api/onboarding/votes).
 // The first-issue step turns vote similarity on through
 // /api/settings/vote-similarity, the Model form's route, and starts a run through
 // the app Worker's POST /run?period=&date=, the route any manual run takes, with
@@ -29,8 +30,14 @@ const listOf = (items, type = "conjunction") =>
   new Intl.ListFormat(document.documentElement.lang, {type}).format(items);
 
 // The steps the page lists, in order: the six, less any an edition leaves off, as the hosted
-// one leaves notify and model (ADR-0064). Each one's hash opens it, so a reload keeps the place.
+// one leaves notify and model (ADR-0064) and votes (ADR-0097). Each one's hash opens it, so a
+// reload keeps the place.
 const STEPS = [...document.querySelectorAll("#o-steps [data-step]")].map((item) => item.dataset.step);
+// Every step's panel, a left-off step's too, in the order of the six. A left-off step's hash opens
+// the listed step after it, so a reader the address keeps on a step that has since been left off
+// goes on, not back to the start: the hosted wizard's #votes opens the first issue (ADR-0097).
+const PANELS = [...document.querySelectorAll("section.step[data-step]")].map((panel) => panel.dataset.step);
+const listedFrom = (step) => PANELS.slice(PANELS.indexOf(step)).find((name) => STEPS.includes(name));
 
 // The hosted Worker puts its session's form token in the page and refuses a write without it
 // (ADR-0060); the local server puts none in and reads none.
@@ -98,7 +105,8 @@ const SCREENS = [FEEDS_SCREEN, ...($("o-agent") ? [TOPICS_SCREEN, CONFIRM_SCREEN
 const stepOf = () => {
   const hash = location.hash.slice(1);
   const step = SCREENS.includes(hash) ? hash.split("/")[0] : hash;
-  return STEPS.includes(step) ? step : STEPS[0];
+  if (STEPS.includes(step)) return step;
+  return PANELS.includes(step) ? listedFrom(step) : STEPS[0];
 };
 
 // A busy notice waits this long before it shows, so a save that answers at once
@@ -622,6 +630,9 @@ const underDialog = () => location.hash.replace(/\/agent$/, "");
 let routed = null;
 
 function route() {
+  // A left-off step's hash is replaced by the step it opens, which the rest of the page reads.
+  const named = location.hash.slice(1);
+  if (PANELS.includes(named) && !STEPS.includes(named)) history.replaceState(null, "", `#${stepOf()}`);
   routed = underDialog();
   FIRST?.leave();
   const opening = onOpening();
@@ -1180,8 +1191,8 @@ function heldCount() {
 
 const atCap = () => heldCount() + pickedFeeds().filter((row) => row.state !== "added").length >= MAX_SOURCES;
 
-// How many feeds Next sends, and past SLOW_PICKS, how long the next step waits
-// for them, which only warns. At the cap, every other feed's checkbox is disabled.
+// How many feeds Next sends, and past SLOW_PICKS on an edition with the Votes step, how long that
+// step waits for them, which only warns. At the cap, every other feed's checkbox is disabled.
 function drawPicked() {
   const full = atCap();
   for (const row of [...FEEDS, ...OWN]) {
@@ -1190,7 +1201,7 @@ function drawPicked() {
   }
   const count = pickedFeeds().filter((row) => !(AGENT && row.box.disabled)).length;
   const lines = [t("onboarding.picked", {count})];
-  if (count > SLOW_PICKS) lines.push(t("onboarding.picked_slow", {slow: SLOW_PICKS}));
+  if (STEPS.includes("votes") && count > SLOW_PICKS) lines.push(t("onboarding.picked_slow", {slow: SLOW_PICKS}));
   if (full) lines.push(t("onboarding.picked_full", {max: MAX_SOURCES}));
   $("o-picked").textContent = lines.join(" ");
 }
@@ -2235,7 +2246,7 @@ const AGENT = agentImport({
     if (confirmed && entry === "sources") {
       dealAgain();
       focusStep = true;
-      location.hash = "votes";
+      location.hash = STEPS[STEPS.indexOf("sources") + 1];
       return;
     }
     if (entry === "first-issue" && (confirmed || heldChanged)) FIRST.enter();

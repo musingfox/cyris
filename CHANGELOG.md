@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Hosted onboarding has three steps, Basics, Sources and First issue: the Votes step is gone, and
+  the tour teaches voting on a digest page while the first issue is made (ADR-0097). Sources offers
+  Discover from my AI tool before Pick them myself, and its confirm goes on to the first issue. A
+  page left on `#votes` opens the first issue. The hosted Worker no longer answers
+  `POST /api/onboarding/cards` and `/api/onboarding/votes`, and a page's vote is held to the
+  tenant's stored articles alone. The self-hosted wizard keeps its Votes step.
 - Hosted onboarding: back from the tour, the waiting page no longer opens the first issue by
   itself. Once the issue is made it shows `Read it`, and the reader opens it (ADR-0096). Any other
   arrival still opens a made issue by itself. While the run is under way, the page says the issue

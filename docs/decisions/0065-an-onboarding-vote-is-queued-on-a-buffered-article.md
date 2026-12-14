@@ -1,8 +1,16 @@
 ---
-status: accepted
+status: superseded by [ADR-0097](0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md)
 date: 2026-12-02
 decision-makers: "the owner"
 ---
+
+> **SUPERSEDED**: This ADR has been superseded by [ADR-0097: The hosted wizard drops its votes
+> step, offers the reader's AI tool first, and its wait offers a
+> tour](0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md) (2026-12-14).
+> The hosted wizard has no votes step, the Worker no longer answers `/api/onboarding/cards` and
+> `/api/onboarding/votes`, and `TenantDb.recordVote` no longer takes `buffered`. The run still
+> stores a queued vote's article from the buffer, for a vote queued before then, until none can
+> be left.
 
 # A hosted reader's onboarding vote is queued on an article only the buffer holds, and the run stores it before applying it
 

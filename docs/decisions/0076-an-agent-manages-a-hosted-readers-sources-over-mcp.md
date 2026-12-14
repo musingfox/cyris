@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # An agent manages a hosted reader's sources over MCP
 
+> Amended by [ADR-0097](0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md) (2026-12-14): the sources step offers the AI tool first, and its confirm leads to the first issue.
+
 ## Context and Problem Statement
 
 Choosing sources is the step of the hosted onboarding

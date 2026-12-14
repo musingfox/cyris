@@ -11,7 +11,7 @@ import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { firstIssueKey } from "../src/first_issue_key.js";
 import { sendIssueMail } from "../src/hosted_issue_mail.js";
-import { CARDS_TOTAL, ONBOARDING_PAGE } from "../src/hosted_onboarding.js";
+import { ONBOARDING_PAGE } from "../src/hosted_onboarding.js";
 import { returnTo } from "../src/hosted_login.js";
 import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
 import { seedTenant } from "../src/hosted_seed.js";
@@ -155,7 +155,7 @@ describe("where a new reader lands", () => {
 });
 
 describe("GET /onboarding", () => {
-  it("is the wizard TriageServer renders, built per catalog without the operator's steps, with the session's form token", async () => {
+  it("is the wizard TriageServer renders, built per catalog without the operator's steps and votes, with the session's form token", async () => {
     const { session } = await newReader();
 
     const response = await call(ONBOARDING_PAGE, { session });
@@ -165,7 +165,7 @@ describe("GET /onboarding", () => {
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(untokened(html)).toBe(BUILT.onboarding.en.html);
     expect(FORM_META.exec(html)[1]).toBe(await formToken(session));
-    expect([...html.matchAll(/<li class="label" data-step="([^"]+)">/g)].map((m) => m[1])).toEqual(["basics", "sources", "votes", "first-issue"]);
+    expect([...html.matchAll(/<li class="label" data-step="([^"]+)">/g)].map((m) => m[1])).toEqual(["basics", "sources", "first-issue"]);
     const policy = response.headers.get("Content-Security-Policy");
     for (const hash of [...BUILT.onboarding.en.script_hashes, ...BUILT.onboarding.en.style_hashes]) expect(policy).toContain(`'${hash}'`);
     expect(policy).toContain("form-action 'none'");
@@ -483,155 +483,30 @@ function serveFeeds(feeds = FEEDS) {
 const addFeed = (session, host) =>
   call("/api/sources", { method: "POST", session, body: { name: `${host} news`, url: `https://${host}.example/feed`, tags: [] } });
 
-describe("the wizard's votes step", () => {
-  it("polls the tenant's own feeds now and deals each one's older half, three a feed at most, alternating feeds", async () => {
-    const { session } = await newReader();
-    for (const host of Object.keys(FEEDS)) await addFeed(session, host);
-    const fetched = serveFeeds();
-
-    const dealt = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
-
-    expect(fetched.sort()).toEqual(["east", "north", "south"]);
-    const card = (host, i, days) => ({
-      url: `https://${host}.example/item${i}`,
-      title: `${host} item${i}`,
-      source: `${host} news`,
-      excerpt: `${host} item${i} body`,
-      published_at: new Date(Date.now() - days * 86400_000).toISOString(),
-    });
-    expect(dealt).toEqual({
-      status: 200,
-      body: {
-        ok: true,
-        sources: 3,
-        // north's oldest three of six, south's oldest one of two, alternating; east had none.
-        cards: [card("north", 0, 6), card("south", 0, 2), card("north", 1, 5), card("north", 2, 4)],
-        empty: ["east news"],
-        poll_error: null,
-      },
-    });
-  });
-
-  it("polls no feed it polled in the last ten minutes, and polls again for one added since", async () => {
-    const { session } = await newReader();
-    await addFeed(session, "north");
-    const fetched = serveFeeds();
-    const deal = () => call("/api/onboarding/cards", { method: "POST", session, body: {} });
-
-    await deal();
-    vi.setSystemTime(new Date(AT.getTime() + 9 * 60_000));
-    await deal();
-    await addFeed(session, "south");
-    await deal();
-    vi.setSystemTime(new Date(AT.getTime() + 30 * 60_000));
-    await deal();
-
-    expect(fetched).toEqual(["north", "north", "south", "north", "south"]);
-  });
-
-  it("deals from what the buffer holds when the poll fails, tells a catalog line and logs the raw error (ADR-0035)", async () => {
-    const { session, db } = await newReader();
-    await addFeed(session, "north");
-    await db.saveSettings([["digest.output_language", "zh-Hant"]]);
-    const raw = "fetch https://user:feed-secret@north.example/rss failed";
-    vi.spyOn(db, "pollRss").mockImplementation(() => {
-      throw new Error(raw);
-    });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const dealt = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
-
-    expect(dealt.body).toMatchObject({ ok: true, sources: 1, cards: [], empty: ["north news"], poll_error: ZH_HANT["onboarding_api.poll_failed"].text });
-    expect(JSON.stringify(dealt.body)).not.toContain("feed-secret");
-    expect(warn.mock.calls.flat().join(" ")).toContain(raw);
-    warn.mockRestore();
-  });
-
-  it("queues a vote on each marked card, which no run has stored yet, and names the cards gone from the buffer", async () => {
-    const { session, db } = await newReader();
-    for (const host of ["north", "south"]) await addFeed(session, host);
-    serveFeeds();
-    const { body: dealt } = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
-    const [first, second] = dealt.cards.map((one) => one.url);
-    const gone = "https://north.example/gone";
-
-    const voted = await json(
-      await call("/api/onboarding/votes", {
-        method: "POST",
-        session,
-        body: { votes: [{ url: first, vote: "up" }, { url: second, vote: "down" }, { url: gone, vote: "up" }] },
-      }),
-    );
-
-    expect(voted).toEqual({ status: 200, body: { ok: true, accepted: [first], rejected: [second], missing: [gone] } });
-    expect(db.query("SELECT url, vote FROM hosted_votes ORDER BY id").rows).toEqual([
-      { url: first, vote: "up" },
-      { url: second, vote: "down" },
-    ]);
-    expect(db.query("SELECT count(*) AS n FROM stored_articles").rows[0].n).toBe(0);
-  });
-
-  it("refuses votes none of which is in the buffer, and a body that is not a list of distinct votes", async () => {
-    const { session, db } = await newReader();
-    const vote = (body) => call("/api/onboarding/votes", { method: "POST", session, body });
-    const url = "https://north.example/gone";
-
-    const allGone = await json(await vote({ votes: [{ url, vote: "up" }] }));
-    const twice = await json(await vote({ votes: [{ url, vote: "up" }, { url, vote: "down" }] }));
-    const empty = await json(await vote({ votes: [] }));
-    const deep = await json(await vote({ votes: [{ url, vote: "deep" }] }));
-
-    expect(allGone).toEqual({ status: 409, body: { ok: false, error: EN["onboarding_api.votes_gone"], missing: [url] } });
-    for (const refusal of [twice, empty, deep]) expect(refusal).toEqual({ status: 400, body: { ok: false, error: EN["onboarding_api.votes_refused"] } });
-    expect(db.query("SELECT count(*) AS n FROM hosted_votes").rows[0].n).toBe(0);
-  });
-
-  it("refuses more votes than one deal has cards, and queues none of them", async () => {
-    const { session, db } = await newReader();
-    const votes = Array.from({ length: CARDS_TOTAL + 1 }, (_, i) => ({ url: `https://north.example/item${i}`, vote: "up" }));
-
-    const voted = await json(await call("/api/onboarding/votes", { method: "POST", session, body: { votes } }));
-
-    expect(voted).toEqual({ status: 400, body: { ok: false, error: EN["onboarding_api.votes_refused"] } });
-    expect(db.query("SELECT count(*) AS n FROM hosted_votes").rows[0].n).toBe(0);
-  });
-
-  it("deals no cards and queues no vote once the tenant has its first issue: its issues take the votes", async () => {
+describe("the self-hosted votes step's routes", () => {
+  it("are not answered: the hosted wizard has no votes step (ADR-0097)", async () => {
     const { session, db } = await newReader();
     await addFeed(session, "north");
     const fetched = serveFeeds();
-    const { body: dealt } = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
-    fetched.length = 0;
-    db.query(ISSUE, ["2026-12-01", "morning", "2026-12-01T08:05:00+00:00"]);
 
-    const cards = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
-    const votes = await json(await call("/api/onboarding/votes", { method: "POST", session, body: { votes: [{ url: dealt.cards[0].url, vote: "up" }] } }));
+    const cards = await call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    const votes = await call("/api/onboarding/votes", { method: "POST", session, body: { votes: [{ url: "https://north.example/item0", vote: "up" }] } });
 
-    for (const refused of [cards, votes]) expect(refused).toEqual({ status: 409, body: { ok: false, error: EN["onboarding_api.onboarding_done"] } });
+    expect([cards.status, votes.status]).toEqual([404, 404]);
     expect(fetched).toEqual([]);
     expect(db.query("SELECT count(*) AS n FROM hosted_votes").rows[0].n).toBe(0);
   });
 
-  it("leaves a page's vote held to the tenant's stored articles: only the votes step queues a buffered one", async () => {
+  it("leaves every vote held to the tenant's stored articles: none is queued on an article only the buffer holds", async () => {
     const { session, db } = await newReader();
     await addFeed(session, "north");
     serveFeeds();
-    const { body: dealt } = await json(await call("/api/onboarding/cards", { method: "POST", session, body: {} }));
-    const [card] = dealt.cards;
+    await db.pollRss();
+    const [{ url }] = db.query("SELECT url FROM articles LIMIT 1").rows;
 
-    expect(db.recordVote({ url: card.url, vote: "up" })).toMatchObject({ status: 404 });
-    expect(db.recordVote({ url: card.url, vote: "up" }, { buffered: true })).toEqual({ queued: true });
-  });
-
-  it("refuses both routes without the page's form token, or from another site", async () => {
-    const { session } = await newReader();
-
-    for (const path of ["/api/onboarding/cards", "/api/onboarding/votes"]) {
-      const noToken = await json(await call(path, { method: "POST", session, body: {}, headers: { [FORM_TOKEN_HEADER]: "0".repeat(64) } }));
-      const elsewhere = await json(await call(path, { method: "POST", session, body: {}, headers: { Origin: "https://evil.example" } }));
-      expect(noToken.body, path).toMatchObject({ ok: false, reason: "form_token" });
-      expect(elsewhere.body, path).toMatchObject({ ok: false, reason: "cross_origin" });
-    }
+    expect(db.recordVote({ url, vote: "up" })).toMatchObject({ status: 404 });
+    expect(db.recordVote({ url, vote: "up" }, { buffered: true })).toMatchObject({ status: 404 });
+    expect(db.query("SELECT count(*) AS n FROM hosted_votes").rows[0].n).toBe(0);
   });
 });
 
@@ -672,11 +547,11 @@ describe("the first issue's run", () => {
     return reader;
   }
 
-  it("is queued only after the votes step's unfinished poll has stored its articles, which it waits for rather than fetching twice", async () => {
+  it("is queued only after the tick's unfinished poll has stored its articles, which it waits for rather than fetching twice", async () => {
     const { session, db } = await tenantWith("north", "south");
     const { release, fetched, stored } = heldFeeds(db);
 
-    const dealt = call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    const dealt = db.pollRss();
     await settle();
     const started = await start(session);
     const polled = drainAlarms(db);
@@ -690,7 +565,7 @@ describe("the first issue's run", () => {
     expect(fetched.sort()).toEqual(["north", "south"]);
   });
 
-  it("polls the feeds itself for a reader who never opened the votes step, and only those never polled ask for it", async () => {
+  it("polls the feeds itself when no poll is out, and only those never polled ask for it", async () => {
     const { session, db } = await tenantWith("north");
     const { release, fetched, stored } = heldFeeds(db);
     release();
@@ -709,7 +584,7 @@ describe("the first issue's run", () => {
     const { session, db } = await tenantWith("north");
     const { release, fetched, stored } = heldFeeds(db);
 
-    const dealt = call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    const dealt = db.pollRss();
     await settle();
     await addFeed(session, "south");
     await start(session);
@@ -750,9 +625,9 @@ describe("the first issue's run", () => {
       return fetched === 1 ? new Response(rss("north", [["item", 1]])) : new Response("", { status: 500 });
     });
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    await call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    await db.pollRss();
     vi.setSystemTime(new Date(AT.getTime() + 60 * 60_000));
-    await call("/api/onboarding/cards", { method: "POST", session, body: {} });
+    await db.pollRss();
     const dealt = fetched;
 
     const each = [];
@@ -939,26 +814,6 @@ describe("the first issue's run", () => {
     expect(await readIssue(session)).toMatchObject({ made: true, unpublished: false });
     expect((await call("/", { session })).status).toBe(200);
     expect((await start(session)).status).toBe(409);
-  });
-});
-
-describe("the votes step's poll", () => {
-  it("polls again for a feed added after the poll it joined began", async () => {
-    const { session, db } = await newReader();
-    await addFeed(session, "north");
-    const { release, fetched } = heldFeeds(db);
-    const deal = () => call("/api/onboarding/cards", { method: "POST", session, body: {} });
-
-    const first = deal();
-    await settle();
-    await addFeed(session, "south");
-    const second = deal();
-    await settle();
-    release();
-    await first;
-
-    expect((await json(await second)).body).toMatchObject({ sources: 2, empty: [] });
-    expect(fetched).toEqual(["north", "north", "south"]);
   });
 });
 
