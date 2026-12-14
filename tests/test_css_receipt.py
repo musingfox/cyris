@@ -892,6 +892,15 @@ def test_the_settings_probe_reads_the_pages_words_from_the_catalog():
     assert '"Checking with Discord…"' not in probe
 
 
+def test_the_driver_clears_cookies_and_stores_before_it_loads_the_page():
+    """Checks share one browser profile, and a cookie is a host's, not a port's: one a check's
+    sabotage set would reach the checks after it, which each fixture serves on 127.0.0.1."""
+    driver = cdp_probe.DRIVER
+    first = driver.index("call('Page.navigate'")
+    assert driver.index("Network.clearBrowserCookies") < first
+    assert driver.index("Storage.clearDataForOrigin") < first
+
+
 def test_the_driver_emulates_media_before_it_loads_the_page():
     driver = cdp_probe.DRIVER
     assert driver.index("Emulation.setEmulatedMedia") < driver.index(
@@ -1605,8 +1614,8 @@ def test_the_onboarding_probe_sets_every_runtime_setting():
 # The checks `scripts/tour_probe.py` must carry (ADR-0093): the walk from the waiting page's link to
 # the end and back, the stories step moved on by a scroll past the layer's end, no request leaving
 # the page's stand-in, the page fitting a phone in each catalog, and the Demo pill covering none of
-# the site bar's links at 375 and 390px, the demo link's line opaque and in the coach's column, and
-# the masthead's date on one line beside the coach.
+# the site bar's links at 375 and 390px, the demo link's line opaque and in the coach's column, the
+# masthead's date on one line beside the coach, chapters 2 and 3, and the end card's two ways on.
 EXPECTED_TOUR_IDS = {
     "tour-skeleton-walk",
     "tour-stories-by-scroll",
@@ -1624,7 +1633,6 @@ EXPECTED_TOUR_IDS = {
     "tour-date-one-line-1280",
     "tour-date-one-line-1280-zh-Hant",
     "tour-date-one-line-1440",
-    "tour-end-goes-back",
     "ch2-walk-keep",
     "ch2-walk-stop",
     "ch2-no-write-leaves",
@@ -1645,6 +1653,25 @@ EXPECTED_TOUR_IDS = {
     "ch2-glow-is-the-named-target-390",
     "ch2-glow-is-the-named-target-1440-zh-Hant",
     "ch2-glow-is-the-named-target-390-zh-Hant",
+    "ch3-connect-walk",
+    "ch3-chat-one-question-at-a-time",
+    "ch3-panel-fits-390",
+    "ch3-panel-fits-390-zh-Hant",
+    "ch3-panel-fits-1440",
+    "ch3-panel-fits-1440-zh-Hant",
+    "ch3-glow-is-the-named-target-1440",
+    "ch3-glow-is-the-named-target-390",
+    "ch3-glow-is-the-named-target-1440-zh-Hant",
+    "ch3-glow-is-the-named-target-390-zh-Hant",
+    "ch3-line-left-margin-390",
+    "ch3-line-left-margin-390-zh-Hant",
+    "ch3-line-crosses-nothing-1440",
+    "ch3-line-crosses-nothing-1440-zh-Hant",
+    "ch3-no-request-leaves-agree",
+    "ch3-no-request-leaves-not-now",
+    "end-primary-back-to-wait",
+    "end-primary-back-to-settings",
+    "end-connect-goes-to-ai-tools",
 }
 
 

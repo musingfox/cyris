@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The tour's chapters 1 and 2 walked in jsdom over the demo pages the build drew (ADR-0093; UI spec
+// The tour's chapters 1, 2 and 3 and its end walked in jsdom over the demo pages the build drew (ADR-0093; UI spec
 // §6 tour, §4 coach, tour pointer, simulated window and next-issue explainer). Each page is the one
 // the Worker serves (hosted_tour.js `handleTour`, the demo settings page with the Gmail mail its
 // mailView read), its own scripts run in it, and the tour is src/cyris/entrypoints/static/tour.js, so
@@ -529,7 +529,7 @@ describe("chapter 2's new source, kept", () => {
     expect(forward().map((b) => b.textContent)).toEqual([word("tour.ch2_done_next")]);
     expect($('[data-tour="pointer"]').parentElement).toBe(document.body);
     await press(forward()[0]);
-    expect(title()).toBe(word("tour.ch3_stub_title"));
+    expect([step(), title()]).toEqual(["ai-tool", word("tour.ch3_pick_title")]);
   });
 });
 
@@ -555,6 +555,188 @@ describe("chapter 2's new source, stopped", () => {
     await open("/tour?step=nl-done&decision=stop&from=wait");
     expect(title()).toBe(word("tour.ch2_done_title"));
     expect(coach().textContent).toContain(word("tour.ch2_done_stopped"));
+  });
+});
+
+// Chapter 3 (UI spec §6 tour; the throwaway prototype's walk the owner approved): the reader's AI
+// tool in a simulated window in the coach, picked from five, its connecting pressed through one
+// screen at a time, then three questions asked one at a time, whose answers light the items they
+// cite, ending in a proposal of sources that only the page itself remembers; then the end card.
+const fill = (key, values) => Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{$${name}}`, value), word(key));
+const address = (name) => new URLSearchParams(location.search).get(name);
+const explainedGlows = () => $$('[data-tour="glow-explained"]').map(lit).filter(Boolean);
+const foot = () => $('[data-tour="window-foot"]', coach());
+const offered = () => $$("button", foot()).map((b) => b.textContent);
+const tools = () => $$('[data-tour="tool"]', coach());
+const TOOL_NAMES = ["claude", "chatgpt", "gemini", "grok", "other"].map((id) => [id, word(`onboarding.agent_tool_${id}`)]);
+// Every state of the simulated window carries the Demo screen pill in its own frame, the bar that
+// names the window.
+const expectLabelled = (state, name) => {
+  const frame = $('[data-tour="window"]', coach());
+  expect(frame.dataset.state).toBe(state);
+  const pill = $('[data-tour="window-pill"]', frame);
+  expect(pill.textContent).toBe(word("tour.simulated"));
+  expect(pill.parentElement).toBe($(".tour-window-bar", frame));
+  expect($('[data-tour="window-name"]', frame).textContent).toBe(name);
+};
+// The browser's own stores and cookie as they are now, to hold a press to writing none of them.
+const stores = () => [window.localStorage.length, window.sessionStorage.length, storage.length, document.cookie];
+
+describe("chapter 3, the AI tool, connected and agreed", () => {
+  beforeAll(async () => {
+    await open("/tour?step=ai-tool&from=wait");
+  });
+
+  it("offers the five tools by the catalog's names, each lit on itself, and says nothing of who may use one", () => {
+    expect([title(), count()]).toEqual([word("tour.ch3_pick_title"), "1 / 3"]);
+    expect(coach().textContent).toContain(word("tour.ch3_pick_body"));
+    expect(tools().map((b) => [b.dataset.tool, b.textContent])).toEqual(TOOL_NAMES);
+    expect(controlGlows()).toEqual(tools());
+    expect([explainedGlow(), lineTarget()]).toEqual([null, null]);
+    expect(forward()).toHaveLength(0);
+  });
+
+  it("opens each tool's connecting on its form, in a labelled window that first says its buttons connect and add nothing", async () => {
+    for (const [id, name] of TOOL_NAMES) {
+      if (step() !== "ai-tool") await press($('[data-tour="change-tool"]', coach()));
+      await press($(`[data-tour="tool"][data-tool="${id}"]`, coach()));
+      expect([step(), address("tool"), address("screen"), count()]).toEqual(["ai-connect", id, "form", "2 / 3"]);
+      expectLabelled("form", name);
+      // Claude's link fills its dialog in; every other tool takes the URL pasted.
+      expect(coach().textContent).toContain(word(id === "claude" ? "tour.ch3_connect_body_link" : "tour.ch3_connect_body_paste"));
+      expect($('[data-tour="window-note"]', coach()).textContent).toBe(word("tour.ch3_note"));
+      expect($$('[data-tour="window-field"]', coach()).map((f) => f.textContent)).toEqual(["Cyris", `${location.origin}/mcp`]);
+      expect($$(".tour-steps li", coach())).toHaveLength(3);
+      expect($(".tour-steps li.on", coach()).getAttribute("aria-current")).toBe("step");
+      expect(controlGlows()).toEqual([windowPress()]);
+    }
+  });
+
+  it("walks Claude's connecting one screen at a time, each labelled, its one button lit, Cyris's own consent in its words", async () => {
+    await press($('[data-tour="change-tool"]', coach()));
+    await press($('[data-tour="tool"][data-tool="claude"]', coach()));
+    const claude = "Claude";
+    const seen = [];
+    for (const [screen, name, presses] of [
+      ["form", claude, word("tour.claude_continue")],
+      ["detected", claude, word("tour.claude_add")],
+      ["connector", claude, word("tour.claude_connect")],
+      ["consent", word("tour.ch3_cyris_window"), word("oauth.allow")],
+    ]) {
+      expectLabelled(screen, name);
+      expect(windowPress().textContent).toBe(presses);
+      expect($('[data-tour="task"]').textContent).toBe(fill("tour.press", { button: presses }));
+      expect(controlGlows()).toEqual([windowPress()]);
+      expect(lineTarget()).toBeNull();
+      if (screen === "consent") {
+        expect($('[data-tour="consent-title"]', coach()).textContent).toBe(fill("oauth.title", { client: "Claude" }));
+        for (const key of ["oauth.can", "oauth.cannot"]) expect(coach().textContent).toContain(word(key));
+        expect(coach().textContent).toContain(fill("oauth.account", { email: JSON.parse($("#tour-data").textContent).reader_email }));
+        // Deny is Cyris's own; the demo asks for Allow and stays.
+        await press($('[data-tour="window-deny"]', coach()));
+        expect([address("screen"), $('[data-tour="note"]').textContent]).toEqual(["consent", fill("tour.ch3_deny_note", { allow: word("oauth.allow") })]);
+      }
+      seen.push(address("screen"));
+      await press(windowPress());
+    }
+    expect(seen).toEqual(["form", "detected", "connector", "consent"]);
+    expectLabelled("linked", claude);
+    expect($('[data-tour="linked"]', coach()).textContent).toBe(word("tour.ch3_linked"));
+    expect(windowPress()).toBeNull();
+    expect(forward().map((b) => b.textContent)).toEqual([word("tour.ch3_linked_next")]);
+    expect([controlGlows(), explainedGlow(), lineTarget()]).toEqual([[], null, null]);
+  });
+
+  it("asks one question at a time, each answer made with its MCP tool and lighting the items it cites", async () => {
+    await press(forward()[0]);
+    expect([step(), address("asked"), count()]).toEqual(["ai-chat", "0", "3 / 3"]);
+    expectLabelled("chat", "Claude");
+    expect($('[data-tour="window-note"]', coach()).textContent).toBe(word("tour.ch3_note"));
+    expect(shown()).toBe("topics");
+    const asked = [];
+    for (const [key, call, cited] of [
+      ["digest", "get_digest", ["#topic-1", "#topic-3"]],
+      ["history", "search_articles", ["#topic-2"]],
+      ["sources", "list_sources", ["#topic-2"]],
+    ]) {
+      expect(offered()).toEqual([word(`tour.ch3_ask_${key}`)]);
+      expect(controlGlows()).toEqual([$('[data-tour="ask"]', foot())]);
+      await press($('[data-tour="ask"]', foot()));
+      asked.push(address("asked"));
+      expect($(`[data-answer="${key}"] [data-call="${call}"]`, coach())).not.toBeNull();
+      expect(explainedGlows()).toEqual(cited.map((card) => $(`${card} .topic-open`)));
+      expect(lineTarget()).toBe($(`${cited[0]} .topic-open`));
+    }
+    expect(asked).toEqual(["1", "2", "3"]);
+    // Each question is the reader's own line in the chat, the second and third about the item they ask on.
+    const lines = $$('[data-tour="asked"]', coach()).map((b) => b.lastChild.textContent);
+    expect(lines).toEqual(["digest", "history", "sources"].map((key) => word(`tour.ch3_ask_${key}`)));
+    // The proposal: two answers, each lit on itself, and nothing added before either is pressed.
+    expect(offered()).toEqual([word("tour.ch3_agree"), word("tour.ch3_decline")]);
+    expect(controlGlows()).toEqual($$("button", foot()));
+    expect($('[data-call="add_sources"]', coach())).toBeNull();
+    expect(forward()).toHaveLength(0);
+  });
+
+  it("lights a cited item alone when its citation is pressed", async () => {
+    await press($('[data-cite="topic-3"]', coach()));
+    expect($('[data-cite="topic-3"]', coach()).getAttribute("aria-current")).toBe("true");
+    expect(explainedGlows()).toEqual([$("#topic-3 .topic-open")]);
+  });
+
+  it("keeps Agree in the page alone: no request, no store, the window saying it was added in the demo only", async () => {
+    passedOn.length = 0;
+    answered.length = 0;
+    const before = stores();
+    await press($('[data-tour="agree"]', foot()));
+    expect($('[data-answer="agree"] [data-call="add_sources"]', coach())).not.toBeNull();
+    expect($('[data-tour="added"]', coach()).textContent).toBe(word("tour.ch3_added"));
+    expect($('[data-tour="added"]', coach()).closest('[data-tour="window"]')).not.toBeNull();
+    expect([passedOn, answered, stores()]).toEqual([[], [], before]);
+    expect(location.search).not.toContain("agree");
+    expect(foot().hidden).toBe(true);
+    expect(forward().map((b) => b.textContent)).toEqual([word("tour.ch3_done_next")]);
+  });
+
+  it("ends on You're ready: back to the waiting page, and Connect my AI tool to the AI tools settings", async () => {
+    await press(forward()[0]);
+    expect([step(), title()]).toEqual(["end", word("tour.end_title")]);
+    expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["back", word("tour.end_back")]]);
+    const connect = $('[data-tour="connect"]', coach());
+    expect([connect.localName, connect.getAttribute("href"), connect.textContent]).toEqual(["a", "/settings#ai-tools", word("tour.end_connect")]);
+    expect(connect.className).toBe("btn secondary");
+    expect($$(".tour-actions .btn", coach())).toHaveLength(2);
+    expect(coach().textContent).toContain(word("tour.end_body"));
+    expect(coach().textContent).not.toContain(word("tour.end_back_settings"));
+  });
+});
+
+describe("chapter 3's proposal, not now", () => {
+  it("resumes the chat from its address, and Not now adds nothing, sends nothing and says so", async () => {
+    await open("/tour?step=ai-chat&tool=gemini&asked=3&from=wait");
+    expectLabelled("chat", "Gemini");
+    expect($$("[data-answer]", coach()).map((a) => a.dataset.answer)).toEqual(["digest", "history", "sources"]);
+    expect($('[data-tour="window-note"]', coach())).toBeNull();
+    passedOn.length = 0;
+    answered.length = 0;
+    const before = stores();
+    await press($('[data-tour="decline"]', foot()));
+    expect($('[data-tour="declined"]', coach()).textContent).toBe(word("tour.ch3_declined"));
+    expect($('[data-call="add_sources"]', coach())).toBeNull();
+    expect($('[data-tour="added"]', coach())).toBeNull();
+    expect([passedOn, answered, stores()]).toEqual([[], [], before]);
+    expect(forward().map((b) => b.textContent)).toEqual([word("tour.ch3_done_next")]);
+  });
+});
+
+describe("the end card opened from the settings page", () => {
+  it("has its primary back to settings, and the same Connect my AI tool", async () => {
+    await open("/tour?step=end&from=settings");
+    expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["back", word("tour.end_back_settings")]]);
+    // Opened from settings, the reader may have issues already: the card says nothing of the first.
+    expect(coach().textContent).toContain(word("tour.end_body_settings"));
+    expect(coach().textContent).not.toContain(word("tour.end_body"));
+    expect($('[data-tour="connect"]', coach()).getAttribute("href")).toBe("/settings#ai-tools");
   });
 });
 

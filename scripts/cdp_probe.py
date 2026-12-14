@@ -575,6 +575,13 @@ const perform = async (gestures) => {
 };
 await call('Page.enable');
 await call('Network.enable');
+// Every check shares the one browser profile, and a cookie belongs to a host, not to a port: one
+// a check (or its sabotage) set would reach every check after it on 127.0.0.1. Each starts clean,
+// its cookies and its origins' stores cleared.
+await call('Network.clearBrowserCookies');
+for (const origin of new Set(job.urls.map((url) => new URL(url).origin))) {
+  await call('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
+}
 await blockFonts();
 // --window-size has a ~500px floor; the emulation override reaches a phone.
 await call('Emulation.setDeviceMetricsOverride',

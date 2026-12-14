@@ -1,0 +1,16 @@
+{
+ "_comment": "Words that would say who may use an AI tool: a plan or tier, paying, a subscription, a region. Who may use a tool is each tool's rule, which changes outside Cyris, so no line of the tour says it (owner, 2026-12-12). tests/test_ui_spec.py `test_no_tour_word_names_who_may_use_a_tool` reads every tour key and every key the tour's pages read (onboarding.agent_tool_*, oauth.*) in each catalog for them. Each entry is a regular expression. `latin` is matched in every catalog, since a tier's name stays in its own Latin letters in any language; it and `en` match as whole words, never inside another (no letter or digit beside them), and a capitalised name matches only as written, so `Pro` is a tier and `pro` is not. `account` is not here: `oauth.account` and `tour.ch2_gmail_note` use it for the reader's own account.",
+ "latin": [
+  "Free", "Plus", "Pro", "Team", "Teams", "Enterprise", "Business", "Max", "Premium", "Ultra", "SuperGrok", "Edu",
+  "EU", "US", "USA", "U\\.S\\.", "UK"
+ ],
+ "en": [
+  "[Pp]lans?", "[Ss]ubscri(?:be|bed|ber|bers|ption|ptions)", "[Pp]a(?:id|ying|ys?|yment)", "[Tt]iers?",
+  "Europe(?:an)?", "America(?:n)?", "United States", "United Kingdom", "Asia", "worldwide",
+  "countr(?:y|ies)", "regions?", "eligible", "available in"
+ ],
+ "zh-Hant": [
+  "免費版", "付費", "付款", "收費", "方案", "訂閱(?!源)", "專業版", "團隊版", "企業版", "商業版", "進階版", "會員",
+  "歐洲", "歐盟", "美國", "英國", "亞洲", "國家", "地區", "僅限", "資格"
+ ]
+}

@@ -1538,7 +1538,7 @@ which opens `READER_URL/tour`, the tour over a demo issue
 an invented issue drawn by the digest template, the same for every tenant but its language, built
 into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
 no token, reads nothing of the tenant's but its output language, may fetch only the catalog files,
-and writes nothing; Leave tour, Esc and its end card's button come back to the waiting page, which
+and writes nothing; Leave tour, Esc and its end card's primary come back to the waiting page, which
 then offers the issue with Read it once it is made rather than opening it
 ([ADR-0096](decisions/0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)).
 While the run is under way the page says the issue usually takes a few minutes and the page may be
@@ -1547,7 +1547,10 @@ teaches the issue; chapter 2 forwarding newsletters, on a demo settings page at
 `READER_URL/tour/settings` built the same way, its Inbox showing an invented address and Gmail's
 invented verification mail, which the Worker reads with its own `mailView`
 ([ADR-0098](decisions/0098-the-tours-gmail-verification-mail-names-gmails-own-sender-and-link-host.md)),
-then back on the issue, the new source's Keep or Stop; chapter 3 is a card saying it comes later.
+then back on the issue, the new source's Keep or Stop; chapter 3 the reader's own AI tool, a
+simulated window that connects nothing and adds nothing: a tool's connecting pressed through, then
+three questions whose answers light the items they cite, ending in a proposal of sources. The end
+card's second button, Connect my AI tool, opens `/settings#ai-tools`, where a tool really connects.
 An issue stored whose page is not is offered as a run to try again. A reader may start
 one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
 check is refused too, since the settings page adds a feed. Skip on First issue leaves it to the

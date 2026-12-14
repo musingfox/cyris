@@ -5,8 +5,12 @@ for words that fail to load to the body, the Demo pill to the issue bar after th
 script before the body's end. A template change that moved one of those anchors must fail the
 build, never ship a demo page without the piece. These pages are written by hand, so the anchors
 are what each test says, whatever the digest template draws. The invented next issue the
-explainer replays is held too: each way's related row is one of its rows, or the build stops.
+explainer replays is held too: each way's related row is one of its rows, or the build stops; and
+so is chapter 3's invented chat: each item an answer cites is one of the issue's Topics cards.
 """
+
+import json
+import re
 
 import pytest
 
@@ -91,6 +95,32 @@ def test_a_next_issue_whose_related_row_is_none_of_its_rows_stops_the_build(
 def test_each_catalogs_next_issue_names_a_related_row_of_each_way() -> None:
     for tag in tour_pages._data()["issues"]:
         assert tour_pages._next_issue(tag) == tour_pages._data()["issues"][tag]["next_issue"]
+
+
+@pytest.mark.parametrize(
+    ("where", "change"),
+    [
+        ("digest.cites[1]", lambda chat: chat["digest"]["cites"][1].update(topic=3)),
+        ("history.topic", lambda chat: chat["history"].update(topic=-1)),
+        ("history.topic", lambda chat: chat["history"].update(topic="1")),
+    ],
+)
+def test_a_chat_citing_no_topics_card_stops_the_build(monkeypatch, where, change) -> None:
+    """Chapter 3 lights the Topics card an answer cites; an index past the cards would light
+    nothing, and the build says which catalog, which answer and how many cards there are."""
+    data = tour_pages._data()
+    chat = json.loads(json.dumps(data["issues"]["en"]["ai_chat"]))
+    change(chat)
+    broken = {**data, "issues": {**data["issues"], "en": {**data["issues"]["en"], "ai_chat": chat}}}
+    monkeypatch.setattr(tour_pages, "_data", lambda: broken)
+
+    with pytest.raises(ValueError, match=rf"issues\.en\.ai_chat\.{re.escape(where)} .* 3 Topics"):
+        tour_pages._tour_data("en")
+
+
+def test_each_catalogs_chat_cites_its_own_topics_cards() -> None:
+    for tag in tour_pages._data()["issues"]:
+        assert tour_pages._ai_chat(tag) == tour_pages._data()["issues"][tag]["ai_chat"]
 
 
 def test_the_settings_answers_read_no_key_of_the_builds_environment(monkeypatch) -> None:

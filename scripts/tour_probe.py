@@ -13,7 +13,11 @@ and next-issue explainer close alone, its vote shows what each arrow does, and a
 coach never switches a layer; and that chapter 2 walks by what each step asks to Keep and to Stop,
 lights each of its targets in the Inbox, the simulated window and the source dialog, resumes Gmail's
 state on a reload, and writes nothing: no token on its page, every save answered in the page in
-words, no clipboard, store or cookie written, and the confirmation link opening nothing. This serves
+words, no clipboard, store or cookie written, and the confirmation link opening nothing; that
+chapter 3 presses through a tool's connecting one screen at a time, each labelled as a demo, asks
+one question at a time, lights the items each answer cites, fits a phone's sheet, and sends and
+stores nothing on Agree or on Not now; and that the end card's primary goes back where the tour was
+opened and its `Connect my AI tool` to the settings page's AI tools. This serves
 the committed `workers/app/src/tour.build.json` pages, with the policy and the Feedback link the
 hosted Worker gives them and, on the settings page, the Gmail mail as the Worker's own `mailView`
 reads it (run under Node), and the `/static/` files of the committed builds, in-process, and keeps
@@ -36,7 +40,7 @@ import gzip
 import json
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from aiohttp import web
@@ -60,6 +64,8 @@ PAGE = "/tour"
 SETTINGS_PAGE = "/tour/settings"
 SETTINGS_START = f"{SETTINGS_PAGE}?step=nl-address&from=wait#inbox"
 SOURCE_START = f"{PAGE}?step=nl-source&from=wait"
+TOOL_START = f"{PAGE}?step=ai-tool&from=wait"
+CHAT_START = f"{PAGE}?step=ai-chat&tool=claude&asked=0&from=wait"
 # The waiting page's way into the tour, as the hosted wizard the Worker serves names it.
 WAIT_LINK = re.search(r'id="o-wait-tour" href="([^"]+)"', SHARED["onboarding"]["en"]["html"])[
     1
@@ -67,6 +73,9 @@ WAIT_LINK = re.search(r'id="o-wait-tour" href="([^"]+)"', SHARED["onboarding"]["
 # Where the tour goes back to from the waiting page (static/tour.js `BACK.wait`), marked so the
 # page offers a made issue rather than opening it (ADR-0096).
 WAITING_PAGE = "/onboarding"
+# Where the end card's `Connect my AI tool` goes: the reader's own settings, at its AI tools.
+OWN_SETTINGS = "/settings"
+AI_TOOLS = "#ai-tools"
 WAITING_MARK = "?from=tour"
 WAITING_STEP = "#first-issue"
 # The pointer's geometry as the page sets it (static/tour_route.js): the glow's gap round its
@@ -201,6 +210,8 @@ def build_fixture(kind: str) -> TourFixture:
     app.router.add_get(SETTINGS_PAGE, settings)
     app.router.add_get("/static/{path:.+}", static)
     app.router.add_get(WAITING_PAGE, waiting)
+    # And for the reader's own settings page, which the end card's second button opens.
+    app.router.add_get(OWN_SETTINGS, waiting)
     return fixture
 
 
@@ -235,10 +246,19 @@ def _words(tag: str) -> dict[str, str]:
         "AWAY_INBOX": "tour.ch2_away_inbox",
         "SAVES_NOTHING": "tour.saves_nothing",
         "COPIED": "inbox.copied",
-        "CH3": "tour.ch3_stub_title",
-        "CH3_NEXT": "tour.ch3_stub_next",
+        "PICK": "tour.ch3_pick_title",
+        "CH3_NOTE": "tour.ch3_note",
+        "LINKED_NEXT": "tour.ch3_linked_next",
+        "AGREE": "tour.ch3_agree",
+        "DECLINE": "tour.ch3_decline",
+        "ADDED": "tour.ch3_added",
+        "DECLINED": "tour.ch3_declined",
+        "CH3_NEXT": "tour.ch3_done_next",
+        "ALLOW": "oauth.allow",
         "END": "tour.end_title",
         "END_BACK": "tour.end_back",
+        "END_BACK_SETTINGS": "tour.end_back_settings",
+        "END_CONNECT": "tour.end_connect",
         "INERT": "tour.inert_link",
     }
     layers = {"STORIES": "layer.stories", "TOPICS": "layer.topics", "GLANCE": "layer.glance"}
@@ -334,8 +354,46 @@ const walkSource = async (decision, look = () => {{}}) => {{
   await onStep(CH2_DONE);
   await look("nl-done");
   press("next");
-  await onStep(CH3);
-  await look("tools");
+  await onStep(PICK);
+}};
+// Chapter 3 on the issue, from the tools to the end card, by what each step asks: `tool` pressed;
+// each connecting screen's one button in the simulated window; the linked card's button on; each
+// question the window's foot offers, in turn; `decision` on the proposal; the button to the end.
+// A press in the window cuts each answer short to its end, as a reader's press does, so each is
+// seen whole.
+const windowState = () => $('[data-tour="window"]', coach())?.dataset.state;
+const footButtons = () => [...coach().getElementsByClassName("tour-window-foot")]
+  .flatMap((foot) => [...foot.getElementsByTagName("button")]);
+const cutShort = () => $('[data-tour="window"]', coach())
+  ?.dispatchEvent(new PointerEvent("pointerdown", {{ bubbles: true }}));
+const walkTool = async (decision = "agree", look = () => {{}}, tool = "claude") => {{
+  await onStep(PICK);
+  await look("ai-tool");
+  [...coach().getElementsByTagName("button")].find((b) => b.dataset.tool === tool).click();
+  for (let seen = 0; seen < 6; seen++) {{
+    await waitFor(() => stepInAddress() === "ai-connect" && windowState(), "a connecting screen");
+    const state = windowState();
+    await look(`ai-connect:${{state}}`);
+    if (state === "linked") break;
+    cutShort();
+    windowPress().click();
+    await waitFor(() => windowState() !== state, `the screen after ${{state}}`);
+  }}
+  press("next");
+  await waitFor(() => stepInAddress() === "ai-chat" && windowState() === "chat", "the chat");
+  for (let asked = 0; asked < 3; asked++) {{
+    await waitFor(() => footButtons().length === 1, "a question");
+    await look(`ai-chat:${{asked}}`);
+    footButtons()[0].click();
+    cutShort();
+  }}
+  await waitFor(() => footButtons().length === 2, "the proposal");
+  await look("ai-chat:3");
+  $(`[data-tour="${{decision}}"]`, coach()).click();
+  cutShort();
+  await waitFor(() => $(`[data-tour="${{decision === "agree" ? "added" : "declined"}}"]`, coach()),
+    "the answer to the proposal");
+  await look("ai-chat:decided");
   press("next");
   await onStep(END);
   await look("end");
@@ -343,7 +401,8 @@ const walkSource = async (decision, look = () => {{}}) => {{
 // Whichever walk the page the check opened is at.
 const walkHere = (look) => location.pathname === {json.dumps(SETTINGS_PAGE)}
   ? walkSettings(look)
-  : stepInAddress() === "nl-source" ? walkSource("keep", look) : walkToEnd(look);
+  : stepInAddress() === "nl-source" ? walkSource("keep", look)
+  : stepInAddress() === "ai-tool" ? walkTool("agree", look) : walkToEnd(look);
 const explainer = () => $('[data-tour="next-issue"]');
 // The steps a modal covers the coach in.
 const MODAL_STEPS = new Set(["dialog", "next", "nl-dialog"]);
@@ -363,6 +422,7 @@ const windowButton = () => [...coach().getElementsByTagName("button")]
   .find((b) => b.dataset.tour === "window-press");
 const confirmLink = () => [...(byId("inbox-mail")?.getElementsByTagName("a") ?? [])]
   .find((a) => a.parentElement.hasAttribute("data-confirm"));
+const topicTitle = (card) => byId(card)?.getElementsByClassName("topic-open")[0];
 const voteOf = (card, way) => [...byId(card).getElementsByClassName("promote-btn")]
   .find((b) => b.dataset.vote === way);
 const POINTED = {{
@@ -386,6 +446,20 @@ const POINTED = {{
   "nl-dialog": () => ({{ controls: ["keep", "stop"].map((way) =>
     [...byId("source-dialog").getElementsByTagName("button")]
       .find((b) => b.dataset.decision === way)) }}),
+  // Chapter 3: each of the five tools; each connecting screen's one button in the window, and on
+  // the linked screen nothing; in the chat what the window's foot offers, and the titles of the
+  // Topics cards each answer cites (the first answer two, the next two the card they ask about).
+  "ai-tool": () => ({{ controls: [...coach().getElementsByTagName("button")]
+    .filter((b) => b.dataset.tool) }}),
+  ...Object.fromEntries(["form", "detected", "connector", "consent"]
+    .map((state) => [`ai-connect:${{state}}`, () => ({{ controls: [windowButton()] }})])),
+  "ai-connect:linked": () => ({{}}),
+  "ai-chat:0": () => ({{ controls: footButtons() }}),
+  "ai-chat:1": () => ({{ explained: [topicTitle("topic-1"), topicTitle("topic-3")],
+    controls: footButtons() }}),
+  "ai-chat:2": () => ({{ explained: [topicTitle("topic-2")], controls: footButtons() }}),
+  "ai-chat:3": () => ({{ explained: [topicTitle("topic-2")], controls: footButtons() }}),
+  "ai-chat:decided": () => ({{ explained: [topicTitle("topic-2")] }}),
 }};
 const {{ GAP, REACH, DOT_R, BEND }} = {json.dumps(GEOMETRY)};
 // How long a new line takes to draw out (static/tour.js GLIDE_MS).
@@ -469,22 +543,30 @@ const glowProblems = (what, glow, target, gap = GAP) => {{
 const pointerProblems = (step) => {{
   const named = POINTED[step]?.() ?? {{}};
   const controls = named.controls ?? [];
+  const explained = [named.explained ?? []].flat();
   const lit = $$('[data-tour="glow-control"]').filter(shown);
+  const litExplained = $$('[data-tour="glow-explained"]').filter(shown);
   const problems = [];
-  if (!named.explained && shown(glowOf("explained")))
-    problems.push(`${{step}}: an explained glow shows`);
+  const told = explained.filter((item) => inView(item));
+  if (litExplained.length !== told.length)
+    problems.push(`${{step}}: ${{litExplained.length}} explained glows `
+      + `for ${{told.length}} in view`);
   const seen = controls.filter((control) => inView(control));
   if (lit.length !== seen.length)
     problems.push(`${{step}}: ${{lit.length}} control glows for ${{seen.length}} controls in view`);
-  if (named.explained) problems.push(...glowProblems(`${{step}} explained`, glowOf("explained"),
-    named.explained));
-  // Two controls on one line: each glow half the space between them out, so they never overlap.
+  explained.forEach((item, i) => problems.push(...glowProblems(`${{step}} explained ${{i + 1}}`,
+    litExplained.find((glow) => glow.tourTarget === item) ?? litExplained[i], item)));
+  // Two controls on one line, or one above the other: each glow half the space between them out,
+  // so they never overlap.
   const gapOf = (control) => controls.reduce((gap, other) => {{
     if (other === control) return gap;
     const r = control.getBoundingClientRect();
     const o = other.getBoundingClientRect();
-    if (o.top >= r.bottom || r.top >= o.bottom) return gap;
-    const space = Math.max(o.left - r.right, r.left - o.right);
+    const row = o.top < r.bottom && r.top < o.bottom;
+    const column = o.left < r.right && r.left < o.right;
+    if (!row && !column) return gap;
+    const space = row ? Math.max(o.left - r.right, r.left - o.right)
+      : Math.max(o.top - r.bottom, r.top - o.bottom);
     return space >= 0 ? Math.min(gap, space / 2) : gap;
   }}, GAP);
   controls.forEach((control, i) => problems.push(...glowProblems(`${{step}} control ${{i + 1}}`,
@@ -493,8 +575,10 @@ const pointerProblems = (step) => {{
     for (let k = 0; k < i; k++)
       if (overlaps(lit[i].getBoundingClientRect(), lit[k].getBoundingClientRect()))
         problems.push(`${{step}}: two control glows overlap into one`);
-  // Over an open dialog no line is drawn: the coach is under its backdrop.
-  const any = [named.explained, ...controls].some((el) => el && inView(el)) && !$("dialog[open]");
+  // Over an open dialog no line is drawn: the coach is under its backdrop; nor to a control in the
+  // coach itself, which is lit where it is.
+  const any = [...explained, ...controls.filter((el) => el && !coach().contains(el))]
+    .some((el) => el && inView(el)) && !$("dialog[open]");
   if (any && !shown(lineSvg())) problems.push(`${{step}}: no line`);
   if (!any && shown(lineSvg())) problems.push(`${{step}}: a line with nothing named`);
   return problems;
@@ -762,9 +846,11 @@ GLOW_ON_CARD = """{
 const real = Document.prototype.querySelector;
 const named = [/\\.item-title a$/, /\\.topic-open$/, /\\.text a$/, /\\[data-vote="(up|down)"\\]$/,
   /#inbox-(copy|address)$/, /li:nth-child\\(\\d\\)$/, /\\[data-tour="window-press"\\]$/,
-  /\\[data-confirm\\] a$/, /\\.source-mark$/, /\\[data-decision="(keep|stop)"\\]$/];
+  /\\[data-confirm\\] a$/, /\\.source-mark$/, /\\[data-decision="(keep|stop)"\\]$/,
+  /\\[data-tour="(tool|ask|agree|decline)"\\](\\[data-tool="\\w+"\\])?$/];
 const round = ".featured-item, .news-cluster, .headline-item, .vote-group, .actions-line, ol, "
-  + ".tour-window-row, .tour-window-body, [data-confirm], .meta, .source-dialog-actions";
+  + ".tour-window-row, .tour-window-body, .tour-window-foot, .tour-tools, [data-confirm], .meta, "
+  + ".source-dialog-actions";
 Document.prototype.querySelector = function (selector) {
   const found = real.call(this, selector);
   return found && named.some((tail) => tail.test(selector))
@@ -1358,10 +1444,18 @@ def _cue_at_edge(kind: str, width: int, height: int) -> Check:
         act="""
             await onStep(STORIES);
             await waitFor(() => $('[data-tour="scroll-cue"]'), "the cue");
-            await sleep(300);
-            ctx.before = shown($('[data-tour="scroll-cue"]'));
+            const cue = () => $('[data-tour="scroll-cue"]');
+            const up = () => shown(cue()) && getComputedStyle(cue()).visibility === "visible"
+              && getComputedStyle(cue()).opacity === "1";
+            // Two frames: the cue decides whether to show on the frame after it is added. On a
+            // phone it shows at once, so that is waited for, as long as it takes.
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+            ctx.before = innerWidth <= 720
+              ? await waitFor(up, "the cue in the sheet").then(() => true, () => false)
+              : shown(cue());
             scrollTo(0, document.documentElement.scrollHeight);
-            await sleep(1200);
+            // Then shown and its entrance over, however long the page takes to get there.
+            await waitFor(up, "the cue at the layer's end").catch(() => {});
         """,
         script=(
             """
@@ -1558,8 +1652,9 @@ def _ch2_no_write_leaves() -> Check:
     )
 
 
-# Recorded from before the page loads: every write to the browser's own stores, cookie and
-# clipboard, by the prototypes the page's stand-in's own replacements do not share.
+# Recorded from before the page loads: every write to the browser's own stores, cookie (by
+# `document.cookie` or `cookieStore`) and clipboard, by the prototypes the page's stand-in's own
+# replacements do not share.
 WRITES = """{
 window.__writes = [];
 window.__ownStorage = window.localStorage;
@@ -1570,6 +1665,15 @@ for (const name of ["setItem", "removeItem", "clear"]) {
     window.__writes.push(`storage.${name}`);
     return real.apply(this, args);
   };
+}
+if (window.CookieStore) {
+  for (const name of ["set", "delete"]) {
+    const real = CookieStore.prototype[name];
+    CookieStore.prototype[name] = function (...args) {
+      window.__writes.push(`cookieStore.${name}`);
+      return real.apply(this, args);
+    };
+  }
 }
 const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
 Object.defineProperty(Document.prototype, "cookie", {
@@ -1912,6 +2016,433 @@ def _ch2_head_and_action(kind: str) -> Check:
     )
 
 
+def _ch3_connect_walk() -> Check:
+    """Chapter 3's connecting walked by what each screen asks (spec §6 tour, §4 simulated window):
+    the five tools in their order, each opening on its form with the line that its buttons connect
+    and add nothing; then Claude's form, its Detected options, its Connect, Cyris's own sign-in and
+    consent (where Deny only says to press Allow) and the two linked, each screen's frame carrying
+    the Demo screen pill, then the one way on to the chat."""
+    return Check(
+        id="ch3-connect-walk",
+        fixture="en",
+        path=TOOL_START,
+        preload=VIOLATIONS,
+        act="""
+            await onStep(PICK);
+            const tiles = () => [...coach().getElementsByTagName("button")]
+              .filter((b) => b.dataset.tool);
+            ctx.tools = tiles().map((b) => b.dataset.tool);
+            ctx.noted = [];
+            for (const id of [...ctx.tools].reverse()) {
+              if (stepInAddress() !== "ai-tool") $('[data-tour="change-tool"]', coach()).click();
+              await onStep(PICK);
+              tiles().find((b) => b.dataset.tool === id).click();
+              await waitFor(() => windowState() === "form", `${id}'s form`);
+              ctx.noted.push($('[data-tour="window-note"]', coach())?.textContent === CH3_NOTE);
+            }
+            ctx.screens = [];
+            ctx.labelled = [];
+            for (let seen = 0; seen < 6 && windowState() !== "linked"; seen++) {
+              const state = windowState();
+              ctx.screens.push(state);
+              const pill = $('[data-tour="window-pill"]', coach());
+              ctx.labelled.push(pill?.textContent === SIMULATED
+                && pill.parentElement.classList.contains("tour-window-bar"));
+              if (state === "consent") {
+                $('[data-tour="window-deny"]', coach()).click();
+                await sleep(100);
+                ctx.denied = [windowState(), $('[data-tour="note"]', coach()).textContent];
+              }
+              cutShort();
+              windowPress().click();
+              await waitFor(() => windowState() !== state, `the screen after ${state}`);
+            }
+            ctx.screens.push(windowState());
+            ctx.offered = actions();
+        """,
+        script="""
+            expect(same(ctx.tools, ["claude", "chatgpt", "gemini", "grok", "other"]),
+              `the tools are ${ctx.tools}`);
+            expect(ctx.noted.every(Boolean) && ctx.noted.length === 5,
+              `a form opened without the line that its buttons do nothing: ${ctx.noted}`);
+            expect(same(ctx.screens, ["form", "detected", "connector", "consent", "linked"]),
+              `Claude's screens were ${ctx.screens}`);
+            expect(ctx.labelled.every(Boolean), `a screen without its pill: ${ctx.labelled}`);
+            expect(ctx.denied?.[0] === "consent" && ctx.denied[1].includes(ALLOW),
+              `Deny moved on or said nothing: ${ctx.denied}`);
+            expect($('[data-tour="window-pill"]', coach())?.textContent === SIMULATED,
+              "the linked screen has no pill");
+            expect(same(ctx.offered, [LINKED_NEXT]), `the linked card offers ${ctx.offered}`);
+            expect(!window.__violations.length, `refused: ${window.__violations.join(", ")}`);
+        """,
+        # The window's buttons are lost before the tour hears them.
+        sabotage_preload="""addEventListener("click", (e) => {
+            if (e.target.closest?.('[data-tour="window-press"]')) e.stopImmediatePropagation();
+        }, true);""",
+        receipt=_requests_stay_home,
+    )
+
+
+def _ch3_one_question() -> Check:
+    """The chat asks one question at a time: the window's foot offers the next question alone,
+    then, once the third is answered, Agree and Not now alone; each answer names the MCP tool it
+    used, and lights on the page the Topics cards it cites."""
+    return Check(
+        id="ch3-chat-one-question-at-a-time",
+        fixture="en",
+        path=CHAT_START,
+        act="""
+            ctx.offered = [];
+            ctx.calls = [];
+            ctx.lit = [];
+            const litNow = () => $$('[data-tour="glow-explained"]').filter(shown)
+              .map((g) => g.tourTarget?.closest(".news-cluster")?.id);
+            await waitFor(() => windowState() === "chat", "the chat");
+            for (let asked = 0; asked < 3; asked++) {
+              await waitFor(() => footButtons().length, "a question");
+              await sleep(200);
+              ctx.offered.push(footButtons().map((b) => b.dataset.ask ?? b.dataset.tour));
+              footButtons()[0].click();
+              cutShort();
+              await sleep(300);
+              ctx.calls.push($$("[data-call]", coach()).map((c) => c.dataset.call).at(-1));
+              ctx.lit.push(litNow().sort().join(","));
+            }
+            await sleep(200);
+            ctx.offered.push(footButtons().map((b) => b.dataset.tour));
+        """,
+        script="""
+            const wanted = [["digest"], ["history"], ["sources"], ["agree", "decline"]];
+            expect(same(ctx.offered, wanted), `offered ${JSON.stringify(ctx.offered)}`);
+            expect(same(ctx.calls, ["get_digest", "search_articles", "list_sources"]),
+              `the answers used ${ctx.calls}`);
+            expect(same(ctx.lit, ["topic-1,topic-3", "topic-2", "topic-2"]),
+              `the answers lit ${JSON.stringify(ctx.lit)}`);
+        """,
+        # Every question offered at once.
+        sabotage_preload="""new MutationObserver(() => {
+            const ask = document.querySelector('[data-tour="ask"]');
+            if (ask && !ask.parentElement.querySelector("[data-cloned]")) {
+              for (const n of [1, 2]) {
+                const copy = ask.cloneNode(true);
+                copy.dataset.cloned = n;
+                ask.parentElement.append(copy);
+              }
+            }
+          }).observe(document, { subtree: true, childList: true });""",
+    )
+
+
+# Sabotages of chapter 3's panel: the coach's body held at its top, so a connecting screen stays
+# under the window's foot; the chat's panel the prototype's full height; the chat's body held part
+# way into its title's line, as a window shorter than the body left it; the window's name spaced
+# out until the pill drops under it.
+BODY_HELD_AT_TOP = """{
+setInterval(() => {
+  for (const body of document.getElementsByClassName("tour-body")) body.scrollTop = 0;
+}, 20);
+}"""
+PANEL_SABOTAGES = {
+    (390, "en"): BODY_HELD_AT_TOP,
+    (390, "zh-Hant"): ruled(
+        ".tour-coach[data-tall] { height: 92dvh !important; max-height: none !important; }"
+    ),
+    (1440, "en"): """{
+setInterval(() => {
+  for (const body of document.querySelectorAll('.tour-coach[data-tall="always"] .tour-body')) {
+    body.scrollTop = 20;
+  }
+}, 20);
+}""",
+    (1440, "zh-Hant"): ruled(".tour-window-bar .label { letter-spacing: 3em !important; }"),
+}
+
+
+def _ch3_panel_fits(kind: str, width: int, height: int) -> Check:
+    """Chapter 3's panel in every state from the tools to the end card, on a phone the coach's
+    sheet at most 60% of the window high: its head on one line and its actions in view inside it;
+    each simulated window's name and its Demo screen pill on one line; what the window asks to
+    press in view inside the body and pressable; each connecting screen's own content, its first
+    line and what it is for (the form's fields, the connector, Cyris's consent title, the two
+    linked), in view above that foot; no line of the coach's cut at the top of its scrolled body;
+    and nothing cut or wider than the panel. Walked from the tools, and the chat reopened from its
+    address after its first answer, which draws that answer at once and scrolls to its end."""
+    return Check(
+        id=f"ch3-panel-fits-{width}" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=(TOOL_START, f"{PAGE}?step=ai-chat&tool=claude&asked=1&from=wait"),
+        width=width,
+        height=height,
+        act="""
+            ctx.problems = [];
+            ctx.looked = 0;
+            // The lines `el`'s own words take.
+            const lines = (el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              return new Set([...range.getClientRects()].filter((r) => r.width > 0)
+                .map((r) => Math.round(r.top))).size;
+            };
+            // Its children side by side, each on one line of its own.
+            const oneLine = (box) => {
+              const kids = [...box.children].filter(shown);
+              const tops = kids.map((c) => c.getBoundingClientRect());
+              return tops.every((r) => r.top < tops[0].bottom) && kids.every((c) => lines(c) <= 1);
+            };
+            // Until the coach's body has stopped scrolling to what was just added.
+            const settled = async () => {
+              const body = $(".tour-body", coach());
+              for (let last = -1, i = 0; i < 40 && body.scrollTop !== last; i++) {
+                last = body.scrollTop;
+                await sleep(100);
+              }
+            };
+            const KEY = { form: '[data-tour="window-field"]:last-of-type',
+              detected: '[data-tour="detected"]', connector: ".tour-connector",
+              consent: '[data-tour="consent-title"]', linked: '[data-tour="link"]' };
+            const look = async (step) => {
+              await sleep(300);
+              await settled();
+              ctx.looked++;
+              const card = coachBox();
+              if (innerWidth <= 720 && card.height > 0.6 * innerHeight + 1)
+                ctx.problems.push(`${step}: the sheet is ${Math.round(card.height)}px high, `
+                  + `over 60% of ${innerHeight}`);
+              if (card.top < 0 || card.bottom > innerHeight + 0.5 || card.left < 0
+                || card.right > viewport() + 0.5)
+                ctx.problems.push(`${step}: the panel is at ${JSON.stringify(card)}`);
+              const page = overflow(step);
+              if (page) ctx.problems.push(page);
+              for (const part of [".tour-head", ".tour-actions"]) {
+                const r = $(part, coach()).getBoundingClientRect();
+                if (r.top < card.top - 0.5 || r.bottom > card.bottom + 0.5)
+                  ctx.problems.push(`${step}: ${part} is cut by the panel`);
+              }
+              if (!oneLine($(".tour-head", coach())))
+                ctx.problems.push(`${step}: the coach's head breaks onto a second line`);
+              const frame = $('[data-tour="window"]', coach());
+              if (frame && !oneLine($(".tour-window-bar", frame)))
+                ctx.problems.push(`${step}: the window's pill drops under its name`);
+              const body = $(".tour-body", coach()).getBoundingClientRect();
+              const foot = frame && [...frame.getElementsByClassName("tour-window-foot")]
+                .find(shown);
+              const floor = foot ? foot.getBoundingClientRect().top : body.bottom;
+              if (foot) {
+                const r = foot.getBoundingClientRect();
+                if (r.top < body.top - 0.5 || r.bottom > body.bottom + 0.5)
+                  ctx.problems.push(`${step}: what to press is out of the panel's view`);
+                for (const b of foot.getElementsByTagName("button"))
+                  if (!lands(b, centre(b).x, centre(b).y))
+                    ctx.problems.push(`${step}: ${b.textContent} cannot be pressed`);
+              }
+              // A connecting screen's own content: its first line and what it is for.
+              const state = frame?.dataset.state;
+              if (frame && KEY[state]) {
+                const content = frame.getElementsByClassName("tour-window-body")[0];
+                for (const el of [content.firstElementChild, $(KEY[state], content)]) {
+                  const r = el.getBoundingClientRect();
+                  if (r.top < body.top - 0.5 || r.bottom > floor + 0.5)
+                    ctx.problems.push(`${step}: ${named(el)} is out of view, `
+                      + `${Math.round(r.top)}-${Math.round(r.bottom)} for `
+                      + `${Math.round(body.top)}-${Math.round(floor)}`);
+                }
+              }
+              // No line of the coach's own cut by the top of its scrolled body: under the
+              // window's held bar the chat's lines go out of view as a chat's do.
+              for (const el of $(".tour-body", coach()).querySelectorAll(
+                ".tour-title-row, .tour-body > .tour-title, .tour-body > p, .tour-steps li")) {
+                const r = el.getBoundingClientRect();
+                if (shown(el) && r.top < body.top - 0.5 && r.bottom > body.top + 0.5)
+                  ctx.problems.push(`${step}: ${named(el)} is cut at the top of the panel`);
+              }
+              for (const el of coach().querySelectorAll("*")) {
+                const style = getComputedStyle(el);
+                if (style.textOverflow === "ellipsis" || el.scrollWidth > el.clientWidth + 1
+                  && style.overflowX !== "visible")
+                  ctx.problems.push(`${step}: ${named(el)} is cut`);
+              }
+            };
+            ctx.walked = stepInAddress() === "ai-tool";
+            if (ctx.walked) await walkTool("agree", look);
+            else {
+              await waitFor(() => footButtons().length === 1, "the chat reopened");
+              await look("ai-chat:reopened");
+            }
+        """,
+        script="""
+            expect(ctx.looked === (ctx.walked ? 12 : 1), `looked at ${ctx.looked} states`);
+            expect(!ctx.problems.length, ctx.problems.slice(0, 6).join("; "));
+        """,
+        sabotage_preload=PANEL_SABOTAGES[(width, kind)],
+    )
+
+
+def _ch3_glow(kind: str, width: int, height: int) -> Check:
+    """Override 1 of the tour's M7: every chapter 3 step that points lights exactly each element it
+    names, never a container round one: each tool's button, each connecting screen's button, the
+    question or the proposal's two answers the window's foot offers, each on itself and apart, and
+    the title of each Topics card an answer cites; the linked card and the end light nothing."""
+    return Check(
+        id=f"ch3-glow-is-the-named-target-{width}" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=TOOL_START,
+        width=width,
+        height=height,
+        sabotage_preload=GLOW_ON_CARD,
+        act="""
+            ctx.problems = [];
+            await walkTool("agree", async (step) => {
+              await sleep(250);
+              await waitFor(() => !pointerProblems(step).length, `${step}'s pointer`, 3000)
+                .catch(() => {});
+              ctx.problems.push(...pointerProblems(step));
+            });
+        """,
+        script="""expect(!ctx.problems.length, ctx.problems.join("; "));""",
+    )
+
+
+# Every chapter 3 step, the line at rest on each that draws one.
+_EACH_CH3_LINE = _EACH_LINE.replace("walkHere(", 'walkTool("agree", ')
+
+
+def _ch3_line_left_margin(kind: str) -> Check:
+    """On a phone each chapter 3 line, to a Topics card an answer cites, climbs the window's left
+    margin, left of the page's content, and runs over no word and no control on its way."""
+    check = _ch2_line_left_margin(kind)
+    return replace(
+        check,
+        id="ch3-line-left-margin-390" + ("" if kind == "en" else f"-{kind}"),
+        path=TOOL_START,
+        act=check.act.replace(_EACH_LINE, _EACH_CH3_LINE),
+    )
+
+
+def _ch3_line_crosses_nothing(kind: str) -> Check:
+    """At 1440 each chapter 3 line, from the coach's column to a Topics card an answer cites, runs
+    over no word and no control: it comes in over the card from above, through the cards' top
+    space, never across the card beside it."""
+    check = _ch2_line_crosses_nothing(kind)
+    return replace(
+        check,
+        id="ch3-line-crosses-nothing-1440" + ("" if kind == "en" else f"-{kind}"),
+        path=TOOL_START,
+        act=check.act.replace(_EACH_LINE, _EACH_CH3_LINE),
+        # The line drawn 40px lower: across the card beside the cited one.
+        sabotage_preload=ruled(".tour-line-svg { translate: 0 40px !important; }"),
+    )
+
+
+def _ch3_no_request(decision: str) -> Check:
+    """Override 3 of M7: chapter 3 is a simulation. Walked from the tools through connecting, the
+    three questions and `decision` on the proposal to the end card, it sends no request but the
+    page's own files, the policy refuses nothing, and nothing is written to the browser's stores,
+    its cookie or its clipboard; the window says what the decision did, in the demo alone."""
+    said = "ADDED" if decision == "agree" else "DECLINED"
+    return Check(
+        id=f"ch3-no-request-leaves-{decision.replace('decline', 'not-now')}",
+        fixture="en",
+        path=TOOL_START,
+        preload=VIOLATIONS + WRITES,
+        act=f"""
+            await walkTool({json.dumps(decision)}, async (step) => {{
+              if (step === "ai-chat:decided") ctx.said = $('[data-tour="window"]', coach())
+                ?.textContent.includes({said});
+            }});
+            await sleep(300);
+        """,
+        script="""
+            expect(ctx.said, "the window does not say what the decision did");
+            expect(!window.__violations.length, `refused: ${window.__violations.join(", ")}`);
+            const strays = performance.getEntriesByType("resource").map((e) => new URL(e.name))
+              .filter((u) => u.origin !== location.origin
+                || !(u.pathname.startsWith("/static/") || u.pathname === "/favicon.svg"))
+              .map((u) => u.href);
+            expect(!strays.length, `requested ${strays}`);
+            expect(!window.__writes.length, `wrote ${window.__writes.join(", ")}`);
+            expect(window.__ownStorage.length === 0 && window.__ownSession.length === 0,
+              "the browser's stores hold something");
+            expect(document.cookie === "", `the page's cookie is ${document.cookie}`);
+            const jar = window.cookieStore ? await cookieStore.getAll() : [];
+            expect(!jar.length, `the cookie store holds ${jar.map((c) => c.name)}`);
+        """,
+        # The decision kept in a cookie, by the cookie store; or sent, as a request the stand-in
+        # does not answer.
+        sabotage=(
+            """await cookieStore.set("tour", "agreed");"""
+            if decision == "agree"
+            else """navigator.sendBeacon("/api/sources", "{}"); await sleep(200);"""
+        ),
+        receipt=_requests_stay_home,
+    )
+
+
+def _end_primary(origin: str) -> Check:
+    """Override 2 of M7: the end card's one primary goes back where the tour was opened, the
+    waiting page (which offers the first issue once it is made, ADR-0096) or the settings page,
+    and its secondary is `Connect my AI tool`."""
+    back, where, mark = (
+        ("END_BACK", WAITING_PAGE, WAITING_MARK + WAITING_STEP)
+        if origin == "wait"
+        else ("END_BACK_SETTINGS", OWN_SETTINGS, "")
+    )
+    return Check(
+        id=f"end-primary-back-to-{origin}",
+        fixture="en",
+        path=f"{PAGE}?step=end&from={origin}",
+        act=f"""
+            await onStep(END);
+            ctx.offered = [...$(".tour-actions", coach()).children]
+              .map((b) => [b.classList.contains("primary") ? "primary" : "secondary",
+                b.textContent]);
+            expect(same(ctx.offered, [["primary", {back}], ["secondary", END_CONNECT]]),
+              `the end offers ${{JSON.stringify(ctx.offered)}}`);
+        """,
+        gestures=(
+            {"press": '[data-tour="back"]', "pointer": "mouse"},
+            {"release": True},
+            {"wait": 800},
+        ),
+        script=f"""
+            await waitFor(() => location.pathname === {json.dumps(where)}, "the page it came from");
+            expect(location.search + location.hash === {json.dumps(mark)}, location.href);
+        """,
+        # The end's primary does nothing.
+        sabotage="""document.addEventListener("click", (e) => {
+            if (e.target.closest('[data-tour="back"]')) e.stopPropagation(); }, true);""",
+        receipt=lambda fixture: (
+            None if f"GET {where}" in fixture.requests else f"never reached {where}"
+        ),
+    )
+
+
+def _end_connect() -> Check:
+    """Override 2 of M7: the end card's `Connect my AI tool` opens the reader's own settings at its
+    AI tools category, where a tool really connects."""
+    return Check(
+        id="end-connect-goes-to-ai-tools",
+        fixture="en",
+        path=f"{PAGE}?step=end&from=wait",
+        act="""await onStep(END);""",
+        gestures=(
+            {"press": '[data-tour="connect"]', "pointer": "mouse"},
+            {"release": True},
+            {"wait": 800},
+        ),
+        script=f"""
+            await waitFor(() => location.pathname === {json.dumps(OWN_SETTINGS)},
+              "the settings page");
+            expect(location.hash === {json.dumps(AI_TOOLS)}, location.href);
+        """,
+        # The link goes nowhere.
+        sabotage="""document.addEventListener("click", (e) => {
+            if (e.target.closest('[data-tour="connect"]')) e.preventDefault(); }, true);""",
+        receipt=lambda fixture: (
+            None if f"GET {OWN_SETTINGS}" in fixture.requests else "never reached the settings page"
+        ),
+    )
+
+
 CHECKS = [
     Check(
         id="tour-skeleton-walk",
@@ -1951,41 +2482,6 @@ CHECKS = [
             None
             if f"GET {SETTINGS_PAGE}" in fixture.requests
             else "never reached the demo settings page"
-        ),
-    ),
-    Check(
-        id="tour-end-goes-back",
-        fixture="en",
-        path=f"{PAGE}?step=nl-done&decision=keep&from=wait",
-        act="""
-            ctx.offered = [];
-            await onStep(CH2_DONE);
-            ctx.offered.push(["nl-done", actions()]);
-            press("next");
-            await onStep(CH3);
-            ctx.offered.push(["tools", actions()]);
-            press("next");
-            await onStep(END);
-            ctx.offered.push(["end", actions()]);
-            const wanted = [["nl-done", [CH2_NEXT]], ["tools", [CH3_NEXT]], ["end", [END_BACK]]];
-            expect(same(ctx.offered, wanted), `offered ${JSON.stringify(ctx.offered)}`);
-        """,
-        gestures=(
-            {"press": '[data-tour="back"]', "pointer": "mouse"},
-            {"release": True},
-            {"wait": 800},
-        ),
-        script=f"""
-            await waitFor(() => location.pathname === {json.dumps(WAITING_PAGE)},
-              "the waiting page");
-            expect(location.search === {json.dumps(WAITING_MARK)}, location.href);
-            expect(location.hash === {json.dumps(WAITING_STEP)}, location.hash);
-        """,
-        # The end's one button does nothing.
-        sabotage="""document.addEventListener("click", (e) => {
-            if (e.target.closest('[data-tour="back"]')) e.stopPropagation(); }, true);""",
-        receipt=lambda fixture: (
-            None if f"GET {WAITING_PAGE}" in fixture.requests else "never reached the waiting page"
         ),
     ),
     Check(
@@ -2088,6 +2584,20 @@ CHECKS = [
     *(_ch2_line_crosses_nothing(kind) for kind in KINDS),
     _ch2_reload_mid_gmail(),
     *(_ch2_head_and_action(kind) for kind in KINDS),
+    _ch3_connect_walk(),
+    _ch3_one_question(),
+    *(_ch3_panel_fits(kind, 390, 844) for kind in KINDS),
+    *(_ch3_panel_fits(kind, 1440, 900) for kind in KINDS),
+    *(
+        _ch3_glow(kind, width, height)
+        for kind in KINDS
+        for width, height in ((1440, 900), (390, 844))
+    ),
+    *(_ch3_line_left_margin(kind) for kind in KINDS),
+    *(_ch3_line_crosses_nothing(kind) for kind in KINDS),
+    *(_ch3_no_request(decision) for decision in ("agree", "decline")),
+    *(_end_primary(origin) for origin in ("wait", "settings")),
+    _end_connect(),
     Check(
         id="focus-on-step-title-no-ring",
         fixture="en",
