@@ -1946,10 +1946,16 @@ def _ch2_reload_mid_gmail() -> Check:
         fixture="en",
         path=f"{SETTINGS_PAGE}?step=nl-gmail&gmail=verify&from=wait#inbox",
         reload=True,
+        # The mail is drawn far down the Inbox and the step then scrolls its link into view,
+        # smoothly: the link is lit only once it is in view, clear of the coach, which on a loaded
+        # machine takes longer than any fixed pause. Waited for, not timed out on: the script says
+        # what is lit when it never is.
         act="""
             await onStep(GMAIL);
             await waitFor(() => shown($(CONFIRM)), "the verification mail", 5000);
-            await sleep(500);
+            await waitFor(() => $$('[data-tour="glow-control"]').filter(shown)
+              .some((g) => g.tourTarget === confirmLink()), "the confirmation link lit", 5000)
+              .catch(() => {});
         """,
         script="""
             expect(gmailState() === "verify", location.search);
