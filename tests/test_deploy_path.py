@@ -121,6 +121,21 @@ def test_the_called_deploy_declares_each_secret_its_steps_read() -> None:
     assert all(spec["required"] is False for spec in declared.values())
 
 
+@pytest.mark.parametrize("name", ["release-image.yml", "deploy.yml"])
+def test_a_release_workflow_reads_no_variable(name: str) -> None:
+    """A public run log prints a variable in clear and masks a secret (ADR-0087)."""
+    text = (ROOT / ".github/workflows" / name).read_text()
+    assert re.findall(r"\bvars\.[A-Za-z_]+", text) == []
+
+
+def test_the_verify_step_keeps_curls_error_text_out_of_the_log() -> None:
+    """curl's -S error names the deployment's host, which the secret's mask does not match."""
+    run = _deploy_steps()["verify"][1]["run"]
+    assert "curl -s " in run
+    assert re.search(r"curl\b[^\n|]*\s-[a-zA-Z]*S", run) is None
+    assert "curl exit code $rc" in run
+
+
 def test_the_deploy_workflow_serialises_dispatches_and_calls() -> None:
     """On the job, where it holds when the release calls it as well as on a dispatch."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text())
@@ -242,7 +257,7 @@ def test_the_access_token_reaches_only_the_verify_step() -> None:
     assert holders == ["verify"]
     assert env["CYRIS_ACCESS_CLIENT_ID"] == "${{ secrets.CYRIS_ACCESS_CLIENT_ID }}"
     assert env["CYRIS_ACCESS_CLIENT_SECRET"] == "${{ secrets.CYRIS_ACCESS_CLIENT_SECRET }}"
-    assert env["CYRIS_DEPLOYMENT_URL"] == "${{ vars.CYRIS_DEPLOYMENT_URL }}"
+    assert env["CYRIS_DEPLOYMENT_URL"] == "${{ secrets.CYRIS_DEPLOYMENT_URL }}"
 
 
 def test_the_service_token_never_reaches_a_command_line() -> None:

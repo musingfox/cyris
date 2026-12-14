@@ -78,14 +78,17 @@ cancelled this way, production gets what the deploy started by hand deploys; to 
 
 On a fork they need, under Settings → Secrets and variables → Actions (or in the `release` and
 `production` environments the jobs name, which GitHub creates on first use. An environment's
-secret reaches only the jobs that name it: `release` needs `CLOUDFLARE_CONTAINERS_TOKEN`, and
-`production` needs that and the two Access secrets):
+secret reaches only the jobs that name it: `release` needs `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_CONTAINERS_TOKEN`, and `production` needs those, `CYRIS_DEPLOYMENT_URL` and the two
+Access secrets). Every one is a secret, the account id and the URL included: on a public
+repository anyone can read a run's log, and GitHub masks secrets there but prints variables
+([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)):
 
 | Kind | Name | Value |
 |---|---|---|
-| Variable | `CLOUDFLARE_ACCOUNT_ID` | Your account id |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | Your account id |
 | Secret | `CLOUDFLARE_CONTAINERS_TOKEN` | An API token with Workers Scripts → Edit plus the Containers edit permission |
-| Variable | `CYRIS_DEPLOYMENT_URL` | The app Worker's `workers.dev` URL, for the deploy's check that production serves the new image |
+| Secret | `CYRIS_DEPLOYMENT_URL` | The app Worker's `workers.dev` URL, for the deploy's check that production serves the new image |
 | Secret | `CYRIS_ACCESS_CLIENT_ID` | The Client ID of an Access service token; the deploy's `verify` step sends it as `CF-Access-Client-Id` |
 | Secret | `CYRIS_ACCESS_CLIENT_SECRET` | The Client Secret of the same service token, sent as `CF-Access-Client-Secret` |
 

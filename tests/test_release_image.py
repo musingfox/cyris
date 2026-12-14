@@ -443,9 +443,11 @@ def test_release_workflow_deploys_the_commit_it_released_never_a_pinned_image() 
     assert job["secrets"] == {
         name: f"${{{{ secrets.{name} }}}}"
         for name in (
+            "CLOUDFLARE_ACCOUNT_ID",
             "CLOUDFLARE_CONTAINERS_TOKEN",
             "CYRIS_ACCESS_CLIENT_ID",
             "CYRIS_ACCESS_CLIENT_SECRET",
+            "CYRIS_DEPLOYMENT_URL",
         )
     }
 
@@ -515,7 +517,7 @@ def test_release_workflow_pushes_sha_then_release_tag() -> None:
     assert "docker build" not in release["run"]
     expected_env = {
         "CLOUDFLARE_API_TOKEN": "${{ secrets.CLOUDFLARE_CONTAINERS_TOKEN }}",
-        "CLOUDFLARE_ACCOUNT_ID": "${{ vars.CLOUDFLARE_ACCOUNT_ID }}",
+        "CLOUDFLARE_ACCOUNT_ID": "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
     }
     assert sha["env"] == expected_env
     assert release["env"] == expected_env
