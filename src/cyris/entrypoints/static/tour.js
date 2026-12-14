@@ -960,8 +960,7 @@ export function startTour() {
       const cites = words.cites ?? [];
       beats.push(
         say(el("div", { class: "tour-cites" }, cites.map((c) => cite(c.topic, c.why)))),
-        [0, () => light(cites.map((c) => c.topic))],
-        say(el("p", { class: "small" }, words.tail ?? "")));
+        [0, () => light(cites.map((c) => c.topic))]);
     } else if (key === "history") {
       beats.push(...(words.rows ?? []).map((row) => say(el("div", { class: "tour-past" },
         el("span", { class: "label" }, row.issue), el("b", {}, row.title), el("span", { class: "small" }, row.source)))));

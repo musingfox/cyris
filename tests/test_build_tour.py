@@ -194,6 +194,25 @@ def test_the_demo_issue_names_only_reserved_domains_but_the_gmail_mails_two() ->
     assert not set(elsewhere) & exempt
 
 
+@pytest.mark.parametrize("tag", sorted(json.loads(TOUR_ISSUE.read_text("utf-8"))["issues"]))
+def test_the_demo_issue_puts_each_article_in_the_layer_its_sources_lane_makes(tag) -> None:
+    """The layer rule (domain/layers.py, ADR-0023): a read or follow source's article is a Features
+    row, and a Topics card or a Brief is made only of skim articles (the skim lane's clustering,
+    service_layer/digest_pipeline.py). The issue's source count is what a run counts, every source
+    an article of it came from, the new sender's newsletter among them."""
+    data = json.loads(TOUR_ISSUE.read_text("utf-8"))
+    issue = data["issues"][tag]
+    lane = {source["name"]: source["lane"] for source in issue["sources"]}
+    featured = [*issue["featured"], *issue["followed"]]
+    news = [*(m for topic in issue["topics"] for m in topic["members"]), *issue["headlines"]]
+
+    assert {a["source"] for a in featured} - {data["new_sender"]} <= {
+        name for name, held in lane.items() if held in ("read", "follow")
+    }
+    assert all(lane.get(a["source"]) == "skim" for a in news), [a["slug"] for a in news]
+    assert data["sources_processed"] == len({a["source"] for a in [*featured, *news]})
+
+
 def test_the_gmail_mail_holds_no_code_so_the_inbox_puts_its_link_first() -> None:
     """The Inbox shows a mail's Confirmation link only when it holds no code (static/inbox.js): the
     mail's text and subject have no run of six to ten digits, as `mailView`'s CODE reads one."""

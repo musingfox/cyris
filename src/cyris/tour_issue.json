@@ -3,7 +3,7 @@
  "date": "2026-12-11",
  "period": "morning",
  "started_at": "2026-12-11T07:05:00+08:00",
- "sources_processed": 7,
+ "sources_processed": 9,
  "articles_received": 64,
  "url_base": "https://demo.invalid/",
  "new_sender": "editor@slowtide-letters.invalid",
@@ -32,7 +32,8 @@
     {"name": "Coastline Wire", "url": "https://coastline.demo.invalid/rss", "lane": "skim"},
     {"name": "Twin Creeks Environment", "url": "https://twincreeks.demo.invalid/feed", "lane": "skim"},
     {"name": "Moss Tech Review", "url": "https://moss.demo.invalid/rss", "lane": "skim"},
-    {"name": "Lighthouse Weather", "url": "https://lighthouse.demo.invalid/feed", "lane": "skim"}
+    {"name": "Lighthouse Weather", "url": "https://lighthouse.demo.invalid/feed", "lane": "skim"},
+    {"name": "Riverbend Community News", "url": "https://riverbend.demo.invalid/rss", "lane": "skim"}
    ],
    "featured": [
     {
@@ -45,7 +46,7 @@
     },
     {
      "slug": "coffee",
-     "title": "A year of dear beans: how small cafés got through it",
+     "title": "A year of rising bean prices: how small cafés got through it",
      "source": "Glimmer Finance",
      "summary": "Three cafés with fewer than ten seats each took a different road: a shorter menu, selling beans instead, or opening only at weekends. The owners say the hardest part was deciding which regulars they could keep.",
      "score": 7.9,
@@ -55,7 +56,7 @@
      "slug": "slowtide",
      "title": "How a small press picks its books: an editor's week",
      "source": "editor@slowtide-letters.invalid",
-     "summary": "This week she turned down two manuscripts and kept one. She walks through what a book passes on its way from submission to the list, and why she always reads the last chapter first.",
+     "summary": "This week she turned down two manuscripts and kept one. She walks through the hurdles a book clears between submission and the list, and why she always reads the last chapter first.",
      "score": 7.4
     }
    ],
@@ -77,12 +78,12 @@
        "slug": "roads-1",
        "title": "South branch road reopens to one lane, still shut at night",
        "source": "Coastline Wire",
-       "summary": "The roads office says one lane runs under control by day and stays closed at night for fear of falling rock."
+       "summary": "The roads office says one lane opens by day under traffic control, and the road closes at night for fear of falling rock."
       },
       {
        "slug": "roads-2",
        "title": "The hill school's bus takes the long way round",
-       "source": "Long Lane Daily",
+       "source": "Riverbend Community News",
        "summary": "The bus adds forty minutes a day, and parents take turns waiting with the children at the junction."
       },
       {
@@ -120,19 +121,19 @@
       {
        "slug": "library-1",
        "title": "Three months of evening opening, and loans are up",
-       "source": "Long Lane Daily",
+       "source": "Coastline Wire",
        "summary": "The library counts more visitors after seven than it expected, and the study area is most often full."
       },
       {
        "slug": "library-2",
        "title": "A second living room after work: the evening library's regulars",
-       "source": "North Window Review",
+       "source": "Riverbend Community News",
        "summary": "A reporter spent an evening in the reading room and met a nurse studying for an exam, a father helping with homework, and a retired teacher reading the papers."
       },
       {
        "slug": "library-3",
        "title": "Where the staff for the late hours comes from",
-       "source": "Glimmer Finance",
+       "source": "Coastline Wire",
        "summary": "The library covers the evenings with shifts and volunteers; the union worries about the rota over time."
       },
       {
@@ -160,13 +161,13 @@
     {
      "slug": "museum",
      "title": "Tickets for the art museum's winter show go on sale today",
-     "source": "Long Lane Daily",
+     "source": "Coastline Wire",
      "summary": "It runs until the end of February; weekday afternoons are quieter."
     },
     {
      "slug": "books",
      "title": "Riverside second-hand book fair on Sunday",
-     "source": "North Window Review",
+     "source": "Riverbend Community News",
      "summary": "About forty stalls, and you can bring old books to swap."
     },
     {
@@ -177,8 +178,8 @@
     },
     {
      "slug": "cups",
-     "title": "More tea shops give the own-cup discount on every drink",
-     "source": "Glimmer Finance",
+     "title": "More tea shops give a bring-your-own-cup discount on every drink",
+     "source": "Riverbend Community News",
      "summary": "The discount is the same, but it now covers more drinks."
     }
    ],
@@ -188,7 +189,7 @@
     "similar": {"heading": "Who staffs the night reading room", "articles": ["Volunteers take over the branch's night shift", "Evening opening means more overtime for staff"], "held": 1}
    },
    "ai_chat": {
-    "digest": {"lead": "These two are worth reading first:", "cites": [{"topic": 0, "why": "Three reports on which roads open first."}, {"topic": 2, "why": "Four articles: who comes in the evening, and who staffs it."}], "tail": "Both are marked on the page."},
+    "digest": {"lead": "These two are worth reading first:", "cites": [{"topic": 0, "why": "Three articles: one lane open by day, the school bus's detour, and why the slopes give way."}, {"topic": 2, "why": "Four articles: who comes in the evening, and who staffs it."}]},
     "history": {"topic": 1, "lead": "Three earlier articles were on battery swapping:", "rows": [{"issue": "Dec 4", "title": "Swap stations come to a university campus", "source": "Moss Tech Review"}, {"issue": "Nov 27", "title": "Batteries differ by brand, and so does swapping", "source": "Coastline Wire"}, {"issue": "Nov 20", "title": "What a month of scooter commuting costs", "source": "Glimmer Finance"}]},
     "sources": {"lead": "I found two related sources:", "feeds": [{"name": "Corner Transit Notes", "why": "Changes to buses, the metro and cycle lanes."}, {"name": "Batteries and the City", "why": "Swap stations, chargers and battery recycling."}], "ask": "Add them?"}
    }
@@ -201,7 +202,8 @@
     {"name": "海線通訊社", "url": "https://coastline.demo.invalid/rss", "lane": "skim"},
     {"name": "雙溪環境報", "url": "https://twincreeks.demo.invalid/feed", "lane": "skim"},
     {"name": "青苔科技評論", "url": "https://moss.demo.invalid/rss", "lane": "skim"},
-    {"name": "燈塔天氣站", "url": "https://lighthouse.demo.invalid/feed", "lane": "skim"}
+    {"name": "燈塔天氣站", "url": "https://lighthouse.demo.invalid/feed", "lane": "skim"},
+    {"name": "河灣社區報", "url": "https://riverbend.demo.invalid/rss", "lane": "skim"}
    ],
    "featured": [
     {
@@ -251,7 +253,7 @@
       {
        "slug": "roads-2",
        "title": "山上小學的校車改走替代道路",
-       "source": "長巷日報",
+       "source": "河灣社區報",
        "summary": "校車每天多繞四十分鐘，家長輪流在路口陪孩子等車。"
       },
       {
@@ -289,19 +291,19 @@
       {
        "slug": "library-1",
        "title": "分館夜間開放試辦三個月，借閱量增加",
-       "source": "長巷日報",
+       "source": "海線通訊社",
        "summary": "館方統計，晚上七點後的入館人數比預期多，自修區最常客滿。"
       },
       {
        "slug": "library-2",
        "title": "下班後的第二個客廳：夜間圖書館的常客",
-       "source": "北窗書評",
+       "source": "河灣社區報",
        "summary": "記者在閱覽室待了一晚，遇到備考的護理師、帶孩子寫功課的父親，以及來看報的退休教師。"
       },
       {
        "slug": "library-3",
        "title": "延長開放的人力從哪裡來",
-       "source": "微光財經",
+       "source": "海線通訊社",
        "summary": "館方以輪班和志工補足夜間人力，工會則擔心長期下來的排班負擔。"
       },
       {
@@ -329,13 +331,13 @@
     {
      "slug": "museum",
      "title": "市立美術館冬季特展今天開始售票",
-     "source": "長巷日報",
+     "source": "海線通訊社",
      "summary": "展期到二月底，平日下午入場人數較少。"
     },
     {
      "slug": "books",
      "title": "河濱二手書市集週日登場",
-     "source": "北窗書評",
+     "source": "河灣社區報",
      "summary": "約四十個攤位，可以帶舊書來交換。"
     },
     {
@@ -347,7 +349,7 @@
     {
      "slug": "cups",
      "title": "多家茶飲店自備杯折價擴大到全品項",
-     "source": "微光財經",
+     "source": "河灣社區報",
      "summary": "折價金額不變，適用的飲料變多了。"
     }
    ],
@@ -357,7 +359,7 @@
     "similar": {"heading": "夜間閱覽室的排班", "articles": ["分館夜班改由志工輪值", "夜間開放讓館員加班變多"], "held": 1}
    },
    "ai_chat": {
-    "digest": {"lead": "這兩張值得先看：", "cites": [{"topic": 0, "why": "三家報導，哪些路先通。"}, {"topic": 2, "why": "四篇：誰在用、人力怎麼排。"}], "tail": "頁面上已標出。"},
+    "digest": {"lead": "這兩則值得先看：", "cites": [{"topic": 0, "why": "三篇：白天單線通行、校車繞道，和邊坡為什麼一下雨就垮。"}, {"topic": 2, "why": "四篇：誰在用、人力怎麼排。"}]},
     "history": {"topic": 1, "lead": "之前有三篇談過換電站：", "rows": [{"issue": "12/4", "title": "換電站開進大學校園", "source": "青苔科技評論"}, {"issue": "11/27", "title": "電池規格不一，換電要看品牌", "source": "海線通訊社"}, {"issue": "11/20", "title": "機車通勤一個月要花多少", "source": "微光財經"}]},
     "sources": {"lead": "找到兩個相關來源：", "feeds": [{"name": "巷口交通筆記", "why": "公車、捷運和自行車道的變動。"}, {"name": "電池與城市", "why": "換電站、充電樁和電池回收。"}], "ask": "要加入嗎？"}
    }
