@@ -1,17 +1,25 @@
 // @vitest-environment jsdom
-// The tour's chapter 1 walked in jsdom over the demo page the build drew (ADR-0093; UI spec §6 tour,
-// §4 coach, tour pointer and next-issue explainer). The page is the one tour.build.json serves, its
-// own inline scripts run in it, and the tour is src/cyris/entrypoints/static/tour.js, so a template
-// change that moves a selector the tour names fails here, in CI, not only in the reviewer's
-// Chromium probe (scripts/tour_probe.py). jsdom lays nothing out: a stand-in layout below gives every
-// drawn element a box, the coach its own, so the pointer has something to light.
+// The tour's chapters 1 and 2 walked in jsdom over the demo pages the build drew (ADR-0093; UI spec
+// §6 tour, §4 coach, tour pointer, simulated window and next-issue explainer). Each page is the one
+// the Worker serves (hosted_tour.js `handleTour`, the demo settings page with the Gmail mail its
+// mailView read), its own scripts run in it, and the tour is src/cyris/entrypoints/static/tour.js, so
+// a template change that moves a selector the tour names fails here, in CI, not only in the
+// reviewer's Chromium probe (scripts/tour_probe.py). jsdom lays nothing out: a stand-in layout below
+// gives every drawn element a box, the coach its own, so the pointer has something to light. jsdom
+// follows no link to another page: a step on the other demo page is opened at its address.
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import TOUR from "../src/tour.build.json" with { type: "json" };
 import SHARED from "../src/shared_settings.build.json" with { type: "json" };
+import { TOUR_PAGE, TOUR_SETTINGS_PAGE, handleTour } from "../src/hosted_tour.js";
+import { mailView } from "../src/hosted_inbox.js";
+import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
 
 const STATIC = "../../../src/cyris/entrypoints/static/";
-const PAGE = TOUR.pages.en;
 const FILES = { ...SHARED.files, ...TOUR.files };
+// The page each demo path is, as the Worker serves it to a tenant whose output language is English.
+const ENGLISH = { settings: async () => ({ "digest.output_language": "en" }) };
+const served = async (path) => (await handleTour(new Request(`https://app.cyris.example${path}`), { db: ENGLISH })).text();
+const MAIL = mailView(TOUR.gmail_mail);
 const CATALOG = JSON.parse(FILES["/static/i18n/en.json"].body);
 const word = (key) => CATALOG[key].text;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -72,10 +80,13 @@ const answered = [];
 // The browser's own store, before the stand-in gives the page one that lives as long as the page.
 const storage = window.localStorage;
 
-// The demo page at `address`, its scripts run in the order it has them, and the tour started.
+// The demo page at `address`, its scripts run in the order it has them, and the tour started by the
+// page's own entry.
 async function open(address) {
-  const page = new DOMParser().parseFromString(PAGE.html, "text/html");
+  const path = new URL(address, "https://app.cyris.example").pathname;
+  const page = new DOMParser().parseFromString(await served(path), "text/html");
   document.documentElement.replaceChildren(document.adoptNode(page.head), document.adoptNode(page.body));
+  document.documentElement.lang = page.documentElement.lang;
   history.replaceState(null, "", address);
   passedOn.length = 0;
   answered.length = 0;
@@ -85,10 +96,17 @@ async function open(address) {
     if (!FILES[path]) return new Response("", { status: 404 });
     return new Response(FILES[path].body, { status: 200, headers: { "Content-Type": FILES[path].type } });
   };
+  // The page's classic scripts share one global scope, as a browser's do (the source dialog's
+  // script calls the vote script's helpers): its inline ones run as one, after the stand-in.
+  const inline = [];
   for (const script of $$("script")) {
     if (script.type === "module" || script.type === "application/json") continue;
     const src = script.getAttribute("src");
-    window.eval(src ? FILES[src].body : script.textContent);
+    if (!src) {
+      inline.push(script.textContent);
+      continue;
+    }
+    window.eval(FILES[src].body);
     if (src === "/static/tour_stub.js") {
       // What reaches the stand-in, recorded as it is asked.
       const stub = window.fetch;
@@ -98,10 +116,10 @@ async function open(address) {
       };
     }
   }
+  window.eval(inline.join("\n;\n"));
   vi.resetModules();
-  const { startTour } = await import(`${STATIC}tour.js`);
-  startTour();
-  await sleep(50);
+  await import(`${STATIC}${path === TOUR_SETTINGS_PAGE ? "tour_settings.js" : "tour_digest.js"}`);
+  await sleep(100);
 }
 
 const coach = () => $('[data-tour="coach"]');
@@ -113,7 +131,8 @@ const explainedGlow = () => lit($('[data-tour="glow-explained"]'));
 const controlGlows = () => $$('[data-tour="glow-control"]').map(lit).filter(Boolean);
 const lineTarget = () => ($(".tour-line-svg").style.display !== "none" ? $(".tour-line-svg").tourTarget : null);
 const forward = () => $$('[data-tour="coach"] [data-forward], [data-tour="next-issue"] [data-forward]');
-const coachButtons = () => $$("button", coach()).map((b) => b.dataset.tour);
+// The coach's own buttons, not a simulated window's in it.
+const coachButtons = () => $$("button", coach()).filter((b) => !b.closest('[data-tour="window"]')).map((b) => b.dataset.tour);
 const wheel = async (deltaY) => {
   window.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
   await sleep(200);
@@ -296,15 +315,18 @@ describe("chapter 1, ↑ on the named card", () => {
     expect(order("up")[0]).toBe(3);
   });
 
-  it("ends the chapter on Back to this issue, one button, to chapter 2", async () => {
+  it("ends the chapter on Back to this issue, one button, to chapter 2 on the demo settings page", async () => {
     await press($('[data-tour="next-back"]'));
     expect($('[data-tour="next-issue"]')).toBeNull();
     expect($$("[inert]")).toEqual([]);
     expect(step()).toBe("done");
     expect(title()).toBe(word("tour.ch1_done_title"));
     expect(forward().map((b) => b.textContent)).toEqual([word("tour.ch1_done_next")]);
+    // Chapter 2's first step is on the other page: the button goes there, which jsdom does not
+    // follow, so this page's tour stops where it was (the tour probe follows it in Chromium).
     await press(forward()[0]);
-    expect(title()).toBe(word("tour.ch2_stub_title"));
+    expect(location.pathname).toBe(TOUR_PAGE);
+    expect(title()).toBe(word("tour.ch1_done_title"));
   });
 });
 
@@ -324,5 +346,311 @@ describe("chapter 1, ↓ on the named card", () => {
     expect($('[data-tour="next-issue"]')).toBeNull();
     expect(step()).toBe("done");
     expect(location.pathname).toBe("/tour");
+  });
+});
+
+// Chapter 2 (UI spec §6 tour; the throwaway prototype's walk the owner approved): on the demo
+// settings page, the Inbox's address and Copy, then Gmail's side in the simulated window while the
+// page's guide is lit, the verification mail arriving in Waiting mail and its Confirmation link;
+// then on the issue, the new sender's source, decided Keep or Stop in its dialog.
+const guide = (n) => $(`.tab[data-tab="inbox"] ol.account-list > li:nth-child(${n})`);
+const gmail = () => new URLSearchParams(location.search).get("gmail");
+const windowPress = () => $('[data-tour="window-press"]', coach());
+const confirmLink = () => $("#inbox-mail [data-confirm] a");
+const count = () => $('[data-tour="count"]', coach())?.textContent;
+const pill = () => $('[data-tour="window"] [data-tour="window-pill"]', coach());
+// Every state of the simulated window carries the Demo screen pill in its own frame.
+const expectWindow = (state) => {
+  expect($('[data-tour="window"]', coach()).dataset.state).toBe(state);
+  expect(pill().textContent).toBe(word("tour.simulated"));
+  expect(pill().closest(".tour-window-bar")).not.toBeNull();
+  expect($('[data-tour="window-name"]', coach()).textContent).toBe(word("tour.ch2_gmail_window"));
+};
+
+describe("chapter 2 on the demo settings page", () => {
+  beforeAll(async () => {
+    await open("/tour/settings?step=nl-address&from=wait#inbox");
+  });
+
+  it("opens on the Inbox, its address and Copy the page's own, Copy lit and the line to it", () => {
+    expect(title()).toBe(word("tour.ch2_address_title"));
+    expect(count()).toBe("1 / 3");
+    expect($('.tab[data-tab="inbox"]').hidden).toBe(false);
+    expect($('[data-tour="badge"]').textContent).toBe(word("tour.badge"));
+    expect($("#inbox-address").textContent).toBe(JSON.parse($("#tour-data").textContent).inbox_address);
+    expect($("#inbox-address").textContent.endsWith(".invalid")).toBe(true);
+    expectActionStep();
+    expect($('[data-tour="task"]').textContent).toContain($("#inbox-copy").textContent.trim());
+    expect(controlGlows()).toEqual([$("#inbox-copy")]);
+    expect(explainedGlow()).toBe($("#inbox-address"));
+    expect(lineTarget()).toBe($("#inbox-copy"));
+    expect(confirmLink()).toBeNull();
+  });
+
+  it("moves on when Copy is pressed, which says it copied and writes nothing anywhere", async () => {
+    await press($("#inbox-copy"));
+    expect($("#inbox-copy-result").hidden).toBe(false);
+    expect([step(), gmail()]).toEqual(["nl-gmail", "forward"]);
+    expect(location.hash).toBe("#inbox");
+    expect(passedOn.filter((path) => !path.startsWith("/static/"))).toEqual([]);
+    expect(storage.length).toBe(0);
+  });
+
+  it("shows Gmail's first state in the simulated window, its button lit in the coach, the line to the page's guide", () => {
+    expect(title()).toBe(word("tour.ch2_gmail_title"));
+    expect(count()).toBe("2 / 3");
+    expectActionStep();
+    expectWindow("forward");
+    expect($('[data-tour="window-note"]', coach()).textContent).toBe(word("tour.ch2_gmail_note"));
+    expect(windowPress().textContent).toBe(word("tour.gmail_add"));
+    expect(controlGlows()).toEqual([windowPress()]);
+    expect(explainedGlow()).toBe(guide(2));
+    expect(lineTarget()).toBe(guide(2));
+  });
+
+  it("types the address and has the verification mail arrive in Waiting mail through the page's Refresh", async () => {
+    await press(windowPress());
+    await sleep(100);
+    expect([step(), gmail()]).toEqual(["nl-gmail", "verify"]);
+    expectWindow("verify");
+    expect($('[data-tour="window-note"]', coach())).toBeNull();
+    const link = confirmLink();
+    // mailView's link, its words kept and its address taken off: nothing can open it.
+    expect(link.textContent).toBe(MAIL.confirm.url);
+    expect($$("#inbox-mail a[href]")).toEqual([]);
+    expect([link.getAttribute("role"), link.getAttribute("tabindex")]).toEqual(["link", "0"]);
+    expect($("#inbox-mail [data-subject]").textContent).toBe(MAIL.subject);
+    expect($("#inbox-mail [data-codes-block]").hidden).toBe(true);
+    expect(controlGlows()).toEqual([link]);
+    expect(explainedGlow()).toBe(guide(3));
+    expect(lineTarget()).toBe(link);
+    expect(answered.filter((r) => r.path === "/api/inbox").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("takes Enter on the confirmation link, opening nothing, and moves on; another link of the mail only says so", async () => {
+    const other = $("#inbox-mail [data-links] a");
+    const toOther = new MouseEvent("click", { bubbles: true, cancelable: true });
+    expect(other.dispatchEvent(toOther)).toBe(false);
+    expect($('[data-tour="toast"]').textContent).toBe(word("tour.inert_link"));
+    expect(gmail()).toBe("verify");
+    // Enter presses it, as a link's would.
+    await key("Enter", confirmLink());
+    await sleep(50);
+    expect([step(), gmail()]).toEqual(["nl-gmail", "filter"]);
+    expect(location.pathname).toBe(TOUR_SETTINGS_PAGE);
+  });
+
+  it("asks for Create filter, then Forward it, each lit in the window, the line to the guide's last step", async () => {
+    expectWindow("filter");
+    const sender = JSON.parse($("#tour-data").textContent).new_sender;
+    expect($('[data-tour="window-field"]', coach()).textContent).toBe(`from:${sender}`);
+    expect(windowPress().textContent).toBe(word("tour.gmail_create_filter"));
+    expect([controlGlows(), explainedGlow(), lineTarget()]).toEqual([[windowPress()], guide(4), guide(4)]);
+    await press(windowPress());
+    expect(gmail()).toBe("forward-it");
+    expectWindow("forward-it");
+    expect(windowPress().textContent).toBe(word("tour.gmail_forward_it"));
+    expect(controlGlows()).toEqual([windowPress()]);
+    await press(windowPress());
+    expect(step()).toBe("nl-back");
+  });
+
+  it("ends the page's part on a card with one button back to the issue, lighting nothing", () => {
+    expect(title()).toBe(word("tour.ch2_back_title"));
+    expect(count()).toBe("3 / 3");
+    expect(forward().map((b) => b.textContent)).toEqual([word("tour.ch2_back_next")]);
+    expect([controlGlows(), explainedGlow(), lineTarget()]).toEqual([[], null, null]);
+  });
+
+  it("says when the page has left the Inbox, and answers every write with the sentence that a demo saves nothing", async () => {
+    await open("/tour/settings?step=nl-address&from=wait#inbox");
+    location.hash = "sources";
+    await sleep(50);
+    expect($('[data-tour="note"]').textContent).toBe(word("tour.ch2_away_inbox"));
+    const refused = await window.fetch("/api/settings/values", { method: "POST", body: "{}" });
+    expect(refused.status).toBe(409);
+    // The sentence is the build's, from the catalog: the stand-in formats no message.
+    expect(await refused.json()).toEqual({ ok: false, error: EN["tour.saves_nothing"] });
+    expect(passedOn.filter((path) => !path.startsWith("/static/"))).toEqual([]);
+    expect($('meta[name="cyris-form-token"], meta[name="cyris-vote-token"]')).toBeNull();
+  });
+
+  it("resumes Gmail's verification from the address, the mail in Waiting mail again", async () => {
+    await open("/tour/settings?step=nl-gmail&gmail=verify&from=wait#inbox");
+    await sleep(100);
+    expect([step(), gmail()]).toEqual(["nl-gmail", "verify"]);
+    expect(confirmLink()?.textContent).toBe(MAIL.confirm.url);
+    expect(controlGlows()).toEqual([confirmLink()]);
+  });
+});
+
+// The new source on the issue, walked once to each decision.
+async function toSourceDialog() {
+  await open("/tour?step=nl-source&from=wait");
+  const mark = $(".source-mark");
+  expect(title()).toBe(mark.textContent.trim());
+  expect(count()).toBe("3 / 3");
+  expectActionStep();
+  expect(mark.localName).toBe("button");
+  expect(mark.closest(".featured-item")).not.toBeNull();
+  expect(controlGlows()).toEqual([mark]);
+  expect(lineTarget()).toBe(mark);
+  await press(mark);
+  await sleep(50);
+  expect(step()).toBe("nl-dialog");
+  return $("#source-dialog");
+}
+
+describe("chapter 2's new source, kept", () => {
+  it("lights Keep and Stop in the dialog, each on itself, under its bar with Demo and Back", async () => {
+    const dialog = await toSourceDialog();
+    const bar = $('[data-tour="dialog-bar"]', dialog);
+    expect($(".pill", bar).textContent).toBe(word("tour.badge"));
+    expect($('[data-tour="dialog-back"]', bar).textContent).toBe(word("tour.back"));
+    expect(controlGlows()).toEqual([$('[data-decision="keep"]', dialog), $('[data-decision="stop"]', dialog)]);
+    expect(lineTarget()).toBeNull();
+    expect($('[data-tour="pointer"]').parentElement).toBe(dialog);
+  });
+
+  it("ends the chapter on Keep, the decision sent to the stand-in alone, one button to chapter 3", async () => {
+    await press($('#source-dialog [data-decision="keep"]'));
+    await sleep(50);
+    expect($("#source-dialog").hasAttribute("open")).toBe(false);
+    expect(step()).toBe("nl-done");
+    expect(new URLSearchParams(location.search).get("decision")).toBe("keep");
+    const sent = answered.filter((r) => r.path === "/api/vote" && r.method === "POST").map((r) => JSON.parse(r.body));
+    expect(sent).toEqual([{ source: $(".source-mark").dataset.source, decision: "keep" }]);
+    expect(passedOn.filter((path) => !path.startsWith("/static/"))).toEqual([]);
+    expect($(".source-mark").dataset.review).toBe("kept");
+    expect(title()).toBe(word("tour.ch2_done_title"));
+    expect(coach().textContent).toContain(word("tour.ch2_done_kept"));
+    expect(count()).toBe(word("tour.chapter_done"));
+    expect(document.activeElement).toBe($(".tour-title", coach()));
+    expect(forward().map((b) => b.textContent)).toEqual([word("tour.ch2_done_next")]);
+    expect($('[data-tour="pointer"]').parentElement).toBe(document.body);
+    await press(forward()[0]);
+    expect(title()).toBe(word("tour.ch3_stub_title"));
+  });
+});
+
+describe("chapter 2's new source, stopped", () => {
+  it("goes back to the mark when the dialog's Back closes it, then ends the chapter on Stop", async () => {
+    const dialog = await toSourceDialog();
+    await press($('[data-tour="dialog-back"]', dialog));
+    await sleep(50);
+    expect(step()).toBe("nl-source");
+    await press($(".source-mark"));
+    await sleep(50);
+    await press($('#source-dialog [data-decision="stop"]'));
+    await sleep(50);
+    expect(step()).toBe("nl-done");
+    expect(new URLSearchParams(location.search).get("decision")).toBe("stop");
+    const sent = answered.filter((r) => r.path === "/api/vote" && r.method === "POST").map((r) => JSON.parse(r.body));
+    expect(sent.map((v) => v.decision)).toEqual(["stop"]);
+    expect($(".source-mark").dataset.review).toBe("declined");
+    expect(coach().textContent).toContain(word("tour.ch2_done_stopped"));
+  });
+
+  it("reopens the chapter's end from its address with the decision it names", async () => {
+    await open("/tour?step=nl-done&decision=stop&from=wait");
+    expect(title()).toBe(word("tour.ch2_done_title"));
+    expect(coach().textContent).toContain(word("tour.ch2_done_stopped"));
+  });
+});
+
+// Every write the demo settings page's own scripts can send, read from those scripts as the page
+// loads them (its entry's module closure in the build), not listed by hand: each call of the
+// page's writers, `post(url, body, method)` and `writeSource(url, method, …)`, and each `fetch`
+// that names a method (one that names none reads). A template's `${…}` stands for a name. The
+// writers' own inner calls take their URL and method as variables; any other write whose URL or
+// method is no literal would be one this cannot read, and fails here.
+const scriptsOf = (entry) => {
+  const seen = [];
+  const queue = [entry];
+  while (queue.length) {
+    const path = queue.shift();
+    if (seen.includes(path) || !path.endsWith(".js") || path.includes("/vendor/")) continue;
+    seen.push(path);
+    const dir = path.slice(0, path.lastIndexOf("/") + 1);
+    for (const [, name] of FILES[path].body.matchAll(/^\s*import\b[^;]*?["']\.\/([^"']+)["']/gm)) queue.push(dir + name);
+  }
+  return seen;
+};
+// The text of the call's arguments from the "(" at `open`, split at its own commas.
+const argumentsAt = (text, open) => {
+  const args = [];
+  let depth = 0;
+  let quote = null;
+  let start = open + 1;
+  for (let i = open; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) {
+      depth--;
+      if (depth === 0) {
+        args.push(text.slice(start, i).trim());
+        return args.filter(Boolean);
+      }
+    } else if (c === "," && depth === 1) {
+      args.push(text.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  throw new Error(`no end to the call at ${open}`);
+};
+const literal = (arg) => {
+  const found = /^(["'`])(.*)\1$/s.exec(arg ?? "");
+  return found ? found[2].replace(/\$\{[^}]*\}/g, "demo") : null;
+};
+function pageWrites() {
+  const writes = [];
+  const wrapped = [];
+  for (const path of scriptsOf("/static/tour_settings.js")) {
+    const text = FILES[path].body;
+    for (const call of text.matchAll(/(?<![\w$.])(post|writeSource|fetch)\(/g)) {
+      if (/function\s+$/.test(text.slice(Math.max(0, call.index - 9), call.index))) continue;
+      const args = argumentsAt(text, call.index + call[1].length);
+      const url = literal(args[0]);
+      // A fetch that names no method reads; one whose method is no literal is a writer's own.
+      const named = /\bmethod\b\s*(?::\s*(["'])(\w+)\1)?/.exec(args[1] ?? "");
+      const method = call[1] === "post" ? (args[2] === undefined ? "POST" : literal(args[2]))
+        : call[1] === "writeSource" ? literal(args[1])
+        : named ? named[2] ?? null : "GET";
+      if (method === "GET") continue;
+      if (url === null || method === null) wrapped.push(`${path} ${call[1]}(${args[0]}`);
+      else writes.push(`${method} ${url}`);
+    }
+  }
+  return { writes: [...new Set(writes)], wrapped };
+}
+
+describe("every write the demo settings page can send", () => {
+  beforeAll(async () => {
+    await open("/tour/settings?step=nl-address&from=wait#inbox");
+  });
+
+  it("is read from the page's scripts, each a literal route but the writers' own inner calls", () => {
+    const { writes, wrapped } = pageWrites();
+    expect(wrapped).toEqual(["/static/settings.js fetch(url", "/static/settings.js post(url"]);
+    // The routes this reads today include each kind of write: settings, sources, topics, account.
+    expect(writes).toEqual(expect.arrayContaining(["POST /api/settings/values", "DELETE /api/sources/demo", "POST /api/sources/demo/review", "POST /api/topics", "DELETE /api/account/mcp", "POST /account/demo?lang=demo"]));
+  });
+
+  it("is answered in the page with the sentence that a demo saves nothing, and none leaves it", async () => {
+    passedOn.length = 0;
+    const { writes } = pageWrites();
+    const answers = await Promise.all(writes.map(async (write) => {
+      const [method, url] = write.split(" ");
+      const response = await window.fetch(url, { method, headers: { "Content-Type": "application/json" }, body: "{}" });
+      return [write, response.status, (await response.json()).error];
+    }));
+    expect(answers).toEqual(writes.map((write) => [write, 409, EN["tour.saves_nothing"]]));
+    expect(passedOn).toEqual([]);
   });
 });

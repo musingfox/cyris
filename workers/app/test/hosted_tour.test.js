@@ -2,16 +2,19 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import TOUR from "../src/tour.build.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { TOUR_PAGE, handleTour, tourPolicy } from "../src/hosted_tour.js";
+import { TOUR_PAGE, TOUR_SETTINGS_PAGE, handleTour, tourPolicy } from "../src/hosted_tour.js";
+import { mailView } from "../src/hosted_inbox.js";
 import { votePolicy } from "../src/hosted_pages.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
 import { namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
-// The tour's demo issue on the hosted Worker (ADR-0093): the page the build drew, served to a live
-// session in its tenant's catalog, with no token that would let it write, under a policy that lets
-// it fetch the catalog files alone, and reading nothing of the tenant's but its output language.
+// The tour's demo pages on the hosted Worker (ADR-0093): the demo issue and the demo settings page
+// the build drew, served to a live session in its tenant's catalog, with no token that would let
+// them write, under a policy that lets them fetch the catalog files alone, and reading nothing of
+// the tenant's but its output language; the settings page with the invented Gmail mail as this
+// Worker's own mailView reads it (ADR-0098).
 
 const DOMAIN = "app.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
@@ -162,6 +165,70 @@ describe("GET /tour", () => {
   });
 });
 
+// What the demo settings page's <script type="application/json" id=…> holds.
+const island = (html, id) => {
+  const found = new RegExp(`<script type="application/json" id="${id}">(.*?)</script>`).exec(html);
+  return found && JSON.parse(found[1]);
+};
+
+describe("GET /tour/settings", () => {
+  it("sends a request with no session to sign in, and back to the page after", async () => {
+    const response = await call(`${TOUR_SETTINGS_PAGE}?step=nl-address&from=wait`);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("Location")).toBe(`/login?next=${encodeURIComponent(TOUR_SETTINGS_PAGE)}`);
+  });
+
+  it("is the demo settings page the build drew, in the tenant's catalog, with the Gmail mail before its head ends", async () => {
+    const { session, db } = await newReader();
+    await db.saveSettings([[OUTPUT_LANGUAGE, "zh-Hant"]]);
+
+    const response = await call(`${TOUR_SETTINGS_PAGE}?step=nl-address&from=wait`, { session });
+    const html = withoutFeedback(await response.text());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const mail = /<script type="application\/json" id="tour-mail">.*?<\/script>\n/.exec(html)[0];
+    expect(html.replace(mail, "")).toBe(TOUR.settings_pages["zh-Hant"].html);
+    expect(html.indexOf(mail)).toBe(html.indexOf("</head>") - mail.length);
+  });
+
+  it("carries the Gmail verification mail as this Worker's mailView reads it, its confirmation link found", async () => {
+    const { session } = await newReader();
+
+    const html = await (await call(TOUR_SETTINGS_PAGE, { session })).text();
+    const mail = island(html, "tour-mail");
+
+    expect(mail).toEqual(mailView(TOUR.gmail_mail));
+    expect(mail.confirm).not.toBeNull();
+    expect(mail.confirm.url).toMatch(/^https:\/\/mail\.google\.com\/mail\/vf-/);
+    // No code: the Inbox puts the confirmation link first only for a mail with none.
+    expect(mail.codes).toEqual([]);
+    expect(mail.sender).toBe("forwarding-noreply@google.com");
+  });
+
+  it("carries no vote token and no form token, so nothing on it can write", async () => {
+    const { session } = await newReader();
+
+    const html = await (await call(TOUR_SETTINGS_PAGE, { session })).text();
+    const head = html.slice(0, html.indexOf("</head>"));
+
+    expect(head).toContain('<meta name="i18n-catalog"');
+    expect(html).not.toMatch(/<meta name="cyris-(vote|form)-token" content=/);
+  });
+
+  it("may fetch the catalog files alone, and run only its own files and the hashed blocks the build drew", async () => {
+    const { session } = await newReader();
+
+    const response = await call(TOUR_SETTINGS_PAGE, { session });
+    const policy = directives(response.headers.get("Content-Security-Policy"));
+
+    expect(policy["connect-src"]).toBe(`${ORIGIN}/static/i18n/`);
+    expect(policy["script-src"]).toBe([`${ORIGIN}/static/`, ...TOUR.settings_pages.en.script_hashes.map((hash) => `'${hash}'`)].join(" "));
+    expect(response.headers.get("Content-Security-Policy")).toBe(tourPolicy(ORIGIN, TOUR.settings_pages.en));
+  });
+});
+
 describe("handleTour", () => {
   // A tenant's object that answers the output language and fails on any other read.
   const onlyLanguage = (value) => {
@@ -193,6 +260,16 @@ describe("handleTour", () => {
     expect(asked).toEqual([[OUTPUT_LANGUAGE]]);
   });
 
+  it("reads nothing of the tenant's for the demo settings page either: its Inbox is the build's", async () => {
+    const { db, asked } = onlyLanguage("en");
+
+    const html = await (await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db })).text();
+
+    expect(asked).toEqual([[OUTPUT_LANGUAGE]]);
+    expect(island(html, "tour-data").inbox_address).toMatch(/\.invalid$/);
+    expect(island(html, "tour-data").answers["/api/settings"].values[OUTPUT_LANGUAGE]).toBe("en");
+  });
+
   it("refuses a tenant whose deletion is pending, in its catalog", async () => {
     const { db } = onlyLanguage("en");
 
@@ -206,6 +283,7 @@ describe("handleTour", () => {
     const { db } = onlyLanguage("en");
 
     expect((await handleTour(new Request(`${ORIGIN}${TOUR_PAGE}`, { method: "POST" }), { db })).status).toBe(405);
+    expect((await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`, { method: "POST" }), { db })).status).toBe(405);
   });
 });
 

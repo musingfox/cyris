@@ -873,6 +873,11 @@ site's, and every other path is one of the Worker's routes or the 404:
 /tour?step=&from=          the tour's demo issue, the same for every tenant but its catalog, built
                            by scripts/build_shared_settings.py into tour.build.json; no token, and
                            it may fetch only /static/i18n/ (ADR-0093); its files are /static/*
+/tour/settings?step=&from= the tour's demo settings page, chapter 2's, built the same way from the
+                           settings page with TriageServer's answers over invented data; the
+                           Worker adds Gmail's invented verification mail as its own mailView
+                           reads it (ADR-0098); no token, the same policy, every write refused in
+                           the page
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
 POST /api/read             an issue page's reading report, by the vote token in its body, no cookie;
                            raises the `reading_views` row the page's own `cyris-view` names

@@ -33,7 +33,7 @@ from cyris.adapters.fetch.feed_check import FeedRefusal
 from cyris.config import SETTINGS_FIELDS
 from cyris.domain.interest_graph import InterestNode
 from cyris.domain.models import ArticleState, Lane, SourceType
-from cyris.entrypoints.tour_pages import render_tour_digest
+from cyris.entrypoints.tour_pages import render_tour_digest, render_tour_settings
 from cyris.entrypoints.triage_server import (
     BROWSER_MESSAGES,
     STATIC_DIR,
@@ -70,13 +70,20 @@ FAMILIES: dict[str, tuple[str, ...]] = {
 }
 # A family's keys, for the checks that a call is read for the keys it names.
 LANE_KEYS = {f"lane.{lane}" for lane in Lane}
-# Each page worded from a catalog file, by its template, or for the tour's demo issue, whose page
-# script the build adds to a drawn issue (ADR-0093), by its own name.
+# The settings page the hosted Worker serves, built per catalog (scripts/build_shared_settings.py),
+# which the tour's demo settings page is made from; tests/test_build_shared_settings.py holds it to
+# the build.
+SHARED_PAGES = json.loads(
+    (ROOT / "workers/app/src/shared_settings.build.json").read_text(encoding="utf-8")
+)["pages"]
+# Each page worded from a catalog file, by its template, or for the tour's demo pages, whose page
+# script the build adds to a drawn page (ADR-0093), by its own name.
 RENDERERS = {
     "settings.html.j2": render_settings_page,
     "labels.html.j2": render_labels_page,
     "onboarding.html.j2": render_onboarding_page,
     "tour": render_tour_digest,
+    "tour settings": lambda tag: render_tour_settings(SHARED_PAGES[tag]["html"], tag),
 }
 
 JS_CALL = re.compile(r"(?<![\w$])t\(")

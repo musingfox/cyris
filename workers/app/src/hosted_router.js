@@ -62,6 +62,8 @@
 //                                                           (hosted_onboarding.js)
 //   GET  /tour?step=S&from=F                                the tour's demo issue, the same for every tenant,
 //                                                           from the wizard's quiet page (hosted_tour.js, ADR-0093)
+//   GET  /tour/settings?step=S&from=F                       the tour's demo settings page, from the issue's
+//                                                           chapter 1 (hosted_tour.js, ADR-0093, ADR-0098)
 //   GET  /settings                                          the settings page every edition shares
 //   /api/settings, /api/settings/values, /api/{sources,topics}, /api/account/..., /static/...
 //                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043);
@@ -96,7 +98,7 @@ import { hostRole } from "./hosted_hosts.js";
 import { DOCUMENT_PATHS, handleLegal } from "./hosted_legal.js";
 import { AUTHORIZE_PATH, LOGIN_PATHS, handleLogin } from "./hosted_login.js";
 import { ONBOARDING_PAGE, isOnboardingApi } from "./hosted_onboarding.js";
-import { TOUR_PAGE } from "./hosted_tour.js";
+import { TOUR_PAGE, TOUR_SETTINGS_PAGE } from "./hosted_tour.js";
 import { statementShape } from "./hosted_audit.js";
 import { admitOperator, operatorIdentity, unsetOperators } from "./hosted_operators.js";
 import { ARCHIVE_PAGE, INTEREST_MAP_ENABLED, INTEREST_PAGE, PRIVATE_HEADERS, READ_PATH, VOTE_PATH, isSitePath, privateHeaders, siteHeaders } from "./hosted_pages.js";
@@ -254,9 +256,10 @@ async function siteRequest(request, path, deps) {
   if (path === ONBOARDING_PAGE) {
     return siteHeaders(await feedback(await deps.onboarding(request, tenant, path, { voteToken, formToken: await formToken(token), session })));
   }
-  // The tour's demo issue is the Worker's own page too (ADR-0093): the same for every tenant, worded
-  // in its catalog, with no token of the session's, since nothing on it may write.
-  if (path === TOUR_PAGE) return siteHeaders(await feedback(await deps.tour(request, tenant, { session })));
+  // The tour's demo issue and demo settings page are the Worker's own pages too (ADR-0093): the same
+  // for every tenant, worded in its catalog, with no token of the session's, since nothing on them
+  // may write.
+  if (path === TOUR_PAGE || path === TOUR_SETTINGS_PAGE) return siteHeaders(await feedback(await deps.tour(request, tenant, { session })));
   // A tenant with no source waits for onboarding, so its settings page sends it there, unless the
   // wizard's own Finish sent the reader here (ADR-0020).
   if (path === SHARED_PAGE && new URL(request.url).searchParams.get("from") !== "onboarding" && (await deps.awaitingOnboarding(tenant))) {
@@ -413,7 +416,7 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `session(sessionHash)`, the registry's live session or null, its tenant's status with it,
 // `onboarding(request, tenant, path, {voteToken, formToken, session})`, which answers the onboarding
 // wizard and its routes (hosted_onboarding.js), `tour(request, tenant, {session})`, which answers
-// the tour's demo issue (hosted_tour.js), `awaitingOnboarding(tenant)`, whether the tenant has
+// the tour's demo issue and demo settings page (hosted_tour.js), `awaitingOnboarding(tenant)`, whether the tenant has
 // no source yet, `sharedSettings(request, tenant, path, {voteToken, formToken, session, sessionHash})`, which answers the shared
 // settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
 // `voteToken()` answers and every write held to `formToken`, the session's form token,
@@ -454,7 +457,7 @@ const OPERATOR_PREFIX = "/hosted/";
 // (hosted_pages.js `isSitePath`). The interest map is none while it is off, so a map an earlier
 // run wrote is unreadable and its path a 404 like any other path no route serves.
 const isPage = (path) =>
-  path === SHARED_PAGE || path === ONBOARDING_PAGE || path === TOUR_PAGE || (isSitePath(path) && (INTEREST_MAP_ENABLED || path !== INTEREST_PAGE));
+  path === SHARED_PAGE || path === ONBOARDING_PAGE || path === TOUR_PAGE || path === TOUR_SETTINGS_PAGE || (isSitePath(path) && (INTEREST_MAP_ENABLED || path !== INTEREST_PAGE));
 
 // A reader's route on the reader host, or undefined when the path is none. The site is at the
 // root: a page (`isPage`) is the session's tenant's, and every other path is one of the Worker's

@@ -91,3 +91,24 @@ def test_a_next_issue_whose_related_row_is_none_of_its_rows_stops_the_build(
 def test_each_catalogs_next_issue_names_a_related_row_of_each_way() -> None:
     for tag in tour_pages._data()["issues"]:
         assert tour_pages._next_issue(tag) == tour_pages._data()["issues"][tag]["next_issue"]
+
+
+def test_the_settings_answers_read_no_key_of_the_builds_environment(monkeypatch) -> None:
+    """A provider key or Clef's token in the environment the build runs in changes nothing the demo
+    settings page answers, and is back in the environment afterwards."""
+    clean = tour_pages.settings_answers("en")
+    names = ["ANTHROPIC_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_AI_TOKEN"]
+    for name in names:
+        monkeypatch.setenv(name, "set-by-the-build-machine")
+
+    assert tour_pages.settings_answers("en") == clean
+    assert all(tour_pages.os.environ[name] == "set-by-the-build-machine" for name in names)
+
+
+def test_the_keys_are_put_back_when_the_answers_fail(monkeypatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "set-by-the-build-machine")
+    monkeypatch.setattr(tour_pages, "TriageServer", lambda **_: 1 / 0)
+
+    with pytest.raises(ZeroDivisionError):
+        tour_pages.settings_answers("en")
+    assert tour_pages.os.environ["ANTHROPIC_API_KEY"] == "set-by-the-build-machine"

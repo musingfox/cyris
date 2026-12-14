@@ -1,14 +1,18 @@
-// The tour's demo issue on the hosted Worker (ADR-0093): the digest page HtmlDigestWriter draws from
-// an invented issue, with the tour added, built per catalog by scripts/build_shared_settings.py into
-// tour.build.json. A waiting reader reaches it from the onboarding wizard's quiet page; it is the
-// same for every tenant, and reads nothing of the tenant's but the output language its catalog is
-// picked by. No workerd-only imports: vitest runs this under Node.
+// The tour's demo pages on the hosted Worker (ADR-0093): the digest page HtmlDigestWriter draws from
+// an invented issue, and the settings page every edition shares, each with the tour added, built per
+// catalog by scripts/build_shared_settings.py into tour.build.json. A waiting reader reaches the
+// issue from the onboarding wizard's quiet page, and the settings page from the issue's chapter 1;
+// both are the same for every tenant, and read nothing of the tenant's but the output language
+// their catalog is picked by. No workerd-only imports: vitest runs this under Node.
 //
 //   GET /tour?step=<id>&from=wait|settings     the demo issue, in the catalog the tenant's output
 //                                              language reaches; the step and the way back are the
 //                                              page's own, read by static/tour.js
+//   GET /tour/settings?step=<id>&from=...      the demo settings page, the same way, with the
+//                                              invented Gmail verification mail its Inbox shows,
+//                                              as this Worker's own mailView reads it (ADR-0098)
 //
-// The router has checked the session (hosted_router.js). The page carries no vote token and no form
+// The router has checked the session (hosted_router.js). A page carries no vote token and no form
 // token, so no route that writes would take a request from it, and its policy lets it fetch only the
 // catalog files: every other route its own code calls is answered in the page by
 // static/tour_stub.js, and anything else the browser refuses. Its /static/ files are served with the
@@ -17,14 +21,24 @@
 import TOUR from "./tour.build.json";
 import { CATALOGS, translator } from "./hosted_settings.js";
 import { catalogTag } from "./hosted_settings_rules.js";
+import { mailView } from "./hosted_inbox.js";
 
 // The demo issue's path at the reader site's root, which the quiet page's tour button names
 // (src/cyris/entrypoints/templates/onboarding.html.j2).
 export const TOUR_PAGE = "/tour";
+// The demo settings page's, which chapter 1's end goes to (static/tour.js).
+export const TOUR_SETTINGS_PAGE = "/tour/settings";
 const STATIC = "/static/";
 // The one place the page may fetch from: the catalog file static/i18n.js reads its words from.
 const CATALOG_FILES = "/static/i18n/";
 const OUTPUT_LANGUAGE = "digest.output_language";
+// The element the demo settings page's stand-in reads the Gmail mail from (tour_pages.py MAIL_ID).
+const MAIL_ID = "tour-mail";
+// The invented Gmail verification mail as the tenant's Inbox would show it: this Worker's own
+// mailView over the row the build wrote, so the page's Confirmation link is the one mailView finds.
+// JSON a script element holds and nothing runs, so the page's policy needs no hash for it; a `<` is
+// escaped so no text in it can close the element.
+const MAIL = `<script type="application/json" id="${MAIL_ID}">${JSON.stringify(mailView(TOUR.gmail_mail)).replaceAll("<", "\\u003c")}</script>\n`;
 
 const json = (body, status) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -49,12 +63,15 @@ export function tourPolicy(origin, page) {
 // `deps`: `db`, the session's tenant's object, of which only `settings([output language])` is read;
 // and `pending`, whether the tenant's deletion is pending, which refuses the page (ADR-0061).
 export async function handleTour(request, { db, pending = false }) {
-  if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: `${TOUR_PAGE} takes GET` }, 405);
+  if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: `${new URL(request.url).pathname} takes GET` }, 405);
   const stored = await db.settings([OUTPUT_LANGUAGE]);
   const tag = catalogTag(stored?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS));
   if (pending) return json({ ok: false, error: translator(tag)("account.refused_pending"), reason: "deletion_pending" }, 409);
-  const page = TOUR.pages[tag] ?? TOUR.pages.en;
-  return new Response(page.html, {
+  const settings = new URL(request.url).pathname === TOUR_SETTINGS_PAGE;
+  const pages = settings ? TOUR.settings_pages : TOUR.pages;
+  const page = pages[tag] ?? pages.en;
+  const html = settings ? page.html.replace("</head>", `${MAIL}</head>`) : page.html;
+  return new Response(html, {
     status: 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
