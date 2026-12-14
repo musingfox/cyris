@@ -70,7 +70,7 @@ export async function handleTour(request, { db, pending = false }) {
   const settings = new URL(request.url).pathname === TOUR_SETTINGS_PAGE;
   const pages = settings ? TOUR.settings_pages : TOUR.pages;
   const page = pages[tag] ?? pages.en;
-  const html = settings ? page.html.replace("</head>", `${MAIL}</head>`) : page.html;
+  const html = settings ? page.html.replace("</head>", () => `${MAIL}</head>`) : page.html;
   return new Response(html, {
     status: 200,
     headers: {
