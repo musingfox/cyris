@@ -22,6 +22,11 @@ export const ISSUE_MAIL_SQL = "SELECT subject, text, html FROM digest_mails WHER
 
 const bytes = (text) => new TextEncoder().encode(text).length;
 
+// Whether `tenant`'s issues are mailed: what sendIssueMail checks first, and what the wizard's
+// first-issue route tells its quiet page (hosted_onboarding.js), so the page promises a mail only
+// to a tenant that gets one. Only the pilot's tenant, while the pilot lasts.
+export const receivesIssueMail = (env, tenant) => Boolean(tenant) && env[HOSTED_ISSUE_MAIL_PILOT_TENANT] === tenant;
+
 // Mails `tenant`'s issue `{ date, period }`, a run the registry recorded as done, to each of its
 // members, one message an address. Answers what it logs, `{ outcome, ... }`: `sent`, `skipped`
 // with why (`no_sender`, `no_mail_body`, `no_reader`), or `failed` with each send's error
@@ -29,7 +34,7 @@ const bytes = (text) => new TextEncoder().encode(text).length;
 // names the tenant and the issue and no address: an error's message can quote one, so only its
 // code is kept.
 export async function sendIssueMail(env, tenant, { date, period }, { now = Date.now } = {}) {
-  if (!tenant || env[HOSTED_ISSUE_MAIL_PILOT_TENANT] !== tenant) return null;
+  if (!receivesIssueMail(env, tenant)) return null;
   const report = (result) => {
     console.log("issue mail", { tenant, date, period, ...result });
     return result;

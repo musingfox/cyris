@@ -5,7 +5,9 @@
 // hash #first-issue/later names. Beside the wait, but not in an issue's done state, it shows the
 // reader's newsletter address from GET /api/inbox, and leaves the block out when that gives none.
 // While the issue is made or left for later, its primary opens the tour over a demo issue (/tour,
-// ADR-0093), which comes back here, where a published issue opens by itself as ever.
+// ADR-0093). A published issue opens by itself, but on a page the tour came back to, which shows
+// Read it and leaves the opening to the reader (ADR-0096). While a run is under way the note says
+// the page may be closed, and, to a tenant whose issues are mailed, that an email tells of the issue.
 // Only the hosted page has it; on any other this module does nothing.
 import { t } from "./i18n.js";
 import { read } from "./onboarding_agent.js";
@@ -28,6 +30,9 @@ const WAITING = ["starting", "running"];
 const WATCHED = [...WAITING, "failed", "later"];
 // When the page offers the tour (ADR-0093): while there is time to spend before the issue.
 const TOURED = [...WAITING, "later"];
+// The mark the tour's way back puts in the address (static/tour.js `BACK.wait`), `?from=tour`.
+const FROM = "from";
+const FROM_TOUR = "tour";
 
 // `expired` is the error a lapsed session reads as; `startRun(period, date)` posts the run and
 // `beforeRun()` is what the step turns on first; `ends` words a run's other ends by status;
@@ -48,6 +53,17 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
   // The newsletter address the quiet page shows beside the wait; "" while it is unread or unavailable.
   let address = "";
   let addressAsked = false;
+  // Whether the route says the tenant's issues are mailed: only then does the note say so.
+  let mail = false;
+  // Come back from the tour, for the page's whole life: the mark is read once and taken out of the
+  // address, so a reload is an ordinary arrival and nothing is stored (ADR-0096).
+  const query = new URLSearchParams(location.search);
+  const toured = query.get(FROM) === FROM_TOUR;
+  if (toured) {
+    query.delete(FROM);
+    const rest = query.toString();
+    history.replaceState(history.state, "", `${location.pathname}${rest ? `?${rest}` : ""}${location.hash}`);
+  }
 
   const under = () => location.hash.slice(1).replace(/\/agent$/, "");
   const here = () => [STEP, LATER].includes(under());
@@ -112,7 +128,7 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
     $("o-wait-note").toggleAttribute("aria-busy", false);
     if (state === "starting") $("o-wait-note").setAttribute("aria-busy", "true");
     $("o-wait-note").textContent = state === "starting" ? t("onboarding.wait_reading")
-      : lapsed || t("onboarding.wait_close");
+      : lapsed || (mail ? t("onboarding.wait_close_mail") : t("onboarding.wait_close"));
     // While the issue is made or left for later, the tour is the page's one primary; a failed run's
     // Try again is, and Make it now stands beside the tour as a secondary.
     $("o-wait-tour").hidden = !TOURED.includes(state);
@@ -146,8 +162,9 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
   function made(url) {
     issue = new URL(url ?? "/", location.href).href;
     const ours = new URL(issue).origin === location.origin;
-    // An import under way is not taken from under the reader: closing it leaves the link.
-    if (ours && here() && !$("o-agent").open && !left) {
+    // An import under way is not taken from under the reader: closing it leaves the link. Nor is a
+    // reader the tour brought back: the page offers Read it, and they open the issue.
+    if (ours && here() && !$("o-agent").open && !left && !toured) {
       left = true;
       location.replace(issue);
     } else turn("done");
@@ -158,6 +175,7 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
   // Draws what the route answered.
   function settle(data) {
     const {run, queue, start} = data;
+    mail = data.mail === true;
     if (data.made && (run?.status === "ok" || !queue?.live)) return made(run?.status === "ok" ? run.digest_url : null);
     if (live(data)) {
       lost = null;

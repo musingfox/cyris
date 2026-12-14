@@ -656,7 +656,9 @@ only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names 
 `wrangler.hosted.toml`'s vars, which ships commented out, so no tenant is. Name your own tenant
 there before the deploy that tries it. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
 name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars, through its own
-`ISSUE_MAIL` binding, whose `allowed_sender_addresses` names that address alone. Its domain must
+`ISSUE_MAIL` binding, whose `allowed_sender_addresses` names that address alone. The wizard's
+waiting page promises the mail by the same check (`receivesIssueMail` in `hosted_issue_mail.js`),
+so it tells the pilot's tenant alone that an email will come. Its domain must
 be onboarded to Email Sending with Email preview off, so Cloudflare keeps no copy of a reader's
 issue. The mail has no unsubscribe line, and a rerun of a done issue mails it again. It prints nothing
 about the run's LLM: no tokens, calls or cost, and no pointer to a provider or key. Each issue
@@ -1518,7 +1520,10 @@ an invented issue drawn by the digest template, the same for every tenant but it
 into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
 no token, reads nothing of the tenant's but its output language, may fetch only the catalog files,
 and writes nothing; Leave tour, Esc and its end card's button come back to the waiting page, which
-opens the issue by itself if it was made meanwhile. For now its chapter 1 is its first step, and
+then offers the issue with Read it once it is made rather than opening it
+([ADR-0096](decisions/0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)).
+While the run is under way the page says the issue usually takes a few minutes and the page may be
+closed, and, to the pilot's tenant alone (below), that an email tells when it is ready. For now its chapter 1 is its first step, and
 chapters 2 and 3 are a card each saying they come later.
 An issue stored whose page is not is offered as a run to try again. A reader may start
 one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
@@ -1551,14 +1556,18 @@ To check it in a browser, on the trial, after a deploy that built the page:
    and `POST /hosted/tenants/<id>/query` with `{"sql": "SELECT url, state FROM stored_articles
    WHERE triaged_at IS NOT NULL"}` lists the three cards, two `accepted` and one `rejected`.
 7. On First issue, press Start: the page reads `Making your first issue` with no timer, and
-   says the issue keeps being made if the page is closed and will be found here on coming back. Below
+   says it usually takes a few minutes, with no figure, that the page may be closed and that the
+   issue will be found here on coming back; on the pilot's tenant alone it adds that an email will
+   tell when the issue is ready. Below
    it the page shows the tenant's newsletter address with a Copy button, as Settings' Inbox shows it
    (`GET /api/inbox`); Copy puts exactly that address on the clipboard. The page's one primary button,
    first, is `看看怎麼用`: press it. `READER_URL/tour?step=welcome&from=wait` shows a demo issue in
    Traditional Chinese, a `示範` pill after its date and the coach bottom right; press 開始, scroll past
    the end of 專題 until 主題 shows, press each of the next two cards' one button, then 回到等待頁:
-   the browser is back on the waiting page. Open `READER_URL/` in a new tab: it shows the same
-   page. Within about five minutes both go to `READER_URL/<YYYYMMDD>-1` by themselves. The tenant's
+   the browser is back on the waiting page, at `READER_URL/onboarding#first-issue` with no `?from`.
+   Open `READER_URL/` in a new tab: it shows the same page. Within about five minutes the new tab
+   goes to `READER_URL/<YYYYMMDD>-1` by itself, while the tab the tour came back to stays, reads
+   `你的第一期完成了` and offers `閱讀第一期`, which opens the issue. The tenant's
    report shows the run in `runs` with `origin` `onboarding` and state `done`, and a `digest_runs`
    row with `status` `ok`.
 8. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and

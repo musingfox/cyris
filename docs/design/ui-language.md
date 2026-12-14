@@ -894,19 +894,23 @@ reload on a later step must keep the reader in the wizard. The same container se
     offers `Start` and `Skip`, or with no source both ways to add some, and after that it is one page
     with the site bar, one heading in the display role, at most two short lines and no step list, card
     or step buttons, in the middle of the screen, and below them at most one secondary block (below). While the server reads the tenant's
-    feeds, the page says so in a line marked `aria-busy`; then it says the issue keeps being made if
-    the page is closed and that the reader finds it here on coming back, with no figure of minutes and
-    no promise of mail (owner, 2026-12-10). While it runs the page has no counting timer and no
+    feeds, the page says so in a line marked `aria-busy`; then it says the issue usually takes a few
+    minutes, with no figure, that the page may be closed and that the reader finds the issue here on
+    coming back, and, only to a tenant whose issues are mailed (the first-issue route's `mail`, the
+    mail sender's own check), that an email tells them when it is ready (owner, 2026-12-10 and
+    2026-12-13). While it runs the page has no counting timer and no
     empty line. In both, above the heading, the site bar's mark stands still inside a ring of
     light, an accent arc that fades along its tail and turns once in about four seconds, evenly
     (owner, 2026-12-09); it is hidden from assistive tech, and no other state of the page has it.
     A published issue opens by itself, or is a primary `Read it` when the import dialog is open over
-    the page; a run that made none says why in one sentence, with a primary `Try again`; `Skip`, at
-    `#first-issue/later`, names the next publish hour, with a secondary `Make it now`, and turns into the
-    waiting page when a run starts. While the issue is made or left for later, the page's one primary
-    button, first, is `See how it works`, which opens the tour (§6 *tour*; owner, 2026-12-13); the
-    tour comes back here, where a published issue opens by itself as it does for any reader. One secondary
-    button opens the import dialog.
+    the page or the page came back from the tour; a run that made none says why in one sentence,
+    with a primary `Try again`; `Skip`, at `#first-issue/later`, names the next publish hour, with a
+    secondary `Make it now`, and turns into the waiting page when a run starts. While the issue is
+    made or left for later, the page's one primary button, first, is `See how it works`, which opens
+    the tour (§6 *tour*; owner, 2026-12-13); the tour comes back here with a mark in the address,
+    which the page takes out, and for the rest of that page's life a published issue is a primary
+    `Read it` the reader opens, never a move (ADR-0096; owner, 2026-12-13). One secondary button
+    opens the import dialog.
   - **The address block (owner, 2026-12-10).** While the quiet page waits, and when a run fails or
     the first issue is left for later, one secondary block sits below the buttons: the reader's
     newsletter address in the monospace role, a secondary `Copy` button, one small sentence saying
@@ -938,8 +942,9 @@ so no issue a run wrote carries it.
 - **Chapter 1, the page:** a welcome card (`Start`), then Features, moved on by scrolling past the
   layer's end, which the layers script counts as a pull (or by the dock's Skip).
 - **Leaving.** `Leave tour`, Esc and the end card's one button go back where the tour was opened:
-  the quiet page (`/onboarding#first-issue`), which opens the first issue by itself once it is
-  made, or the settings page. The tour itself never asks whether the first issue is made.
+  the quiet page (`/onboarding?from=tour#first-issue`), which then offers the first issue with
+  `Read it` once it is made rather than opening it (ADR-0096), or the settings page. The tour
+  itself never asks whether the first issue is made.
 - **What it writes.** Nothing. The page holds no vote token and no form token, its policy lets it
   fetch only the catalog files, and a stand-in in the page (`static/tour_stub.js`) answers the
   routes its own code calls: the probe as a signed-in reader's, a vote taken and kept nowhere. A

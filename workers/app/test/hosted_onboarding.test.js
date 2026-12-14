@@ -10,8 +10,10 @@ import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { firstIssueKey } from "../src/first_issue_key.js";
+import { sendIssueMail } from "../src/hosted_issue_mail.js";
 import { CARDS_TOTAL, ONBOARDING_PAGE } from "../src/hosted_onboarding.js";
 import { returnTo } from "../src/hosted_login.js";
+import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
@@ -329,7 +331,7 @@ describe("the wizard's first-issue step", () => {
 
     expect(before).toEqual({
       status: 200,
-      body: { ok: true, date: "2026-12-01", period: "morning", today: "2026-12-02", published: false, sources: 0, timezone: "Asia/Taipei", hours: ["15:00"], run: null, made: false, unpublished: false, queue: null, start: null },
+      body: { ok: true, date: "2026-12-01", period: "morning", today: "2026-12-02", published: false, sources: 0, timezone: "Asia/Taipei", hours: ["15:00"], run: null, made: false, unpublished: false, queue: null, start: null, mail: false },
     });
     expect(after.body).toEqual({
       ok: true,
@@ -345,7 +347,26 @@ describe("the wizard's first-issue step", () => {
       unpublished: false,
       queue: null,
       start: null,
+      mail: false,
     });
+  });
+
+  it("tells the quiet page the tenant's issues are mailed exactly when the mail sender would mail them", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { session, tenant } = await newReader();
+    await tenantRegistry(env).setSchedule(tenant, { times: ["15:00"], timeZone: "Asia/Taipei" });
+    const told = [];
+    const sent = [];
+    for (const pilot of [tenant, "another-tenant", undefined]) {
+      if (pilot === undefined) delete env[HOSTED_ISSUE_MAIL_PILOT_TENANT];
+      else env[HOSTED_ISSUE_MAIL_PILOT_TENANT] = pilot;
+      told.push((await json(await call("/api/onboarding/first-issue", { session }))).body.mail);
+      // With no sender bound, a mailed tenant's send is skipped and answered, and any other's is not.
+      sent.push((await sendIssueMail(env, tenant, { date: "2026-12-01", period: "morning" })) !== null);
+    }
+
+    expect(told).toEqual([true, false, false]);
+    expect(sent).toEqual(told);
   });
 
   it("tells a reader of a failed run a catalog line, and logs nothing on a read (ADR-0035)", async () => {
