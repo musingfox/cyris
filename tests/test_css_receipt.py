@@ -892,6 +892,15 @@ def test_the_settings_probe_reads_the_pages_words_from_the_catalog():
     assert '"Checking with Discord…"' not in probe
 
 
+def test_the_driver_clears_cookies_and_stores_before_it_loads_the_page():
+    """Checks share one browser profile, and a cookie is a host's, not a port's: one a check's
+    sabotage set would reach the checks after it, which each fixture serves on 127.0.0.1."""
+    driver = cdp_probe.DRIVER
+    first = driver.index("call('Page.navigate'")
+    assert driver.index("Network.clearBrowserCookies") < first
+    assert driver.index("Storage.clearDataForOrigin") < first
+
+
 def test_the_driver_emulates_media_before_it_loads_the_page():
     driver = cdp_probe.DRIVER
     assert driver.index("Emulation.setEmulatedMedia") < driver.index(
