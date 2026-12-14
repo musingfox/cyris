@@ -6,7 +6,9 @@
 # what a release deploys to production (ADR-0094), and a second environment
 # there would make every production deploy warn that none was named. This file
 # is deployed by the release workflow's approved `hosted` job or by hand
-# (docs/hosted-tenants.md, ADR-0095). It shares no name,
+# (docs/hosted-tenants.md, ADR-0095), never as it is: it is a template whose owner values, the
+# operator host, the issue mail's pilot tenant and the two buckets, are placeholders under
+# example.com, and each deploy renders wrangler.hosted.deploy.toml from it (ADR-0087). It shares no name,
 # class, binding, container application or migration with wrangler.toml, which
 # tests/test_hosted_config.py holds. It sits at the repo root for the reason
 # wrangler.toml does: the image is built from the whole repository.
@@ -44,18 +46,23 @@ preview_urls = false
 pattern = "app.readcyris.com"
 custom_domain = true
 
+# The operator host is a placeholder: the owner's stays out of the public tree (ADR-0087).
+# scripts/render-hosted-config.sh writes the real one into wrangler.hosted.deploy.toml, which the
+# deploy uses, from CYRIS_STORE_HOSTED_OPERATOR_HOST: a secret of the production environment in
+# the release workflow, a line of .env.hosted for scripts/hosted.sh.
 [[routes]]
-pattern = "ops.readcyris.com"
+pattern = "operator.example.com"
 custom_domain = true
 
 # The Worker's two hosts, grade B. Readers sign in and read on the reader host, which a tenant's
 # links and its sign-in mail point at and which every run container is handed (ADR-0029); the
 # operator host serves only the operator's routes, and is the one `cyris --tenant` and
-# `scripts/hosted.sh` talk to (ADR-0036). Not secrets: the hosts are this deployment's identity,
-# which `scripts/hosted.sh` reads from here.
+# `scripts/hosted.sh` talk to (ADR-0036). The operator host here is the route's placeholder: the
+# deploy passes the real one with wrangler's --var, which overrides it and which wrangler prints as
+# "(hidden)" (ADR-0087), from the same CYRIS_STORE_HOSTED_OPERATOR_HOST the route is rendered from.
 [vars]
 CYRIS_STORE_HOSTED_READER_HOST = "app.readcyris.com"
-CYRIS_STORE_HOSTED_OPERATOR_HOST = "ops.readcyris.com"
+CYRIS_STORE_HOSTED_OPERATOR_HOST = "operator.example.com"
 # The domain readers' newsletter addresses are on, `<random>@readcyris.com`, which an apex catch-all
 # routes to this Worker (the owner, 2026-11-23): a reader's inbox writes their address with it
 # (ADR-0062). The email() handler does not check it yet.
@@ -70,9 +77,11 @@ CYRIS_HOSTED_AI_GATEWAY_ID = "cyris-hosted"
 CYRIS_HOSTED_WORKER_NAME = "cyris-hosted"
 # The one tenant whose readers are mailed each issue its run makes, grade B (workers/app/src/router.js):
 # a stand-in while the issue mail is tried on the operator's own tenant, which goes when every
-# tenant's readers are mailed. Unset, no tenant's are (ADR-0081). Name the tenant here before the
-# deploy that tries it: docs/hosted-tenants.md, "The issue mail".
-CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = "vw7nc2l2cldo"
+# tenant's readers are mailed. Unset, no tenant's are (ADR-0081). It is never set here: the deploy
+# passes it with --var when CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT is set, a secret of the production
+# environment in the release workflow, a line of .env.hosted for scripts/hosted.sh
+# (docs/hosted-tenants.md, "The issue mail"; ADR-0087).
+# CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = "example-tenant"
 # The issue mail's sender and its display name, grade B (workers/app/src/router.js): the operator's
 # address on a domain onboarded to Email Sending, the one the ISSUE_MAIL binding below allows, which
 # tests/test_hosted_config.py holds equal (ADR-0081).
@@ -149,18 +158,20 @@ allowed_sender_addresses = ["digest@readcyris.com"]
 # point-in-time recovery but no export API, so this bucket is the one copy outside each object, and
 # it is on Cloudflare: where a copy outside the account would go is open (ADR-0045). The
 # operator creates the bucket and its lifecycle rule by hand (docs/hosted-tenants.md): retention
-# is that rule, not code.
+# is that rule, not code. The name is a placeholder that scripts/render-hosted-config.sh replaces
+# with CYRIS_HOSTED_BACKUP_BUCKET, as it does the operator host's route (ADR-0087).
 [[r2_buckets]]
 binding = "BACKUP"
-bucket_name = "cyris-hosted-backup"
+bucket_name = "example-hosted-backup"
 
 # The daily copy of readings (workers/app/src/hosted_reading_export.js): one NDJSON object a day of
 # the readings every tenant's reader opened a day ago, with nothing in it that names a tenant, an
 # issue or a moment. Its own bucket, apart from the backup's, with no lifecycle rule: the copy is kept.
-# The operator creates it before the deploy (docs/hosted-tenants.md).
+# The operator creates it before the deploy (docs/hosted-tenants.md). The name is a placeholder
+# that scripts/render-hosted-config.sh replaces with CYRIS_HOSTED_READING_BUCKET (ADR-0087).
 [[r2_buckets]]
 binding = "READING"
-bucket_name = "cyris-hosted-reading"
+bucket_name = "example-hosted-reading"
 
 # The MCP endpoint's cap on one tenant's calls (workers/app/src/hosted_mcp.js, ADR-0067), keyed by
 # the tenant its token opens. Cloudflare counts it in each location apart, so it bounds a flood

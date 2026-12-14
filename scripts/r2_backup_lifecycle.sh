@@ -4,14 +4,14 @@
 # workers/app/src/hosted_legal.json, the same one the privacy policy tells readers. The number is
 # written nowhere else, so the policy and the rule cannot name different periods.
 #
-# Needs CLOUDFLARE_ACCOUNT_ID, the trial account's id, and a wrangler login that can edit the
-# bucket. `--dry-run` prints the command and runs nothing, so it needs neither. Wrangler reads no
+# Needs CYRIS_HOSTED_BACKUP_BUCKET, the backup bucket's name (wrangler.hosted.toml holds only a
+# placeholder, ADR-0087), CLOUDFLARE_ACCOUNT_ID, the trial account's id, and a wrangler login that
+# can edit the bucket. `--dry-run` prints the command and runs nothing, so it needs only the first. Wrangler reads no
 # .env here (--env-file /dev/null): production's token must not act on the trial account.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 LEGAL=workers/app/src/hosted_legal.json
-BUCKET=cyris-hosted-backup
 RULE=expire-exports
 
 DRY_RUN=0
@@ -20,6 +20,8 @@ case "${1:-}" in
   --dry-run) DRY_RUN=1 ;;
   *) echo "usage: scripts/r2_backup_lifecycle.sh [--dry-run]" >&2; exit 2 ;;
 esac
+
+BUCKET=${CYRIS_HOSTED_BACKUP_BUCKET:?set CYRIS_HOSTED_BACKUP_BUCKET to the backup bucket\'s name}
 
 days=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["backup_days"])' "$LEGAL")
 case "$days" in

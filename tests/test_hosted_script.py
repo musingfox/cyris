@@ -12,7 +12,6 @@ import os
 import shutil
 import stat
 import subprocess
-import sys
 import tomllib
 from pathlib import Path
 
@@ -22,11 +21,16 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNT = "0123456789abcdef0123456789abcdef"
-# The operator host wrangler.hosted.toml names, where every operator route is called.
-OPERATOR_HOST = tomllib.loads((ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8"))["vars"][
-    "CYRIS_STORE_HOSTED_OPERATOR_HOST"
-]
+# The operator host .env.hosted names, where every operator route is called, and the buckets the
+# deploy renders into wrangler.hosted.toml: values of the tests' own, never the deployment's
+# (ADR-0087).
+OPERATOR_HOST = "ops.cyris.example"
 URL = f"https://{OPERATOR_HOST}"
+DEPLOY_STATE = (
+    f"CYRIS_STORE_HOSTED_OPERATOR_HOST={OPERATOR_HOST}\n"
+    "CYRIS_HOSTED_BACKUP_BUCKET=trial-backup-bucket\n"
+    "CYRIS_HOSTED_READING_BUCKET=trial-reading-bucket\n"
+)
 # The workers.dev URL an earlier deploy kept in .env.hosted, which no call goes to any more.
 STALE_URL = "https://cyris-hosted.trial.workers.dev"
 # The commit the checkout is at, and origin/main too unless a test says otherwise.
@@ -82,7 +86,7 @@ elif args[2:3] == ["deploy"]:
 # them. `status` shows no tracked change; GIT_UNTRACKED is the untracked paths the repo's
 # .gitignore does not cover; GIT_ORIGIN the sha of the fetched origin/main, which HEAD is too;
 # GIT_FETCH_FAILS makes the fetch fail.
-# `worktree add` copies the two files the deploy runs from this checkout, as a checkout of the
+# `worktree add` copies the three files the deploy runs from this checkout, as a checkout of the
 # commit would hold them. `deploy_seen` says whether wrangler had deployed when the stub ran, which
 # is how the tests check the order.
 GIT = """#!/usr/bin/env python3
@@ -96,7 +100,7 @@ with open(os.environ["GATE"], "a") as log:
     log.write(json.dumps({"cmd": "git", "args": args, "cwd": cwd, "deploy_seen": deployed}) + "\\n")
 if args[:2] == ["worktree", "add"]:
     tree = args[-2]
-    for rel in ("scripts/check.sh", "wrangler.hosted.toml"):
+    for rel in ("scripts/check.sh", "scripts/render-hosted-config.sh", "wrangler.hosted.toml"):
         os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
         shutil.copy2(os.path.join(cwd, rel), os.path.join(tree, rel))
 elif args[:2] == ["worktree", "remove"]:
@@ -295,6 +299,7 @@ def repo(tmp_path: Path) -> Path:
     for rel in (
         "scripts/hosted.sh",
         "scripts/hosted_check.py",
+        "scripts/render-hosted-config.sh",
         "wrangler.hosted.toml",
         "workers/app/src/hosted_seed.json",
         "workers/app/src/hosted_legal.json",
@@ -312,6 +317,7 @@ def repo(tmp_path: Path) -> Path:
     ):
         path.write_text(body, encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    (tmp_path / ".env.hosted").write_text(DEPLOY_STATE, encoding="utf-8")
     return tmp_path
 
 
@@ -359,15 +365,48 @@ def test_deploy_ships_the_hosted_config_without_dotenv_and_keeps_no_url(repo: Pa
         SHA[:12],
         "--message",
         f"cyris-hosted {SHA}",
+        "--var",
+        f"CYRIS_STORE_HOSTED_OPERATOR_HOST:{OPERATOR_HOST}",
         "--config",
-        "wrangler.hosted.toml",
+        "wrangler.hosted.deploy.toml",
         "--env-file",
         "/dev/null",
     ]
-    # The operator host is wrangler.hosted.toml's, so nothing of the deploy's output is kept.
+    # Nothing of the deploy's output is kept.
     state = repo / ".env.hosted"
-    assert state.read_text(encoding="utf-8") == ""
+    assert state.read_text(encoding="utf-8") == DEPLOY_STATE
     assert stat.S_IMODE(state.stat().st_mode) == 0o600
+
+
+def _rendered(template: str) -> bytes:
+    """The template as scripts/render-hosted-config.sh fills it from DEPLOY_STATE."""
+    for placeholder, value in (
+        ('pattern = "operator.example.com"', f'pattern = "{OPERATOR_HOST}"'),
+        ('bucket_name = "example-hosted-backup"', 'bucket_name = "trial-backup-bucket"'),
+        ('bucket_name = "example-hosted-reading"', 'bucket_name = "trial-reading-bucket"'),
+    ):
+        assert template.count(placeholder) == 1
+        template = template.replace(placeholder, value)
+    return template.encode("utf-8")
+
+
+def test_deploy_passes_the_pilot_tenant_with_var_only_when_the_state_file_names_one(
+    repo: Path,
+) -> None:
+    (repo / ".env.hosted").write_text(
+        f"{DEPLOY_STATE}CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT=tenant1\n", encoding="utf-8"
+    )
+
+    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
+
+    assert done.returncode == 0, done.stderr
+    [deploy] = [c["args"] for c in calls if c["args"][2] == "deploy"]
+    assert [deploy[i + 1] for i, a in enumerate(deploy) if a == "--var"] == [
+        f"CYRIS_STORE_HOSTED_OPERATOR_HOST:{OPERATOR_HOST}",
+        "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT:tenant1",
+    ]
+    rendered = tomllib.loads(_rendered((ROOT / "wrangler.hosted.toml").read_text("utf-8")).decode())
+    assert "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT" not in rendered["vars"]
 
 
 def _gate(repo: Path) -> list[dict]:
@@ -565,7 +604,7 @@ def test_nothing_of_the_operators_checkout_but_what_origin_main_holds_reaches_th
     repo = real_git_repo
     origin_sha = _git(repo, "rev-parse", "HEAD").strip()
     config = repo / "wrangler.hosted.toml"
-    origin_config = hashlib.sha256(config.read_bytes()).hexdigest()
+    origin_config = hashlib.sha256(_rendered(config.read_text(encoding="utf-8"))).hexdigest()
     _git(repo, "switch", "-q", "-c", "notes")
     (repo / "notes-committed.txt").write_text("on a branch\n", encoding="utf-8")
     _git(repo, "add", "notes-committed.txt")
@@ -696,7 +735,7 @@ def test_every_wrangler_call_reads_the_hosted_config_and_never_dotenv(
     while deploy acted as the logged-in user.
     """
     (repo / ".env").write_text("CLOUDFLARE_API_TOKEN=production-token\n", encoding="utf-8")
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     _, calls = _run(repo, args, typed)
 
@@ -705,7 +744,9 @@ def test_every_wrangler_call_reads_the_hosted_config_and_never_dotenv(
     assert any(a[2] == "whoami" for a in wrangler) is whoami
     for argv in wrangler:
         assert argv[:2] == ["x", "wrangler"], argv
-        assert argv[-4:] == ["--config", "wrangler.hosted.toml", "--env-file", "/dev/null"], argv
+        # A deploy reads the copy rendered from the hosted config (ADR-0087).
+        config = "wrangler.hosted.deploy.toml" if argv[2] == "deploy" else "wrangler.hosted.toml"
+        assert argv[-4:] == ["--config", config, "--env-file", "/dev/null"], argv
 
 
 def test_the_account_typed_is_the_one_wrangler_acts_on_whatever_the_environment_held(
@@ -718,7 +759,7 @@ def test_the_account_typed_is_the_one_wrangler_acts_on_whatever_the_environment_
 
 
 def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED)
 
@@ -754,7 +795,7 @@ def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> 
 
 def test_secrets_sets_no_backup_secret(repo: Path) -> None:
     """The daily backup writes R2 through a binding (ADR-0045): it has no credential to set."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED)
 
@@ -766,7 +807,7 @@ def test_secrets_sets_no_backup_secret(repo: Path) -> None:
 
 def test_secrets_puts_neither_host_which_wrangler_hosted_toml_sets(repo: Path) -> None:
     """The reader and operator hosts are the config's vars beside its routes, never a secret."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED)
 
@@ -779,7 +820,7 @@ def test_secrets_puts_neither_host_which_wrangler_hosted_toml_sets(repo: Path) -
 def test_restore_loads_one_export_into_a_new_id_and_register_names_it_paused(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     token = ["client-id.access", "client-SECRET"]
 
     restored, restore_calls = _run(repo, ["restore", "2026-11-22", "alpha", "alpha-copy"], token)
@@ -814,7 +855,7 @@ def test_restore_loads_one_export_into_a_new_id_and_register_names_it_paused(
 def test_restore_and_register_refuse_bad_arguments_before_asking_for_anything(
     repo: Path, args: list[str]
 ) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, [])
 
@@ -831,7 +872,7 @@ def _routes(calls: list[dict]) -> list[tuple[str, str]]:
 def test_delete_tenant_prints_what_goes_and_deletes_once_the_id_is_typed_again(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     last = {"date": "2026-11-30", "key": "2026-11-30/alpha.jsonl.gz", "purge_by": "2026-12-30"}
 
     done, calls = _run(
@@ -866,7 +907,7 @@ def test_delete_tenant_prints_what_goes_and_deletes_once_the_id_is_typed_again(
 
 @pytest.mark.parametrize("typed", ["", "Alpha", "bravo", "alpha-copy"])
 def test_delete_tenant_deletes_nothing_unless_the_same_id_is_typed(repo: Path, typed: str) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo, ["delete-tenant", "alpha"], ["client-id.access", "client-SECRET", typed]
@@ -878,7 +919,7 @@ def test_delete_tenant_deletes_nothing_unless_the_same_id_is_typed(repo: Path, t
 
 
 def test_delete_tenant_says_when_no_export_is_left_or_r2_could_not_be_read(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     typed = ["client-id.access", "client-SECRET", "alpha"]
 
     none, _ = _run(repo, ["delete-tenant", "alpha"], typed)
@@ -906,7 +947,7 @@ def test_delete_tenant_refuses_a_bad_id_before_asking_for_anything(
 
 
 def test_secrets_refuses_an_operator_webhook_that_is_not_https(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     typed = [
         ACCOUNT,
         "yes",
@@ -926,73 +967,59 @@ def test_secrets_refuses_an_operator_webhook_that_is_not_https(repo: Path) -> No
 
 
 @pytest.mark.parametrize("args", [["secrets"], ["register"], ["check"], ["spend"]])
-def test_without_the_operator_host_in_the_hosted_file_nothing_is_asked_or_called(
+def test_without_the_operator_host_in_the_state_file_nothing_is_asked_or_called(
     repo: Path, args: list[str]
 ) -> None:
-    config = repo / "wrangler.hosted.toml"
-    text = config.read_text(encoding="utf-8")
-    config.write_text(
-        "\n".join(
-            line for line in text.splitlines() if "CYRIS_STORE_HOSTED_OPERATOR_HOST" not in line
-        ),
-        encoding="utf-8",
-    )
     (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, [ACCOUNT, "yes"])
 
     assert done.returncode == 1
     assert (
-        "no CYRIS_STORE_HOSTED_OPERATOR_HOST in wrangler.hosted.toml's [vars]; "
-        "the operator routes are on that host" in done.stderr
+        "no CYRIS_STORE_HOSTED_OPERATOR_HOST in .env.hosted; the operator routes are on that host"
+        in done.stderr
     )
     assert calls == []
 
 
-# Stands in for a python3 older than 3.11: the real one, run with no tomllib to import.
-OLD_PYTHON = """#!{python}
-import os, sys
-args = sys.argv[1:]
-if args[:1] == ["-c"]:
-    args[1] = "import sys; sys.modules['tomllib'] = None\\n" + args[1]
-os.execv({python!r}, [{python!r}, *args])
-"""
-
-
-@pytest.mark.parametrize("args", [["secrets"], ["spend"]])
-def test_a_python3_without_tomllib_is_named_never_taken_for_a_missing_host(
-    repo: Path, args: list[str]
+@pytest.mark.parametrize(
+    "key",
+    [
+        "CYRIS_STORE_HOSTED_OPERATOR_HOST",
+        "CYRIS_HOSTED_BACKUP_BUCKET",
+        "CYRIS_HOSTED_READING_BUCKET",
+    ],
+)
+def test_deploy_without_a_value_it_renders_refuses_before_anything_runs(
+    repo: Path, key: str
 ) -> None:
-    old = repo / "bin" / "python3"
-    old.write_text(OLD_PYTHON.format(python=sys.executable), encoding="utf-8")
-    old.chmod(old.stat().st_mode | stat.S_IEXEC)
+    state = "".join(line + "\n" for line in DEPLOY_STATE.splitlines() if not line.startswith(key))
+    (repo / ".env.hosted").write_text(state, encoding="utf-8")
 
-    done, calls = _run(repo, args, [ACCOUNT, "yes"])
+    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
 
     assert done.returncode == 1
-    assert "needs python3 3.11 or later, for tomllib" in done.stderr
-    assert "no CYRIS_STORE_HOSTED_OPERATOR_HOST" not in done.stderr
+    assert f"refusing to deploy: no {key} in .env.hosted" in done.stderr
     assert calls == []
+    assert _gate(repo) == []
 
 
-def test_every_operator_call_goes_to_the_hosted_files_operator_host_never_a_kept_url(
+def test_every_operator_call_goes_to_the_state_files_operator_host_never_a_kept_url(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["register"], ["id.access", "SECRET"])
 
     assert done.returncode == 0, done.stderr
     urls = [c["args"][-1] for c in calls if c["cmd"] == "curl"]
-    assert urls == [
-        f"https://ops.readcyris.com/hosted/tenants/{t}/register" for t in ("alpha", "bravo")
-    ]
+    assert urls == [f"{URL}/hosted/tenants/{t}/register" for t in ("alpha", "bravo")]
 
 
 def test_check_reads_every_tenant_and_its_page_with_the_token_on_stdin_and_judges_them(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["check"], ["client-id.access", "client-SECRET"])
 
@@ -1021,7 +1048,7 @@ def test_check_leaves_no_report_or_page_behind_and_prints_each_pages_hash(
     repo: Path, failing: dict[str, str]
 ) -> None:
     """A tenant's report and page are its content: none outlives the check, pass or fail."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["check"], ["client-id.access", "client-SECRET"], **failing)
 
@@ -1037,7 +1064,7 @@ def test_check_leaves_no_report_or_page_behind_and_prints_each_pages_hash(
 
 
 def test_a_token_in_the_environment_is_used_on_stdin_without_asking(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo,
@@ -1057,7 +1084,7 @@ def test_a_token_in_the_environment_is_used_on_stdin_without_asking(repo: Path) 
 
 
 def test_a_run_names_a_period_the_worker_takes(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     refused, calls = _run(repo, ["run", "noon"], [])
     done, calls = _run(repo, ["run", "evening"], ["client-id.access", "client-SECRET"])
@@ -1072,7 +1099,7 @@ def test_a_run_names_a_period_the_worker_takes(repo: Path) -> None:
 
 def test_a_run_the_registry_queued_is_not_a_failure(repo: Path) -> None:
     """The run route answers 202: the run waits in the registry's queue (ADR-0032)."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["run", "morning"], ["client-id.access", "client-SECRET"])
 
@@ -1082,7 +1109,7 @@ def test_a_run_the_registry_queued_is_not_a_failure(repo: Path) -> None:
 
 
 def test_schedule_sets_one_tenants_schedule_encoded_with_the_token_on_stdin(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     refused, calls = _run(repo, ["schedule", "alpha", "07:00"], [])
     done, calls = _run(
@@ -1104,7 +1131,7 @@ def test_schedule_sets_one_tenants_schedule_encoded_with_the_token_on_stdin(repo
 
 def test_schedule_names_two_times_only_with_the_maximum_that_allows_them(repo: Path) -> None:
     """One time a day unless the operator allows two (ADR-0042): the maximum rides beside them."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo,
@@ -1122,7 +1149,7 @@ def test_schedule_names_two_times_only_with_the_maximum_that_allows_them(repo: P
 
 def test_spend_lists_every_tenants_month_and_budget_sets_one_allowance(repo: Path) -> None:
     """The operator's two AI-allowance routes (ADR-0038), signed in as every other call is."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     token = ["client-id.access", "client-SECRET"]
     # Refused first: the call log accumulates across runs in one repo.
     refused = [
@@ -1154,7 +1181,7 @@ def test_spend_lists_every_tenants_month_and_budget_sets_one_allowance(repo: Pat
 
 def test_poll_polls_each_seeded_tenant_with_the_token_on_stdin(repo: Path) -> None:
     """The tick's RSS poll on request, so the operator can see a buffer fill and measure one."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["poll"], ["client-id.access", "client-SECRET"])
 
@@ -1181,7 +1208,7 @@ def test_poll_polls_each_seeded_tenant_with_the_token_on_stdin(repo: Path) -> No
 def test_address_reads_rotates_or_revokes_each_tenants_newsletter_address(
     repo: Path, args: list[str], method: str, route: str
 ) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
 
@@ -1198,7 +1225,7 @@ def test_address_reads_rotates_or_revokes_each_tenants_newsletter_address(
 
 
 def test_address_refuses_a_verb_it_does_not_know_before_asking_for_anything(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["address", "delete"], [])
 
@@ -1207,7 +1234,7 @@ def test_address_refuses_a_verb_it_does_not_know_before_asking_for_anything(repo
 
 
 def test_newsletter_source_adds_one_tenants_source_with_its_query_encoded(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo,
@@ -1232,7 +1259,7 @@ def test_newsletter_source_adds_one_tenants_source_with_its_query_encoded(repo: 
 
 
 def test_newsletter_source_needs_a_tenant_a_name_and_a_sender_before_asking(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["newsletter-source", "alpha", "The Letter"], [])
 
@@ -1242,7 +1269,7 @@ def test_newsletter_source_needs_a_tenant_a_name_and_a_sender_before_asking(repo
 
 def test_register_registers_each_seeded_tenant_with_the_token_on_stdin(repo: Path) -> None:
     """The seed route seeds only a registered tenant, so the runbook registers both first."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["register"], ["client-id.access", "client-SECRET"])
 
@@ -1272,7 +1299,7 @@ def test_a_tenant_that_never_answers_fails_alone_and_the_next_is_still_asked(
     repo: Path, args: list[str], route: str
 ) -> None:
     """A curl that gets no answer writes no file: the loop must not end on it, nor pass."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"], UNREACHABLE="alpha")
 
@@ -1293,7 +1320,7 @@ def test_a_tenant_that_never_answers_fails_alone_and_the_next_is_still_asked(
 
 
 def test_a_tenant_with_an_issue_whose_page_answers_404_fails_the_check(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["check"], ["client-id.access", "client-SECRET"], NO_PAGE="bravo")
 
@@ -1304,7 +1331,7 @@ def test_a_tenant_with_an_issue_whose_page_answers_404_fails_the_check(repo: Pat
 
 
 def test_check_still_judges_the_reports_that_came_back(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["check"], ["client-id.access", "client-SECRET"], UNREACHABLE="bravo")
 
@@ -1314,7 +1341,7 @@ def test_check_still_judges_the_reports_that_came_back(repo: Path) -> None:
 
 
 def _check(repo: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[dict]]:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     return _run(repo, ["check"], ["client-id.access", "client-SECRET"], **env)
 
 
@@ -1434,7 +1461,7 @@ def test_invite_and_revoke_send_the_address_in_a_json_body_on_stdin(
     repo: Path, action: str
 ) -> None:
     """The address goes in the body, so it is in no URL the Worker's logs keep, and no argv."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo, [action, "alpha", 'ana"q@example.com'], ["client-id.access", "client-SECRET"]
@@ -1463,7 +1490,7 @@ def test_an_invite_with_no_tenant_sends_the_address_in_a_json_body_on_stdin(
 ) -> None:
     """A new reader is invited by address alone; their first sign-in makes their tenant
     (ADR-0064). The address goes in the body, as a tenant's invite sends it."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
 
@@ -1476,7 +1503,7 @@ def test_an_invite_with_no_tenant_sends_the_address_in_a_json_body_on_stdin(
 
 
 def test_invites_lists_the_addresses_invited_with_no_tenant(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["invites"], ["client-id.access", "client-SECRET"])
     missing = [_run(repo, args, [])[0] for args in (["invite"], ["revoke-invite"])]
@@ -1491,7 +1518,7 @@ def test_invites_lists_the_addresses_invited_with_no_tenant(repo: Path) -> None:
 
 
 def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["members", "bravo"], ["client-id.access", "client-SECRET"])
     missing = [_run(repo, args, [])[0] for args in (["invite", "alpha"], ["revoke"], ["members"])]
@@ -1539,7 +1566,7 @@ def test_no_subcommand_leaves_an_operator_answer_in_the_temp_directory(
 ) -> None:
     """An answer names readers' addresses (invite, members, waitlist) and tenants' content: it is
     on this machine only while the script runs, whether the route answered or not."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
 
@@ -1548,7 +1575,7 @@ def test_no_subcommand_leaves_an_operator_answer_in_the_temp_directory(
 
 
 def test_a_failed_route_leaves_no_answer_behind_either(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     done, _ = _run(
         repo, ["members", "alpha"], ["client-id.access", "client-SECRET"], UNREACHABLE="alpha"
@@ -1561,7 +1588,7 @@ def test_a_failed_route_leaves_no_answer_behind_either(repo: Path) -> None:
 def test_audit_lists_one_tenants_records_with_a_get_and_refuses_any_other_id(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     refused = [_run(repo, ["audit", *tenant], []) for tenant in ([], ["bravo/../alpha"], ["a?x"])]
     done, calls = _run(repo, ["audit", "bravo"], ["client-id.access", "client-SECRET"])
@@ -1584,7 +1611,7 @@ def test_mcp_token_and_revoke_post_one_tenants_route_and_refuse_any_other_id(
     """A tenant's MCP token is made by the Worker and shown once, in the answer to mcp-token, with
     the command its reader connects Claude Code with; no copy of it stays on this machine
     (ADR-0067)."""
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     refused = [_run(repo, [action, *tenant], []) for tenant in ([], ["bravo/../alpha"], ["a?x"])]
     done, calls = _run(repo, [action, "alpha"], ["client-id.access", "client-SECRET"])
@@ -1628,7 +1655,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
             (["members"], "members TENANT"),
         )
     }
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     checked, calls = _run(repo, ["check"], ["client-id.access", "client-SECRET"], FULL_REPORT="1")
 
     assert usage.returncode == 2
@@ -1716,7 +1743,7 @@ def test_nothing_is_done_to_the_account_dotenv_names_until_yes(repo: Path) -> No
 
 def test_secrets_takes_the_account_from_dotenv_and_still_asks_for_yes(repo: Path) -> None:
     (repo / ".env").write_text(f"CLOUDFLARE_ACCOUNT_ID={ACCOUNT}\n", encoding="utf-8")
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED[1:])
 
@@ -1787,7 +1814,7 @@ def test_the_environments_account_never_picks_the_account(repo: Path) -> None:
 
 
 STATE_TOKEN = (
-    f"HOSTED_URL={STALE_URL}\n"
+    f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n"
     "CYRIS_ACCESS_CLIENT_ID=state-id.access\n"
     "CYRIS_ACCESS_CLIENT_SECRET=state-SECRET\n"
 )
@@ -1834,7 +1861,9 @@ def test_a_token_in_the_environment_wins_over_the_state_files(repo: Path) -> Non
     ["CYRIS_ACCESS_CLIENT_ID=state-id.access\n", "CYRIS_ACCESS_CLIENT_SECRET=state-SECRET\n"],
 )
 def test_half_a_token_in_the_state_file_is_not_mixed_with_one_typed(repo: Path, half: str) -> None:
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n{half}", encoding="utf-8")
+    (repo / ".env.hosted").write_text(
+        f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n{half}", encoding="utf-8"
+    )
 
     done, calls = _run(repo, ["spend"], ["typed-id.access", "typed-SECRET"])
 
@@ -1846,7 +1875,7 @@ def test_half_a_token_in_the_state_file_is_not_mixed_with_one_typed(repo: Path, 
 
 def test_deploy_leaves_the_state_file_as_it_was_but_for_its_mode(repo: Path) -> None:
     state = repo / ".env.hosted"
-    kept = "HOSTED_URL=https://old.example\nCYRIS_ACCESS_CLIENT_ID=state-id.access\n"
+    kept = f"{DEPLOY_STATE}HOSTED_URL=https://old.example\nCYRIS_ACCESS_CLIENT_ID=state-id.access\n"
     state.write_text(kept, encoding="utf-8")
     state.chmod(0o644)
 
@@ -1879,7 +1908,9 @@ def _secrets(
 ) -> tuple[subprocess.CompletedProcess, dict[str, str], list[dict]]:
     """Run `secrets` with the account in `.env`, and what it put by name."""
     (repo / ".env").write_text(f"CLOUDFLARE_ACCOUNT_ID={ACCOUNT}\n", encoding="utf-8")
-    (repo / ".env.hosted").write_text(f"HOSTED_URL={STALE_URL}\n{state}", encoding="utf-8")
+    (repo / ".env.hosted").write_text(
+        f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n{state}", encoding="utf-8"
+    )
     done, calls = _run(repo, ["secrets"], ["yes", *typed], **env)
     puts = {c["args"][4]: c["stdin"] for c in calls if c["args"][2:4] == ["secret", "put"]}
     return done, puts, calls
@@ -1997,6 +2028,7 @@ def test_typed_values_are_kept_in_the_state_file_when_the_owner_says_so(repo: Pa
     state = repo / ".env.hosted"
     kept = dict(line.split("=", 1) for line in state.read_text(encoding="utf-8").splitlines())
     assert kept == {
+        **dict(line.split("=", 1) for line in DEPLOY_STATE.splitlines()),
         "HOSTED_URL": STALE_URL,
         "CYRIS_ACCESS_CLIENT_ID": "state-id.access",
         **VALUES,
@@ -2014,7 +2046,9 @@ def test_typed_values_are_not_kept_unless_the_owner_says_so(repo: Path, answer: 
     done, _, _ = _secrets(repo, [*SECRETS_TYPED[2:], answer])
 
     assert done.returncode == 0, done.stderr
-    assert (repo / ".env.hosted").read_text(encoding="utf-8") == f"HOSTED_URL={STALE_URL}\n"
+    assert (repo / ".env.hosted").read_text(
+        encoding="utf-8"
+    ) == f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n"
 
 
 def test_only_what_was_typed_is_offered_for_saving(repo: Path) -> None:
@@ -2274,7 +2308,7 @@ def test_service_tokens_that_cf_cannot_list_cost_only_the_client_id(repo: Path) 
 
 def _spend_token(repo: Path, state: str) -> str:
     """The curl config a `spend` sent, signed in with whatever the state file said."""
-    (repo / ".env.hosted").write_text(state, encoding="utf-8")
+    (repo / ".env.hosted").write_text(DEPLOY_STATE + state, encoding="utf-8")
     done, calls = _run(repo, ["spend"], [])
     assert done.returncode == 0, done.stderr
     [curl] = [c for c in calls if c["cmd"] == "curl"]
@@ -2327,7 +2361,7 @@ def test_a_saved_value_ending_in_equals_is_put_whole_on_the_next_run(repo: Path)
 def test_a_hand_edited_value_is_read_as_a_dotenv_file_would(
     repo: Path, written: str, read: str
 ) -> None:
-    state = (
+    state = DEPLOY_STATE.replace("\n", "\r\n") + (
         f"HOSTED_URL={STALE_URL}\r\n"
         f"CYRIS_ACCESS_CLIENT_ID={written}\r\n"
         "CYRIS_ACCESS_CLIENT_SECRET=secret-value\r\n"
@@ -2393,7 +2427,9 @@ def test_the_temp_state_file_is_mode_600_before_a_secret_is_written_into_it(
     grep.write_text(GREP, encoding="utf-8")
     grep.chmod(grep.stat().st_mode | stat.S_IEXEC)
     state = repo / ".env.hosted"
-    state.write_text("HOSTED_URL=http://old\nANTHROPIC_API_KEY=sk-ant-SECRET\n", encoding="utf-8")
+    state.write_text(
+        f"{DEPLOY_STATE}HOSTED_URL=http://old\nANTHROPIC_API_KEY=sk-ant-SECRET\n", encoding="utf-8"
+    )
     if stale:
         # A temp file an earlier, killed run left, which a redirect would write into at its mode.
         (repo / ".env.hosted.new").write_text("stale\n", encoding="utf-8")

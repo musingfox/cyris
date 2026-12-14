@@ -67,11 +67,16 @@ Every command runs, as pasted, from the root of a checkout of this repository. `
 
 The secrets are read without echo, a saved one is shown only as its first four characters, and
 they reach wrangler and curl on stdin, never on a command line. `.env.hosted`, which is
-gitignored and has mode 600, is the script's one state file. It holds no host: the Worker's two
-hosts are `wrangler.hosted.toml`'s vars, `CYRIS_STORE_HOSTED_READER_HOST` (`app.readcyris.com`,
-where readers sign in and read) and `CYRIS_STORE_HOSTED_OPERATOR_HOST` (`ops.readcyris.com`, the
-operator's routes alone), and the script calls every operator route on the operator host it reads
-there, so you never type one. Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the same for the operator
+gitignored and has mode 600, is the script's one state file. The Worker's two hosts are
+`CYRIS_STORE_HOSTED_READER_HOST` (`app.readcyris.com`, where readers sign in and read), a var of
+`wrangler.hosted.toml`, and `CYRIS_STORE_HOSTED_OPERATOR_HOST` (the operator's routes alone), for
+which `wrangler.hosted.toml` holds only the placeholder `operator.example.com`
+([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)).
+Write the operator host into `.env.hosted` as `CYRIS_STORE_HOSTED_OPERATOR_HOST=<host>`, with
+the two buckets of step 1, `CYRIS_HOSTED_BACKUP_BUCKET` and `CYRIS_HOSTED_READING_BUCKET`, and,
+while the issue mail is tried, `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`. The script calls every
+operator route on the operator host it reads there, and refuses a command that needs it when it is
+missing. Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the same for the operator
 host. The file may hold the values the script would otherwise ask for again: only the keys
 `STATE_KEYS` in `scripts/hosted.sh` lists, read by name and never sourced (the line format is in
 that script's header). `secrets` offers to write what you typed into it.
@@ -260,9 +265,18 @@ acts as, since none of them reads `.env`.
 After the first setup, the release workflow can deploy it too: run "Release container image" with
 `hosted` ticked and approve the `production` environment. It needs the secret
 `CLOUDFLARE_HOSTED_TOKEN` there
-([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)).
+([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)), and the values
+`.env.hosted` holds for `scripts/hosted.sh`, as secrets of the same environment under the same
+names: `CYRIS_STORE_HOSTED_OPERATOR_HOST`, `CYRIS_HOSTED_BACKUP_BUCKET`,
+`CYRIS_HOSTED_READING_BUCKET` and, only while the issue mail is tried,
+`CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`. Both deploys render `wrangler.hosted.deploy.toml` from
+`wrangler.hosted.toml` with `scripts/render-hosted-config.sh`, which refuses an empty value or a
+placeholder, and pass the operator host and the pilot tenant with wrangler's `--var`
+([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)).
 
-The Worker binds two R2 buckets (`BACKUP` and `READING` in `wrangler.hosted.toml`): the one its
+The Worker binds two R2 buckets (`BACKUP` and `READING` in `wrangler.hosted.toml`, whose names
+there are placeholders: the deploy fills in `CYRIS_HOSTED_BACKUP_BUCKET` and
+`CYRIS_HOSTED_READING_BUCKET` from `.env.hosted` or the `production` environment): the one its
 daily backup writes to, and the one its daily copy of readings writes to (step 11.6). A deploy that
 binds a bucket the account does not have fails, and `scripts/hosted.sh deploy` creates neither.
 Create both once, on the trial account, before the first deploy (step 11 sets the backup bucket's
@@ -652,9 +666,11 @@ the secret (step 3). Any other refused call is a container doing what its run do
 
 A hosted issue is mailed to its tenant's readers by the Worker, not the container
 ([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). While it is tried,
-only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names in
-`wrangler.hosted.toml`'s vars, which ships commented out, so no tenant is. Name your own tenant
-there before the deploy that tries it. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
+only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names. The deploy
+passes it with `--var` only when it is set, in `.env.hosted` for `scripts/hosted.sh` or as a
+secret of the `production` environment for the release workflow, and `wrangler.hosted.toml`
+never sets it, so by default no tenant is. Name your own tenant there before the deploy that tries
+it. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
 name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars, through its own
 `ISSUE_MAIL` binding, whose `allowed_sender_addresses` names that address alone. The wizard's
 waiting page promises the mail by the same check (`receivesIssueMail` in `hosted_issue_mail.js`),
@@ -2079,7 +2095,7 @@ Create the bucket (step 1) and give it a rule that deletes every object `backup_
 upload ([object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)):
 
 ```bash
-CLOUDFLARE_ACCOUNT_ID=<trial account id> scripts/r2_backup_lifecycle.sh
+CLOUDFLARE_ACCOUNT_ID=<trial account id> CYRIS_HOSTED_BACKUP_BUCKET=<backup bucket> scripts/r2_backup_lifecycle.sh
 ```
 
 `scripts/r2_backup_lifecycle.sh --dry-run` prints the wrangler command and runs nothing. The rule's
@@ -2223,7 +2239,7 @@ new credential. Like 11.2's reads, the audit log does not record it (ADR-0056), 
 policy says so.
 
 ```bash
-CLOUDFLARE_ACCOUNT_ID=<trial account id> uv run python scripts/pull_hosted_backup.py [DEST]
+CLOUDFLARE_ACCOUNT_ID=<trial account id> CYRIS_HOSTED_BACKUP_BUCKET=<backup bucket> uv run python scripts/pull_hosted_backup.py [DEST]
 ```
 
 DEST defaults to `~/cyris-hosted-backup`, one folder per UTC date holding that day's
@@ -2306,8 +2322,8 @@ On Linux a failed run leaves the unit `failed` (`Result=exit-code`, `ExecMainSta
 `FAILED: <why>` line is in the journal.
 
 **The LaunchAgent (Mac).** Save this as `~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist`,
-with `YOU`, the clone's path, the account id and the paths `which uv bun` prints put in. launchd
-expands neither `~` nor `$HOME`, so every path is absolute:
+with `YOU`, the clone's path, the account id, the backup bucket's name and the paths `which uv bun`
+prints put in. launchd expands neither `~` nor `$HOME`, so every path is absolute:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -2329,6 +2345,8 @@ expands neither `~` nor `$HOME`, so every path is absolute:
   <dict>
     <key>CLOUDFLARE_ACCOUNT_ID</key>
     <string>TRIAL_ACCOUNT_ID</string>
+    <key>CYRIS_HOSTED_BACKUP_BUCKET</key>
+    <string>BACKUP_BUCKET</string>
     <key>PATH</key>
     <string>/Users/YOU/.bun/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
@@ -2373,7 +2391,8 @@ was run when this was written: the script's tests mock R2 and the Mac's tools, s
 run's line, and that `tmutil isexcluded ~/cyris-hosted-backup` says `[Excluded]`.
 
 **The systemd timer (Linux).** Save this as `~/.config/systemd/user/cyris-hosted-backup-pull.service`,
-with `YOU`, the clone's path, the account id and the directories `which uv bun` prints put in.
+with `YOU`, the clone's path, the account id, the backup bucket's name and the directories
+`which uv bun` prints put in.
 systemd expands neither `~` nor `$HOME` in `WorkingDirectory`, `Environment` or an absolute
 `ExecStart`, so every path is absolute:
 
@@ -2385,6 +2404,7 @@ Description=Pull the hosted backups from R2 to this machine
 Type=oneshot
 WorkingDirectory=/home/YOU/src/cyris
 Environment=CLOUDFLARE_ACCOUNT_ID=TRIAL_ACCOUNT_ID
+Environment=CYRIS_HOSTED_BACKUP_BUCKET=BACKUP_BUCKET
 Environment=PATH=/home/YOU/.bun/bin:/home/YOU/.local/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=/home/YOU/.local/bin/uv run python scripts/pull_hosted_backup.py
 ```

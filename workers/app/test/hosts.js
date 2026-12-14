@@ -3,7 +3,8 @@
 export const READER = "app.cyris.example";
 export const OPERATOR = "ops.cyris.example";
 
-// The vars wrangler.hosted.toml sets, under the names the Worker reads.
+// The vars the hosted deploy sets, under the names the Worker reads: wrangler.hosted.toml the reader
+// host's, and the deploy's --var the operator host's (ADR-0087).
 export const HOSTS = { CYRIS_STORE_HOSTED_READER_HOST: READER, CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR };
 
 // The origin a request for `path` goes to: the operator host for a /hosted/ route, the reader host
