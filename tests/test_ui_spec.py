@@ -35,7 +35,7 @@ from css_rules import (
 )
 
 import cyris.entrypoints
-from cyris.adapters.output.email_digest import LIGHT_PALETTE, tokens
+from cyris.adapters.output.email_digest import LIGHT_PALETTE, render_digest_email, tokens
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
@@ -942,10 +942,21 @@ RAISED_SURFACES = {
 }
 
 
+# The tour pointer's two glows (spec §1 principle 2, §4 tour pointer; owner, 2026-12-13), each its
+# token on its own rule, and nowhere else.
+TOUR_GLOWS = frozenset(
+    {
+        (".tour-glow-explained", "box-shadow: var(--glow-tour-explained)"),
+        (".tour-glow-control", "box-shadow: var(--glow-tour-control)"),
+    }
+)
+
+
 def _shadow_exemptions(page: str) -> frozenset[tuple[str, str]]:
     raised = {(selector, CARD_SHADOW) for selector in RAISED_SURFACES[page]}
     hover = DIGEST_HOVER_GLOW if page == "digest" else frozenset()
-    return frozenset({PRIMARY_GLOW} | raised) | hover
+    tour = TOUR_GLOWS if page == "tour.css" else frozenset()
+    return frozenset({PRIMARY_GLOW} | raised) | hover | tour
 
 
 @pytest.mark.parametrize("page", sorted(RAISED_SURFACES))
@@ -956,6 +967,121 @@ def test_only_a_raised_surface_the_primary_button_and_the_hover_focus_cast_a_sha
     digest's hover focus, and a raised card is one of RAISED_SURFACES."""
     source = _source(page)
     assert box_shadows(source, _shadow_exemptions(page)) + gradient_glows(source) == []
+
+
+def test_only_the_tours_raised_surfaces_cast_the_card_shadow() -> None:
+    """The coach and the demo link's line, and nothing else of the tour, are raised (§1.2)."""
+    cast = {
+        key
+        for key, declarations in parse_style_block(f"<style>{_source('tour.css')}</style>").items()
+        if CARD_SHADOW in declarations
+    }
+    assert cast == RAISED_SURFACES["tour.css"]
+
+
+_SHADOW_PROPS = ("box-shadow", "text-shadow", "filter", "-webkit-filter")
+_SOFT_RING = re.compile(r"(?:^|,)\s*(?:inset\s+)?0\s+0\s+0\s")
+
+
+def _tour_glows_off_token(css: str, js: str) -> list[str]:
+    """What lights the tour other than its two glow tokens on their own rules: another shadow, a
+    drop-shadow, or a shadow or filter its script writes."""
+    found = [
+        f"{key} | {declaration}"
+        for key, declarations in parse_style_block(f"<style>{css}</style>").items()
+        for declaration in declarations
+        if declaration.split(":", 1)[0].strip() in _SHADOW_PROPS and "drop-shadow" in declaration
+    ]
+    found += box_shadows(
+        css, frozenset({(s, CARD_SHADOW) for s in RAISED_SURFACES["tour.css"]}) | TOUR_GLOWS
+    )
+    found += re.findall(r"style\.(?:boxShadow|textShadow|filter)\b|drop-shadow|box-shadow", js)
+    return found
+
+
+def test_the_tour_glows_only_through_its_tokens() -> None:
+    """Spec §1 principle 2 and §4 tour pointer: the pointer is lit by `--glow-tour-explained` and
+    `--glow-tour-control` alone, declared with the other tokens, and soft: no unblurred ring that
+    reads as an outline."""
+    js = (STYLE.parent / "tour.js").read_text() + (STYLE.parent / "tour_route.js").read_text()
+    assert _tour_glows_off_token(_source("tour.css"), js) == []
+    # A halo, not a frame: each glow fills its own box from the accent, so its light has no hollow
+    # middle and no band where it starts.
+    rules = parse_style_block(f"<style>{_source('tour.css')}</style>")
+    for selector, _ in TOUR_GLOWS:
+        fills = [d for d in rules[selector] if d.startswith("background:")]
+        assert len(fills) == 1 and "var(--accent)" in fills[0], selector
+    token_sources = (_render_partial("_tokens.css.j2"), STYLE.read_text())
+    for source in token_sources:
+        declared = dict(
+            d.split(":", 1)
+            for d in parse_style_block(f"<style>{source}</style>")[":root"]
+            if d.startswith("--glow-tour-")
+        )
+        assert set(declared) == {"--glow-tour-explained", "--glow-tour-control"}
+        for name, value in declared.items():
+            assert "var(--accent)" in value, name
+            assert not _SOFT_RING.search(value.strip()), f"{name} draws a hard ring: {value}"
+
+
+@pytest.mark.parametrize(
+    ("css", "js", "reported"),
+    [
+        (".tour-glow-explained{box-shadow:var(--glow-tour-explained)}", "", 0),
+        (".tour-glow-explained{box-shadow:0 0 18px 4px var(--accent)}", "", 1),
+        (".tour-glow{box-shadow:var(--glow-tour-control)}", "", 1),
+        (".tour-line{filter:drop-shadow(0 0 4px var(--accent))}", "", 1),
+        (".tour-line{filter:blur(.4px)}", "", 0),
+        ("", "glow.style.boxShadow = x;", 1),
+        ("", "lines.filter(Boolean);", 0),
+    ],
+)
+def test_a_tour_glow_off_its_tokens_is_reported(css: str, js: str, reported: int) -> None:
+    assert len(_tour_glows_off_token(css, js)) == reported
+
+
+# Spec §4 Interaction, the tour's exception (owner, 2026-12-13): the tour moves by script, through
+# the Web Animations API, and under reduced motion not at all.
+_CSS_MOTION = re.compile(
+    r"@keyframes|\banimation(?:-[\w-]+)?\s*:|\btransition(?:-[\w-]+)?\s*:[^;}]*transform"
+)
+_ANIMATE_CALL = re.compile(r"\.animate\(")
+
+
+def _tour_motion_off_script(css: str, js: str) -> list[str]:
+    """What moves the tour outside its one script door: CSS motion, or an animation started
+    anywhere but the reduced-motion-guarded `play`."""
+    found = _CSS_MOTION.findall(css)
+    play = re.search(r"const play = \([^)]*\) =>\s*reduced\.matches \? null : node\.animate\(", js)
+    if not play or 'matchMedia("(prefers-reduced-motion: reduce)")' not in js:
+        found.append("no reduced-motion guarded play")
+    found += [m.group() for m in _ANIMATE_CALL.finditer(js)][1:]
+    return found
+
+
+def test_the_tour_moves_only_by_script() -> None:
+    js = (STYLE.parent / "tour.js").read_text()
+    assert _tour_motion_off_script(_source("tour.css"), js) == []
+    assert off_spec_transitions(_source("tour.css")) == []
+
+
+@pytest.mark.parametrize(
+    ("css", "js", "reported"),
+    [
+        (".x{animation:glow 2s}", "", 1),
+        ("@keyframes glow{to{opacity:1}}", "", 1),
+        (".x{transition:transform .2s}", "", 1),
+        ("", "const play = (node) => node.animate([]);", 1),
+        ("", "node.animate([]); node.animate([]);", 2),
+    ],
+)
+def test_tour_motion_outside_its_script_is_reported(css: str, js: str, reported: int) -> None:
+    guarded = (
+        'const reduced = matchMedia("(prefers-reduced-motion: reduce)");\n'
+        "const play = (node, frames) => reduced.matches ? null : node.animate(frames);\n"
+    )
+    script = js if "const play" in js else guarded + js
+    assert len(_tour_motion_off_script(css, script)) == reported
 
 
 def test_a_resting_card_with_the_card_shadow_is_reported() -> None:
@@ -1147,11 +1273,64 @@ def test_every_item_title_takes_the_title_role_from_one_rule() -> None:
 def test_every_meta_row_is_one_base_rule() -> None:
     digest = _parsed("digest")
     # A sand card pins its meta row to the bottom, and nothing more (spec section 6).
-    assert sorted(key for key in digest if ".meta" in key) == [".meta", ".news-cluster > .meta"]
+    assert sorted(key for key in digest if ".meta" in key) == [
+        ".meta",
+        ".news-cluster > .meta",
+        LABEL_IN_CHINESE.replace(".label", ".meta"),
+    ]
     assert digest[".news-cluster > .meta"] == {"margin-top: auto"}
     layout = {"display: flex", "flex-wrap: wrap", "align-items: center", "gap: var(--s-3)"}
-    # A meta row speaks in the one label voice, so its type is the .label rule's, exactly.
+    # A meta row speaks in the one label voice, so its type is the .label rule's, exactly, in
+    # either tracking.
     assert digest[".meta"] == layout | digest[".label"]
+    assert digest[LABEL_IN_CHINESE.replace(".label", ".meta")] == digest[LABEL_IN_CHINESE]
+
+
+# Spec section 3, the label row (owner, 2026-12-13): Traditional Chinese tracks the label role at
+# 0.04em, by the page's language, everywhere the role is drawn.
+LABEL_IN_CHINESE = 'html[lang^="zh"] .label'
+LABEL_TRACKING = {"en": ".1em", "zh-Hant": ".04em"}
+
+
+@pytest.mark.parametrize("source", ["_components.css.j2", "style.css"])
+def test_the_label_role_tracks_traditional_chinese_tighter(source: str) -> None:
+    rules = _button_rules(source)
+    # The label role, and the state text it speaks a state in (spec §4 state text).
+    for selector in (".label", ".state"):
+        assert "letter-spacing: .1em" in rules[selector]
+        assert rules[LABEL_IN_CHINESE.replace(".label", selector)] == {"letter-spacing: .04em"}
+
+
+def test_the_raw_pages_states_track_as_the_label_role() -> None:
+    """The raw page's state badges take the shared rule, so a zh-Hant page tracks them at 0.04em."""
+    rules = _parsed("raw")
+    assert rules[LABEL_IN_CHINESE.replace(".label", ".state")] == {"letter-spacing: .04em"}
+
+
+def test_the_interest_tables_labels_track_as_the_label_role() -> None:
+    rules = parse_style_block(_source("interest"))
+    assert rules['html[lang^="zh"] .panel > table th, html[lang^="zh"] .graph-tip-data'] == {
+        "letter-spacing: .04em"
+    }
+
+
+def _email_in(tag: str) -> str:
+    content = DigestContent(
+        date="2026-01-02",
+        period="morning",
+        sources_processed=0,
+        articles_received=0,
+        articles_included=0,
+        output_language=tag,
+    )
+    return render_digest_email(content)
+
+
+@pytest.mark.parametrize("tag", sorted(LABEL_TRACKING))
+def test_the_mails_labels_track_by_its_language_by_value(tag: str) -> None:
+    """A mail client drops a rule keyed on `<html lang>`, so the mail writes it by value."""
+    rules = parse_style_block(_email_in(tag))
+    assert f"letter-spacing: {LABEL_TRACKING[tag]}" in rules[".brand, .section-tag, .meta"]
 
 
 def test_the_masthead_takes_the_digest_head_rules() -> None:
@@ -1903,8 +2082,11 @@ def _website_tokens(selector: str) -> dict[str, str]:
 def test_the_websites_dark_tokens_are_the_page_tokens() -> None:
     page = {k: canonical_colour(v) for k, v in tokens().items()}
     # The logo mark's two tokens are the landing page's alone (ui-language.md §2), and so is
-    # its serif stack: the app pages no longer have one.
-    expected = page | {"iris": "#c6ff3d", "iris-plate": "#07070a"}
+    # its serif stack: the app pages no longer have one. The tour pointer's two glows are the
+    # tour's alone (§1 principle 2): the landing page draws no tour.
+    tour_only = {"glow-tour-explained", "glow-tour-control"}
+    expected = {k: v for k, v in page.items() if k not in tour_only}
+    expected |= {"iris": "#c6ff3d", "iris-plate": "#07070a"}
     website = _website_tokens(":root")
     assert website.pop("font-serif").startswith("'instrumentserif'")
     assert website == expected

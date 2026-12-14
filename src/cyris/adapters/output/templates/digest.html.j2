@@ -123,6 +123,8 @@
             letter-spacing: .1em;
             color: var(--text-dim);
         }
+        /* The label role's tighter tracking for Han (spec §3), as the shared .label takes it. */
+        html[lang^="zh"] .meta { letter-spacing: .04em; }
 
         /* The original link is a 44px box, its glyph centred: a centred tap area
            would reach over the source names and votes beside it (spec section 4). */
