@@ -8,8 +8,9 @@ The issue is `src/cyris/tour_issue.json`, drawn by `HtmlDigestWriter.render` as 
 page with the reader site's links. The tour is added to the drawn page here, and only here: its
 stylesheet, the stand-in for the routes the page calls (`static/tour_stub.js`) and its one page
 script (`static/tour_digest.js`), with the catalog file that script words from, the notice shown
-when that file fails to load, and the invented next issue the vote step's explainer replays, as data
-the script reads (`next_issue` in the demo issue). No template names the tour, so no issue a run
+when that file fails to load, and the invented next issue the vote step's explainer replays and
+chapter 3's invented chat, as data the script reads (`next_issue` and `ai_chat` in the demo
+issue). No template names the tour, so no issue a run
 writes carries it (`tests/test_html_digest.py`).
 
 The settings page is the one the hosted Worker serves at `/settings`, built by the same script; the
@@ -175,11 +176,34 @@ def _next_issue(tag: str) -> dict:
     return next_issue
 
 
+def _ai_chat(tag: str) -> dict:
+    """Chapter 3's invented chat in catalog `tag`, each item an answer cites a Topics card of the
+    issue: the tour lights that card's title, and an index past the cards would light nothing."""
+    chat = _data()["issues"][tag]["ai_chat"]
+    cards = len(_data()["issues"][tag]["topics"])
+    cited = [(f"digest.cites[{i}]", c["topic"]) for i, c in enumerate(chat["digest"]["cites"])]
+    for where, topic in [*cited, ("history.topic", chat["history"]["topic"])]:
+        if type(topic) is not int or not 0 <= topic < cards:
+            raise ValueError(
+                f"{TOUR_ISSUE.name}: issues.{tag}.ai_chat.{where} is {topic!r}, "
+                f"not the index of one of its {cards} Topics cards"
+            )
+    return chat
+
+
 def _tour_data(tag: str) -> str:
     """What the tour reads of the demo issue beyond the page: the invented next issue its vote
-    step's explainer replays. JSON a script element holds and nothing runs, so the page's policy
+    step's explainer replays, and chapter 3's invented chat and the address its simulated consent
+    screen is signed in as. JSON a script element holds and nothing runs, so the page's policy
     needs no hash for it; a `<` is escaped so no text in it can close the element."""
-    return _island({"page": "digest", "next_issue": _next_issue(tag)})
+    return _island(
+        {
+            "page": "digest",
+            "next_issue": _next_issue(tag),
+            "ai_chat": _ai_chat(tag),
+            "reader_email": _data()["reader_email"],
+        }
+    )
 
 
 def _island(data: dict) -> str:
