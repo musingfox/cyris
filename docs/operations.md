@@ -80,7 +80,8 @@ On a fork they need, under Settings → Secrets and variables → Actions (or in
 `production` environments the jobs name, which GitHub creates on first use. An environment's
 secret reaches only the jobs that name it: `release` needs `CLOUDFLARE_ACCOUNT_ID` and
 `CLOUDFLARE_CONTAINERS_TOKEN`, and `production` needs those, `CYRIS_DEPLOYMENT_URL` and the two
-Access secrets). Every one is a secret, the account id and the URL included: on a public
+Access secrets, and for the `hosted` job `CLOUDFLARE_HOSTED_TOKEN` and the hosted Worker's four
+values below). Every one is a secret, the account id and the URL included: on a public
 repository anyone can read a run's log, and GitHub masks secrets there but prints variables
 ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)):
 
@@ -91,6 +92,10 @@ repository anyone can read a run's log, and GitHub masks secrets there but print
 | Secret | `CYRIS_DEPLOYMENT_URL` | The app Worker's `workers.dev` URL, for the deploy's check that production serves the new image |
 | Secret | `CYRIS_ACCESS_CLIENT_ID` | The Client ID of an Access service token; the deploy's `verify` step sends it as `CF-Access-Client-Id` |
 | Secret | `CYRIS_ACCESS_CLIENT_SECRET` | The Client Secret of the same service token, sent as `CF-Access-Client-Secret` |
+| Secret | `CYRIS_STORE_HOSTED_OPERATOR_HOST` | The hosted Worker's operator host: its route, and the var the deploy passes with `--var` |
+| Secret | `CYRIS_HOSTED_BACKUP_BUCKET` | The R2 bucket the hosted Worker's `BACKUP` binding writes the daily backup to |
+| Secret | `CYRIS_HOSTED_READING_BUCKET` | The R2 bucket the hosted Worker's `READING` binding writes the daily copy of readings to |
+| Secret | `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` | Optional: the one tenant whose readers are mailed each issue; unset, none is |
 
 `CLOUDFLARE_CONTAINERS_TOKEN` is for CI only and never enters the container. After `wrangler deploy`, the deploy workflow waits six minutes, reads `/api/build` at `CYRIS_DEPLOYMENT_URL` with the service token and fails unless `/api/build` names the commit baked into the deployed image; it asks once more after another six minutes before giving up.
 

@@ -10,8 +10,12 @@
 # 10; .git/info/exclude and a global excludes file do not count, since the image build copies those
 # files), or if its HEAD moved, since check.sh may have changed either. Only then does it run
 # wrangler deploy there, with the commit's full sha in --message and its first 12 characters in
-# --tag, which `wrangler deployments list` shows. There is no flag, variable or switch that skips
-# any of it.
+# --tag, which `wrangler deployments list` shows. wrangler.hosted.toml is a template (ADR-0087): the
+# deploy renders wrangler.hosted.deploy.toml there with scripts/render-hosted-config.sh from
+# .env.hosted's CYRIS_STORE_HOSTED_OPERATOR_HOST, CYRIS_HOSTED_BACKUP_BUCKET and
+# CYRIS_HOSTED_READING_BUCKET, refusing before anything else when one is missing, and passes the
+# operator host, and CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT when that is set, with --var. There is no
+# flag, variable or switch that skips any of it.
 #
 # The account is the CLOUDFLARE_ACCOUNT_ID line of the repo's .env, parsed out alone: the file is
 # never sourced, and no other key of it, above all production's CLOUDFLARE_API_TOKEN, reaches
@@ -20,7 +24,7 @@
 # nothing until you type "yes".
 #
 # Every operator route is called on the operator host, CYRIS_STORE_HOSTED_OPERATOR_HOST in
-# wrangler.hosted.toml's [vars], the custom domain Access covers whole (ADR-0033); the readers' host
+# .env.hosted, the custom domain Access covers whole (ADR-0033); the readers' host
 # serves none of them, and the Worker has no workers.dev URL.
 #
 # .env.hosted (gitignored, mode 600) is the one state file: the values secrets and the route
@@ -57,6 +61,8 @@ STATE_KEYS=(
   CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD CYRIS_HOSTED_OPERATORS ANTHROPIC_API_KEY
   CLOUDFLARE_EMBEDDING_API_TOKEN CYRIS_HOSTED_OPERATOR_WEBHOOK CYRIS_HOSTED_MAIL_FROM
   CLOUDFLARE_AIG_TOKEN CLOUDFLARE_ANALYTICS_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
+  CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT CYRIS_HOSTED_BACKUP_BUCKET
+  CYRIS_HOSTED_READING_BUCKET
 )
 
 # trim TEXT: TEXT without the whitespace around it.
@@ -83,34 +89,31 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   done
 done <"$STATE"
 
-# The operator host, as wrangler.hosted.toml's [vars] names it: the one host every operator route
-# is on. Empty when the file names none, which need_operator_host refuses. tomllib is python3
-# 3.11's; an older python3, or a file it cannot read, leaves the reason in OPERATOR_HOST_ERROR,
-# which need_operator_host prints, so it is never mistaken for a missing var.
-OPERATOR_HOST_ERROR=
-if ! OPERATOR_HOST=$(python3 -c '
-import sys
-try:
-    import tomllib
-except ImportError:
-    sys.exit("reading it needs python3 3.11 or later, for tomllib; this python3 is " + sys.version.split()[0])
-with open(sys.argv[1], "rb") as config:
-    print(tomllib.load(config).get("vars", {}).get("CYRIS_STORE_HOSTED_OPERATOR_HOST", ""))
-' "$CONFIG" 2>&1); then
-  OPERATOR_HOST_ERROR=$OPERATOR_HOST OPERATOR_HOST=
-fi
+# The operator host, CYRIS_STORE_HOSTED_OPERATOR_HOST in .env.hosted: the one host every operator
+# route is on. wrangler.hosted.toml holds only a placeholder for it (ADR-0087). Empty when the file
+# names none, which need_operator_host refuses.
+OPERATOR_HOST=$STATE_CYRIS_STORE_HOSTED_OPERATOR_HOST
 OPERATOR_URL=https://$OPERATOR_HOST
 
-# need_operator_host: exits 1 unless wrangler.hosted.toml names the operator host.
+# need_operator_host: exits 1 unless .env.hosted names the operator host.
 need_operator_host() {
-  [[ -z "$OPERATOR_HOST_ERROR" ]] || {
-    echo "could not read CYRIS_STORE_HOSTED_OPERATOR_HOST from $CONFIG: $OPERATOR_HOST_ERROR" >&2
-    exit 1
-  }
   [[ -n "$OPERATOR_HOST" ]] || {
-    echo "no CYRIS_STORE_HOSTED_OPERATOR_HOST in $CONFIG's [vars]; the operator routes are on that host" >&2
+    echo "no CYRIS_STORE_HOSTED_OPERATOR_HOST in $STATE; the operator routes are on that host" >&2
     exit 1
   }
+}
+
+# need_deploy_values: exits 1, naming the first one missing, unless .env.hosted holds the values a
+# deploy renders wrangler.hosted.toml's placeholders with. The pilot tenant may be missing: then no
+# tenant's readers are mailed (ADR-0081).
+need_deploy_values() {
+  local key
+  for key in CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_BACKUP_BUCKET CYRIS_HOSTED_READING_BUCKET; do
+    [[ -n "$(state_get "$key")" ]] || {
+      echo "refusing to deploy: no $key in $STATE; the deploy fills wrangler.hosted.toml's placeholder with it" >&2
+      exit 1
+    }
+  done
 }
 
 # state_get KEY: the value .env.hosted holds for KEY, empty when it holds none.
@@ -570,6 +573,7 @@ remove_build_tree() {
 
 case "${1:-}" in
   deploy)
+    need_deploy_values
     ask_account
     confirm_account deploy
     git fetch origin main || { echo "refusing to deploy: git fetch origin main failed" >&2; exit 1; }
@@ -597,9 +601,18 @@ case "${1:-}" in
       echo "refusing to deploy: HEAD moved from $sha during scripts/check.sh" >&2
       exit 1
     fi
+    # The commit's own render script fills the commit's template; the file it writes is gitignored.
+    CYRIS_STORE_HOSTED_OPERATOR_HOST=$OPERATOR_HOST \
+      CYRIS_HOSTED_BACKUP_BUCKET=$(state_get CYRIS_HOSTED_BACKUP_BUCKET) \
+      CYRIS_HOSTED_READING_BUCKET=$(state_get CYRIS_HOSTED_READING_BUCKET) \
+      scripts/render-hosted-config.sh >/dev/null
+    vars=(--var "CYRIS_STORE_HOSTED_OPERATOR_HOST:$OPERATOR_HOST")
+    pilot=$(state_get CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT)
+    [[ -z "$pilot" ]] || vars+=(--var "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT:$pilot")
     # --message and --tag are wrangler's own: the message is what `wrangler deployments list` shows
     # under the deployment, the tag under its version. Both carry the commit that was deployed.
-    run_wrangler deploy --tag "${sha:0:12}" --message "cyris-hosted $sha"
+    "${WRANGLER[@]}" deploy --tag "${sha:0:12}" --message "cyris-hosted $sha" "${vars[@]}" \
+      --config wrangler.hosted.deploy.toml "${NO_DOTENV[@]}"
     ;;
   secrets)
     # The Access application looked up below is the one covering the operator host.
@@ -646,8 +659,8 @@ case "${1:-}" in
     if [[ -n "$ANALYTICS" ]]; then
       put_secret CLOUDFLARE_ANALYTICS_TOKEN "$ANALYTICS"
     fi
-    # The reader and operator hosts are no secret: wrangler.hosted.toml's vars set them, beside the
-    # routes that attach them (ADR-0033).
+    # The reader and operator hosts are no secret: wrangler.hosted.toml's vars and the deploy's --var
+    # set them, beside the routes that attach them (ADR-0033, ADR-0087).
     ;;
   waitlist-secrets)
     ask_account

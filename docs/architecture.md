@@ -545,10 +545,17 @@ No table here lists the settings; each grade's own home is the list.
   (`workers/app/src/router.js`). A name both read is graded once, in the Python list: the hosted
   Worker's two hosts, `CYRIS_STORE_HOSTED_READER_HOST` (the readers' sign-in and every link a
   tenant is sent) and `CYRIS_STORE_HOSTED_OPERATOR_HOST` (the operator's routes, `cyris --tenant`
-  and `scripts/hosted.sh`), are in `HOSTED_B_GRADE_ENV_VARS`, and `wrangler.hosted.toml` sets
-  both in its vars beside the custom-domain routes that attach them
+  and `scripts/hosted.sh`), are in `HOSTED_B_GRADE_ENV_VARS`, and are set on the Worker beside the
+  custom-domain routes that attach them
   ([ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md)). Neither stands in
-  for the other.
+  for the other. The reader host is a var of `wrangler.hosted.toml`. The operator host, the issue
+  mail's pilot tenant and the two R2 buckets are the owner's, so that file holds only placeholders
+  for them, which `tests/test_hosted_config.py` holds
+  ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)):
+  their home is the `production` environment's secrets for the release workflow and `.env.hosted`
+  for `scripts/hosted.sh`, under the same names. Each deploy renders the route and the buckets
+  into a gitignored `wrangler.hosted.deploy.toml` with `scripts/render-hosted-config.sh`, and
+  passes the operator host and the pilot tenant with wrangler's `--var`.
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
   `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, why the promote Worker takes
   one per route, and why a published one is rotated:
@@ -831,7 +838,8 @@ Access secrets (*Where a Preview's settings live*, §5;
 
 **Hosted mode is a separate Worker, deployed by hand.** `wrangler.hosted.toml` deploys
 `cyris-hosted` (`workers/app/src/hosted.js`), its own file and not an environment of
-`wrangler.toml`, so no workflow reaches it; `tests/test_hosted_config.py` holds the two apart. Each
+`wrangler.toml`, so no workflow reaches it; `tests/test_hosted_config.py` holds the two apart. It is
+a template with placeholders for the owner's values, which each deploy renders (§5, ADR-0087). Each
 tenant has a SQLite Durable Object for its tables and one for its run container (ADR-0028), and the
 operator's registry is one more (§4, ADR-0030). A reader's tenant is made at their first sign-in,
 from an address the operator invited with no tenant: a random id, its database set up for

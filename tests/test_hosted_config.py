@@ -124,6 +124,114 @@ def test_the_hosted_worker_is_reached_only_on_its_two_custom_domains() -> None:
     ]
 
 
+# The placeholders wrangler.hosted.toml holds where the owner's values were (ADR-0087), which
+# scripts/render-hosted-config.sh replaces at deploy. The issue mail's pilot tenant has none: it is
+# only ever passed with --var.
+PLACEHOLDERS = {
+    "operator": "operator.example.com",
+    "backup": "example-hosted-backup",
+    "reading": "example-hosted-reading",
+}
+OPERATOR_VAR = "CYRIS_STORE_HOSTED_OPERATOR_HOST"
+PILOT_VAR = "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT"
+
+
+def assert_hosted_template(text: str) -> None:
+    """The owner's four values are placeholders, as assert_fork_neutral holds wrangler.toml's."""
+    config = tomllib.loads(text)
+    operator_routes = [r["pattern"] for r in config["routes"][1:]]
+    assert operator_routes == [PLACEHOLDERS["operator"]], f"operator route {operator_routes}"
+    assert config["vars"].get(OPERATOR_VAR) == PLACEHOLDERS["operator"], OPERATOR_VAR
+    assert PILOT_VAR not in config["vars"], PILOT_VAR
+    buckets = {b["binding"]: b["bucket_name"] for b in config["r2_buckets"]}
+    assert buckets == {"BACKUP": PLACEHOLDERS["backup"], "READING": PLACEHOLDERS["reading"]}, (
+        f"buckets {buckets}"
+    )
+
+
+def test_the_hosted_file_holds_placeholders_for_the_owners_values() -> None:
+    assert_hosted_template((ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("placeholder", "value"),
+    [
+        ('pattern = "operator.example.com"', 'pattern = "ops.owner.test"'),
+        ('OPERATOR_HOST = "operator.example.com"', 'OPERATOR_HOST = "ops.owner.test"'),
+        (f'# {PILOT_VAR} = "example-tenant"', f'{PILOT_VAR} = "tenant1"'),
+        ('"example-hosted-backup"', '"owner-backup"'),
+        ('"example-hosted-reading"', '"owner-reading"'),
+    ],
+)
+def test_an_owners_value_in_the_hosted_file_fails_the_gate(placeholder: str, value: str) -> None:
+    text = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
+    assert text.count(placeholder) == 1
+
+    with pytest.raises(AssertionError):
+        assert_hosted_template(text.replace(placeholder, value))
+
+
+RENDER = ROOT / "scripts/render-hosted-config.sh"
+DEPLOY_VALUES = {
+    OPERATOR_VAR: "ops.cyris.example",
+    "CYRIS_HOSTED_BACKUP_BUCKET": "trial-backup-bucket",
+    "CYRIS_HOSTED_READING_BUCKET": "trial-reading-bucket",
+}
+
+
+def _render(tmp_path: Path, **values: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["bash", str(RENDER), str(tmp_path / "out.toml")],
+        capture_output=True,
+        text=True,
+        env={"PATH": os.environ["PATH"], **values},
+    )
+
+
+def test_the_render_fills_the_route_and_both_buckets_and_leaves_the_vars(tmp_path: Path) -> None:
+    done = _render(tmp_path, **DEPLOY_VALUES)
+
+    assert done.returncode == 0, done.stderr
+    template = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
+    rendered = tomllib.loads((tmp_path / "out.toml").read_text(encoding="utf-8"))
+    expected = tomllib.loads(template)
+    expected["routes"][1]["pattern"] = "ops.cyris.example"
+    expected["r2_buckets"][0]["bucket_name"] = "trial-backup-bucket"
+    expected["r2_buckets"][1]["bucket_name"] = "trial-reading-bucket"
+    # The vars stay the template's: the deploy passes the owner's with --var.
+    assert rendered == expected
+
+
+@pytest.mark.parametrize("name", sorted(DEPLOY_VALUES))
+@pytest.mark.parametrize("how", ["missing", "empty", "placeholder"])
+def test_the_render_refuses_a_value_missing_or_left_a_placeholder(
+    tmp_path: Path, name: str, how: str
+) -> None:
+    values = dict(DEPLOY_VALUES)
+    placeholder = {
+        OPERATOR_VAR: PLACEHOLDERS["operator"],
+        "CYRIS_HOSTED_BACKUP_BUCKET": PLACEHOLDERS["backup"],
+        "CYRIS_HOSTED_READING_BUCKET": PLACEHOLDERS["reading"],
+    }[name]
+    if how == "missing":
+        del values[name]
+    else:
+        values[name] = "" if how == "empty" else placeholder
+
+    done = _render(tmp_path, **values)
+
+    assert done.returncode == 1
+    assert name in done.stderr
+    assert not (tmp_path / "out.toml").exists()
+
+
+def test_the_rendered_file_is_ignored_by_git() -> None:
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", "wrangler.hosted.deploy.toml"], cwd=ROOT, check=False
+    )
+    assert ignored.returncode == 0
+
+
 def test_the_default_file_keeps_its_own_hosts_and_names_neither_hosted_one() -> None:
     hosted = _toml("wrangler.hosted.toml")
     text = (ROOT / "wrangler.toml").read_text(encoding="utf-8")
@@ -224,8 +332,8 @@ def test_the_backups_and_the_reading_copy_go_to_two_buckets_only_the_hosted_file
 
     assert "r2_buckets" not in default
     assert hosted["r2_buckets"] == [
-        {"binding": backup_binding, "bucket_name": "cyris-hosted-backup"},
-        {"binding": reading_binding, "bucket_name": "cyris-hosted-reading"},
+        {"binding": backup_binding, "bucket_name": PLACEHOLDERS["backup"]},
+        {"binding": reading_binding, "bucket_name": PLACEHOLDERS["reading"]},
     ]
     # One cron serves both: the copy adds none.
     assert hosted["triggers"]["crons"] == ["0 * * * *"]
@@ -648,9 +756,11 @@ def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() 
 
     assert router[at].startswith("export const HOSTED_ISSUE_MAIL_PILOT_TENANT = ")
     assert any(line.startswith("// grade B:") for line in router[at - 4 : at])
-    assert re.search(r"^(# )?CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = ", hosted, re.M)
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text("utf-8")
+    assert re.search(r"^# CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = ", hosted, re.M)
     assert "env[HOSTED_ISSUE_MAIL_PILOT_TENANT]" in _js("hosted_issue_mail.js")
-    assert "ISSUE_MAIL" not in (ROOT / "scripts/hosted.sh").read_text("utf-8")
+    # hosted.sh passes it to the deploy with --var (ADR-0087), never as a secret.
+    assert not re.search(r"put_(secret|unless_kept) CYRIS_HOSTED_ISSUE_MAIL", hosted_sh)
     assert "ISSUE_MAIL" not in _handed()
 
 
@@ -856,7 +966,7 @@ def _lifecycle_dry_run(tmp_path: Path, legal: dict) -> str:
         capture_output=True,
         text=True,
         check=True,
-        env={"PATH": os.environ["PATH"]},
+        env={"PATH": os.environ["PATH"], "CYRIS_HOSTED_BACKUP_BUCKET": "trial-backup-bucket"},
     )
     return done.stdout
 

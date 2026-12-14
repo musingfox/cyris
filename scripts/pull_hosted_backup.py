@@ -5,9 +5,11 @@
 The second copy of the hosted backups (ADR-0066, docs/hosted-tenants.md §11.5), run once a day by
 a LaunchAgent on a Mac or a systemd timer on Linux. DEST defaults to ~/cyris-hosted-backup and holds
 one folder per UTC date, each the `<tenant>.jsonl.gz` and `_registry.jsonl.gz` exports the Worker
-wrote to R2 `cyris-hosted-backup` that day. The registry's export is written last
-(hosted_backup.js `backupAll`), so a day whose `_registry` is in R2 is a backup that reached its
-end, and its `tenants` table names every export of that day: each tenant but a deleted one.
+wrote that day to the backup bucket, which CYRIS_HOSTED_BACKUP_BUCKET names and must be set to, as
+CLOUDFLARE_ACCOUNT_ID must (wrangler.hosted.toml holds only a placeholder for it, ADR-0087). The
+registry's export is written last (hosted_backup.js `backupAll`), so a day whose `_registry` is in
+R2 is a backup that reached its end, and its `tenants` table names every export of that day: each
+tenant but a deleted one.
 
 The newest day is today's UTC date, or yesterday's while today's backup has not reached its end.
 Each export of it is downloaded into DEST/.incoming, read whole by backup_to_sqlite.py's reader
@@ -61,7 +63,8 @@ ROOT = Path(__file__).resolve().parents[1]
 LEGAL = ROOT / "workers/app/src/hosted_legal.json"
 WRANGLER_CONFIG = ROOT / "wrangler.hosted.toml"
 DEFAULT_DEST = Path.home() / "cyris-hosted-backup"
-BUCKET = "cyris-hosted-backup"
+# The backup bucket's name, the deployment's own: wrangler.hosted.toml holds only a placeholder.
+BUCKET_ENV = "CYRIS_HOSTED_BACKUP_BUCKET"
 # hosted_backup.js REGISTRY_EXPORT and EXPORT_EXTENSION, and tenant_status.js DELETED: the test
 # holds each equal to the Worker's.
 REGISTRY_EXPORT = "_registry"
@@ -163,7 +166,7 @@ def wrangler_fetch(key: str, path: Path) -> bool:
     account, as in scripts/r2_backup_lifecycle.sh.
     """
     cmd = [
-        "bun", "x", "wrangler", "r2", "object", "get", f"{BUCKET}/{key}",
+        "bun", "x", "wrangler", "r2", "object", "get", f"{os.environ[BUCKET_ENV]}/{key}",
         "--file", str(path), "--remote",
         "--config", str(WRANGLER_CONFIG), "--env-file", "/dev/null",
     ]  # fmt: skip
@@ -439,6 +442,8 @@ def main(argv: list[str]) -> int:
             aged = f"; deleted {', '.join(map(str, gone))} by age"
         if not os.environ.get("CLOUDFLARE_ACCOUNT_ID"):
             raise PullError("set CLOUDFLARE_ACCOUNT_ID to the trial account id")
+        if not os.environ.get(BUCKET_ENV):
+            raise PullError(f"set {BUCKET_ENV} to the backup bucket's name")
         try:
             legal = json.loads(LEGAL.read_text("utf-8"))
         except (OSError, ValueError) as error:

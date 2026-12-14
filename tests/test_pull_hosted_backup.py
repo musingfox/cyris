@@ -29,6 +29,15 @@ _spec = importlib.util.spec_from_file_location(
 pull_hosted_backup = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pull_hosted_backup)
 
+# A bucket name of the tests' own: the deployment's real one is a secret of its operator (ADR-0087).
+BUCKET = "trial-backup-bucket"
+
+
+@pytest.fixture(autouse=True)
+def _bucket(monkeypatch) -> None:
+    monkeypatch.setenv("CYRIS_HOSTED_BACKUP_BUCKET", BUCKET)
+
+
 NOW = datetime(2026, 12, 5, 7, 0, tzinfo=UTC)
 TODAY = NOW.date()
 
@@ -464,6 +473,19 @@ def _failed_after_deleting_by_age(dest: Path, capsys) -> None:
     assert _sets(dest) == sorted(_ago(1, 29))
 
 
+def test_a_missing_bucket_is_named_and_still_deletes_a_set_past_backup_days(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    dest, _ = _main_env(tmp_path, monkeypatch)
+    monkeypatch.delenv("CYRIS_HOSTED_BACKUP_BUCKET")
+    _seed(dest, _ago(1, 29, 30))
+
+    assert pull_hosted_backup.main([str(dest)]) == 1
+    err = capsys.readouterr().err
+    assert "FAILED: set CYRIS_HOSTED_BACKUP_BUCKET to the backup bucket's name" in err
+    assert _sets(dest) == sorted(_ago(1, 29))
+
+
 def test_a_missing_account_id_still_deletes_a_set_past_backup_days(
     tmp_path: Path, monkeypatch, capsys
 ) -> None:
@@ -570,7 +592,7 @@ def test_wrangler_reads_the_bucket_with_no_env_file(tmp_path: Path, monkeypatch)
         "r2",
         "object",
         "get",
-        "cyris-hosted-backup/2026-12-05/alpha.jsonl.gz",
+        f"{BUCKET}/2026-12-05/alpha.jsonl.gz",
     ]
     assert "--remote" in cmd
     assert cmd[cmd.index("--env-file") + 1] == "/dev/null"

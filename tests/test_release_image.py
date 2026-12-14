@@ -301,6 +301,43 @@ def test_release_workflow_deploys_the_hosted_worker_only_when_ticked_and_current
     assert not _truthy(_github_expression(job["if"], _guarded(_dispatch(True))))
 
 
+HOSTED_OWNER_VALUES = (
+    "CYRIS_STORE_HOSTED_OPERATOR_HOST",
+    "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT",
+    "CYRIS_HOSTED_BACKUP_BUCKET",
+    "CYRIS_HOSTED_READING_BUCKET",
+)
+
+
+def test_the_hosted_job_reads_the_owners_values_as_secrets_and_deploys_the_rendered_file() -> None:
+    """wrangler.hosted.toml is a template (ADR-0087): the owner's values are secrets of the
+    production environment, rendered or passed with --var, never variables a log prints."""
+    job = _release_workflow()["jobs"]["hosted"]
+    assert {name: job["env"][name] for name in HOSTED_OWNER_VALUES} == {
+        name: f"${{{{ secrets.{name} }}}}" for name in HOSTED_OWNER_VALUES
+    }
+    text = (ROOT / ".github/workflows/release-image.yml").read_text(encoding="utf-8")
+    assert "vars." not in text
+    steps = {step.get("id"): step for step in job["steps"]}
+    assert list(steps).index("preflight") < list(steps).index("deps")
+    preflight = steps["preflight"]["run"]
+    # The pilot tenant may be unset: then no tenant is mailed (ADR-0081).
+    for required in ("CLOUDFLARE_HOSTED_TOKEN", *HOSTED_OWNER_VALUES):
+        assert (required in preflight) is (required != "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT")
+    deploy = steps["deploy"]["run"]
+    assert deploy.index("scripts/render-hosted-config.sh") < deploy.index("wrangler deploy")
+    for flag in (
+        "--config wrangler.hosted.deploy.toml",
+        "--env-file /dev/null",
+        '--var "CYRIS_STORE_HOSTED_OPERATOR_HOST:$CYRIS_STORE_HOSTED_OPERATOR_HOST"',
+        '--var "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT:$CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT"',
+        "--tag",
+        "--message",
+    ):
+        assert flag in deploy, flag
+    assert "wrangler.hosted.toml" not in deploy
+
+
 def test_release_workflow_publishes_only_the_checked_head_and_only_when_ticked() -> None:
     job = _release_workflow()["jobs"]["publish"]
     assert set(job["needs"]) == {"release", "current"}
