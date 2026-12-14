@@ -121,7 +121,7 @@
       {
        "slug": "library-1",
        "title": "Three months of evening opening, and loans are up",
-       "source": "Coastline Wire",
+       "source": "Moss Tech Review",
        "summary": "The library counts more visitors after seven than it expected, and the study area is most often full."
       },
       {
@@ -291,7 +291,7 @@
       {
        "slug": "library-1",
        "title": "分館夜間開放試辦三個月，借閱量增加",
-       "source": "海線通訊社",
+       "source": "青苔科技評論",
        "summary": "館方統計，晚上七點後的入館人數比預期多，自修區最常客滿。"
       },
       {
@@ -359,7 +359,7 @@
     "similar": {"heading": "夜間閱覽室的排班", "articles": ["分館夜班改由志工輪值", "夜間開放讓館員加班變多"], "held": 1}
    },
    "ai_chat": {
-    "digest": {"lead": "這兩則值得先看：", "cites": [{"topic": 0, "why": "三篇：白天單線通行、校車繞道，和邊坡為什麼一下雨就垮。"}, {"topic": 2, "why": "四篇：誰在用、人力怎麼排。"}]},
+    "digest": {"lead": "這兩個主題值得先看：", "cites": [{"topic": 0, "why": "三篇：白天單線通行、校車繞道，和邊坡為什麼一下雨就垮。"}, {"topic": 2, "why": "四篇：誰在用、人力怎麼排。"}]},
     "history": {"topic": 1, "lead": "之前有三篇談過換電站：", "rows": [{"issue": "12/4", "title": "換電站開進大學校園", "source": "青苔科技評論"}, {"issue": "11/27", "title": "電池規格不一，換電要看品牌", "source": "海線通訊社"}, {"issue": "11/20", "title": "機車通勤一個月要花多少", "source": "微光財經"}]},
     "sources": {"lead": "找到兩個相關來源：", "feeds": [{"name": "巷口交通筆記", "why": "公車、捷運和自行車道的變動。"}, {"name": "電池與城市", "why": "換電站、充電樁和電池回收。"}], "ask": "要加入嗎？"}
    }

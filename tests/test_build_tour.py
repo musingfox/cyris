@@ -210,6 +210,10 @@ def test_the_demo_issue_puts_each_article_in_the_layer_its_sources_lane_makes(ta
         name for name, held in lane.items() if held in ("read", "follow")
     }
     assert all(lane.get(a["source"]) == "skim" for a in news), [a["slug"] for a in news]
+    # A Topics card gathers one story from several outlets: none lists one source twice.
+    for topic in issue["topics"]:
+        sources = [m["source"] for m in topic["members"]]
+        assert len(set(sources)) == len(sources), topic["heading"]
     assert data["sources_processed"] == len({a["source"] for a in [*featured, *news]})
 
 
