@@ -1062,9 +1062,9 @@ no template names it, so no issue a run wrote and no reader's own settings page 
   `workers/app/test/tour_steps.test.js` walks it, every state of the window labelled.
 - **The end card**, `You're ready`: `Once your first issue is made, you can use it just like
   this.`, or, opened from the settings page, whose reader may have issues already, `Your own issues
-  work just like this.` Its primary goes back where the tour was opened, `Back to your first issue`
-  (the waiting page, whose heading names the reader's first issue), or `Back to
-  settings` when it was opened from the settings page; the tour cannot know whether the first issue
+  work just like this.` Its primary goes back where the tour was opened: `Back to where you were`,
+  to the waiting page, a label that names no first issue, or `Back to settings` when it was opened
+  from the settings page; the tour cannot know whether the first issue
   is made, so it never offers it, and the waiting page does once it is (ADR-0096). Its secondary, a
   link, `Connect my AI tool`, opens the reader's own settings at its AI tools,
   `/settings#ai-tools`, where a tool really connects. There is no restart: replaying is the
