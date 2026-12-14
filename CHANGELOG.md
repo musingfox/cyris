@@ -7,6 +7,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The tour's chapter 1 is whole. After Features, the reader scrolls on to Topics and Briefs and back
+  up to Topics, a cue at the layer's edge showing the motion; opens a Topics card, whose dialog
+  carries a `Demo` bar with `Back`; and votes ↑ or ↓ on a named card, both arrows lit. The vote
+  opens an explainer of the next issue: ↑ and ↓ each say what they do (this topic and topics naming
+  the same person, company or organisation come higher or lower, within their layer), the one
+  pressed is marked, a list of Topics replays the move, and under ↓ a Topics card that loses a
+  very similar article for 7 days, with vote similarity on, becomes a Brief. The chapter ends on one button
+  to chapter 2. The coach's head shows the step as `N / 5`. The demo's vote echo is kept in memory,
+  never in the browser's storage. A jsdom test walks the chapter in CI.
 - The tour points. On the Features step a soft `--accent` halo lights the first feature's title
   link in its own shape, and one line runs from the coach to it, up the coach's own column on a
   desktop and up the window's left margin on a phone, where the step first scrolls the title

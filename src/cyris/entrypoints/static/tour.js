@@ -1,17 +1,20 @@
-// The tour over the demo pages (UI spec §6 tour, §4 coach and tour pointer; ADR-0093). The build adds
-// it to the demo issue alone (src/cyris/entrypoints/tour_pages.py); no template names it, so no issue
-// a run wrote carries it. The step is in the address, `?step=<id>&from=wait|settings`, so a reload
-// resumes and nothing is stored. Leaving, or the end card's one button, goes back where the tour was
-// opened: the waiting page, marked `?from=tour` so that it offers the first issue once it is made
-// rather than opening it (ADR-0096), or the settings page.
-// The tour itself reads nothing of the reader's: it never asks for the first issue.
+// The tour over the demo pages (UI spec §6 tour, §4 coach, tour pointer and next-issue explainer;
+// ADR-0093). The build adds it to the demo issue alone (src/cyris/entrypoints/tour_pages.py); no
+// template names it, so no issue a run wrote carries it. The step is in the address,
+// `?step=<id>&from=wait|settings`, so a reload resumes and nothing is stored. Leaving, or the end
+// card's one button, goes back where the tour was opened: the waiting page, marked `?from=tour` so
+// that it offers the first issue once it is made rather than opening it (ADR-0096), or the
+// settings page. The tour itself reads nothing of the reader's: it never asks for the first issue.
 //
-// SKELETON: chapter 1 is its first step only, and chapters 2 and 3 and the end are stand-in cards
-// (the `tour.*_stub_*` keys), each replaced by a later milestone of the tour's plan.
+// Chapter 1 teaches the page with the page itself: its layers, moved through by scrolling past
+// their edges, a Topics card opened, and a vote, whose effect on the next issue the explainer
+// replays. SKELETON: chapters 2 and 3 and the end are stand-in cards (the `tour.*_stub_*` keys),
+// each replaced by a later milestone of the tour's plan.
 import { t } from "./i18n.js";
 import { DOT_R, GAP, endBox, glowBox, overlaps, pathOf, route } from "./tour_route.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const root = document.documentElement;
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 // The spec's one breakpoint (§2): below it the coach is a sheet across the window's foot.
@@ -27,14 +30,25 @@ const DEFAULT_FROM = "wait";
 // grade A: long enough to read one short sentence; the toast is a courtesy.
 const TOAST_MS = 2600;
 // The tour's motion (spec §2, its exception; owner, 2026-12-13): one curve, the topic dialog's, and
-// three lengths; a new glow's one breath takes BREATH_MS.
+// three lengths; a new glow's one breath takes BREATH_MS, the scroll cue's one nudge CUE_MS, and the
+// explainer holds the issue without a vote for BEAT_MS before it replays the next one.
 const EASE = "cubic-bezier(.2, .8, .2, 1)";
 const QUICK_MS = 200;
 const MOVE_MS = 450;
 const GLIDE_MS = 650;
 const BREATH_MS = 2400;
+const CUE_MS = 1400;
+const BEAT_MS = 900;
 // How far clear of the site bar, the dock and the sheet a step keeps its target: the page's --s-4.
 const CLEAR = 16;
+
+// Chapter 1's steps that count toward its `N / M`, in order, and the two Topics cards it names: the
+// one it asks to open and the one it asks to vote on.
+const CH1 = ["stories", "topics", "glance", "open", "vote"];
+const OPENED = "#topic-1";
+const VOTED = "#topic-3";
+// What the explainer replays: the invented next issue, data the build put in the page.
+const DATA = JSON.parse(document.getElementById("tour-data")?.textContent || "{}");
 
 const el = (tag, props = {}, ...kids) => {
   const node = document.createElement(tag);
@@ -44,7 +58,7 @@ const el = (tag, props = {}, ...kids) => {
     else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
     else node.setAttribute(key, value === true ? "" : value);
   }
-  node.append(...kids.filter((kid) => kid != null && kid !== false));
+  node.append(...kids.flat().filter((kid) => kid != null && kid !== false));
   return node;
 };
 const svg = (tag, attrs = {}) => {
@@ -52,8 +66,15 @@ const svg = (tag, attrs = {}) => {
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
 };
-const button = (text, kind, onclick, hook) =>
-  el("button", { type: "button", class: `btn ${kind}`, onclick, "data-tour": hook }, text);
+// A button that moves the tour on carries `data-forward`: a card that only informs has one, a step
+// that asks for something on the page none.
+const button = (text, kind, onclick, hook, forward = false) =>
+  el("button", { type: "button", class: `btn ${kind}`, onclick, "data-tour": hook, "data-forward": forward }, text);
+// A wheel or a touch on the tour's own surfaces scrolls them: the layers script listens on the
+// window and would take it for a pull at the layer's edge.
+const ownGestures = (node) => {
+  for (const type of ["wheel", "touchstart", "touchmove"]) node.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+};
 
 // Every movement of the tour goes through here, the Web Animations API on the one curve; under
 // reduced motion none runs, and what it would move is simply in its end state, its own CSS.
@@ -72,6 +93,8 @@ function goLayer(key) {
     $(forward ? ".layer-skip" : ".layer-back")?.click();
   }
 }
+const headingOf = (card) => $(`${card} .topic-open`)?.textContent.trim() ?? "";
+const sectionTag = (layer) => $(`main > [data-layer="${layer}"] .section-tag`);
 
 export function startTour() {
   const params = new URLSearchParams(location.search);
@@ -80,19 +103,20 @@ export function startTour() {
 
   const leave = () => location.assign(BACK[from]);
 
-  // The coach (spec §4 coach): one region, its head with the chapter and `Leave tour`, the line of
-  // how far the chapter has gone, the step's title, one sentence, the task line and the actions.
+  // The coach (spec §4 coach): one region, its head with the chapter, the step's `N / M` and
+  // `Leave tour`, the line of how far the chapter has gone, the step's title, one sentence, the task
+  // line, a note when the page has drifted from the step, and the actions.
   const coach = el("section", { class: "tour-coach", role: "region", "aria-label": t("tour.region"), "data-tour": "coach" });
-  // A wheel or a touch on the card scrolls the card: the layers script listens on the window and
-  // would take it for a pull at the layer's edge.
-  for (const type of ["wheel", "touchstart", "touchmove"]) coach.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+  ownGestures(coach);
   const measure = () => root.style.setProperty("--tour-coach-h", `${coach.offsetHeight}px`);
   let progressShown = 0;
+  let note = null;
 
-  function show({ label, progress = null, title, body, task, action }) {
+  function show({ label, count = null, progress = null, title, body, task, action }) {
     const fresh = !coach.isConnected;
     const heading = el("h2", { class: "tour-title", tabindex: "-1", id: "tour-title" }, title);
     const bar = el("i");
+    note = el("p", { class: "small tour-note", role: "status", "data-tour": "note", hidden: true });
     const parts = [
       heading,
       body && el("p", { class: "small tour-text" }, body),
@@ -101,12 +125,13 @@ export function startTour() {
     coach.replaceChildren(
       el("div", { class: "tour-head" },
         el("span", { class: "label" }, label),
+        count && el("span", { class: "label tour-count", "data-tour": "count" }, count),
         button(t("tour.leave"), "secondary sm", leave, "leave")),
       el("div", { class: "tour-progress", "aria-hidden": "true", hidden: progress === null }, bar),
-      el("div", { class: "tour-body" }, ...parts),
+      el("div", { class: "tour-body" }, ...parts, note),
       // A card that only informs has one button, which says where it goes; a step that asks the
       // reader to do something on the page has none: doing it moves on.
-      el("div", { class: "tour-actions" }, action && button(action.text, "primary", action.go, action.hook)));
+      el("div", { class: "tour-actions" }, action && button(action.text, "primary", action.go, action.hook, true)));
     coach.setAttribute("aria-labelledby", "tour-title");
     if (fresh) document.body.append(coach);
     // The chapter's line fills from where it was; the card rises in once, and each new step's words
@@ -121,14 +146,21 @@ export function startTour() {
     measure();
     heading.focus({ preventScroll: true });
   }
+  // A step of chapter 1: its label, its place in the chapter and how far the chapter has gone.
+  const chapter1 = (key, words) => ({
+    label: t("tour.ch1_label"),
+    count: t("tour.step_count", { n: CH1.indexOf(key) + 1, m: CH1.length }),
+    progress: CH1.indexOf(key) / CH1.length,
+    ...words,
+  });
 
   // ---- The pointer (spec §4 tour pointer) --------------------------------------------------------
-  // A soft glow on exactly the element a step names, in that element's own shape, and one line from
-  // the coach's edge into the glow. Placed every frame, so it follows scroll, resize and a layer
-  // switch; it takes no pointer events and hides while a dialog is open.
+  // A soft glow on exactly each element a step names, in that element's own shape, and one line from
+  // the coach's edge into a glow. Placed every frame, so it follows scroll, resize and a layer
+  // switch; it takes no pointer events and hides while a dialog or the explainer is open.
   const glows = {
     explained: el("div", { class: "tour-glow tour-glow-explained", "data-tour": "glow-explained" }),
-    control: el("div", { class: "tour-glow tour-glow-control", "data-tour": "glow-control" }),
+    controls: [],
   };
   // Drawn along its length from the coach: the path is one unit long, so a dash of one, offset from
   // one to none, draws it out whatever its route.
@@ -136,7 +168,16 @@ export function startTour() {
   const dot = svg("circle", { class: "tour-line-end", "data-tour": "line-end", r: DOT_R });
   const lineSvg = svg("svg", { class: "tour-line-svg", focusable: "false" });
   lineSvg.append(line, dot);
-  const pointer = el("div", { class: "tour-pointer", "aria-hidden": "true", "data-tour": "pointer" }, glows.explained, glows.control, lineSvg);
+  const pointer = el("div", { class: "tour-pointer", "aria-hidden": "true", "data-tour": "pointer" }, glows.explained, lineSvg);
+  // The control glows, one per control the step names, each on its own control.
+  const controlGlow = (i) => {
+    if (!glows.controls[i]) {
+      glows.controls[i] = el("div", { class: "tour-glow tour-glow-control", "data-tour": "glow-control" });
+      pointer.insertBefore(glows.controls[i], lineSvg);
+    }
+    return glows.controls[i];
+  };
+  controlGlow(0);
   const shownAs = (node, on) => {
     const display = on ? "" : "none";
     if (node.style.display !== display) node.style.display = display;
@@ -160,17 +201,17 @@ export function startTour() {
   // keeps the target's shape, lit on and just round the target and fading outward (tour.css). A new
   // target eases in and breathes once.
   const radius = (value, box) => (value.endsWith("%") ? (parseFloat(value) / 100) * Math.min(box.width, box.height) : parseFloat(value) || 0);
-  function place(glow, target) {
+  function place(glow, target, gap = GAP) {
     shownAs(glow, !!target);
     if (!target) {
       glow.tourTarget = null;
       return;
     }
     const r = target.getBoundingClientRect();
-    const b = glowBox(r);
+    const b = glowBox(r, gap);
     const style = getComputedStyle(target);
     const corners = ["borderTopLeftRadius", "borderTopRightRadius", "borderBottomRightRadius", "borderBottomLeftRadius"]
-      .map((corner) => `${radius(style[corner], r) + GAP}px`).join(" ");
+      .map((corner) => `${radius(style[corner], r) + gap}px`).join(" ");
     const set = { width: `${b.right - b.left}px`, height: `${b.bottom - b.top}px`, transform: `translate(${b.left}px, ${b.top}px)`, borderRadius: corners };
     for (const [key, value] of Object.entries(set)) if (glow.style[key] !== value) glow.style[key] = value;
     if (glow.tourTarget !== target) {
@@ -178,12 +219,27 @@ export function startTour() {
       play(glow, [{ opacity: 0 }, { opacity: 1, offset: 0.25 }, { opacity: 0.65, offset: 0.6 }, { opacity: 1 }], { duration: BREATH_MS });
     }
   }
+  // A control's glow gap: the pointer's, or half the space to another control the step lights on
+  // its line, so two glows side by side (↑ and its ↓) never overlap into one round their group.
+  function apart(node, others) {
+    if (!node) return GAP;
+    const r = node.getBoundingClientRect();
+    let gap = GAP;
+    for (const other of others) {
+      if (!other || other === node) continue;
+      const o = other.getBoundingClientRect();
+      if (o.top >= r.bottom || r.top >= o.bottom) continue;
+      const space = Math.max(o.left - r.right, r.left - o.right);
+      if (space >= 0) gap = Math.min(gap, space / 2);
+    }
+    return gap;
+  }
   // The line from the coach into `target`'s glow, its dot in the light clear of the target's text.
   // A new target's line draws out from the coach and its dot comes as it arrives.
-  function drawLine(target) {
+  function drawLine(target, via) {
     const card = coach.getBoundingClientRect();
     const corner = parseFloat(getComputedStyle(coach).borderTopLeftRadius) || 0;
-    const points = target && route({ left: card.left, top: card.top, right: card.right, bottom: card.bottom, radius: corner }, endBox(target.getBoundingClientRect()));
+    const points = target && route({ left: card.left, top: card.top, right: card.right, bottom: card.bottom, radius: corner }, endBox(target.getBoundingClientRect()), undefined, via);
     shownAs(lineSvg, !!points);
     if (!points) {
       lineSvg.tourTarget = null;
@@ -199,17 +255,25 @@ export function startTour() {
       play(dot, [{ opacity: 0 }, { opacity: 1 }], { duration: QUICK_MS, delay: GLIDE_MS });
     }
   }
+  // A modal over the page: a topic dialog, or the next-issue explainer, which is the tour's own.
+  let explainer = null;
+  const modalOpen = () => !!$('dialog[open], [role="dialog"][aria-modal="true"]');
   let aim = null;
   function frame() {
-    const open = !!$("dialog[open]");
-    const resolve = (selector) => (selector && !open ? $(selector) : null);
-    const control = resolve(aim?.control);
-    const explained = resolve(aim?.explained);
-    const lit = { control: pointable(control) ? control : null, explained: pointable(explained) ? explained : null };
+    const open = modalOpen();
+    const lit = (selector) => {
+      const node = selector && !open ? $(selector) : null;
+      return pointable(node) ? node : null;
+    };
+    const controls = [aim?.control ?? []].flat().map(lit);
+    const explained = lit(aim?.explained);
+    controls.forEach((node, i) => place(controlGlow(i), node, apart(node, controls)));
+    glows.controls.slice(controls.length).forEach((glow) => place(glow, null));
     // One element that is both takes the control's glow alone.
-    place(glows.control, lit.control);
-    place(glows.explained, lit.explained !== lit.control ? lit.explained : null);
-    drawLine(lit.explained ?? lit.control);
+    place(glows.explained, controls.includes(explained) ? null : explained);
+    // The line goes into the first control lit, the one the task names first, or else into what
+    // the step explains.
+    drawLine(controls.find(Boolean) ?? explained, aim?.via);
     requestAnimationFrame(frame);
   }
 
@@ -238,8 +302,238 @@ export function startTour() {
   for (const type of ["wheel", "touchmove", "keydown"]) addEventListener(type, () => { kept = null; }, { capture: true, passive: true });
   addEventListener("resize", () => kept && clear(kept));
 
+  // ---- The scroll cue ----------------------------------------------------------------------------
+  // At the layer's end, or its top, once the window has reached it, a small track whose dot moves
+  // the way to scroll, once, then rests beside its words, in the space the layer leaves there; on a
+  // phone, where the sheet leaves no free page, it sits in the coach under the task line from the
+  // start. It goes with its step.
+  let cue = null;
+  const atEdge = (dir) => (dir === "down" ? scrollY + innerHeight >= root.scrollHeight - 1 : scrollY <= 0);
+  function scrollCue(dir) {
+    const nub = el("i");
+    const toward = dir === "down" ? 1 : -1;
+    cue = el("div", { class: `tour-cue ${dir}`, "aria-hidden": "true", "data-tour": "scroll-cue", "data-dir": dir, hidden: true },
+      el("span", { class: "tour-cue-track" }, nub),
+      el("span", { class: "label" }, dir === "down" ? t("tour.scroll_down") : t("tour.scroll_up")));
+    const task = phone.matches && $('[data-tour="task"]', coach);
+    if (task) task.after(cue);
+    else document.body.append(cue);
+    cue.classList.toggle("in-coach", !!task);
+    cue.tourShow = () => {
+      if (!cue.hidden || (!task && !atEdge(dir))) return;
+      cue.hidden = false;
+      if (task) measure();
+      appear(cue, 6 * toward);
+      play(nub, [
+        { transform: "none", opacity: 1 },
+        { transform: `translateY(${8 * toward}px)`, opacity: 0, offset: 0.7 },
+        { transform: "none", opacity: 1 },
+      ], { duration: CUE_MS, delay: MOVE_MS });
+    };
+    requestAnimationFrame(() => cue?.tourShow());
+  }
+  addEventListener("scroll", () => cue?.tourShow(), { passive: true });
+
+  // ---- The next-issue explainer (spec §4 next-issue explainer) ------------------------------------
+  // What the vote just cast does: never to this issue, only to the next one's order within each
+  // layer. ↑ and ↓ both show every time, the one pressed marked; a list of the Topics layer replays
+  // the next issue, the related row rising under ↑ and sinking under ↓; and under ↓, with vote
+  // similarity on, a Topics card loses a very similar article and becomes a Brief. Its buttons stay at
+  // its foot while its body scrolls, so a phone reaches `Back to this issue` at once.
+  const pad = (n) => String(n).padStart(2, "0");
+  let beats = null;
+  // Each beat `[wait, run]` after the one before; under reduced motion every beat runs at once.
+  // `finish` runs the beats left at once and ends what is moving, so a press shows the end state.
+  function sequence(list) {
+    let i = 0;
+    let timer = null;
+    const run = {
+      finish() {
+        clearTimeout(timer);
+        while (i < list.length) list[i++][1]();
+        explainer?.card.getAnimations?.({ subtree: true }).forEach((animation) => animation.finish());
+        if (beats === run) beats = null;
+      },
+    };
+    const next = () => {
+      if (i >= list.length) return;
+      timer = setTimeout(() => {
+        list[i++][1]();
+        next();
+      }, list[i][0]);
+    };
+    beats = run;
+    if (reduced.matches) run.finish();
+    else next();
+  }
+  const finish = () => beats?.finish();
+
+  // The rows of one case's Topics list, back to this issue's order or in the next issue's, the
+  // related row saying where it was; the move runs from each row's old place to its new one.
+  function order(kase, moved) {
+    const list = $("ol", kase);
+    const rows = $$(".tour-row", list);
+    const before = new Map(rows.map((row) => [row, row.getBoundingClientRect().top]));
+    const sorted = [...rows].sort((a, b) => a.dataset.was - b.dataset.was);
+    const related = sorted.find((row) => row.classList.contains("related"));
+    const rest = sorted.filter((row) => row !== related);
+    const wanted = !moved ? sorted : kase.dataset.case === "up" ? [related, ...rest] : [...rest, related];
+    wanted.forEach((row, i) => {
+      list.append(row);
+      $(".tour-idx", row).textContent = pad(i + 1);
+    });
+    // Its line is there from the start, unseen, so showing it moves no row (tour.css).
+    const was = $(".tour-was", related);
+    const shows = Number(related.dataset.was) !== wanted.indexOf(related) + 1;
+    was.classList.toggle("on", shows);
+    was.setAttribute("aria-hidden", String(!shows));
+    if (!moved) return;
+    for (const row of wanted) {
+      const dy = before.get(row) - row.getBoundingClientRect().top;
+      if (dy) play(row, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: GLIDE_MS });
+    }
+    appear($(".tour-was", related), 0, GLIDE_MS);
+  }
+  // The ↓ case's Topics card with vote similarity on: its like article kept out, it is a Brief.
+  function thin(kase, on) {
+    const card = $('[data-tour="similar-card"]', kase);
+    const held = $("[data-held]", card);
+    const layer = $('[data-tour="similar-layer"]', card);
+    card.classList.toggle("thinned", on);
+    held.classList.toggle("held", on);
+    layer.textContent = on ? t("layer.glance") : t("layer.topics");
+    if (!on) return;
+    play(held, [{ opacity: 1 }, { opacity: 0.4 }], { duration: GLIDE_MS });
+    appear(layer, 6);
+  }
+  function replay() {
+    finish();
+    const { cases, state } = explainer;
+    order(cases.up, false);
+    order(cases.down, false);
+    thin(cases.down, false);
+    state.textContent = t("tour.next_before");
+    sequence([
+      [BEAT_MS, () => {
+        state.textContent = t("tour.next_after");
+        appear(state, 6);
+        order(cases.up, true);
+      }],
+      [GLIDE_MS, () => order(cases.down, true)],
+      [GLIDE_MS + QUICK_MS, () => thin(cases.down, true)],
+    ]);
+  }
+  function caseOf(way, pressed) {
+    const data = DATA.next_issue?.[way] ?? { rows: [], related: 0 };
+    const similar = DATA.next_issue?.similar;
+    const rows = data.rows.map((text, i) => el("li", { class: `tour-row${i === data.related ? " related" : ""}`, "data-was": i + 1 },
+      el("span", { class: "tour-idx" }, pad(i + 1)),
+      el("span", { class: "tour-row-text" }, text,
+        i === data.related && el("span", { class: "label tour-was", "aria-hidden": "true" }, t("tour.next_was", { n: i + 1 }))),
+      i === data.related && el("span", { class: "pill", "data-tour": "related" }, t("tour.next_related"))));
+    return el("section", { class: `tour-case${pressed ? " yours" : ""}`, "data-case": way },
+      el("div", { class: "tour-case-head" },
+        el("span", { class: "label tour-case-name" }, way === "up" ? t("tour.next_up_label") : t("tour.next_down_label")),
+        pressed && el("span", { class: "pill", "data-tour": "yours" }, t("tour.next_yours"))),
+      el("p", { class: "small" }, way === "up" ? t("tour.next_up_text") : t("tour.next_down_text")),
+      el("div", { class: "tour-list" },
+        el("div", { class: "label tour-list-name" }, t("layer.topics")),
+        el("ol", {}, rows)),
+      way === "down" && similar && el("div", { class: "tour-similar", "data-tour": "next-similar" },
+        el("p", { class: "label", "data-tour": "similar-label" }, t("tour.next_similar_label")),
+        el("div", { class: "tour-similar-card", "data-tour": "similar-card" },
+          el("span", { class: "pill", "data-tour": "similar-layer" }, t("layer.topics")),
+          el("b", {}, similar.heading),
+          el("ul", {}, similar.articles.map((text, i) => el("li", { "data-held": i === similar.held }, text)))),
+        el("p", { class: "small", "data-tour": "similar-text" }, t("tour.next_similar_text"))));
+  }
+  // The page under the explainer takes no focus, click or screen reader.
+  let inerted = [];
+  function openExplainer(dir) {
+    // A vote cast in the voted card's own dialog: that dialog closes first, by its own close.
+    const open = $("dialog[open]");
+    if (open) {
+      open.addEventListener("close", () => step === "next" && openExplainer(dir), { once: true });
+      $(".topic-dialog-close", open)?.click();
+      return;
+    }
+    if (explainer) return;
+    const title = el("h2", { class: "tour-title", tabindex: "-1", id: "tour-next-title" }, t("tour.next_title"));
+    const state = el("span", { class: "label", "data-tour": "next-state" }, t("tour.next_before"));
+    const cases = { up: caseOf("up", dir === "up"), down: caseOf("down", dir === "down") };
+    const card = el("div", { class: "tour-next", role: "dialog", "aria-modal": "true", "aria-labelledby": "tour-next-title", "data-tour": "next-issue", "data-dir": dir },
+      el("div", { class: "tour-next-body" },
+        el("span", { class: "label" }, t("tour.next_label")),
+        title,
+        el("p", { class: "small tour-text" }, t("tour.next_body")),
+        el("div", { class: "tour-next-state" }, state),
+        el("div", { class: "tour-cases" }, cases.up, cases.down)),
+      el("div", { class: "tour-next-actions", "data-tour": "next-actions" },
+        button(t("tour.next_back"), "primary", closeExplainer, "next-back", true),
+        button(t("tour.next_replay"), "secondary", replay, "replay")));
+    const body = $(".tour-next-body", card);
+    const scrim = el("div", { class: "tour-scrim", "data-tour": "next-scrim" }, card);
+    ownGestures(scrim);
+    // Its keys are its own: none reaches the layers script, and Esc closes it alone.
+    scrim.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key !== "Escape" || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      closeExplainer();
+    });
+    // A press anywhere on the card cuts the replay short; its buttons still do their job.
+    card.addEventListener("pointerdown", finish);
+    inerted = [...document.body.children].filter((node) => !node.hasAttribute("inert"));
+    inerted.forEach((node) => node.setAttribute("inert", ""));
+    explainer = { scrim, card, cases, state };
+    document.body.append(scrim);
+    play(scrim, [{ opacity: 0 }, { opacity: 1 }], { duration: QUICK_MS });
+    appear(card, 16);
+    title.focus({ preventScroll: true });
+    // The replay runs where it is seen: on a phone the pressed case may be below the fold.
+    intoView(body, cases[dir], () => explainer?.card === card && replay());
+  }
+  // `kase` scrolled into `body`'s view, as little as shows it whole (or its top, when it is taller
+  // than the view), then `then`, once the scroll has settled.
+  function intoView(body, kase, then) {
+    const view = body.getBoundingClientRect();
+    const box = kase.getBoundingClientRect();
+    const below = box.bottom - (view.bottom - CLEAR);
+    const dy = Math.min(below, box.top - (view.top + CLEAR));
+    if (below <= 0 || dy <= 0) return then();
+    body.scrollBy({ top: dy, behavior: reduced.matches ? "instant" : "smooth" });
+    if (reduced.matches) return then();
+    let ran = false;
+    const once = () => {
+      if (ran) return;
+      ran = true;
+      then();
+    };
+    body.addEventListener("scrollend", once, { once: true });
+    setTimeout(once, GLIDE_MS);
+  }
+  function closeExplainer() {
+    if (!explainer) return;
+    finish();
+    const { scrim, card } = explainer;
+    explainer = null;
+    // Gone at once for the page and a screen reader, though it fades: it takes no press, no focus
+    // and is no modal while it does.
+    scrim.setAttribute("inert", "");
+    card.removeAttribute("aria-modal");
+    inerted.forEach((node) => node.removeAttribute("inert"));
+    inerted = [];
+    const fade = play(scrim, [{ opacity: 1 }, { opacity: 0 }], { duration: QUICK_MS, fill: "forwards" });
+    if (fade) fade.finished.then(() => scrim.remove(), () => scrim.remove());
+    else scrim.remove();
+    go("done");
+  }
+
+  // ---- The steps ---------------------------------------------------------------------------------
   // Each step: what it shows, what it points at (`point`: the selectors of what it explains and of
-  // the control that moves it on, either left out), and when it is done.
+  // the controls that move it on, either left out, and `via`, the side the line comes in by), the scroll cue it shows, what it keeps in view,
+  // the layer it asks the reader to stay on (`away`), and when it is done.
+  let voteNote = "";
   const STEPS = {
     welcome: {
       enter: () => show({
@@ -249,24 +543,96 @@ export function startTour() {
         action: { text: t("tour.start"), go: () => go("stories"), hook: "start" },
       }),
     },
-    // Moved on by the page's own move to Topics: a scroll on past the layer's end, which the layers
-    // script counts as a pull, or its dock's Skip. Its glow is on a real example, the first
-    // feature's title; scrolling is the step's action, so it lights no control.
+    // Each layer's step is moved on by the page's own move to the next layer: a scroll on past its
+    // end, or up past its top, which the layers script counts as a pull (or its dock's buttons). Its
+    // glow is on a real example; scrolling is the step's action, so it lights no control.
     stories: {
       enter: () => {
         goLayer("stories");
-        show({
-          label: t("tour.ch1_label"),
-          progress: 0,
-          title: t("layer.stories"),
-          body: t("tour.ch1_stories_body"),
-          task: t("tour.ch1_stories_task"),
-        });
+        show(chapter1("stories", { title: t("layer.stories"), body: t("tour.ch1_stories_body"), task: t("tour.ch1_stories_task") }));
       },
       point: { explained: "#story-1 .item-title a" },
-      clear: () => [$('main > [data-layer="stories"] .section-tag'), $("#story-1 .item-title a")],
+      cue: "down",
+      clear: () => [sectionTag("stories"), $("#story-1 .item-title a")],
       done: () => shownLayer() === "topics",
-      then: "newsletters",
+      then: "topics",
+    },
+    topics: {
+      enter: () => {
+        goLayer("topics");
+        show(chapter1("topics", { title: t("layer.topics"), body: t("tour.ch1_topics_body"), task: t("tour.ch1_topics_task") }));
+      },
+      point: { explained: `${OPENED} .topic-open` },
+      cue: "down",
+      clear: () => [sectionTag("topics"), $(`${OPENED} .topic-open`)],
+      done: () => shownLayer() === "glance",
+      then: "glance",
+    },
+    glance: {
+      enter: () => {
+        goLayer("glance");
+        show(chapter1("glance", { title: t("layer.glance"), body: t("tour.ch1_glance_body"), task: t("tour.ch1_glance_task") }));
+      },
+      // The row's votes are on its title's line: the line comes in over them, from above.
+      point: { explained: "#headline-1 .text a", via: "above" },
+      cue: "up",
+      clear: () => [sectionTag("glance"), $("#headline-1 .text a")],
+      done: () => shownLayer() === "topics",
+      then: "open",
+    },
+    // Moved on by opening a Topics card: its title is the control.
+    open: {
+      enter: () => {
+        goLayer("topics");
+        show(chapter1("open", { title: t("tour.ch1_open_title"), body: t("tour.ch1_open_body"), task: t("tour.ch1_open_task", { topic: headingOf(OPENED) }) }));
+      },
+      point: { control: `${OPENED} .topic-open` },
+      away: "topics",
+      clear: () => [sectionTag("topics"), $(`${OPENED} .topic-open`)],
+      done: () => !!$(".topic-dialog[open]"),
+      then: "dialog",
+    },
+    // The dialog is modal: the coach is under its backdrop, so the bar the tour put in the dialog
+    // speaks. Its close is heard after the page's own, which gives focus back to the card; the vote
+    // step then takes it. Reloaded with no dialog open, the dialog was closed: on to the vote.
+    dialog: {
+      // What the open step pointed at, hidden while the dialog is over it.
+      point: { control: `${OPENED} .topic-open` },
+      enter: () => {
+        const open = $(".topic-dialog[open]");
+        if (!open) return go("vote");
+        open.addEventListener("close", () => step === "dialog" && go("vote"), { once: true });
+      },
+    },
+    // Moved on by ↑ or ↓ on the named card, which opens the explainer: both are lit, each on itself,
+    // and the line goes to ↑. A vote on another card is the page's own, and the note says which.
+    vote: {
+      enter: () => {
+        goLayer("topics");
+        show(chapter1("vote", { title: t("tour.ch1_vote_title"), body: t("tour.ch1_vote_body"), task: t("tour.ch1_vote_task", { topic: headingOf(VOTED) }) }));
+      },
+      // ↓ is beside ↑ on its line: the line comes in under it, from below.
+      point: { explained: `${VOTED} .topic-open`, control: [`${VOTED} [data-vote="up"]`, `${VOTED} [data-vote="down"]`], via: "below" },
+      away: "topics",
+      clear: () => [$(`${VOTED} .topic-open`), $(`${VOTED} .vote-group`)],
+    },
+    // What the vote step pointed at, hidden while the explainer is over it.
+    next: {
+      point: { explained: `${VOTED} .topic-open`, control: [`${VOTED} [data-vote="up"]`, `${VOTED} [data-vote="down"]`], via: "below" },
+      enter: ({ vote }) => openExplainer(vote === "down" ? "down" : "up"),
+    },
+    done: {
+      enter: () => {
+        goLayer("topics");
+        show({
+          label: t("tour.ch1_label"),
+          count: t("tour.chapter_done"),
+          progress: 1,
+          title: t("tour.ch1_done_title"),
+          body: t("tour.ch1_done_body"),
+          action: { text: t("tour.ch1_done_next"), go: () => go("newsletters"), hook: "next" },
+        });
+      },
     },
     newsletters: {
       enter: () => show({
@@ -294,17 +660,63 @@ export function startTour() {
     },
   };
 
-  function go(name) {
-    step = name;
-    const address = new URLSearchParams({ step: name, from });
-    history.replaceState(null, "", `${location.pathname}?${address}${location.hash}`);
-    STEPS[name].enter();
-    aim = STEPS[name].point ?? null;
-    kept = null;
-    if (STEPS[name].clear) keep(STEPS[name].clear);
+  // The note under the task line: the page has left the layer the step needs, or a vote went to
+  // another card.
+  function refresh() {
+    if (!note?.isConnected) return;
+    const away = STEPS[step]?.away;
+    const text = away && shownLayer() !== away ? t("tour.ch1_away") : voteNote;
+    if (note.textContent === text && note.hidden === !text) return;
+    note.textContent = text;
+    note.hidden = !text;
+    if (text) appear(note, 6);
+    measure();
   }
 
-  // A demo link opens nothing, and says so.
+  // `extra`: what else the step's address holds, the vote the explainer shows.
+  function go(name, extra = {}) {
+    step = name;
+    cue?.remove();
+    cue = null;
+    voteNote = "";
+    const address = new URLSearchParams({ step: name, from, ...extra });
+    history.replaceState(null, "", `${location.pathname}?${address}${location.hash}`);
+    aim = STEPS[name].point ?? null;
+    kept = null;
+    STEPS[name].enter(extra);
+    // A step that moved straight on as it entered has nothing more to set up.
+    if (step !== name) return;
+    if (STEPS[name].cue) scrollCue(STEPS[name].cue);
+    if (STEPS[name].clear) keep(STEPS[name].clear);
+    refresh();
+  }
+
+  // The bar the tour puts inside each topic dialog, the one surface a modal leaves live (at 390px the
+  // whole screen): the Demo pill, one line, and `Back`, which closes the dialog by its own close and
+  // so returns to the tour. Leaving the tour is not offered there; Esc too closes only the dialog.
+  for (const dialog of $$("dialog.topic-dialog")) {
+    const bar = el("div", { class: "tour-dialog-bar", "data-tour": "dialog-bar" },
+      el("span", { class: "pill" }, t("tour.badge")),
+      el("span", { class: "small" }, t("tour.ch1_dialog_line")),
+      button(t("tour.back"), "primary sm", () => $(".topic-dialog-close", dialog).click(), "dialog-back"));
+    dialog.insertBefore(bar, $(".topic-dialog-pull", dialog));
+  }
+
+  // A vote. The page's own script, which listened first, has already sent it to the stand-in; on
+  // the vote step the named card's ↑ or ↓ opens the explainer, and another card's says which to press.
+  document.addEventListener("click", (e) => {
+    const pressed = e.target.closest?.("[data-vote]");
+    if (!pressed || step !== "vote") return;
+    if (pressed.closest(".vote-group")?.dataset.urls !== $(`${VOTED} .vote-group`)?.dataset.urls) {
+      voteNote = t("tour.ch1_vote_other", { topic: headingOf(VOTED) });
+      refresh();
+      return;
+    }
+    go("next", { vote: pressed.dataset.vote });
+  });
+
+  // A demo link opens nothing, and says so: over the page, or in the open dialog it was pressed in,
+  // which is the only surface a modal leaves in view.
   let toastTimer = null;
   document.addEventListener("click", (e) => {
     const link = e.target.closest?.('a[href="#"]');
@@ -312,28 +724,33 @@ export function startTour() {
     e.preventDefault();
     $(".tour-toast")?.remove();
     const toast = el("p", { class: "small tour-toast", role: "status", "data-tour": "toast" }, t("tour.inert_link"));
-    document.body.append(toast);
+    (link.closest("dialog[open]") ?? document.body).append(toast);
     appear(toast, 6);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toast.remove(), TOAST_MS);
   }, true);
 
-  // Esc leaves the tour, but in an open dialog it is the dialog's: it closes that alone.
+  // Esc leaves the tour, but in an open dialog it is the dialog's: it closes that alone. The
+  // explainer takes its own keys; one pressed while nothing in it has focus closes it too.
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.ctrlKey || e.metaKey || e.altKey || $("dialog[open]")) return;
     e.preventDefault();
-    leave();
+    if (explainer) closeExplainer();
+    else leave();
   });
-  // A layer shown or a dialog opened: the step the page's change completes moves on.
+  // A layer shown or a dialog opened: the step the page's change completes moves on; otherwise its
+  // note may change.
   new MutationObserver(() => {
     const current = STEPS[step];
     if (current?.done?.()) go(current.then);
+    else refresh();
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden", "open"] });
   addEventListener("resize", measure);
 
   root.classList.add("tour-room");
   document.body.append(pointer);
-  go(Object.hasOwn(STEPS, params.get("step")) ? params.get("step") : "welcome");
+  const first = Object.hasOwn(STEPS, params.get("step")) ? params.get("step") : "welcome";
+  go(first, first === "next" ? { vote: params.get("vote") === "down" ? "down" : "up" } : {});
   requestAnimationFrame(frame);
   // The page's type comes in after the first layout and moves what a step put in view.
   document.fonts?.ready.then(() => kept && clear(kept));

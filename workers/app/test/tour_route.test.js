@@ -23,6 +23,14 @@ const LAYOUTS = {
   "a target right of a coach on the left": [box(16, 584, 384, 884), endBox(box(800, 200, 1100, 240))],
   "a phone's title above the sheet": [PHONE_COACH, endBox(box(41, 210, 349, 262))],
   "a phone's control above the sheet": [PHONE_COACH, endBox(box(300, 90, 344, 124))],
+  // Entered by its top or bottom edge (`via`), past what sits beside it on its line.
+  "a vote's ↑ level with the coach, its ↓ beside it, from below": [DESK_COACH, endBox(box(60, 660, 92, 692)), "below"],
+  "a Briefs title above the coach, its votes on its line, from above": [DESK_COACH, endBox(box(90, 223, 440, 245)), "above"],
+};
+// What sits beside each of those on its line, which the line must not cross: the ↓ and the row's votes.
+const BESIDE = {
+  "a vote's ↑ level with the coach, its ↓ beside it, from below": glowBox(box(108, 660, 140, 692)),
+  "a Briefs title above the coach, its votes on its line, from above": glowBox(box(940, 221, 1000, 247)),
 };
 // Beside the coach and above it: the line climbs the coach's column, which holds no text.
 const ABOVE_BESIDE = new Set(["a title above and left of the coach", "a target right of a coach on the left"]);
@@ -40,9 +48,9 @@ const onEdge = (p, b) =>
 const commands = (d) => [...d.matchAll(/([MLA])([^MLA]*)/g)].map(([, c, args]) => [c, args.trim().split(/[\s,]+/).map(Number)]);
 
 describe("route", () => {
-  for (const [name, [coach, glow]] of Object.entries(LAYOUTS)) {
+  for (const [name, [coach, glow, via]] of Object.entries(LAYOUTS)) {
     describe(name, () => {
-      const points = route(coach, glow);
+      const points = route(coach, glow, BEND, via);
 
       it("is a route", () => {
         expect(points?.length).toBeGreaterThanOrEqual(2);
@@ -100,6 +108,18 @@ describe("route", () => {
           for (const [a] of vertical) expect(a.x >= coach.left - NEAR && a.x <= coach.right + NEAR).toBe(true);
           const [, last] = runs(points).at(-1);
           expect(near(last.y, (glow.top + glow.bottom) / 2)).toBe(true);
+        });
+      }
+
+      if (via) {
+        it(`comes into the target's ${via === "below" ? "bottom" : "top"} edge, crossing nothing beside it`, () => {
+          const [a, b] = runs(points).at(-1);
+          expect(near(a.x, b.x)).toBe(true);
+          expect(near(b.y, via === "below" ? glow.bottom : glow.top)).toBe(true);
+          for (const [p, q] of runs(points)) {
+            const run = { left: Math.min(p.x, q.x) - 1, right: Math.max(p.x, q.x) + 1, top: Math.min(p.y, q.y) - 1, bottom: Math.max(p.y, q.y) + 1 };
+            expect(overlaps(run, BESIDE[name])).toBe(false);
+          }
         });
       }
 

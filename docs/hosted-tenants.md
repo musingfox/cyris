@@ -1564,7 +1564,10 @@ To check it in a browser, on the trial, after a deploy that built the page:
    (`GET /api/inbox`); Copy puts exactly that address on the clipboard. The page's one primary button,
    first, is `看看怎麼用`: press it. `READER_URL/tour?step=welcome&from=wait` shows a demo issue in
    Traditional Chinese, a `示範` pill after its date and the coach bottom right; press 開始, scroll past
-   the end of 專題 until 主題 shows, press each of the next two cards' one button, then 回到等待頁:
+   the end of 專題 until 主題 shows, past the end of 主題 until 消息 shows, and up past the top of 消息
+   back to 主題; open 「颱風過後，山區道路搶修進度」 and press 返回 in its bar; press ↑ on
+   「圖書館延長夜間開放，都是誰在用」: 下一期 shows ↑ and ↓, ↑ marked 你按的. Press 回到這一期, then
+   下一章：轉寄電子報, each of the next two cards' one button, then 回到等待頁:
    the browser is back on the waiting page, at `READER_URL/onboarding#first-issue` with no `?from`.
    Open `READER_URL/` in a new tab: it shows the same page. Within about five minutes the new tab
    goes to `READER_URL/<YYYYMMDD>-1` by itself, while the tab the tour came back to stays, reads
