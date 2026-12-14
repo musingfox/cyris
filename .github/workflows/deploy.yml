@@ -37,11 +37,15 @@ on:
         required: false
   workflow_call:
     secrets:
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
       CLOUDFLARE_CONTAINERS_TOKEN:
         required: false
       CYRIS_ACCESS_CLIENT_ID:
         required: false
       CYRIS_ACCESS_CLIENT_SECRET:
+        required: false
+      CYRIS_DEPLOYMENT_URL:
         required: false
 
 env:
@@ -81,16 +85,16 @@ jobs:
       # fail somewhere less legible. Refuse before anything is rendered.
       - id: preflight
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "repository variable CLOUDFLARE_ACCOUNT_ID is unset" >&2
+            echo "secret CLOUDFLARE_ACCOUNT_ID of the production environment is unset" >&2
             exit 1
           fi
       - id: registry_login
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           credentials=$(npx wrangler containers registries credentials registry.cloudflare.com --pull --json)
           printf '%s' "$credentials" | jq -r .password | docker login registry.cloudflare.com \
@@ -102,7 +106,7 @@ jobs:
       # cannot hand over another commit's image.
       - id: resolve
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           IMAGE_TAG: ${{ inputs.image_tag }}
         run: |
           image="registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$IMAGE_NAME"
@@ -137,7 +141,7 @@ jobs:
       # so wrangler would see no change to the container application and roll nothing.
       - id: derive
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DIGEST: ${{ steps.resolve.outputs.digest }}
         run: |
           scripts/derive-wrangler-config.sh "$CLOUDFLARE_ACCOUNT_ID" "$IMAGE_NAME" \
@@ -150,7 +154,7 @@ jobs:
       - id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: >-
           npx wrangler deploy --config wrangler.deploy.toml
           --containers-rollout immediate --env-file /dev/null
@@ -169,12 +173,12 @@ jobs:
         env:
           CYRIS_ACCESS_CLIENT_ID: ${{ secrets.CYRIS_ACCESS_CLIENT_ID }}
           CYRIS_ACCESS_CLIENT_SECRET: ${{ secrets.CYRIS_ACCESS_CLIENT_SECRET }}
-          CYRIS_DEPLOYMENT_URL: ${{ vars.CYRIS_DEPLOYMENT_URL }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CYRIS_DEPLOYMENT_URL: ${{ secrets.CYRIS_DEPLOYMENT_URL }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DIGEST: ${{ steps.resolve.outputs.digest }}
         run: |
           if [ -z "$CYRIS_ACCESS_CLIENT_ID" ] || [ -z "$CYRIS_ACCESS_CLIENT_SECRET" ] || [ -z "$CYRIS_DEPLOYMENT_URL" ]; then
-            echo "secrets CYRIS_ACCESS_CLIENT_ID and CYRIS_ACCESS_CLIENT_SECRET and variable CYRIS_DEPLOYMENT_URL are needed to verify" >&2
+            echo "secrets CYRIS_ACCESS_CLIENT_ID, CYRIS_ACCESS_CLIENT_SECRET and CYRIS_DEPLOYMENT_URL are needed to verify" >&2
             exit 1
           fi
           ref="registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/$IMAGE_NAME@$DIGEST"
