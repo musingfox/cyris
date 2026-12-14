@@ -619,6 +619,13 @@ try {
       }
     }
     results.push(result);
+    // A page may still be navigating (a sabotage can set one looping): a removal racing a commit
+    // finds no script, and one that failed would leave a sabotage on the next path. The page is
+    // stopped on about:blank first, so the removal meets a page at rest.
+    if (added.length) {
+      await call('Page.navigate', { url: 'about:blank' });
+      await settled(`location.href === 'about:blank'`);
+    }
     for (const identifier of added) {
       await call('Page.removeScriptToEvaluateOnNewDocument', { identifier });
     }

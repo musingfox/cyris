@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The tour's chapter 2 teaches forwarding newsletters, on a demo settings page at `/tour/settings`:
+  the settings page as the hosted Worker serves it, with an invented address in its Inbox and every
+  save answered with `A demo saves nothing.` The reader presses Copy, then does Gmail's side in a
+  `Demo screen` window in the coach while the page's own guide step is lit: Add a forwarding
+  address, after which Gmail's invented verification mail arrives in Waiting mail, read by the
+  Worker's own `mailView`, and its Confirmation link, drawn without its address so no click,
+  middle-click or menu opens it; then Create filter and Forward it. Back on the issue, the new
+  sender's Features row is marked New source, and its dialog's Keep or Stop, both lit, ends the
+  chapter. Chapter 1's end now goes there; a reload resumes from
+  the address. The demo's Gmail mail names Gmail's own sender and a `vf-` link on `google.com`, the
+  one exception to its `.invalid` addresses (ADR-0098). The build stops on a next issue whose
+  related row is none of its rows.
 - The tour's chapter 1 is whole. After Features, the reader scrolls on to Topics and Briefs and back
   up to Topics, a cue at the layer's edge showing the motion; opens a Topics card, whose dialog
   carries a `Demo` bar with `Back`; and votes ↑ or ↓ on a named card, both arrows lit. The vote

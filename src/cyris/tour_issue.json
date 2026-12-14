@@ -1,5 +1,5 @@
 {
- "_comment": "The tour's demo issue (ADR-0093), one per UI catalog: invented throughout. Every outlet, article, address and person is made up, and every URL is under the reserved TLD .invalid. src/cyris/entrypoints/tour_pages.py draws it with the real digest renderer; tests/test_build_tour.py holds every domain to .invalid.",
+ "_comment": "The tour's demo issue (ADR-0093), one per UI catalog, and the demo settings page's tenant: invented throughout. Every outlet, article, address and person is made up, and every URL is under the reserved TLD .invalid but the Gmail verification mail's sender and link, which are Gmail's own shape so the Inbox draws its Confirmation link (ADR-0098); its link's token names no request. src/cyris/entrypoints/tour_pages.py draws the issue with the real digest renderer and answers the settings page's routes with TriageServer's own handlers; tests/test_build_tour.py holds every domain to .invalid but those two.",
  "date": "2026-12-11",
  "period": "morning",
  "started_at": "2026-12-11T07:05:00+08:00",
@@ -7,8 +7,32 @@
  "articles_received": 64,
  "url_base": "https://demo.invalid/",
  "new_sender": "editor@slowtide-letters.invalid",
+ "inbox_address": "reader-7f3k@inbox.cyris.invalid",
+ "settings": {
+  "general.digest_schedule": ["07:00"],
+  "general.timezone": "Asia/Taipei",
+  "general.ingest_window_days": 8,
+  "llm_provider.reasoning_effort": "default",
+  "notify.own_addresses": ""
+ },
+ "gmail_mail": {
+  "sender": "forwarding-noreply@google.com",
+  "subject": "Gmail forwarding confirmation: receive mail from reader@mail.demo.invalid",
+  "text": "reader@mail.demo.invalid has asked to forward their mail automatically to reader-7f3k@inbox.cyris.invalid.\n\nTo let reader@mail.demo.invalid forward mail to this address, open the link below and confirm the request:\n\nhttps://mail.google.com/mail/vf-demo-not-a-real-request\n\nIf you did not ask for this, you can ignore this message.",
+  "html": null,
+  "received_at": "2026-12-11T07:42:00Z"
+ },
  "issues": {
   "en": {
+   "sources": [
+    {"name": "Long Lane Daily", "url": "https://longlane.demo.invalid/feed", "lane": "read"},
+    {"name": "Glimmer Finance", "url": "https://glimmer.demo.invalid/rss", "lane": "read"},
+    {"name": "North Window Review", "url": "https://northwindow.demo.invalid/feed", "lane": "follow"},
+    {"name": "Coastline Wire", "url": "https://coastline.demo.invalid/rss", "lane": "skim"},
+    {"name": "Twin Creeks Environment", "url": "https://twincreeks.demo.invalid/feed", "lane": "skim"},
+    {"name": "Moss Tech Review", "url": "https://moss.demo.invalid/rss", "lane": "skim"},
+    {"name": "Lighthouse Weather", "url": "https://lighthouse.demo.invalid/feed", "lane": "skim"}
+   ],
    "featured": [
     {
      "slug": "elevator",
@@ -164,6 +188,15 @@
    }
   },
   "zh-Hant": {
+   "sources": [
+    {"name": "長巷日報", "url": "https://longlane.demo.invalid/feed", "lane": "read"},
+    {"name": "微光財經", "url": "https://glimmer.demo.invalid/rss", "lane": "read"},
+    {"name": "北窗書評", "url": "https://northwindow.demo.invalid/feed", "lane": "follow"},
+    {"name": "海線通訊社", "url": "https://coastline.demo.invalid/rss", "lane": "skim"},
+    {"name": "雙溪環境報", "url": "https://twincreeks.demo.invalid/feed", "lane": "skim"},
+    {"name": "青苔科技評論", "url": "https://moss.demo.invalid/rss", "lane": "skim"},
+    {"name": "燈塔天氣站", "url": "https://lighthouse.demo.invalid/feed", "lane": "skim"}
+   ],
    "featured": [
     {
      "slug": "elevator",

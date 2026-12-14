@@ -1,6 +1,6 @@
-/* The tour over the demo issue (UI spec §6 tour, §4 coach and tour pointer; ADR-0093). Every
-   colour, radius, space and type size is the page's own token; the build adds this sheet to the demo
-   page alone, never to an issue a run wrote. Nothing here moves: the tour moves only by script
+/* The tour over the demo pages (UI spec §6 tour, §4 coach, tour pointer and simulated window;
+   ADR-0093). Every colour, radius, space and type size is the page's own token; the build adds this
+   sheet to the demo issue and the demo settings page alone, never to a page a run wrote. Nothing here moves: the tour moves only by script
    (static/tour.js, the Web Animations API), and not at all under reduced motion. */
 
 /* The column the page leaves the coach while a step shows (spec §6 tour), from 720px up.
@@ -17,9 +17,11 @@ html.tour-room .read-progress { right: var(--tour-side); }
 html.tour-room .issue-title { font-size: calc(clamp(56px, var(--tour-page) * .0875, 119px) * var(--type-scale)); }
 html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(var(--tour-page) * .37), 320px); }
 
-/* The Demo mark: a plain pill in the issue bar, after the date, at all times. Centred in the site
-   bar it covered the site bar's links at 375 and 390px (spec §6 tour, the tour probe). */
+/* The Demo mark: a plain pill in the issue bar, after the date, at all times; on the demo settings
+   page, in the page's label after its words. Centred in the site bar it covered the site bar's links at 375 and
+   390px (spec §6 tour, the tour probe). */
 .tour-badge { flex: none; }
+.page-head .tour-badge { margin-left: var(--s-2); font-weight: 400; text-transform: none; }
 
 /* The coach (spec §4 coach): one raised card, bottom right, in the column the page leaves it. Its
    head and its actions stay in view; what is between them scrolls. */
@@ -38,7 +40,8 @@ html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(
     border-radius: var(--r-step);
     box-shadow: var(--shadow-card);
 }
-.tour-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-5) var(--s-5) 0; }
+/* The chapter's name gives way, onto a second line, before `N / M` and `Leave tour` leave its line. */
+.tour-head { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-5) var(--s-5) 0; }
 .tour-head .label:first-child { flex: 0 1 auto; min-width: 0; }
 /* A step's place in its chapter, `N / M` (spec §4 coach), in --text beside `Leave tour`, so it never
    reads as part of the chapter's name: its digits keep their width step to step. */
@@ -105,6 +108,37 @@ html.tour-room .tour-cue { right: var(--tour-side); }
 .tour-cue.up .tour-cue-track i { top: auto; bottom: 4px; }
 .tour-cue.in-coach { position: static; display: inline-flex; width: auto; margin: var(--s-3) 0 0; }
 .tour-cue[hidden] { display: none; }
+
+/* The simulated window (spec §4 simulated window): a screen the tour shows that is not Cyris's own,
+   in the coach, under the task line. A panel on --bg, its bar on --surface naming the window and
+   carrying the `Demo screen` pill in every state; what it fills in is in the data role. */
+.tour-window { margin-top: var(--s-4); border: 1px solid var(--border-strong); border-radius: var(--r-card); background: var(--bg); overflow: clip; }
+.tour-window-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--border); background: var(--surface); }
+.tour-window-bar .label { color: var(--text); }
+.tour-window-body { display: grid; gap: var(--s-3); justify-items: start; padding: var(--s-4); }
+.tour-window-body > .small { margin: 0; }
+.tour-window-path { color: var(--text); }
+.tour-window-field {
+    display: block;
+    justify-self: stretch;
+    min-height: calc(var(--s-8) + 2px);
+    padding: var(--s-2) var(--s-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-field);
+    background: var(--bg-elev);
+    font-family: var(--font-mono);
+    font-size: calc(14px * var(--type-scale));
+    line-height: 1.5;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+.tour-window-field[hidden] { display: none; }
+.tour-window-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); justify-self: stretch; }
+.tour-window-row .tour-window-field { flex: 1 1 14em; }
+
+/* A waiting mail's link on the demo settings page has no address (tour.js): it is still drawn and
+   pressed as a link. */
+#inbox-mail a[role="link"] { cursor: pointer; }
 
 /* The bar the tour puts in a topic dialog (spec §6 tour): the Demo pill, one line and `Back`, held at
    the dialog's foot while its members scroll. The dialog is a column so that on a phone, where it is
@@ -250,4 +284,9 @@ html:has(.tour-scrim) { overflow: hidden; }
     .tour-similar { margin-top: var(--s-2); padding: var(--s-4) 0 0; border-left: 0; border-top: 1px dashed var(--border); }
     /* The page has no free column: the line sits just above the sheet, opaque over what it covers. */
     .tour-toast { left: var(--s-2); right: var(--s-2); width: auto; bottom: calc(var(--s-12) + var(--s-2) + var(--tour-coach-h) + var(--s-2)); }
+    /* The settings page has no layer dock: the sheet sits at the window's foot, and the page leaves
+       room under its last field to scroll it clear of the sheet. */
+    html[data-tour-page="settings"] .tour-coach { bottom: var(--s-2); }
+    html[data-tour-page="settings"] .tour-toast { bottom: calc(var(--s-2) + var(--tour-coach-h) + var(--s-2)); }
+    html[data-tour-page="settings"].tour-room body { padding-bottom: calc(var(--tour-coach-h) + var(--s-4)); }
 }

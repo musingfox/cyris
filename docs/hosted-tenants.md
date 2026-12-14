@@ -1526,8 +1526,12 @@ and writes nothing; Leave tour, Esc and its end card's button come back to the w
 then offers the issue with Read it once it is made rather than opening it
 ([ADR-0096](decisions/0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)).
 While the run is under way the page says the issue usually takes a few minutes and the page may be
-closed, and, to the pilot's tenant alone (below), that an email tells when it is ready. For now its chapter 1 is its first step, and
-chapters 2 and 3 are a card each saying they come later.
+closed, and, to the pilot's tenant alone (below), that an email tells when it is ready. Its chapter 1
+teaches the issue; chapter 2 forwarding newsletters, on a demo settings page at
+`READER_URL/tour/settings` built the same way, its Inbox showing an invented address and Gmail's
+invented verification mail, which the Worker reads with its own `mailView`
+([ADR-0098](decisions/0098-the-tours-gmail-verification-mail-names-gmails-own-sender-and-link-host.md)),
+then back on the issue, the new source's Keep or Stop; chapter 3 is a card saying it comes later.
 An issue stored whose page is not is offered as a run to try again. A reader may start
 one only while the tenant has no issue; after it, its runs are the tick's, and the wizard's feed
 check is refused too, since the settings page adds a feed. Skip on First issue leaves it to the
@@ -1567,7 +1571,12 @@ To check it in a browser, on the trial, after a deploy that built the page:
    the end of 專題 until 主題 shows, past the end of 主題 until 消息 shows, and up past the top of 消息
    back to 主題; open 「颱風過後，山區道路搶修進度」 and press 返回 in its bar; press ↑ on
    「圖書館延長夜間開放，都是誰在用」: 下一期 shows ↑ and ↓, ↑ marked 你按的. Press 回到這一期, then
-   下一章：轉寄電子報, each of the next two cards' one button, then 回到等待頁:
+   下一章：轉寄電子報: `READER_URL/tour/settings?step=nl-address&from=wait#inbox` shows 收件匣 with
+   `reader-7f3k@inbox.cyris.invalid`, not the tenant's own address. Press 複製, then in the coach's
+   示範畫面 window Add a forwarding address: Gmail's verification mail appears under 待讀的信; press
+   its 確認連結 (nothing opens), then Create filter and Forward it, then 回到精選. On the issue press
+   新來源 on 「小出版社怎麼選書：一位編輯的週記」 and 保留 in its dialog; then 下一章：用你的 AI 工具,
+   the next card's one button, then 回到等待頁:
    the browser is back on the waiting page, at `READER_URL/onboarding#first-issue` with no `?from`.
    Open `READER_URL/` in a new tab: it shows the same page. Within about five minutes the new tab
    goes to `READER_URL/<YYYYMMDD>-1` by itself, while the tab the tour came back to stays, reads

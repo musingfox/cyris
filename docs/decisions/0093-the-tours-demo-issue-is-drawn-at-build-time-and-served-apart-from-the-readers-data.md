@@ -9,6 +9,10 @@ decision-makers: "the owner"
 > Superseded in part by [ADR-0096](0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)
 > (2026-12-13). The waiting page the tour ends on no longer opens a published issue by itself: it
 > offers `Read it`, and the reader opens it. The rest of this record stands.
+>
+> Superseded in part by [ADR-0098](0098-the-tours-gmail-verification-mail-names-gmails-own-sender-and-link-host.md)
+> (2026-12-14). The demo's Gmail verification mail names Gmail's own sender and a `vf-` link on
+> `google.com`, so the Inbox draws its `Confirmation link`; every other URL stays under `.invalid`.
 
 ## Context and Problem Statement
 

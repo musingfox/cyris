@@ -1,17 +1,21 @@
-// The tour over the demo pages (UI spec §6 tour, §4 coach, tour pointer and next-issue explainer;
-// ADR-0093). The build adds it to the demo issue alone (src/cyris/entrypoints/tour_pages.py); no
-// template names it, so no issue a run wrote carries it. The step is in the address,
-// `?step=<id>&from=wait|settings`, so a reload resumes and nothing is stored. Leaving, or the end
-// card's one button, goes back where the tour was opened: the waiting page, marked `?from=tour` so
-// that it offers the first issue once it is made rather than opening it (ADR-0096), or the
-// settings page. The tour itself reads nothing of the reader's: it never asks for the first issue.
+// The tour over the demo pages (UI spec §6 tour, §4 coach, tour pointer, simulated window and
+// next-issue explainer; ADR-0093). The build adds it to the demo issue and the demo settings page
+// alone (src/cyris/entrypoints/tour_pages.py); no template names it, so no page a run wrote or the
+// reader's own settings page carries it. The step is in the address,
+// `?step=<id>&from=wait|settings`, so a reload resumes and nothing is stored, and a step on the other
+// page is reached by going there. Leaving, or the end card's one button, goes back where the tour
+// was opened: the waiting page, marked `?from=tour` so that it offers the first issue once it is
+// made rather than opening it (ADR-0096), or the settings page. The tour itself reads nothing of the
+// reader's: it never asks for the first issue.
 //
-// Chapter 1 teaches the page with the page itself: its layers, moved through by scrolling past
+// Chapter 1 teaches the issue with the issue itself: its layers, moved through by scrolling past
 // their edges, a Topics card opened, and a vote, whose effect on the next issue the explainer
-// replays. SKELETON: chapters 2 and 3 and the end are stand-in cards (the `tour.*_stub_*` keys),
-// each replaced by a later milestone of the tour's plan.
+// replays. Chapter 2 teaches forwarding newsletters on the demo settings page's Inbox, with Gmail's
+// side in a simulated window in the coach, then the source a new sender's first mail makes, decided
+// on the issue (ADR-0050). SKELETON: chapter 3 and the end are stand-in cards (the `tour.*_stub_*`
+// keys), each replaced by a later milestone of the tour's plan.
 import { t } from "./i18n.js";
-import { DOT_R, GAP, endBox, glowBox, overlaps, pathOf, route } from "./tour_route.js";
+import { BEND, DOT_R, GAP, REACH, endBox, glowBox, overlaps, pathOf, route } from "./tour_route.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -20,6 +24,10 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 // The spec's one breakpoint (§2): below it the coach is a sheet across the window's foot.
 const phone = matchMedia("(max-width: 720px)");
 
+// The two demo pages (workers/app/src/hosted_tour.js), and the one this is, as the build's data names
+// it; and the settings category chapter 2 runs in, by the page's own hash route.
+const PAGES = { digest: "/tour", settings: "/tour/settings" };
+const INBOX = "inbox";
 // Where the tour goes back to, by the `from` it was opened with; the waiting page when it names none.
 const BACK = {
   wait: "/onboarding?from=tour#first-issue",
@@ -39,6 +47,9 @@ const GLIDE_MS = 650;
 const BREATH_MS = 2400;
 const CUE_MS = 1400;
 const BEAT_MS = 900;
+// How long the simulated window takes to type one character of what it fills in.
+// grade A: quick enough that the address is in within a second, slow enough to be seen typed.
+const TYPE_MS = 28;
 // How far clear of the site bar, the dock and the sheet a step keeps its target: the page's --s-4.
 const CLEAR = 16;
 
@@ -47,8 +58,19 @@ const CLEAR = 16;
 const CH1 = ["stories", "topics", "glance", "open", "vote"];
 const OPENED = "#topic-1";
 const VOTED = "#topic-3";
-// What the explainer replays: the invented next issue, data the build put in the page.
+// Chapter 2's: the address, Gmail, and the new source. Gmail's states in the simulated window, in
+// order, each in the address as `&gmail=`; and what the chapter points at on each page: the
+// Inbox's guide steps, the waiting mail's confirmation link, the new source's mark and its dialog.
+const CH2 = ["nl-address", "nl-gmail", "nl-source"];
+const GMAIL = ["forward", "verify", "filter", "forward-it"];
+const GUIDE = (n) => `.tab[data-tab="inbox"] ol.account-list > li:nth-child(${n})`;
+const CONFIRM = "#inbox-mail [data-confirm] a";
+const MARK = 'main [data-layer="stories"] .source-mark';
+const DECISION = (way) => `#source-dialog [data-decision="${way}"]`;
+// What the build put in the page: which page it is, and on the issue the invented next issue the
+// explainer replays, on the settings page the demo address and the new sender.
 const DATA = JSON.parse(document.getElementById("tour-data")?.textContent || "{}");
+const PAGE = Object.hasOwn(PAGES, DATA.page) ? DATA.page : "digest";
 
 const el = (tag, props = {}, ...kids) => {
   const node = document.createElement(tag);
@@ -95,6 +117,12 @@ function goLayer(key) {
 }
 const headingOf = (card) => $(`${card} .topic-open`)?.textContent.trim() ?? "";
 const sectionTag = (layer) => $(`main > [data-layer="${layer}"] .section-tag`);
+// A word the page itself shows, so the step names its controls as the page does.
+const wordOf = (selector) => $(selector)?.textContent.trim() ?? "";
+const inboxShown = () => $(`.tab[data-tab="${INBOX}"]`)?.hidden === false;
+const openInbox = () => {
+  if (location.hash !== `#${INBOX}`) location.hash = INBOX;
+};
 
 export function startTour() {
   const params = new URLSearchParams(location.search);
@@ -112,7 +140,7 @@ export function startTour() {
   let progressShown = 0;
   let note = null;
 
-  function show({ label, count = null, progress = null, title, body, task, action }) {
+  function show({ label, count = null, progress = null, title, body, task, action, frame = null }) {
     const fresh = !coach.isConnected;
     const heading = el("h2", { class: "tour-title", tabindex: "-1", id: "tour-title" }, title);
     const bar = el("i");
@@ -121,6 +149,7 @@ export function startTour() {
       heading,
       body && el("p", { class: "small tour-text" }, body),
       task && el("p", { class: "small tour-task", "data-tour": "task" }, task),
+      frame,
     ].filter(Boolean);
     coach.replaceChildren(
       el("div", { class: "tour-head" },
@@ -146,13 +175,15 @@ export function startTour() {
     measure();
     heading.focus({ preventScroll: true });
   }
-  // A step of chapter 1: its label, its place in the chapter and how far the chapter has gone.
-  const chapter1 = (key, words) => ({
-    label: t("tour.ch1_label"),
-    count: t("tour.step_count", { n: CH1.indexOf(key) + 1, m: CH1.length }),
-    progress: CH1.indexOf(key) / CH1.length,
+  // A step of a chapter: its label, its place in the chapter and how far the chapter has gone.
+  const counted = (label, steps) => (key, words) => ({
+    label,
+    count: t("tour.step_count", { n: steps.indexOf(key) + 1, m: steps.length }),
+    progress: steps.indexOf(key) / steps.length,
     ...words,
   });
+  const chapter1 = counted(t("tour.ch1_label"), CH1);
+  const chapter2 = counted(t("tour.ch2_label"), CH2);
 
   // ---- The pointer (spec §4 tour pointer) --------------------------------------------------------
   // A soft glow on exactly each element a step names, in that element's own shape, and one line from
@@ -191,9 +222,15 @@ export function startTour() {
     const bottom = dock && dock.getClientRects().length ? dock.getBoundingClientRect().top : innerHeight;
     return { top, bottom };
   };
+  // A control in the coach itself (a simulated window's button) is lit where the coach's body shows
+  // it; one in an open dialog, where the dialog shows it.
+  const inside = (r, box) => r.top >= box.top && r.bottom <= box.bottom;
   const pointable = (target) => {
-    if (!target || !target.getClientRects().length || coach.contains(target)) return false;
+    if (!target || !target.getClientRects().length) return false;
     const r = target.getBoundingClientRect();
+    if (coach.contains(target)) return inside(r, $(".tour-body", coach).getBoundingClientRect());
+    const dialog = target.closest("dialog[open]");
+    if (dialog) return inside(r, dialog.getBoundingClientRect());
     const view = visibleBox();
     return r.top >= view.top && r.bottom <= view.bottom && !overlaps(glowBox(r), coach.getBoundingClientRect());
   };
@@ -255,15 +292,19 @@ export function startTour() {
       play(dot, [{ opacity: 0 }, { opacity: 1 }], { duration: QUICK_MS, delay: GLIDE_MS });
     }
   }
-  // A modal over the page: a topic dialog, or the next-issue explainer, which is the tour's own.
+  // A modal over the page: a topic or source dialog, or the next-issue explainer, which is the
+  // tour's own. Only what is in it is lit, the pointer drawn in it, above its backdrop, and no line
+  // is drawn from the coach under that backdrop.
   let explainer = null;
-  const modalOpen = () => !!$('dialog[open], [role="dialog"][aria-modal="true"]');
+  const modalOpen = () => $('dialog[open], [role="dialog"][aria-modal="true"]');
   let aim = null;
   function frame() {
-    const open = modalOpen();
+    const modal = modalOpen();
+    const host = modal?.localName === "dialog" ? modal : document.body;
+    if (pointer.isConnected && pointer.parentNode !== host) host.append(pointer);
     const lit = (selector) => {
-      const node = selector && !open ? $(selector) : null;
-      return pointable(node) ? node : null;
+      const node = selector ? $(selector) : null;
+      return node && (!modal || modal.contains(node)) && pointable(node) ? node : null;
     };
     const controls = [aim?.control ?? []].flat().map(lit);
     const explained = lit(aim?.explained);
@@ -271,32 +312,40 @@ export function startTour() {
     glows.controls.slice(controls.length).forEach((glow) => place(glow, null));
     // One element that is both takes the control's glow alone.
     place(glows.explained, controls.includes(explained) ? null : explained);
-    // The line goes into the first control lit, the one the task names first, or else into what
-    // the step explains.
-    drawLine(controls.find(Boolean) ?? explained, aim?.via);
+    // The line goes into the first control lit on the page, the one the task names first, or else
+    // into what the step explains: a control in the coach is lit where it is, with no line to it.
+    drawLine(modal ? null : controls.find((node) => node && !coach.contains(node)) ?? explained, aim?.via);
     requestAnimationFrame(frame);
   }
 
   // A step puts its target in the page's view, clear of the coach (on a phone, above the sheet) and
-  // with the layer's heading when both fit, and keeps it there through the page's own layout changes
+  // with as much of what it names before it as fits (the layer's heading, the row's title), and keeps it there through the page's own layout changes
   // until the reader scrolls.
+  // `late`: the step's target is not drawn yet (the Inbox's address, a waiting mail), so the page's
+  // drawing it is waited for.
   let kept = null;
+  let late = false;
   const keep = (nodes) => {
     kept = nodes;
+    late = true;
     requestAnimationFrame(() => clear(kept));
   };
   function clear(nodes) {
-    const shown = nodes?.().filter((node) => node?.getClientRects().length);
+    const all = nodes?.() ?? [];
+    if (all.at(-1)?.getClientRects().length) late = false;
+    const shown = all.filter((node) => node?.getClientRects().length);
     if (!shown?.length) return;
     const boxes = shown.map((node) => node.getBoundingClientRect());
     const target = boxes[boxes.length - 1];
     const view = visibleBox();
-    // Where the coach is laid out, not where its entrance has it this frame.
-    const bottom = (phone.matches ? coach.offsetTop : view.bottom) - CLEAR;
+    // Where the coach is laid out, not where its entrance has it this frame; a target the line
+    // comes into from below keeps the room its last run takes under it.
+    const under = aim?.via === "below" ? REACH + 2 * BEND : 0;
+    const bottom = (phone.matches ? coach.offsetTop : view.bottom) - CLEAR - under;
     const top = view.top + CLEAR;
     if (target.top >= top && target.bottom <= bottom) return;
-    const first = Math.min(...boxes.map((b) => b.top));
-    const from = target.bottom - first <= bottom - top ? first : target.top;
+    const fits = boxes.map((b) => b.top).filter((at) => target.bottom - at <= bottom - top);
+    const from = fits.length ? Math.min(...fits) : target.top;
     scrollBy({ top: from - top, behavior: reduced.matches ? "instant" : "smooth" });
   }
   for (const type of ["wheel", "touchmove", "keydown"]) addEventListener(type, () => { kept = null; }, { capture: true, passive: true });
@@ -529,11 +578,82 @@ export function startTour() {
     go("done");
   }
 
+  // ---- The simulated window (spec §4 simulated window) -------------------------------------------
+  // Gmail's side of forwarding, a screen the tour shows that is not Cyris's own and does nothing: its
+  // bar names it and carries the `Demo screen` pill in every state; before its first press one line
+  // says its buttons change nothing. Its buttons' words are Gmail's own, from the catalogs, and the
+  // page's own guide beside it says the same steps. Each state waits for a press of its one button,
+  // but the verification, whose press is the page's: the waiting mail's confirmation link.
+  const typed = (node, text, then) =>
+    sequence([...[...text].map((_, k) => [TYPE_MS, () => { node.textContent = text.slice(0, k + 1); }]), [MOVE_MS, then ?? (() => {})]]);
+  function gmailWindow(state) {
+    const field = (text) => el("span", { class: "tour-window-field", "data-tour": "window-field" }, text);
+    const press = (text, onclick) => button(text, "primary sm", onclick, "window-press");
+    const body = el("div", { class: "tour-window-body" });
+    if (state === "forward") {
+      const address = field("");
+      address.hidden = true;
+      const add = press(t("tour.gmail_add"), () => {
+        if (add.getAttribute("aria-disabled")) return;
+        add.setAttribute("aria-disabled", "true");
+        address.hidden = false;
+        appear(address, 6);
+        typed(address, DATA.inbox_address ?? "", () => {
+          mailArrives();
+          go("nl-gmail", { gmail: "verify" });
+        });
+      });
+      body.append(
+        el("p", { class: "small", "data-tour": "window-note" }, t("tour.ch2_gmail_note")),
+        el("p", { class: "small tour-window-path" }, `${t("tour.gmail_all_settings")} › ${t("tour.gmail_forwarding")}`),
+        add,
+        address);
+    } else if (state === "verify") {
+      body.append(el("p", { class: "small", "data-tour": "window-waiting" }, t("tour.ch2_gmail_waiting")));
+    } else if (state === "filter") {
+      const search = field("");
+      body.append(el("div", { class: "tour-window-row" }, search,
+        press(t("tour.gmail_create_filter"), () => go("nl-gmail", { gmail: "forward-it" }))));
+      typed(search, t("tour.gmail_search", { sender: DATA.new_sender ?? "" }));
+    } else {
+      body.append(field(DATA.inbox_address ?? ""), press(t("tour.gmail_forward_it"), () => go("nl-back")));
+    }
+    return el("div", { class: "tour-window", "data-tour": "window", "data-state": state },
+      el("div", { class: "tour-window-bar" },
+        el("span", { class: "label", "data-tour": "window-name" }, t("tour.ch2_gmail_window")),
+        el("span", { class: "pill", "data-tour": "window-pill" }, t("tour.simulated"))),
+      body);
+  }
+  // Gmail sends its verification mail: the stand-in holds it from now on, and the page's own Refresh
+  // reads it into Waiting mail, once the page's first read is done (Refresh is off until then).
+  function mailArrives() {
+    document.dispatchEvent(new CustomEvent("tour:mail-arrives"));
+    const refresh = $("#inbox-refresh");
+    if (!refresh || $(CONFIRM)) return;
+    if (!refresh.disabled) return refresh.click();
+    const wait = new MutationObserver(() => {
+      if (refresh.disabled) return;
+      wait.disconnect();
+      refresh.click();
+    });
+    wait.observe(refresh, { attributes: true, attributeFilter: ["disabled"] });
+  }
+  // What each of Gmail's states asks, and points at: the page's guide step that says it, and the
+  // window's button, or for the verification the waiting mail's confirmation link.
+  const GMAIL_STATES = {
+    forward: { task: () => t("tour.press", { button: t("tour.gmail_add") }), point: { explained: GUIDE(2), control: '[data-tour="window-press"]' } },
+    verify: { task: () => t("tour.ch2_gmail_verify_task"), point: { explained: GUIDE(3), control: CONFIRM } },
+    filter: { task: () => t("tour.press", { button: t("tour.gmail_create_filter") }), point: { explained: GUIDE(4), control: '[data-tour="window-press"]' } },
+    "forward-it": { task: () => t("tour.press", { button: t("tour.gmail_forward_it") }), point: { explained: GUIDE(4), control: '[data-tour="window-press"]' } },
+  };
+
   // ---- The steps ---------------------------------------------------------------------------------
   // Each step: what it shows, what it points at (`point`: the selectors of what it explains and of
   // the controls that move it on, either left out, and `via`, the side the line comes in by), the scroll cue it shows, what it keeps in view,
   // the layer it asks the reader to stay on (`away`), and when it is done.
   let voteNote = "";
+  // The decision pressed in the source dialog, which its close carries on.
+  let decided = null;
   const STEPS = {
     welcome: {
       enter: () => show({
@@ -587,7 +707,7 @@ export function startTour() {
         show(chapter1("open", { title: t("tour.ch1_open_title"), body: t("tour.ch1_open_body"), task: t("tour.ch1_open_task", { topic: headingOf(OPENED) }) }));
       },
       point: { control: `${OPENED} .topic-open` },
-      away: "topics",
+      drift: () => shownLayer() !== "topics" && t("tour.ch1_away"),
       clear: () => [sectionTag("topics"), $(`${OPENED} .topic-open`)],
       done: () => !!$(".topic-dialog[open]"),
       then: "dialog",
@@ -613,13 +733,14 @@ export function startTour() {
       },
       // ↓ is beside ↑ on its line: the line comes in under it, from below.
       point: { explained: `${VOTED} .topic-open`, control: [`${VOTED} [data-vote="up"]`, `${VOTED} [data-vote="down"]`], via: "below" },
-      away: "topics",
+      drift: () => shownLayer() !== "topics" && t("tour.ch1_away"),
       clear: () => [$(`${VOTED} .topic-open`), $(`${VOTED} .vote-group`)],
     },
     // What the vote step pointed at, hidden while the explainer is over it.
     next: {
       point: { explained: `${VOTED} .topic-open`, control: [`${VOTED} [data-vote="up"]`, `${VOTED} [data-vote="down"]`], via: "below" },
-      enter: ({ vote }) => openExplainer(vote === "down" ? "down" : "up"),
+      address: (params) => ({ vote: params.get("vote") === "down" ? "down" : "up" }),
+      enter: ({ vote }) => openExplainer(vote),
     },
     done: {
       enter: () => {
@@ -630,17 +751,94 @@ export function startTour() {
           progress: 1,
           title: t("tour.ch1_done_title"),
           body: t("tour.ch1_done_body"),
-          action: { text: t("tour.ch1_done_next"), go: () => go("newsletters"), hook: "next" },
+          action: { text: t("tour.ch1_done_next"), go: () => go("nl-address"), hook: "next" },
         });
       },
     },
-    newsletters: {
+    // Chapter 2 on the demo settings page's Inbox: its address and Copy, the page's own.
+    "nl-address": {
+      page: "settings",
+      enter: () => {
+        openInbox();
+        show(chapter2("nl-address", { title: t("tour.ch2_address_title"), body: t("tour.ch2_address_body"), task: t("tour.press", { button: wordOf("#inbox-copy") }) }));
+      },
+      point: { explained: "#inbox-address", control: "#inbox-copy" },
+      drift: () => !inboxShown() && t("tour.ch2_away_inbox"),
+      clear: () => [$("#inbox-address-line")],
+    },
+    // Gmail's side, one state at a time in the simulated window, while the page's guide is lit.
+    "nl-gmail": {
+      page: "settings",
+      address: (params) => ({ gmail: GMAIL.includes(params.get("gmail")) ? params.get("gmail") : GMAIL[0] }),
+      point: ({ gmail }) => GMAIL_STATES[gmail].point,
+      enter: ({ gmail }) => {
+        openInbox();
+        // Reopened past Gmail's send, the mail is in Waiting mail again.
+        if (GMAIL.indexOf(gmail) > 0) mailArrives();
+        show(chapter2("nl-gmail", { title: t("tour.ch2_gmail_title"), body: t("tour.ch2_gmail_body"), task: GMAIL_STATES[gmail].task(), frame: gmailWindow(gmail) }));
+      },
+      drift: () => !inboxShown() && t("tour.ch2_away_inbox"),
+      clear: () => {
+        const { explained, control } = STEPS["nl-gmail"].point({ gmail: new URLSearchParams(location.search).get("gmail") });
+        const pressed = $(control);
+        return [$(explained), pressed?.closest("[data-confirm-block]"), pressed].filter((node) => node && !coach.contains(node));
+      },
+    },
+    // The decision is the issue's (ADR-0050): the card says so and goes there.
+    "nl-back": {
+      page: "settings",
       enter: () => show({
         label: t("tour.ch2_label"),
-        title: t("tour.ch2_stub_title"),
-        body: t("tour.stub_body"),
-        action: { text: t("tour.ch2_stub_next"), go: () => go("tools"), hook: "next" },
+        count: t("tour.step_count", { n: CH2.length, m: CH2.length }),
+        progress: (CH2.length - 1) / CH2.length,
+        title: t("tour.ch2_back_title"),
+        body: t("tour.ch2_back_body"),
+        action: { text: t("tour.ch2_back_next"), go: () => go("nl-source"), hook: "next" },
       }),
+    },
+    // The source the new sender's first mail made: a Features row, its mark the control.
+    "nl-source": {
+      enter: () => {
+        goLayer("stories");
+        const words = { mark: wordOf(MARK), keep: wordOf(DECISION("keep")), stop: wordOf(DECISION("stop")) };
+        show(chapter2("nl-source", { title: words.mark, body: t("tour.ch2_source_body"), task: t("tour.ch2_source_task", words) }));
+      },
+      // The mark's ↗ and votes are beside it on its line: the line comes in under them, from below.
+      point: { control: MARK, via: "below" },
+      drift: () => shownLayer() !== "stories" && t("tour.ch2_away_stories"),
+      clear: () => [sectionTag("stories"), $(MARK)?.closest(".featured-item")?.querySelector(".item-title"), $(MARK)],
+      done: () => !!$("#source-dialog[open]"),
+      then: "nl-dialog",
+    },
+    // The source dialog is modal: the bar the tour put in it speaks, and Keep and Stop are lit in it.
+    // Its close is heard after the page's own: a decision ends the chapter, any other close goes
+    // back a step. Reloaded with no dialog open: back to the mark.
+    "nl-dialog": {
+      point: { control: [DECISION("keep"), DECISION("stop")] },
+      enter: () => {
+        const open = $("#source-dialog[open]");
+        if (!open) return go("nl-source");
+        decided = null;
+        open.addEventListener("close", () => {
+          if (step === "nl-dialog") go(decided ? "nl-done" : "nl-source", decided ? { decision: decided } : {});
+        }, { once: true });
+      },
+    },
+    // The chapter's end keeps the mark in view, repainted Kept or Stopped by the page's own script.
+    "nl-done": {
+      address: (params) => ({ decision: params.get("decision") === "stop" ? "stop" : "keep" }),
+      clear: () => [$(MARK)?.closest(".featured-item")?.querySelector(".item-title"), $(MARK)],
+      enter: ({ decision }) => {
+        goLayer("stories");
+        show({
+          label: t("tour.ch2_label"),
+          count: t("tour.chapter_done"),
+          progress: 1,
+          title: t("tour.ch2_done_title"),
+          body: decision === "stop" ? t("tour.ch2_done_stopped") : t("tour.ch2_done_kept"),
+          action: { text: t("tour.ch2_done_next"), go: () => go("tools"), hook: "next" },
+        });
+      },
     },
     tools: {
       enter: () => show({
@@ -660,12 +858,11 @@ export function startTour() {
     },
   };
 
-  // The note under the task line: the page has left the layer the step needs, or a vote went to
-  // another card.
+  // The note under the task line: the page has left the layer or the category the step needs, or a
+  // vote went to another card.
   function refresh() {
     if (!note?.isConnected) return;
-    const away = STEPS[step]?.away;
-    const text = away && shownLayer() !== away ? t("tour.ch1_away") : voteNote;
+    const text = STEPS[step]?.drift?.() || voteNote;
     if (note.textContent === text && note.hidden === !text) return;
     note.textContent = text;
     note.hidden = !text;
@@ -673,15 +870,24 @@ export function startTour() {
     measure();
   }
 
-  // `extra`: what else the step's address holds, the vote the explainer shows.
+  // `extra`: what else the step's address holds: the vote the explainer shows, Gmail's state, the
+  // source's decision. A step on the other demo page is reached by going there, at its address.
   function go(name, extra = {}) {
+    const address = new URLSearchParams({ step: name, from, ...extra });
+    const page = STEPS[name].page ?? "digest";
+    if (page !== PAGE) {
+      step = null;
+      aim = null;
+      location.assign(`${PAGES[page]}?${address}${page === "settings" ? `#${INBOX}` : ""}`);
+      return;
+    }
     step = name;
     cue?.remove();
     cue = null;
     voteNote = "";
-    const address = new URLSearchParams({ step: name, from, ...extra });
     history.replaceState(null, "", `${location.pathname}?${address}${location.hash}`);
-    aim = STEPS[name].point ?? null;
+    const point = STEPS[name].point;
+    aim = (typeof point === "function" ? point(extra) : point) ?? null;
     kept = null;
     STEPS[name].enter(extra);
     // A step that moved straight on as it entered has nothing more to set up.
@@ -694,13 +900,56 @@ export function startTour() {
   // The bar the tour puts inside each topic dialog, the one surface a modal leaves live (at 390px the
   // whole screen): the Demo pill, one line, and `Back`, which closes the dialog by its own close and
   // so returns to the tour. Leaving the tour is not offered there; Esc too closes only the dialog.
-  for (const dialog of $$("dialog.topic-dialog")) {
-    const bar = el("div", { class: "tour-dialog-bar", "data-tour": "dialog-bar" },
+  const dialogBar = (dialog, line, close) =>
+    el("div", { class: "tour-dialog-bar", "data-tour": "dialog-bar" },
       el("span", { class: "pill" }, t("tour.badge")),
-      el("span", { class: "small" }, t("tour.ch1_dialog_line")),
-      button(t("tour.back"), "primary sm", () => $(".topic-dialog-close", dialog).click(), "dialog-back"));
-    dialog.insertBefore(bar, $(".topic-dialog-pull", dialog));
+      el("span", { class: "small" }, line),
+      button(t("tour.back"), "primary sm", () => $(close, dialog).click(), "dialog-back"));
+  for (const dialog of $$("dialog.topic-dialog")) {
+    dialog.insertBefore(dialogBar(dialog, t("tour.ch1_dialog_line"), ".topic-dialog-close"), $(".topic-dialog-pull", dialog));
   }
+  // The source dialog's bar names its two decisions, as the dialog words them.
+  const sourceDialog = $("#source-dialog");
+  sourceDialog?.append(dialogBar(sourceDialog, t("tour.ch2_dialog_line", { keep: wordOf(DECISION("keep")), stop: wordOf(DECISION("stop")) }), ".source-dialog-close"));
+  // Keep or Stop pressed: the page's own script closes the dialog and sends the decision to the
+  // stand-in; the close then ends the chapter with it.
+  document.addEventListener("click", (e) => {
+    const pressed = e.target.closest?.("#source-dialog [data-decision]");
+    if (pressed && step === "nl-dialog") decided = pressed.dataset.decision === "stop" ? "stop" : "keep";
+  }, true);
+  // Copy is the page's own; once it has done its job, the chapter moves on.
+  document.addEventListener("click", (e) => {
+    if (step === "nl-address" && e.target.closest?.("#inbox-copy")) go("nl-gmail", { gmail: GMAIL[0] });
+  });
+  // A link in a waiting mail opens nothing in any way: the page draws it from mailView's output,
+  // and the tour takes its address off as it is drawn, keeping its words, so no click,
+  // middle-click, menu or drag has anywhere to go (ADR-0098). It stays a link to press, by pointer
+  // or by Enter: the confirmation link, at the step that asks for it, moves the chapter on; any
+  // other says a demo link opens nothing.
+  const MAIL_LINK = "#inbox-mail a";
+  const inert = () => {
+    for (const link of $$(`${MAIL_LINK}[href]`)) {
+      link.removeAttribute("href");
+      link.setAttribute("role", "link");
+      link.setAttribute("tabindex", "0");
+    }
+  };
+  const mail = $("#inbox-mail");
+  if (mail) new MutationObserver(inert).observe(mail, { childList: true, subtree: true });
+  inert();
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest?.(MAIL_LINK);
+    if (!link) return;
+    e.preventDefault();
+    const gmail = new URLSearchParams(location.search).get("gmail");
+    if (step === "nl-gmail" && gmail === "verify" && link === $(CONFIRM)) go("nl-gmail", { gmail: "filter" });
+    else toast(link);
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || !e.target.matches?.(MAIL_LINK)) return;
+    e.preventDefault();
+    e.target.click();
+  });
 
   // A vote. The page's own script, which listened first, has already sent it to the stand-in; on
   // the vote step the named card's ↑ or ↓ opens the explainer, and another card's says which to press.
@@ -718,16 +967,19 @@ export function startTour() {
   // A demo link opens nothing, and says so: over the page, or in the open dialog it was pressed in,
   // which is the only surface a modal leaves in view.
   let toastTimer = null;
+  function toast(link) {
+    $(".tour-toast")?.remove();
+    const line = el("p", { class: "small tour-toast", role: "status", "data-tour": "toast" }, t("tour.inert_link"));
+    (link.closest("dialog[open]") ?? document.body).append(line);
+    appear(line, 6);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => line.remove(), TOAST_MS);
+  }
   document.addEventListener("click", (e) => {
     const link = e.target.closest?.('a[href="#"]');
     if (!link) return;
     e.preventDefault();
-    $(".tour-toast")?.remove();
-    const toast = el("p", { class: "small tour-toast", role: "status", "data-tour": "toast" }, t("tour.inert_link"));
-    (link.closest("dialog[open]") ?? document.body).append(toast);
-    appear(toast, 6);
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.remove(), TOAST_MS);
+    toast(link);
   }, true);
 
   // Esc leaves the tour, but in an open dialog it is the dialog's: it closes that alone. The
@@ -742,15 +994,18 @@ export function startTour() {
   // note may change.
   new MutationObserver(() => {
     const current = STEPS[step];
-    if (current?.done?.()) go(current.then);
-    else refresh();
+    if (current?.done?.()) return go(current.then);
+    refresh();
+    // A target the page draws late is put in view once it is.
+    if (kept && late) clear(kept);
   }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["hidden", "open"] });
   addEventListener("resize", measure);
 
   root.classList.add("tour-room");
+  root.dataset.tourPage = PAGE;
   document.body.append(pointer);
-  const first = Object.hasOwn(STEPS, params.get("step")) ? params.get("step") : "welcome";
-  go(first, first === "next" ? { vote: params.get("vote") === "down" ? "down" : "up" } : {});
+  const first = Object.hasOwn(STEPS, params.get("step")) ? params.get("step") : PAGE === "settings" ? "nl-address" : "welcome";
+  go(first, STEPS[first].address?.(params) ?? {});
   requestAnimationFrame(frame);
   // The page's type comes in after the first layout and moves what a step put in view.
   document.fonts?.ready.then(() => kept && clear(kept));

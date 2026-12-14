@@ -23,6 +23,8 @@ const LAYOUTS = {
   "a target right of a coach on the left": [box(16, 584, 384, 884), endBox(box(800, 200, 1100, 240))],
   "a phone's title above the sheet": [PHONE_COACH, endBox(box(41, 210, 349, 262))],
   "a phone's control above the sheet": [PHONE_COACH, endBox(box(300, 90, 344, 124))],
+  // The settings page's Copy, at the page's own edge: no room in the margin for a turn.
+  "a phone's control at the page's edge": [PHONE_COACH, endBox(box(PHONE_COLUMN, 300, 96, 346))],
   // Entered by its top or bottom edge (`via`), past what sits beside it on its line.
   "a vote's ↑ level with the coach, its ↓ beside it, from below": [DESK_COACH, endBox(box(60, 660, 92, 692)), "below"],
   "a Briefs title above the coach, its votes on its line, from above": [DESK_COACH, endBox(box(90, 223, 440, 245)), "above"],
@@ -34,7 +36,9 @@ const BESIDE = {
 };
 // Beside the coach and above it: the line climbs the coach's column, which holds no text.
 const ABOVE_BESIDE = new Set(["a title above and left of the coach", "a target right of a coach on the left"]);
-const PHONE = new Set(["a phone's title above the sheet", "a phone's control above the sheet"]);
+const PHONE = new Set(["a phone's title above the sheet", "a phone's control above the sheet", "a phone's control at the page's edge"]);
+// Ends beside the target, level with its middle, in its light rather than on the light's edge.
+const BESIDE_EDGE = new Set(["a phone's control at the page's edge"]);
 
 const NEAR = 0.01;
 const near = (a, b, by = NEAR) => Math.abs(a - b) <= by;
@@ -60,9 +64,20 @@ describe("route", () => {
         for (const [a, b] of runs(points)) expect(near(a.x, b.x) || near(a.y, b.y)).toBe(true);
       });
 
-      it("ends on the edge of the box it is routed to", () => {
-        expect(onEdge(points.at(-1), glow)).toBe(true);
-      });
+      if (BESIDE_EDGE.has(name)) {
+        it("ends beside the target, level with its middle, clear of it by more than the glow's gap", () => {
+          const end = points.at(-1);
+          const target = { left: glow.left + REACH, top: glow.top + REACH, right: glow.right - REACH, bottom: glow.bottom - REACH };
+          expect(near(end.y, (target.top + target.bottom) / 2)).toBe(true);
+          expect(target.left - end.x).toBeGreaterThan(GAP);
+          expect(inside(end, glow)).toBe(true);
+          expect(points).toHaveLength(2);
+        });
+      } else {
+        it("ends on the edge of the box it is routed to", () => {
+          expect(onEdge(points.at(-1), glow)).toBe(true);
+        });
+      }
 
       it("leaves the coach from its edge, outward, and never crosses back over it", () => {
         expect(onEdge(points[0], coach)).toBe(true);

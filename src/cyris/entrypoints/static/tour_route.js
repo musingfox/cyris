@@ -37,7 +37,8 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 // nearest the target, then one turn into the target's edge near its end that faces the coach. A
 // target above the coach (a phone's sheet) is reached by the window's left margin: out of the
 // coach's left edge where its rounded corner ends, straight up that edge's line, then one turn in
-// to the target's left edge.
+// to the target's left edge; a target at the page's own edge, which leaves no room for that turn,
+// has the line end level with its middle, beside it.
 //
 // `via`, "above" or "below", has a target beside the coach entered by its top or bottom edge
 // instead of its facing edge, its last run clear of that edge by two turns: a target with controls
@@ -88,6 +89,12 @@ export function route(c, t, bend = BEND, via = null) {
       const ys = Math.min(c.top + (c.radius ?? 0), (c.top + c.bottom) / 2);
       const y1 = (t.top + t.bottom) / 2;
       return [{ x: c.left, y: ys }, { x: c.left, y: y1 }, { x: t.left, y: y1 }];
+    }
+    // A target at the page's own edge leaves the margin no room for a turn: the line climbs the
+    // margin as before and ends level with the target's middle, beside it, in its light.
+    if (above && t.left <= c.left + bend && t.right > c.left + bend) {
+      const ys = Math.min(c.top + (c.radius ?? 0), (c.top + c.bottom) / 2);
+      return [{ x: c.left, y: ys }, { x: c.left, y: (t.top + t.bottom) / 2 }];
     }
     const lo = Math.max(c.left, t.left) + inset;
     const hi = Math.min(c.right, t.right) - inset;
