@@ -793,10 +793,18 @@ def test_a_probe_job_carries_its_key_presses():
     assert cdp_probe.build_job(check, "http://h", False, "")["gestures"] == list(gestures)
 
 
+def test_a_probe_job_carries_a_wheel_turned_over_an_element():
+    gestures = ({"wheel": 120, "at": ".coach"}, {"wheel": -120})
+    check = cdp_probe.Check(id="x", fixture="k", path="/p", script="", gestures=gestures)
+    assert cdp_probe.build_job(check, "http://h", False, "")["gestures"] == list(gestures)
+
+
 @pytest.mark.parametrize(
     "gestures",
     [
         ({"fling": 1},),
+        ({"wheel": 120, "at": 3},),
+        ({"wheel": "120", "at": ".coach"},),
         ({"key": "F1"},),
         ({"key": "Enter", "pointer": "mouse"},),
         ({"move": 10},),

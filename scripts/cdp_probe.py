@@ -157,7 +157,8 @@ class Check:
     `"dy"`. `{"key": name}` presses and releases one of `KEYS` on whatever has
     focus, and `{"hold": name, "repeats": n}` holds it down for `n` auto-repeats
     before releasing it. `{"wheel": dy}` turns the mouse wheel by `dy` pixels at the
-    window's centre, and `{"wait": ms}` pauses the input.
+    window's centre, or with `"at": selector` over the centre of that element as it is
+    drawn, scrolling nothing to it; `{"wait": ms}` pauses the input.
     """
 
     id: str
@@ -207,6 +208,11 @@ class Check:
                 or (
                     keys in ({"wheel"}, {"wait"})
                     and all(isinstance(value, int) for value in step.values())
+                )
+                or (
+                    keys == {"wheel", "at"}
+                    and isinstance(step["wheel"], int)
+                    and isinstance(step["at"], str)
                 )
             ):
                 pass
@@ -507,8 +513,16 @@ const hold = async (key, repeats) => {
   }
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key, ...KEY_EVENTS[key], text: undefined });
 };
-const wheel = (deltaY) => call('Input.dispatchMouseEvent',
-  { type: 'mouseWheel', x: job.width / 2, y: job.height / 2, deltaX: 0, deltaY });
+const wheel = async (deltaY, at) => {
+  const point = at ? await evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(at)});
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`) : { x: job.width / 2, y: job.height / 2 };
+  if (!point) throw new Error(`gesture: no element ${at}`);
+  return call('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY });
+};
 const press = async (key) => {
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key, ...KEY_EVENTS[key] });
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key, ...KEY_EVENTS[key], text: undefined });
@@ -537,7 +551,7 @@ const perform = async (gestures) => {
     } else if ('hold' in step) {
       await hold(step.hold, step.repeats);
     } else if ('wheel' in step) {
-      await wheel(step.wheel);
+      await wheel(step.wheel, step.at);
     } else if ('wait' in step) {
       await sleep(step.wait);
     } else if ('hover' in step) {
