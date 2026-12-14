@@ -4,8 +4,20 @@
 // The page holds no vote token and no form token, and its policy lets it fetch only /static/i18n/,
 // so a request this does not answer is refused by the browser; this answers each in the page:
 // a signed-in hosted reader's /api/vote, so the vote buttons and the site bar's links show, and a
-// vote taken and kept nowhere. The page's /static/ files go to the server as they would.
+// vote taken and kept nowhere. The page's /static/ files go to the server as they would. The page's
+// vote script echoes a vote from localStorage; here it gets a store that lives as long as the page,
+// so the demo writes nothing to the browser.
 (() => {
+  const kept = new Map();
+  const memory = {
+    get length() { return kept.size; },
+    key: (n) => [...kept.keys()][n] ?? null,
+    getItem: (key) => (kept.has(String(key)) ? kept.get(String(key)) : null),
+    setItem: (key, value) => { kept.set(String(key), String(value)); },
+    removeItem: (key) => { kept.delete(String(key)); },
+    clear: () => kept.clear(),
+  };
+  Object.defineProperty(window, "localStorage", { value: memory, configurable: true });
   const realFetch = window.fetch.bind(window);
   const VOTE = "/api/vote";
   // The hosted Worker's answer to a page's probe (hosted_vote.js): votes open, Settings and Sign out show.

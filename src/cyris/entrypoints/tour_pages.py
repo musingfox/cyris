@@ -6,8 +6,9 @@ Python, so `scripts/build_shared_settings.py` renders them here, once per UI cat
 `HtmlDigestWriter.render` as a hosted tenant's page with the reader site's links. The tour is added
 to the drawn page here, and only here: its stylesheet, the stand-in for the routes the page calls
 (`static/tour_stub.js`) and its one page script (`static/tour_digest.js`), with the catalog file
-that script words from and the notice shown when that file fails to load. No template names the
-tour, so no issue a run writes carries it (`tests/test_html_digest.py`).
+that script words from, the notice shown when that file fails to load, and the invented next issue
+the vote step's explainer replays, as data the script reads (`next_issue` in the demo issue). No
+template names the tour, so no issue a run writes carries it (`tests/test_html_digest.py`).
 
 Every link of the issue to an article, and its own issue links, are inert (`#`): the tour says a
 demo link opens nothing. The site bar's links stay the reader site's: pressing one leaves the tour.
@@ -32,6 +33,8 @@ TOUR_ISSUE = Path(__file__).resolve().parents[1] / "tour_issue.json"
 STYLESHEET = "/static/tour.css"
 STUB = "/static/tour_stub.js"
 ENTRY = "/static/tour_digest.js"
+# The element the tour's data is in (static/tour.js reads it).
+DATA_ID = "tour-data"
 # Where a demo link goes: nowhere, and the tour says so when it is pressed.
 INERT = "#"
 
@@ -123,10 +126,18 @@ def _held_sources() -> dict[str, SourceConfig]:
     }
 
 
+def _tour_data(tag: str) -> str:
+    """What the tour reads of the demo issue beyond the page: the invented next issue its vote
+    step's explainer replays. JSON a script element holds and nothing runs, so the page's policy
+    needs no hash for it; a `<` is escaped so no text in it can close the element."""
+    data = {"next_issue": _data()["issues"][tag]["next_issue"]}
+    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+
+
 def _dress(page: str, tag: str) -> str:
-    """`page` with the tour in it: its catalog file, stylesheet and stand-in in the head, the notice
-    for a catalog that fails to load first in the body, the Demo pill in the issue bar after the
-    date, and the page script last."""
+    """`page` with the tour in it: its catalog file, stylesheet, stand-in and data in the head, the
+    notice for a catalog that fails to load first in the body, the Demo pill in the issue bar after
+    the date, and the page script last."""
     env = environment(tag)
     t = env.globals["t"]
     catalog = BROWSER_MESSAGES_URL.format(tag=env.globals["ui_lang"])
@@ -134,6 +145,7 @@ def _dress(page: str, tag: str) -> str:
         f'    <meta name="i18n-catalog" content="{catalog}">\n'
         f'    <link rel="stylesheet" href="{STYLESHEET}">\n'
         f'    <script src="{STUB}"></script>\n'
+        f'    <script type="application/json" id="{DATA_ID}">{_tour_data(tag)}</script>\n'
     )
     failed = (
         '    <p class="notice err" id="i18n-failed" role="alert" hidden>'

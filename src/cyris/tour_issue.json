@@ -45,7 +45,7 @@
    "topics": [
     {
      "heading": "Mountain roads after the typhoon: how the repairs are going",
-     "summary": "Three main roads in are open again to one lane; the slowest stretch needs weeks more. What residents care about most is whether the school bus and the road to hospital come first.",
+     "summary": "Three main roads into the hills are open again, one lane each; the slowest stretch needs weeks more. What residents care about most is whether the school bus and the road to hospital come first.",
      "tags": ["transport", "disaster prep"],
      "members": [
       {
@@ -77,7 +77,7 @@
        "slug": "swap-1",
        "title": "Twenty new swap stations in small towns in a month",
        "source": "Moss Tech Review",
-       "summary": "Most new stations sit along the main roads, where commuters complained most of gaps, the operator says."
+       "summary": "Most new stations sit along the main roads, where commuters had complained most about gaps, the operator says."
       },
       {
        "slug": "swap-2",
@@ -89,8 +89,8 @@
     },
     {
      "heading": "The library stays open late: who comes in the evening",
-     "summary": "Two branches are trying out opening until ten at night, and it is not only students who come, but office workers looking for a quiet corner after work.",
-     "tags": ["reading", "public space"],
+     "summary": "Two branches are trying out staying open until ten at night, and it is not only students who come but also office workers looking for a quiet corner after work.",
+     "tags": ["City Library", "reading", "public space"],
      "members": [
       {
        "slug": "library-1",
@@ -148,7 +148,7 @@
      "slug": "recycling",
      "title": "New sorting rules for rubbish start in March",
      "source": "Twin Creeks Environment",
-     "summary": "Drink cartons and paper cups go apart, with three months of notice first."
+     "summary": "Drink cartons and paper cups are to be sorted separately, after three months' notice."
     },
     {
      "slug": "cups",
@@ -156,7 +156,12 @@
      "source": "Glimmer Finance",
      "summary": "The discount is the same, but it now covers more drinks."
     }
-   ]
+   ],
+   "next_issue": {
+    "up": {"rows": ["Night work at the harbour: talks over the noise", "Small firms move to e-invoices", "City Library starts a winter book club"], "related": 2},
+    "down": {"rows": ["City Library adds self-service return stations", "Planning for the winter peak in power use", "Stalls open for the New Year market"], "related": 0},
+    "similar": {"heading": "Who staffs the night reading room", "articles": ["Volunteers take over the branch's night shift", "Evening opening means more overtime for staff"], "held": 1}
+   }
   },
   "zh-Hant": {
    "featured": [
@@ -240,7 +245,7 @@
     {
      "heading": "圖書館延長夜間開放，都是誰在用",
      "summary": "兩座分館試辦開到晚上十點，來的人不只是學生，還有下班後想找個安靜角落的上班族。",
-     "tags": ["閱讀", "公共空間"],
+     "tags": ["市立圖書館", "閱讀", "公共空間"],
      "members": [
       {
        "slug": "library-1",
@@ -306,7 +311,12 @@
      "source": "微光財經",
      "summary": "折價金額不變，適用的飲料變多了。"
     }
-   ]
+   ],
+   "next_issue": {
+    "up": {"rows": ["港口夜間作業的噪音協商", "中小企業導入電子發票", "市立圖書館的冬季共讀計畫"], "related": 2},
+    "down": {"rows": ["市立圖書館增設自助還書站", "冬季用電高峰怎麼調度", "年貨市集攤位開放申請"], "related": 0},
+    "similar": {"heading": "夜間閱覽室的排班", "articles": ["分館夜班改由志工輪值", "夜間開放讓館員加班變多"], "held": 1}
+   }
   }
  }
 }

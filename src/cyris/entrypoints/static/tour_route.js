@@ -38,8 +38,27 @@ const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
 // target above the coach (a phone's sheet) is reached by the window's left margin: out of the
 // coach's left edge where its rounded corner ends, straight up that edge's line, then one turn in
 // to the target's left edge.
-export function route(c, t, bend = BEND) {
+//
+// `via`, "above" or "below", has a target beside the coach entered by its top or bottom edge
+// instead of its facing edge, its last run clear of that edge by two turns: a target with controls
+// beside it on its line (an ↑ beside its ↓, a Briefs row's title beside its votes) is reached
+// without the line crossing them. The run comes out of the coach's facing edge when that height is
+// level with it, or up the coach's own column when it is above.
+export function route(c, t, bend = BEND, via = null) {
   const inset = 2 * bend;
+  if (via && (t.right <= c.left || t.left >= c.right)) {
+    const toLeft = t.right <= c.left;
+    const y = via === "below" ? t.bottom + inset : t.top - inset;
+    const edge = via === "below" ? t.bottom : t.top;
+    const x1 = toLeft
+      ? clamp(t.left + 3 * bend, t.left + inset, t.right - inset)
+      : clamp(t.right - 3 * bend, t.left + inset, t.right - inset);
+    if (y >= c.top + inset && y <= c.bottom - inset) return [{ x: toLeft ? c.left : c.right, y }, { x: x1, y }, { x: x1, y: edge }];
+    if (y < c.top) {
+      const x = toLeft ? c.left + inset : c.right - inset;
+      return [{ x, y: c.top }, { x, y }, { x: x1, y }, { x: x1, y: edge }];
+    }
+  }
   if (t.right <= c.left || t.left >= c.right) {
     const toLeft = t.right <= c.left;
     const x0 = toLeft ? c.left : c.right;

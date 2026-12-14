@@ -38,9 +38,13 @@ html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(
     border-radius: var(--r-step);
     box-shadow: var(--shadow-card);
 }
-.tour-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-5) var(--s-5) 0; }
-.tour-head .label { flex: 1 1 auto; min-width: 0; }
+.tour-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); padding: var(--s-5) var(--s-5) 0; }
+.tour-head .label:first-child { flex: 0 1 auto; min-width: 0; }
+/* A step's place in its chapter, `N / M` (spec §4 coach), in --text beside `Leave tour`, so it never
+   reads as part of the chapter's name: its digits keep their width step to step. */
+.tour-count { flex: none; margin-left: auto; padding-left: var(--s-1); border-left: 1px solid var(--border-strong); color: var(--text); font-variant-numeric: tabular-nums; }
 .tour-head .btn { flex: none; margin-left: auto; }
+.tour-count + .btn { margin-left: 0; }
 .tour-progress { flex: none; height: 1px; margin: var(--s-3) var(--s-5) 0; background: var(--border-strong); }
 .tour-progress i { display: block; height: 100%; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
 .tour-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-4) var(--s-5) 0; }
@@ -51,6 +55,8 @@ html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(
 .tour-text { margin-top: var(--s-2); }
 /* The task line (spec §4 coach): the step's one action, drawn as a notice is, in --text. */
 .tour-task { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-left: 2px solid var(--accent); border-radius: var(--r-field); background: var(--accent-tint); color: var(--text); }
+/* What the page needs first, under the task line: back to the step's layer, or the named card. */
+.tour-note { margin-top: var(--s-3); color: var(--text); }
 .tour-actions { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-5); }
 .tour-actions:empty { padding: 0 0 var(--s-5); }
 
@@ -70,6 +76,130 @@ html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(
     box-shadow: var(--shadow-card);
     color: var(--text);
 }
+
+/* The scroll cue (spec §6 tour): at the layer's end, or its top, in the page's column, a small
+   track whose dot moves the way to scroll, once (tour.js), beside its words. It takes no pointer.
+   Below 720px it sits in the coach, under the task line. */
+.tour-cue {
+    position: fixed;
+    left: 0;
+    right: 0;
+    z-index: 29;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    width: max-content;
+    margin: 0 auto;
+    padding: var(--s-1) var(--s-3);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-tag);
+    background: var(--surface-2);
+    pointer-events: none;
+}
+html.tour-room .tour-cue { right: var(--tour-side); }
+.tour-cue.down { bottom: calc(var(--s-12) + var(--s-4)); }
+.tour-cue.up { top: calc(var(--edge-top, var(--bar-h)) + var(--s-4)); }
+.tour-cue .label { color: var(--text); }
+.tour-cue-track { position: relative; flex: none; width: 14px; height: 22px; border: 1px solid var(--text-dim); border-radius: var(--r-tag); }
+.tour-cue-track i { position: absolute; left: 4px; top: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--accent); }
+.tour-cue.up .tour-cue-track i { top: auto; bottom: 4px; }
+.tour-cue.in-coach { position: static; display: inline-flex; width: auto; margin: var(--s-3) 0 0; }
+.tour-cue[hidden] { display: none; }
+
+/* The bar the tour puts in a topic dialog (spec §6 tour): the Demo pill, one line and `Back`, held at
+   the dialog's foot while its members scroll. The dialog is a column so that on a phone, where it is
+   the whole screen, the bar rests on its foot. */
+.tour-dialog-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-2) var(--s-3);
+    margin-top: auto;
+    padding: var(--s-3) var(--s-6);
+    background: var(--bg-elev);
+    border-top: 1px solid var(--border);
+}
+.tour-dialog-bar .small { flex: 1 1 12em; color: var(--text); }
+.topic-dialog[open] { display: flex; flex-direction: column; }
+.topic-dialog[open] > * { flex-shrink: 0; }
+
+/* The next-issue explainer (spec §4 next-issue explainer): a modal over the page dimmed as the topic
+   dialog's backdrop dims it, in the topic dialog's raised panel, at most 1040px wide (grade A:
+   layout, the owner's of 2026-12-13: wide enough to lay ↑ beside ↓ and fit 900px high). Its body
+   scrolls; its buttons stay at its foot. */
+html:has(.tour-scrim) { overflow: hidden; }
+.tour-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: var(--s-4);
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+}
+.tour-next {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: 1040px;
+    max-height: calc(100dvh - 2 * var(--s-4));
+    overflow: clip;
+    background: var(--bg-elev);
+    border: 1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);
+    border-radius: var(--r-step);
+    box-shadow: var(--shadow-card);
+}
+.tour-next-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-6) var(--s-6) var(--s-5); }
+.tour-next .tour-title { margin-top: var(--s-2); }
+.tour-next-state { margin-top: var(--s-4); }
+.tour-next-state .label { color: var(--text); }
+.tour-next-actions { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-4) var(--s-6); border-top: 1px solid var(--border); }
+/* ↑ beside ↓, the ↓ case twice as wide: its list and the vote similarity case side by side. */
+.tour-cases { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--s-4); margin-top: var(--s-3); }
+.tour-case { display: grid; gap: var(--s-2); align-content: start; padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-card); }
+.tour-case[data-case="down"] { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--s-4); }
+.tour-case[data-case="down"] > :is(.tour-case-head, .small) { grid-column: 1 / -1; }
+/* The one pressed: the selected item's --accent edge (§1 principle 5) and its `You pressed` pill. */
+.tour-case.yours { border-color: var(--accent); }
+.tour-case-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: 26px; }
+.tour-case-name { color: var(--text); }
+.tour-list { margin-top: var(--s-1); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
+.tour-list-name { padding: var(--s-2) var(--s-4); border-bottom: 1px solid var(--border); }
+.tour-list ol { list-style: none; }
+.tour-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    padding: var(--s-3) var(--s-4);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: var(--bg);
+    color: var(--text-dim);
+    font-size: calc(14px * var(--type-scale));
+    line-height: 1.45;
+}
+.tour-row:last-child { border-bottom: 0; border-radius: 0 0 var(--r-card) var(--r-card); }
+.tour-row.related { z-index: 1; color: var(--text); }
+.tour-idx { flex: none; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.tour-row-text { flex: 1; min-width: 0; }
+/* Where the related row was: its line is kept from the start, so the replay moves no row by
+   showing it, and the case scrolled into view stays whole. */
+.tour-was { display: block; margin-top: var(--s-1); visibility: hidden; }
+.tour-was.on { visibility: visible; }
+.tour-row .pill { flex: none; }
+/* ↓ with vote similarity on: a Topics card whose like article is kept out, thinning to a Brief. */
+.tour-similar { display: grid; gap: var(--s-2); align-content: start; padding-left: var(--s-4); border-left: 1px dashed var(--border); }
+.tour-similar .label { color: var(--text); }
+.tour-similar-card { display: grid; gap: var(--s-2); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg); }
+.tour-similar-card .pill { justify-self: start; }
+.tour-similar-card b { font-weight: 600; color: var(--text); }
+.tour-similar-card ul { list-style: none; display: grid; gap: var(--s-1); font-size: calc(14px * var(--type-scale)); line-height: 1.45; color: var(--text-dim); }
+.tour-similar-card li.held { text-decoration: line-through; opacity: .4; }
+.tour-similar-card.thinned { border-style: dashed; }
 
 /* The pointer (spec §4 tour pointer): soft --accent light on exactly the element a step names, and
    one line from the coach to it. tour.js places both every frame, in the window's pixels; they take
@@ -109,6 +239,15 @@ html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(
     .tour-actions { padding: var(--s-4); }
     .tour-actions:empty { padding: 0 0 var(--s-4); }
     html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr); }
+    .tour-dialog-bar { padding: var(--s-3) var(--s-4); }
+    /* The explainer stacks ↑ over ↓, and the vote similarity case under ↓'s list. */
+    .tour-scrim { padding: var(--s-2); }
+    .tour-next { max-height: calc(100dvh - 2 * var(--s-2)); border-radius: var(--r-step-sm); }
+    .tour-next-body { padding: var(--s-4) var(--s-4) var(--s-4); }
+    .tour-next-actions { padding: var(--s-3) var(--s-4); }
+    .tour-cases, .tour-case[data-case="down"] { grid-template-columns: minmax(0, 1fr); }
+    .tour-case { padding: var(--s-3); }
+    .tour-similar { margin-top: var(--s-2); padding: var(--s-4) 0 0; border-left: 0; border-top: 1px dashed var(--border); }
     /* The page has no free column: the line sits just above the sheet, opaque over what it covers. */
     .tour-toast { left: var(--s-2); right: var(--s-2); width: auto; bottom: calc(var(--s-12) + var(--s-2) + var(--tour-coach-h) + var(--s-2)); }
 }

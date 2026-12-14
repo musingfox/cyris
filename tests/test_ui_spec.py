@@ -937,8 +937,9 @@ RAISED_SURFACES = {
     "style.css": set(),
     "settings": set(),
     "interest": set(),
-    # The tour's coach and its demo link's line, raised over the page (§1 principle 2, §4 coach).
-    "tour.css": {".tour-coach", ".tour-toast"},
+    # The tour's coach, its demo link's line and its next-issue explainer, raised over the page (§1
+    # principle 2, §4 coach and next-issue explainer).
+    "tour.css": {".tour-coach", ".tour-toast", ".tour-next"},
 }
 
 
@@ -970,7 +971,8 @@ def test_only_a_raised_surface_the_primary_button_and_the_hover_focus_cast_a_sha
 
 
 def test_only_the_tours_raised_surfaces_cast_the_card_shadow() -> None:
-    """The coach and the demo link's line, and nothing else of the tour, are raised (§1.2)."""
+    """The coach, the demo link's line and the next-issue explainer, and nothing else of the tour,
+    are raised (§1.2)."""
     cast = {
         key
         for key, declarations in parse_style_block(f"<style>{_source('tour.css')}</style>").items()
