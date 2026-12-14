@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Drive the tour's demo issue in headless Chromium and check what a waiting reader gets (ADR-0093).
+"""Drive the tour's demo pages in headless Chromium and check what a waiting reader gets (ADR-0093).
 
-pytest holds the built page (`tests/test_build_tour.py`) and vitest the Worker's route and policy
+pytest holds the built pages (`tests/test_build_tour.py`) and vitest the Worker's routes and policy
 (`workers/app/test/hosted_tour.test.js`), but not what the tour does in a browser: that it walks
-from the waiting page's link to its end and back, that every request the page makes is answered by
-its stand-in or is one of its own files, that it fits a phone, that its Demo pill covers none of
-the site bar's links, and that its pointer lights exactly the element a step names, in that
-element's shape, with one line from the coach that ends on the glow, climbs a phone's left margin,
-shows nothing under the sheet or a modal and holds still under reduced motion; and that chapter 1
-walks by real wheel and touch scrolls, its topic dialog and next-issue explainer close alone, its
-vote shows what each arrow does, and a wheel over the coach never switches a layer. This serves the
-committed
-`workers/app/src/tour.build.json` page, with the policy and the Feedback link the hosted Worker
-gives it, and the `/static/` files of the committed builds, in-process, and keeps every request it
-serves as a receipt.
+from the waiting page's link through chapter 1 to the demo settings page and from chapter 2's end
+back, that every request the pages make is answered by their stand-in or is one of their own files,
+that they fit a phone, that the Demo pill covers none of the site bar's links, and that the pointer
+lights exactly the element a step names, in that element's shape, with one line from the coach that
+ends on the glow, climbs a phone's left margin, shows nothing under the sheet or a modal and holds
+still under reduced motion; that chapter 1 walks by real wheel and touch scrolls, its topic dialog
+and next-issue explainer close alone, its vote shows what each arrow does, and a wheel over the
+coach never switches a layer; and that chapter 2 walks by what each step asks to Keep and to Stop,
+lights each of its targets in the Inbox, the simulated window and the source dialog, resumes Gmail's
+state on a reload, and writes nothing: no token on its page, every save answered in the page in
+words, no clipboard, store or cookie written, and the confirmation link opening nothing. This serves
+the committed `workers/app/src/tour.build.json` pages, with the policy and the Feedback link the
+hosted Worker gives them and, on the settings page, the Gmail mail as the Worker's own `mailView`
+reads it (run under Node), and the `/static/` files of the committed builds, in-process, and keeps
+every request it serves as a receipt.
 
 Every check carries a sabotage that breaks the thing it reads. `--self-test` runs each check clean,
 where it must pass, and sabotaged, where it must fail, so a check that cannot fail is reported
@@ -27,6 +31,7 @@ reviewer-run gate rather than a test. Importing it is safe.
 import argparse
 import asyncio
 import base64
+import functools
 import gzip
 import json
 import re
@@ -49,6 +54,12 @@ FILES = {**SHARED["files"], **FONTS["files"], **TOUR["files"]}
 
 KINDS = tuple(TOUR["pages"])
 PAGE = "/tour"
+# The demo settings page, chapter 2's (workers/app/src/hosted_tour.js `TOUR_SETTINGS_PAGE`), and
+# where chapter 2 opens on each page: the address chapter 1's end goes to, and the new source's
+# step the settings page's last card goes to.
+SETTINGS_PAGE = "/tour/settings"
+SETTINGS_START = f"{SETTINGS_PAGE}?step=nl-address&from=wait#inbox"
+SOURCE_START = f"{PAGE}?step=nl-source&from=wait"
 # The waiting page's way into the tour, as the hosted wizard the Worker serves names it.
 WAIT_LINK = re.search(r'id="o-wait-tour" href="([^"]+)"', SHARED["onboarding"]["en"]["html"])[
     1
@@ -66,6 +77,8 @@ GEOMETRY = {
     )
     for name in ("GAP", "REACH", "DOT_R", "BEND")
 }
+# How long a new line takes to draw out (static/tour.js), which a look at it waits for.
+GLIDE_MS = int(re.search(r"const GLIDE_MS = (\d+);", FILES["/static/tour.js"]["body"])[1])
 # A support address no mail reaches, for the Feedback link the Worker adds to the site bar.
 SUPPORT = "support@example.invalid"
 
@@ -88,6 +101,27 @@ def tour_policy(origin: str, page: dict) -> str:
             "frame-ancestors 'none'",
         ]
     )
+
+
+@functools.cache
+def gmail_mail() -> str:
+    """The element the hosted Worker adds to the demo settings page: the invented Gmail mail as its
+    own `mailView` reads it (workers/app/src/hosted_tour.js `MAIL`), run here under Node, once, when
+    the page is first asked for."""
+    script = (
+        f"import {{ mailView }} from {json.dumps((BUILDS / 'hosted_inbox.js').as_uri())};"
+        "let input = ''; for await (const chunk of process.stdin) input += chunk;"
+        "process.stdout.write(JSON.stringify(mailView(JSON.parse(input))));"
+    )
+    view = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        input=json.dumps(TOUR["gmail_mail"]),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    body = view.replace("<", "\\u003c")
+    return f'<script type="application/json" id="tour-mail">{body}</script>\n'
 
 
 def with_feedback(html: str, tag: str) -> str:
@@ -134,6 +168,21 @@ def build_fixture(kind: str) -> TourFixture:
             },
         )
 
+    # The demo settings page, as the Worker serves it: the mail its mailView read in the head.
+    settings_page = TOUR["settings_pages"][kind]
+
+    async def settings(request: web.Request) -> web.Response:
+        origin = f"{request.scheme}://{request.host}"
+        html = settings_page["html"].replace("</head>", f"{gmail_mail()}</head>", 1)
+        return web.Response(
+            text=with_feedback(html, kind),
+            content_type="text/html",
+            headers={
+                "Content-Security-Policy": tour_policy(origin, settings_page),
+                "Cache-Control": "no-store",
+            },
+        )
+
     async def static(request: web.Request) -> web.Response:
         file = FILES.get(request.path)
         if file is None:
@@ -149,6 +198,7 @@ def build_fixture(kind: str) -> TourFixture:
         return web.Response(text="<!DOCTYPE html><title>waiting</title>", content_type="text/html")
 
     app.router.add_get(PAGE, tour)
+    app.router.add_get(SETTINGS_PAGE, settings)
     app.router.add_get("/static/{path:.+}", static)
     app.router.add_get(WAITING_PAGE, waiting)
     return fixture
@@ -168,8 +218,23 @@ def _words(tag: str) -> dict[str, str]:
         "UP_LABEL": "tour.next_up_label",
         "DOWN_LABEL": "tour.next_down_label",
         "SIMILAR": "tour.next_similar_label",
-        "CH2": "tour.ch2_stub_title",
-        "CH2_NEXT": "tour.ch2_stub_next",
+        "ADDRESS": "tour.ch2_address_title",
+        "GMAIL": "tour.ch2_gmail_title",
+        "GMAIL_ADD": "tour.gmail_add",
+        "GMAIL_FILTER": "tour.gmail_create_filter",
+        "GMAIL_FORWARD": "tour.gmail_forward_it",
+        "SIMULATED": "tour.simulated",
+        "GMAIL_NOTE": "tour.ch2_gmail_note",
+        "TO_ISSUE": "tour.ch2_back_title",
+        "TO_ISSUE_NEXT": "tour.ch2_back_next",
+        "SOURCE": "digest.source_new",
+        "CH2_DONE": "tour.ch2_done_title",
+        "CH2_KEPT": "tour.ch2_done_kept",
+        "CH2_STOPPED": "tour.ch2_done_stopped",
+        "CH2_NEXT": "tour.ch2_done_next",
+        "AWAY_INBOX": "tour.ch2_away_inbox",
+        "SAVES_NOTHING": "tour.saves_nothing",
+        "COPIED": "inbox.copied",
         "CH3": "tour.ch3_stub_title",
         "CH3_NEXT": "tour.ch3_stub_next",
         "END": "tour.end_title",
@@ -192,10 +257,11 @@ const onStep = (title, ms = 5000) =>
 const actions = () => $$(".tour-actions .btn", coach()).filter(visible).map((b) => b.textContent);
 const stepInAddress = () => new URLSearchParams(location.search).get("step");
 const press = (hook) => $(`[data-tour="${{hook}}"]`, coach()).click();
-// Welcome to the end card, by what each step asks: Start; the dock's own Skip to Topics and on to
-// Briefs, and its Back to Topics; the named Topics card opened and closed by the bar's Back; ↑ on
-// the voted card, and Back to this issue; then each card's one button. `look` sees each step, the
-// topic dialog's and the explainer's too.
+// Welcome to chapter 1's end card, by what each step asks: Start; the dock's own Skip to Topics
+// and on to Briefs, and its Back to Topics; the named Topics card opened and closed by the bar's
+// Back; ↑ on the voted card, and Back to this issue. `look` sees each step, the topic dialog's and
+// the explainer's too. The end card's one button goes to the demo settings page, which a gesture
+// presses, since the act's page goes with it.
 const walkToEnd = async (look = () => {{}}) => {{
   await onStep(WELCOME);
   await look("welcome");
@@ -225,9 +291,48 @@ const walkToEnd = async (look = () => {{}}) => {{
   $('[data-tour="next-back"]').click();
   await onStep(DONE);
   await look("done");
-  press("next");
-  await onStep(CH2);
-  await look("newsletters");
+}};
+// Chapter 2 on the demo settings page, from its address to the card back to the issue, by what
+// each step asks: the page's Copy; in the simulated window Add a forwarding address; the waiting
+// mail's confirmation link; Create filter and Forward it. Its button to the issue is a gesture's.
+const gmailState = () => new URLSearchParams(location.search).get("gmail");
+const windowPress = () => $('[data-tour="window-press"]', coach());
+const CONFIRM = "#inbox-mail [data-confirm] a";
+const walkSettings = async (look = () => {{}}) => {{
+  await onStep(ADDRESS);
+  await waitFor(() => shown($("#inbox-copy")), "the page's Copy");
+  await look("nl-address");
+  $("#inbox-copy").click();
+  await waitFor(() => gmailState() === "forward" && windowPress(), "Gmail's first state");
+  await look("nl-gmail:forward");
+  windowPress().click();
+  await waitFor(() => gmailState() === "verify" && shown($(CONFIRM)), "the verification mail");
+  await sleep(300);
+  await look("nl-gmail:verify");
+  $(CONFIRM).click();
+  await waitFor(() => gmailState() === "filter" && windowPress(), "Create filter");
+  await look("nl-gmail:filter");
+  windowPress().click();
+  await waitFor(() => gmailState() === "forward-it" && windowPress(), "Forward it");
+  await look("nl-gmail:forward-it");
+  windowPress().click();
+  await onStep(TO_ISSUE);
+  await look("nl-back");
+}};
+// Chapter 2 on the issue: the new source's mark, `decision` in its dialog, then each card's one
+// button to the end.
+const walkSource = async (decision, look = () => {{}}) => {{
+  await onStep(SOURCE);
+  await waitFor(() => $("button.source-mark"), "the source mark as a button");
+  await look("nl-source");
+  $("button.source-mark").click();
+  await waitFor(() => stepInAddress() === "nl-dialog" && $("#source-dialog[open]"),
+    "the source dialog");
+  await sleep(300);
+  await look("nl-dialog");
+  $(`#source-dialog [data-decision="${{decision}}"]`).click();
+  await onStep(CH2_DONE);
+  await look("nl-done");
   press("next");
   await onStep(CH3);
   await look("tools");
@@ -235,9 +340,13 @@ const walkToEnd = async (look = () => {{}}) => {{
   await onStep(END);
   await look("end");
 }};
+// Whichever walk the page the check opened is at.
+const walkHere = (look) => location.pathname === {json.dumps(SETTINGS_PAGE)}
+  ? walkSettings(look)
+  : stepInAddress() === "nl-source" ? walkSource("keep", look) : walkToEnd(look);
 const explainer = () => $('[data-tour="next-issue"]');
 // The steps a modal covers the coach in.
-const MODAL_STEPS = new Set(["dialog", "next"]);
+const MODAL_STEPS = new Set(["dialog", "next", "nl-dialog"]);
 // Drawn at all: `visible` asks for an offset parent, which a fixed element never has.
 const shown = (el) => !!el && el.getClientRects().length > 0;
 const overlaps = (a, b) =>
@@ -247,6 +356,13 @@ const overlaps = (a, b) =>
 // `explained` is what the step explains, `controls` what it asks to press; a step under a modal
 // names nothing.
 const byId = (id) => document.getElementById(id);
+const inboxTab = () => [...document.getElementsByClassName("tab")]
+  .find((t) => t.dataset.tab === "inbox");
+const guideStep = (n) => inboxTab()?.getElementsByTagName("ol")[0]?.children[n - 1];
+const windowButton = () => [...coach().getElementsByTagName("button")]
+  .find((b) => b.dataset.tour === "window-press");
+const confirmLink = () => [...(byId("inbox-mail")?.getElementsByTagName("a") ?? [])]
+  .find((a) => a.parentElement.hasAttribute("data-confirm"));
 const voteOf = (card, way) => [...byId(card).getElementsByClassName("promote-btn")]
   .find((b) => b.dataset.vote === way);
 const POINTED = {{
@@ -258,8 +374,22 @@ const POINTED = {{
   open: () => ({{ controls: [byId("topic-1")?.getElementsByClassName("topic-open")[0]] }}),
   vote: () => ({{ explained: byId("topic-3")?.getElementsByClassName("topic-open")[0],
     controls: [voteOf("topic-3", "up"), voteOf("topic-3", "down")] }}),
+  // Chapter 2: the Inbox's address and Copy; each of Gmail's states, the page's guide step that
+  // says it and the window's one button, or the waiting mail's confirmation link; the new source's
+  // mark; and in its dialog, Keep and Stop.
+  "nl-address": () => ({{ explained: byId("inbox-address"), controls: [byId("inbox-copy")] }}),
+  "nl-gmail:forward": () => ({{ explained: guideStep(2), controls: [windowButton()] }}),
+  "nl-gmail:verify": () => ({{ explained: guideStep(3), controls: [confirmLink()] }}),
+  "nl-gmail:filter": () => ({{ explained: guideStep(4), controls: [windowButton()] }}),
+  "nl-gmail:forward-it": () => ({{ explained: guideStep(4), controls: [windowButton()] }}),
+  "nl-source": () => ({{ controls: [document.getElementsByClassName("source-mark")[0]] }}),
+  "nl-dialog": () => ({{ controls: ["keep", "stop"].map((way) =>
+    [...byId("source-dialog").getElementsByTagName("button")]
+      .find((b) => b.dataset.decision === way)) }}),
 }};
 const {{ GAP, REACH, DOT_R, BEND }} = {json.dumps(GEOMETRY)};
+// How long a new line takes to draw out (static/tour.js GLIDE_MS).
+const GLIDE = {GLIDE_MS};
 // The box the line ends on: REACH outside the named target's.
 const reached = (el) => {{
   const r = el.getBoundingClientRect();
@@ -293,7 +423,20 @@ const centre = (el) => {{
 // What is wrong with one glow on its named target, or nothing: the glow is on that element, its box
 // the element's with the gap all round at the element's own radius grown by the gap, and never an
 // ancestor's box.
+// In the page's view: under the site bar, above the dock or a phone's sheet, clear of the coach;
+// a target in the coach or an open dialog is in view where it is drawn. A target out of view is lit
+// by nothing (spec §4 tour pointer).
+const inView = (el) => {{
+  const r = el.getBoundingClientRect();
+  if (coach().contains(el) || el.closest("dialog[open]")) return r.height > 0;
+  const top = $(".site-bar")?.getBoundingClientRect().bottom ?? 0;
+  const dock = $(".layer-dock");
+  const bottom = dock?.getClientRects().length ? dock.getBoundingClientRect().top : innerHeight;
+  return r.top >= top && r.bottom <= bottom && !overlaps(r, coachBox());
+}};
 const glowProblems = (what, glow, target, gap = GAP) => {{
+  if (target && !inView(target))
+    return shown(glow) && glow.tourTarget === target ? [`${{what}}: lit out of view`] : [];
   if (!shown(glow)) return [`${{what}}: no glow`];
   if (glow.tourTarget !== target)
     return [`${{what}}: the glow is on ${{named(glow.tourTarget)}}, `
@@ -330,8 +473,9 @@ const pointerProblems = (step) => {{
   const problems = [];
   if (!named.explained && shown(glowOf("explained")))
     problems.push(`${{step}}: an explained glow shows`);
-  if (lit.length !== controls.length)
-    problems.push(`${{step}}: ${{lit.length}} control glows for ${{controls.length}} controls`);
+  const seen = controls.filter((control) => inView(control));
+  if (lit.length !== seen.length)
+    problems.push(`${{step}}: ${{lit.length}} control glows for ${{seen.length}} controls in view`);
   if (named.explained) problems.push(...glowProblems(`${{step}} explained`, glowOf("explained"),
     named.explained));
   // Two controls on one line: each glow half the space between them out, so they never overlap.
@@ -349,10 +493,58 @@ const pointerProblems = (step) => {{
     for (let k = 0; k < i; k++)
       if (overlaps(lit[i].getBoundingClientRect(), lit[k].getBoundingClientRect()))
         problems.push(`${{step}}: two control glows overlap into one`);
-  const any = named.explained || controls.length;
+  // Over an open dialog no line is drawn: the coach is under its backdrop.
+  const any = [named.explained, ...controls].some((el) => el && inView(el)) && !$("dialog[open]");
   if (any && !shown(lineSvg())) problems.push(`${{step}}: no line`);
   if (!any && shown(lineSvg())) problems.push(`${{step}}: a line with nothing named`);
   return problems;
+}};
+// What the drawn line runs over, as `x,y over <what>`: every point along it, every 2px, that lies
+// in a word's box or a control's box on the page, but its own target's, the coach's and the
+// pointer's. The line passes over nothing but its way to its target.
+const lineHits = () => {{
+  if (!shown(lineSvg())) return [];
+  const target = lineSvg().tourTarget;
+  const pointer = $('[data-tour="pointer"]');
+  const skip = (el) => !el || coach().contains(el) || pointer.contains(el)
+    || (target && (target.contains(el) || el.contains(target)));
+  const boxes = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {{
+    if (!node.textContent.trim() || skip(node.parentElement)) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    for (const r of range.getClientRects()) boxes.push([r, node.parentElement]);
+  }}
+  for (const el of document.querySelectorAll("a, button, input, select, textarea, [role=link]")) {{
+    if (skip(el)) continue;
+    for (const r of el.getClientRects()) boxes.push([r, el]);
+  }}
+  const live = boxes.filter(([r]) => r.width > 2 && r.height > 2);
+  const hits = [];
+  const points = route();
+  for (let i = 1; i < points.length; i++) {{
+    const a = points[i - 1], b = points[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 2));
+    for (let k = 0; k <= n; k++) {{
+      const x = a.x + ((b.x - a.x) * k) / n, y = a.y + ((b.y - a.y) * k) / n;
+      const hit = live.find(([r]) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1
+        && y < r.bottom - 1);
+      if (hit && !hits.some((h) => h.el === hit[1]))
+        hits.push({{ el: hit[1], at: `${{Math.round(x)}},${{Math.round(y)}}` }});
+    }}
+  }}
+  return hits.map((h) => `${{h.at}} over ${{named(h.el)}}`);
+}};
+// Until the page has stopped scrolling a step's target into place.
+const still = async () => {{
+  let last = null;
+  for (let i = 0; i < 60; i++) {{
+    const now = `${{scrollX}},${{scrollY}}`;
+    if (now === last) return;
+    last = now;
+    await sleep(100);
+  }}
 }};
 """
 
@@ -364,7 +556,9 @@ def prelude(tag: str) -> str:
 def _requests_stay_home(fixture: TourFixture) -> str | None:
     """Every request served is the page, one of its files, or the icon: no route was asked."""
     strays = [
-        r for r in fixture.requests if not re.fullmatch(r"GET (/tour|/static/.+|/favicon\.svg)", r)
+        r
+        for r in fixture.requests
+        if not re.fullmatch(r"GET (/tour|/tour/settings|/static/.+|/favicon\.svg)", r)
     ]
     return f"asked {strays}" if strays else None
 
@@ -560,15 +754,21 @@ addEventListener("load", () => {{
 
 
 # A sabotage, installed before the page loads: the tour's own query for a step's target answers with
-# the container round it, the card round a title or the vote group round an arrow, as a step that
-# named the container would light it.
+# the container round it, the card round a title, the vote group round an arrow, the line round
+# Copy, the list round a guide step, the window's body round its button, the block round the
+# confirmation link, the meta row round the source mark or the actions round Keep and Stop, as a
+# step that named the container would light it.
 GLOW_ON_CARD = """{
 const real = Document.prototype.querySelector;
-const named = [".item-title a", ".topic-open", ".text a", '[data-vote="up"]', '[data-vote="down"]'];
+const named = [/\\.item-title a$/, /\\.topic-open$/, /\\.text a$/, /\\[data-vote="(up|down)"\\]$/,
+  /#inbox-(copy|address)$/, /li:nth-child\\(\\d\\)$/, /\\[data-tour="window-press"\\]$/,
+  /\\[data-confirm\\] a$/, /\\.source-mark$/, /\\[data-decision="(keep|stop)"\\]$/];
+const round = ".featured-item, .news-cluster, .headline-item, .vote-group, .actions-line, ol, "
+  + ".tour-window-row, .tour-window-body, [data-confirm], .meta, .source-dialog-actions";
 Document.prototype.querySelector = function (selector) {
   const found = real.call(this, selector);
-  return found && named.some((tail) => selector.endsWith(tail))
-    ? found.parentElement.closest(".featured-item, .news-cluster, .headline-item, .vote-group")
+  return found && named.some((tail) => tail.test(selector))
+    ? found.parentElement.closest(round)
     : found;
 };
 }"""
@@ -1231,6 +1431,487 @@ def _pressed_in_view_390() -> Check:
     )
 
 
+def _ch2_glow(kind: str, width: int, height: int) -> Check:
+    """Override 1 of the tour's M6: every chapter 2 step that points lights exactly each element it
+    names, Copy and the address, each of Gmail's states its page's guide step and its window's
+    button or the waiting mail's confirmation link, the new source's mark, and in its dialog Keep
+    and Stop each on itself; never a container round one; the cards that inform light nothing.
+    Walked on the demo settings page from its address, and on the issue from the new source."""
+    return Check(
+        id=f"ch2-glow-is-the-named-target-{width}" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=(SETTINGS_START, SOURCE_START),
+        width=width,
+        height=height,
+        sabotage_preload=GLOW_ON_CARD,
+        act="""
+            ctx.problems = [];
+            await walkHere(async (step) => {
+              // The step settles: its target scrolled into view and lit, the last one's line gone.
+              await sleep(250);
+              await waitFor(() => !pointerProblems(step).length, `${step}'s pointer`, 3000)
+                .catch(() => {});
+              ctx.problems.push(...pointerProblems(step));
+            });
+        """,
+        script="""expect(!ctx.problems.length, ctx.problems.join("; "));""",
+    )
+
+
+def _ch2_walk(decision: str) -> Check:
+    """Chapter 2 walked by what each step asks (spec §6 tour): on the demo settings page Copy, the
+    simulated window's Add a forwarding address, the waiting mail's confirmation link, Create
+    filter and Forward it, its last card's button to the issue; there the new source's mark and
+    `decision` in its dialog, which the stand-in takes and the mark shows, the chapter's end saying
+    what it did, and its one button to chapter 3. Every request the two pages make is one of theirs,
+    and the policy refuses none."""
+    review = "kept" if decision == "keep" else "declined"
+    said = "CH2_KEPT" if decision == "keep" else "CH2_STOPPED"
+    return Check(
+        id=f"ch2-walk-{decision}",
+        fixture="en",
+        path=SETTINGS_START,
+        preload=VIOLATIONS,
+        act="""
+            ctx.offered = [];
+            await walkSettings(async (step) => {
+              ctx.offered.push([step, actions()]);
+              if (step === "nl-gmail:forward" || step === "nl-gmail:verify") {
+                const pill = $('[data-tour="window"] [data-tour="window-pill"]', coach());
+                expect(pill?.textContent === SIMULATED && pill.closest(".tour-window-bar"),
+                  `${step}: the window's frame carries no Demo screen pill`);
+              }
+            });
+            expect($("#inbox-copy-result").textContent === COPIED, "Copy said nothing");
+            const wanted = [["nl-address", []], ["nl-gmail:forward", []], ["nl-gmail:verify", []],
+              ["nl-gmail:filter", []], ["nl-gmail:forward-it", []], ["nl-back", [TO_ISSUE_NEXT]]];
+            expect(same(ctx.offered, wanted), `offered ${JSON.stringify(ctx.offered)}`);
+            expect(!window.__violations.length, `refused: ${window.__violations.join(", ")}`);
+        """,
+        gestures=(
+            {"press": '[data-tour="next"]', "pointer": "mouse"},
+            {"release": True},
+            {"wait": 800},
+        ),
+        script=f"""
+            await waitFor(() => location.pathname === {json.dumps(PAGE)}, "the issue");
+            expect(stepInAddress() === "nl-source", location.href);
+            await walkSource({json.dumps(decision)}, async (step) => {{
+              if (step !== "nl-done") return;
+              const decided = new URLSearchParams(location.search).get("decision");
+              expect(decided === {json.dumps(decision)}, location.href);
+              const mark = $(".source-mark");
+              expect(mark.dataset.review === {json.dumps(review)},
+                `the mark shows ${{mark.dataset.review}}`);
+              await still();
+              expect(inView(mark), "the repainted mark is out of view at the chapter's end");
+              expect(coach().textContent.includes({said}), "the end does not say what it did");
+            }});
+            expect(!window.__violations.length, `refused: ${{window.__violations.join(", ")}}`);
+        """,
+        # The dialog's decisions are lost before the page or the tour hears them.
+        sabotage_preload="""addEventListener("click", (e) => {
+            if (e.target.closest?.("#source-dialog [data-decision]")) e.stopImmediatePropagation();
+        }, true);""",
+        receipt=lambda fixture: (
+            _requests_stay_home(fixture)
+            or (None if f"GET {PAGE}" in fixture.requests else "never reached the issue")
+        ),
+    )
+
+
+def _ch2_no_write_leaves() -> Check:
+    """Override 3 of M6: a save on the demo settings page, through its own form, is answered in the
+    page with the sentence that a demo saves nothing; the walk and the save send nothing but the
+    page's own files, and the policy refuses nothing, for the stand-in asked nothing of a route."""
+    return Check(
+        id="ch2-no-write-leaves",
+        fixture="en",
+        path=SETTINGS_START,
+        preload=VIOLATIONS,
+        act="""
+            await walkSettings();
+            location.hash = "digest";
+            await waitFor(() => !byId("digest-form").hidden, "the Digest category");
+            const scale = byId("type-scale");
+            scale.value = scale.value === "1" ? "1.125" : "1";
+            scale.dispatchEvent(new Event("input", { bubbles: true }));
+            scale.dispatchEvent(new Event("change", { bubbles: true }));
+            await waitFor(() => !byId("save-digest").disabled, "Save, once a value changed");
+            byId("save-digest").click();
+            await waitFor(() => shown(byId("digest-result")), "the save's answer");
+            await sleep(300);
+        """,
+        script="""
+            expect(byId("digest-result").textContent.includes(SAVES_NOTHING),
+              `the save said: ${byId("digest-result").textContent}`);
+            expect(!window.__violations.length, `refused: ${window.__violations.join(", ")}`);
+            const strays = performance.getEntriesByType("resource").map((e) => new URL(e.name))
+              .filter((u) => u.origin !== location.origin
+                || !(u.pathname.startsWith("/static/") || u.pathname === "/favicon.svg"))
+              .map((u) => u.href);
+            expect(!strays.length, `requested ${strays}`);
+        """,
+        # A write the stand-in does not answer, sent past it.
+        sabotage="""navigator.sendBeacon("/api/settings/values", "{}"); await sleep(200);""",
+        receipt=_requests_stay_home,
+    )
+
+
+# Recorded from before the page loads: every write to the browser's own stores, cookie and
+# clipboard, by the prototypes the page's stand-in's own replacements do not share.
+WRITES = """{
+window.__writes = [];
+window.__ownStorage = window.localStorage;
+window.__ownSession = window.sessionStorage;
+for (const name of ["setItem", "removeItem", "clear"]) {
+  const real = Storage.prototype[name];
+  Storage.prototype[name] = function (...args) {
+    window.__writes.push(`storage.${name}`);
+    return real.apply(this, args);
+  };
+}
+const cookie = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+Object.defineProperty(Document.prototype, "cookie", {
+  configurable: true,
+  get() { return cookie.get.call(this); },
+  set(value) { window.__writes.push("cookie"); cookie.set.call(this, value); },
+});
+if (window.Clipboard) {
+  const write = Clipboard.prototype.writeText;
+  Clipboard.prototype.writeText = function (...args) {
+    window.__writes.push("clipboard");
+    return write.apply(this, args).catch(() => {});
+  };
+}
+}"""
+
+
+def _ch2_no_token() -> Check:
+    """Override 3 of M6: the demo settings page carries no vote token and no form token, so no route
+    that writes would take a request from it."""
+    return Check(
+        id="ch2-no-token",
+        fixture="en",
+        path=SETTINGS_START,
+        act="""await onStep(ADDRESS);""",
+        script="""
+            const tokens = [...document.getElementsByTagName("meta")]
+              .filter((m) => /^cyris-(vote|form)-token$/.test(m.name)).map((m) => m.name);
+            expect(!tokens.length, `the page carries ${tokens}`);
+        """,
+        # A token in the head, as the Worker puts in the reader's own settings page.
+        sabotage="""const meta = document.createElement("meta");
+            meta.name = "cyris-form-token"; meta.content = "x"; document.head.append(meta);""",
+    )
+
+
+def _ch2_clipboard() -> Check:
+    """Override 3 of M6: the page's Copy, pressed as the step asks, says it copied as the real page
+    does and writes nothing to the reader's clipboard."""
+    return Check(
+        id="ch2-clipboard-gets-nothing",
+        fixture="en",
+        path=SETTINGS_START,
+        focused=True,
+        preload=WRITES,
+        act="""
+            await onStep(ADDRESS);
+            await waitFor(() => shown(byId("inbox-copy")), "Copy");
+            byId("inbox-copy").click();
+            await waitFor(() => shown(byId("inbox-copy-result")), "Copy's answer");
+        """,
+        script="""
+            expect(byId("inbox-copy-result").textContent === COPIED,
+              `Copy said ${byId("inbox-copy-result").textContent}`);
+            const clip = window.__writes.filter((w) => w === "clipboard");
+            expect(!clip.length, "the clipboard was written");
+        """,
+        # The reader's clipboard written, past the stand-in.
+        sabotage="""await Object.getOwnPropertyDescriptor(Navigator.prototype, "clipboard")
+            .get.call(navigator).writeText("x");""",
+    )
+
+
+def _ch2_no_storage() -> Check:
+    """Override 3 of M6: the whole of chapter 2's settings part writes nothing to the browser's own
+    stores or cookie: the step is in the address."""
+    return Check(
+        id="ch2-no-storage-no-cookie",
+        fixture="en",
+        path=SETTINGS_START,
+        preload=WRITES,
+        act="""await walkSettings();""",
+        script="""
+            expect(!window.__writes.length, `wrote ${window.__writes.join(", ")}`);
+            expect(window.__ownStorage.length === 0 && window.__ownSession.length === 0,
+              "the browser's stores hold something");
+            expect(document.cookie === "", `the page's cookie is ${document.cookie}`);
+        """,
+        # The browser's own store and cookie written.
+        sabotage="""window.__ownStorage.setItem("x", "1"); document.cookie = "x=1";""",
+    )
+
+
+_VERIFY = f"{SETTINGS_PAGE}?step=nl-gmail&gmail=verify&from=wait#inbox"
+# Recorded from before the page loads: a window the page opened, and a middle-click a link with an
+# address left to the browser, which opens that address in a new tab.
+OPENS = """{
+window.__opened = [];
+window.open = (...args) => { window.__opened.push(args[0]); return null; };
+addEventListener("auxclick", (e) => {
+  const link = e.target.closest?.("a[href]");
+  if (link && !e.defaultPrevented) window.__opened.push(link.href);
+});
+}"""
+# A sabotage, installed before the page loads: the tour cannot take a link's address off.
+KEEPS_HREF = """{
+const remove = Element.prototype.removeAttribute;
+Element.prototype.removeAttribute = function (name) {
+  if (name === "href") return;
+  return remove.call(this, name);
+};
+}"""
+_AT_THE_MAIL = """
+    await onStep(GMAIL);
+    await waitFor(() => shown($(CONFIRM)), "the verification mail");
+    $(CONFIRM).scrollIntoView({ block: "center" });
+    await sleep(300);
+"""
+
+
+def _ch2_confirm_opens_nothing() -> Check:
+    """ADR-0098: the waiting mail's confirmation link, pressed for real at the step that asks for
+    it, moves the step on and opens nothing: no navigation, no new window, no request."""
+    return Check(
+        id="ch2-confirm-link-opens-nothing",
+        fixture="en",
+        path=_VERIFY,
+        preload=VIOLATIONS + OPENS,
+        act=_AT_THE_MAIL,
+        gestures=(
+            {"press": "#inbox-mail [data-confirm] a", "pointer": "mouse"},
+            {"release": True},
+            {"wait": 600},
+        ),
+        script=f"""
+            expect(location.pathname === {json.dumps(SETTINGS_PAGE)}, location.href);
+            expect(gmailState() === "filter", `the step is ${{location.search}}`);
+            expect(!window.__opened.length, `opened ${{window.__opened}}`);
+            expect(!window.__violations.length, `refused: ${{window.__violations.join(", ")}}`);
+            const strays = performance.getEntriesByType("resource").map((e) => new URL(e.name))
+              .filter((u) => u.origin !== location.origin).map((u) => u.href);
+            expect(!strays.length, `requested ${{strays}}`);
+        """,
+        # The tour no longer takes the press.
+        sabotage_preload="""addEventListener("click", (e) => {
+            if (e.target.closest?.("#inbox-mail a")) e.stopImmediatePropagation();
+        }, true);""",
+        receipt=_requests_stay_home,
+    )
+
+
+def _ch2_confirm_has_no_address() -> Check:
+    """ADR-0098: every link of the waiting mail is drawn with mailView's words and no address, so
+    neither a menu's Open in new tab nor a drag has anywhere to go; it is still a link to press."""
+    return Check(
+        id="ch2-confirm-link-has-no-address",
+        fixture="en",
+        path=_VERIFY,
+        act=_AT_THE_MAIL,
+        script="""
+            const links = [...byId("inbox-mail").getElementsByTagName("a")];
+            const kept = links.filter((a) => a.hasAttribute("href")).map((a) => a.href);
+            expect(links.length && !kept.length, `links with an address: ${kept}`);
+            const mail = JSON.parse(byId("tour-mail").textContent);
+            expect(confirmLink().textContent === mail.confirm.url,
+              `the link says ${confirmLink().textContent}`);
+            expect(confirmLink().getAttribute("role") === "link"
+              && confirmLink().tabIndex === 0, "the link is not one to press");
+        """,
+        sabotage_preload=KEEPS_HREF,
+    )
+
+
+def _ch2_confirm_middle_click() -> Check:
+    """ADR-0098: a middle-click on the confirmation link opens no tab, and moves nothing on."""
+    return Check(
+        id="ch2-confirm-link-middle-click-opens-nothing",
+        fixture="en",
+        path=_VERIFY,
+        preload=VIOLATIONS + OPENS,
+        act=_AT_THE_MAIL,
+        gestures=(
+            {"press": "#inbox-mail [data-confirm] a", "pointer": "mouse", "button": "middle"},
+            {"release": True},
+            {"wait": 600},
+        ),
+        script="""
+            expect(!window.__opened.length, `opened ${window.__opened}`);
+            expect(gmailState() === "verify", `the step is ${location.search}`);
+            expect(!window.__violations.length, `refused: ${window.__violations.join(", ")}`);
+        """,
+        sabotage_preload=KEEPS_HREF,
+        receipt=_requests_stay_home,
+    )
+
+
+# Every chapter 2 step with a line, walked on both pages: the line at rest on each.
+_EACH_LINE = """
+    ctx.problems = [];
+    await walkHere(async (step) => {
+      await sleep(250);
+      await waitFor(() => !pointerProblems(step).length, `${step}'s pointer`, 3000).catch(() => {});
+      await still();
+      await sleep(GLIDE);
+      if (!shown(lineSvg())) return;
+      ctx.lines = (ctx.lines ?? 0) + 1;
+      await look(step);
+    });
+"""
+
+
+def _ch2_line_left_margin(kind: str) -> Check:
+    """On a phone every chapter 2 line climbs the window's left margin, left of the page's
+    content, and runs over no word and no control on its way: the address and Copy, each of
+    Gmail's guide steps, the waiting mail's link and the new source's mark."""
+    return Check(
+        id="ch2-line-left-margin-390" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=(SETTINGS_START, SOURCE_START),
+        width=390,
+        height=844,
+        act="""
+            const look = (step) => {
+              const content = Math.min(...[...document.querySelectorAll(
+                "main h1, main h2, main h3, main p, main li, main code")]
+                .filter((el) => el.getClientRects().length && !coach().contains(el))
+                .map((el) => el.getBoundingClientRect().left));
+              const points = route();
+              const vertical = points.slice(1).filter((p, i) => p.command === "L"
+                && Math.abs(p.x - points[i].x) < 0.5 && Math.abs(p.y - points[i].y) > 1);
+              if (!vertical.length) ctx.problems.push(`${step}: no vertical run`);
+              const off = vertical.filter((p) => p.x >= content);
+              if (off.length) ctx.problems.push(`${step}: a vertical run at x `
+                + `${off.map((p) => Math.round(p.x))}, not left of the content at ${content}`);
+              const hits = lineHits();
+              if (hits.length) ctx.problems.push(`${step}: the line runs over ${hits.slice(0, 4)}`);
+            };
+"""
+        + _EACH_LINE
+        + """
+            if (!ctx.lines) ctx.problems.push("no step drew a line");
+        """,
+        script="""expect(!ctx.problems.length, ctx.problems.join("; "));""",
+        # The line moved in over the page's text.
+        sabotage_preload=ruled(".tour-line-svg { translate: 40px 0 !important; }"),
+    )
+
+
+def _ch2_line_crosses_nothing(kind: str) -> Check:
+    """At 1440 every chapter 2 line runs over no word and no control on its way: from the coach's
+    column to the address's Copy, each of Gmail's guide steps and the waiting mail's link, and
+    into the new source's mark from below, past its ↗ and its votes."""
+    return Check(
+        id="ch2-line-crosses-nothing-1440" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=(SETTINGS_START, SOURCE_START),
+        width=1440,
+        height=900,
+        act="""
+            const look = (step) => {
+              const hits = lineHits();
+              if (hits.length) ctx.problems.push(`${step}: the line runs over ${hits.slice(0, 4)}`);
+            };
+"""
+        + _EACH_LINE
+        + """
+            if (!ctx.lines) ctx.problems.push("no step drew a line");
+        """,
+        script="""expect(!ctx.problems.length, ctx.problems.join("; "));""",
+        # The line drawn 40px above where it was routed: the mark's run back on its meta row.
+        sabotage_preload=ruled(".tour-line-svg { translate: 0 -40px !important; }"),
+    )
+
+
+def _ch2_reload_mid_gmail() -> Check:
+    """A reload in the middle of Gmail's side resumes where the address says: the verification step,
+    its window in that state, the mail back in Waiting mail and its link lit."""
+    return Check(
+        id="ch2-reload-mid-gmail-resumes",
+        fixture="en",
+        path=f"{SETTINGS_PAGE}?step=nl-gmail&gmail=verify&from=wait#inbox",
+        reload=True,
+        act="""
+            await onStep(GMAIL);
+            await waitFor(() => shown($(CONFIRM)), "the verification mail", 5000);
+            await sleep(500);
+        """,
+        script="""
+            expect(gmailState() === "verify", location.search);
+            expect($('[data-tour="window"]', coach())?.dataset.state === "verify",
+              "the window is not at the verification");
+            const lit = $$('[data-tour="glow-control"]').filter(shown).map((g) => g.tourTarget);
+            expect(lit.length === 1 && lit[0] === confirmLink(),
+              "the confirmation link is not lit");
+        """,
+        # The tour reads no Gmail state from the address: it starts Gmail over.
+        sabotage_preload="""{
+const get = URLSearchParams.prototype.get;
+URLSearchParams.prototype.get = function (name) {
+  return name === "gmail" ? null : get.call(this, name);
+};
+}""",
+    )
+
+
+def _ch2_head_and_action(kind: str) -> Check:
+    """At 390 wide each chapter 2 card on the settings page, the simulated window in it, keeps its
+    head and actions in view inside the card, and the window's button is pressable; the sheet sits
+    at the window's foot, --s-2 from it, for the settings page has no layer dock to stand on."""
+    return Check(
+        id="ch2-coach-fits-390" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=SETTINGS_START,
+        width=390,
+        height=844,
+        act="""
+            ctx.problems = [];
+            await walkSettings(async (step) => {
+              await sleep(500);
+              const card = coachBox();
+              if (card.top < 0 || card.bottom > innerHeight + 0.5)
+                ctx.problems.push(`${step}: the coach is at ${card.top}-${card.bottom}`);
+              const foot = parseFloat(getComputedStyle(document.documentElement)
+                .getPropertyValue("--s-2"));
+              if (Math.abs(innerHeight - card.bottom - foot) > 1)
+                ctx.problems.push(`${step}: the sheet ends ${innerHeight - card.bottom}px above `
+                  + `the window's foot, not ${foot}`);
+              const page = overflow(step);
+              if (page) ctx.problems.push(page);
+              for (const part of [".tour-head", ".tour-actions"]) {
+                const r = $(part, coach()).getBoundingClientRect();
+                if (r.top < card.top - 0.5 || r.bottom > card.bottom + 0.5)
+                  ctx.problems.push(`${step}: ${part} is cut by the coach`);
+              }
+              const button = windowPress();
+              if (button) {
+                button.scrollIntoView({ block: "nearest" });
+                await sleep(100);
+                if (!lands(button, centre(button).x, centre(button).y))
+                  ctx.problems.push(`${step}: the window's button cannot be pressed`);
+              }
+            });
+        """,
+        script="""expect(!ctx.problems.length, ctx.problems.join("; "));""",
+        # The sheet stands where the issue's dock would be, on a page that has none.
+        sabotage_preload=ruled(
+            'html[data-tour-page="settings"] .tour-coach '
+            "{ bottom: calc(var(--s-12) + var(--s-2)) !important; }"
+        ),
+    )
+
+
 CHECKS = [
     Check(
         id="tour-skeleton-walk",
@@ -1245,8 +1926,48 @@ CHECKS = [
             });
             // A step that asks for something on the page has no button: doing it moves on.
             const wanted = [["welcome", [START]], ["stories", []], ["topics", []], ["glance", []],
-              ["open", []], ["vote", []], ["done", [DONE_NEXT]], ["newsletters", [CH2_NEXT]],
-              ["tools", [CH3_NEXT]], ["end", [END_BACK]]];
+              ["open", []], ["vote", []], ["done", [DONE_NEXT]]];
+            expect(same(ctx.offered, wanted), `offered ${JSON.stringify(ctx.offered)}`);
+        """,
+        # Chapter 1's end card's one button, to chapter 2 on the demo settings page.
+        gestures=(
+            {"press": '[data-tour="next"]', "pointer": "mouse"},
+            {"release": True},
+            {"wait": 800},
+        ),
+        script=f"""
+            await waitFor(() => location.pathname === {json.dumps(SETTINGS_PAGE)},
+              "the demo settings page");
+            await onStep(ADDRESS);
+            expect(stepInAddress() === "nl-address", location.href);
+            expect(new URLSearchParams(location.search).get("from") === "wait", location.href);
+            expect(location.hash === "#inbox", location.hash);
+            expect(!inboxTab().hidden, "the Inbox is not shown");
+        """,
+        # The end card's one button does nothing.
+        sabotage="""document.addEventListener("click", (e) => {
+            if (e.target.closest('[data-tour="next"]')) e.stopPropagation(); }, true);""",
+        receipt=lambda fixture: (
+            None
+            if f"GET {SETTINGS_PAGE}" in fixture.requests
+            else "never reached the demo settings page"
+        ),
+    ),
+    Check(
+        id="tour-end-goes-back",
+        fixture="en",
+        path=f"{PAGE}?step=nl-done&decision=keep&from=wait",
+        act="""
+            ctx.offered = [];
+            await onStep(CH2_DONE);
+            ctx.offered.push(["nl-done", actions()]);
+            press("next");
+            await onStep(CH3);
+            ctx.offered.push(["tools", actions()]);
+            press("next");
+            await onStep(END);
+            ctx.offered.push(["end", actions()]);
+            const wanted = [["nl-done", [CH2_NEXT]], ["tools", [CH3_NEXT]], ["end", [END_BACK]]];
             expect(same(ctx.offered, wanted), `offered ${JSON.stringify(ctx.offered)}`);
         """,
         gestures=(
@@ -1350,6 +2071,23 @@ CHECKS = [
     *(_cue_at_edge(kind, 1440, 900) for kind in KINDS),
     _cue_at_edge("en", 390, 844),
     _pressed_in_view_390(),
+    *(
+        _ch2_glow(kind, width, height)
+        for kind in KINDS
+        for width, height in ((1440, 900), (390, 844))
+    ),
+    *(_ch2_walk(decision) for decision in ("keep", "stop")),
+    _ch2_no_write_leaves(),
+    _ch2_no_token(),
+    _ch2_clipboard(),
+    _ch2_no_storage(),
+    _ch2_confirm_opens_nothing(),
+    _ch2_confirm_has_no_address(),
+    _ch2_confirm_middle_click(),
+    *(_ch2_line_left_margin(kind) for kind in KINDS),
+    *(_ch2_line_crosses_nothing(kind) for kind in KINDS),
+    _ch2_reload_mid_gmail(),
+    *(_ch2_head_and_action(kind) for kind in KINDS),
     Check(
         id="focus-on-step-title-no-ring",
         fixture="en",
@@ -1378,12 +2116,17 @@ CHECKS = [
 
 
 def weight() -> list[tuple[str, int, int, int]]:
-    """What the first screen of each catalog's page transfers but the fonts, the browser keeps:
-    each file's path, its bytes, gzipped (level 9) and brotli'd (quality 11, by Node's zlib)."""
+    """What the first screen of each catalog's demo pages transfers but the fonts, the browser
+    keeps: each file's path, its bytes, gzipped (level 9) and brotli'd (quality 11, by Node's
+    zlib). The settings page's is as the Worker serves it, with its Gmail mail."""
     rows = []
-    for tag, page in TOUR["pages"].items():
-        loads = re.findall(r'<(?:script|link)\b[^>]*\b(?:src|href)="(/static/[^"]+)"', page["html"])
-        catalog = re.search(r'<meta name="i18n-catalog" content="([^"]+)">', page["html"])[1]
+    served = [(PAGE, tag, page["html"]) for tag, page in TOUR["pages"].items()] + [
+        (SETTINGS_PAGE, tag, page["html"].replace("</head>", f"{gmail_mail()}</head>", 1))
+        for tag, page in TOUR["settings_pages"].items()
+    ]
+    for where, tag, html in served:
+        loads = re.findall(r'<(?:script|link)\b[^>]*\b(?:src|href)="(/static/[^"]+)"', html)
+        catalog = re.search(r'<meta name="i18n-catalog" content="([^"]+)">', html)[1]
         seen, queue = [], [*loads, catalog]
         while queue:
             path = queue.pop(0)
@@ -1400,7 +2143,9 @@ def weight() -> list[tuple[str, int, int, int]]:
                         re.MULTILINE,
                     )
                 ]
-        bodies = [(f"{PAGE} ({tag})", page["html"])] + [(p, FILES[p]["body"]) for p in seen]
+        # A font file is binary and not the first screen's: the browser keeps it.
+        seen = [p for p in seen if FILES[p].get("encoding") != "base64"]
+        bodies = [(f"{where} ({tag})", html)] + [(p, FILES[p]["body"]) for p in seen]
         script = (
             "const zlib = require('zlib');"
             "const bodies = JSON.parse(require('fs').readFileSync(0));"
@@ -1439,7 +2184,7 @@ def main() -> None:
         totals: dict[str, list[int]] = {}
         page = None
         for path, *sizes in weight():
-            if path.startswith(f"{PAGE} ("):
+            if path.startswith((f"{PAGE} (", f"{SETTINGS_PAGE} (")):
                 page = path
                 totals[page] = [0, 0, 0]
             totals[page] = [a + b for a, b in zip(totals[page], sizes, strict=True)]
