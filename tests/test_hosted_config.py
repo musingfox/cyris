@@ -1,11 +1,11 @@
 """Hosted mode is its own deployment, and the default one deploys what it deployed before.
 
-`wrangler.toml` is what a release deploys to production (ADR-0094). The hosted Worker
-lives in `wrangler.hosted.toml` instead, deployed by hand to the trial account, and the two
-must share no name, class, binding, container application or migration: a hosted name in the
-default file would deploy a tenant's database class to production, and a production name in the
-hosted file would deploy over production's. The seed the hosted Worker writes into a tenant's
-database must also be settings and sources a run can load, which only cyris can say.
+`wrangler.toml` is what a release deploys to production (ADR-0094). The hosted Worker lives in
+`wrangler.hosted.toml` instead, deployed by the release's `hosted` job (ADR-0095), and the two must
+share no name, class, binding, container application or migration: a hosted name in the default
+file would deploy a tenant's database class to production, and a production name in the hosted file
+would deploy over production's. The seed the hosted Worker writes into a tenant's database must
+also be settings and sources a run can load, which only cyris can say.
 """
 
 import json
