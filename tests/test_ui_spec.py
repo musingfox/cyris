@@ -1086,6 +1086,104 @@ def test_tour_motion_outside_its_script_is_reported(css: str, js: str, reported:
     assert len(_tour_motion_off_script(css, script)) == reported
 
 
+# Who may use an AI tool is each tool's rule, which changes outside Cyris (owner, 2026-12-12): no
+# line the tour shows says it. The words that would are data beside this file.
+WHO_MAY_USE = json.loads((Path(__file__).with_name("tour_who_may_use_words.json")).read_text())
+# The keys the tour shows: its own, and those its pages read, chapter 3's tool names and Cyris's
+# own consent screen (static/tour.js).
+TOUR_KEYS = ("tour.", "onboarding.agent_tool_", "oauth.")
+
+
+def _catalog(tag: str) -> dict[str, str]:
+    entries = json.loads((REPO / "src" / "cyris" / "locales" / f"{tag}.json").read_text())
+    return {key: value if tag == "en" else value["text"] for key, value in entries.items()}
+
+
+def _who_may_use(catalogs: dict[str, dict[str, str]]) -> list[str]:
+    """Each tour line, in each catalog, that names a plan, a tier, paying, a subscription or a
+    region, as `tag key: word`. A Latin word matches whole, with no letter or digit beside it, in
+    every catalog: a tier keeps its Latin name in Traditional Chinese too."""
+    whole = lambda word: re.compile(rf"(?<![A-Za-z0-9])(?:{word})(?![A-Za-z0-9])")  # noqa: E731
+    found = []
+    for tag, catalog in catalogs.items():
+        words = [whole(word) for word in WHO_MAY_USE["latin"]] + [
+            whole(word) if tag == "en" else re.compile(word) for word in WHO_MAY_USE[tag]
+        ]
+        for key, text in catalog.items():
+            if key.startswith(TOUR_KEYS):
+                found += [f"{tag} {key}: {m[0]}" for w in words if (m := w.search(text))]
+    return found
+
+
+def test_no_tour_word_names_who_may_use_a_tool() -> None:
+    catalogs = {tag: _catalog(tag) for tag in ("en", "zh-Hant")}
+    assert set(catalogs) == set(WHO_MAY_USE) - {"_comment", "latin"}
+    assert sum(key.startswith(TOUR_KEYS) for key in catalogs["en"]) > 100
+    assert _who_may_use(catalogs) == []
+
+
+@pytest.mark.parametrize(
+    ("tag", "key", "added", "reported"),
+    [
+        (
+            "en",
+            "tour.welcome_body",
+            " On the Pro plan.",
+            ["en tour.welcome_body: Pro", "en tour.welcome_body: plan"],
+        ),
+        (
+            "en",
+            "onboarding.agent_tool_grok",
+            " (subscription)",
+            ["en onboarding.agent_tool_grok: subscription"],
+        ),
+        (
+            "en",
+            "tour.welcome_body",
+            " For paying users in Europe.",
+            ["en tour.welcome_body: paying", "en tour.welcome_body: Europe"],
+        ),
+        ("en", "oauth.can", " Not in the EU.", ["en oauth.can: EU"]),
+        (
+            "zh-Hant",
+            "oauth.can",
+            "限付費方案。",
+            ["zh-Hant oauth.can: 付費", "zh-Hant oauth.can: 方案"],
+        ),
+        # A tier keeps its Latin name in Traditional Chinese, spaced or not.
+        (
+            "zh-Hant",
+            "tour.welcome_body",
+            "（需要 Claude Pro）",
+            ["zh-Hant tour.welcome_body: Pro"],
+        ),
+        (
+            "zh-Hant",
+            "tour.end_title",
+            "（Plus 或Team才能用）",
+            ["zh-Hant tour.end_title: Plus", "zh-Hant tour.end_title: Team"],
+        ),
+        (
+            "zh-Hant",
+            "tour.ch2_gmail_note",
+            "歐洲的用戶不能用。",
+            ["zh-Hant tour.ch2_gmail_note: 歐洲"],
+        ),
+        # A word inside another, and an RSS feed (訂閱源), name no plan.
+        ("en", "tour.welcome_body", " Planning ahead, the Product team.", []),
+        ("zh-Hant", "tour.welcome_body", "加入 RSS 訂閱源。", []),
+        # Another line of the catalog is not the tour's.
+        ("en", "settings.tab_ai_tools", " Pro plan", []),
+    ],
+)
+def test_a_tour_word_naming_who_may_use_a_tool_is_reported(
+    tag: str, key: str, added: str, reported: list[str]
+) -> None:
+    catalogs = {name: _catalog(name) for name in ("en", "zh-Hant")}
+    catalogs[tag][key] += added
+    assert _who_may_use(catalogs) == reported
+
+
 def test_a_resting_card_with_the_card_shadow_is_reported() -> None:
     css = f".news-cluster{{{CARD_SHADOW}}} .front-card{{{CARD_SHADOW}}}"
     assert box_shadows(css, _shadow_exemptions("index")) == [f".news-cluster | {CARD_SHADOW}"]
