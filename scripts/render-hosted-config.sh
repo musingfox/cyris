@@ -34,6 +34,12 @@ need() {
     echo "$name is still the placeholder $placeholder; set it to the deployment's own value" >&2
     exit 1
   fi
+  # A hostname or an R2 bucket name: lowercase letters, digits, dots and hyphens only. The value goes
+  # into the TOML unescaped, so anything else, such as a quote or a newline, is refused, not written.
+  if ! [[ "$value" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+    echo "$name must be a lowercase hostname or bucket name (letters, digits, dots, hyphens)" >&2
+    exit 1
+  fi
 }
 need CYRIS_STORE_HOSTED_OPERATOR_HOST operator.example.com
 need CYRIS_HOSTED_BACKUP_BUCKET example-hosted-backup

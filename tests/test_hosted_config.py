@@ -225,6 +225,20 @@ def test_the_render_refuses_a_value_missing_or_left_a_placeholder(
     assert not (tmp_path / "out.toml").exists()
 
 
+@pytest.mark.parametrize(
+    "bad", ['ops".cyris.example', "ops.cyris.example\nmain = 'x'", "Ops.Cyris.Example"]
+)
+def test_the_render_refuses_a_value_toml_would_read_as_more_than_a_name(
+    tmp_path: Path, bad: str
+) -> None:
+    """The value goes into the file unescaped, so only a lowercase host or bucket name passes."""
+    done = _render(tmp_path, **{**DEPLOY_VALUES, OPERATOR_VAR: bad})
+
+    assert done.returncode == 1
+    assert OPERATOR_VAR in done.stderr
+    assert not (tmp_path / "out.toml").exists()
+
+
 def test_the_rendered_file_is_ignored_by_git() -> None:
     ignored = subprocess.run(
         ["git", "check-ignore", "-q", "wrangler.hosted.deploy.toml"], cwd=ROOT, check=False
