@@ -47,7 +47,7 @@ Chosen: "Remove the B2 copy and its alert, and leave the second copy open", beca
 decided it on 2026-11-24, and it is the only option that removes the dead code, the secrets and
 the noise together without choosing a provider that nobody has evaluated.
 
-The daily export goes to the R2 bucket `cyris-hosted-backup` only. `backupAll` makes no request
+The daily export goes to the R2 bucket `<backup bucket>` only. `backupAll` makes no request
 outside Cloudflare, and a run whose R2 writes succeed sends no alert. The R2 alerts stay as
 [ADR-0041](0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md) fixed them: an export
 that failed, an R2 write that failed, no R2 binding, a tenant list that could not be read, and

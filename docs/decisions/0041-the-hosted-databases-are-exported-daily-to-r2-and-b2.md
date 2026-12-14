@@ -158,7 +158,7 @@ registry's export with no export of its own until the next day.
 
 ### Where the copies go
 
-* R2: the binding `BACKUP` (`wrangler.hosted.toml`, bucket `cyris-hosted-backup`), key
+* R2: the binding `BACKUP` (`wrangler.hosted.toml`, bucket `<backup bucket>`), key
   `<YYYY-MM-DD>/<tenant>.jsonl.gz`. The registry's key is `<YYYY-MM-DD>/_registry.jsonl.gz`;
   `_registry` is outside `TENANT`, so no tenant can take it. Each object is put with its
   SHA-256, which R2 checks on receipt, and with content type `application/gzip`.

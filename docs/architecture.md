@@ -471,7 +471,7 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   involved, so it names no reader. Each expires 180 days after it was written, and the first
   successful token request past half that writes it again for 180 days more
   ([ADR-0085](decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md)).
-- **R2 `cyris-hosted-backup`**: the hosted daily export of every tenant not deleted and of the
+- **R2 `<backup bucket>`**: the hosted daily export of every tenant not deleted and of the
   registry, the copy of a hosted tenant's data that outlives its object
   ([ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md)). A tenant's export carries the
   rendered pages of its last `exported_issue_days` of issues only, every `digests` row, and
@@ -480,11 +480,11 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   ([ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
   How long it is kept, `backup_days`, is the bucket's lifecycle rule, which
   `scripts/r2_backup_lifecycle.sh` sets.
-- **R2 `cyris-hosted-reading`**: the hosted daily copy of readings, apart from the backup and kept
+- **R2 `<reading bucket>`**: the hosted daily copy of readings, apart from the backup and kept
   with no expiry, de-identified so that no object can be traced to a tenant; what a row carries and
   how a row is copied once are `workers/app/src/hosted_reading_export.js` and
   `docs/hosted-tenants.md` §11.6.
-- **The operator's own machine**: the second copy of R2 `cyris-hosted-backup`, outside the
+- **The operator's own machine**: the second copy of R2 `<backup bucket>`, outside the
   Cloudflare account (ADR-0066), pulled daily by `scripts/pull_hosted_backup.py`, whose docstring
   and `docs/hosted-tenants.md` §11.5 give the rotation. Two constraints hold whatever the
   rotation: no set outlives R2's own `backup_days`, even when a run fails, and the disk encrypts

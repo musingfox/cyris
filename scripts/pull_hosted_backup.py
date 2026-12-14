@@ -3,7 +3,7 @@
     CLOUDFLARE_ACCOUNT_ID=<trial account id> uv run python scripts/pull_hosted_backup.py [DEST]
 
 The second copy of the hosted backups (ADR-0066, docs/hosted-tenants.md §11.5), run once a day by
-a LaunchAgent on a Mac or a systemd timer on Linux. DEST defaults to ~/cyris-hosted-backup and holds
+a LaunchAgent on a Mac or a systemd timer on Linux. DEST defaults to ~/cyris-backup and holds
 one folder per UTC date, each the `<tenant>.jsonl.gz` and `_registry.jsonl.gz` exports the Worker
 wrote that day to the backup bucket, which CYRIS_HOSTED_BACKUP_BUCKET names and must be set to, as
 CLOUDFLARE_ACCOUNT_ID must (wrangler.hosted.toml holds only a placeholder for it, ADR-0087). The
@@ -62,7 +62,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LEGAL = ROOT / "workers/app/src/hosted_legal.json"
 WRANGLER_CONFIG = ROOT / "wrangler.hosted.toml"
-DEFAULT_DEST = Path.home() / "cyris-hosted-backup"
+DEFAULT_DEST = Path.home() / "cyris-backup"
 # The backup bucket's name, the deployment's own: wrangler.hosted.toml holds only a placeholder.
 BUCKET_ENV = "CYRIS_HOSTED_BACKUP_BUCKET"
 # hosted_backup.js REGISTRY_EXPORT and EXPORT_EXTENSION, and tenant_status.js DELETED: the test

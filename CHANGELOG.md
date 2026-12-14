@@ -131,7 +131,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - On a hosted deployment, each tenant keeps a record of how its reader reads: when an issue was
   opened, how long it was on screen, which of the three layers were reached and finished, how many
   links were opened, and each issue an AI tool read over MCP. It holds no address. A de-identified
-  copy goes to a second R2 bucket, `cyris-hosted-reading`, which must exist before a deploy. The
+  copy goes to a second R2 bucket, `<reading bucket>`, which must exist before a deploy. The
   privacy policy says so. A self-hosted or local install records nothing (ADR-0077).
 - On a hosted deployment, a reader's own AI tool can read their digest over MCP at the reader
   host's `/mcp`, with their tenant's token. The reader makes, replaces and revokes it under
@@ -370,7 +370,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `Cache-Control: no-store`. A self-hosted deployment's pages and addresses are unchanged.
 - The hosted Worker answers on two custom domains and no `workers.dev` URL: readers sign in and
   read on the reader host, `app.readcyris.com`, and the operator's `/hosted/` routes are served on
-  the operator host, `ops.readcyris.com`, alone, wholly behind Access. Each host answers any other
+  the operator host, `<operator host>`, alone, wholly behind Access. Each host answers any other
   path with 404, so the operator host never shows a sign-in page or sets a reader's cookie, and no
   path on the reader host reaches an operator route. `CYRIS_STORE_HOSTED_DOMAIN` is split into
   `CYRIS_STORE_HOSTED_READER_HOST` (the sign-in mail's and a run's links) and
