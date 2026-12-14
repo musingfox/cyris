@@ -1132,7 +1132,10 @@ export function startTour() {
       clear: () => {
         const { explained, control } = STEPS["nl-gmail"].point({ gmail: new URLSearchParams(location.search).get("gmail") });
         const pressed = $(control);
-        return [$(explained), pressed?.closest("[data-confirm-block]"), pressed].filter((node) => node && !coach.contains(node));
+        const page = [$(explained), pressed?.closest("[data-confirm-block]")].filter((node) => node && !coach.contains(node));
+        // The verification's link is the page's, drawn late once the mail is read: kept last even
+        // before it is there, so the step waits for it and then puts it in view.
+        return pressed && coach.contains(pressed) ? page : [...page, pressed];
       },
     },
     // The decision is the issue's (ADR-0050): the card says so and goes there.
