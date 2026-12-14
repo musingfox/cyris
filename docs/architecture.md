@@ -836,9 +836,10 @@ Access secrets (*Where a Preview's settings live*, §5;
 [ADR-0021](decisions/0021-previews-answer-only-on-a-preview-only-custom-domain.md)).
 `wrangler.toml` ships with `workers_dev = true` and no `routes`, so a clone deploys unmodified.
 
-**Hosted mode is a separate Worker, deployed by hand.** `wrangler.hosted.toml` deploys
-`cyris-hosted` (`workers/app/src/hosted.js`), its own file and not an environment of
-`wrangler.toml`, so no workflow reaches it; `tests/test_hosted_config.py` holds the two apart. It is
+**Hosted mode is a separate Worker, deployed by its own release input.** `wrangler.hosted.toml`
+deploys `cyris-hosted` (`workers/app/src/hosted.js`), its own file and not an environment of
+`wrangler.toml`; `tests/test_hosted_config.py` holds the two apart. Only the release's `hosted`
+job, dispatched with that input, or `scripts/hosted.sh deploy` by hand deploys it (ADR-0095). It is
 a template with placeholders for the owner's values, which each deploy renders (§5, ADR-0087). Each
 tenant has a SQLite Durable Object for its tables and one for its run container (ADR-0028), and the
 operator's registry is one more (§4, ADR-0030). A reader's tenant is made at their first sign-in,
