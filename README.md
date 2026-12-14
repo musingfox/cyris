@@ -67,8 +67,9 @@ Planned, not built yet:
 
 ## Contributing
 
-To change cyris, start with [CONTRIBUTING.md](CONTRIBUTING.md): setup, the
-`scripts/check.sh` gate, commits and CI. Coding agents read [AGENTS.md](AGENTS.md).
+The repository takes no code from outside contributors for now; issues are welcome
+([CONTRIBUTING.md](CONTRIBUTING.md)). To change cyris, start with
+[CONTRIBUTING.md](CONTRIBUTING.md): setup, the `scripts/check.sh` gate, commits and CI. Coding agents read [AGENTS.md](AGENTS.md).
 
 ## License
 

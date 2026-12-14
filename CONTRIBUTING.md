@@ -3,6 +3,14 @@
 This guide is for people who want to change cyris. Coding agents read
 [AGENTS.md](AGENTS.md) instead.
 
+## Outside contributions
+
+The repository does not take code from outside contributors for now. The maintainer's hosted
+service may later need to run the code under other terms, and a contribution under the AGPL
+alone would not allow that (ADR-0087). Bug reports and ideas are welcome as issues; report a
+vulnerability as [SECURITY.md](SECURITY.md) says. When the repository starts taking code, this
+section will name the agreement a contributor signs.
+
 ## Setup
 
 You need:
