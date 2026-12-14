@@ -29,7 +29,9 @@ case "${1:-gate}" in
     deps
     lint
     # -rs names every skipped test: outside CI a missing tool skips, and a bare count hides which.
-    uv run --locked pytest -n auto --dist worksteal -rs \
+    # grade A: 10 workers ran no faster than 4 on a 10-core machine (93s against 91s) and peaked
+    # near 7 GB against 5 GB.
+    uv run --locked pytest -n auto --maxprocesses=4 --dist worksteal -rs \
       --cov --cov-report=term:skip-covered --cov-report=xml
     uv run --locked python scripts/coverage_floor.py coverage.xml
     # grade A: the owner's bar for the lines a change adds or edits, Python and the Workers alike
