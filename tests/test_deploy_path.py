@@ -128,6 +128,14 @@ def test_a_release_workflow_reads_no_variable(name: str) -> None:
     assert re.findall(r"\bvars\.[A-Za-z_]+", text) == []
 
 
+def test_the_verify_step_keeps_curls_error_text_out_of_the_log() -> None:
+    """curl's -S error names the deployment's host, which the secret's mask does not match."""
+    run = _deploy_steps()["verify"][1]["run"]
+    assert "curl -s " in run
+    assert re.search(r"curl\b[^\n|]*\s-[a-zA-Z]*S", run) is None
+    assert "curl exit code $rc" in run
+
+
 def test_the_deploy_workflow_serialises_dispatches_and_calls() -> None:
     """On the job, where it holds when the release calls it as well as on a dispatch."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text())

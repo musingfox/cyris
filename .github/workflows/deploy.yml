@@ -196,15 +196,19 @@ jobs:
           for attempt in 1 2; do
             sleep 360
             # The headers reach curl through a config file on stdin, never on its command line.
+            # No -S: curl's own error names the host, which a secret's exact-match mask misses
+            # (ADR-0087); its exit code says what failed without it.
+            rc=0
             status=$(printf 'url = "%s/api/build"\nheader = "CF-Access-Client-Id: %s"\nheader = "CF-Access-Client-Secret: %s"\n' \
               "$base" "$CYRIS_ACCESS_CLIENT_ID" "$CYRIS_ACCESS_CLIENT_SECRET" \
-              | curl -sS -m 120 --config - -o "$body" -w '%{http_code}') || status=000
+              | curl -s -m 120 --config - -o "$body" -w '%{http_code}') || { rc=$?; status=000; }
             online=""
             case "$status" in
               200) online=$(jq -r '.git_sha // empty' "$body") || online="" ;;
               302) echo "attempt $attempt: HTTP 302, Cloudflare Access redirected to its login page; the service token was not accepted" ;;
               401) echo "attempt $attempt: HTTP 401, Access refused the service token (expired, or no Service Auth policy allows it)" ;;
               403) echo "attempt $attempt: HTTP 403, the app Worker refused the Access JWT; check CYRIS_ACCESS_TEAM_DOMAIN and CYRIS_ACCESS_AUD" ;;
+              000) echo "attempt $attempt: no HTTP answer, curl exit code $rc" ;;
               *) echo "attempt $attempt: HTTP $status" ;;
             esac
             echo "attempt $attempt: production reports ${online:-nothing}, deployed ${expected}"
