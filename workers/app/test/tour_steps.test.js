@@ -684,7 +684,7 @@ describe("chapter 3, the AI tool, connected and agreed", () => {
     expect(explainedGlows()).toEqual([$("#topic-3 .topic-open")]);
   });
 
-  it("keeps Agree in the page alone: no request, no store, the window saying it was added in the demo only", async () => {
+  it("keeps Yes, add them in the page alone: no request, no store, the window saying it was added in the demo only", async () => {
     passedOn.length = 0;
     answered.length = 0;
     const before = stores();
