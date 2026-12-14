@@ -106,7 +106,7 @@ run's links, and it removes the page's origin outright, which a subdomain per te
 
 Amended on 2026-11-30, by the design the owner approved on 2026-11-23 for the closed beta: the
 Worker now serves two custom domains and no `workers.dev` hostname, the reader host
-(`app.readcyris.com`) and the operator host (`ops.readcyris.com`), and matches the host before the
+(`app.readcyris.com`) and the operator host (`<operator host>`), and matches the host before the
 path. Every tenant's pages still share one origin, the reader host's, each sandboxed as below;
 what moved is the operator's routes, onto a host of their own that an Access application covers
 whole. No other option of this ADR changed: a subdomain per tenant is still not taken.

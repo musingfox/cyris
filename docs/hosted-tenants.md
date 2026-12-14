@@ -283,8 +283,8 @@ Create both once, on the trial account, before the first deploy (step 11 sets th
 lifecycle rule; the readings' bucket gets none):
 
 ```bash
-CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create cyris-hosted-backup --config wrangler.hosted.toml --env-file /dev/null
-CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create cyris-hosted-reading --config wrangler.hosted.toml --env-file /dev/null
+CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create <backup bucket> --config wrangler.hosted.toml --env-file /dev/null
+CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create <reading bucket> --config wrangler.hosted.toml --env-file /dev/null
 ```
 
 ```bash
@@ -341,7 +341,7 @@ unverified)*. What each step has to achieve is what counts; find it under whatev
 dashboard now uses.
 
 1. In Zero Trust > Access > Applications *(label unverified)*, add a self-hosted application
-   whose destination is the operator host, `ops.readcyris.com`, with no path, so it covers that
+   whose destination is the operator host, `<operator host>`, with no path, so it covers that
    host whole. Do not use the Worker's own "Protect this Worker behind Access" switch:
    Cloudflare's
    [Workers and Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
@@ -366,7 +366,7 @@ After step 3, check that Access covers the operator host and not the reader host
 requests signs in:
 
 ```bash
-OPERATOR_URL=https://ops.readcyris.com READER_URL=https://app.readcyris.com
+OPERATOR_URL=https://<operator host> READER_URL=https://app.readcyris.com
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$OPERATOR_URL/hosted/tenants/alpha/report"
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$READER_URL/"
 curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$READER_URL/hosted/tenants/alpha/report"
@@ -777,7 +777,7 @@ works this way is
 This needs the Python environment, `uv sync`, once.
 
 ```bash
-export CYRIS_STORE_HOSTED_OPERATOR_HOST=ops.readcyris.com
+export CYRIS_STORE_HOSTED_OPERATOR_HOST=<operator host>
 read -r -p "CF-Access-Client-Id: " CYRIS_ACCESS_CLIENT_ID && export CYRIS_ACCESS_CLIENT_ID
 read -rs -p "CF-Access-Client-Secret: " CYRIS_ACCESS_CLIENT_SECRET && echo && export CYRIS_ACCESS_CLIENT_SECRET
 uv run cyris --tenant alpha doctor
@@ -813,7 +813,7 @@ refusals:
 
 ### The dashboard
 
-Open `https://ops.readcyris.com/hosted/dashboard` in a browser, signed in through Access as an
+Open `https://<operator host>/hosted/dashboard` in a browser, signed in through Access as an
 identity `CYRIS_HOSTED_OPERATORS` names. It is one read-only page of what the registry holds: this
 UTC month's totals, every tenant with its schedule, newest run (a failed one marked), AI
 spend, tokens, runs and container time, then the pending invitations and the waitlist
@@ -2040,7 +2040,7 @@ To enable the waitlist:
 Once a day, in the hourly tick of 04:00 UTC (`BACKUP_HOUR_UTC`) and after that tick's polls and
 queued runs, the Worker exports every registered tenant, paused ones too but no deleted one, and
 then the registry.
-Each export goes to the R2 bucket `cyris-hosted-backup`
+Each export goes to the R2 bucket `<backup bucket>`
 ([ADR-0041](decisions/0041-the-hosted-databases-are-exported-daily-to-r2-and-b2.md),
 [ADR-0045](decisions/0045-the-hosted-backup-is-r2-only.md),
 [ADR-0066](decisions/0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)).
@@ -2102,13 +2102,13 @@ CLOUDFLARE_ACCOUNT_ID=<trial account id> CYRIS_HOSTED_BACKUP_BUCKET=<backup buck
 prefix is left empty, so it covers every date's folder. The flags are the
 [Wrangler R2 reference](https://developers.cloudflare.com/workers/wrangler/commands/r2/)'s; the
 command was not run when this was written, so check the rule with
-`bun x wrangler r2 bucket lifecycle list cyris-hosted-backup` afterwards. In the dashboard, the same rule
-is R2 > `cyris-hosted-backup` > Settings > Object Lifecycle Rules (*label unverified*).
+`bun x wrangler r2 bucket lifecycle list <backup bucket>` afterwards. In the dashboard, the same rule
+is R2 > `<backup bucket>` > Settings > Object Lifecycle Rules (*label unverified*).
 
 ### 11.6 The daily copy of readings
 
 In the same 04:00 UTC tick, after the backup, the Worker copies the readings of every tenant that
-is not pending deletion or deleted (paused ones too) to the R2 bucket `cyris-hosted-reading`
+is not pending deletion or deleted (paused ones too) to the R2 bucket `<reading bucket>`
 (`READING`, `workers/app/src/hosted_reading_export.js`). It adds no cron. Create the bucket before
 the deploy (step 1); it has no lifecycle rule, so its objects stay until you delete them, and
 `scripts/r2_backup_lifecycle.sh` does not touch it.
@@ -2141,7 +2141,7 @@ as before; the copy is kept after the tenant is deleted.
 To read a day's object:
 
 ```bash
-CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 object get cyris-hosted-reading/<uuid>.ndjson --file reading.ndjson --remote --config wrangler.hosted.toml --env-file /dev/null
+CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 object get <reading bucket>/<uuid>.ndjson --file reading.ndjson --remote --config wrangler.hosted.toml --env-file /dev/null
 ```
 
 ### 11.2 Run a backup now, and read it
@@ -2156,7 +2156,7 @@ This runs today's backup at once, as the 04:00 tick would (`POST /hosted/backup`
 of. Check the R2 copy, and read it back into an ordinary SQLite file on your machine:
 
 ```bash
-CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 object get cyris-hosted-backup/<YYYY-MM-DD>/alpha.jsonl.gz --file alpha.jsonl.gz --remote --config wrangler.hosted.toml --env-file /dev/null
+CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 object get <backup bucket>/<YYYY-MM-DD>/alpha.jsonl.gz --file alpha.jsonl.gz --remote --config wrangler.hosted.toml --env-file /dev/null
 python3 scripts/backup_to_sqlite.py alpha.jsonl.gz alpha.sqlite3
 ```
 
@@ -2242,7 +2242,7 @@ policy says so.
 CLOUDFLARE_ACCOUNT_ID=<trial account id> CYRIS_HOSTED_BACKUP_BUCKET=<backup bucket> uv run python scripts/pull_hosted_backup.py [DEST]
 ```
 
-DEST defaults to `~/cyris-hosted-backup`, one folder per UTC date holding that day's
+DEST defaults to `~/cyris-backup`, one folder per UTC date holding that day's
 `<tenant>.jsonl.gz` and `_registry.jsonl.gz`. A run does this:
 
 - **The newest day** is today's UTC date if its `_registry` export is in R2, else yesterday's.
@@ -2311,11 +2311,11 @@ Read its last line, or the agent's last exit code, whenever you read the webhook
 
 ```bash
 # Mac
-tail -n 3 ~/Library/Logs/cyris-hosted-backup-pull.log
+tail -n 3 ~/Library/Logs/cyris-backup-pull.log
 launchctl print gui/$(id -u)/com.cyris.hosted-backup-pull | grep "last exit code"
 # Linux
-journalctl --user -u cyris-hosted-backup-pull -n 3
-systemctl --user show cyris-hosted-backup-pull -p Result -p ExecMainStatus
+journalctl --user -u cyris-backup-pull -n 3
+systemctl --user show cyris-backup-pull -p Result -p ExecMainStatus
 ```
 
 On Linux a failed run leaves the unit `failed` (`Result=exit-code`, `ExecMainStatus=1`), and the
@@ -2360,9 +2360,9 @@ prints put in. launchd expands neither `~` nor `$HOME`, so every path is absolut
   <key>RunAtLoad</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>/Users/YOU/Library/Logs/cyris-hosted-backup-pull.log</string>
+  <string>/Users/YOU/Library/Logs/cyris-backup-pull.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/YOU/Library/Logs/cyris-hosted-backup-pull.log</string>
+  <string>/Users/YOU/Library/Logs/cyris-backup-pull.log</string>
 </dict>
 </plist>
 ```
@@ -2382,15 +2382,15 @@ Install it once, run it once now, and read the result:
 plutil -lint ~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cyris.hosted-backup-pull.plist
 launchctl kickstart gui/$(id -u)/com.cyris.hosted-backup-pull
-tail -n 1 ~/Library/Logs/cyris-hosted-backup-pull.log
+tail -n 1 ~/Library/Logs/cyris-backup-pull.log
 ```
 
 After an edit of the plist, `launchctl bootout gui/$(id -u)/com.cyris.hosted-backup-pull` and
-bootstrap it again. To stop the copies, boot it out and delete `~/cyris-hosted-backup`. None of this
+bootstrap it again. To stop the copies, boot it out and delete `~/cyris-backup`. None of this
 was run when this was written: the script's tests mock R2 and the Mac's tools, so check the first
-run's line, and that `tmutil isexcluded ~/cyris-hosted-backup` says `[Excluded]`.
+run's line, and that `tmutil isexcluded ~/cyris-backup` says `[Excluded]`.
 
-**The systemd timer (Linux).** Save this as `~/.config/systemd/user/cyris-hosted-backup-pull.service`,
+**The systemd timer (Linux).** Save this as `~/.config/systemd/user/cyris-backup-pull.service`,
 with `YOU`, the clone's path, the account id, the backup bucket's name and the directories
 `which uv bun` prints put in.
 systemd expands neither `~` nor `$HOME` in `WorkingDirectory`, `Environment` or an absolute
@@ -2409,7 +2409,7 @@ Environment=PATH=/home/YOU/.bun/bin:/home/YOU/.local/bin:/usr/local/bin:/usr/bin
 ExecStart=/home/YOU/.local/bin/uv run python scripts/pull_hosted_backup.py
 ```
 
-and this as `~/.config/systemd/user/cyris-hosted-backup-pull.timer`:
+and this as `~/.config/systemd/user/cyris-backup-pull.timer`:
 
 ```ini
 [Unit]
@@ -2436,18 +2436,18 @@ Install it once, let it run without a login, run it once now, and read the resul
 
 ```bash
 systemctl --user daemon-reload
-systemctl --user enable --now cyris-hosted-backup-pull.timer
+systemctl --user enable --now cyris-backup-pull.timer
 loginctl enable-linger "$USER"
-systemctl --user start cyris-hosted-backup-pull.service
-journalctl --user -u cyris-hosted-backup-pull -n 3
+systemctl --user start cyris-backup-pull.service
+journalctl --user -u cyris-backup-pull -n 3
 ```
 
 `enable-linger` keeps the user's systemd running with nobody logged in, so the timer fires at 07:00
 UTC without a login; without it the timer runs only during a session. After an edit of either
 file, run `daemon-reload` again. To stop the copies, `systemctl --user disable --now
-cyris-hosted-backup-pull.timer` and delete `~/cyris-hosted-backup`. None of this was run when this
+cyris-backup-pull.timer` and delete `~/cyris-backup`. None of this was run when this
 was written: the script's tests mock R2 and the machine's tools, so check the first run's line,
-and that `lsblk -s -no TYPE "$(findmnt -no SOURCE --target ~/cyris-hosted-backup | sed 's/\[.*//')"`
+and that `lsblk -s -no TYPE "$(findmnt -no SOURCE --target ~/cyris-backup | sed 's/\[.*//')"`
 lists `crypt`.
 
 To restore from a local copy rather than R2, `backup_to_sqlite.py` reads any of its files as in
@@ -2463,6 +2463,6 @@ This asks for the account and a `yes`, then deletes `cyris-hosted` and its Durab
 tenant databases and the registry included. Afterwards, check the dashboard's Containers page (*label
 unverified*) for a leftover `cyris-hosted-tenantcontainer` application, and delete the Access
 application from step 2. The sending domain stays onboarded to Email Sending until you remove it
-there. The backup bucket is kept: delete `cyris-hosted-backup` in R2
-(`bun x wrangler r2 bucket delete cyris-hosted-backup --config wrangler.hosted.toml --env-file /dev/null` once it is empty)
+there. The backup bucket is kept: delete `<backup bucket>` in R2
+(`bun x wrangler r2 bucket delete <backup bucket> --config wrangler.hosted.toml --env-file /dev/null` once it is empty)
 yourself, when you no longer want the exports.

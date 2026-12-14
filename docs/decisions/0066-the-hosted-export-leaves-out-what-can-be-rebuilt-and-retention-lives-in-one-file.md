@@ -13,7 +13,7 @@ tenant's database to R2 once a day as one gzip dump. The dump crosses one Durabl
 is refused above `MAX_DUMP_BYTES`, 32 MiB less 64 KiB (`workers/app/src/sqlite_dump.js`). ADR-0041
 put that limit at roughly a year of pages and left a streamed export for later.
 
-The owner measured the exports in R2 `cyris-hosted-backup` on 2026-12-04. A heavy tenant's gzip
+The owner measured the exports in R2 `<backup bucket>` on 2026-12-04. A heavy tenant's gzip
 dump grows linearly, about 0.37 to 0.46 MB a day: `alpha`'s was 5.44 MB and `bravo`'s 6.83 MB
 that day. At those rates `bravo`'s daily backup is refused from about 2027-01-30 and `alpha`'s
 from about 2027-02-17. In `alpha`'s dump:
@@ -382,6 +382,6 @@ come back, and the unreadable ones are named in `republish_unreadable`.
 * `docs/architecture.md` §4 has the backup's row and the content clearing, and §5 says where the
   retention numbers live. `docs/hosted-tenants.md` §11 is the runbook and the rebuild step, and
   step 6 has the poll's `contentCleared`.
-* The measurements are the owner's, from R2 `cyris-hosted-backup` on 2026-12-04. The projected
+* The measurements are the owner's, from R2 `<backup bucket>` on 2026-12-04. The projected
   dates divide the room left under `MAX_DUMP_BYTES` (33.49 MB) by the growth that remains. If the
   measured sizes are MiB rather than MB, each date is a few days earlier.
