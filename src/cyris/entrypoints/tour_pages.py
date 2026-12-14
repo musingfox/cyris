@@ -126,11 +126,30 @@ def _held_sources() -> dict[str, SourceConfig]:
     }
 
 
+def _next_issue(tag: str) -> dict:
+    """The invented next issue in catalog `tag`, each way's `related` a row of its own list: the
+    explainer moves that row, and an index past the list would leave it nothing to move."""
+    next_issue = _data()["issues"][tag]["next_issue"]
+    for way in ("up", "down"):
+        rows, related = next_issue[way]["rows"], next_issue[way]["related"]
+        if type(related) is not int or not 0 <= related < len(rows):
+            raise ValueError(
+                f"{TOUR_ISSUE.name}: issues.{tag}.next_issue.{way}.related is {related!r}, "
+                f"not the index of one of its {len(rows)} rows"
+            )
+    return next_issue
+
+
 def _tour_data(tag: str) -> str:
     """What the tour reads of the demo issue beyond the page: the invented next issue its vote
     step's explainer replays. JSON a script element holds and nothing runs, so the page's policy
     needs no hash for it; a `<` is escaped so no text in it can close the element."""
-    data = {"next_issue": _data()["issues"][tag]["next_issue"]}
+    return _island({"next_issue": _next_issue(tag)})
+
+
+def _island(data: dict) -> str:
+    """`data` as the text of a `<script type="application/json">`: a `<` escaped, so no text in it
+    can close the element."""
     return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
 
 
