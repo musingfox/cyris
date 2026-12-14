@@ -5263,6 +5263,17 @@ _CHECKS += [
         sabotage="""$("#o-ways").append($("#o-way-agent"));""",
     ),
     Check(
+        id="more-sources-agent-first",
+        fixture="hosted",
+        path=f"{PAGE}#first-issue",
+        act="""await loaded(); await waitFor(() => visible($("#o-more")), "the block");""",
+        script="""
+            const ids = $$("#o-more button").filter(visible).map((el) => el.id);
+            expect(same(ids, ["o-more-agent", "o-more-self"]), `buttons: ${ids}`);
+        """,
+        sabotage="""$("#o-more-agent").parentElement.append($("#o-more-agent"));""",
+    ),
+    Check(
         id="old-votes-hash-to-first-issue",
         fixture="hosted",
         path=f"{PAGE}#votes",
