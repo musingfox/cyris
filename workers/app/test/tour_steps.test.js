@@ -754,6 +754,18 @@ describe("a chapter replayed from a settings category", () => {
     expect($('[data-tour="connect"]', coach())).toBeNull();
   });
 
+  // The address is the reader's to type: a `from` that is no entry of BACK, or one every object
+  // has (`__proto__`, `toString`), is the waiting page's, as no `from` is.
+  it.each(["__proto__", "toString", "constructor", "nonsense", "settings-"])("takes from=%s for the waiting page's way back", async (junk) => {
+    await open(`/tour?step=end&from=${junk}`);
+    expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["back", word("tour.end_back")]]);
+    expect(coach().textContent).toContain(word("tour.end_body"));
+    expect(coach().textContent).not.toContain(word("tour.end_body_settings"));
+    // The address the tour keeps names the waiting page's `from`, so a reload and the next step
+    // carry it, and Leave tour goes where BACK has it.
+    expect(new URLSearchParams(location.search).get("from")).toBe("wait");
+  });
+
   it("keeps the whole tour's chapter 2 going on to chapter 3", async () => {
     await open("/tour?step=nl-done&decision=keep&from=settings");
     expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["next", word("tour.ch2_done_next")]]);
