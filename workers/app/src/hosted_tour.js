@@ -81,6 +81,17 @@ export function tourPolicy(origin, page) {
 // `inbox`, the `{address, domain}` the reader's own Inbox reads its address with (inboxAddress),
 // asked for the demo settings page alone; and `pending`, whether the tenant's deletion is pending,
 // which refuses the page (ADR-0061).
+// A registry that cannot answer leaves the reader the demo's address, as a tenant with none has,
+// rather than failing a page that only teaches (ADR-0100).
+async function ownAddress(inbox) {
+  try {
+    return await inboxAddress(inbox);
+  } catch (error) {
+    console.error("tour: the reader's address could not be read; showing the demo's", error);
+    return null;
+  }
+}
+
 export async function handleTour(request, { db, inbox, pending = false }) {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: `${new URL(request.url).pathname} takes GET` }, 405);
   const stored = await db.settings([OUTPUT_LANGUAGE]);
@@ -89,7 +100,7 @@ export async function handleTour(request, { db, inbox, pending = false }) {
   const settings = new URL(request.url).pathname === TOUR_SETTINGS_PAGE;
   const pages = settings ? TOUR.settings_pages : TOUR.pages;
   const page = pages[tag] ?? pages.en;
-  const head = settings ? demoHead(await inboxAddress(inbox)) : "";
+  const head = settings ? demoHead(await ownAddress(inbox)) : "";
   const html = settings ? page.html.replace("</head>", () => `${head}</head>`) : page.html;
   return new Response(html, {
     status: 200,

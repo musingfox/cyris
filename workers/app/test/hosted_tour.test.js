@@ -337,6 +337,18 @@ describe("handleTour", () => {
     expect(island(html, "tour-mail")).toEqual(mailView(TOUR.gmail_mail));
   });
 
+  it("shows the build's Inbox when the registry cannot answer the address, rather than failing the page", async () => {
+    const { db } = onlyLanguage("en");
+    const inbox = { address: async () => { throw new Error("registry unavailable"); }, domain: INBOUND };
+
+    const response = await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db, inbox });
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(island(html, "tour-address")).toBeNull();
+    expect(island(html, "tour-mail")).toEqual(mailView(TOUR.gmail_mail));
+  });
+
   it("writes an address that would close its element as text that cannot", async () => {
     const { db } = onlyLanguage("en");
     const inbox = { address: async () => ({ address: "x</script><b>" }), domain: INBOUND };
