@@ -758,8 +758,9 @@ case "${1:-}" in
     finish ${failed[@]+"${failed[@]}"}
     ;;
   address)
-    # Each tenant's newsletter address (ADR-0034): read it, or rotate it (a new address, every
-    # old one revoked at once), or revoke it. The answers name the addresses, so their files
+    # Each tenant's newsletter address (ADR-0034): a tenant is given one when the registry creates
+    # it (ADR-0101), so this reads it, or rotates it for a leak (a new address, every old one
+    # revoked at once), or revokes it. The answers name the addresses, so their files
     # are deleted once printed.
     case "${2:-show}" in
       show) method=GET route=address ;;

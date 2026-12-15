@@ -5,7 +5,8 @@ It then registers two tenants, `alpha` and `bravo`, in the Worker's registry, se
 each, and queues one digest for each.
 It checks that each tenant's `digest_runs` and `digests` hold only that tenant's own rows, and
 that each tenant's latest page, the one `/` serves its readers, answers 200 and is that
-tenant's own issue. Then it gives each tenant a newsletter address and invites a reader.
+tenant's own issue. Each tenant already holds a newsletter address from the moment it was
+registered; it then invites a reader.
 Why each tenant has a SQLite Durable Object of its own is
 [ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md), and why its pages are
 stored there too is [ADR-0029](decisions/0029-a-hosted-tenants-pages-live-in-its-durable-object.md).
@@ -975,19 +976,35 @@ literal rules only, one per address, and a domain holds at most 200 rules
 [limits](https://developers.cloudflare.com/email-service/platform/limits/)). That is why the
 addresses are on the apex.
 
-### 9.2 Give each tenant an address
+### 9.2 Each tenant's address
+
+A tenant is given its address when the registry creates it, in the same turn that inserts its row
+([ADR-0101](decisions/0101-a-hosted-tenant-is-given-its-newsletter-address-when-the-registry-creates-it.md)):
+`register` for a tenant the registry does not hold yet (`alpha` and `bravo` among them) and a
+reader's first sign-in, which makes their tenant. There is no step to run for a new tenant, and
+their waiting page, Settings › Inbox and the tour show the address from their first request.
+`register` for a tenant the registry already holds, to pause or resume it, never issues one, so an
+address you revoked stays revoked, and a deleted tenant's id is refused and gets none. Tenants
+created before this change were given an address by a one-off run of `address rotate` on
+2026-12-15; none needs one now.
+
+```bash
+scripts/hosted.sh address
+```
+
+shows each tenant's current address, `<address>@<the inbound domain>`. For an address that leaked:
 
 ```bash
 scripts/hosted.sh address rotate
 ```
 
 This runs `POST /hosted/tenants/<tenant>/rotate-address` for `alpha`, then `bravo`. Each answer
-is `{"tenant", "address", "created_at", "revoked"}`. The tenant's address is
-`<address>@<the inbound domain>`. A rotation revokes every address the tenant held before, at
-once. `scripts/hosted.sh address` shows each tenant's current address, and `scripts/hosted.sh
-address revoke` revokes it and issues none. Only the registry holds the map from address to
-tenant, and no run container can read it. The answers are printed and their files deleted, so
-keep the addresses where you keep the service token.
+is `{"tenant", "address", "created_at", "revoked"}`. A rotation revokes every address the tenant
+held before, at once, and issues a new one, so it changes the address of every tenant it runs
+for. `scripts/hosted.sh address revoke` revokes it and issues none, and the tenant stays without
+one until a rotation. Only the registry holds the map from address to tenant, and no run
+container can read it. The answers are printed and their files deleted, so keep the addresses
+where you keep the service token.
 
 ### 9.3 Check that one issue reaches both tenants' digests, and an unknown address reaches none
 
@@ -1488,11 +1505,11 @@ shows the reader their tenant's newsletter address, `<address>@readcyris.com`
 and the newest 20 messages its queue holds that no run has read yet: sender, subject, arrival, the
 codes, Gmail's forwarding confirmation link when the mail is Gmail's verification and holds no code, and the http(s) links in it, and its text, never its HTML. A message leaves the list when a run
 reads it, or after `newsletter_hold_days` (8) when no run takes it, as the privacy policy says
-(`privacy.kept_newsletters`); nothing more is kept. With no address issued (9.2), or the domain
-unset, it says to write to `contacts.support`: give the tenant an address with
-`scripts/hosted.sh address rotate`, which revokes any old one.
+(`privacy.kept_newsletters`); nothing more is kept. With no address held (a tenant whose address
+was revoked, 9.2), or the domain unset, it says to write to `contacts.support`: give a revoked
+tenant an address with `scripts/hosted.sh address rotate`, which revokes any old one.
 
-To check it on a trial tenant, after a deploy and with an address issued:
+To check it on a trial tenant, after a deploy; a tenant made after it holds its address already:
 
 1. Signed in as alpha's reader, open `READER_URL/settings#inbox`: the address is alpha's, as
    `scripts/hosted.sh address` shows it, and Copy copies it.
@@ -1597,7 +1614,8 @@ To check it in a browser, on the trial, after a deploy that built the page:
    issue will be found here on coming back; on the pilot's tenant alone it adds that an email will
    tell when the issue is ready. Below
    it the page shows the tenant's newsletter address with a Copy button, as Settings' Inbox shows it
-   (`GET /api/inbox`); Copy puts exactly that address on the clipboard. The page's one primary button,
+   (`GET /api/inbox`). The tenant was made at this sign-in and no one ran `address rotate` for it,
+   so the address is there by itself (ADR-0101); Copy puts exactly that address on the clipboard. The page's one primary button,
    first, is `看看怎麼用`: press it. `READER_URL/tour?step=welcome&from=wait` shows a demo issue in
    Traditional Chinese, a `示範` pill after its date and the coach bottom right; press 開始, scroll past
    the end of 專題 until 主題 shows, past the end of 主題 until 消息 shows, and up past the top of 消息
