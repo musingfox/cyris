@@ -6,6 +6,10 @@ decision-makers: "the owner"
 
 # A hosted issue is mailed to its readers by the hosted Worker, from a mail the run lays out
 
+> Superseded in part by [ADR-0099](0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)
+> (2026-12-15): the first-milestone stand-in of no delivery record is replaced by a claim per issue
+> in the registry. The rest still stands.
+
 ## Context and Problem Statement
 
 A self-hosted run mails each issue to the one address its `notify` settings name, through the
