@@ -5,7 +5,8 @@ issue, `HtmlDigestWriter.render`'s page with the tour added by `tour_pages.rende
 its demo settings page, the settings page the same script builds with the tour added by
 `tour_pages.render_tour_settings` and the answers `TriageServer` makes for its routes; the hashes of
 each page's inline blocks; the invented Gmail mail the Worker reads with its `mailView`
-(ADR-0098); and the tour's `/static/` files the settings build does not hold. The file is
+(ADR-0098); the invented address the Worker replaces with the reader's own (ADR-0100); and the
+tour's `/static/` files the settings build does not hold. The file is
 committed, and held here to what the script builds now. What the Worker does with it is
 `workers/app/test/hosted_tour.test.js`'s.
 """
