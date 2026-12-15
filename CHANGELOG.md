@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment, the tour's newsletter chapter shows the reader's own newsletter address in
+  the demo Inbox, the simulated Gmail window and Gmail's verification mail, and its `Copy` puts that
+  address on the clipboard to paste into Gmail; a reader with no address yet sees the demo's, as
+  before, and `Copy` writes nothing (ADR-0100).
 - The tour's chapter labels in the coach are `Ch 1 · The page`, `Ch 2 · Newsletters` and `Ch 3 · AI
   tool`, so each stays on one line beside `N / M` and `Leave tour` on a 375px phone, where `Chapter
   2 · Newsletters` broke onto two.

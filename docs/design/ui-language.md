@@ -1013,11 +1013,14 @@ no template names it, so no issue a run wrote and no reader's own settings page 
   `ch1-scroll-cue-shown-*`, `ch1-wheel-in-coach-never-switches-layer`);
   `workers/app/test/tour_steps.test.js` walks it in jsdom over the built page, in CI.
 - **Chapter 2, newsletters,** on `/tour/settings#inbox`, the settings page as the hosted Worker
-  serves it, its Inbox showing an invented address: the address and `Copy`, both lit, `Copy` the
-  control; pressing it moves on (the page says `Copied.`, as it does, and nothing is copied). Then
+  serves it, its Inbox showing the reader's own newsletter address, the one their own Inbox shows
+  (ADR-0100): the address and `Copy`, both lit, `Copy` the control, the coach's line saying the
+  address is theirs to paste into Gmail; pressing it copies that address and moves on (the page says
+  `Copied.`, as it does). A reader with no address yet sees an invented one, the line saying it is
+  the demo's, and pressing `Copy` copies nothing and moves on. Then
   Gmail's side in a simulated window (§4) in the coach, one state at a time, its button lit in the
   window while the line points at the page's own guide step that says the same: `Add a forwarding
-  address`, which types the address in, after which Gmail's verification mail arrives in `Waiting
+  address`, which types the same address in, after which Gmail's verification mail, naming it, arrives in `Waiting
   mail` through the page's own `Refresh`, drawn by the Inbox's own code with its `Confirmation link`
   (ADR-0098), lit; the tour takes each of the mail's links' address off as it is drawn, keeping
   its words, so no click, middle-click, menu or drag opens anything, and a press or Enter on the
@@ -1094,10 +1097,12 @@ no template names it, so no issue a run wrote and no reader's own settings page 
   them fetch only the catalog files, and a stand-in in the page (`static/tour_stub.js`) answers the
   routes their own code calls: the probe as a signed-in reader's, a vote or a source decision taken
   and kept nowhere, the settings page's reads from answers `TriageServer` made at build time with
-  the hosted locks, its Inbox from the invented address and the mail the Worker's own `mailView`
-  read, and every settings write refused with `A demo saves nothing.`, which the page shows where it
-  shows any refusal; `Copy` writes nothing to the clipboard, and the page's stores live as long as
-  the page (the tour probe's `ch2-no-write-leaves`, `ch2-no-token`, `ch2-clipboard-gets-nothing`,
+  the hosted locks, its Inbox from the reader's own newsletter address, or the invented one while
+  they have none, and the mail the Worker's own `mailView` read, and every settings write refused
+  with `A demo saves nothing.`, which the page shows where it shows any refusal; `Copy` writes the
+  reader's own address to the clipboard and nothing else, so with none it writes nothing (ADR-0100),
+  and the page's stores live as long as the page (the tour probe's `ch2-no-write-leaves`,
+  `ch2-no-token`, `ch2-clipboard-gets-the-address`, `ch2-clipboard-gets-nothing`,
   `ch2-no-storage-no-cookie`). Chapter 3 connects nothing, adds nothing and sends nothing: its
   `Yes, add them` is kept in the page's own memory for as long as the page lives
   (`ch3-no-request-leaves-*`). A demo link, an article's or the issue bar's, opens nothing and says so for a few seconds in one

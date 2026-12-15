@@ -889,8 +889,9 @@ site's, and every other path is one of the Worker's routes or the 404:
 /tour/settings?step=&from= the tour's demo settings page, chapter 2's, built the same way from the
                            settings page with TriageServer's answers over invented data; the
                            Worker adds Gmail's invented verification mail as its own mailView
-                           reads it (ADR-0098); no token, the same policy, every write refused in
-                           the page
+                           reads it (ADR-0098) and the reader's own newsletter address, as
+                           /api/inbox reads it, in place of the demo's (ADR-0100); no token, the
+                           same policy, every write refused in the page
 POST /api/vote             a page's vote, by its vote token, no cookie (ADR-0039)
 POST /api/read             an issue page's reading report, by the vote token in its body, no cookie;
                            raises the `reading_views` row the page's own `cyris-view` names

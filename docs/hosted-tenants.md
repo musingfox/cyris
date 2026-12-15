@@ -1547,15 +1547,17 @@ which opens `READER_URL/tour`, the tour over a demo issue
 ([ADR-0093](decisions/0093-the-tours-demo-issue-is-drawn-at-build-time-and-served-apart-from-the-readers-data.md)):
 an invented issue drawn by the digest template, the same for every tenant but its language, built
 into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
-no token, reads nothing of the tenant's but its output language, may fetch only the catalog files,
-and writes nothing; Leave tour, Esc and its end card's primary come back to the waiting page, which
+no token, reads nothing of the tenant's but its output language and, on its demo settings page,
+the tenant's newsletter address, may fetch only the catalog files, and writes nothing; Leave tour, Esc and its end card's primary come back to the waiting page, which
 then offers the issue with Read it once it is made rather than opening it
 ([ADR-0096](decisions/0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)).
 While the run is under way the page says the issue usually takes a few minutes and the page may be
 closed, and, to the pilot's tenant alone (below), that an email tells when it is ready. Its chapter 1
 teaches the issue; chapter 2 forwarding newsletters, on a demo settings page at
-`READER_URL/tour/settings` built the same way, its Inbox showing an invented address and Gmail's
-invented verification mail, which the Worker reads with its own `mailView`
+`READER_URL/tour/settings` built the same way, its Inbox showing the tenant's own newsletter
+address, which its Copy puts on the clipboard, or an invented one while the tenant has none
+([ADR-0100](decisions/0100-the-tours-inbox-shows-the-readers-own-newsletter-address.md)), and Gmail's
+invented verification mail naming that address, which the Worker reads with its own `mailView`
 ([ADR-0098](decisions/0098-the-tours-gmail-verification-mail-names-gmails-own-sender-and-link-host.md)),
 then back on the issue, the new source's Keep or Stop; chapter 3 the reader's own AI tool, a
 simulated window that connects nothing and adds nothing: a tool's connecting pressed through, then
@@ -1601,8 +1603,10 @@ To check it in a browser, on the trial, after a deploy that built the page:
    back to 主題; open 「颱風過後，山區道路搶修進度」 and press 返回 in its bar; press ↑ on
    「圖書館延長夜間開放，都是誰在用」: 投票會這樣改排序 shows ↑ and ↓, ↑ marked 你按的. Press 回到這一期, then
    下一章：轉寄電子報: `READER_URL/tour/settings?step=nl-address&from=wait#inbox` shows 收件匣 with
-   `reader-7f3k@inbox.cyris.invalid`, not the tenant's own address. Press 複製, then in the coach's
-   示範畫面 window Add a forwarding address: Gmail's verification mail appears under 待讀的信; press
+   the tenant's own newsletter address, the one the waiting page showed, and the coach says
+   這是你自己的地址：複製後，就能貼到 Gmail。 Press 複製: the clipboard holds exactly that address.
+   Then in the coach's 示範畫面 window Add a forwarding address: the window types the same address,
+   and Gmail's verification mail, which names it, appears under 待讀的信; press
    its 確認連結 (nothing opens), then Create filter and Forward it, then 回到這一期. On the issue press
    新來源 on 「小出版社怎麼選書：一位編輯的週記」 and 保留 in its dialog; then 下一章：用你的 AI 工具:
    選你的 AI 工具 offers Claude, ChatGPT, Gemini, Grok and 其他 AI 工具. Press Claude, then in its
