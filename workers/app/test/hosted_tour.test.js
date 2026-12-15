@@ -223,7 +223,7 @@ describe("GET /tour/settings", () => {
 
     expect(inbox.address).toBe(OWN);
     expect(island(html, "tour-address")).toBe(OWN);
-    expect(mail).toEqual(mailView({ ...TOUR.gmail_mail, text: TOUR.gmail_mail.text.replaceAll(TOUR.inbox_placeholder, OWN) }));
+    expect(mail).toEqual(mailView({ ...TOUR.gmail_mail, text: TOUR.gmail_mail.text.replaceAll(TOUR.inbox_placeholder, () => OWN) }));
     expect(mail.text).toContain(`forward their mail automatically to ${OWN}.`);
     expect(mail.text).not.toContain(TOUR.inbox_placeholder);
     // The Gmail account, the sender and the link stay as ADR-0098 set them.
@@ -345,6 +345,16 @@ describe("handleTour", () => {
 
     expect(html).not.toContain("x</script><b>");
     expect(island(html, "tour-address")).toBe(`x</script><b>@${INBOUND}`);
+  });
+
+  it("writes the address into the mail as it is, with no replacement pattern expanded", async () => {
+    const { db } = onlyLanguage("en");
+    const inbox = { address: async () => ({ address: "x$&$'y" }), domain: INBOUND };
+
+    const html = await (await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db, inbox })).text();
+
+    expect(island(html, "tour-mail").text).toContain(`forward their mail automatically to x$&$'y@${INBOUND}.`);
+    expect(island(html, "tour-mail").text).not.toContain(TOUR.inbox_placeholder);
   });
 
   it("refuses a tenant whose deletion is pending, in its catalog", async () => {

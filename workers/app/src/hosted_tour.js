@@ -54,7 +54,7 @@ const island = (id, value) => `<script type="application/json" id="${id}">${JSON
 const BUILT_MAIL = island(MAIL_ID, mailView(TOUR.gmail_mail));
 const demoHead = (own) =>
   own
-    ? island(MAIL_ID, mailView({ ...TOUR.gmail_mail, text: TOUR.gmail_mail.text.replaceAll(TOUR.inbox_placeholder, own) })) + island(ADDRESS_ID, own)
+    ? island(MAIL_ID, mailView({ ...TOUR.gmail_mail, text: TOUR.gmail_mail.text.replaceAll(TOUR.inbox_placeholder, () => own) })) + island(ADDRESS_ID, own)
     : BUILT_MAIL;
 
 const json = (body, status) =>
