@@ -13,13 +13,18 @@ import { namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 // The tour's demo pages on the hosted Worker (ADR-0093): the demo issue and the demo settings page
 // the build drew, served to a live session in its tenant's catalog, with no token that would let
 // them write, under a policy that lets them fetch the catalog files alone, and reading nothing of
-// the tenant's but its output language; the settings page with the invented Gmail mail as this
-// Worker's own mailView reads it (ADR-0098).
+// the tenant's but its output language and, for the settings page, its newsletter address
+// (ADR-0100); the settings page with the invented Gmail mail as this Worker's own mailView reads it
+// (ADR-0098), naming the reader's own address when they have one.
 
 const DOMAIN = "app.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
 const AT = new Date("2026-12-13T06:00:00Z");
 const OUTPUT_LANGUAGE = "digest.output_language";
+// The inbound domain the operator routes to the Worker, and a tenant's address on it.
+const INBOUND = "in.cyris.example";
+const HELD = "k".repeat(26);
+const OWN = `${HELD}@${INBOUND}`;
 
 let bound;
 let ctx;
@@ -179,7 +184,7 @@ describe("GET /tour/settings", () => {
     expect(response.headers.get("Location")).toBe(`/login?next=${encodeURIComponent(TOUR_SETTINGS_PAGE)}`);
   });
 
-  it("is the demo settings page the build drew, in the tenant's catalog, with the Gmail mail before its head ends", async () => {
+  it("is the demo settings page the build drew, in the tenant's catalog, with the Gmail mail before its head ends, for a tenant with no address", async () => {
     const { session, db } = await newReader();
     await db.saveSettings([[OUTPUT_LANGUAGE, "zh-Hant"]]);
 
@@ -191,6 +196,44 @@ describe("GET /tour/settings", () => {
     const mail = /<script type="application\/json" id="tour-mail">.*?<\/script>\n/.exec(html)[0];
     expect(html.replace(mail, "")).toBe(TOUR.settings_pages["zh-Hant"].html);
     expect(html.indexOf(mail)).toBe(html.indexOf("</head>") - mail.length);
+  });
+
+  it("shows a tenant with no address the build's demo address, as their own Inbox shows none", async () => {
+    const { session, tenant } = await newReader();
+    // An address, but no inbound domain to write it on: the Inbox says it is not ready.
+    await tenantRegistry(env).rotateInboundAddress(tenant, { address: HELD });
+
+    const html = await (await call(TOUR_SETTINGS_PAGE, { session })).text();
+
+    expect(island(html, "tour-address")).toBeNull();
+    expect(island(html, "tour-data").inbox_address).toBe(TOUR.inbox_placeholder);
+    expect(island(html, "tour-mail").text).toContain(TOUR.inbox_placeholder);
+    expect(html).not.toContain(HELD);
+  });
+
+  it("puts in a tenant's own address, as their Inbox shows it, and the Gmail mail names it in place of the demo's", async () => {
+    const { session, tenant, db } = await newReader();
+    await db.saveSettings([[OUTPUT_LANGUAGE, "zh-Hant"]]);
+    await tenantRegistry(env).rotateInboundAddress(tenant, { address: HELD });
+    env.CYRIS_HOSTED_INBOUND_DOMAIN = INBOUND.toUpperCase();
+
+    const html = withoutFeedback(await (await call(`${TOUR_SETTINGS_PAGE}?step=nl-address&from=wait`, { session })).text());
+    const inbox = await (await call("/api/inbox", { session })).json();
+    const mail = island(html, "tour-mail");
+
+    expect(inbox.address).toBe(OWN);
+    expect(island(html, "tour-address")).toBe(OWN);
+    expect(mail).toEqual(mailView({ ...TOUR.gmail_mail, text: TOUR.gmail_mail.text.replaceAll(TOUR.inbox_placeholder, OWN) }));
+    expect(mail.text).toContain(`forward their mail automatically to ${OWN}.`);
+    expect(mail.text).not.toContain(TOUR.inbox_placeholder);
+    // The Gmail account, the sender and the link stay as ADR-0098 set them.
+    expect(mail.subject).toBe(TOUR.gmail_mail.subject);
+    expect(mail.sender).toBe(TOUR.gmail_mail.sender);
+    expect(mail.confirm).toEqual(mailView(TOUR.gmail_mail).confirm);
+    // Nothing else of the page moves: the build's page, the mail and the address before its head ends.
+    const added = `${/<script type="application\/json" id="tour-mail">.*?<\/script>\n/.exec(html)[0]}${/<script type="application\/json" id="tour-address">.*?<\/script>\n/.exec(html)[0]}`;
+    expect(html.replace(added, "")).toBe(TOUR.settings_pages["zh-Hant"].html);
+    expect(html.indexOf(added)).toBe(html.indexOf("</head>") - added.length);
   });
 
   it("carries the Gmail verification mail as this Worker's mailView reads it, its confirmation link found", async () => {
@@ -230,6 +273,12 @@ describe("GET /tour/settings", () => {
 });
 
 describe("handleTour", () => {
+  // A tenant's object that answers the output language and fails on any other read; and its
+  // inbox's address, counted as it is asked.
+  const ownInbox = (held) => {
+    const asked = [];
+    return { asked, inbox: { address: async () => { asked.push("address"); return held && { address: held }; }, domain: INBOUND } };
+  };
   // A tenant's object that answers the output language and fails on any other read.
   const onlyLanguage = (value) => {
     const asked = [];
@@ -254,20 +303,48 @@ describe("handleTour", () => {
   it("reads nothing of the tenant's but its output language", async () => {
     const { db, asked } = onlyLanguage("zh-Hant");
 
-    const response = await handleTour(new Request(`${ORIGIN}${TOUR_PAGE}`), { db });
+    const { asked: addressAsked, inbox } = ownInbox(HELD);
+
+    const response = await handleTour(new Request(`${ORIGIN}${TOUR_PAGE}`), { db, inbox });
 
     expect(await response.text()).toBe(TOUR.pages["zh-Hant"].html);
     expect(asked).toEqual([[OUTPUT_LANGUAGE]]);
+    // The demo issue shows no address: it does not ask for one.
+    expect(addressAsked).toEqual([]);
   });
 
-  it("reads nothing of the tenant's for the demo settings page either: its Inbox is the build's", async () => {
+  it("reads nothing more of the tenant's for the demo settings page but its newsletter address", async () => {
     const { db, asked } = onlyLanguage("en");
+    const { asked: addressAsked, inbox } = ownInbox(HELD);
 
-    const html = await (await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db })).text();
+    const html = await (await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db, inbox })).text();
 
     expect(asked).toEqual([[OUTPUT_LANGUAGE]]);
-    expect(island(html, "tour-data").inbox_address).toMatch(/\.invalid$/);
+    expect(addressAsked).toEqual(["address"]);
+    expect(island(html, "tour-address")).toBe(OWN);
+    // The build's data stays the build's: the address is the Worker's, beside it.
+    expect(island(html, "tour-data").inbox_address).toBe(TOUR.inbox_placeholder);
     expect(island(html, "tour-data").answers["/api/settings"].values[OUTPUT_LANGUAGE]).toBe("en");
+  });
+
+  it("shows a tenant with no address the build's Inbox, the demo's address and the build's mail", async () => {
+    const { db } = onlyLanguage("en");
+
+    const html = await (await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db, inbox: ownInbox(null).inbox })).text();
+
+    expect(island(html, "tour-address")).toBeNull();
+    expect(island(html, "tour-data").inbox_address).toMatch(/\.invalid$/);
+    expect(island(html, "tour-mail")).toEqual(mailView(TOUR.gmail_mail));
+  });
+
+  it("writes an address that would close its element as text that cannot", async () => {
+    const { db } = onlyLanguage("en");
+    const inbox = { address: async () => ({ address: "x</script><b>" }), domain: INBOUND };
+
+    const html = await (await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db, inbox })).text();
+
+    expect(html).not.toContain("x</script><b>");
+    expect(island(html, "tour-address")).toBe(`x</script><b>@${INBOUND}`);
   });
 
   it("refuses a tenant whose deletion is pending, in its catalog", async () => {

@@ -64,8 +64,9 @@
 //                                                           from the wizard's quiet page or the settings page's
 //                                                           replay entries (hosted_tour.js, ADR-0093)
 //   GET  /tour/settings?step=S&from=F                       the tour's demo settings page, from the issue's
-//                                                           chapter 1 or the Inbox's replay (hosted_tour.js,
-//                                                           ADR-0093, ADR-0098)
+//                                                           chapter 1 or the Inbox's replay, with the reader's
+//                                                           own newsletter address (hosted_tour.js, ADR-0093,
+//                                                           ADR-0098, ADR-0100)
 //   GET  /settings                                          the settings page every edition shares
 //   /api/settings, /api/settings/values, /api/{sources,topics}, /api/account/..., /static/...
 //                                                           that page's JSON and files (hosted_shared_settings.js, ADR-0043);

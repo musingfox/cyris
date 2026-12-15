@@ -240,6 +240,31 @@ def test_the_demo_page_loads_nothing_from_a_network(tour) -> None:
         assert loads.findall(page["html"]) == [], tag
 
 
+def test_the_inbox_placeholder_is_the_one_invented_address_the_worker_swaps(tour) -> None:
+    """ADR-0100: the build holds the demo's invented address, under `.invalid`, and never the
+    reader's; the Worker puts the reader's own in its place in the Gmail mail as it serves the
+    page, and that placeholder is the only text of the build it replaces."""
+    data = json.loads(TOUR_ISSUE.read_text("utf-8"))
+    placeholder = tour["inbox_placeholder"]
+    mail = tour["gmail_mail"]
+
+    assert placeholder == data["inbox_address"] == tour_pages.inbox_placeholder()
+    assert placeholder.rsplit("@", 1)[1].endswith(RESERVED)
+    # The mail names it once, as the address Gmail forwards to; the Gmail account it names, in
+    # the subject and the text, is not it and stays.
+    assert mail["text"].count(placeholder) == 1
+    assert placeholder not in mail["subject"]
+    assert data["reader_email"] in mail["subject"]
+    # Each demo settings page carries it as the build's data: what it shows a reader with none.
+    for tag, page in tour["settings_pages"].items():
+        assert _island(page["html"])["inbox_address"] == placeholder, tag
+    # The Worker replaces it and nothing else: its one other replacement escapes a `<` in the JSON
+    # it writes into the page.
+    worker = (ROOT / "workers/app/src/hosted_tour.js").read_text("utf-8")
+    swaps = re.findall(r"\.replaceAll\(([^,]+),", worker)
+    assert set(swaps) == {'"<"', "TOUR.inbox_placeholder"}, swaps
+
+
 def test_every_catalog_has_a_demo_settings_page(shared, tour) -> None:
     assert set(tour["settings_pages"]) == set(catalogs())
     for tag, page in tour["settings_pages"].items():

@@ -35,9 +35,10 @@ What the file holds, so the Worker serves the page exactly as the local edition 
   settings page in `settings_pages`, the settings page built here with the tour in it
   (`tour_pages.render_tour_settings`), which carries the answers `TriageServer` makes for its
   routes; `gmail_mail`, the invented Gmail verification mail the Worker reads with its own
-  `mailView` as it serves the settings page (ADR-0098); and the `/static/` files the demo pages
-  load that the settings page and the wizard do not, as `files` holds a file. A file of its own,
-  so the tour does not take the first one past the size a commit may hold.
+  `mailView` as it serves the settings page (ADR-0098); `inbox_placeholder`, the invented address
+  the mail names, which the Worker replaces with the reader's own (ADR-0100); and the `/static/`
+  files the demo pages load that the settings page and the wizard do not, as `files` holds a file.
+  A file of its own, so the tour does not take the first one past the size a commit may hold.
 
 Usage: `uv run python scripts/build_shared_settings.py [--out PATH]`.
 """
@@ -53,7 +54,12 @@ from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
-from cyris.entrypoints.tour_pages import gmail_mail, render_tour_digest, render_tour_settings
+from cyris.entrypoints.tour_pages import (
+    gmail_mail,
+    inbox_placeholder,
+    render_tour_digest,
+    render_tour_settings,
+)
 from cyris.entrypoints.triage_server import (
     BROWSER_MESSAGES,
     STATIC_DIR,
@@ -225,6 +231,7 @@ def build_tour(shared: Collection[str], settings_pages: Mapping[str, str]) -> di
         "pages": pages,
         "settings_pages": settings,
         "gmail_mail": gmail_mail(),
+        "inbox_placeholder": inbox_placeholder(),
         "files": dict(sorted(files.items())),
     }
 

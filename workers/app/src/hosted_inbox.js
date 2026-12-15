@@ -237,12 +237,17 @@ export function mailView({ sender, subject, text, html, received_at }) {
 // A domain the address can be written on: two or more labels, and nothing else.
 const DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
-// `GET /api/inbox`, for the session's tenant: `address()`, the registry's `{address}` for it or
-// null, `domain`, the inbound domain the operator routes to this Worker, and `mail(limit)`, the
-// newest `newsletters` rows of its own object (TenantDb.inbox). With no address, or no domain to
-// write it on, the address is null and the page says it is not ready.
-export async function inboxAnswer({ address, domain, mail }) {
+// The session's tenant's newsletter address as its Inbox shows it: `address()`, the registry's
+// `{address}` for it or null, written on `domain`, the inbound domain the operator routes to this
+// Worker. With no address, or no domain to write it on, null: the page says it is not ready. The
+// tour's demo Inbox shows the same (hosted_tour.js, ADR-0100).
+export async function inboxAddress({ address, domain }) {
   const held = await address();
-  const shown = held && typeof domain === "string" && DOMAIN.test(domain) ? `${held.address}@${domain.toLowerCase()}` : null;
-  return { address: shown, messages: (await mail(INBOX_SHOWN)).map(mailView) };
+  return held && typeof domain === "string" && DOMAIN.test(domain) ? `${held.address}@${domain.toLowerCase()}` : null;
+}
+
+// `GET /api/inbox`, for the session's tenant: its address (`inboxAddress`), and `mail(limit)`, the
+// newest `newsletters` rows of its own object (TenantDb.inbox).
+export async function inboxAnswer({ address, domain, mail }) {
+  return { address: await inboxAddress({ address, domain }), messages: (await mail(INBOX_SHOWN)).map(mailView) };
 }

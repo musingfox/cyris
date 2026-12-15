@@ -990,6 +990,7 @@
   "tour.ch1_vote_task": "On “{$topic}”, press ↑ or ↓.",
   "tour.ch1_vote_title": "Cast a vote",
   "tour.ch2_address_body": "This address is the demo's; on your own page, yours is here.",
+  "tour.ch2_address_body_own": "This address is your own: copy it, and paste it into Gmail.",
   "tour.ch2_address_title": "Newsletter address",
   "tour.ch2_away_inbox": "Go back to Inbox first.",
   "tour.ch2_away_stories": "Go back up to Features first.",

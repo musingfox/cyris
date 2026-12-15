@@ -544,6 +544,7 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "tour.ch1_vote_task",
     "tour.ch1_vote_title",
     "tour.ch2_address_body",
+    "tour.ch2_address_body_own",
     "tour.ch2_address_title",
     "tour.ch2_away_inbox",
     "tour.ch2_away_stories",

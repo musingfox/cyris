@@ -18,7 +18,9 @@ tour is added to it here too, its own entry replaced by `static/tour_settings.js
 it. What its routes answer is made here by `TriageServer`'s own handlers, with the hosted Worker's
 locks, over the demo tenant in the same file (its sources, its settings), and put in the page as
 data the stand-in answers from. The Inbox's Gmail verification mail is the one thing the Worker
-adds as it serves the page, read by its own `mailView` (ADR-0098).
+adds as it serves the page, read by its own `mailView` (ADR-0098), with the reader's own newsletter
+address when they have one, which it also adds and writes into the mail in place of the demo's
+invented one (ADR-0100); the build holds only the invented one.
 
 Every link of the issue to an article, and its own issue links, are inert (`#`): the tour says a
 demo link opens nothing. The site bar's links stay the reader site's: pressing one leaves the tour.
@@ -60,10 +62,12 @@ ENTRY = "/static/tour_digest.js"
 # The demo settings page's one page script, in place of the settings page's own, which it imports.
 SETTINGS_ENTRY = "/static/tour_settings.js"
 SETTINGS_PAGE_ENTRY = "/static/settings.js"
-# The element the tour's data is in (static/tour.js and static/tour_stub.js read it), and the one
-# the Worker adds to the demo settings page with the Gmail mail its `mailView` read.
+# The element the tour's data is in (static/tour.js and static/tour_stub.js read it), and the ones
+# the Worker adds to the demo settings page: the Gmail mail its `mailView` read, and the reader's
+# own newsletter address when they have one (workers/app/src/hosted_tour.js, ADR-0100).
 DATA_ID = "tour-data"
 MAIL_ID = "tour-mail"
+ADDRESS_ID = "tour-address"
 # The routes the demo settings page reads whose answers `TriageServer` makes here; and the one its
 # AI tools category reads, which the hosted Worker alone serves (hosted_mcp_tokens.js).
 SETTINGS_ROUTES = ("/api/settings", "/api/sources", "/api/topics")
@@ -358,9 +362,10 @@ def settings_answers(tag: str) -> dict[str, dict]:
 
 def _settings_data(tag: str) -> str:
     """What the demo settings page's stand-in and tour read beyond the page: each route's answer,
-    the demo tenant's address, the sentence a write is answered with, and the new sender the
-    Gmail filter names. The Gmail mail is not here: the Worker reads it with its own `mailView`
-    and adds it as it serves the page (`MAIL_ID`)."""
+    the demo tenant's invented address, the sentence a write is answered with, and the new sender
+    the Gmail filter names. The Gmail mail is not here: the Worker reads it with its own `mailView`
+    and adds it as it serves the page (`MAIL_ID`), and with it the reader's own address, which
+    the page shows in place of the invented one (`ADDRESS_ID`, ADR-0100)."""
     t = environment(tag).globals["t"]
     data = _data()
     return _island(
@@ -382,6 +387,13 @@ def gmail_mail() -> dict:
     """The invented Gmail verification mail as the tenant's `newsletters` row would hold it, which
     the Worker reads with its own `mailView` (ADR-0098)."""
     return dict(_data()["gmail_mail"])
+
+
+def inbox_placeholder() -> str:
+    """The demo tenant's invented newsletter address, under `.invalid`: what the page shows when
+    the reader has no address yet, and the one text of the Gmail mail the Worker replaces with
+    theirs when they have one (ADR-0100)."""
+    return _data()["inbox_address"]
 
 
 def render_tour_settings(page: str, tag: str) -> str:
