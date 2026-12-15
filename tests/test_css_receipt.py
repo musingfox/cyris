@@ -1653,6 +1653,7 @@ EXPECTED_TOUR_IDS = {
     "ch2-walk-stop",
     "ch2-no-write-leaves",
     "ch2-no-token",
+    "ch2-clipboard-gets-the-address",
     "ch2-clipboard-gets-nothing",
     "ch2-no-storage-no-cookie",
     "ch2-confirm-link-opens-nothing",
@@ -1692,7 +1693,7 @@ EXPECTED_TOUR_IDS = {
 
 
 def test_every_tour_probe_check_is_named_once_and_can_be_sabotaged():
-    assert cdp_probe.registry_problems(tour_probe.CHECKS, tour_probe.KINDS) == []
+    assert cdp_probe.registry_problems(tour_probe.CHECKS, tour_probe.FIXTURES) == []
     assert {check.id for check in tour_probe.CHECKS} >= EXPECTED_TOUR_IDS
     assert tour_probe.Check is cdp_probe.Check
 
@@ -1721,6 +1722,30 @@ async def test_the_tour_probe_serves_the_built_page_under_the_workers_policy():
     assert missing.status == 404
     served = [f"GET {tour_probe.PAGE}", "GET /static/tour_stub.js", "GET /api/vote"]
     assert fixture.requests == served
+
+
+@pytest.mark.parametrize(("name", "shown"), [("en", True), ("en:not-ready", False)])
+async def test_the_tour_probe_serves_a_readers_own_address_or_the_demos(name: str, shown: bool):
+    """ADR-0100: as the Worker serves it, the demo settings page carries the reader's own address
+    and the Gmail mail names it; with none, it is the build's page and its mail."""
+    fixture = tour_probe.build_fixture(name)
+    client = TestClient(TestServer(fixture.app))
+    await client.start_server()
+    try:
+        html = await (await client.get(tour_probe.SETTINGS_PAGE)).text()
+    finally:
+        await client.close()
+    own, placeholder = tour_probe.OWN_ADDRESS, tour_probe.TOUR["inbox_placeholder"]
+    island = re.search(r'id="tour-mail">(.*?)</script>', html)[1]
+    assert ('id="tour-address"' in html) is shown
+    assert (own in island) is shown
+    assert (placeholder in island) is not shown
+
+
+def test_the_tour_probe_refuses_an_unknown_fixture():
+    for name in ("bogus", "en:bogus", "bogus:not-ready"):
+        with pytest.raises(ValueError):
+            tour_probe.build_fixture(name)
 
 
 async def test_the_onboarding_probe_serves_the_real_wizard_and_its_script():

@@ -13,7 +13,8 @@ and next-issue explainer close alone, its vote shows what each arrow does, and a
 coach never switches a layer; and that chapter 2 walks by what each step asks to Keep and to Stop,
 lights each of its targets in the Inbox, the simulated window and the source dialog, resumes Gmail's
 state on a reload, and writes nothing: no token on its page, every save answered in the page in
-words, no clipboard, store or cookie written, and the confirmation link opening nothing; that
+words, no store or cookie written, the clipboard given the reader's own address by Copy and
+nothing when they have none, and the confirmation link opening nothing; that
 chapter 3 presses through a tool's connecting one screen at a time, each labelled as a demo, asks
 one question at a time, lights the items each answer cites, fits a phone's sheet, and sends and
 stores nothing on `Yes, add them` or on `Not now`; that the end card's primary goes back where
@@ -23,9 +24,11 @@ of any step is cut at 390px, the tour walks from welcome to the end card by keys
 always shown, nothing of it moves under reduced motion, and each page's first screen transfers
 within `FIRST_SCREEN_GZIP_BUDGET`. This serves
 the committed `workers/app/src/tour.build.json` pages, with the policy and the Feedback link the
-hosted Worker gives them and, on the settings page, the Gmail mail as the Worker's own `mailView`
-reads it (run under Node), and the `/static/` files of the committed builds, in-process, and keeps
-every request it serves as a receipt.
+hosted Worker gives them and, on the settings page, an invented reader's own newsletter address in
+place of the demo's and the Gmail mail naming it as the Worker's own `mailView` reads it (run under
+Node), or, in each catalog's `:not-ready` fixture, the build's page for a reader with no address
+(ADR-0100); and the `/static/` files of the committed builds, in-process, and keeps every request
+it serves as a receipt.
 
 Every check carries a sabotage that breaks the thing it reads. `--self-test` runs each check clean,
 where it must pass, and sabotaged, where it must fail, so a check that cannot fail is reported
@@ -61,6 +64,12 @@ FONTS = json.loads((BUILDS / "shared_fonts.build.json").read_text(encoding="utf-
 FILES = {**SHARED["files"], **FONTS["files"], **TOUR["files"]}
 
 KINDS = tuple(TOUR["pages"])
+# Each catalog's demo settings page as the Worker serves it to a reader with no newsletter address
+# yet (ADR-0100): `<tag>:not-ready`. A fixture named by its catalog alone serves a reader with one,
+# `OWN_ADDRESS`, invented, as an operator's inbound domain would write it.
+NOT_READY = ":not-ready"
+FIXTURES = (*KINDS, *(f"{kind}{NOT_READY}" for kind in KINDS))
+OWN_ADDRESS = "k7q2xmzt4vbnr5hj6wcd3fgsla@in.example.invalid"
 PAGE = "/tour"
 # The demo settings page, chapter 2's (workers/app/src/hosted_tour.js `TOUR_SETTINGS_PAGE`), and
 # where chapter 2 opens on each page: the address chapter 1's end goes to, and the new source's
@@ -117,10 +126,17 @@ def tour_policy(origin: str, page: dict) -> str:
 
 
 @functools.cache
-def gmail_mail() -> str:
-    """The element the hosted Worker adds to the demo settings page: the invented Gmail mail as its
-    own `mailView` reads it (workers/app/src/hosted_tour.js `MAIL`), run here under Node, once, when
-    the page is first asked for."""
+def gmail_mail(own: str | None = OWN_ADDRESS) -> str:
+    """The elements the hosted Worker adds to the demo settings page (workers/app/src/hosted_tour.js
+    `demoHead`): the invented Gmail mail as its own `mailView` reads it, run here under Node, once,
+    when the page is first asked for; and with the reader's own address `own`, the mail naming it in
+    place of the build's placeholder, and the address itself. The swap is re-implemented here, not
+    run: the Worker's own is held by `workers/app/test/hosted_tour.test.js` ("puts in a tenant's own
+    address, as their Inbox shows it, and the Gmail mail names it in place of the demo's", and
+    "writes the address into the mail as it is, with no replacement pattern expanded")."""
+    mail = dict(TOUR["gmail_mail"])
+    if own:
+        mail["text"] = mail["text"].replace(TOUR["inbox_placeholder"], own)
     script = (
         f"import {{ mailView }} from {json.dumps((BUILDS / 'hosted_inbox.js').as_uri())};"
         "let input = ''; for await (const chunk of process.stdin) input += chunk;"
@@ -128,13 +144,17 @@ def gmail_mail() -> str:
     )
     view = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        input=json.dumps(TOUR["gmail_mail"]),
+        input=json.dumps(mail),
         capture_output=True,
         text=True,
         check=True,
     ).stdout
-    body = view.replace("<", "\\u003c")
-    return f'<script type="application/json" id="tour-mail">{body}</script>\n'
+
+    def island(element: str, body: str) -> str:
+        body = body.replace("<", "\\u003c")
+        return f'<script type="application/json" id="{element}">{body}</script>\n'
+
+    return island("tour-mail", view) + (island("tour-address", json.dumps(own)) if own else "")
 
 
 def with_feedback(html: str, tag: str) -> str:
@@ -160,7 +180,11 @@ class TourFixture:
     served: list[tuple[str, str, bytes]] = field(default_factory=list)
 
 
-def build_fixture(kind: str) -> TourFixture:
+def build_fixture(name: str) -> TourFixture:
+    kind, not_ready, rest = name.partition(NOT_READY)
+    if rest or kind not in KINDS:
+        raise ValueError(f"no tour fixture {name}")
+    own = None if not_ready else OWN_ADDRESS
     page = TOUR["pages"][kind]
     app = web.Application()
     fixture = TourFixture(app)
@@ -186,12 +210,13 @@ def build_fixture(kind: str) -> TourFixture:
             },
         )
 
-    # The demo settings page, as the Worker serves it: the mail its mailView read in the head.
+    # The demo settings page, as the Worker serves it: the mail its mailView read in the head, and
+    # the reader's own address when the fixture's reader has one.
     settings_page = TOUR["settings_pages"][kind]
 
     async def settings(request: web.Request) -> web.Response:
         origin = f"{request.scheme}://{request.host}"
-        html = settings_page["html"].replace("</head>", f"{gmail_mail()}</head>", 1)
+        html = settings_page["html"].replace("</head>", f"{gmail_mail(own)}</head>", 1)
         return web.Response(
             text=with_feedback(html, kind),
             content_type="text/html",
@@ -255,6 +280,8 @@ def _words(tag: str) -> dict[str, str]:
         "AWAY_INBOX": "tour.ch2_away_inbox",
         "SAVES_NOTHING": "tour.saves_nothing",
         "COPIED": "inbox.copied",
+        "ADDRESS_DEMO": "tour.ch2_address_body",
+        "ADDRESS_OWN": "tour.ch2_address_body_own",
         "PICK": "tour.ch3_pick_title",
         "CH3_NOTE": "tour.ch3_note",
         "LINKED_NEXT": "tour.ch3_linked_next",
@@ -1580,7 +1607,9 @@ def _ch2_walk(decision: str) -> Check:
         id=f"ch2-walk-{decision}",
         fixture="en",
         path=SETTINGS_START,
-        preload=VIOLATIONS,
+        # Copy writes the reader's own address to the clipboard, which the headless browser refuses:
+        # the recorder takes it as made.
+        preload=VIOLATIONS + WRITES,
         act="""
             ctx.offered = [];
             await walkSettings(async (step) => {
@@ -1591,7 +1620,8 @@ def _ch2_walk(decision: str) -> Check:
                   `${step}: the window's frame carries no Demo screen pill`);
               }
             });
-            expect($("#inbox-copy-result").textContent === COPIED, "Copy said nothing");
+            expect($("#inbox-copy-result").textContent === COPIED,
+              `Copy said ${$("#inbox-copy-result").textContent || "nothing"}`);
             const wanted = [["nl-address", []], ["nl-gmail:forward", []], ["nl-gmail:verify", []],
               ["nl-gmail:filter", []], ["nl-gmail:forward-it", []], ["nl-back", [TO_ISSUE_NEXT]]];
             expect(same(ctx.offered, wanted), `offered ${JSON.stringify(ctx.offered)}`);
@@ -1667,11 +1697,13 @@ def _ch2_no_write_leaves() -> Check:
     )
 
 
-# Recorded from before the page loads: every write to the browser's own stores, cookie (by
-# `document.cookie` or `cookieStore`) and clipboard, by the prototypes the page's stand-in's own
-# replacements do not share.
+# Recorded from before the page loads: every write to the browser's own stores and cookie (by
+# `document.cookie` or `cookieStore`), and apart from them each text written to the clipboard, by
+# the prototypes the page's stand-in's own replacements do not share. A headless browser has no
+# clipboard to write to: a write it refuses is taken as made, as a reader's would be.
 WRITES = """{
 window.__writes = [];
+window.__copied = [];
 window.__ownStorage = window.localStorage;
 window.__ownSession = window.sessionStorage;
 for (const name of ["setItem", "removeItem", "clear"]) {
@@ -1699,7 +1731,7 @@ Object.defineProperty(Document.prototype, "cookie", {
 if (window.Clipboard) {
   const write = Clipboard.prototype.writeText;
   Clipboard.prototype.writeText = function (...args) {
-    window.__writes.push("clipboard");
+    window.__copied.push(String(args[0]));
     return write.apply(this, args).catch(() => {});
   };
 }
@@ -1725,26 +1757,62 @@ def _ch2_no_token() -> Check:
     )
 
 
-def _ch2_clipboard() -> Check:
-    """Override 3 of M6: the page's Copy, pressed as the step asks, says it copied as the real page
-    does and writes nothing to the reader's clipboard."""
+# What the Inbox's Copy is pressed with on the step that asks for it.
+_COPY = """
+    await onStep(ADDRESS);
+    await waitFor(() => shown(byId("inbox-copy")), "Copy");
+    ctx.said = $(".tour-text", coach()).textContent;
+    byId("inbox-copy").click();
+    await waitFor(() => shown(byId("inbox-copy-result")), "Copy's answer");
+"""
+
+
+def _ch2_clipboard_own() -> Check:
+    """ADR-0100: a reader with a newsletter address sees it in the demo's Inbox, is told it is
+    their own, and the page's Copy, pressed as the step asks, writes exactly that address to the
+    clipboard, so they can paste it into Gmail."""
     return Check(
-        id="ch2-clipboard-gets-nothing",
+        id="ch2-clipboard-gets-the-address",
         fixture="en",
         path=SETTINGS_START,
         focused=True,
         preload=WRITES,
-        act="""
-            await onStep(ADDRESS);
-            await waitFor(() => shown(byId("inbox-copy")), "Copy");
-            byId("inbox-copy").click();
-            await waitFor(() => shown(byId("inbox-copy-result")), "Copy's answer");
-        """,
-        script="""
+        act=_COPY,
+        script=f"""
+            const own = {json.dumps(OWN_ADDRESS)};
+            expect(byId("inbox-address").textContent === own,
+              `the Inbox shows ${{byId("inbox-address").textContent}}`);
+            expect(ctx.said === ADDRESS_OWN, `the step said ${{ctx.said}}`);
             expect(byId("inbox-copy-result").textContent === COPIED,
-              `Copy said ${byId("inbox-copy-result").textContent}`);
-            const clip = window.__writes.filter((w) => w === "clipboard");
-            expect(!clip.length, "the clipboard was written");
+              `Copy said ${{byId("inbox-copy-result").textContent}}`);
+            expect(JSON.stringify(window.__copied) === JSON.stringify([own]),
+              `the clipboard got ${{JSON.stringify(window.__copied)}}`);
+        """,
+        # A different address written to the clipboard, past the stand-in.
+        sabotage="""await Object.getOwnPropertyDescriptor(Navigator.prototype, "clipboard")
+            .get.call(navigator).writeText("someone-else@in.example.invalid");""",
+    )
+
+
+def _ch2_clipboard() -> Check:
+    """Override 3 of M6, for a reader with no address yet (ADR-0100): the demo's invented address
+    is shown and called the demo's, and the page's Copy, pressed as the step asks, says it copied as
+    the real page does, writes nothing to the reader's clipboard, and the step moves on."""
+    return Check(
+        id="ch2-clipboard-gets-nothing",
+        fixture=f"en{NOT_READY}",
+        path=SETTINGS_START,
+        focused=True,
+        preload=WRITES,
+        act=_COPY,
+        script=f"""
+            expect(byId("inbox-address").textContent === {json.dumps(TOUR["inbox_placeholder"])},
+              `the Inbox shows ${{byId("inbox-address").textContent}}`);
+            expect(ctx.said === ADDRESS_DEMO, `the step said ${{ctx.said}}`);
+            expect(byId("inbox-copy-result").textContent === COPIED,
+              `Copy said ${{byId("inbox-copy-result").textContent}}`);
+            expect(!window.__copied.length, "the clipboard was written");
+            await onStep(GMAIL);
         """,
         # The reader's clipboard written, past the stand-in.
         sabotage="""await Object.getOwnPropertyDescriptor(Navigator.prototype, "clipboard")
@@ -2383,6 +2451,7 @@ def _ch3_no_request(decision: str) -> Check:
               .map((u) => u.href);
             expect(!strays.length, `requested ${strays}`);
             expect(!window.__writes.length, `wrote ${window.__writes.join(", ")}`);
+            expect(!window.__copied.length, "the clipboard was written");
             expect(window.__ownStorage.length === 0 && window.__ownSession.length === 0,
               "the browser's stores hold something");
             expect(document.cookie === "", `the page's cookie is ${document.cookie}`);
@@ -3290,6 +3359,7 @@ CHECKS = [
     *(_ch2_walk(decision) for decision in ("keep", "stop")),
     _ch2_no_write_leaves(),
     _ch2_no_token(),
+    _ch2_clipboard_own(),
     _ch2_clipboard(),
     _ch2_no_storage(),
     _ch2_confirm_opens_nothing(),
@@ -3355,7 +3425,8 @@ CHECKS = [
 def weight() -> list[tuple[str, int, int, int]]:
     """What the first screen of each catalog's demo pages transfers but the fonts, the browser
     keeps: each file's path, its bytes, gzipped (level 9) and brotli'd (quality 11, by Node's
-    zlib). The settings page's is as the Worker serves it, with its Gmail mail."""
+    zlib). The settings page's is as the Worker serves it, with its Gmail mail and a reader's own
+    address."""
     rows = []
     served = [(PAGE, tag, page["html"]) for tag, page in TOUR["pages"].items()] + [
         (SETTINGS_PAGE, tag, page["html"].replace("</head>", f"{gmail_mail()}</head>", 1))
@@ -3440,11 +3511,12 @@ def main() -> None:
     require_node()
     good = True
     with chromium(browser) as socket_url:
-        for kind in KINDS:
-            mine = [check for check in checks if check.fixture == kind]
+        for name in FIXTURES:
+            mine = [check for check in checks if check.fixture == name]
             if mine:
+                tag = name.removesuffix(NOT_READY)
                 good &= asyncio.run(
-                    run_all(mine, socket_url, args.self_test, build_fixture, prelude(kind))
+                    run_all(mine, socket_url, args.self_test, build_fixture, prelude(tag))
                 )
     raise SystemExit(0 if good else 1)
 

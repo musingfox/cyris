@@ -5,7 +5,8 @@ issue, `HtmlDigestWriter.render`'s page with the tour added by `tour_pages.rende
 its demo settings page, the settings page the same script builds with the tour added by
 `tour_pages.render_tour_settings` and the answers `TriageServer` makes for its routes; the hashes of
 each page's inline blocks; the invented Gmail mail the Worker reads with its `mailView`
-(ADR-0098); and the tour's `/static/` files the settings build does not hold. The file is
+(ADR-0098); the invented address the Worker replaces with the reader's own (ADR-0100); and the
+tour's `/static/` files the settings build does not hold. The file is
 committed, and held here to what the script builds now. What the Worker does with it is
 `workers/app/test/hosted_tour.test.js`'s.
 """
@@ -238,6 +239,28 @@ def test_the_demo_page_loads_nothing_from_a_network(tour) -> None:
     )
     for tag, page in [*tour["pages"].items(), *tour["settings_pages"].items()]:
         assert loads.findall(page["html"]) == [], tag
+
+
+def test_the_inbox_placeholder_is_the_one_invented_address_the_worker_swaps(tour) -> None:
+    """ADR-0100: the build holds the demo's invented address, under `.invalid`, and never the
+    reader's; the Worker puts the reader's own in its place in the Gmail mail as it serves the
+    page. That nothing else of the page or the mail changes is the Worker's to hold
+    (`workers/app/test/hosted_tour.test.js`, the served page equal to the build's but for what
+    it adds, and the mail equal to the build's but for this address)."""
+    data = json.loads(TOUR_ISSUE.read_text("utf-8"))
+    placeholder = tour["inbox_placeholder"]
+    mail = tour["gmail_mail"]
+
+    assert placeholder == data["inbox_address"] == tour_pages.inbox_placeholder()
+    assert placeholder.rsplit("@", 1)[1].endswith(RESERVED)
+    # The mail names it once, as the address Gmail forwards to; the Gmail account it names, in
+    # the subject and the text, is not it and stays.
+    assert mail["text"].count(placeholder) == 1
+    assert placeholder not in mail["subject"]
+    assert data["reader_email"] in mail["subject"]
+    # Each demo settings page carries it as the build's data: what it shows a reader with none.
+    for tag, page in tour["settings_pages"].items():
+        assert _island(page["html"])["inbox_address"] == placeholder, tag
 
 
 def test_every_catalog_has_a_demo_settings_page(shared, tour) -> None:

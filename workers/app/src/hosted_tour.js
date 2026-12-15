@@ -3,8 +3,10 @@
 // catalog by scripts/build_shared_settings.py into tour.build.json. A waiting reader reaches the
 // issue from the onboarding wizard's quiet page or from the reader's own settings page (its replay
 // entries, static/tour.js `BACK`), and the demo settings page from the issue's chapter 1 or the
-// Inbox's replay; both are the same for every tenant, and read nothing of the tenant's but the output language
-// their catalog is picked by. No workerd-only imports: vitest runs this under Node.
+// Inbox's replay. Both are the same for every tenant but the catalog its output language picks, and
+// the demo settings page shows the reader's own newsletter address in place of the demo's
+// (ADR-0100): nothing else of the tenant's is read. No workerd-only imports: vitest runs this under
+// Node.
 //
 //   GET /tour?step=<id>&from=<where>           the demo issue, in the catalog the tenant's output
 //                                              language reaches; the step and the way back are the
@@ -14,7 +16,9 @@
 //                                              settings-ai-tools (a chapter, from its category)
 //   GET /tour/settings?step=<id>&from=...      the demo settings page, the same way, with the
 //                                              invented Gmail verification mail its Inbox shows,
-//                                              as this Worker's own mailView reads it (ADR-0098)
+//                                              as this Worker's own mailView reads it (ADR-0098),
+//                                              and the reader's own address, as their Inbox shows
+//                                              it, in place of the demo's (ADR-0100)
 //
 // The router has checked the session (hosted_router.js). A page carries no vote token and no form
 // token, so no route that writes would take a request from it, and its policy lets it fetch only the
@@ -25,7 +29,7 @@
 import TOUR from "./tour.build.json";
 import { CATALOGS, translator } from "./hosted_settings.js";
 import { catalogTag } from "./hosted_settings_rules.js";
-import { mailView } from "./hosted_inbox.js";
+import { inboxAddress, mailView } from "./hosted_inbox.js";
 
 // The demo issue's path at the reader site's root, which the quiet page's tour button names
 // (src/cyris/entrypoints/templates/onboarding.html.j2).
@@ -36,13 +40,22 @@ const STATIC = "/static/";
 // The one place the page may fetch from: the catalog file static/i18n.js reads its words from.
 const CATALOG_FILES = "/static/i18n/";
 const OUTPUT_LANGUAGE = "digest.output_language";
-// The element the demo settings page's stand-in reads the Gmail mail from (tour_pages.py MAIL_ID).
+// The elements the demo settings page's stand-in and tour read the Gmail mail and the reader's own
+// address from (tour_pages.py MAIL_ID, ADDRESS_ID).
 const MAIL_ID = "tour-mail";
-// The invented Gmail verification mail as the tenant's Inbox would show it: this Worker's own
-// mailView over the row the build wrote, so the page's Confirmation link is the one mailView finds.
+const ADDRESS_ID = "tour-address";
 // JSON a script element holds and nothing runs, so the page's policy needs no hash for it; a `<` is
 // escaped so no text in it can close the element.
-const MAIL = `<script type="application/json" id="${MAIL_ID}">${JSON.stringify(mailView(TOUR.gmail_mail)).replaceAll("<", "\\u003c")}</script>\n`;
+const island = (id, value) => `<script type="application/json" id="${id}">${JSON.stringify(value).replaceAll("<", "\\u003c")}</script>\n`;
+// The invented Gmail verification mail as the tenant's Inbox would show it: this Worker's own
+// mailView over the row the build wrote, so the page's Confirmation link is the one mailView finds.
+// With the reader's own address, the mail names it where the build wrote the demo's (ADR-0100);
+// with none, it is the build's.
+const BUILT_MAIL = island(MAIL_ID, mailView(TOUR.gmail_mail));
+const demoHead = (own) =>
+  own
+    ? island(MAIL_ID, mailView({ ...TOUR.gmail_mail, text: TOUR.gmail_mail.text.replaceAll(TOUR.inbox_placeholder, () => own) })) + island(ADDRESS_ID, own)
+    : BUILT_MAIL;
 
 const json = (body, status) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
@@ -65,8 +78,21 @@ export function tourPolicy(origin, page) {
 }
 
 // `deps`: `db`, the session's tenant's object, of which only `settings([output language])` is read;
-// and `pending`, whether the tenant's deletion is pending, which refuses the page (ADR-0061).
-export async function handleTour(request, { db, pending = false }) {
+// `inbox`, the `{address, domain}` the reader's own Inbox reads its address with (inboxAddress),
+// asked for the demo settings page alone; and `pending`, whether the tenant's deletion is pending,
+// which refuses the page (ADR-0061).
+// A registry that cannot answer leaves the reader the demo's address, as a tenant with none has,
+// rather than failing a page that only teaches (ADR-0100).
+async function ownAddress(inbox) {
+  try {
+    return await inboxAddress(inbox);
+  } catch (error) {
+    console.error("tour: the reader's address could not be read; showing the demo's", error);
+    return null;
+  }
+}
+
+export async function handleTour(request, { db, inbox, pending = false }) {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: `${new URL(request.url).pathname} takes GET` }, 405);
   const stored = await db.settings([OUTPUT_LANGUAGE]);
   const tag = catalogTag(stored?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS));
@@ -74,7 +100,8 @@ export async function handleTour(request, { db, pending = false }) {
   const settings = new URL(request.url).pathname === TOUR_SETTINGS_PAGE;
   const pages = settings ? TOUR.settings_pages : TOUR.pages;
   const page = pages[tag] ?? pages.en;
-  const html = settings ? page.html.replace("</head>", () => `${MAIL}</head>`) : page.html;
+  const head = settings ? demoHead(await ownAddress(inbox)) : "";
+  const html = settings ? page.html.replace("</head>", () => `${head}</head>`) : page.html;
   return new Response(html, {
     status: 200,
     headers: {

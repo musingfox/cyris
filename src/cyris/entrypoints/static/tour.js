@@ -131,6 +131,10 @@ const TOPIC_TITLE = (n) => `#topic-${n + 1} .topic-open`;
 // What the build put in the page: which page it is, and on the issue the invented next issue the
 // explainer replays, on the settings page the demo address and the new sender.
 const DATA = JSON.parse(document.getElementById("tour-data")?.textContent || "{}");
+// The reader's own newsletter address, which the Worker puts in the demo settings page when they
+// have one (ADR-0100), shown in place of the demo's; with none, the demo's.
+const OWN_ADDRESS = JSON.parse(document.getElementById("tour-address")?.textContent || "null");
+const ADDRESS = OWN_ADDRESS ?? DATA.inbox_address ?? "";
 const PAGE = Object.hasOwn(PAGES, DATA.page) ? DATA.page : "digest";
 
 const el = (tag, props = {}, ...kids) => {
@@ -706,7 +710,7 @@ export function startTour() {
         add.setAttribute("aria-disabled", "true");
         address.hidden = false;
         appear(address, 6);
-        typed(address, DATA.inbox_address ?? "", () => {
+        typed(address, ADDRESS, () => {
           mailArrives();
           go("nl-gmail", { gmail: "verify" });
         });
@@ -724,7 +728,7 @@ export function startTour() {
         press(t("tour.gmail_create_filter"), () => go("nl-gmail", { gmail: "forward-it" }))));
       typed(search, t("tour.gmail_search", { sender: DATA.new_sender ?? "" }));
     } else {
-      body.append(field(DATA.inbox_address ?? ""), press(t("tour.gmail_forward_it"), () => go("nl-back")));
+      body.append(field(ADDRESS), press(t("tour.gmail_forward_it"), () => go("nl-back")));
     }
     return el("div", { class: "tour-window", "data-tour": "window", "data-state": state },
       el("div", { class: "tour-window-bar" },
@@ -1144,12 +1148,14 @@ export function startTour() {
         });
       },
     },
-    // Chapter 2 on the demo settings page's Inbox: its address and Copy, the page's own.
+    // Chapter 2 on the demo settings page's Inbox: its address and Copy, the page's own; the
+    // address the reader's own when they have one, which Copy gives them (ADR-0100).
     "nl-address": {
       page: "settings",
       enter: () => {
         openInbox();
-        show(chapter2("nl-address", { title: t("tour.ch2_address_title"), body: t("tour.ch2_address_body"), task: t("tour.press", { button: wordOf("#inbox-copy") }) }));
+        const body = OWN_ADDRESS ? t("tour.ch2_address_body_own") : t("tour.ch2_address_body");
+        show(chapter2("nl-address", { title: t("tour.ch2_address_title"), body, task: t("tour.press", { button: wordOf("#inbox-copy") }) }));
       },
       point: { explained: "#inbox-address", control: "#inbox-copy" },
       drift: () => !inboxShown() && t("tour.ch2_away_inbox"),

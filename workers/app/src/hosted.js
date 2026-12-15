@@ -220,6 +220,10 @@ const hosted = {
       if (!answer.refused) await copySchedule(tenant);
       return answer;
     };
+    // The reader's newsletter address as their Inbox reads it, written on the inbound domain
+    // router.js grades; unset, the inbox names no address (ADR-0062). The tour's demo Inbox reads
+    // the same (ADR-0100).
+    const inbox = (tenant) => ({ address: () => registry().inboundAddress(tenant), domain: env[HOSTED_INBOUND_DOMAIN] });
     // OAuth for /mcp, null without the OAUTH_KV binding, which leaves every route as it was
     // (ADR-0084). Whether a grant still opens its tenant is the registry's, read on every request.
     const oauth = oauthServer(env);
@@ -312,9 +316,7 @@ const hosted = {
           voteToken,
           formToken,
           account: session ? account(tenant, session) : null,
-          // The inbound domain the reader's inbox writes the address with (router.js grades it);
-          // unset, the inbox names no address (ADR-0062).
-          inbox: { address: () => registry().inboundAddress(tenant), domain: env[HOSTED_INBOUND_DOMAIN] },
+          inbox: inbox(tenant),
           // The reader's own MCP token (ADR-0067): issued only to an active tenant, while its
           // session is live, and replacing one only when the page asked to.
           mcpTokens: {
@@ -345,9 +347,10 @@ const hosted = {
           pending: session?.status === PENDING_DELETION,
           ownHosts: ownHosts(env),
         }),
-      // The tour's demo issue and demo settings page, worded in the session's tenant's catalog (ADR-0093).
+      // The tour's demo issue and demo settings page, worded in the session's tenant's catalog
+      // (ADR-0093), the settings page's Inbox with the reader's own address (ADR-0100).
       tour: (request, tenant, { session } = {}) =>
-        handleTour(request, { db: tenantDb(env, tenant), pending: session?.status === PENDING_DELETION }),
+        handleTour(request, { db: tenantDb(env, tenant), inbox: inbox(tenant), pending: session?.status === PENDING_DELETION }),
       awaitingOnboarding: async (tenant) => awaitingOnboarding(await tenantDb(env, tenant).sourceList()),
       invite: (tenant, email) => registry().invite(tenant, email),
       inviteAddress: (email) => registry().inviteAddress(email),

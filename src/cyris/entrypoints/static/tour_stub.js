@@ -6,11 +6,12 @@
 // a signed-in hosted reader's /api/vote, so the vote buttons, the source marks and the site bar's
 // links show, and a vote or a source decision taken and kept nowhere; on the demo settings page,
 // each route it reads from the answers the build made (`answers` in the page's data), its Inbox
-// from the demo address and the Gmail mail the Worker read (ADR-0098), which arrives when the tour
-// says Gmail sent it (`tour:mail-arrives`), and every write refused with the sentence that a demo
-// saves nothing. The page's /static/ files go to the server as they would. Its Copy writes nothing
-// to the clipboard, and the stores the page's scripts keep things in live as long as the page, so
-// the demo writes nothing to the browser.
+// from the reader's own address the Worker put in (ADR-0100), or the demo's when they have none,
+// and the Gmail mail the Worker read (ADR-0098), which arrives when the tour says Gmail sent it
+// (`tour:mail-arrives`), and every write refused with the sentence that a demo saves nothing. The
+// page's /static/ files go to the server as they would. Its Copy writes the reader's own address to
+// the clipboard and nothing else, so a reader with none gets nothing written; the stores the page's
+// scripts keep things in live as long as the page, so the demo writes nothing else to the browser.
 (() => {
   const pageStore = () => {
     const kept = new Map();
@@ -25,15 +26,19 @@
   };
   Object.defineProperty(window, "localStorage", { value: pageStore(), configurable: true });
   Object.defineProperty(window, "sessionStorage", { value: pageStore(), configurable: true });
-  Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => {} }, configurable: true });
-
   // The page's data, read when a route is asked, after the page has parsed it.
   const island = (id) => JSON.parse(document.getElementById(id)?.textContent || "null");
+  const own = () => island("tour-address");
+  const clipboard = navigator.clipboard;
+  const writeText = async (text) => {
+    if (own() && text === own()) await clipboard.writeText(text);
+  };
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   let arrived = false;
   document.addEventListener("tour:mail-arrives", () => { arrived = true; });
   const inbox = () => {
     const mail = island("tour-mail");
-    return { address: island("tour-data")?.inbox_address ?? null, messages: arrived && mail ? [mail] : [] };
+    return { address: own() ?? island("tour-data")?.inbox_address ?? null, messages: arrived && mail ? [mail] : [] };
   };
 
   const realFetch = window.fetch.bind(window);

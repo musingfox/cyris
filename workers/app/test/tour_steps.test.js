@@ -2,7 +2,7 @@
 // The tour's chapters 1, 2 and 3 and its end walked in jsdom over the demo pages the build drew (ADR-0093; UI spec
 // §6 tour, §4 coach, tour pointer, simulated window and next-issue explainer). Each page is the one
 // the Worker serves (hosted_tour.js `handleTour`, the demo settings page with the Gmail mail its
-// mailView read), its own scripts run in it, and the tour is src/cyris/entrypoints/static/tour.js, so
+// mailView read and, when the reader has one, their own address), its own scripts run in it, and the tour is src/cyris/entrypoints/static/tour.js, so
 // a template change that moves a selector the tour names fails here, in CI, not only in the
 // reviewer's Chromium probe (scripts/tour_probe.py). jsdom lays nothing out: a stand-in layout below
 // gives every drawn element a box, the coach its own, so the pointer has something to light. jsdom
@@ -16,9 +16,13 @@ import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
 
 const STATIC = "../../../src/cyris/entrypoints/static/";
 const FILES = { ...SHARED.files, ...TOUR.files };
-// The page each demo path is, as the Worker serves it to a tenant whose output language is English.
+// The page each demo path is, as the Worker serves it to a tenant whose output language is English,
+// with no newsletter address yet unless `inbox` gives one (ADR-0100).
 const ENGLISH = { settings: async () => ({ "digest.output_language": "en" }) };
-const served = async (path) => (await handleTour(new Request(`https://app.cyris.example${path}`), { db: ENGLISH })).text();
+const NO_ADDRESS = { address: async () => null, domain: "in.cyris.example" };
+const OWN = "k".repeat(26) + "@in.cyris.example";
+const OWN_ADDRESS = { address: async () => ({ address: "k".repeat(26) }), domain: "in.cyris.example" };
+const served = async (path, inbox) => (await handleTour(new Request(`https://app.cyris.example${path}`), { db: ENGLISH, inbox })).text();
 const MAIL = mailView(TOUR.gmail_mail);
 const CATALOG = JSON.parse(FILES["/static/i18n/en.json"].body);
 const word = (key) => CATALOG[key].text;
@@ -82,9 +86,9 @@ const storage = window.localStorage;
 
 // The demo page at `address`, its scripts run in the order it has them, and the tour started by the
 // page's own entry.
-async function open(address) {
+async function open(address, inbox = NO_ADDRESS) {
   const path = new URL(address, "https://app.cyris.example").pathname;
-  const page = new DOMParser().parseFromString(await served(path), "text/html");
+  const page = new DOMParser().parseFromString(await served(path, inbox), "text/html");
   document.documentElement.replaceChildren(document.adoptNode(page.head), document.adoptNode(page.body));
   document.documentElement.lang = page.documentElement.lang;
   history.replaceState(null, "", address);
@@ -136,6 +140,13 @@ const coachButtons = () => $$("button", coach()).filter((b) => !b.closest('[data
 const wheel = async (deltaY) => {
   window.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
   await sleep(200);
+};
+// The browser's clipboard, which jsdom lacks, put in before a page opens so its stand-in holds it:
+// what the page's Copy writes to it.
+const clipboardWrites = () => {
+  const written = [];
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { written.push(text); } }, configurable: true });
+  return written;
 };
 const press = async (node) => {
   node.click();
@@ -368,17 +379,20 @@ const expectWindow = (state) => {
 };
 
 describe("chapter 2 on the demo settings page", () => {
+  let written;
   beforeAll(async () => {
+    written = clipboardWrites();
     await open("/tour/settings?step=nl-address&from=wait#inbox");
   });
 
-  it("opens on the Inbox, its address and Copy the page's own, Copy lit and the line to it", () => {
+  it("opens on the Inbox, its address the demo's for a reader with none and Copy the page's own, Copy lit and the line to it", () => {
     expect(title()).toBe(word("tour.ch2_address_title"));
     expect(count()).toBe("1 / 3");
     expect($('.tab[data-tab="inbox"]').hidden).toBe(false);
     expect($('[data-tour="badge"]').textContent).toBe(word("tour.badge"));
     expect($("#inbox-address").textContent).toBe(JSON.parse($("#tour-data").textContent).inbox_address);
     expect($("#inbox-address").textContent.endsWith(".invalid")).toBe(true);
+    expect($(".tour-text", coach()).textContent).toBe(word("tour.ch2_address_body"));
     expectActionStep();
     expect($('[data-tour="task"]').textContent).toContain($("#inbox-copy").textContent.trim());
     expect(controlGlows()).toEqual([$("#inbox-copy")]);
@@ -394,6 +408,7 @@ describe("chapter 2 on the demo settings page", () => {
     expect(location.hash).toBe("#inbox");
     expect(passedOn.filter((path) => !path.startsWith("/static/"))).toEqual([]);
     expect(storage.length).toBe(0);
+    expect(written).toEqual([]);
   });
 
   it("shows Gmail's first state in the simulated window, its button lit in the coach, the line to the page's guide", () => {
@@ -481,6 +496,49 @@ describe("chapter 2 on the demo settings page", () => {
     expect([step(), gmail()]).toEqual(["nl-gmail", "verify"]);
     expect(confirmLink()?.textContent).toBe(MAIL.confirm.url);
     expect(controlGlows()).toEqual([confirmLink()]);
+  });
+});
+
+describe("chapter 2 for a reader with their own address", () => {
+  let written;
+  beforeAll(async () => {
+    written = clipboardWrites();
+    await open("/tour/settings?step=nl-address&from=wait#inbox", OWN_ADDRESS);
+  });
+
+  it("shows their own address in the Inbox, and says it is theirs to paste into Gmail", () => {
+    expect(title()).toBe(word("tour.ch2_address_title"));
+    expect($("#inbox-address").textContent).toBe(OWN);
+    expect($(".tour-text", coach()).textContent).toBe(word("tour.ch2_address_body_own"));
+    expect($('[data-tour="task"]').textContent).toContain($("#inbox-copy").textContent.trim());
+    expect(controlGlows()).toEqual([$("#inbox-copy")]);
+  });
+
+  it("lets nothing but that exact address reach the clipboard", async () => {
+    await navigator.clipboard.writeText("someone-else@in.cyris.example");
+    await navigator.clipboard.writeText(`${OWN} `);
+    expect(written).toEqual([]);
+  });
+
+  it("copies exactly that address when Copy is pressed, and moves on", async () => {
+    await press($("#inbox-copy"));
+    expect($("#inbox-copy-result").textContent).toBe(word("inbox.copied"));
+    expect(written).toEqual([OWN]);
+    expect([step(), gmail()]).toEqual(["nl-gmail", "forward"]);
+  });
+
+  it("types that address in the simulated Gmail, whose verification mail names it", async () => {
+    await press(windowPress());
+    await sleep(100);
+    expect([step(), gmail()]).toEqual(["nl-gmail", "verify"]);
+    expect($("#inbox-mail").textContent).toContain(OWN);
+    expect($("#inbox-mail").textContent).not.toContain(TOUR.inbox_placeholder);
+  });
+
+  it("names that address in Gmail's last state, opened by its own address", async () => {
+    await open("/tour/settings?step=nl-gmail&gmail=forward-it&from=wait#inbox", OWN_ADDRESS);
+    expectWindow("forward-it");
+    expect($('[data-tour="window-field"]', coach()).textContent).toBe(OWN);
   });
 });
 
