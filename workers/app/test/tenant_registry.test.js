@@ -626,6 +626,111 @@ describe("the operator's registry", () => {
   });
 });
 
+// A tenant is given its newsletter address in the turn that inserts its row (ADR-0101).
+describe("the registry's newsletter address at a tenant's creation", () => {
+  const held = (registry, id) => registry.ctx.storage.sql.exec("SELECT address FROM inbound_addresses WHERE tenant_id = ?", id).toArray();
+
+  it("gives a tenant the operator registers exactly one address, whatever status it is registered with", () => {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    registry.register("bravo", { status: "paused", now: AT });
+
+    for (const id of ["alpha", "bravo"]) {
+      expect(held(registry, id), id).toHaveLength(1);
+      expect(registry.inboundAddress(id)).toEqual({ address: held(registry, id)[0].address, created_at: STAMP });
+      expect(registry.inboundTenant(held(registry, id)[0].address)).toBe(id);
+    }
+    expect(registry.inboundAddress("alpha").address).toMatch(/^[a-z2-7]{26}$/);
+    expect(registry.inboundAddress("alpha").address).not.toBe(registry.inboundAddress("bravo").address);
+  });
+
+  it("gives a tenant made at a reader's first sign-in exactly one address, committed with its row", () => {
+    const registry = registryObject();
+    registry.inviteAddress("ana@example.com", { now: AT });
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT, invitation: true });
+
+    const opened = registry.redeemSignIn("h-ana", "s-ana", { now: AT, newId: () => "k7q2mxw4ab3c" });
+
+    expect(opened).toMatchObject({ tenant: "k7q2mxw4ab3c", created: true });
+    expect(held(registry, "k7q2mxw4ab3c")).toHaveLength(1);
+    expect(registry.inboundAddress("k7q2mxw4ab3c")).toMatchObject({ created_at: STAMP });
+
+    // A later link opens the same tenant and makes no second address.
+    registry.issueSignIn("ana@example.com", "h-again", { now: later(SIGN_IN_GAP_MS) });
+    registry.redeemSignIn("h-again", "s-again", { now: later(SIGN_IN_GAP_MS), newId: () => "zzzzzzzzzzzz" });
+    expect(registry.ctx.storage.sql.exec("SELECT count(*) AS n FROM inbound_addresses").one().n).toBe(1);
+  });
+
+  it("gives a tenant no address when no tenant is made: a first sign-in that is refused leaves none", () => {
+    const registry = registryObject();
+
+    expect(registry.redeemSignIn("never-issued", "s-none", { now: AT, newId: () => "k7q2mxw4ab3c" })).toBeNull();
+    expect(registry.ctx.storage.sql.exec("SELECT count(*) AS n FROM inbound_addresses").one().n).toBe(0);
+  });
+
+  it("keeps an address a tenant being created already holds, and rotates nothing", () => {
+    const registry = registryObject();
+    registry.ctx.storage.sql.exec("INSERT INTO inbound_addresses (address, tenant_id, created_at) VALUES ('already-held', 'alpha', ?)", STAMP);
+
+    registry.register("alpha", { now: AT });
+
+    expect(held(registry, "alpha")).toEqual([{ address: "already-held" }]);
+  });
+
+  it("issues nothing when a registered tenant is registered again, so a revoked address stays revoked", () => {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    expect(registry.revokeInboundAddress("alpha")).toEqual({ revoked: 1 });
+
+    for (const status of [undefined, "paused", "active"]) {
+      registry.register("alpha", { status, now: later(1000) });
+      expect(registry.inboundAddress("alpha"), String(status)).toBeNull();
+    }
+    expect(registry.ctx.storage.sql.exec("SELECT count(*) AS n FROM inbound_addresses").one().n).toBe(0);
+  });
+
+  it("keeps the address of a tenant registered again, whatever status it is given", () => {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    const first = registry.inboundAddress("alpha");
+
+    registry.register("alpha", { now: later(1000) });
+    registry.register("alpha", { status: "paused", now: later(2000) });
+
+    expect(registry.inboundAddress("alpha")).toEqual(first);
+  });
+
+  it("refuses a deleted tenant's id and gives it no address, however it is registered again", () => {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    registry.deleteTenant("alpha", { now: AT });
+    expect(registry.inboundAddress("alpha")).toBeNull();
+
+    for (const status of [undefined, "active", "paused"]) {
+      expect(registry.register("alpha", { status, now: later(1000) }).refused, String(status)).toMatch(/was deleted/);
+    }
+    expect(registry.inboundAddress("alpha")).toBeNull();
+    expect(registry.rotateInboundAddress("alpha")).toEqual({ refused: "alpha was deleted" });
+  });
+
+  it("still rotates: the address it held is revoked and a new one issued, and a revocation issues none", () => {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    const first = registry.inboundAddress("alpha").address;
+
+    const rotated = registry.rotateInboundAddress("alpha", { now: later(1000), address: "b".repeat(26) });
+
+    expect(rotated).toEqual({ address: "b".repeat(26), created_at: "2026-11-18T06:00:01+00:00", revoked: 1 });
+    expect(held(registry, "alpha")).toEqual([{ address: "b".repeat(26) }]);
+    expect(registry.inboundTenant(first)).toBeNull();
+    expect(registry.revokeInboundAddress("alpha")).toEqual({ revoked: 1 });
+    expect(registry.inboundAddress("alpha")).toBeNull();
+    // A rotation after a revocation issues one again, revoking none.
+    expect(registry.rotateInboundAddress("alpha", { now: later(2000) })).toMatchObject({ revoked: 0 });
+    expect(held(registry, "alpha")).toHaveLength(1);
+  });
+});
+
 // A reader's own account links and deletion (ADR-0061): a link is bound to its purpose, its
 // tenant and its address, and a confirmed deletion holds the tenant pending until a cancel gives
 // back the status it had.
