@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The tour's chapter labels in the coach are `Ch 1 · The page`, `Ch 2 · Newsletters` and `Ch 3 · AI
+  tool`, so each stays on one line beside `N / M` and `Leave tour` on a 375px phone, where `Chapter
+  2 · Newsletters` broke onto two.
 - The hosted settings page offers the tour again: `Take the whole tour again` under its heading, and
   in the Inbox and AI tools heads `Replay: forward newsletters` and `Replay: use your AI tool`, one
   small secondary button each. A chapter stops at its own end, and Leave tour, Esc and the end card's
