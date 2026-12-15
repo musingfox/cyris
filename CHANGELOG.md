@@ -13,6 +13,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - With focus in the tour's coach, where each step puts it, an arrow, Page Up or Down, Space, Home or
   End scrolls the page, so Features, Topics and Briefs are walked by the layers' own keys; before,
   those keys scrolled nothing there.
+- In the tour's chapter 3 chat, focus no longer drops to the page once the last question is asked or
+  the proposal answered: it waits on the chat and goes to what comes next.
 - The hosted settings page offers the tour again: `Take the whole tour again` under its heading, and
   in the Inbox and AI tools heads `Replay: forward newsletters` and `Replay: use your AI tool`, one
   small secondary button each. A chapter stops at its own end, and Leave tour, Esc and the end card's

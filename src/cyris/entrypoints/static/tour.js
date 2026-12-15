@@ -890,9 +890,9 @@ export function startTour() {
   // is not in it.
   const remember = (extra) => history.replaceState(null, "", `${location.pathname}?${new URLSearchParams({ step, from, ...extra })}${location.hash}`);
   function openChat(tool, asked) {
-    const log = el("div", { class: "tour-log", role: "log", "aria-live": "polite", "data-tour": "log" });
+    const log = el("div", { class: "tour-log", role: "log", "aria-live": "polite", "data-tour": "log", tabindex: "-1" });
     const foot = windowFoot();
-    chat = { tool, asked: 0, log, foot, lit: [], proposed: false, decided: null };
+    chat = { tool, asked: 0, log, foot, lit: [], proposed: false, decided: null, waiting: false };
     show(chapter3("ai-chat", {
       title: tight(t("tour.ch3_chat_title", { tool: called(tool) })),
       body: t("tour.ch3_chat_body"),
@@ -931,10 +931,14 @@ export function startTour() {
     refresh();
   }
   // What the foot offers now: the next question, or the proposal's two answers, or, once it is
-  // answered, nothing, and the coach's one way on. The task line says which.
+  // answered, nothing, and the coach's one way on. The task line says which. Focus on what the foot
+  // offered stays with the chat, never on the page's body: on what it offers next, or the card's one
+  // way on; while an answer comes with nothing to press, on the chat's log, which it comes into and
+  // the body keeps in view, and from which the next offer takes it back.
   function offer() {
-    const { foot } = chat;
-    const focused = !document.activeElement || document.activeElement === document.body || foot.contains(document.activeElement);
+    const { foot, log } = chat;
+    const active = document.activeElement;
+    const focused = !active || active === document.body || foot.contains(active) || (chat.waiting && active === log);
     const next = ASKS[chat.asked];
     const question = next && button(QUESTION[next](), "primary sm", () => ask(next), "ask");
     if (question) question.dataset.ask = next;
@@ -946,7 +950,11 @@ export function startTour() {
     task(next ? t("tour.ch3_chat_task") : offered.length ? t("tour.ch3_decide_task", { agree: t("tour.ch3_agree"), decline: t("tour.ch3_decline") }) : null);
     actions(chat.decided && { text: t("tour.ch3_done_next"), go: () => go("end"), hook: "next" });
     aimChat();
-    if (focused) offered[0]?.focus({ preventScroll: true });
+    chat.waiting = false;
+    if (!focused) return;
+    const to = offered[0] ?? $(".tour-actions .btn", coach);
+    chat.waiting = !to;
+    (to ?? log).focus({ preventScroll: true });
   }
   // A beat that adds `node` to `parent`.
   const sayIn = (parent) => (node) => [BEAT_MS, () => add(parent, node)];
