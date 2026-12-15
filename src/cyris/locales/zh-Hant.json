@@ -1541,7 +1541,7 @@
   "tour.ch1_vote_task": {"text": "在「{$topic}」按 ↑ 或 ↓。", "source": "On “{$topic}”, press ↑ or ↓."},
   "tour.ch1_vote_title": {"text": "投一票", "source": "Cast a vote"},
   "tour.ch2_address_body": {"text": "這是示範用的地址；在你自己的頁面上，這裡是你的地址。", "source": "This address is the demo's; on your own page, yours is here."},
-  "tour.ch2_address_body_own": {"text": "這是你自己的地址：複製後，就能貼到 Gmail。", "source": "This address is your own: copy it, and paste it into Gmail."},
+  "tour.ch2_address_body_own": {"text": "這是你自己的地址：複製後，就能貼到 Gmail。", "source": "This address is your own: copy it and paste it into Gmail."},
   "tour.ch2_address_title": {"text": "電子報收信地址", "source": "Newsletter address"},
   "tour.ch2_away_inbox": {"text": "先回到收件匣。", "source": "Go back to Inbox first."},
   "tour.ch2_away_stories": {"text": "先往上回到專題。", "source": "Go back up to Features first."},
