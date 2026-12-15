@@ -1604,7 +1604,9 @@ def _ch2_walk(decision: str) -> Check:
         id=f"ch2-walk-{decision}",
         fixture="en",
         path=SETTINGS_START,
-        preload=VIOLATIONS,
+        # Copy writes the reader's own address to the clipboard, which the headless browser refuses:
+        # the recorder takes it as made.
+        preload=VIOLATIONS + WRITES,
         act="""
             ctx.offered = [];
             await walkSettings(async (step) => {
@@ -1615,7 +1617,8 @@ def _ch2_walk(decision: str) -> Check:
                   `${step}: the window's frame carries no Demo screen pill`);
               }
             });
-            expect($("#inbox-copy-result").textContent === COPIED, "Copy said nothing");
+            expect($("#inbox-copy-result").textContent === COPIED,
+              `Copy said ${$("#inbox-copy-result").textContent || "nothing"}`);
             const wanted = [["nl-address", []], ["nl-gmail:forward", []], ["nl-gmail:verify", []],
               ["nl-gmail:filter", []], ["nl-gmail:forward-it", []], ["nl-back", [TO_ISSUE_NEXT]]];
             expect(same(ctx.offered, wanted), `offered ${JSON.stringify(ctx.offered)}`);
@@ -1693,7 +1696,8 @@ def _ch2_no_write_leaves() -> Check:
 
 # Recorded from before the page loads: every write to the browser's own stores and cookie (by
 # `document.cookie` or `cookieStore`), and apart from them each text written to the clipboard, by
-# the prototypes the page's stand-in's own replacements do not share.
+# the prototypes the page's stand-in's own replacements do not share. A headless browser has no
+# clipboard to write to: a write it refuses is taken as made, as a reader's would be.
 WRITES = """{
 window.__writes = [];
 window.__copied = [];
