@@ -5232,6 +5232,121 @@ CHECKS += [
     ),
 ]
 
+# The hosted page's three entries to the demo tour (settings.html.j2's `data-replay`): where each
+# is, what it says and where it leads. The tour's own return address is the tour probe's.
+REPLAY_ENTRIES = {
+    "tour": ("/tour?step=welcome&from=settings", "Take the whole tour again", None),
+    "inbox": (
+        "/tour/settings?step=nl-address&from=settings-inbox#inbox",
+        "Replay: forward newsletters",
+        "inbox",
+    ),
+    "ai-tools": (
+        "/tour?step=ai-tool&from=settings-ai-tools",
+        "Replay: use your AI tool",
+        "ai-tools",
+    ),
+}
+REPLAY_JS = f"const REPLAYS = {json.dumps(REPLAY_ENTRIES)};"
+
+
+def _replay_fits(tag: str) -> Check:
+    """Each replay entry, on its own category, fits at 375px: whole, on one line, a tap target,
+    and the page no wider than the window."""
+    chinese = tag != "en"
+    return Check(
+        id="fits-375-replay" + ("-zh-hant" if chinese else ""),
+        fixture="writable-account",
+        path="/settings",
+        width=375,
+        setup=_holding(TRADITIONAL_CHINESE) if chinese else None,
+        act="await settingsLoaded();",
+        script=REPLAY_JS
+        + """
+            const problems = [];
+            for (const [name, [, , tab]] of Object.entries(REPLAYS)) {
+              if (tab) {
+                navOf(tab).click();
+                await waitFor(() => same(panels(), [tab]), tab);
+              }
+              const entry = $(`[data-replay="${name}"]`);
+              problems.push(overflow(name));
+              if (!visible(entry)) { problems.push(`${name} is not shown`); continue; }
+              const box = entry.getBoundingClientRect();
+              if (box.right > viewport() || box.left < 0) {
+                problems.push(`${name} leaves the window`);
+              }
+              if (entry.scrollWidth > entry.clientWidth + 1) problems.push(`${name} is cut`);
+              if (box.height > 35) problems.push(`${name} wraps to ${Math.round(box.height)}px`);
+              problems.push(tapProblem(entry));
+            }
+            const found = problems.filter(Boolean);
+            expect(!found.length, found.join("; "));
+        """,
+        sabotage=restyle("[data-replay] { width: 520px !important; }"),
+    )
+
+
+CHECKS += [
+    Check(
+        id="replay-entries-hosted",
+        fixture="writable-account",
+        path="/settings",
+        act="await settingsLoaded();",
+        script=REPLAY_JS
+        + """
+            const lines = [];
+            for (const [name, [href, text, tab]] of Object.entries(REPLAYS)) {
+              if (tab) {
+                navOf(tab).click();
+                await waitFor(() => same(panels(), [tab]), tab);
+              }
+              const entry = $(`[data-replay="${name}"]`);
+              if (!entry) { lines.push(`${name}: no entry`); continue; }
+              const after = $("h1").compareDocumentPosition(entry)
+                & Node.DOCUMENT_POSITION_FOLLOWING;
+              const head = name === "tour"
+                ? entry.closest(".page-head") && after
+                : entry.closest(`.tab[data-tab="${tab}"] .tab-head`);
+              const href_ = entry.getAttribute("href"), says = entry.textContent.trim();
+              if (href_ !== href) lines.push(`${name}: href ${href_}`);
+              if (says !== text) lines.push(`${name}: says ${says}`);
+              if (!visible(entry) || !entry.matches(".btn.secondary.sm")) {
+                lines.push(`${name}: not shown as a small secondary button`);
+              }
+              if (!head) lines.push(`${name}: not in its head, under its heading`);
+            }
+            expect(!lines.length, lines.join("; "));
+            // A category other than the one a chapter's entry is in does not show it.
+            navOf("tracking").click();
+            await waitFor(() => same(panels(), ["tracking"]), "tracking");
+            const elsewhere = $$("[data-replay]").filter(visible).map((el) => el.dataset.replay);
+            expect(same(elsewhere, ["tour"]), `on Tracking: ${elsewhere}`);
+        """,
+        sabotage="""
+            $('[data-replay="inbox"]').setAttribute("href", "/tour?step=welcome&from=settings");
+        """,
+    ),
+    Check(
+        id="replay-entries-not-on-a-local-page",
+        fixture="writable",
+        path="/settings#inbox",
+        act="await settingsLoaded();",
+        script="""
+            expect(!$$("[data-replay]").length, "the local page offers the tour again");
+            expect(!$('a[href^="/tour"]'), "the local page links the tour");
+        """,
+        sabotage="""
+            const link = document.createElement("a");
+            link.dataset.replay = "tour";
+            link.href = "/tour?step=welcome&from=settings";
+            $(".page-head").append(link);
+        """,
+    ),
+    _replay_fits("en"),
+    _replay_fits("zh-Hant"),
+]
+
 # The page fits at the largest type size too.
 CHECKS += [
     largest_twin(

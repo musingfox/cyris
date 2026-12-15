@@ -2422,6 +2422,111 @@ def _end_primary(origin: str) -> Check:
     )
 
 
+# What each settings replay opens the tour from (static/tour.js `BACK`), and where the tour goes
+# back to, as the settings page's entries (settings.html.j2) leave it: the whole tour to the
+# page's top, a chapter to the category that replayed it.
+REPLAY_STARTS = {
+    "settings": (f"{PAGE}?step=welcome&from=settings", OWN_SETTINGS, ""),
+    "settings-inbox": (
+        f"{SETTINGS_PAGE}?step=nl-address&from=settings-inbox#inbox",
+        OWN_SETTINGS,
+        "#inbox",
+    ),
+    "settings-ai-tools": (f"{PAGE}?step=ai-tool&from=settings-ai-tools", OWN_SETTINGS, AI_TOOLS),
+}
+
+
+# What each replay's checks are named for: the whole tour, or the category that replayed a chapter.
+REPLAY_NAMES = {"settings": "tour", "settings-inbox": "inbox", "settings-ai-tools": "ai-tools"}
+
+
+def _leave_returns(how: str, origin: str) -> Check:
+    """`Leave tour` and Esc go back to where the tour was opened: the settings category that
+    replayed it (the Inbox's chapter 2, the AI tools' chapter 3), or the settings page's top when
+    the whole tour was replayed; the reader's own page, which the demo never was."""
+    leaving = (
+        ({"press": '[data-tour="leave"]', "pointer": "mouse"}, {"release": True})
+        if how == "leave"
+        else ({"key": "Escape"},)
+    )
+    start, back, hash_ = REPLAY_STARTS[origin]
+    return Check(
+        id=f"{how}-returns-to-settings-category-{REPLAY_NAMES[origin]}",
+        fixture="en",
+        path=start,
+        # The card has risen in, so the press lands where Leave tour is.
+        act="""
+            await waitFor(() => $('[data-tour="leave"]', coach()), "Leave tour");
+            await sleep(900);
+        """,
+        gestures=(*leaving, {"wait": 800}),
+        script=f"""
+            await waitFor(() => location.pathname === {json.dumps(back)}, "the settings page");
+            const reached = location.pathname + location.search + location.hash;
+            expect(reached === {json.dumps(back + hash_)}, location.href);
+        """,
+        # Leaving goes to the waiting page, as a tour opened from it does.
+        sabotage="""
+            const leave = $('[data-tour="leave"]', coach());
+            leave.replaceWith(leave.cloneNode(true));
+            const quiet = "/onboarding?from=tour#first-issue";
+            $('[data-tour="leave"]', coach())
+              .addEventListener("click", () => location.assign(quiet));
+            addEventListener("keydown", (e) => {
+              if (e.key !== "Escape") return;
+              e.stopImmediatePropagation();
+              location.assign(quiet);
+            }, true);
+        """,
+        receipt=lambda fixture: (
+            None
+            if "GET /onboarding" not in " ".join(fixture.requests)
+            else "went to the waiting page"
+        ),
+    )
+
+
+def _replay_ends(origin: str) -> Check:
+    """A chapter replayed from settings stops at its end: chapter 2's done card and chapter 3's end
+    card each offer the way back to their category and nothing that goes on."""
+    chapter2 = origin == "settings-inbox"
+    path = (
+        f"{PAGE}?step=nl-done&decision=keep&from={origin}"
+        if chapter2
+        else f"{PAGE}?step=end&from={origin}"
+    )
+    return Check(
+        id="ch2-replay-ends-on-its-done-card" if chapter2 else "ch3-replay-ends-on-the-end-card",
+        fixture="en",
+        path=path,
+        act=f"""
+            await onStep({"CH2_DONE" if chapter2 else "END"});
+            ctx.offered = actions();
+            expect(same(ctx.offered, [END_BACK_SETTINGS]),
+              `offered ${{JSON.stringify(ctx.offered)}}`);
+        """,
+        gestures=(
+            {"press": '[data-tour="back"]', "pointer": "mouse"},
+            {"release": True},
+            {"wait": 800},
+        ),
+        script=f"""
+            await waitFor(() => location.pathname === {json.dumps(OWN_SETTINGS)},
+              "the settings page");
+            expect(location.hash === {json.dumps(REPLAY_STARTS[origin][2])}, location.href);
+        """,
+        # The way back is the chapter's way on.
+        sabotage="""
+            const back = $('[data-tour="back"]', coach());
+            back.dataset.tour = "next";
+            back.textContent = "Next chapter";
+        """,
+        receipt=lambda fixture: (
+            None if f"GET {OWN_SETTINGS}" in fixture.requests else "never reached the settings page"
+        ),
+    )
+
+
 def _end_connect() -> Check:
     """Override 2 of M7: the end card's `Connect my AI tool` opens the reader's own settings at its
     AI tools category, where a tool really connects."""
@@ -2604,6 +2709,9 @@ CHECKS = [
     *(_ch3_no_request(decision) for decision in ("agree", "decline")),
     *(_end_primary(origin) for origin in ("wait", "settings")),
     _end_connect(),
+    *(_leave_returns(how, origin) for how in ("leave", "esc") for origin in REPLAY_STARTS),
+    _replay_ends("settings-inbox"),
+    _replay_ends("settings-ai-tools"),
     Check(
         id="focus-on-step-title-no-ring",
         fixture="en",
