@@ -63,6 +63,7 @@ import {
   tenantRun,
 } from "./run_queue.js";
 import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
+import { issueMailReason } from "./issue_mail_record.js";
 import { monthlyCost, onTime, runHealth, userCounts } from "./ops_overview.js";
 import { TENANT, tenantRows } from "./tenant_db.js";
 import { ACTIVE, DELETED, PENDING_DELETION, TENANT_STATUSES } from "./tenant_status.js";
@@ -109,7 +110,12 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // its tenant and holding the token's SHA-256 and whether it manages sources (ADR-0076), never the
 // token: the operator's route hands the token out once, as it is made. `connection_stamps` is the
 // random value every OAuth grant of a tenant carries (ADR-0088), made at the first Allow that finds
-// none; deleting it ends them all. It is no credential: knowing it opens nothing.
+// none; deleting it ends them all. It is no credential: knowing it opens nothing. `issue_mails` is
+// the delivery record of a hosted issue's mail (ADR-0099), one row for each tenant, date and
+// period: `state` is `claimed` from the claim that precedes the first send, then `sent` when one
+// address accepted the mail or `failed` when none did; `reason` is null or one of a fixed list of
+// error codes or `other`; `attempts` counts the claims. It holds no address, no mail and no message
+// id, so a deleted tenant's rows are kept as its `runs` are.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -206,6 +212,17 @@ CREATE TABLE IF NOT EXISTS connection_stamps (
 );
 ${SPEND_ROLLUP_SCHEMA}
 ${SPEND_REPORTS_SCHEMA}
+CREATE TABLE IF NOT EXISTS issue_mails (
+  tenant_id TEXT NOT NULL,
+  date TEXT NOT NULL,
+  period TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('claimed', 'sent', 'failed')),
+  reason TEXT,
+  attempts INTEGER NOT NULL,
+  claimed_at TEXT NOT NULL,
+  ended_at TEXT,
+  PRIMARY KEY (tenant_id, date, period)
+);
 ${RUNS_SCHEMA}
 ${AUDIT_SCHEMA}`;
 
@@ -400,8 +417,8 @@ export class TenantRegistry extends DurableObject {
   // Deletes every row of `id` that holds a reader's address or lets a reader or a mail in, and its
   // spend report ids, and marks it deleted, for good: no session of it opens again, no address of
   // it takes mail, and the tick, the backup, the run routes and `register` pass it by. Its row, its
-  // runs, its `spend_rollup` and its audit records are kept (ADR-0059). The statements run in one
-  // synchronous turn of the object, which commits them together. Answers `{tenant, deleted}`, its
+  // runs, its `issue_mails`, its `spend_rollup` and its audit records are kept (ADR-0059). The
+  // statements run in one synchronous turn of the object, which commits them together. Answers `{tenant, deleted}`, its
   // row and how many rows went from each table; a deleted tenant is deleted again with nothing
   // left to go. `{refused, status}` for an id the registry does not hold, and for a tenant with a
   // run starting or running, whose container could still write to the database its deletion empties.
@@ -516,6 +533,41 @@ export class TenantRegistry extends DurableObject {
     await this.#arm(now.getTime(), true);
     await Promise.all(told);
     return run;
+  }
+
+  // Claims `id`'s issue `{ date, period }` for its mail, in one synchronous turn, and answers
+  // whether the caller may send: true with no row (a `claimed` one is made) or after a `failed`
+  // one (back to `claimed`, one more attempt), false for a `claimed` or a `sent` one. A claim never
+  // expires (ADR-0099).
+  claimIssueMail(id, { date, period }, { now = new Date() } = {}) {
+    const sql = this.ctx.storage.sql;
+    const [row] = sql.exec("SELECT state FROM issue_mails WHERE tenant_id = ? AND date = ? AND period = ?", id, date, period).toArray();
+    if (!row) {
+      sql.exec(
+        "INSERT INTO issue_mails (tenant_id, date, period, state, attempts, claimed_at) VALUES (?, ?, ?, 'claimed', 1, ?)",
+        id, date, period, stamp(now),
+      );
+      return true;
+    }
+    if (row.state !== "failed") return false;
+    sql.exec(
+      "UPDATE issue_mails SET state = 'claimed', reason = NULL, ended_at = NULL, attempts = attempts + 1, claimed_at = ? " +
+        "WHERE tenant_id = ? AND date = ? AND period = ?",
+      stamp(now), id, date, period,
+    );
+    return true;
+  }
+
+  // Records the end of the send `claimIssueMail` granted: `sent` when `accepted` addresses took the
+  // mail, `failed` when none did. `reason` is the first error's code as the record's list keeps it
+  // (`other` for a value off it), null when no send failed. Only a `claimed` row is ended.
+  endIssueMail(id, { date, period }, { accepted, reason = null }, { now = new Date() } = {}) {
+    const stored = reason === null || reason === undefined ? null : issueMailReason(reason);
+    this.ctx.storage.sql.exec(
+      "UPDATE issue_mails SET state = ?, reason = ?, ended_at = ? " +
+        "WHERE tenant_id = ? AND date = ? AND period = ? AND state = 'claimed'",
+      accepted > 0 ? "sent" : "failed", stored, stamp(now), id, date, period,
+    );
   }
 
   // `id`'s run the queue holds, starting or running, or null: the tenant's run object asks before

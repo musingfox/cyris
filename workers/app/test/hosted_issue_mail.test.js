@@ -184,4 +184,212 @@ describe("a hosted issue's mail, sent by the hosted Worker once its run is done"
 
     expect(mail.sent.map(({ from }) => from)).toEqual([SENDER.email]);
   });
+
+  describe("once for each issue, by the registry's record", () => {
+    const rows = (registry) => registry.ctx.storage.sql.exec("SELECT * FROM issue_mails ORDER BY date, period").toArray();
+    const silent = () => vi.spyOn(console, "log").mockImplementation(() => {});
+
+    it("mails an issue once, though a later call finds a newer mail or none", async () => {
+      silent();
+      const { env, db, mail, registry } = await hosted();
+
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "sent" });
+      db.query("UPDATE digest_mails SET subject = ?", ["Newer"]);
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "skipped", reason: "already_mailed" });
+      db.query("DELETE FROM digest_mails");
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "skipped", reason: "no_mail_body" });
+
+      expect(mail.sent).toHaveLength(1);
+      expect(rows(registry)).toEqual([
+        expect.objectContaining({ tenant_id: "alpha", ...ISSUE, state: "sent", reason: null, attempts: 1 }),
+      ]);
+      expect(logged()).toHaveLength(3);
+    });
+
+    it("writes no row for no_sender, no_mail_body or no_reader, so a later mail is still sent", async () => {
+      silent();
+      const none = await hosted({ row: null });
+      await sendIssueMail(none.env, "alpha", ISSUE);
+      expect(rows(none.registry)).toEqual([]);
+      none.db.query("INSERT INTO digest_mails (date, period, subject, text, html) VALUES (?, ?, ?, ?, ?)", [
+        ISSUE.date, ISSUE.period, MAIL_ROW.subject, MAIL_ROW.text, MAIL_ROW.html,
+      ]);
+      expect(await sendIssueMail(none.env, "alpha", ISSUE)).toMatchObject({ outcome: "sent" });
+      expect(none.mail.sent).toHaveLength(1);
+
+      const noReader = await hosted({ readers: [] });
+      await sendIssueMail(noReader.env, "alpha", ISSUE);
+      await sendIssueMail({ ...noReader.env, ISSUE_MAIL: undefined }, "alpha", ISSUE);
+      expect(rows(noReader.registry)).toEqual([]);
+    });
+
+    it("mails neither reader again when one send failed and another was accepted", async () => {
+      silent();
+      const refusal = Object.assign(new Error("suppressed"), { code: "E_RECIPIENT_SUPPRESSED" });
+      const sent = [];
+      const mail = {
+        sent,
+        async send(message) {
+          if (message.to === READER) throw refusal;
+          sent.push(message);
+        },
+      };
+      const { env, registry } = await hosted({ readers: [READER, "second@reader.example"], mail });
+
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "failed", sent: 1 });
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ reason: "already_mailed" });
+
+      expect(sent).toHaveLength(1);
+      expect(rows(registry)).toEqual([expect.objectContaining({ state: "sent", reason: "E_RECIPIENT_SUPPRESSED", attempts: 1 })]);
+    });
+
+    it("mails an issue again when every send failed, as a second attempt", async () => {
+      silent();
+      const { env, registry } = await hosted({ mail: mailBinding(Object.assign(new Error("x"), { code: "E_DAILY_LIMIT_EXCEEDED" })) });
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "failed", sent: 0 });
+      expect(rows(registry)).toEqual([expect.objectContaining({ state: "failed", reason: "E_DAILY_LIMIT_EXCEEDED", attempts: 1 })]);
+
+      const working = mailBinding();
+      expect(await sendIssueMail({ ...env, ISSUE_MAIL: working }, "alpha", ISSUE)).toMatchObject({ outcome: "sent" });
+
+      expect(working.sent).toHaveLength(1);
+      expect(rows(registry)).toEqual([expect.objectContaining({ state: "sent", reason: null, ended_at: expect.any(String), attempts: 2 })]);
+    });
+
+    it("sends one mail for two concurrent calls", async () => {
+      silent();
+      const { env, mail } = await hosted();
+
+      const outcomes = await Promise.all([sendIssueMail(env, "alpha", ISSUE), sendIssueMail(env, "alpha", ISSUE)]);
+
+      expect(mail.sent).toHaveLength(1);
+      expect(outcomes.map((outcome) => outcome.outcome).sort()).toEqual(["sent", "skipped"]);
+    });
+
+    it("mails another period or date of the tenant on its own, each with its row", async () => {
+      silent();
+      const { env, db, mail, registry } = await hosted();
+      for (const [date, period] of [["2026-12-10", "evening"], ["2026-12-11", "morning"]]) {
+        db.query("INSERT INTO digest_mails (date, period, subject, text, html) VALUES (?, ?, ?, ?, ?)", [date, period, "s", "t", "<p>h</p>"]);
+      }
+
+      await sendIssueMail(env, "alpha", ISSUE);
+      await sendIssueMail(env, "alpha", { date: "2026-12-10", period: "evening" });
+      await sendIssueMail(env, "alpha", { date: "2026-12-11", period: "morning" });
+
+      expect(mail.sent).toHaveLength(3);
+      expect(rows(registry).map((row) => [row.date, row.period, row.state])).toEqual([
+        ["2026-12-10", "evening", "sent"],
+        ["2026-12-10", "morning", "sent"],
+        ["2026-12-11", "morning", "sent"],
+      ]);
+    });
+
+    it("keeps no address in the row or the log from a refusal quoting one, and has only the listed columns", async () => {
+      silent();
+      const refusal = Object.assign(new Error(`${READER} bounced`), { code: `E_${READER}` });
+      const { env, registry } = await hosted({ mail: mailBinding(refusal) });
+
+      const outcome = await sendIssueMail(env, "alpha", ISSUE);
+
+      expect(outcome).toMatchObject({ outcome: "failed", errors: ["other"] });
+      const [row] = rows(registry);
+      expect(row.reason).toBe("other");
+      expect(JSON.stringify(row)).not.toContain("@");
+      expect(JSON.stringify(logged())).not.toContain("@");
+      expect(Object.keys(row)).toEqual(["tenant_id", "date", "period", "state", "reason", "attempts", "claimed_at", "ended_at"]);
+    });
+
+    it("stores a code off the list as other, whatever a caller passes", async () => {
+      const { registry } = await hosted();
+      registry.claimIssueMail("alpha", ISSUE);
+      registry.endIssueMail("alpha", ISSUE, { accepted: 0, reason: "free text, with words" });
+      expect(rows(registry)[0]).toMatchObject({ state: "failed", reason: "other" });
+    });
+
+    it("clears the reason and the end of a failed row when it is claimed again", async () => {
+      const { registry } = await hosted();
+      registry.claimIssueMail("alpha", ISSUE);
+      registry.endIssueMail("alpha", ISSUE, { accepted: 0, reason: "E_DAILY_LIMIT_EXCEEDED" });
+      expect(rows(registry)[0]).toMatchObject({ state: "failed", reason: "E_DAILY_LIMIT_EXCEEDED", attempts: 1 });
+
+      expect(registry.claimIssueMail("alpha", ISSUE)).toBe(true);
+
+      expect(rows(registry)).toEqual([expect.objectContaining({ state: "claimed", reason: null, ended_at: null, attempts: 2 })]);
+      expect(registry.claimIssueMail("alpha", ISSUE)).toBe(false);
+    });
+
+    it("stores the first error's code when several sends fail", async () => {
+      silent();
+      const codes = ["E_ACCOUNT_SUSPENDED", "E_DAILY_LIMIT_EXCEEDED"];
+      const mail = {
+        sent: [],
+        async send() {
+          throw Object.assign(new Error("refused"), { code: codes.shift() });
+        },
+      };
+      const { env, registry } = await hosted({ readers: [READER, "second@reader.example"], mail });
+
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({
+        outcome: "failed",
+        errors: ["E_ACCOUNT_SUSPENDED", "E_DAILY_LIMIT_EXCEEDED"],
+      });
+      expect(rows(registry)[0]).toMatchObject({ state: "failed", reason: "E_ACCOUNT_SUSPENDED" });
+    });
+
+    it("ends only a claimed row, and no row that was never claimed", async () => {
+      const { registry } = await hosted();
+      registry.endIssueMail("alpha", ISSUE, { accepted: 1 });
+      expect(rows(registry)).toEqual([]);
+
+      registry.claimIssueMail("alpha", ISSUE);
+      registry.endIssueMail("alpha", ISSUE, { accepted: 1 });
+      const sent = rows(registry)[0];
+      registry.endIssueMail("alpha", ISSUE, { accepted: 0, reason: "E_ACCOUNT_SUSPENDED" });
+      expect(rows(registry)[0]).toEqual(sent);
+
+      registry.ctx.storage.sql.exec("UPDATE issue_mails SET state = 'failed', reason = 'other'");
+      const failed = rows(registry)[0];
+      registry.endIssueMail("alpha", ISSUE, { accepted: 1 });
+      expect(rows(registry)[0]).toEqual(failed);
+    });
+
+    it("sends nothing when the claim throws", async () => {
+      silent();
+      const { env, mail, registry } = await hosted();
+      registry.claimIssueMail = () => {
+        throw new Error("storage");
+      };
+
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "failed" });
+      expect(mail.sent).toEqual([]);
+    });
+
+    it("does not throw when the end cannot be recorded, reports the sends, and a second call sends nothing", async () => {
+      silent();
+      const { env, mail, registry } = await hosted();
+      const end = registry.endIssueMail;
+      registry.endIssueMail = () => {
+        throw new Error("storage");
+      };
+
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "sent", sent: 1 });
+      registry.endIssueMail = end;
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ reason: "already_mailed" });
+
+      expect(mail.sent).toHaveLength(1);
+      expect(rows(registry)).toEqual([expect.objectContaining({ state: "claimed", ended_at: null })]);
+      expect(logged()).toHaveLength(2);
+    });
+
+    it("keeps the issue's row when the tenant is deleted", async () => {
+      silent();
+      const { env, registry } = await hosted();
+      await sendIssueMail(env, "alpha", ISSUE);
+
+      registry.deleteTenant("alpha");
+
+      expect(rows(registry)).toEqual([expect.objectContaining({ tenant_id: "alpha", state: "sent" })]);
+    });
+  });
 });

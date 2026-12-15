@@ -6,13 +6,18 @@
 // docs/decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md.
 // No workerd-only imports: vitest runs this under Node.
 //
+// An issue is mailed once (ADR-0099): the registry's `issue_mails` row for the tenant, date and
+// period is claimed before the first send, so a later run of the same issue, whatever mail it
+// stored, sends nothing once the issue is `sent` or its send may still be in progress or was cut
+// off (`claimed`). Only an issue whose every send failed is mailed by a later run; nothing retries
+// it by itself. An issue mailed before the record existed has none, so a rerun mails it once more.
+//
 // Stand-ins while it is tried on one tenant, each named in the ADR: only the tenant
-// HOSTED_ISSUE_MAIL_PILOT_TENANT names is mailed; the mail has no unsubscribe line or header; no
-// record of a send is kept, so a rerun of a done issue mails it again; a failed send is not
-// retried.
+// HOSTED_ISSUE_MAIL_PILOT_TENANT names is mailed; the mail has no unsubscribe line or header.
 
 import LEGAL from "./hosted_legal.json";
 import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "./router.js";
+import { loggableCode } from "./issue_mail_record.js";
 import { tenantDb, tenantRegistry } from "./tenant_db.js";
 
 // The one read of the tenant's database (hosted_schema.sql `digest_mails`), by the date and period
@@ -29,10 +34,12 @@ export const receivesIssueMail = (env, tenant) => Boolean(tenant) && env[HOSTED_
 
 // Mails `tenant`'s issue `{ date, period }`, a run the registry recorded as done, to each of its
 // members, one message an address. Answers what it logs, `{ outcome, ... }`: `sent`, `skipped`
-// with why (`no_sender`, `no_mail_body`, `no_reader`), or `failed` with each send's error
-// code. Nothing for a tenant the pilot does not name. Never throws, and logs one line, which
-// names the tenant and the issue and no address: an error's message can quote one, so only its
-// code is kept.
+// with why (`no_sender`, `no_mail_body`, `no_reader`, `already_mailed`), or `failed` with each
+// send's error code. Nothing for a tenant the pilot does not name. The claim comes after the mail
+// and a reader are found and before the first send, so the first three skips leave no record.
+// Never throws, and logs one line, which names the tenant and the issue and no address: an error's
+// message or code can quote one, so only a code shaped like one is kept, and `other` stands for
+// the rest.
 export async function sendIssueMail(env, tenant, { date, period }, { now = Date.now } = {}) {
   if (!receivesIssueMail(env, tenant)) return null;
   const report = (result) => {
@@ -51,6 +58,11 @@ export async function sendIssueMail(env, tenant, { date, period }, { now = Date.
     if (!mail) return report({ outcome: "skipped", reason: "no_mail_body", read_ms });
     const readers = (await tenantRegistry(env).members(tenant)).map((member) => member.email);
     if (!readers.length) return report({ outcome: "skipped", reason: "no_reader", read_ms });
+    const issue = { date, period };
+    const registry = tenantRegistry(env);
+    if (!(await registry.claimIssueMail(tenant, issue))) {
+      return report({ outcome: "skipped", reason: "already_mailed", read_ms });
+    }
     const sized = { read_ms, text_bytes: bytes(mail.text), html_bytes: bytes(mail.html) };
     const send_ms = [];
     const errors = [];
@@ -66,13 +78,20 @@ export async function sendIssueMail(env, tenant, { date, period }, { now = Date.
           html: mail.html,
         });
       } catch (error) {
-        errors.push(String(error?.code ?? error?.name ?? "unknown error"));
+        errors.push(loggableCode(error?.code ?? error?.name));
       }
       send_ms.push(now() - sentAt);
+    }
+    // The send is over; a record that cannot be written leaves the row `claimed`, which no run
+    // sends again, and does not change what the sends were.
+    try {
+      await registry.endIssueMail(tenant, issue, { accepted: readers.length - errors.length, reason: errors[0] ?? null });
+    } catch {
+      // Nothing to tell: the row stays claimed.
     }
     const outcome = errors.length ? { outcome: "failed", errors } : { outcome: "sent" };
     return report({ ...outcome, sent: readers.length - errors.length, ...sized, send_ms });
   } catch (error) {
-    return report({ outcome: "failed", errors: [String(error?.code ?? error?.name ?? "unknown error")] });
+    return report({ outcome: "failed", errors: [loggableCode(error?.code ?? error?.name)] });
   }
 }
