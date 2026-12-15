@@ -244,7 +244,9 @@ def test_the_demo_page_loads_nothing_from_a_network(tour) -> None:
 def test_the_inbox_placeholder_is_the_one_invented_address_the_worker_swaps(tour) -> None:
     """ADR-0100: the build holds the demo's invented address, under `.invalid`, and never the
     reader's; the Worker puts the reader's own in its place in the Gmail mail as it serves the
-    page, and that placeholder is the only text of the build it replaces."""
+    page. That nothing else of the page or the mail changes is the Worker's to hold
+    (`workers/app/test/hosted_tour.test.js`, the served page equal to the build's but for what
+    it adds, and the mail equal to the build's but for this address)."""
     data = json.loads(TOUR_ISSUE.read_text("utf-8"))
     placeholder = tour["inbox_placeholder"]
     mail = tour["gmail_mail"]
@@ -259,11 +261,6 @@ def test_the_inbox_placeholder_is_the_one_invented_address_the_worker_swaps(tour
     # Each demo settings page carries it as the build's data: what it shows a reader with none.
     for tag, page in tour["settings_pages"].items():
         assert _island(page["html"])["inbox_address"] == placeholder, tag
-    # The Worker replaces it and nothing else: its one other replacement escapes a `<` in the JSON
-    # it writes into the page.
-    worker = (ROOT / "workers/app/src/hosted_tour.js").read_text("utf-8")
-    swaps = re.findall(r"\.replaceAll\(([^,]+),", worker)
-    assert set(swaps) == {'"<"', "TOUR.inbox_placeholder"}, swaps
 
 
 def test_every_catalog_has_a_demo_settings_page(shared, tour) -> None:

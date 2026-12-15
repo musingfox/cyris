@@ -130,7 +130,10 @@ def gmail_mail(own: str | None = OWN_ADDRESS) -> str:
     """The elements the hosted Worker adds to the demo settings page (workers/app/src/hosted_tour.js
     `demoHead`): the invented Gmail mail as its own `mailView` reads it, run here under Node, once,
     when the page is first asked for; and with the reader's own address `own`, the mail naming it in
-    place of the build's placeholder, and the address itself."""
+    place of the build's placeholder, and the address itself. The swap is re-implemented here, not
+    run: the Worker's own is held by `workers/app/test/hosted_tour.test.js` ("puts in a tenant's own
+    address, as their Inbox shows it, and the Gmail mail names it in place of the demo's", and
+    "writes the address into the mail as it is, with no replacement pattern expanded")."""
     mail = dict(TOUR["gmail_mail"])
     if own:
         mail["text"] = mail["text"].replace(TOUR["inbox_placeholder"], own)
