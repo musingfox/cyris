@@ -16,8 +16,12 @@ state on a reload, and writes nothing: no token on its page, every save answered
 words, no clipboard, store or cookie written, and the confirmation link opening nothing; that
 chapter 3 presses through a tool's connecting one screen at a time, each labelled as a demo, asks
 one question at a time, lights the items each answer cites, fits a phone's sheet, and sends and
-stores nothing on `Yes, add them` or on `Not now`; and that the end card's primary goes back where
-the tour was opened and its `Connect my AI tool` to the settings page's AI tools. This serves
+stores nothing on `Yes, add them` or on `Not now`; that the end card's primary goes back where
+the tour was opened and its `Connect my AI tool` to the settings page's AI tools; and, across the
+whole tour, that every step opens by its own address with no error from the page's scripts, nothing
+of any step is cut at 390px, the tour walks from welcome to the end card by keys alone with focus
+always shown, nothing of it moves under reduced motion, and each page's first screen transfers
+within `FIRST_SCREEN_GZIP_BUDGET`. This serves
 the committed `workers/app/src/tour.build.json` pages, with the policy and the Feedback link the
 hosted Worker gives them and, on the settings page, the Gmail mail as the Worker's own `mailView`
 reads it (run under Node), and the `/static/` files of the committed builds, in-process, and keeps
@@ -148,10 +152,12 @@ def with_feedback(html: str, tag: str) -> str:
 
 @dataclass
 class TourFixture:
-    """The demo page and its files; `requests` is every request served, `METHOD path`."""
+    """The demo page and its files; `requests` is every request served, `METHOD path`, and `served`
+    each answered one's path, type and body as it went out."""
 
     app: web.Application
     requests: list[str] = field(default_factory=list)
+    served: list[tuple[str, str, bytes]] = field(default_factory=list)
 
 
 def build_fixture(kind: str) -> TourFixture:
@@ -162,7 +168,10 @@ def build_fixture(kind: str) -> TourFixture:
     @web.middleware
     async def kept(request: web.Request, handler):
         fixture.requests.append(f"{request.method} {request.path}")
-        return await handler(request)
+        response = await handler(request)
+        if response.status == 200 and isinstance(response.body, bytes):
+            fixture.served.append((request.path_qs, response.content_type, response.body))
+        return response
 
     app.middlewares.append(kept)
 
@@ -704,6 +713,12 @@ def _fits(kind: str, width: int) -> Check:
                 .map((c) => c.getBoundingClientRect());
               if (head.some((r) => r.top >= head[0].bottom))
                 ctx.problems.push(`${what}: the coach's head breaks onto a second line`);
+              // And the chapter's name inside its own box, which the tops above do not see.
+              const range = document.createRange();
+              range.selectNodeContents($(".tour-head", coach()).firstElementChild);
+              const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0)
+                .map((r) => Math.round(r.top))).size;
+              if (lines > 1) ctx.problems.push(`${what}: the chapter's name is on ${lines} lines`);
               const badge = $('[data-tour="badge"]');
               if (!shown(badge) || badge.getBoundingClientRect().right > viewport())
                 ctx.problems.push(`${what}: the Demo pill is hidden or cut`);
@@ -1758,6 +1773,8 @@ def _ch2_no_storage() -> Check:
 
 
 _VERIFY = f"{SETTINGS_PAGE}?step=nl-gmail&gmail=verify&from=wait#inbox"
+# The waiting mail's confirmation link, as the tour's CONFIRM names it.
+CONFIRM_LINK = "#inbox-mail [data-confirm] a"
 # Recorded from before the page loads: a window the page opened, and a middle-click a link with an
 # address left to the browser, which opens that address in a new tab.
 OPENS = """{
@@ -2578,6 +2595,569 @@ def _end_connect() -> Check:
     )
 
 
+# Recorded from before the page loads: every error the page's own scripts raise or log, and every
+# file of the page that failed to load.
+ERRORS = """{
+window.__errors = [];
+const real = console.error.bind(console);
+console.error = (...args) => {
+  window.__errors.push(`console.error: ${args.map(String).join(" ")}`);
+  real(...args);
+};
+addEventListener("error", (e) => window.__errors.push(e.target instanceof Element
+  ? `failed to load ${e.target.src || e.target.href}`
+  : `${e.message} at ${e.filename}:${e.lineno}`), true);
+addEventListener("unhandledrejection",
+  (e) => window.__errors.push(`unhandled: ${e.reason?.message ?? e.reason}`));
+}"""
+
+
+# The steps of static/tour.js `STEPS`, read from the page's own script, so a step added there and
+# not here is named by the probe rather than left unopened.
+TOUR_STEPS = re.findall(
+    r'^    "?([\w-]+)"?: \{$',
+    re.search(r"const STEPS = \{\n(.*?)\n  \};", FILES["/static/tour.js"]["body"], re.DOTALL)[1],
+    re.MULTILINE,
+)
+
+
+def _step_addresses(tag: str) -> dict[str, dict[str, tuple[str, str]]]:
+    """Each chapter's steps by their direct address, on the page each is on, with the params a step
+    needs; each address to what it settles on: the step in the address and the title shown, the
+    coach's or, for `next`, the explainer's heading. Three settle elsewhere by design
+    (static/tour.js): `dialog` with no dialog open moves to `vote`, `nl-dialog` with none back to
+    `nl-source`, and `next` opens the explainer."""
+    t = translator(tag)
+    words = _words(tag)
+    claude, chatgpt = t("onboarding.agent_tool_claude"), t("onboarding.agent_tool_chatgpt")
+    on = lambda step, extra="": f"{PAGE}?step={step}{extra}&from=wait"  # noqa: E731
+    inbox = lambda step, extra="": f"{SETTINGS_PAGE}?step={step}{extra}&from=wait#inbox"  # noqa: E731
+    coach = lambda step, title: (step, "coach", title)  # noqa: E731
+    chapters = {
+        "ch1": {
+            on("welcome"): coach("welcome", words["WELCOME"]),
+            on("stories"): coach("stories", words["STORIES"]),
+            on("topics"): coach("topics", words["TOPICS"]),
+            on("glance"): coach("glance", words["GLANCE"]),
+            on("open"): coach("open", words["OPEN"]),
+            on("dialog"): coach("vote", words["VOTE"]),
+            on("vote"): coach("vote", words["VOTE"]),
+            on("next", "&vote=up"): ("next", "explainer", words["NEXT"]),
+            on("next", "&vote=down"): ("next", "explainer", words["NEXT"]),
+            on("done"): coach("done", words["DONE"]),
+        },
+        "ch2": {
+            inbox("nl-address"): coach("nl-address", words["ADDRESS"]),
+            **{
+                inbox("nl-gmail", f"&gmail={state}"): coach("nl-gmail", words["GMAIL"])
+                for state in ("forward", "verify", "filter", "forward-it")
+            },
+            inbox("nl-back"): coach("nl-back", words["TO_ISSUE"]),
+            on("nl-source"): coach("nl-source", words["SOURCE"]),
+            on("nl-dialog"): coach("nl-source", words["SOURCE"]),
+            on("nl-done", "&decision=keep"): coach("nl-done", words["CH2_DONE"]),
+            on("nl-done", "&decision=stop"): coach("nl-done", words["CH2_DONE"]),
+        },
+        "ch3": {
+            on("ai-tool"): coach("ai-tool", words["PICK"]),
+            **{
+                on("ai-connect", f"&tool=claude&screen={screen}"): coach(
+                    "ai-connect", t("tour.ch3_connect_title", tool=claude)
+                )
+                for screen in ("form", "detected", "connector", "consent", "linked")
+            },
+            on("ai-connect", "&tool=chatgpt&screen=consent"): coach(
+                "ai-connect", t("tour.ch3_connect_title", tool=chatgpt)
+            ),
+            **{
+                on("ai-chat", f"&tool=claude&asked={asked}"): coach(
+                    "ai-chat", t("tour.ch3_chat_title", tool=claude)
+                )
+                for asked in (0, 3)
+            },
+            on("end"): coach("end", words["END"]),
+        },
+    }
+    opened = {
+        re.search(r"step=([\w-]+)", address)[1]
+        for addresses in chapters.values()
+        for address in addresses
+    }
+    if missing := sorted(set(TOUR_STEPS) - opened):
+        raise ValueError(f"static/tour.js has steps the probe opens no address of: {missing}")
+    return chapters
+
+
+# Each address the check opens to what it settles on, read by the page from its own first address.
+_SETTLED = """
+    const first = new URL(performance.getEntriesByType("navigation")[0].name);
+    const [step, where, title] = BY_ADDRESS[first.pathname + first.search + first.hash];
+    const heading = () => where === "explainer" ? $("#tour-next-title")?.textContent
+      : coachTitle();
+    ctx.first = first.pathname + first.search;
+    ctx.wanted = [step, title];
+    ctx.shown = await waitFor(() => heading() === title && stepInAddress() === step
+      && heading(), `${title}`).catch(() => heading());
+    await sleep(300);
+"""
+
+
+def _by_step(kind: str, chapter: str) -> Check:
+    """Every step of `chapter` opens by its direct address, on its page with the params it needs,
+    shows its title and settles where the code says, and no script of the page logs or raises an
+    error on the way."""
+    addresses = _step_addresses(kind)[chapter]
+    return Check(
+        id=f"every-step-by-address-{chapter}" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=tuple(addresses),
+        preload=ERRORS,
+        act=f"const BY_ADDRESS = {json.dumps(addresses)};" + _SETTLED,
+        script="""
+            expect(!window.__errors.length, `${ctx.first}: ${window.__errors.join("; ")}`);
+            const [step, title] = ctx.wanted;
+            expect(ctx.shown === title, `${ctx.first} shows ${ctx.shown}, not ${title}`);
+            expect(stepInAddress() === step,
+              `${ctx.first} settled on ${stepInAddress()}, not ${step}`);
+        """,
+        # The step's title, shown, refuses the focus the tour gives it and raises.
+        sabotage_preload="""{
+const focus = HTMLElement.prototype.focus;
+HTMLElement.prototype.focus = function (...args) {
+  focus.apply(this, args);
+  if (this.classList.contains("tour-title")) throw new Error("the title took no focus");
+};
+}""",
+        receipt=_requests_stay_home,
+    )
+
+
+def _nothing_cut(kind: str, chapter: str) -> Check:
+    """At 390 by 844, on every step of `chapter` opened by its address: no text cut short by an
+    ellipsis, nothing wider than the window, nothing clipped by a box that hides what overflows it;
+    what does not fit the coach or the explainer scrolls inside it, with its action in view, and the
+    coach's head too."""
+    addresses = _step_addresses(kind)[chapter]
+    return Check(
+        id=f"tour-nothing-cut-390-{chapter}" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=tuple(addresses),
+        width=390,
+        height=844,
+        act=f"const BY_ADDRESS = {json.dumps(addresses)};"
+        + _SETTLED
+        + """
+            await still();
+            await sleep(400);
+        """,
+        script="""
+            const problems = [];
+            const where = ctx.first;
+            const page = overflow(where);
+            if (page) problems.push(page);
+            const drawn = $$("body *").filter((el) => shown(el)
+              && getComputedStyle(el).visibility === "visible");
+            // Cut short: an ellipsis that is drawn.
+            for (const el of drawn) {
+              const style = getComputedStyle(el);
+              if (style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1)
+                problems.push(`${named(el)} is cut short by an ellipsis`);
+            }
+            // Wider than the window, but inside what scrolls sideways.
+            const scrolls = (el) => ["auto", "scroll"].includes(getComputedStyle(el).overflowX);
+            for (const el of drawn) {
+              const r = el.getBoundingClientRect();
+              if (r.width < 1 || r.height < 1) continue;
+              let up = el.parentElement;
+              while (up && up !== document.body && !scrolls(up)) up = up.parentElement;
+              if ((!up || up === document.body) && (r.right > viewport() + 1 || r.left < -1))
+                problems.push(`${named(el)} runs past the window, ${Math.round(r.left)}-`
+                  + `${Math.round(r.right)}`);
+            }
+            // Clipped: text past the box of an ancestor that hides its overflow, short of one that
+            // scrolls it.
+            const owns = (el) => [...el.childNodes]
+              .some((n) => n.nodeType === 3 && n.textContent.trim());
+            for (const el of drawn.filter(owns)) {
+              const r = el.getBoundingClientRect();
+              if (r.width < 2 || r.height < 2) continue;
+              for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+                const style = getComputedStyle(up);
+                if (["auto", "scroll"].includes(style.overflowY)
+                  || ["auto", "scroll"].includes(style.overflowX)) break;
+                if (!["hidden", "clip"].includes(style.overflowX)
+                  && !["hidden", "clip"].includes(style.overflowY)) continue;
+                const b = up.getBoundingClientRect();
+                const x = b.left + up.clientLeft, y = b.top + up.clientTop;
+                if (r.left < x - 1 || r.right > x + up.clientWidth + 1 || r.top < y - 1
+                  || r.bottom > y + up.clientHeight + 1) {
+                  problems.push(`${named(el)} is clipped by ${named(up)}`);
+                  break;
+                }
+              }
+            }
+            // A panel's head and action in view inside it; what does not fit scrolls between them.
+            // The explainer's head is in its body, which scrolls to the case pressed.
+            const panels = [
+              [coach(), ".tour-head", ".tour-actions", ".tour-body"],
+              [explainer(), null, ".tour-next-actions", ".tour-next-body"],
+            ].filter(([panel]) => panel && shown(panel) && !panel.closest("[inert]"));
+            for (const [panel, head, action, body] of panels) {
+              const box = panel.getBoundingClientRect();
+              if (box.top < -0.5 || box.bottom > innerHeight + 0.5)
+                problems.push(`${named(panel)} runs past the window, ${Math.round(box.top)}-`
+                  + `${Math.round(box.bottom)}`);
+              for (const part of [head, action].filter(Boolean)) {
+                const el = $(part, panel);
+                if (!el || !shown(el)) continue;
+                const r = el.getBoundingClientRect();
+                if (r.top < Math.max(box.top, 0) - 0.5
+                  || r.bottom > Math.min(box.bottom, innerHeight) + 0.5)
+                  problems.push(`${named(panel)}'s ${part} is out of view`);
+              }
+              const scroller = $(body, panel);
+              if (scroller && scroller.scrollHeight > scroller.clientHeight + 1
+                && !["auto", "scroll"].includes(getComputedStyle(scroller).overflowY))
+                problems.push(`${named(scroller)} holds more than it shows and does not scroll`);
+            }
+            expect(!problems.length, `${where}: ${problems.slice(0, 6).join("; ")}`);
+        """,
+        # The step's sentence on one line, cut short where it meets the coach's edge.
+        sabotage=restyled(
+            ".tour-text",
+            {"white-space": "nowrap", "overflow": "hidden", "text-overflow": "ellipsis"},
+        ),
+    )
+
+
+# Recorded from before each page of the walk loads, and kept across them in the window's name: after
+# each key, what has focus and what is wrong with it. A control a key reached draws the page's ring;
+# a step's title, which the tour focuses for a screen reader, draws none (spec §4 coach). Where
+# focus rests, once the page has stopped scrolling to it, it is in the window. Only a Tab may take
+# it off the page, past its last control, to the browser's own.
+FOCUS_LOG = """{
+const KEY = "probe-focus:";
+const log = window.name.startsWith(KEY) ? JSON.parse(window.name.slice(KEY.length)) : [];
+window.__focusLog = log;
+const ringed = (el) => {
+  const style = getComputedStyle(el);
+  return (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0)
+    || style.boxShadow !== "none";
+};
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const settled = async () => {
+  for (let last = "", i = 0; i < 25; i++) {
+    const now = `${scrollX},${scrollY}`;
+    if (now === last) return;
+    last = now;
+    await wait(80);
+  }
+};
+const look = async (key) => {
+  const el = document.activeElement;
+  const what = !el ? "nothing" : `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}`
+    + [...el.classList].map((c) => "." + c).join("");
+  const step = new URLSearchParams(location.search).get("step");
+  let problem = "";
+  // A Tab past the page's last control leaves the page for the browser's own, as it should.
+  if (!el || el === document.body || el === document.documentElement) {
+    problem = key === "Tab" ? "" : "focus is lost to the page's body";
+  } else if (!el.getClientRects().length || getComputedStyle(el).visibility !== "visible") {
+    problem = "focus is on something not drawn";
+  } else if (el.matches(":focus-visible") && el.tabIndex >= 0 && !ringed(el)) {
+    problem = "focus draws no ring";
+  } else {
+    await settled();
+    const r = el.getBoundingClientRect();
+    if (document.activeElement === el
+      && (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth)) {
+      problem = "focus rests out of the window";
+    }
+  }
+  log.push({ step, key, what, problem });
+  window.name = KEY + JSON.stringify(log);
+};
+addEventListener("keyup", (e) => setTimeout(() => look(e.key), 60), true);
+}"""
+# The walk starts its record afresh.
+_FOCUS_LOG_FRESH = """
+    window.__focusLog.length = 0;
+    window.name = "";
+"""
+_FOCUS_HELD = """
+    const lost = window.__focusLog.filter((entry) => entry.problem);
+    expect(!lost.length, lost.slice(0, 4).map((e) => `${e.step}, after ${e.key}: ${e.problem} `
+      + `(${e.what})`).join("; "));
+"""
+
+
+def _tab(selector: str) -> dict:
+    return {"key": "Tab", "until": selector}
+
+
+def _back_tab(selector: str) -> dict:
+    return {"key": "Shift+Tab", "until": selector}
+
+
+def _enter(ms: int = 900) -> tuple[dict, dict]:
+    return ({"key": "Enter"}, {"wait": ms})
+
+
+# A scroll-driven step moved on by its keys (the layers script, spec §4 Layers): at the layer's
+# edge, a first fresh press arms it and a second switches.
+# The page scrolls smoothly, so the first press is given time to reach the edge.
+_TWICE = lambda key: ({"key": key}, {"wait": 1500}, {"key": key}, {"wait": 1200})  # noqa: E731
+# Ring removed from what a key reaches.
+NO_RING = ruled(":focus-visible { outline: none !important; box-shadow: none !important; }")
+
+
+def _keyboard_walk(part: str) -> Check:
+    """The whole tour walked by keys alone, in three parts that each end where the next opens (spec
+    §6 tour): Tab, Shift-Tab and Enter for what a step asks to press, on the page or in the coach,
+    and the layers' own End and Home at a layer's edge for the scroll-driven steps. After every key,
+    focus is on something drawn in the window, never the page's body, and a control a key reached
+    draws its ring."""
+    window_press = '[data-tour="window-press"]'
+    walks = {
+        "ch1": (
+            WAIT_LINK,
+            (
+                *(_tab('[data-tour="start"]'), *_enter()),
+                *_TWICE("End"),
+                *_TWICE("End"),
+                *_TWICE("Home"),
+                *(_back_tab("#topic-1 .topic-open"), *_enter()),
+                *(_tab('#topic-1-dialog [data-tour="dialog-back"]'), *_enter()),
+                *(_back_tab('#topic-3 [data-vote="up"]'), *_enter()),
+                *(_tab('[data-tour="next-back"]'), *_enter()),
+                *(_tab('[data-tour="next"]'), *_enter(1500)),
+            ),
+            f"""
+            await waitFor(() => location.pathname === {json.dumps(SETTINGS_PAGE)},
+              "the demo settings page");
+            await onStep(ADDRESS);
+            """,
+        ),
+        "ch2": (
+            SETTINGS_START,
+            (
+                *(_back_tab("#inbox-copy"), *_enter()),
+                *(_tab(window_press), *_enter(2500)),
+                *(_back_tab(CONFIRM_LINK), *_enter()),
+                *(_tab(window_press), *_enter()),
+                *(_tab(window_press), *_enter()),
+                *(_tab('[data-tour="next"]'), *_enter(1500)),
+            ),
+            f"""
+            await waitFor(() => location.pathname === {json.dumps(PAGE)}, "the issue");
+            await onStep(SOURCE);
+            """,
+        ),
+        "ch3": (
+            SOURCE_START,
+            (
+                *(_back_tab("button.source-mark"), *_enter()),
+                *(_tab('#source-dialog [data-decision="keep"]'), *_enter()),
+                *(_tab('[data-tour="next"]'), *_enter()),
+                *(_tab('[data-tour="tool"][data-tool="claude"]'), *_enter()),
+                *((_tab(window_press), *_enter()) * 4),
+                *(_tab('[data-tour="next"]'), *_enter()),
+                *((_tab('[data-tour="ask"]'), *_enter(600)) * 3),
+                # The last answer's lines come in one by one before the proposal.
+                {"wait": 7000},
+                *(_tab('[data-tour="agree"]'), *_enter(2000)),
+                *(_tab('[data-tour="next"]'), *_enter()),
+            ),
+            "await onStep(END);",
+        ),
+    }
+    start, gestures, arrived = walks[part]
+    return Check(
+        id=f"keyboard-walk-{part}",
+        fixture="en",
+        path=start,
+        focused=True,
+        preload=FOCUS_LOG,
+        act="""
+            await waitFor(() => coachTitle(), "the first step");
+            await sleep(900);
+        """
+        + _FOCUS_LOG_FRESH,
+        gestures=gestures,
+        script=_FOCUS_HELD + arrived,
+        # Chapter 1: the step's title takes no focus, so the pressed button's goes with it. Then:
+        # the page's ring gone from what a key reached.
+        sabotage_preload=(
+            """{
+const focus = HTMLElement.prototype.focus;
+HTMLElement.prototype.focus = function (...args) {
+  if (!this.classList.contains("tour-title")) return focus.apply(this, args);
+};
+}"""
+            if part == "ch1"
+            else NO_RING
+        ),
+    )
+
+
+# The tour's own surfaces: the coach, the pointer's glows and line, the scroll cue, the explainer,
+# the bar in a dialog and a demo link's line.
+_SURFACES = ".tour-coach, .tour-pointer, .tour-cue, .tour-scrim, .tour-dialog-bar, .tour-toast"
+
+
+def _reduced_motion(width: int, height: int) -> Check:
+    """Under reduced motion the coach, the glows, the guide line and the scroll cue hold still on
+    every step of every chapter: no animation runs on them and none of them has a transition or a
+    CSS animation of any length. Walked from the welcome card to the end card."""
+    return Check(
+        id=f"tour-reduced-motion-{width}",
+        fixture="en",
+        path=(WAIT_LINK, SETTINGS_START, SOURCE_START, TOOL_START),
+        width=width,
+        height=height,
+        media=(("prefers-reduced-motion", "reduce"),),
+        act=f"""
+            const SURFACES = {json.dumps(_SURFACES)};
+            ctx.problems = [];
+            ctx.looked = 0;
+            await walkHere(async (step) => {{
+              await sleep(120);
+              ctx.looked++;
+              const moving = document.getAnimations().filter((a) => a.playState === "running"
+                && a.effect?.target?.closest?.(SURFACES));
+              for (const a of moving)
+                ctx.problems.push(`${{step}}: ${{named(a.effect.target)}} animates`);
+              for (const el of $$(SURFACES).flatMap((s) => [s, ...s.querySelectorAll("*")])) {{
+                const style = getComputedStyle(el);
+                const long = (list) => list.split(",").some((d) => parseFloat(d) > 0.01);
+                if (style.transitionProperty !== "none" && long(style.transitionDuration))
+                  ctx.problems.push(`${{step}}: ${{named(el)}} has a transition`);
+                if (style.animationName !== "none" && long(style.animationDuration))
+                  ctx.problems.push(`${{step}}: ${{named(el)}} has a CSS animation`);
+              }}
+            }});
+        """,
+        script="""
+            expect(ctx.looked > 1, `looked at ${ctx.looked} steps`);
+            expect(!ctx.problems.length, [...new Set(ctx.problems)].slice(0, 6).join("; "));
+        """,
+        # The glows ease in by a transition the page's own reduced-motion rule does not reach.
+        sabotage_preload=ruled(".tour-glow, .tour-cue { transition: opacity 400ms !important; }"),
+    )
+
+
+# The most the first screen of a demo page may transfer, gzipped: the page, tour.css, the entry
+# module and every module and catalog it loads up front, fonts excluded (a browser keeps them).
+# grade A: a waiting reader's first look at the tour, on a phone's connection, within about a
+# second; the pages weigh 80-100 kB today, which leaves room for words and a fix, not a second app.
+FIRST_SCREEN_GZIP_BUDGET = 120_000
+
+
+def _first_screen(fixture: TourFixture) -> tuple[int, list[str]]:
+    """What the fixture served for the first screen, gzipped (level 9, as `--weight`), and each
+    file's share; the fonts are not counted."""
+    sizes = [
+        (path, len(gzip.compress(body, 9)))
+        for path, kind, body in fixture.served
+        if not kind.startswith("font/")
+    ]
+    return sum(size for _, size in sizes), [f"{path} {size}" for path, size in sizes]
+
+
+def _over_budget(fixture: TourFixture) -> str | None:
+    total, parts = _first_screen(fixture)
+    if total > FIRST_SCREEN_GZIP_BUDGET:
+        return (
+            f"the first screen is {total} bytes gzipped, over {FIRST_SCREEN_GZIP_BUDGET}: {parts}"
+        )
+    return None
+
+
+def _transfer_budget(kind: str, page: str) -> Check:
+    """The first screen of a demo page, as the browser asked for it and the Worker's stand-in served
+    it: within FIRST_SCREEN_GZIP_BUDGET gzipped."""
+    settings = page == SETTINGS_PAGE
+    return Check(
+        id=f"transfer-budget-{'tour-settings' if settings else 'tour'}"
+        + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=SETTINGS_START if settings else WAIT_LINK,
+        act=f"""
+            await onStep({"ADDRESS" if settings else "WELCOME"});
+            await sleep(600);
+        """,
+        script="expect(coachTitle(), 'no step shows');",
+        # The page asks for five more copies of the largest script up front.
+        sabotage="""
+            for (let n = 0; n < 5; n++) document.head.append(Object.assign(
+              document.createElement("link"),
+              { rel: "preload", as: "script", href: `/static/onboarding.js?copy=${n}` }));
+            await sleep(800);
+        """,
+        receipt=_over_budget,
+    )
+
+
+def _ch1_line_crosses_nothing(kind: str) -> Check:
+    """At 1440 every chapter 1 line, from the coach's column to a layer's example, the card to open
+    and the ↑ to vote with, runs over no word and no control on its way."""
+    check = _ch2_line_crosses_nothing(kind)
+    return replace(
+        check,
+        id="ch1-line-crosses-nothing-1440" + ("" if kind == "en" else f"-{kind}"),
+        path=WAIT_LINK,
+    )
+
+
+def _ch1_line_left_margin(kind: str) -> Check:
+    """On a phone every chapter 1 line climbs the window's left margin, left of the page's content,
+    and runs over no word and no control on its way."""
+    check = _ch2_line_left_margin(kind)
+    return replace(
+        check,
+        id="ch1-line-left-margin-390" + ("" if kind == "en" else f"-{kind}"),
+        path=WAIT_LINK,
+    )
+
+
+def _chapter_label_one_line(kind: str, width: int) -> Check:
+    """On a phone each chapter's label in the coach's head is on one line of its own, beside `N / M`
+    and `Leave tour`: a step of each chapter, and each chapter's done card."""
+    return Check(
+        id=f"tour-chapter-label-one-line-{width}" + ("" if kind == "en" else f"-{kind}"),
+        fixture=kind,
+        path=(
+            f"{PAGE}?step=stories&from=wait",
+            f"{PAGE}?step=done&from=wait",
+            SETTINGS_START,
+            SOURCE_START,
+            f"{PAGE}?step=nl-done&decision=keep&from=wait",
+            TOOL_START,
+        ),
+        width=width,
+        height=844,
+        act="""
+            await waitFor(() => coachTitle(), "a step");
+            await sleep(300);
+        """,
+        script="""
+            const head = $(".tour-head", coach());
+            const label = head.firstElementChild;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const lines = new Set([...range.getClientRects()].filter((r) => r.width > 0)
+              .map((r) => Math.round(r.top))).size;
+            expect(lines === 1, `"${label.textContent}" is on ${lines} lines`);
+            expect(label.scrollWidth <= label.clientWidth + 1, `"${label.textContent}" is cut`);
+            const kids = [...head.children].map((c) => c.getBoundingClientRect());
+            expect(kids.every((r) => r.top < kids[0].bottom),
+              "the coach's head breaks onto a second line");
+        """,
+        # The label held to the width of its first word.
+        sabotage=restyled(".tour-head .label:first-child", {"max-width": "5em"}),
+    )
+
+
 CHECKS = [
     Check(
         id="tour-skeleton-walk",
@@ -2737,6 +3317,14 @@ CHECKS = [
     _replay_ends("settings-inbox"),
     _replay_ends("settings-ai-tools"),
     _demo_settings_has_no_replay(),
+    *(_by_step(kind, chapter) for kind in KINDS for chapter in ("ch1", "ch2", "ch3")),
+    *(_nothing_cut(kind, chapter) for kind in KINDS for chapter in ("ch1", "ch2", "ch3")),
+    *(_chapter_label_one_line(kind, width) for kind in KINDS for width in (375, 390)),
+    *(_keyboard_walk(part) for part in ("ch1", "ch2", "ch3")),
+    *(_reduced_motion(width, height) for width, height in ((1440, 900), (390, 844))),
+    *(_transfer_budget(kind, page) for kind in KINDS for page in (PAGE, SETTINGS_PAGE)),
+    *(_ch1_line_crosses_nothing(kind) for kind in KINDS),
+    *(_ch1_line_left_margin(kind) for kind in KINDS),
     Check(
         id="focus-on-step-title-no-ring",
         fixture="en",
@@ -2786,8 +3374,9 @@ def weight() -> list[tuple[str, int, int, int]]:
                 parent = path.rsplit("/", 1)[0]
                 queue += [
                     f"{parent}/{name.removeprefix('./')}"
+                    # `import ... from "./x.js"` and a bare `import "./x.js"`, both up front.
                     for name in re.findall(
-                        r"""^\s*import\b[^;]*?\bfrom\s+["'](\./[^"']+)["']""",
+                        r"""^\s*import\s+(?:[^;]*?\bfrom\s+)?["'](\./[^"']+)["']""",
                         FILES[path]["body"],
                         re.MULTILINE,
                     )

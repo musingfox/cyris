@@ -1086,6 +1086,56 @@ def test_tour_motion_outside_its_script_is_reported(css: str, js: str, reported:
     assert len(_tour_motion_off_script(css, script)) == reported
 
 
+# A phone's media query: up to the spec's one breakpoint (§2), as `max-width` or a range, in whole
+# or fractional pixels.
+_PHONE_QUERY = re.compile(r"@media\b[^|]*\((?:max-width:\s*|width\s*<=?\s*)(\d+(?:\.\d+)?)px\)")
+_HIDDEN = ("display: none", "visibility: hidden")
+_CLIPPED = re.compile(r"overflow(?:-[xy])?: (?:hidden|clip)\b")
+
+
+def _hidden_on_a_phone(css: str) -> list[str]:
+    """Each rule in a phone's media query that hides what it styles, or caps its height and hides
+    what overflows it in the same rule, as `selector: declaration`. A cap whose body scrolls is the
+    coach's and the explainer's, and its clip is set outside the phone's query."""
+    found = []
+    for key, declarations in parse_style_block(f"<style>{css}</style>").items():
+        query = _PHONE_QUERY.match(key)
+        if not query or float(query[1]) > 720:
+            continue
+        found += [f"{key}: {d}" for d in declarations if d.startswith(_HIDDEN)]
+        clips = [d for d in declarations if _CLIPPED.match(d)]
+        if clips and any(d.startswith("max-height:") for d in declarations):
+            found += [f"{key}: {d}" for d in clips]
+    return found
+
+
+def test_the_tour_hides_nothing_on_a_phone() -> None:
+    # Spec §6 tour, at 390px: what does not fit scrolls in its panel; the tour probe's
+    # tour-nothing-cut-390-* holds what a phone shows.
+    assert _hidden_on_a_phone(_source("tour.css")) == []
+
+
+@pytest.mark.parametrize(
+    ("css", "reported"),
+    [
+        ("@media (max-width: 720px){.x{display:none}}", 1),
+        ("@media (max-width: 720px){.x{visibility:hidden}}", 1),
+        ("@media (max-width: 720px){.x{max-height:60dvh;overflow:hidden}}", 1),
+        ("@media (max-width: 720px){.x{max-height:60dvh;overflow-y:clip}}", 1),
+        ("@media (max-width: 720px){.x{max-height:60dvh}}", 0),
+        ("@media (max-width: 720px){.x{overflow:hidden}}", 0),
+        (".x{max-height:60dvh;overflow:clip;display:none}", 0),
+        ("@media (min-width: 721px){.x{display:none}}", 0),
+        ("@media (max-width: 720px){.x{display:none !important}}", 1),
+        ("@media (max-width: 719.98px){.x{visibility:hidden}}", 1),
+        ("@media (width < 720px){.x{display:none}}", 1),
+        ("@media (width <= 720px){.x{max-height:60dvh;overflow:clip}}", 1),
+    ],
+)
+def test_a_tour_rule_that_hides_on_a_phone_is_reported(css: str, reported: int) -> None:
+    assert len(_hidden_on_a_phone(css)) == reported
+
+
 # Who may use an AI tool is each tool's rule, which changes outside Cyris (owner, 2026-12-12): no
 # line the tour shows says it. The words that would are data beside this file.
 WHO_MAY_USE = json.loads((Path(__file__).with_name("tour_who_may_use_words.json")).read_text())
