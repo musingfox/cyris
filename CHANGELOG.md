@@ -13,8 +13,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sign-in and consent in the words Cyris's screen uses, then asks three questions one at a time:
   what is worth reading in this issue, what they read on a subject before, and new sources like it.
   Each answer names the MCP tool it used and lights the Topics cards it cites on the page; the last
-  proposes two feeds, and `Agree` or `Not now` is answered in the window alone, kept in the page's
-  memory. The end card, `You're ready`, goes back to the waiting page (or to settings, when the
+  proposes two feeds, and `Yes, add them` or `Not now` is answered in the window alone, kept in the
+  page's memory. The end card, `You're ready`, goes back to the waiting page (or to settings, when the
   tour was opened there, its sentence then saying nothing of a first issue), and `Connect my AI
   tool` opens `/settings#ai-tools`. No line of the tour says who may use a tool; a test reads both
   catalogs for tier names, plan, paying, subscription and region words.

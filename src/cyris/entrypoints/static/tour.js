@@ -15,8 +15,8 @@
 // on the issue (ADR-0050). Chapter 3 shows the reader's own AI tool using Cyris, all of it in a
 // simulated window in the coach: a tool picked, its connecting pressed through, then three
 // questions whose answers light the items they cite, ending in a proposal of sources. Nothing in
-// it connects or adds anything, and it sends no request: `Agree` lives in this script's memory for
-// the page's life.
+// it connects or adds anything, and it sends no request: `Yes, add them` lives in this script's
+// memory for the page's life.
 // The end card goes back where the tour was opened, or to the real AI tools settings.
 import { t } from "./i18n.js";
 import { BEND, DOT_R, GAP, REACH, endBox, glowBox, overlaps, pathOf, route } from "./tour_route.js";
@@ -109,7 +109,7 @@ const QUESTION = {
   sources: () => t("tour.ch3_ask_sources"),
 };
 // The MCP tool each answer is made with (hosted_mcp.js, hosted_mcp_search.js, hosted_mcp_sources.js),
-// and the one `Agree` would call. Nothing calls them: the tour sends no request.
+// and the one `Yes, add them` would call. Nothing calls them: the tour sends no request.
 const CALLS = { digest: "get_digest", history: "search_articles", sources: "list_sources" };
 const ADD_CALL = "add_sources";
 // The path a tool connects to, on the page's own origin (hosted_mcp.js; static/agent_tools.js `url`).
@@ -734,7 +734,7 @@ export function startTour() {
   // buttons connect and add nothing. Its screens are pressed through one at a time, each by its one
   // lit button, Cyris's own sign-in and consent in the words Cyris's screen uses (`oauth.*`,
   // hosted_oauth.js). The chat asks one question at a time, each answer lighting on the page the
-  // items it cites; the last ends in a proposal of sources, `Agree` or `Not now`, answered in the
+  // items it cites; the last ends in a proposal of sources, `Yes, add them` or `Not now`, answered in the
   // window alone.
   const toolOf = (params) => (Object.hasOwn(TOOLS, params.get("tool")) ? params.get("tool") : Object.keys(TOOLS)[0]);
   // A tool as a sentence names it: `Another AI tool` is `your AI tool` there. A catalog spaces a name
@@ -960,8 +960,7 @@ export function startTour() {
       const cites = words.cites ?? [];
       beats.push(
         say(el("div", { class: "tour-cites" }, cites.map((c) => cite(c.topic, c.why)))),
-        [0, () => light(cites.map((c) => c.topic))],
-        say(el("p", { class: "small" }, words.tail ?? "")));
+        [0, () => light(cites.map((c) => c.topic))]);
     } else if (key === "history") {
       beats.push(...(words.rows ?? []).map((row) => say(el("div", { class: "tour-past" },
         el("span", { class: "label" }, row.issue), el("b", {}, row.title), el("span", { class: "small" }, row.source)))));
@@ -979,7 +978,7 @@ export function startTour() {
     if (instant) beats.forEach(([, run]) => run());
     else sequence(beats);
   }
-  // The proposal answered, in the window: `Agree` adds in the demo only and says so; `Not now` adds
+  // The proposal answered, in the window: `Yes, add them` adds in the demo only and says so; `Not now` adds
   // nothing and says that. Either is kept in `chat` alone; nothing is sent and nothing is stored.
   function decide(agreed) {
     if (chat.decided) return;
@@ -1133,7 +1132,10 @@ export function startTour() {
       clear: () => {
         const { explained, control } = STEPS["nl-gmail"].point({ gmail: new URLSearchParams(location.search).get("gmail") });
         const pressed = $(control);
-        return [$(explained), pressed?.closest("[data-confirm-block]"), pressed].filter((node) => node && !coach.contains(node));
+        const page = [$(explained), pressed?.closest("[data-confirm-block]")].filter((node) => node && !coach.contains(node));
+        // The verification's link is the page's, drawn late once the mail is read: kept last even
+        // before it is there, so the step waits for it and then puts it in view.
+        return pressed && coach.contains(pressed) ? page : [...page, pressed];
       },
     },
     // The decision is the issue's (ADR-0050): the card says so and goes there.

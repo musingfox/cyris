@@ -16,8 +16,8 @@ state on a reload, and writes nothing: no token on its page, every save answered
 words, no clipboard, store or cookie written, and the confirmation link opening nothing; that
 chapter 3 presses through a tool's connecting one screen at a time, each labelled as a demo, asks
 one question at a time, lights the items each answer cites, fits a phone's sheet, and sends and
-stores nothing on Agree or on Not now; and that the end card's primary goes back where the tour was
-opened and its `Connect my AI tool` to the settings page's AI tools. This serves
+stores nothing on `Yes, add them` or on `Not now`; and that the end card's primary goes back where
+the tour was opened and its `Connect my AI tool` to the settings page's AI tools. This serves
 the committed `workers/app/src/tour.build.json` pages, with the policy and the Feedback link the
 hosted Worker gives them and, on the settings page, the Gmail mail as the Worker's own `mailView`
 reads it (run under Node), and the `/static/` files of the committed builds, in-process, and keeps
@@ -1946,10 +1946,16 @@ def _ch2_reload_mid_gmail() -> Check:
         fixture="en",
         path=f"{SETTINGS_PAGE}?step=nl-gmail&gmail=verify&from=wait#inbox",
         reload=True,
+        # The mail is drawn far down the Inbox and the step then scrolls its link into view,
+        # smoothly: the link is lit only once it is in view, clear of the coach, which on a loaded
+        # machine takes longer than any fixed pause. Waited for, not timed out on: the script says
+        # what is lit when it never is.
         act="""
             await onStep(GMAIL);
             await waitFor(() => shown($(CONFIRM)), "the verification mail", 5000);
-            await sleep(500);
+            await waitFor(() => $$('[data-tour="glow-control"]').filter(shown)
+              .some((g) => g.tourTarget === confirmLink()), "the confirmation link lit", 5000)
+              .catch(() => {});
         """,
         script="""
             expect(gmailState() === "verify", location.search);
@@ -2085,8 +2091,8 @@ def _ch3_connect_walk() -> Check:
 
 def _ch3_one_question() -> Check:
     """The chat asks one question at a time: the window's foot offers the next question alone,
-    then, once the third is answered, Agree and Not now alone; each answer names the MCP tool it
-    used, and lights on the page the Topics cards it cites."""
+    then, once the third is answered, `Yes, add them` and `Not now` alone; each answer names the MCP
+    tool it used, and lights on the page the Topics cards it cites."""
     return Check(
         id="ch3-chat-one-question-at-a-time",
         fixture="en",
