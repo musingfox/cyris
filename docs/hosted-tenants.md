@@ -1614,6 +1614,9 @@ To check it in a browser, on the trial, after a deploy that built the page:
    row with `status` `ok`.
 7. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
    `READER_URL/onboarding#first-issue` goes to the issue.
+   On `READER_URL/settings`, `重看整個導覽` sits under the heading and opens the tour at its welcome
+   card; `重播：轉寄電子報` in 收件匣 and `重播：用你的 AI 工具` in AI 工具 each open one chapter, and
+   Leave tour (離開導覽) goes back to that category. `READER_URL/tour/settings` shows none of the three.
 8. As another new reader, on Sources press Discover from my AI tool, choose one, connect
    it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Gemini on the
    web, Gemini CLI, Grok on the web, Grok Bot, Grok Build and Another AI tool. The two CLIs' lines are

@@ -740,6 +740,38 @@ describe("the end card opened from the settings page", () => {
   });
 });
 
+describe("a chapter replayed from a settings category", () => {
+  it("ends chapter 2 on its done card, whose one button goes back, in place of the next chapter", async () => {
+    await open("/tour?step=nl-done&decision=keep&from=settings-inbox");
+    expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["back", word("tour.end_back_settings")]]);
+    expect(coach().textContent).not.toContain(word("tour.ch2_done_next"));
+  });
+
+  it("ends chapter 3 on the end card, its one way back to AI tools and no second link to it", async () => {
+    await open("/tour?step=end&from=settings-ai-tools");
+    expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["back", word("tour.end_back_settings")]]);
+    expect(coach().textContent).toContain(word("tour.end_body_settings"));
+    expect($('[data-tour="connect"]', coach())).toBeNull();
+  });
+
+  // The address is the reader's to type: a `from` that is no entry of BACK, or one every object
+  // has (`__proto__`, `toString`), is the waiting page's, as no `from` is.
+  it.each(["__proto__", "toString", "constructor", "nonsense", "settings-"])("takes from=%s for the waiting page's way back", async (junk) => {
+    await open(`/tour?step=end&from=${junk}`);
+    expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["back", word("tour.end_back")]]);
+    expect(coach().textContent).toContain(word("tour.end_body"));
+    expect(coach().textContent).not.toContain(word("tour.end_body_settings"));
+    // The address the tour keeps names the waiting page's `from`, so a reload and the next step
+    // carry it, and Leave tour goes where BACK has it.
+    expect(new URLSearchParams(location.search).get("from")).toBe("wait");
+  });
+
+  it("keeps the whole tour's chapter 2 going on to chapter 3", async () => {
+    await open("/tour?step=nl-done&decision=keep&from=settings");
+    expect(forward().map((b) => [b.dataset.tour, b.textContent])).toEqual([["next", word("tour.ch2_done_next")]]);
+  });
+});
+
 // Every write the demo settings page's own scripts can send, read from those scripts as the page
 // loads them (its entry's module closure in the build), not listed by hand: each call of the
 // page's writers, `post(url, body, method)` and `writeSource(url, method, …)`, and each `fetch`

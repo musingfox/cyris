@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The hosted settings page offers the tour again: `Take the whole tour again` under its heading, and
+  in the Inbox and AI tools heads `Replay: forward newsletters` and `Replay: use your AI tool`, one
+  small secondary button each. A chapter stops at its own end, and Leave tour, Esc and the end card's
+  way back return to the category that replayed it (`/settings#inbox`, `/settings#ai-tools`); the
+  whole tour returns to the settings page. A local or cloud page, and the demo settings page, have
+  none.
 - The tour's chapter 3 shows the reader's own AI tool using Cyris, in a `Demo screen` window in the
   coach that connects nothing, adds nothing and sends no request. The reader picks Claude, ChatGPT,
   Gemini, Grok or another tool, presses through its connecting one screen at a time, Cyris's own

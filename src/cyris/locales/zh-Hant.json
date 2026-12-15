@@ -1143,6 +1143,9 @@
     "source": "The models the next run calls, and how it uses your votes."
   },
   "settings.nav_label": {"text": "設定分類", "source": "Settings sections"},
+  "settings.replay_all": {"text": "重看整個導覽", "source": "Take the whole tour again"},
+  "settings.replay_inbox": {"text": "重播：轉寄電子報", "source": "Replay: forward newsletters"},
+  "settings.replay_ai_tools": {"text": "重播：用你的 AI 工具", "source": "Replay: use your AI tool"},
   "settings.new_source": {"text": "新增來源", "source": "New source"},
   "settings.new_topic": {"text": "新增主題", "source": "New topic"},
   "settings.no_key_needed": {"text": "不需要金鑰", "source": "No key needed"},
