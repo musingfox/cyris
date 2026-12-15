@@ -13,6 +13,11 @@ decision-makers: "the owner"
 > Superseded in part by [ADR-0098](0098-the-tours-gmail-verification-mail-names-gmails-own-sender-and-link-host.md)
 > (2026-12-14). The demo's Gmail verification mail names Gmail's own sender and a `vf-` link on
 > `google.com`, so the Inbox draws its `Confirmation link`; every other URL stays under `.invalid`.
+>
+> Superseded in part by [ADR-0100](0100-the-tours-inbox-shows-the-readers-own-newsletter-address.md)
+> (2026-12-15). The demo settings page's Inbox shows the reader's own newsletter address, read by
+> the Worker as it serves the page, and Copy gives it to them; a reader with none sees the invented
+> one, as before.
 
 ## Context and Problem Statement
 
