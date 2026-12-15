@@ -371,8 +371,8 @@ Output is the HTML digest and its raw companion page on Cloudflare Pages, then a
 Discord and, when a recipient is set, by mail. **A lost notification does not fail the run**;
 `run_summary` records each channel's outcome. A hosted run sends no notification itself: it lays
 its issue's mail out with the same code, without the run's cost, and stores it in the tenant's own
-database, and the hosted Worker mails it to the tenant's members once the run is recorded done; the
-container holds nothing that sends and names no recipient
+database, and the hosted Worker mails it to the tenant's members once the run is recorded done,
+once for each issue (ADR-0099); the container holds nothing that sends and names no recipient
 ([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). **An issue whose publish failed is not digested
 again**: every non-dry run first publishes each stored issue the site lacks, which is also how a
 restored hosted tenant gets back the older pages its export left out (ADR-0066). A run stores its
@@ -437,7 +437,11 @@ operator's audit log is a table of that registry, `audit_log`, created by `AUDIT
 written before the route acts, kept `AUDIT_KEPT_DAYS` days and exported with the registry in the
 daily backup; no route changes a row, and `/query` reaches only a tenant's own object
 ([ADR-0056](decisions/0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)).
-Workers Logs below is not that record. Each tenant's MCP token is a row of the registry's
+Workers Logs below is not that record. Each issue's mail has a delivery row in the registry's
+`issue_mails`, claimed before the first send, which holds no address and outlives the tenant's
+deletion
+([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).
+Each tenant's MCP token is a row of the registry's
 `mcp_tokens`, the token's SHA-256 and whether it manages sources (ADR-0076) alone: the token itself is in no table, log or export, and the
 tenant's deletion removes the row
 ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)). The article

@@ -521,7 +521,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "inbound_addresses", "invites", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
@@ -784,7 +784,7 @@ describe("the registry's deletion of a tenant", () => {
   const TENANT_RUN = { getByName: () => ({ startRun: async () => ({ started: true }) }) };
   const ISSUE = { period: "morning", date: "2026-11-18", origin: "operator" };
   const GONE = ["invites", "sessions", "sign_in_asks", "account_links", "inbound_addresses", "spend_reports", "mcp_tokens", "connection_stamps", "members"];
-  const KEPT = ["runs", "spend_rollup", "audit_log"];
+  const KEPT = ["runs", "issue_mails", "spend_rollup", "audit_log"];
   const rowsOf = (registry, table, tenant) =>
     registry.ctx.storage.sql.exec(`SELECT * FROM ${table} WHERE tenant_id = ?`, tenant).toArray();
   const counts = (registry, tables, tenant) => Object.fromEntries(tables.map((table) => [table, rowsOf(registry, table, tenant).length]));
@@ -807,6 +807,7 @@ describe("the registry's deletion of a tenant", () => {
       registry.issueMcpToken(tenant, tenant[0].repeat(64).replace(/[^a-f]/g, "c"), { now: AT });
       registry.addSpend(tenant, { report_id: "0123456789abcdef0123456789abcdef", llm_usd: 0.25 }, { now: AT });
       registry.recordAccess({ identity: "operator", tenant, method: "GET", path: `/hosted/tenants/${tenant}/report` }, { now: AT });
+      registry.claimIssueMail(tenant, ISSUE, { now: AT });
       await registry.queueRun(tenant, ISSUE, { now: AT });
       await drainAlarms(registry);
       const [run] = registry.runs(tenant);
@@ -826,7 +827,7 @@ describe("the registry's deletion of a tenant", () => {
     expect(answer).toEqual({ tenant: registry.tenant("alpha"), deleted: one });
     expect(answer.tenant).toMatchObject({ id: "alpha", status: "deleted", created_at: STAMP, updated_at: "2026-11-18T06:01:00+00:00" });
     expect(counts(registry, GONE, "alpha")).toEqual(Object.fromEntries(GONE.map((table) => [table, 0])));
-    expect(counts(registry, KEPT, "alpha")).toEqual({ runs: 1, spend_rollup: 1, audit_log: 1 });
+    expect(counts(registry, KEPT, "alpha")).toEqual({ runs: 1, issue_mails: 1, spend_rollup: 1, audit_log: 1 });
     // What is kept names the tenant by its id and holds no reader's address.
     for (const table of ["tenants", ...KEPT]) {
       expect(JSON.stringify(registry.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray()), table).not.toContain("ana@");

@@ -676,10 +676,17 @@ name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars,
 waiting page promises the mail by the same check (`receivesIssueMail` in `hosted_issue_mail.js`),
 so it tells the pilot's tenant alone that an email will come. Its domain must
 be onboarded to Email Sending with Email preview off, so Cloudflare keeps no copy of a reader's
-issue. The mail has no unsubscribe line, and a rerun of a done issue mails it again. It prints nothing
+issue. The mail has no unsubscribe line. An issue is mailed once: the registry's `issue_mails` row for its
+date and period is claimed before the first send, so a later run of it sends nothing once the mail
+was accepted for a reader or its send may be in progress or was cut off, and only an issue whose
+every send failed is mailed by a later run of it
+([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).
+An issue mailed before that record existed has none, so a rerun of it mails it once more. The mail
+prints nothing
 about the run's LLM: no tokens, calls or cost, and no pointer to a provider or key. Each issue
 leaves one `issue mail` line in the Worker's logs with the tenant, the issue, the outcome (`sent`,
-`failed` with the error's code, or `skipped` with `no_mail_body`, `no_reader` or `no_sender`), the
+`failed` with the error's code, or `skipped` with `no_mail_body`, `no_reader`, `no_sender` or
+`already_mailed`), the
 milliseconds to read the stored mail and to send each message, and the mail's size in bytes. It
 names no address.
 
@@ -1427,7 +1434,10 @@ A deleted tenant stays deleted (*What the Worker refuses*), and its id is never 
 The registry keeps the tenant's row, as `deleted`, its schedule with it, its `runs`, its AI spend
 and its audit log rows under its id, which the policy lists as what remains; the deletion's two
 requests are rows of that log, each written before it acts. None of them holds an email address, as
-long as the id was not made from the reader's name or address (above). The command does not touch
+long as the id was not made from the reader's name or address (above). It also keeps the tenant's
+`issue_mails` rows, which issue was mailed and how it ended, with no address; the policy does not name
+them yet ([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).
+The command does not touch
 R2: the deleted rows leave the backups as each day's export expires, `backup_days` days after upload
 by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours` hours, so
 about a day more. It prints the key of the tenant's last export, the date it expires, and the day R2
@@ -2230,7 +2240,8 @@ with them. Its export is the record of what to re-enter. Read it with `backup_to
   second is refused (ADR-0060).
 
 What cannot be re-entered: sessions, sign-in links, MCP tokens, AI tools' connections, the vote key,
-spend and the audit log. Readers sign in again, connect their AI tools again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
+spend, the audit log and the `issue_mails` rows, so an issue mailed before the loss may be mailed
+again by a rerun of it. Readers sign in again, connect their AI tools again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
 address cannot be set either, only rotated to a new one, so each newsletter's sender must be
 told the new address (step 9).
 

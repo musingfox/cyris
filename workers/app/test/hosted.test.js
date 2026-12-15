@@ -739,6 +739,48 @@ describe("a queued run's end reaches the operator once, from the run queue or th
     }
   });
 
+  // The same issue runs twice through the real run object and registry, both exiting 0; `second`
+  // is the mail the second run leaves in the tenant's database (null: none stored by it).
+  async function mailedTwice({ first, second }) {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { container, ctx, env, registry } = await queuedRun();
+    const sent = [];
+    env.TENANT_DB = namespace();
+    env[HOSTED_ISSUE_MAIL_FROM] = "digest@cyris.example";
+    env[HOSTED_ISSUE_MAIL_PILOT_TENANT] = "alpha";
+    env.ISSUE_MAIL = { send: async (message) => sent.push(message.subject) };
+    await registry.invite("alpha", "reader@mail.example");
+    const db = env.TENANT_DB.getByName("alpha");
+    db.query(SCHEMA_SQL);
+    db.query(HOSTED_SCHEMA_SQL);
+    const store = (subject) =>
+      db.query("INSERT OR REPLACE INTO digest_mails (date, period, subject, text, html) VALUES (?, ?, ?, ?, ?)", [morning.date, morning.period, subject, "t", "<p>h</p>"]);
+    const exits = [];
+    container.monitor = () => new Promise((resolve) => exits.push(resolve));
+    for (const [index, subject] of [first, second].entries()) {
+      if (subject) store(subject);
+      await registry.queueRun("alpha", morning);
+      await drainAlarms(registry);
+      container.running = false;
+      exits[index]();
+      await Promise.allSettled(ctx.waited);
+    }
+    expect(registry.runs("alpha").map((run) => run.state)).toEqual(["done", "done"]);
+    return sent;
+  }
+
+  it("mails an issue once when its second run exits 0 and stores no new mail", async () => {
+    expect(await mailedTwice({ first: "first", second: null })).toEqual(["first"]);
+  });
+
+  it("mails an issue once when its second run stores a different mail", async () => {
+    expect(await mailedTwice({ first: "first", second: "newer" })).toEqual(["first"]);
+  });
+
+  it("mails an issue once when its first run stored no mail and its second did", async () => {
+    expect(await mailedTwice({ first: null, second: "second" })).toEqual(["second"]);
+  });
+
   it("reports the run its start ran from an object restarted mid-run, which adopts the container", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const { container, ctx, env, registry } = await queuedRun();
