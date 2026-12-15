@@ -40,7 +40,8 @@ This supersedes ADR-0034's and ADR-0062's "the operator issues a tenant's addres
 both stands.
 
 * Every path on which the registry inserts a tenant row issues an address with it, through the same
-  code as a rotation (`rotateInboundAddress`; no second way to make an address), in the same
+  insert a rotation uses (`#insertAddress`, shared with `rotateInboundAddress`; no second way to
+  make an address), in the same
   synchronous turn, so the row and the address commit together. Today those paths are `register`,
   for an id the registry does not hold (the operator's seed tenants), and the first sign-in of an
   address invited with no tenant (`#bindInvited`).
