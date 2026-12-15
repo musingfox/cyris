@@ -1599,13 +1599,19 @@ To check it in a browser, on the trial, after a deploy that built the page:
    Traditional Chinese, a `示範` pill after its date and the coach bottom right; press 開始, scroll past
    the end of 專題 until 主題 shows, past the end of 主題 until 消息 shows, and up past the top of 消息
    back to 主題; open 「颱風過後，山區道路搶修進度」 and press 返回 in its bar; press ↑ on
-   「圖書館延長夜間開放，都是誰在用」: 下一期 shows ↑ and ↓, ↑ marked 你按的. Press 回到這一期, then
+   「圖書館延長夜間開放，都是誰在用」: 投票會這樣改排序 shows ↑ and ↓, ↑ marked 你按的. Press 回到這一期, then
    下一章：轉寄電子報: `READER_URL/tour/settings?step=nl-address&from=wait#inbox` shows 收件匣 with
    `reader-7f3k@inbox.cyris.invalid`, not the tenant's own address. Press 複製, then in the coach's
    示範畫面 window Add a forwarding address: Gmail's verification mail appears under 待讀的信; press
-   its 確認連結 (nothing opens), then Create filter and Forward it, then 回到精選. On the issue press
-   新來源 on 「小出版社怎麼選書：一位編輯的週記」 and 保留 in its dialog; then 下一章：用你的 AI 工具,
-   the next card's one button, then 回到等待頁:
+   its 確認連結 (nothing opens), then Create filter and Forward it, then 回到這一期. On the issue press
+   新來源 on 「小出版社怎麼選書：一位編輯的週記」 and 保留 in its dialog; then 下一章：用你的 AI 工具:
+   選你的 AI 工具 offers Claude, ChatGPT, Gemini, Grok and 其他 AI 工具. Press Claude, then in its
+   示範畫面 window Continue, Add, Connect and 允許, then 下一步：問問看. Ask 這一期有什麼值得看？,
+   之前看過哪些談這個主題的？ and 幫我找這類的新來源, each offered alone once the one before is
+   asked: each answer names the Cyris tool it used after 使用 Cyris： and lights the 主題 cards it
+   cites. Press 好，加入: the window says 只在示範中加入：你的精選沒有新增來源。, and nothing is added
+   to Settings' Sources. Press 下一步：看結尾: the end card, 你可以開始了, offers 回到剛才的頁面 and
+   連接我的 AI 工具. Press 回到剛才的頁面:
    the browser is back on the waiting page, at `READER_URL/onboarding#first-issue` with no `?from`.
    Open `READER_URL/` in a new tab: it shows the same page. Within about five minutes the new tab
    goes to `READER_URL/<YYYYMMDD>-1` by itself, while the tab the tour came back to stays, reads
@@ -1615,8 +1621,14 @@ To check it in a browser, on the trial, after a deploy that built the page:
 7. `READER_URL/` now shows the first issue, Settings lists the picks under Sources, and
    `READER_URL/onboarding#first-issue` goes to the issue.
    On `READER_URL/settings`, `重看整個導覽` sits under the heading and opens the tour at its welcome
-   card; `重播：轉寄電子報` in 收件匣 and `重播：用你的 AI 工具` in AI 工具 each open one chapter, and
-   Leave tour (離開導覽) goes back to that category. `READER_URL/tour/settings` shows none of the three.
+   card, `READER_URL/tour?step=welcome&from=settings`; its Leave tour (離開導覽) goes back to
+   `READER_URL/settings`, at the page's top. `重播：轉寄電子報` in 收件匣 opens chapter 2 at
+   `READER_URL/tour/settings?step=nl-address&from=settings-inbox#inbox`; its 離開導覽 goes back to
+   `READER_URL/settings#inbox`, and so does its done card's one button, 回到設定, in place of
+   下一章：用你的 AI 工具. `重播：用你的 AI 工具` in AI 工具 opens chapter 3 at 選你的 AI 工具,
+   `READER_URL/tour?step=ai-tool&from=settings-ai-tools`; its 離開導覽, and its end card's 回到設定,
+   go back to `READER_URL/settings#ai-tools`, and that end card offers no 連接我的 AI 工具. Esc does
+   what 離開導覽 does in each. `READER_URL/tour/settings` shows none of the three.
 8. As another new reader, on Sources press Discover from my AI tool, choose one, connect
    it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Gemini on the
    web, Gemini CLI, Grok on the web, Grok Bot, Grok Build and Another AI tool. The two CLIs' lines are
@@ -1655,8 +1667,16 @@ To check it in a browser, on the trial, after a deploy that built the page:
    A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
    (a tool with no `link` shows no Open button). When it has added the feeds, the dialog lists them
    within a few seconds; Confirm opens First issue.
-9. In the browser's console, no script, style or fetch of the page, or of the tour's page, was
-   refused by its policy.
+9. In the browser's console, on the wizard and on each of the tour's pages (`READER_URL/tour` and
+   `READER_URL/tour/settings`, at each step above), no style or fetch was refused by its policy, no
+   error came from the page's own scripts, and no script was blocked other than Cloudflare's
+   injected Web Analytics beacon (`static.cloudflareinsights.com`), a zone setting: the pages'
+   policy names no host of Cloudflare's, and this repo does not add one.
+10. Steps 6 and 7 once more in Safari and in Firefox, which the tour probe does not drive: at a
+   390px-wide window the coach is a sheet over the window's foot, its head (the chapter, `N / M`
+   and 離開導覽) on one line and nothing in it cut; and, from the welcome card, with the keyboard
+   alone (Tab, Shift-Tab, Enter, and End or Home at a layer's edge, twice, for 專題, 主題 and 消息),
+   the walk reaches the end card with a ring on every control that takes focus.
 
 ### The reader's settings page
 

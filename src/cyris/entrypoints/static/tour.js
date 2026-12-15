@@ -67,6 +67,11 @@ const BEAT_MS = 900;
 const TYPE_MS = 28;
 // How far clear of the site bar, the dock and the sheet a step keeps its target: the page's --s-4.
 const CLEAR = 16;
+// The keys that scroll a page, as a browser takes them: by pixels, by a share of the window, or to
+// an end; and what in the coach takes a key as its own.
+// grade A: an arrow's step and a page's share as Chromium scrolls them, so the page moves as it would.
+const SCROLL_KEYS = { ArrowDown: 40, ArrowUp: -40, PageDown: 0.875, PageUp: -0.875, " ": 0.875, "Shift+Space": -0.875, End: Infinity, Home: -Infinity };
+const CONTROLS = "a, button, input, select, textarea, summary, [role=link], [contenteditable]";
 
 // Chapter 1's steps that count toward its `N / M`, in order, and the two Topics cards it names: the
 // one it asks to open and the one it asks to vote on.
@@ -192,6 +197,21 @@ export function startTour() {
   // line, a note when the page has drifted from the step, and the actions.
   const coach = el("section", { class: "tour-coach", role: "region", "aria-label": t("tour.region"), "data-tour": "coach" });
   ownGestures(coach);
+  // Each step puts focus on its title, in the coach, where a key that scrolls would scroll only the
+  // coach's body: one the body cannot take scrolls the page, as it would with focus on the page, so
+  // a layer's step is walked by keys too, the layers script counting a key at the layer's edge as it
+  // counts any (spec §4 coach).
+  coach.addEventListener("keydown", (e) => {
+    const by = SCROLL_KEYS[e.key === " " && e.shiftKey ? "Shift+Space" : e.key];
+    if (by === undefined || e.ctrlKey || e.metaKey || e.altKey || e.target.closest(CONTROLS)) return;
+    const body = $(".tour-body", coach);
+    const down = by > 0;
+    if (body && (down ? body.scrollTop + body.clientHeight < body.scrollHeight - 1 : body.scrollTop > 0)) return;
+    e.preventDefault();
+    const behavior = reduced.matches ? "instant" : "smooth";
+    if (Math.abs(by) === Infinity) scrollTo({ top: down ? root.scrollHeight : 0, behavior });
+    else scrollBy({ top: Math.abs(by) < 1 ? by * innerHeight : by, behavior });
+  });
   // In chapter 3 a press anywhere in the coach cuts what is typing or answering short to its end,
   // as a press on the explainer cuts its replay short; its buttons still do their job.
   coach.addEventListener("pointerdown", () => CH3.includes(step) && finish());
@@ -870,9 +890,9 @@ export function startTour() {
   // is not in it.
   const remember = (extra) => history.replaceState(null, "", `${location.pathname}?${new URLSearchParams({ step, from, ...extra })}${location.hash}`);
   function openChat(tool, asked) {
-    const log = el("div", { class: "tour-log", role: "log", "aria-live": "polite", "data-tour": "log" });
+    const log = el("div", { class: "tour-log", role: "log", "aria-live": "polite", "data-tour": "log", tabindex: "-1" });
     const foot = windowFoot();
-    chat = { tool, asked: 0, log, foot, lit: [], proposed: false, decided: null };
+    chat = { tool, asked: 0, log, foot, lit: [], proposed: false, decided: null, waiting: false };
     show(chapter3("ai-chat", {
       title: tight(t("tour.ch3_chat_title", { tool: called(tool) })),
       body: t("tour.ch3_chat_body"),
@@ -911,10 +931,14 @@ export function startTour() {
     refresh();
   }
   // What the foot offers now: the next question, or the proposal's two answers, or, once it is
-  // answered, nothing, and the coach's one way on. The task line says which.
+  // answered, nothing, and the coach's one way on. The task line says which. Focus on what the foot
+  // offered stays with the chat, never on the page's body: on what it offers next, or the card's one
+  // way on; while an answer comes with nothing to press, on the chat's log, which it comes into and
+  // the body keeps in view, and from which the next offer takes it back.
   function offer() {
-    const { foot } = chat;
-    const focused = !document.activeElement || document.activeElement === document.body || foot.contains(document.activeElement);
+    const { foot, log } = chat;
+    const active = document.activeElement;
+    const focused = !active || active === document.body || foot.contains(active) || (chat.waiting && active === log);
     const next = ASKS[chat.asked];
     const question = next && button(QUESTION[next](), "primary sm", () => ask(next), "ask");
     if (question) question.dataset.ask = next;
@@ -926,7 +950,11 @@ export function startTour() {
     task(next ? t("tour.ch3_chat_task") : offered.length ? t("tour.ch3_decide_task", { agree: t("tour.ch3_agree"), decline: t("tour.ch3_decline") }) : null);
     actions(chat.decided && { text: t("tour.ch3_done_next"), go: () => go("end"), hook: "next" });
     aimChat();
-    if (focused) offered[0]?.focus({ preventScroll: true });
+    chat.waiting = false;
+    if (!focused) return;
+    const to = offered[0] ?? $(".tour-actions .btn", coach);
+    chat.waiting = !to;
+    (to ?? log).focus({ preventScroll: true });
   }
   // A beat that adds `node` to `parent`.
   const sayIn = (parent) => (node) => [BEAT_MS, () => add(parent, node)];
@@ -1041,7 +1069,9 @@ export function startTour() {
         goLayer("topics");
         show(chapter1("topics", { title: t("layer.topics"), body: t("tour.ch1_topics_body"), task: t("tour.ch1_topics_task") }));
       },
-      point: { explained: `${OPENED} .topic-open` },
+      // A Topics card's title has the card beside it on its line: the line comes in over it, from
+      // above, through the cards' top space, as chapter 3's does.
+      point: { explained: `${OPENED} .topic-open`, via: "above" },
       cue: "down",
       clear: () => [sectionTag("topics"), $(`${OPENED} .topic-open`)],
       done: () => shownLayer() === "glance",
@@ -1065,7 +1095,7 @@ export function startTour() {
         goLayer("topics");
         show(chapter1("open", { title: t("tour.ch1_open_title"), body: t("tour.ch1_open_body"), task: t("tour.ch1_open_task", { topic: headingOf(OPENED) }) }));
       },
-      point: { control: `${OPENED} .topic-open` },
+      point: { control: `${OPENED} .topic-open`, via: "above" },
       drift: () => shownLayer() !== "topics" && t("tour.ch1_away"),
       clear: () => [sectionTag("topics"), $(`${OPENED} .topic-open`)],
       done: () => !!$(".topic-dialog[open]"),
