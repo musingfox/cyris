@@ -61,7 +61,7 @@ language" in part, for this one datum.
 * Bad, because the demo settings page now reads one datum of the tenant's, from the registry, on
   every request for it.
 * Neutral, because the address is the reader's own and the page goes to that reader's live session
-  only, under the same `no-store` policy as before; it is not a secret from them.
+  only, served no-store, under the same page policy as before; it is not a secret from them.
 
 ### Confirmation
 
@@ -73,6 +73,17 @@ holds the placeholder under `.invalid` as the one address the Worker swaps; the 
 `ch2-clipboard-gets-nothing` that a reader with none gets nothing written.
 
 ## Pros and Cons of the Options
+
+### The reader's own address, put in by the Worker as it serves the page
+
+* Good, because Copy gives the reader the address they paste into Gmail, without leaving the tour.
+* Good, because the address is read as `GET /api/inbox` reads it, so the demo and the reader's own
+  Inbox cannot show different addresses.
+* Good, because the build and every committed file keep only the invented placeholder.
+* Bad, because the demo settings page reads one datum of the tenant's, and its page differs per
+  tenant.
+* Bad, because a reader with no address yet still sees the invented one, so the page has two states
+  the tour must walk.
 
 ### The invented address, as before
 

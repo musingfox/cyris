@@ -1548,8 +1548,9 @@ which opens `READER_URL/tour`, the tour over a demo issue
 an invented issue drawn by the digest template, the same for every tenant but its language, built
 into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
 no token, reads nothing of the tenant's but its output language and, on its demo settings page,
-the tenant's newsletter address, may fetch only the catalog files, and writes nothing; Leave tour, Esc and its end card's primary come back to the waiting page, which
-then offers the issue with Read it once it is made rather than opening it
+the tenant's newsletter address, may fetch only the catalog files, and writes nothing; Leave tour,
+Esc and its end card's primary come back to the waiting page, which then offers the issue with Read
+it once it is made rather than opening it
 ([ADR-0096](decisions/0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)).
 While the run is under way the page says the issue usually takes a few minutes and the page may be
 closed, and, to the pilot's tenant alone (below), that an email tells when it is ready. Its chapter 1
