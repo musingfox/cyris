@@ -387,7 +387,9 @@ export class TenantRegistry extends DurableObject {
   // status never changes and which no new tenant takes (ADR-0059), or a status for a tenant whose
   // reader's deletion is pending, which only the reader's cancel or the tick's deletion ends
   // (ADR-0061), writes nothing and answers `{refused}`, the reason: an answer and not a throw, so
-  // the caller can tell the operator's mistake from a registry that failed.
+  // the caller can tell the operator's mistake from a registry that failed. A tenant it inserts is
+  // given its newsletter address in the same turn (ADR-0101); one it already held is not, so a
+  // revoked address stays revoked.
   register(id, { status, now = new Date() } = {}) {
     const refused = refuseTenantId(id);
     if (refused) return { refused };
@@ -404,6 +406,7 @@ export class TenantRegistry extends DurableObject {
     const at = stamp(now);
     if (status === undefined) this.ctx.storage.sql.exec(TENANT_ADD, id, ACTIVE, at, at);
     else this.ctx.storage.sql.exec(TENANT_UPSERT, id, status, at, at);
+    if (!held) this.#issueFirstAddress(id, at);
     return { tenant: this.tenant(id) };
   }
 
@@ -712,11 +715,23 @@ export class TenantRegistry extends DurableObject {
     const row = this.tenant(id);
     if (!row) return { refused: `${id} is not a registered tenant` };
     if (row.status === DELETED) return { refused: `${id} was deleted` };
-    const sql = this.ctx.storage.sql;
     const revoked = this.#revoke(id);
     const at = stamp(now);
-    sql.exec("INSERT INTO inbound_addresses (address, tenant_id, created_at) VALUES (?, ?, ?)", address, id, at);
+    this.#insertAddress(id, address, at);
     return { address, created_at: at, revoked };
+  }
+
+  // The one insert of an address; every way to hold one comes through it.
+  #insertAddress(id, address, at) {
+    this.ctx.storage.sql.exec("INSERT INTO inbound_addresses (address, tenant_id, created_at) VALUES (?, ?, ?)", address, id, at);
+  }
+
+  // Gives a tenant whose row this turn inserted its first address (ADR-0101), in the turn that
+  // inserted it, so the row and the address commit together. One that already holds an address
+  // keeps it: this never revokes. Only a creation calls it; `register` on a tenant the registry
+  // held never does, so a revoked address stays revoked.
+  #issueFirstAddress(id, at) {
+    if (!this.inboundAddress(id)) this.#insertAddress(id, randomAddress(), at);
   }
 
   // Revokes every address the tenant holds, at once; answers `{revoked}`, how many.
@@ -851,7 +866,8 @@ export class TenantRegistry extends DurableObject {
 
   // Binds `email`, invited with no tenant, to a tenant of its own, made now: a new id
   // (`newTenantId`, drawn by `newId`), registered active, the address its one member, and handed
-  // over to it (`#adoptInvited`), all in one transaction. Answers `{tenant, created: true}`;
+  // over to it (`#adoptInvited`), and given its newsletter address (ADR-0101), all in one
+  // transaction. Answers `{tenant, created: true}`;
   // `{tenant}`, the one it reads, for an address a first link, or the operator, has bound already,
   // whose row of an address invited alone is cleared too; null for an address no longer invited.
   #bindInvited(email, now, newId) {
@@ -867,6 +883,7 @@ export class TenantRegistry extends DurableObject {
       const tenant = this.#unheldId(newId);
       const at = stamp(now);
       sql.exec(TENANT_INSERT, tenant, ACTIVE, at, at);
+      this.#issueFirstAddress(tenant, at);
       sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", email, tenant, at);
       this.#adoptInvited(email, tenant);
       return { tenant, created: true };

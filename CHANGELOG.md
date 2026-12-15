@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment, a tenant is given its newsletter address when the registry creates it (the
+  operator's `register` of a tenant not yet held, and a reader's first sign-in), so a new reader's
+  waiting page, Settings › Inbox and the tour show a real address with no operator step. Registering
+  a tenant again never issues one, so a revoked address stays revoked, and `address rotate` and
+  `address revoke` stay for an address that leaked (ADR-0101).
 - On a hosted deployment, the tour's newsletter chapter shows the reader's own newsletter address in
   the demo Inbox, the simulated Gmail window and Gmail's verification mail, and its `Copy` puts that
   address on the clipboard to paste into Gmail; a reader with no address yet sees the demo's, as

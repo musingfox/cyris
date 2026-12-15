@@ -204,7 +204,9 @@ A system sender's mail and a stopped source's mail are acked without ingesting, 
 up; a stopped source's mail is gone for good.
 
 **A hosted tenant's newsletters queue in its own Durable Object**, at a random address whose only
-map to the tenant is the registry, because one KV queue would key two tenants' copies of an issue
+map to the tenant is the registry, given to the tenant when the registry creates it
+([ADR-0101](decisions/0101-a-hosted-tenant-is-given-its-newsletter-address-when-the-registry-creates-it.md)),
+because one KV queue would key two tenants' copies of an issue
 alike and hand one tenant's run every tenant's mail
 ([ADR-0034](decisions/0034-a-hosted-tenants-newsletters-arrive-at-a-random-address.md)).
 

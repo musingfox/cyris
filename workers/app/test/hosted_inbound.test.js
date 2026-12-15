@@ -457,14 +457,19 @@ describe("the operator's address routes", () => {
     expect(await tenantRegistry(env).inboundAddress("alpha")).toBeNull();
   });
 
-  it("issue, read, rotate and revoke a tenant's address, and take each verb only", async () => {
+  it("read, rotate and revoke a tenant's address, which registering gave it, and take each verb only", async () => {
     await call("POST", "/hosted/tenants/alpha/register");
-    expect((await call("GET", "/hosted/tenants/alpha/address")).status).toBe(404);
+    // The registry issued it in the turn that made the tenant (ADR-0101); no route did.
+    const made = await (await call("GET", "/hosted/tenants/alpha/address")).json();
+    expect(made).toMatchObject({ tenant: "alpha" });
+    expect(made.address).toMatch(ADDRESS);
     expect((await call("GET", "/hosted/tenants/alpha/rotate-address")).status).toBe(405);
 
     const first = await (await call("POST", "/hosted/tenants/alpha/rotate-address")).json();
-    expect(first).toMatchObject({ tenant: "alpha", revoked: 0 });
+    expect(first).toMatchObject({ tenant: "alpha", revoked: 1 });
     expect(first.address).toMatch(ADDRESS);
+    expect(first.address).not.toBe(made.address);
+    expect(await tenantRegistry(env).inboundTenant(made.address)).toBeNull();
     expect(await (await call("GET", "/hosted/tenants/alpha/address")).json()).toEqual({
       tenant: "alpha",
       address: first.address,
@@ -478,6 +483,9 @@ describe("the operator's address routes", () => {
 
     expect(await (await call("POST", "/hosted/tenants/alpha/revoke-address")).json()).toEqual({ tenant: "alpha", revoked: 1 });
     expect(await tenantRegistry(env).inboundTenant(second.address)).toBeNull();
+    expect((await call("GET", "/hosted/tenants/alpha/address")).status).toBe(404);
+    // Registering it again, to pause it, leaves the revoked address revoked.
+    await call("POST", "/hosted/tenants/alpha/register?status=paused");
     expect((await call("GET", "/hosted/tenants/alpha/address")).status).toBe(404);
     // No route reached a tenant's object to do any of it.
     expect(bound.TENANT_DB.gets).toEqual([]);
