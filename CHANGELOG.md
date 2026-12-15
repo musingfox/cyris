@@ -15,6 +15,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   those keys scrolled nothing there.
 - In the tour's chapter 3 chat, focus no longer drops to the page once the last question is asked or
   the proposal answered: it waits on the chat and goes to what comes next.
+- The tour's chapter 1 line to the Topics card to open comes in from above, as chapter 3's does,
+  instead of across the title of the card beside it.
 - The hosted settings page offers the tour again: `Take the whole tour again` under its heading, and
   in the Inbox and AI tools heads `Replay: forward newsletters` and `Replay: use your AI tool`, one
   small secondary button each. A chapter stops at its own end, and Leave tour, Esc and the end card's

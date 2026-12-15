@@ -1069,7 +1069,9 @@ export function startTour() {
         goLayer("topics");
         show(chapter1("topics", { title: t("layer.topics"), body: t("tour.ch1_topics_body"), task: t("tour.ch1_topics_task") }));
       },
-      point: { explained: `${OPENED} .topic-open` },
+      // A Topics card's title has the card beside it on its line: the line comes in over it, from
+      // above, through the cards' top space, as chapter 3's does.
+      point: { explained: `${OPENED} .topic-open`, via: "above" },
       cue: "down",
       clear: () => [sectionTag("topics"), $(`${OPENED} .topic-open`)],
       done: () => shownLayer() === "glance",
@@ -1093,7 +1095,7 @@ export function startTour() {
         goLayer("topics");
         show(chapter1("open", { title: t("tour.ch1_open_title"), body: t("tour.ch1_open_body"), task: t("tour.ch1_open_task", { topic: headingOf(OPENED) }) }));
       },
-      point: { control: `${OPENED} .topic-open` },
+      point: { control: `${OPENED} .topic-open`, via: "above" },
       drift: () => shownLayer() !== "topics" && t("tour.ch1_away"),
       clear: () => [sectionTag("topics"), $(`${OPENED} .topic-open`)],
       done: () => !!$(".topic-dialog[open]"),
