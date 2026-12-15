@@ -514,6 +514,12 @@ describe("chapter 2 for a reader with their own address", () => {
     expect(controlGlows()).toEqual([$("#inbox-copy")]);
   });
 
+  it("lets nothing but that exact address reach the clipboard", async () => {
+    await navigator.clipboard.writeText("someone-else@in.cyris.example");
+    await navigator.clipboard.writeText(`${OWN} `);
+    expect(written).toEqual([]);
+  });
+
   it("copies exactly that address when Copy is pressed, and moves on", async () => {
     await press($("#inbox-copy"));
     expect($("#inbox-copy-result").textContent).toBe(word("inbox.copied"));
