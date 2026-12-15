@@ -2515,15 +2515,39 @@ def _replay_ends(origin: str) -> Check:
               "the settings page");
             expect(location.hash === {json.dumps(REPLAY_STARTS[origin][2])}, location.href);
         """,
-        # The way back is the chapter's way on.
-        sabotage="""
-            const back = $('[data-tour="back"]', coach());
-            back.dataset.tour = "next";
-            back.textContent = "Next chapter";
+        # The tour is opened as the whole tour, not as a replay, before tour.js reads its address:
+        # chapter 2's done card then goes on to chapter 3, and the end card links the AI tools too.
+        sabotage_preload=f"""
+            history.replaceState(null, "",
+              location.pathname + location.search.replace("from={origin}", "from=settings")
+                + location.hash);
         """,
         receipt=lambda fixture: (
             None if f"GET {OWN_SETTINGS}" in fixture.requests else "never reached the settings page"
         ),
+    )
+
+
+def _demo_settings_has_no_replay() -> Check:
+    """The demo settings page, built from the hosted page, has none of its replay entries
+    (settings.html.j2's `data-replay`): a replay from inside the demo makes no sense."""
+    return Check(
+        id="demo-settings-has-no-replay-entries",
+        fixture="en",
+        path=SETTINGS_START,
+        act="""await onStep(ADDRESS);""",
+        script="""
+            const found = $$("[data-replay]").map((el) => el.dataset.replay);
+            expect(!found.length, `the demo page offers ${found}`);
+            expect(!$('a[href*="from=settings"]'), "the demo page links a replay");
+        """,
+        # An entry of the hosted page left in.
+        sabotage="""
+            const link = document.createElement("a");
+            link.dataset.replay = "inbox";
+            link.href = "/tour/settings?step=nl-address&from=settings-inbox#inbox";
+            $(".tab-head").append(link);
+        """,
     )
 
 
@@ -2712,6 +2736,7 @@ CHECKS = [
     *(_leave_returns(how, origin) for how in ("leave", "esc") for origin in REPLAY_STARTS),
     _replay_ends("settings-inbox"),
     _replay_ends("settings-ai-tools"),
+    _demo_settings_has_no_replay(),
     Check(
         id="focus-on-step-title-no-ring",
         fixture="en",
