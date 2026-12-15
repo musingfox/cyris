@@ -47,10 +47,15 @@ KEYS = (
     "ArrowDown",
     "ArrowUp",
     "PageDown",
+    "PageUp",
     "End",
+    "Home",
     "n",
     "Escape",
+    "Shift+Tab",
 )
+# The most presses an `until` step sends before it stops and leaves the script to say what is wrong.
+UNTIL_PRESSES = 80
 HEIGHT = 900
 # The UI spec's tap area (§4): the least a target takes taps over, each way.
 TAP_PX = 44
@@ -156,7 +161,10 @@ class Check:
     `"button"` (`MOUSE_BUTTONS`, default left), and a move may add a vertical
     `"dy"`. `{"key": name}` presses and releases one of `KEYS` on whatever has
     focus, and `{"hold": name, "repeats": n}` holds it down for `n` auto-repeats
-    before releasing it. `{"wheel": dy}` turns the mouse wheel by `dy` pixels at the
+    before releasing it; `{"key": name, "until": selector}` presses it until what has
+    focus matches `selector`, at most `UNTIL_PRESSES` times, and fails nothing itself:
+    the script says what the presses never reached. `{"wheel": dy}` turns the mouse
+    wheel by `dy` pixels at the
     window's centre, or with `"at": selector` over the centre of that element as it is
     drawn, scrolling nothing to it; `{"wait": ms}` pauses the input.
     """
@@ -200,6 +208,11 @@ class Check:
                 pressed = False
             elif (
                 (keys == {"key"} and step["key"] in KEYS)
+                or (
+                    keys == {"key", "until"}
+                    and step["key"] in KEYS
+                    and isinstance(step["until"], str)
+                )
                 or (
                     keys == {"hold", "repeats"}
                     and step["hold"] in KEYS
@@ -497,9 +510,13 @@ const KEY_EVENTS = {
   'ArrowDown': { code: 'ArrowDown', windowsVirtualKeyCode: 40 },
   'ArrowUp': { code: 'ArrowUp', windowsVirtualKeyCode: 38 },
   'PageDown': { code: 'PageDown', windowsVirtualKeyCode: 34 },
+  'PageUp': { code: 'PageUp', windowsVirtualKeyCode: 33 },
   'End': { code: 'End', windowsVirtualKeyCode: 35 },
+  'Home': { code: 'Home', windowsVirtualKeyCode: 36 },
   'n': { code: 'KeyN', windowsVirtualKeyCode: 78, text: 'n' },
   'Escape': { code: 'Escape', windowsVirtualKeyCode: 27 },
+  // Tab with Shift held: the key the page sees is Tab.
+  'Shift+Tab': { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 },
 };
 // A held key repeats about this often, as a desktop's default auto-repeat does.
 const REPEAT_MS = 33;
@@ -527,6 +544,15 @@ const press = async (key) => {
   await call('Input.dispatchKeyEvent', { type: 'keyDown', key, ...KEY_EVENTS[key] });
   await call('Input.dispatchKeyEvent', { type: 'keyUp', key, ...KEY_EVENTS[key], text: undefined });
 };
+const focused = (selector) =>
+  evaluate(`!!document.activeElement?.matches(${JSON.stringify(selector)})`);
+// Pressed until what has focus matches, or UNTIL_PRESSES times: the script judges where it got.
+const pressUntil = async (key, selector) => {
+  for (let n = 0; n < job.untilPresses && !(await focused(selector)); n++) {
+    await press(key);
+    await sleep(30);
+  }
+};
 // Keyed by the POINTERS a Check accepts.
 const input = {
   mouse: {
@@ -546,7 +572,9 @@ const input = {
 const perform = async (gestures) => {
   let at = null, pointer = input.mouse, button = 'left';
   for (const step of gestures) {
-    if ('key' in step) {
+    if ('until' in step) {
+      await pressUntil(step.key, step.until);
+    } else if ('key' in step) {
       await press(step.key);
     } else if ('hold' in step) {
       await hold(step.hold, step.repeats);
@@ -670,6 +698,7 @@ def build_job(check: Check, base: str, sabotaged: bool, prelude: str) -> dict:
         "reload": check.reload,
         "act": act_expression(check, sabotaged, prelude),
         "gestures": list(check.gestures),
+        "untilPresses": UNTIL_PRESSES,
         "media": [{"name": name, "value": value} for name, value in check.media],
         "focused": check.focused,
         "language": check.language,

@@ -793,6 +793,20 @@ def test_a_probe_job_carries_its_key_presses():
     assert cdp_probe.build_job(check, "http://h", False, "")["gestures"] == list(gestures)
 
 
+def test_a_probe_job_carries_keys_pressed_until_focus_reaches_a_selector():
+    gestures = ({"key": "Tab", "until": "#start"}, {"key": "Shift+Tab", "until": ".open"})
+    check = cdp_probe.Check(id="x", fixture="k", path="/p", script="", gestures=gestures)
+    job = cdp_probe.build_job(check, "http://h", False, "")
+    assert job["gestures"] == list(gestures)
+    assert job["untilPresses"] == cdp_probe.UNTIL_PRESSES
+
+
+def test_a_probe_job_carries_the_keys_that_scroll_to_an_end():
+    gestures = ({"key": "Home"}, {"key": "End"}, {"key": "PageUp"})
+    check = cdp_probe.Check(id="x", fixture="k", path="/p", script="", gestures=gestures)
+    assert cdp_probe.build_job(check, "http://h", False, "")["gestures"] == list(gestures)
+
+
 def test_a_probe_job_carries_a_wheel_turned_over_an_element():
     gestures = ({"wheel": 120, "at": ".coach"}, {"wheel": -120})
     check = cdp_probe.Check(id="x", fixture="k", path="/p", script="", gestures=gestures)
@@ -807,6 +821,8 @@ def test_a_probe_job_carries_a_wheel_turned_over_an_element():
         ({"wheel": "120", "at": ".coach"},),
         ({"key": "F1"},),
         ({"key": "Enter", "pointer": "mouse"},),
+        ({"key": "F1", "until": "#start"},),
+        ({"key": "Tab", "until": 3},),
         ({"move": 10},),
         ({"release": True},),
         ({"press": "#c", "pointer": "touch", "button": "right"},),
