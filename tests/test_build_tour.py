@@ -265,7 +265,7 @@ def test_every_catalog_has_a_demo_settings_page(shared, tour) -> None:
 def test_the_demo_settings_page_is_the_built_page_but_its_entry(shared, tour) -> None:
     """The settings page the hosted Worker serves at /settings, with the tour's pieces in and the
     page's own entry replaced by the tour's, which imports it; the site bar's Settings link goes
-    to the reader's own page; nothing else of the page changes."""
+    to the reader's own page; its replay entries are left out; nothing else of the page changes."""
     for tag, page in tour["settings_pages"].items():
         html = page["html"]
         built = shared["pages"][tag]["html"]
@@ -279,11 +279,13 @@ def test_the_demo_settings_page_is_the_built_page_but_its_entry(shared, tour) ->
             "",
             html,
         )
+        # The hosted page's replay entries are left out of the demo: a replay from inside it makes
+        # no sense (tests/test_build_shared_settings.py holds that none is left).
         undressed = undressed.replace(SETTINGS_ENTRY, SETTINGS_PAGE_ENTRY).replace(
             'class="label settings-link" href="/settings"',
             'class="label settings-link" href="settings"',
         )
-        assert undressed == built, tag
+        assert undressed == tour_pages.REPLAY_ENTRY.sub("", built), tag
         # The inline blocks are the page's own, so the Worker's policy for the page holds.
         assert page["script_hashes"] == shared["pages"][tag]["script_hashes"]
         assert page["style_hashes"] == shared["pages"][tag]["style_hashes"]

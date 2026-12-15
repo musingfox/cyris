@@ -26,6 +26,7 @@ from markupsafe import escape
 
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.config import SETTINGS_FIELDS
+from cyris.entrypoints.tour_pages import render_tour_settings
 from cyris.entrypoints.triage_server import (
     STATIC_DIR,
     TriageServer,
@@ -146,6 +147,40 @@ def test_only_the_hosted_page_has_the_inbox_ai_tools_and_account_categories(buil
         assert _categories(page["html"]) == hosted
         assert 'data-tab="inbox"' not in render_settings_page(tag)
         assert 'id="mail-tpl"' not in render_settings_page(tag)
+
+
+# The hosted page's three entries to the demo tour, by where each sits and where it leads
+# (settings.html.j2's `data-replay`); the tour's return address is in static/tour.js.
+REPLAYS = {
+    "tour": "/tour?step=welcome&amp;from=settings",
+    "inbox": "/tour/settings?step=nl-address&amp;from=settings-inbox#inbox",
+    "ai-tools": "/tour?step=ai-tool&amp;from=settings-ai-tools",
+}
+
+
+def test_only_the_hosted_page_offers_the_tour_again(built) -> None:
+    """The hosted page's head offers the whole tour, its Inbox and AI tools heads each a chapter,
+    in the catalog's words; a local or cloud page has none, and the demo settings page, built from
+    the hosted one, has none either: a replay from inside the demo makes no sense."""
+    for tag, page in built["pages"].items():
+        t = translator(tag)
+        html = page["html"]
+        assert re.findall(r'<a [^>]*data-replay="([^"]+)"', html) == list(REPLAYS)
+        for name, href in REPLAYS.items():
+            assert f'href="{href}" data-replay="{name}">' in html
+        head = html[html.index('<div class="page-head">') : html.index('<div class="settings">')]
+        assert f'data-replay="tour">{escape(t("settings.replay_all"))}</a>' in head
+        assert head.index("</h1>") < head.index("data-replay")
+        for name, key in (
+            ("inbox", "settings.replay_inbox"),
+            ("ai-tools", "settings.replay_ai_tools"),
+        ):
+            start = re.search(rf'<section class="tab[^"]*" data-tab="{name}"', html).start()
+            tab = html[start : html.index('<div class="form">', start)]
+            assert tab.index('class="tab-head"') < tab.index("data-replay")
+            assert f'data-replay="{name}">{escape(t(key))}</a>' in tab
+        assert "data-replay" not in render_settings_page(tag)
+        assert "data-replay" not in render_tour_settings(html, tag)
 
 
 def _tab(html: str, name: str) -> str:

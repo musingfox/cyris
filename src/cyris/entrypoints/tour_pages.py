@@ -244,6 +244,14 @@ def _dress(page: str, tag: str) -> str:
     return _place(page, placements, "digest")
 
 
+# The three replay entries the hosted settings page carries, each a link in its own `actions-line`
+# (the tour, the Inbox's chapter, the AI tools'), and what finds them.
+REPLAY_ENTRIES = 3
+REPLAY_ENTRY = re.compile(
+    r'\n[ \t]*<div class="actions-line"><a [^>]*data-replay="[^"]+"[^>]*>[^<]*</a></div>'
+)
+
+
 def _place(page: str, placements: tuple, kind: str) -> str:
     """`page` with each piece put in at its anchor, which is found exactly once, or the build
     stops: a template change that moved an anchor would otherwise drop the piece without a word."""
@@ -382,7 +390,8 @@ def render_tour_settings(page: str, tag: str) -> str:
     of every script of the page, since its capability probe asks `/api/vote` as it is parsed; the
     page's own entry is replaced by the tour's, which imports it; the tour's stylesheet and data
     follow the page's own in the head; the Demo pill sits in the page's label, after its words;
-    and the site bar's Settings link leaves the tour for the reader's own page."""
+    the site bar's Settings link leaves the tour for the reader's own page; and the page's replay
+    entries are dropped, the tour's own and each chapter's."""
     t = environment(tag).globals["t"]
     stub = f'  <script src="{STUB}"></script>\n'
     head = (
@@ -410,7 +419,16 @@ def render_tour_settings(page: str, tag: str) -> str:
             lambda m: f"{m[1]}{OWN_SETTINGS}{m[2]}",
         ),
     )
-    return _place(page, placements, "settings")
+    page = _place(page, placements, "settings")
+    # The replay entries (settings.html.j2's `data-replay`) are the reader's own page's: a replay
+    # from inside the demo makes no sense. Each is the only child of its `actions-line`.
+    page, dropped = REPLAY_ENTRY.subn("", page)
+    if dropped != REPLAY_ENTRIES:
+        raise ValueError(
+            f"the settings page has {dropped} replay entries, not {REPLAY_ENTRIES}: "
+            "the tour keeps none out"
+        )
+    return page
 
 
 def render_tour_digest(tag: str) -> str:

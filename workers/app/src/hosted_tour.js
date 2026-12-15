@@ -1,13 +1,17 @@
 // The tour's demo pages on the hosted Worker (ADR-0093): the digest page HtmlDigestWriter draws from
 // an invented issue, and the settings page every edition shares, each with the tour added, built per
 // catalog by scripts/build_shared_settings.py into tour.build.json. A waiting reader reaches the
-// issue from the onboarding wizard's quiet page, and the settings page from the issue's chapter 1;
-// both are the same for every tenant, and read nothing of the tenant's but the output language
+// issue from the onboarding wizard's quiet page or from the reader's own settings page (its replay
+// entries, static/tour.js `BACK`), and the demo settings page from the issue's chapter 1 or the
+// Inbox's replay; both are the same for every tenant, and read nothing of the tenant's but the output language
 // their catalog is picked by. No workerd-only imports: vitest runs this under Node.
 //
-//   GET /tour?step=<id>&from=wait|settings     the demo issue, in the catalog the tenant's output
+//   GET /tour?step=<id>&from=<where>           the demo issue, in the catalog the tenant's output
 //                                              language reaches; the step and the way back are the
-//                                              page's own, read by static/tour.js
+//                                              page's own, read by static/tour.js: from=wait (the
+//                                              quiet page), settings (the whole tour replayed from
+//                                              the settings page), settings-inbox and
+//                                              settings-ai-tools (a chapter, from its category)
 //   GET /tour/settings?step=<id>&from=...      the demo settings page, the same way, with the
 //                                              invented Gmail verification mail its Inbox shows,
 //                                              as this Worker's own mailView reads it (ADR-0098)

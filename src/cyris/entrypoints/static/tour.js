@@ -2,11 +2,12 @@
 // next-issue explainer; ADR-0093). The build adds it to the demo issue and the demo settings page
 // alone (src/cyris/entrypoints/tour_pages.py); no template names it, so no page a run wrote or the
 // reader's own settings page carries it. The step is in the address,
-// `?step=<id>&from=wait|settings`, so a reload resumes and nothing is stored, and a step on the other
-// page is reached by going there. Leaving, or the end card's primary, goes back where the tour
+// `?step=<id>&from=<where>`, so a reload resumes and nothing is stored, and a step on the other
+// page is reached by going there. Leaving, Esc, or the end card's primary goes back where the tour
 // was opened: the waiting page, marked `?from=tour` so that it offers the first issue once it is
-// made rather than opening it (ADR-0096), or the settings page. The tour itself reads nothing of the
-// reader's: it never asks for the first issue.
+// made rather than opening it (ADR-0096), or the reader's settings page, at the category that
+// replayed it (BACK). A chapter replayed from settings stops at its chapter's end. The tour itself
+// reads nothing of the reader's: it never asks for the first issue.
 //
 // Chapter 1 teaches the issue with the issue itself: its layers, moved through by scrolling past
 // their edges, a Topics card opened, and a vote, whose effect on the next issue the explainer
@@ -33,11 +34,18 @@ const phone = matchMedia("(max-width: 720px)");
 const PAGES = { digest: "/tour", settings: "/tour/settings" };
 const INBOX = "inbox";
 // Where the tour goes back to, by the `from` it was opened with; the waiting page when it names none.
+// The settings page's replay entries (settings.html.j2) open it: `settings`, the whole tour, goes
+// back to the page's top; `settings-inbox` and `settings-ai-tools`, one chapter each, to the category
+// that replayed it.
 const BACK = {
   wait: "/onboarding?from=tour#first-issue",
   settings: "/settings",
+  "settings-inbox": "/settings#inbox",
+  "settings-ai-tools": "/settings#ai-tools",
 };
 const DEFAULT_FROM = "wait";
+// The `from` values that are the reader's settings page, whose reader may have issues already.
+const SETTINGS_FROMS = ["settings", "settings-inbox", "settings-ai-tools"];
 // Where the end card's `Connect my AI tool` goes: the reader's own settings, its AI tools category
 // (settings.html.j2's `data-tab="ai-tools"`), where a tool really connects.
 const AI_TOOLS = "/settings#ai-tools";
@@ -1190,7 +1198,9 @@ export function startTour() {
           progress: 1,
           title: t("tour.ch2_done_title"),
           body: decision === "stop" ? t("tour.ch2_done_stopped") : t("tour.ch2_done_kept"),
-          action: { text: t("tour.ch2_done_next"), go: () => go("ai-tool"), hook: "next" },
+          action: from === "settings-inbox"
+            ? { text: t("tour.end_back_settings"), go: leave, hook: "back" }
+            : { text: t("tour.ch2_done_next"), go: () => go("ai-tool"), hook: "next" },
         });
       },
     },
@@ -1247,16 +1257,17 @@ export function startTour() {
     // The end: back where the tour was opened, the one primary, and the reader's own AI tools
     // settings, where a tool really connects. The tour cannot know whether the first issue is made,
     // so the waiting page is the way back, which offers it once it is (ADR-0096).
+    // Replayed from the AI tools category, its way back is already there, so no second link.
     end: {
       enter: () => show({
         label: t("tour.badge"),
         title: t("tour.end_title"),
-        body: from === "settings" ? t("tour.end_body_settings") : t("tour.end_body"),
+        body: SETTINGS_FROMS.includes(from) ? t("tour.end_body_settings") : t("tour.end_body"),
         action: {
-          text: from === "settings" ? t("tour.end_back_settings") : t("tour.end_back"),
+          text: SETTINGS_FROMS.includes(from) ? t("tour.end_back_settings") : t("tour.end_back"),
           go: leave,
           hook: "back",
-          second: { text: t("tour.end_connect"), href: AI_TOOLS, hook: "connect" },
+          second: from === "settings-ai-tools" ? null : { text: t("tour.end_connect"), href: AI_TOOLS, hook: "connect" },
         },
       }),
     },
