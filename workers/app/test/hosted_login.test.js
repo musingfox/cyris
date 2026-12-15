@@ -764,6 +764,9 @@ describe("the operator's routes and a tenant session", () => {
     bound.TENANT_DB.gets.length = 0;
     // The sign-in set alpha up, the seed's hour among it (ADR-0064); no route below changes it.
     const before = await tenantRegistry(env).tenant("alpha");
+    // So are the addresses of every tenant the registry made, each given one at its creation (ADR-0101).
+    const addresses = rows("inbound_addresses");
+    expect(addresses.map((row) => row.tenant_id).sort()).toEqual(["alpha", "bravo", "charlie"]);
     const query = { sql: "SELECT key, value FROM settings", params: [] };
 
     const own = await call("/hosted/tenants/alpha/query", { method: "POST", session, body: query });
@@ -783,7 +786,7 @@ describe("the operator's routes and a tenant session", () => {
       expect((await response.json()).error, path).toBe("forbidden");
     }
     expect(bound.TENANT_DB.gets).toEqual([]);
-    expect(rows("inbound_addresses")).toEqual([]);
+    expect(rows("inbound_addresses")).toEqual(addresses);
     expect(await tenantRegistry(env).tenant("alpha")).toEqual(before);
 
     // The same query with the operator's Access sign-in is answered, so the 403 was the credential's.
