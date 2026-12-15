@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted reader sees their newsletter address and the mail waiting there, on their settings page
 
+> Amended by [ADR-0101](0101-a-hosted-tenant-is-given-its-newsletter-address-when-the-registry-creates-it.md) (2026-12-15): a tenant is given its address when the registry creates it, so a new reader no longer waits for the operator to issue one.
+
 ## Context and Problem Statement
 
 A hosted tenant's newsletters arrive at a random address the registry holds
