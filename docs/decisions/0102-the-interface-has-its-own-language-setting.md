@@ -6,7 +6,7 @@ decision-makers: owner
 
 # The interface has its own language setting, apart from the digest's output language
 
-> **Superseded in part by [ADR-0103](0103-changing-a-language-leaves-the-issues-already-made.md):** the unset rule for an issue's pages follows ADR-0103.
+> **Superseded in part by [ADR-0104](0104-changing-a-language-leaves-the-issues-already-made.md):** the unset rule for an issue's pages follows ADR-0104.
 
 ## Context and Problem Statement
 
