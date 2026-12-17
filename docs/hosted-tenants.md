@@ -513,7 +513,14 @@ draws the Claude button to no one.
      the browser that has once opened `READER_URL/login?claude=preview`. Use no percentage rollout.
    * optionally, a rule where `tenantId` equals a tenant's id, serving on, for a tenant you want
      drawn the Settings field with no preview cookie.
-   Then turn the flag on. Everyone, once Anthropic marks the app Active, is that rule changed to
+   Creating the flag from a terminal instead stores `preview` as a boolean for certain. This
+   command does both the flag and the `preview` rule, already on:
+
+   ```sh
+   cf flagship apps flags create <app id> --key claude-login --variations '{"off":false,"on":true}' --default-variation off --enabled true --rules '[{"conditions":[{"attribute":"preview","operator":"equals","value":true}],"priority":1,"serve_variation":"on"}]'
+   ```
+
+   Then turn the flag on if you made it in the dashboard. Everyone, once Anthropic marks the app Active, is that rule changed to
    serve on for all, or the flag's default changed to on.
 3. Write the app's id into `.env.hosted` as `CYRIS_HOSTED_FLAGSHIP_APP_ID=<app id>` for
    `scripts/hosted.sh deploy`, and set a secret of the same name in the `production` environment of
