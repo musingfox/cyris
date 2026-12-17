@@ -277,6 +277,135 @@ describe("the registry's sign-in", () => {
   });
 });
 
+// An outside account a reader signs in with, bound to an address by a mailed link (ADR-0103).
+describe("the registry's outside accounts", () => {
+  const GOOGLE = { provider: "google", subject: "sub-ana" };
+  const rows = (registry, table) => registry.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray();
+  const unspent = (registry, code) => registry.ctx.storage.sql.exec("SELECT used_at FROM invites WHERE code = ?", code).one().used_at === null;
+
+  // alpha with ana on its list, bravo with bea, and cy invited with no tenant.
+  function accounts() {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    registry.register("bravo", { now: AT });
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    registry.invite("bravo", "bea@example.com", { now: AT });
+    registry.inviteAddress("cy@example.com", { now: AT });
+    return registry;
+  }
+
+  it("binds the account to the link's address as the link opens a session, and signs it in from then on", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+
+    expect(registry.redeemSignIn("h-ana", "s-1", { now: AT, identity: GOOGLE })).toMatchObject({ tenant: "alpha" });
+    expect(rows(registry, "identities")).toEqual([{ provider: "google", subject: "sub-ana", email: "ana@example.com", created_at: STAMP }]);
+
+    const opened = registry.identitySignIn(GOOGLE, "s-2", { now: later(1000) });
+    expect(opened).toEqual({ tenant: "alpha", expires_at: new Date(AT.getTime() + 1000 + SESSION_TTL_MS).toISOString().slice(0, 19) + "+00:00" });
+    expect(registry.session("s-2", { now: later(1000) })).toMatchObject({ tenant_id: "alpha", email: "ana@example.com" });
+  });
+
+  it("makes the tenant of an address invited with no tenant, and binds the account to it", () => {
+    const registry = accounts();
+    registry.issueSignIn("cy@example.com", "h-cy", { now: AT, invitation: true });
+    const cy = { provider: "google", subject: "sub-cy" };
+
+    expect(registry.redeemSignIn("h-cy", "s-cy", { now: AT, newId: () => "k7q2mxw4ab3c", identity: cy })).toMatchObject({ tenant: "k7q2mxw4ab3c", created: true });
+    expect(registry.identitySignIn(cy, "s-cy-2", { now: AT })).toMatchObject({ tenant: "k7q2mxw4ab3c" });
+    expect(registry.identitySignIn(cy, "s-cy-3", { now: AT })).not.toHaveProperty("created");
+  });
+
+  it("binds the same account to the same address again as a no-op", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-1", { now: AT });
+    registry.redeemSignIn("h-1", "s-1", { now: AT, identity: GOOGLE });
+    registry.issueSignIn("ana@example.com", "h-2", { now: later(SIGN_IN_GAP_MS + 1000) });
+
+    expect(registry.redeemSignIn("h-2", "s-2", { now: later(SIGN_IN_GAP_MS + 2000), identity: GOOGLE })).toMatchObject({ tenant: "alpha" });
+    expect(rows(registry, "identities")).toEqual([{ provider: "google", subject: "sub-ana", email: "ana@example.com", created_at: STAMP }]);
+  });
+
+  it("refuses an account bound to another address, and leaves the link unspent for a plain sign-in", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+    registry.redeemSignIn("h-ana", "s-ana", { now: AT, identity: GOOGLE });
+    registry.issueSignIn("bea@example.com", "h-bea", { now: AT });
+
+    expect(registry.redeemSignIn("h-bea", "s-bea", { now: AT, identity: GOOGLE })).toBeNull();
+    expect(unspent(registry, "h-bea")).toBe(true);
+    expect(registry.session("s-bea", { now: AT })).toBeNull();
+    expect(registry.redeemSignIn("h-bea", "s-bea", { now: AT })).toMatchObject({ tenant: "bravo" });
+    expect(rows(registry, "identities").map((row) => row.email)).toEqual(["ana@example.com"]);
+  });
+
+  it("names a live link's address, and whose an account is, spending and binding nothing", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+    registry.redeemSignIn("h-ana", "s-ana", { now: AT, identity: GOOGLE });
+    registry.issueSignIn("bea@example.com", "h-bea", { now: AT });
+    registry.issueSignIn("ana@example.com", "h-ana-2", { now: later(SIGN_IN_GAP_MS + 1000) });
+
+    expect(registry.signInLink("h-bea", { now: AT })).toEqual({ email: "bea@example.com" });
+    expect(registry.signInLink("h-bea", { now: AT, identity: GOOGLE })).toEqual({ email: "bea@example.com", identity: "other" });
+    expect(registry.signInLink("h-ana-2", { now: later(SIGN_IN_GAP_MS + 1000), identity: GOOGLE })).toEqual({ email: "ana@example.com", identity: "same" });
+    expect(registry.signInLink("h-bea", { now: AT, identity: { provider: "google", subject: "sub-new" } })).toEqual({ email: "bea@example.com", identity: "none" });
+    expect(unspent(registry, "h-bea")).toBe(true);
+    expect(rows(registry, "identities")).toHaveLength(1);
+    // A spent, expired or unknown link names nothing.
+    expect(registry.signInLink("h-ana", { now: AT })).toBeNull();
+    expect(registry.signInLink("h-bea", { now: later(SIGN_IN_TTL_MS + 1000) })).toBeNull();
+    expect(registry.signInLink("h-never", { now: AT })).toBeNull();
+  });
+
+  it("opens nothing and makes no tenant for an account no link bound", () => {
+    const registry = accounts();
+
+    expect(registry.identitySignIn({ provider: "google", subject: "sub-stranger" }, "s-x", { now: AT })).toBeNull();
+    expect(registry.identitySignIn({ provider: "other", subject: "sub-ana" }, "s-x", { now: AT })).toBeNull();
+    expect(rows(registry, "sessions")).toEqual([]);
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha", "bravo"]);
+  });
+
+  it("binds nothing for a link that opens no session", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+
+    expect(registry.redeemSignIn("h-ana", "s-late", { now: later(SIGN_IN_TTL_MS + 1000), identity: GOOGLE })).toBeNull();
+    expect(registry.redeemSignIn("h-never", "s-never", { now: AT, identity: GOOGLE })).toBeNull();
+    expect(rows(registry, "identities")).toEqual([]);
+  });
+
+  it("deletes the account with the member: a revoke, and a tenant's deletion", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+    registry.redeemSignIn("h-ana", "s-ana", { now: AT, identity: GOOGLE });
+    registry.issueSignIn("bea@example.com", "h-bea", { now: AT });
+    registry.redeemSignIn("h-bea", "s-bea", { now: AT, identity: { provider: "google", subject: "sub-bea" } });
+
+    registry.revoke("alpha", "ana@example.com");
+    expect(rows(registry, "identities").map((row) => row.email)).toEqual(["bea@example.com"]);
+    // Invited again, the address is signed in by no account its earlier reader bound.
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    expect(registry.identitySignIn(GOOGLE, "s-again", { now: AT })).toBeNull();
+
+    expect(registry.deletion("bravo").rows).toMatchObject({ identities: 1 });
+    expect(registry.deleteTenant("bravo", { now: AT }).deleted).toMatchObject({ identities: 1 });
+    expect(rows(registry, "identities")).toEqual([]);
+    expect(registry.identitySignIn({ provider: "google", subject: "sub-bea" }, "s-bea-2", { now: AT })).toBeNull();
+  });
+
+  it("opens no session for an account whose address left the list", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+    registry.redeemSignIn("h-ana", "s-ana", { now: AT, identity: GOOGLE });
+    registry.ctx.storage.sql.exec("DELETE FROM members WHERE email = ?", "ana@example.com");
+
+    expect(registry.identitySignIn(GOOGLE, "s-2", { now: AT })).toBeNull();
+    expect(registry.session("s-2", { now: AT })).toBeNull();
+  });
+});
+
 // The registry's schema as main (62eefb3d) created it, before the hosted beta's cards: a deployed
 // registry may hold exactly these tables and rows when the combined Worker first starts it.
 // The operator's invitation of an address that has no tenant yet, and the first sign-in that makes
@@ -521,7 +650,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "identities", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
@@ -924,7 +1053,7 @@ describe("the registry's deletion of a tenant", () => {
   it("deletes the tenant's sign-in, address and spend report rows, keeps its row, runs, spend and audit records, and leaves another tenant whole", async () => {
     const registry = await populated();
     const bravo = counts(registry, [...GONE, ...KEPT], "bravo");
-    const one = Object.fromEntries(GONE.map((table) => [table, 1]));
+    const one = { ...Object.fromEntries(GONE.map((table) => [table, 1])), identities: 0 };
 
     expect(registry.deletion("alpha")).toEqual({ tenant: registry.tenant("alpha"), rows: one });
     const answer = registry.deleteTenant("alpha", { now: later(60_000) });
@@ -969,7 +1098,7 @@ describe("the registry's deletion of a tenant", () => {
     // Deleting it again is safe, and finds nothing left to delete.
     expect(registry.deleteTenant("alpha", { now: later(1000) })).toEqual({
       tenant: registry.tenant("alpha"),
-      deleted: Object.fromEntries(GONE.map((table) => [table, 0])),
+      deleted: { ...Object.fromEntries(GONE.map((table) => [table, 0])), identities: 0 },
     });
   });
 
@@ -1412,7 +1541,7 @@ describe("the hosted Worker's operator routes, over the registry", () => {
     expect(shown.status).toBe(200);
     expect(await shown.json()).toEqual({
       tenant: expect.objectContaining({ id: "alpha", status: "active" }),
-      rows: { invites: 1, sessions: 1, sign_in_asks: 0, account_links: 0, inbound_addresses: 1, spend_reports: 0, mcp_tokens: 0, connection_stamps: 0, members: 1 },
+      rows: { invites: 1, sessions: 1, sign_in_asks: 0, account_links: 0, inbound_addresses: 1, spend_reports: 0, mcp_tokens: 0, connection_stamps: 0, identities: 0, members: 1 },
       tables,
       last_export: { unread: "the Worker has no BACKUP binding" },
     });

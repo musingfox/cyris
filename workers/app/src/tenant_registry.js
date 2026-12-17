@@ -115,7 +115,10 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // period: `state` is `claimed` from the claim that precedes the first send, then `sent` when one
 // address accepted the mail or `failed` when none did; `reason` is null or one of a fixed list of
 // error codes or `other`; `attempts` counts the claims. It holds no address, no mail and no message
-// id, so a deleted tenant's rows are kept as its `runs` are.
+// id, so a deleted tenant's rows are kept as its `runs` are. `identities` is each outside account a
+// reader signs in with, `provider` and its `subject` (Google's `sub`), bound to `email`, the address
+// of the mailed link it was first used with (ADR-0103): never the address the provider names, which
+// is not read. Its rows go with the member's row of that address.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -210,6 +213,14 @@ CREATE TABLE IF NOT EXISTS connection_stamps (
   tenant_id TEXT PRIMARY KEY,
   stamp TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS identities (
+  provider TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  email TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_identities_email ON identities(email);
 ${SPEND_ROLLUP_SCHEMA}
 ${SPEND_REPORTS_SCHEMA}
 CREATE TABLE IF NOT EXISTS issue_mails (
@@ -265,6 +276,9 @@ const MADE_SINCE =
 // A tenant's sign-in links, ?1 the tenant: those it issued, and any to one of its members'
 // addresses, so they are found before its members are deleted.
 const INVITES_OF = "tenant_id = ?1 OR email IN (SELECT email FROM members WHERE tenant_id = ?1)";
+// The outside accounts bound to a tenant's members, ?1 the tenant, found before its members are
+// deleted: an identity names an address, not a tenant.
+const IDENTITIES_OF = "email IN (SELECT email FROM members WHERE tenant_id = ?1)";
 
 // An address's tenant, only while the registry holds that tenant and its deletion is not pending:
 // a pending tenant keeps its address, so a cancel gives it back, but takes no mail (ADR-0061).
@@ -439,6 +453,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM spend_reports WHERE tenant_id = ?", id);
     sql.exec("DELETE FROM mcp_tokens WHERE tenant_id = ?", id);
     this.#endConnections(id);
+    sql.exec(`DELETE FROM identities WHERE ${IDENTITIES_OF}`, id);
     sql.exec("DELETE FROM members WHERE tenant_id = ?", id);
     sql.exec("UPDATE tenants SET status = ?, updated_at = ? WHERE id = ?", DELETED, stamp(now), id);
     return { tenant: this.tenant(id), deleted };
@@ -478,6 +493,7 @@ export class TenantRegistry extends DurableObject {
       spend_reports: count(sql.exec("SELECT count(*) AS n FROM spend_reports WHERE tenant_id = ?", id)),
       mcp_tokens: count(sql.exec("SELECT count(*) AS n FROM mcp_tokens WHERE tenant_id = ?", id)),
       connection_stamps: count(sql.exec("SELECT count(*) AS n FROM connection_stamps WHERE tenant_id = ?", id)),
+      identities: count(sql.exec(`SELECT count(*) AS n FROM identities WHERE ${IDENTITIES_OF}`, id)),
       members: count(sql.exec("SELECT count(*) AS n FROM members WHERE tenant_id = ?", id)),
     };
   }
@@ -901,7 +917,8 @@ export class TenantRegistry extends DurableObject {
   }
 
   // Takes `email` off `tenant`'s list, and with it every session and sign-in link it holds, so the
-  // next request of any of its sessions is refused, and the tenant's MCP token, which was handed to
+  // next request of any of its sessions is refused, every outside account bound to it (ADR-0103),
+  // so none signs a later reader of the address in, and the tenant's MCP token, which was handed to
   // that one reader (ADR-0060, ADR-0067), and its OAuth connections, so a reader invited after them never
   // inherits either. Answers
   // `{revoked: {email, tenant_id, sessions, mcp_tokens}}`, the sessions ended and the tokens revoked.
@@ -914,6 +931,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM sessions WHERE email = ?", email);
     sql.exec("DELETE FROM invites WHERE email = ?", email);
     sql.exec("DELETE FROM sign_in_asks WHERE email = ?", email);
+    sql.exec("DELETE FROM identities WHERE email = ?", email);
     sql.exec("DELETE FROM members WHERE email = ?", email);
     const { revoked: mcp_tokens } = this.revokeMcpToken(tenant);
     this.#endConnections(tenant);
@@ -1088,30 +1106,88 @@ export class TenantRegistry extends DurableObject {
   // one tenant (ADR-0064). Answers `{tenant, expires_at}`, with `created: true` when this link made
   // the tenant, or null for a link that is unknown, used, expired, or whose address has since left
   // the list: the caller cannot tell which, and neither can the reader.
-  redeemSignIn(codeHash, sessionHash, { now = new Date(), newId = newTenantId } = {}) {
+  // With `identity`, `{provider, subject}`, an outside account the reader chose on the link's page
+  // (ADR-0103), a redeem that opens a session also binds it to the link's address, which the mail
+  // proved; binding it to that address again changes nothing. An identity bound to another address
+  // answers null before the link is spent, so the reader can still press Sign in with it.
+  redeemSignIn(codeHash, sessionHash, { now = new Date(), newId = newTenantId, identity } = {}) {
     const sql = this.ctx.storage.sql;
     const [link] = sql
       .exec("SELECT email, tenant_id FROM invites WHERE code = ? AND used_at IS NULL AND expires_at > ?", codeHash, stamp(now))
       .toArray();
     if (!link) return null;
+    if (identity) {
+      const held = this.#identityEmail(identity);
+      if (held !== null && held !== link.email) return null;
+    }
     sql.exec("UPDATE invites SET used_at = ? WHERE code = ?", stamp(now), codeHash);
     const bound = link.tenant_id === null ? this.#bindInvited(link.email, now, newId) : { tenant: link.tenant_id };
     if (!bound) return null;
     const [member] = sql.exec(MEMBER_SQL, link.email).toArray();
     if (!member || member.tenant_id !== bound.tenant) return null;
-    // Whatever path the link took, a reader who signs in has no waitlist entry.
-    sql.exec("DELETE FROM waitlist WHERE email = ?", link.email);
+    if (identity) {
+      sql.exec(
+        "INSERT INTO identities (provider, subject, email, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(provider, subject) DO NOTHING",
+        identity.provider,
+        identity.subject,
+        link.email,
+        stamp(now),
+      );
+    }
+    const expires = this.#openSession(sessionHash, bound.tenant, link.email, now);
+    return bound.created ? { tenant: bound.tenant, expires_at: expires, created: true } : { tenant: bound.tenant, expires_at: expires };
+  }
+
+  // The address the sign-in link `codeHash` was mailed to, `{email}`, while it would still open a
+  // session, or null: it reads and spends nothing, so a page can name the address before the reader
+  // chooses (ADR-0103). With `identity`, `{provider, subject}`, it also says whether that account is
+  // bound to `none`, the `same` address or an `other`, which it never names.
+  signInLink(codeHash, { identity, now = new Date() } = {}) {
+    const [link] = this.ctx.storage.sql
+      .exec("SELECT email FROM invites WHERE code = ? AND used_at IS NULL AND expires_at > ?", codeHash, stamp(now))
+      .toArray();
+    if (!link) return null;
+    if (!identity) return { email: link.email };
+    const held = this.#identityEmail(identity);
+    return { email: link.email, identity: held === null ? "none" : held === link.email ? "same" : "other" };
+  }
+
+  // Opens a session keyed by `sessionHash` for the address an outside account, `{provider,
+  // subject}`, is bound to (ADR-0103), in the tenant that address is a member of, as `redeemSignIn`
+  // opens one. Answers `{tenant, expires_at}`, or null for an account bound to no address, or to one
+  // that is no longer a member of a registered tenant. It never makes a tenant: only a mailed link
+  // does, so an account no link bound gets nothing.
+  identitySignIn(identity, sessionHash, { now = new Date() } = {}) {
+    const email = this.#identityEmail(identity);
+    if (email === null) return null;
+    const [member] = this.ctx.storage.sql.exec(MEMBER_SQL, email).toArray();
+    if (!member) return null;
+    return { tenant: member.tenant_id, expires_at: this.#openSession(sessionHash, member.tenant_id, email, now) };
+  }
+
+  // The address `{provider, subject}` is bound to, or null.
+  #identityEmail({ provider, subject }) {
+    const [row] = this.ctx.storage.sql.exec("SELECT email FROM identities WHERE provider = ? AND subject = ?", provider, subject).toArray();
+    return row ? row.email : null;
+  }
+
+  // The one insert of a session, keyed by `sessionHash`, for `email` in `tenant`, lasting
+  // SESSION_TTL_MS from `now`; answers when it expires. Sessions past their time go first.
+  #openSession(sessionHash, tenant, email, now) {
+    const sql = this.ctx.storage.sql;
+    // Whatever path the sign-in took, a reader who signs in has no waitlist entry.
+    sql.exec("DELETE FROM waitlist WHERE email = ?", email);
     sql.exec("DELETE FROM sessions WHERE expires_at <= ?", stamp(now));
     const expires = after(now, SESSION_TTL_MS);
     sql.exec(
       "INSERT INTO sessions (token_hash, tenant_id, email, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
       sessionHash,
-      bound.tenant,
-      link.email,
+      tenant,
+      email,
       stamp(now),
       expires,
     );
-    return bound.created ? { tenant: bound.tenant, expires_at: expires, created: true } : { tenant: bound.tenant, expires_at: expires };
+    return expires;
   }
 
   // The live session keyed by `sessionHash`, `{tenant_id, email, expires_at}`, or null. Read on
