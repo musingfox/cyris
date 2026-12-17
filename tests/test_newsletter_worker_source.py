@@ -985,3 +985,22 @@ async def test_mail_kept_past_its_hold_does_not_stop_the_rest_of_the_queue():
 
     assert [a.source_name for a in articles] == ["Benedict Evans"]
     assert acked == ["nl:1", "nl:2"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_a_record_stored_without_its_html_still_makes_an_article_from_its_text():
+    """The hosted inbox clears an oversized html: the issue is then its text alone."""
+    text = "The whole letter, in text only."
+    item = _mail("nl:nohtml", "list@benedictevans.com", html="", text=text)
+    pulled = respx.get(f"{WORKER}/newsletters").mock(return_value=httpx.Response(200, json=[item]))
+    after, before = _now()
+    src = CloudflareNewsletterSource(WORKER, "tok")
+
+    articles = await src.fetch_articles(after, before, _source())
+
+    assert len(articles) == 1
+    assert articles[0].title == "Issue nl:nohtml"
+    assert articles[0].url.startswith("newsletter:")
+    assert text in articles[0].content
+    assert pulled.call_count == 1
