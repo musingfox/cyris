@@ -463,7 +463,7 @@ def build_scoring_prompt(articles: list, *, snippet_length: int) -> str:
 
     lines = ["Score the following articles:\n"]
     for i, article in enumerate(articles):
-        content_snippet = article.content[:snippet_length] if article.content else ""
+        content_snippet = _one_line(article.content[:snippet_length]) if article.content else ""
         lines.append(f"[{i}] {_one_line(article.title)}")
         lines.append(f"    Source: {_one_line(article.source_name)}")
         if content_snippet:
