@@ -196,8 +196,9 @@ processed. **The ack waits for the store:** `run_digest` calls `Deps.ack_newslet
 deletes nothing and the next run reads the same issues again
 ([ADR-0083](decisions/0083-a-newsletter-issue-is-acked-only-after-its-article-is-stored.md)).
 A mail forwarded as an attachment has its attached message quoted into the
-body by `workers/newsletter/src/record.js`, so a run reads it as an inline forward; no other
-attachment type is read. When none is read, `record.js` keeps the media types of the mail's
+body by `workers/newsletter/src/record.js`, so a run reads it as an inline forward. The message is a
+`message/rfc822` part or, failing that, the first `application/octet-stream` part named `*.eml`; no
+other attachment is read. A forward's article is titled by the quoted block's Subject line (labels in `keywords.json`'s `forwarded_subject_labels`) when it has a non-blank one, else by the outer subject. When none is read, `record.js` keeps the media types of the mail's
 attachments, and a hosted run writes why it held a mail with `held_at`, so the reader's Inbox says
 beside a forward of theirs whose sender it could not read how to forward it again
 (`workers/app/src/hosted_inbox.js`). **No mail is filtered by its subject.** How a sender is matched, forwards from the

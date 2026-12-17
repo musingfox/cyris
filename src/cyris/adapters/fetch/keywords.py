@@ -75,6 +75,13 @@ def forwarded_header_line_re() -> re.Pattern[str]:
 
 
 @cache
+def forwarded_subject_line_re() -> re.Pattern[str]:
+    """A quoted header block's subject line; group 1 is what follows its label."""
+    labels = _alternation("forwarded_subject_labels")
+    return re.compile(rf"{_LEAD}(?:{labels})\s*\**\s*{_SEPARATOR}(.*)$", re.IGNORECASE)
+
+
+@cache
 def view_in_browser_re() -> re.Pattern[str]:
     """The "read this on the web" wording newsletters put above their content."""
     return re.compile(_alternation("view_in_browser_markers"), re.IGNORECASE)

@@ -618,6 +618,54 @@ async def test_a_forwards_article_starts_at_the_original_message():
     ]
 
 
+async def test_an_attached_forwards_title_is_the_quoted_subject():
+    """The block record.js writes for an attached message: the outer subject is the reader's."""
+    text = (
+        "\n\n---------- Forwarded message ---------\n"
+        "From: <editor@paper-moon.example>\n"
+        "Subject:   Moon Notes, week 3  \n\n"
+        "The moon is still paper."
+    )
+    item = _mail("nl:1", "me@gmail.example", subject="attached-forward-test", text=text)
+
+    articles, _ = await _run([item], _source(), _Creator())
+
+    assert [a.title for a in articles] == ["Moon Notes, week 3"]
+
+
+async def test_an_inline_forwards_title_is_the_quoted_subject_in_any_listed_language():
+    text = (
+        "Schau mal.\n\n---------- Forwarded message ---------\n"
+        "Von: W <w@x.example>\nBetreff: Re: Mondpost\n\nDer Mond."
+    )
+    item = _mail("nl:1", "me@gmail.example", subject="Fwd: look", text=text)
+
+    articles, _ = await _run([item], _source(), _Creator())
+
+    assert [a.title for a in articles] == ["Mondpost"]
+
+
+@pytest.mark.parametrize("subject_line", ["Subject:", "Subject:   ", "Notes: x"])
+async def test_a_forward_with_no_usable_quoted_subject_keeps_the_outer_one(subject_line):
+    text = f"---------- Forwarded message ---------\nFrom: <w@x.example>\n{subject_line}\n\nBody"
+    item = _mail("nl:1", "me@gmail.example", subject="Fwd: Outer Title", text=text)
+
+    articles, _ = await _run([item], _source(), _Creator())
+
+    assert [a.title for a in articles] == ["Outer Title"]
+
+
+async def test_a_quoted_subject_from_someone_other_than_the_reader_changes_nothing():
+    text = (
+        "---------- Forwarded message ---------\nFrom: <w@x.example>\nSubject: Quoted Title\n\nBody"
+    )
+    item = _mail("nl:1", "stranger@else.example", subject="Outer Title", text=text)
+
+    articles, _ = await _run([item], _source(), _Creator())
+
+    assert [a.title for a in articles] == ["Outer Title"]
+
+
 async def test_a_pull_names_each_forwards_article_url_and_no_other():
     text = "---------- Forwarded message ---------\nFrom: <editor@paper-moon.example>\n\nHi"
     items = [
@@ -669,7 +717,7 @@ _BLOCKS = {
 def test_a_forwards_sender_is_read_in_each_listed_language(block):
     body = f"A note from me.\n\n{block}\nThe original letter."
 
-    assert read_forward(body, READER) == ("w@x.example", "The original letter.")
+    assert read_forward(body, READER)[:2] == ("w@x.example", "The original letter.")
 
 
 def test_a_from_line_with_no_block_around_it_is_no_forward():
@@ -876,7 +924,7 @@ def test_an_outlook_forward_is_read_wherever_its_from_line_falls():
         note = "".join(f"note line {i}\n" for i in range(notes))
         body = f"{note}From: W <w@x.example>\nSent: Wednesday\nSubject: I\n\nThe original letter."
 
-        assert read_forward(body, READER) == ("w@x.example", "The original letter."), notes
+        assert read_forward(body, READER)[:2] == ("w@x.example", "The original letter."), notes
 
 
 def test_a_reforward_reads_past_the_readers_own_block():
@@ -885,13 +933,13 @@ def test_a_reforward_reads_past_the_readers_own_block():
         f"Have a look.\n\n{_MARKER}\nFrom: W <w@x.example>\nDate: Mon\n\nThe original letter."
     )
 
-    assert read_forward(body, READER) == ("w@x.example", "The original letter.")
+    assert read_forward(body, READER)[:2] == ("w@x.example", "The original letter.")
 
 
 def test_the_text_right_after_a_header_block_keeps_its_first_line():
     body = f"{_MARKER}\nFrom: W <w@x.example>\nSubject: I\nThe title line\nThe original letter."
 
-    assert read_forward(body, READER) == ("w@x.example", "The title line\nThe original letter.")
+    assert read_forward(body, READER)[:2] == ("w@x.example", "The title line\nThe original letter.")
 
 
 def test_only_a_quoted_blocks_text_is_unquoted():
@@ -901,8 +949,9 @@ def test_only_a_quoted_blocks_text_is_unquoted():
     )
     plain = f"{_MARKER}\nFrom: W <w@x.example>\nDate: Mon\n\nThe original letter.\n> A quote in it."
 
-    assert read_forward(quoted, READER) == ("w@x.example", "The original letter.\n> A quote in it.")
-    assert read_forward(plain, READER) == ("w@x.example", "The original letter.\n> A quote in it.")
+    expected = ("w@x.example", "The original letter.\n> A quote in it.")
+    assert read_forward(quoted, READER)[:2] == expected
+    assert read_forward(plain, READER)[:2] == expected
 
 
 async def test_a_forward_whose_block_ends_a_long_body_is_filed():
@@ -936,3 +985,22 @@ async def test_mail_kept_past_its_hold_does_not_stop_the_rest_of_the_queue():
 
     assert [a.source_name for a in articles] == ["Benedict Evans"]
     assert acked == ["nl:1", "nl:2"]
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_a_record_stored_without_its_html_still_makes_an_article_from_its_text():
+    """The hosted inbox clears an oversized html: the issue is then its text alone."""
+    text = "The whole letter, in text only."
+    item = _mail("nl:nohtml", "list@benedictevans.com", html="", text=text)
+    pulled = respx.get(f"{WORKER}/newsletters").mock(return_value=httpx.Response(200, json=[item]))
+    after, before = _now()
+    src = CloudflareNewsletterSource(WORKER, "tok")
+
+    articles = await src.fetch_articles(after, before, _source())
+
+    assert len(articles) == 1
+    assert articles[0].title == "Issue nl:nohtml"
+    assert articles[0].url.startswith("newsletter:")
+    assert text in articles[0].content
+    assert pulled.call_count == 1

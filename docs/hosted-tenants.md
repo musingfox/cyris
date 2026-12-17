@@ -1608,8 +1608,9 @@ The registry keeps the tenant's row, as `deleted`, its schedule with it, its `ru
 and its audit log rows under its id, which the policy lists as what remains; the deletion's two
 requests are rows of that log, each written before it acts. None of them holds an email address, as
 long as the id was not made from the reader's name or address (above). It also keeps the tenant's
-`issue_mails` rows, which issue was mailed and how it ended, with no address; the policy does not name
-them yet ([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).
+`issue_mails` rows, which issue was mailed and how it ended, with no address; the policy names them
+under what it keeps and what a deletion leaves (`privacy.kept_spend`, `privacy.deletion_left_runs`;
+the settings page's `account.stays_records`) ([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).
 The command does not touch
 R2: the deleted rows leave the backups as each day's export expires, `backup_days` days after upload
 by 11.1's rule, and R2 removes an expired object typically within `backup_removal_hours` hours, so

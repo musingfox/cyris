@@ -26,6 +26,7 @@ from cyris.adapters.fetch.keywords import (
     forwarded_from_line_re,
     forwarded_header_line_re,
     forwarded_marker_re,
+    forwarded_subject_line_re,
     system_senders,
 )
 from cyris.adapters.fetch.newsletter import newsletter_article
@@ -121,10 +122,12 @@ def own_address_keys(*texts: str) -> frozenset[str]:
 
 
 class Forward(NamedTuple):
-    """What a forward's body quotes: the original sender, and the original message's text."""
+    """What a forward's body quotes: the original sender, the original message's text, and its
+    subject when the block has one that is not blank."""
 
     sender: str
     text: str
+    subject: str | None = None
 
 
 # How far around a From line a quoted header block's other lines are looked for.
@@ -166,10 +169,18 @@ def read_forward(body: str, own: frozenset[str]) -> Forward | None:
         end = at + 1
         while end < len(lines) and forwarded_header_line_re().match(lines[end]):
             end += 1
+        subject = next(
+            (
+                value
+                for match in (forwarded_subject_line_re().match(line) for line in lines[at:end])
+                if match is not None and (value := match.group(1).strip())
+            ),
+            None,
+        )
         rest = lines[end:]
         if _QUOTE.match(line):
             rest = [_QUOTE.sub("", text, count=1) for text in rest]
-        return Forward(sender, "\n".join(rest).strip())
+        return Forward(sender, "\n".join(rest).strip(), subject)
     return None
 
 
@@ -422,7 +433,8 @@ class CloudflareNewsletterSource:
                 payload = {
                     # A forward's issue is its quoted sender's, from their message on.
                     "from": forward.sender if forward else item.get("from", ""),
-                    "subject": item.get("subject", ""),
+                    # The quoted subject titles a forward's article; none leaves the outer one.
+                    "subject": (forward.subject if forward else None) or item.get("subject", ""),
                     "html": item.get("html", ""),
                     "text": forward.text if forward else item.get("text", ""),
                     "headers": {"Date": item.get("date", "")},
