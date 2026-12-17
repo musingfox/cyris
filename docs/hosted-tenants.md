@@ -1182,10 +1182,7 @@ where you keep the service token.
 A tenant's run, at the hours step 5 scheduled or on `scripts/hosted.sh run`, deletes the messages its
 sources matched. It leaves a message no source matches for 8 days from its arrival, then
 deletes it, so a source added within those days still gets its issue. The report shows such a
-message's `held_at`, when a run first left it queued. The run writes why beside it, in
-`held_reason`: `unread_forward` for the reader's own forward whose original sender it could not
-read, `source_not_made` for a sender a cap or a failed write left without a source, `unmatched`
-for the rest; the reader's Inbox reads it (*The reader's inbox*). A queue of 200 makes room for new mail by
+message's `held_at`, when a run first left it queued. A queue of 200 makes room for new mail by
 evicting the oldest held message. A sender's case does not matter: `Letter@News.example` matches
 a source added as `letter@news.example`. To keep a tenant's queue
 for longer, pause it (step 5). A paused tenant still takes mail.
@@ -1727,14 +1724,7 @@ shows the reader their tenant's newsletter address, `<address>@readcyris.com`
 and the newest 20 messages its queue holds that no run has read yet: sender, subject, arrival, the
 codes, Gmail's forwarding confirmation link when the mail is Gmail's verification and holds no code, and the http(s) links in it, and its text, never its HTML. A message leaves the list when a run
 reads it, or after `newsletter_hold_days` (8) when no run takes it, as the privacy policy says
-(`privacy.kept_newsletters`); nothing more is kept. Beside a forward of the reader's own that a run
-held because it could not read the newsletter's original sender (`held_reason` `unread_forward`,
-9.3), the card shows one error notice: *Attachment type not supported* when the mail carried
-attachments none of which was a mail the handler could read (a PDF, an Outlook `.msg`, an attached
-message it could not parse; `skipped_attachments`, the types alone, never a name or content), else
-*Original sender not found*. Each asks the reader to forward the newsletter itself or its original
-mail as an attachment. Mail held for any other reason, and mail no run has held, shows none, and
-nothing about it is mailed or posted to Discord. With no address held (a tenant whose address
+(`privacy.kept_newsletters`); nothing more is kept. With no address held (a tenant whose address
 was revoked, 9.2), or the domain unset, it says to write to `contacts.support`: give a revoked
 tenant an address with `scripts/hosted.sh address rotate`, which revokes any old one.
 
@@ -1752,10 +1742,6 @@ To check it on a trial tenant, after a deploy; a tenant made after it holds its 
 4. Signed in as bravo's reader in another browser, bravo's Inbox lists none of it.
 5. After alpha's next run, the forwarded newsletter is gone from the list; Gmail's verification
    message stays up to 8 days.
-6. From the address alpha's reader signs in with, send alpha's address a mail with a PDF attached
-   and no forwarded message in it. After alpha's next run it is still listed, with *Attachment type not supported*
-   on its card; a plain mail from the reader with no forwarded block shows *Original sender not
-   found*, and a held message from Gmail's verification sender shows neither.
 
 ### The reader's onboarding
 

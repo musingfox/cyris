@@ -115,8 +115,6 @@
   "inbox.links": {"text": "信中的連結", "source": "Links in this mail"},
   "inbox.text": {"text": "內文", "source": "Text"},
   "inbox.cut": {"text": "這封信後面的內容沒有顯示。", "source": "The rest of this mail is not shown."},
-  "inbox.notice_attachment": {"text": "附件類型不支援：這封信的附件讀不出電子報，所以不會收進精選。請以附件方式轉寄電子報原信，或直接轉寄電子報。", "source": "Attachment type not supported: no newsletter could be read from this mail's attachment, so it will not be read into an issue. Forward the newsletter's original mail as an attachment, or forward the newsletter itself."},
-  "inbox.notice_sender": {"text": "讀不出原寄件者：這封轉寄信看不出電子報的原寄件者，所以不會收進精選。請直接轉寄電子報，或以附件方式轉寄原信。", "source": "Original sender not found: this forward does not show who sent the newsletter, so it will not be read into an issue. Forward the newsletter itself, or forward its original mail as an attachment."},
   "inbox.see_help": {"text": "怎麼訂閱、怎麼從 Gmail 轉寄等等，請看{#a}說明{/a}。", "source": "How to subscribe, forward from Gmail and more: see {#a}Help{/a}."},
   "account_mail.delete_subject": {"text": "確認刪除你的 cyris 帳號", "source": "Confirm deleting your cyris account"},
   "account_mail.delete_open": {"text": "打開這個連結確認刪除帳號：", "source": "Open this link to confirm deleting your account:"},

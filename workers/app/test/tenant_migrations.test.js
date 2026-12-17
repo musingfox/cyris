@@ -19,16 +19,14 @@ const NEWSLETTER = {
 };
 
 // A tenant an older build seeded and ran: both schemas as they were before the steps renamed
-// `source_tier` and added `image_url` and the newsletter queue's two columns, no step recorded,
-// and a source and an article in the lane names of then.
+// `source_tier` and added `image_url`, no step recorded, and a source and an article in the lane
+// names of then.
 function oldTenant(storage = objectStorage()) {
   const sql = storage.sql;
   sql.exec(SCHEMA_SQL);
   sql.exec(HOSTED_SCHEMA_SQL);
   sql.exec("ALTER TABLE stored_articles DROP COLUMN image_url");
   sql.exec("ALTER TABLE stored_articles RENAME COLUMN source_lane TO source_tier");
-  sql.exec("ALTER TABLE newsletters DROP COLUMN held_reason");
-  sql.exec("ALTER TABLE newsletters DROP COLUMN skipped_attachments");
   sql.exec("INSERT INTO sources (name, url, type, config) VALUES ('A', 'https://a.test/feed', 'rss', ?)", '{"tier":"filter"}');
   sql.exec(
     "INSERT INTO stored_articles (url, published_at, source_name, source_tier, first_seen_at) VALUES (?, ?, 'A', 'filter', ?)",
@@ -79,8 +77,6 @@ describe("a hosted tenant's schema, brought to this build's as its object wakes"
       "0005_blind_labels_source_name",
       "0006_blind_labels_content",
       "0007_blind_labels_backfill",
-      "0008_newsletters_held_reason",
-      "0009_newsletters_skipped_attachments",
     ]);
   });
 
@@ -94,7 +90,6 @@ describe("a hosted tenant's schema, brought to this build's as its object wakes"
     expect(columns(storage.sql, "stored_articles")).toContain("image_url");
     expect(columns(storage.sql, "stored_articles")).toContain("source_lane");
     expect(storage.sql.exec("SELECT source_lane FROM stored_articles").one().source_lane).toBe("skim");
-    expect(columns(storage.sql, "newsletters")).toEqual(expect.arrayContaining(["held_reason", "skipped_attachments"]));
     expect(db.sourceList()).toEqual([
       { name: "A", url: "https://a.test/feed", type: "rss", config: { lane: "skim" }, health: { consecutive_failures: 0, last_error: null, last_failed_at: null, last_ok_at: null, newest_article_at: STAMP } },
     ]);
@@ -219,29 +214,24 @@ describe("a tenant whose migration failed", () => {
     expect(() => db.setSourceReview("A", "keep")).toThrow(reason);
     expect(() => db.sourceReviews()).toThrow(reason);
     expect(() => db.deleteSource("A")).toThrow(reason);
-    expect(() => db.inbox(20)).toThrow(reason);
     expect(db.recordVote({ url: "https://a.test/1", vote: "up" })).toMatchObject({ refused: expect.stringMatching(reason), status: 503 });
     expect(storage.sql.exec("SELECT count(*) AS n FROM hosted_votes").one().n).toBe(0);
   });
 
-  it("still stores the newsletters mailed to it, without the columns no step added, so no mail is lost", () => {
+  it("still stores the newsletters mailed to it, in a queue no step changes, so no mail is lost", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const storage = stuckTenant();
     const db = new TenantDb(objectContext(storage), {});
 
-    expect(db.receiveNewsletter("nl:1", { ...NEWSLETTER, skipped_attachments: ["application/pdf"] })).toEqual({ stored: true });
+    expect(db.receiveNewsletter("nl:1", NEWSLETTER)).toEqual({ stored: true });
     expect(storage.sql.exec("SELECT id, sender FROM newsletters").toArray()).toEqual([{ id: "nl:1", sender: "letter@news.example" }]);
-    expect(columns(storage.sql, "newsletters")).not.toContain("skipped_attachments");
     expect(recorded(storage.sql)).toEqual([]);
   });
 
-  it("is safe to store mail in while a step changes the newsletter queue only by adding a column", () => {
+  it("is safe to store mail in only while no step touches the newsletter queue", () => {
     for (const step of MIGRATIONS) {
-      if (!/\bnewsletters\b/.test(step.statements.join("\n")) && step.requires?.table !== "newsletters") continue;
-      const [statement, ...rest] = step.statements;
-      expect(rest, step.id).toEqual([]);
-      expect(statement, step.id).toMatch(new RegExp(`^ALTER TABLE newsletters ADD COLUMN ${step.requires.column} TEXT$`));
-      expect(step.requires, step.id).toMatchObject({ table: "newsletters", present: false });
+      expect(step.statements.join("\n"), step.id).not.toMatch(/\bnewsletters\b/);
+      expect(step.requires?.table, step.id).not.toBe("newsletters");
     }
   });
 

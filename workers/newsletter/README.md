@@ -57,12 +57,6 @@ Each newsletter in KV contains:
 (a forward whose quoted sender it cannot read, a sender past a cap) 8 days after it, so no
 message waits in KV forever.
 
-**skipped_attachments**: present only on a mail that carries attachments (`Content-Disposition:
-attachment`; an inline image is none) and none of them was read as a forwarded message: the
-distinct media types of those parts, at most 10, such as `["application/pdf"]`. Never a part's
-name or content. Only a hosted tenant's Inbox reads it, to tell its reader why a forward was not
-read; a run here ignores it.
-
 **headers**: An array of email header objects. Each object has a `key` field; allowlisted
 headers also have a `value` field. Allowlisted headers (case-insensitive):
 

@@ -18,9 +18,6 @@ import pytest
 from test_tenant_gateway import FakeGateway
 
 from cyris.adapters.fetch.newsletter_worker_source import (
-    HOLD_SOURCE_NOT_MADE,
-    HOLD_UNMATCHED,
-    HOLD_UNREAD_FORWARD,
     MAX_NEW_SOURCES_PER_RUN,
     TENANT_ACK_CHUNK,
     UNMATCHED_HOLD_DAYS,
@@ -206,7 +203,6 @@ async def test_a_readers_forward_whose_sender_cannot_be_read_is_held_until_its_h
 
     held = await _source(client, own_addresses=READER).fetch_articles(AFTER, BEFORE, SOURCES)
     assert (held, _held(gateway)) == ([], {"nl:1": NOW.isoformat()})
-    assert _reasons(gateway) == {"nl:1": HOLD_UNREAD_FORWARD}
     gone = _Run(client, now=lambda: later, own_addresses=READER)
     assert await gone.fetch_articles(AFTER, BEFORE, SOURCES) == []
 
@@ -334,45 +330,6 @@ async def test_an_empty_sender_matches_no_source() -> None:
 def _held(gateway: FakeGateway) -> dict[str, str | None]:
     rows = gateway.db.query("SELECT id, held_at FROM newsletters ORDER BY id").rows
     return {r["id"]: r["held_at"] for r in rows}
-
-
-def _reasons(gateway: FakeGateway) -> dict[str, str | None]:
-    rows = gateway.db.query("SELECT id, held_reason FROM newsletters ORDER BY id").rows
-    return {r["id"]: r["held_reason"] for r in rows}
-
-
-async def test_a_run_writes_why_it_holds_a_message_with_its_stamp_and_keeps_both() -> None:
-    gateway, client = _seeded_with_case_source("alpha")
-    # A forward from a client whose block we cannot read, which names its sender in the body.
-    unreadable = "De : The Letter <letter@news.example>\n\nThis week's letter."
-    _queue(
-        gateway,
-        [
-            _issue("nl:fwd", sender="reader@gmail.example", text=unreadable),
-            _issue("nl:sys", sender="forwarding-noreply@google.com"),
-            _issue("nl:new", sender="writer@else.example"),
-            _issue("nl:hit"),
-        ],
-    )
-    sources = D1SourceStore(client).list_sources()
-
-    def run(at: datetime, **kwargs) -> TenantNewsletterSource:
-        return _Run(
-            client, now=lambda: at, own_addresses=READER, create_source=lambda _s: False, **kwargs
-        )
-
-    await run(NOW, ack=False).fetch_articles(AFTER, BEFORE, sources)
-    after_preview = _reasons(gateway)
-    await run(NOW).fetch_articles(AFTER, BEFORE, sources)
-    first = (_held(gateway), _reasons(gateway))
-    await run(NOW + timedelta(hours=12)).fetch_articles(AFTER, BEFORE, sources)
-
-    assert set(after_preview.values()) == {None}
-    assert first == (
-        dict.fromkeys(["nl:fwd", "nl:new", "nl:sys"], NOW.isoformat()),
-        {"nl:fwd": HOLD_UNREAD_FORWARD, "nl:new": HOLD_SOURCE_NOT_MADE, "nl:sys": HOLD_UNMATCHED},
-    )
-    assert (_held(gateway), _reasons(gateway)) == first
 
 
 async def test_a_run_stamps_what_it_holds_so_the_worker_may_evict_it_and_a_preview_does_not() -> (
