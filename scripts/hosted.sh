@@ -629,7 +629,8 @@ case "${1:-}" in
     # Client ID, which Access signs in as its common_name, and an operator's Access email if one
     # signs in with a browser. Not a secret; set as one so wrangler.hosted.toml names no one.
     secret_step OPERATORS CYRIS_HOSTED_OPERATORS "CYRIS_HOSTED_OPERATORS, comma separated: the service token's Client ID (xxxx.access), and your Access email if you sign in with a browser" plain default_operators
-    secret_step ANTHROPIC ANTHROPIC_API_KEY "ANTHROPIC_API_KEY for the tenants' runs" secret
+    # Only a Worker that names no AI Gateway sends it (ADR-0078), so it may be skipped.
+    secret_step ANTHROPIC ANTHROPIC_API_KEY "ANTHROPIC_API_KEY for the tenants' runs (Enter skips it if you use an AI Gateway)" optional_secret
     # The tenants' vote similarity embeds on this account's Workers AI, metered as each tenant's
     # embedding spend (ADR-0049). The run reads it with the account id, which is ACCOUNT_ID.
     secret_step EMBEDDING CLOUDFLARE_EMBEDDING_API_TOKEN "CLOUDFLARE_EMBEDDING_API_TOKEN for the tenants' vote similarity, a token of this account with Workers AI Read" secret
@@ -646,7 +647,9 @@ case "${1:-}" in
     put_unless_kept CYRIS_ACCESS_TEAM_DOMAIN TEAM_DOMAIN
     put_unless_kept CYRIS_ACCESS_AUD AUD
     put_unless_kept CYRIS_HOSTED_OPERATORS OPERATORS
-    put_unless_kept ANTHROPIC_API_KEY ANTHROPIC
+    if [[ -n "$ANTHROPIC" ]]; then
+      put_secret ANTHROPIC_API_KEY "$ANTHROPIC"
+    fi
     put_unless_kept CLOUDFLARE_EMBEDDING_API_TOKEN EMBEDDING
     # Not a secret; the account the embedding token runs on, the one confirmed above.
     put_secret CLOUDFLARE_ACCOUNT_ID "$ACCOUNT_ID"
