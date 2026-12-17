@@ -1,12 +1,12 @@
 ---
-status: superseded by [ADR-0109](0109-the-inbox-gives-no-notice-for-an-unread-forward.md)
+status: superseded by [ADR-0110](0110-the-inbox-gives-no-notice-for-an-unread-forward.md)
 date: 2026-12-17
 decision-makers: "the owner"
 ---
 
 # A migration step may add a column to a hosted tenant's newsletter queue, which the mail store writes only once it is there
 
-> Superseded by [ADR-0109](0109-the-inbox-gives-no-notice-for-an-unread-forward.md) (2026-12-18): the notice and its two columns were reverted; tenants migrated before the revert keep the columns, unused.
+> Superseded by [ADR-0110](0110-the-inbox-gives-no-notice-for-an-unread-forward.md) (2026-12-18): the notice and its two columns were reverted; tenants migrated before the revert keep the columns, unused.
 
 ## Context and Problem Statement
 
