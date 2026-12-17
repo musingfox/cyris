@@ -6,6 +6,8 @@ decision-makers: owner
 
 # The interface has its own language setting, apart from the digest's output language
 
+> **Superseded in part by [ADR-0103](0103-changing-a-language-leaves-the-issues-already-made.md):** the unset rule for an issue's pages follows ADR-0103.
+
 ## Context and Problem Statement
 
 ADR-0027 chose that the UI is worded in `digest.output_language` and rejected a separate UI-language
