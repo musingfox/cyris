@@ -70,10 +70,8 @@ def test_two_tenants_holding_only_their_own_rows_pass(tmp_path: Path, capsys) ->
     assert check.main(_files(tmp_path, ALPHA, BRAVO)) == 0
 
     assert capsys.readouterr().out.splitlines() == [
-        "PASS alpha: 1 run(s), 1 issue(s), only its own sources, "
-        "and its latest page is its own newest issue",
-        "PASS bravo: 1 run(s), 1 issue(s), only its own sources, "
-        "and its latest page is its own newest issue",
+        "PASS alpha: 1 run(s), 1 issue(s), and its latest page is its own newest issue",
+        "PASS bravo: 1 run(s), 1 issue(s), and its latest page is its own newest issue",
     ]
 
 
@@ -156,16 +154,23 @@ def test_a_tenant_whose_page_did_not_come_back_fails_in_main(tmp_path: Path, cap
     assert "FAIL bravo: its latest page did not answer 200" in out
 
 
-def test_an_article_from_the_other_tenants_source_fails_the_tenant_that_stored_it() -> None:
-    leaked = _report(
+def test_a_removed_source_another_tenant_has_now_is_noted_not_failed(
+    tmp_path: Path, capsys
+) -> None:
+    """A reader removed Aeon and another reader has it now: a name cannot tell that from a leak."""
+    removed = _report(
         "alpha",
         ALPHA["sources"],
         stored_articles=[{"source_name": "Aeon", "articles": 1}],
     )
 
-    assert check.problems(leaked, [BRAVO]) == [
-        "articles from sources it was never given: Aeon",
-    ]
+    assert check.problems(removed) == []
+    assert check.main(_files(tmp_path, removed, BRAVO)) == 0
+
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("PASS alpha")
+    assert out[1] == "NOTE alpha: articles from sources it no longer has: Aeon"
+    assert out[2].startswith("PASS bravo")
 
 
 def test_an_article_from_a_source_the_tenant_removed_passes_with_a_note(
@@ -180,7 +185,7 @@ def test_an_article_from_a_source_the_tenant_removed_passes_with_a_note(
         ],
     )
 
-    assert check.problems(removed, [ALPHA]) == []
+    assert check.problems(removed) == []
     assert check.main(_files(tmp_path, ALPHA, removed)) == 0
 
     out = capsys.readouterr().out.splitlines()
@@ -203,23 +208,6 @@ def test_a_removed_source_is_only_noted_when_a_single_report_is_given(
     assert out[1:] == ["NOTE alpha: articles from sources it no longer has: Aeon"]
 
 
-def test_a_leak_fails_in_main_and_names_the_source(tmp_path: Path, capsys) -> None:
-    leaked = _report(
-        "alpha",
-        ALPHA["sources"],
-        stored_articles=[
-            {"source_name": "Aeon", "articles": 1},
-            {"source_name": "Daring Fireball", "articles": 1},
-        ],
-    )
-
-    assert check.main(_files(tmp_path, leaked, BRAVO)) == 1
-
-    out = capsys.readouterr().out
-    assert "FAIL alpha: articles from sources it was never given: Aeon" in out
-    assert "NOTE alpha: articles from sources it no longer has: Daring Fireball" in out
-
-
 @pytest.mark.parametrize(
     ("overrides", "problem"),
     [
@@ -235,7 +223,7 @@ def test_a_leak_fails_in_main_and_names_the_source(tmp_path: Path, capsys) -> No
     ],
 )
 def test_a_tenant_that_has_not_run_or_kept_an_issue_fails(overrides: dict, problem: str) -> None:
-    assert check.problems({**ALPHA, **overrides}, [BRAVO]) == [problem]
+    assert check.problems({**ALPHA, **overrides}) == [problem]
 
 
 def _waiting(tenant: str, sources: list[str], **overrides) -> dict:
@@ -318,18 +306,20 @@ def test_a_tenant_that_kept_an_issue_but_has_no_page_still_fails(tmp_path: Path,
     assert "FAIL bravo: its latest page did not answer 200" in capsys.readouterr().out
 
 
-def test_a_tenant_not_yet_checkable_that_holds_another_tenants_articles_fails(
+def test_a_tenant_not_yet_checkable_with_another_tenants_source_name_is_noted_not_failed(
     tmp_path: Path, capsys
 ) -> None:
     new = _waiting(
         "k3x9q7", ["Aeon"], stored_articles=[{"source_name": "Hacker News", "articles": 1}]
     )
 
-    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 1
+    assert check.main(_files(tmp_path, ALPHA, new, pages={"k3x9q7": None})) == 0
 
-    out = capsys.readouterr().out
-    assert "FAIL k3x9q7: articles from sources it was never given: Hacker News" in out
-    assert "NOT YET CHECKABLE" not in out
+    out = capsys.readouterr().out.splitlines()
+    assert out[1:] == [
+        "NOT YET CHECKABLE k3x9q7: it has no issue yet",
+        "NOTE k3x9q7: articles from sources it no longer has: Hacker News",
+    ]
 
 
 def test_a_tenant_with_no_issue_that_was_served_a_page_is_judged_not_waved_through(
@@ -350,13 +340,6 @@ def test_two_tenants_sharing_a_source_both_pass(tmp_path: Path, capsys) -> None:
 
     out = capsys.readouterr().out.splitlines()
     assert [line.split(":")[0] for line in out] == ["PASS alpha", "PASS bravo"]
-
-
-def test_an_article_from_a_source_both_tenants_have_is_not_a_leak() -> None:
-    mine = _report("alpha", ["Aeon"], stored_articles=[{"source_name": "Aeon", "articles": 1}])
-    other = _report("bravo", ["Aeon"])
-
-    assert check.stored_elsewhere(mine, [other]) == ([], [])
 
 
 def test_no_report_is_a_usage_error(capsys) -> None:
