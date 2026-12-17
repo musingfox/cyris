@@ -25,10 +25,6 @@ export function mailCard(doc, template, mail, words) {
   slot("[data-from]").textContent = words.from(mail.sender, when);
   slot("[data-text]").textContent = mail.text;
   slot("[data-cut]").hidden = !mail.cut;
-  // At most one notice, the Worker's choice for a forward a run held for want of its original
-  // sender (`noticeOf`); its words are the template's.
-  slot("[data-notice-attachment]").hidden = mail.notice !== "attachment";
-  slot("[data-notice-sender]").hidden = mail.notice !== "sender";
 
   const codes = slot("[data-codes]");
   for (const code of mail.codes) {

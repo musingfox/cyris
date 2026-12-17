@@ -1,12 +1,10 @@
 // A hosted reader's inbox, the settings page's Inbox category: the tenant's newsletter address and
 // the newest mail its queue holds that no run has read yet (tenant_inbound.js), so a reader can
-// confirm a subscription or a Gmail forward themselves, before the run that reads the mail; and
-// beside a forward of theirs a run held for want of its original sender, a notice saying how to
-// forward it again (`noticeOf`). Nothing is mailed or posted about it: the Inbox alone shows it.
+// confirm a subscription or a Gmail forward themselves, before the run that reads the mail.
 // docs/decisions/0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md.
 // No workerd-only imports: vitest runs this under Node.
 //
-//   GET /api/inbox    {address, messages: [{sender, subject, received_at, text, cut, links, codes, confirm, notice}]}
+//   GET /api/inbox    {address, messages: [{sender, subject, received_at, text, cut, links, codes, confirm}]}
 //
 // The router has checked the session, and the tenant is the session's (hosted_shared_settings.js):
 // nothing in the request names one. Nothing of a mail's markup reaches the page: its HTML is read
@@ -216,33 +214,10 @@ function codesOf(...texts) {
   return [...codes].slice(0, CODES_SHOWN);
 }
 
-// The `held_reason` a run writes with `held_at` for the reader's own forward whose original sender
-// it could not read (HOLD_UNREAD_FORWARD in src/cyris/adapters/fetch/newsletter_worker_source.py):
-// the one hold the reader can mend by forwarding again.
-export const UNREAD_FORWARD = "unread_forward";
-
-// Whether a row's `skipped_attachments`, the JSON list record.js keeps, names any type.
-function skippedAny(listed) {
-  try {
-    const types = JSON.parse(listed ?? "null");
-    return Array.isArray(types) && types.length > 0;
-  } catch {
-    return false;
-  }
-}
-
-// The one notice a mail's card shows, or null: for a forward a run held as UNREAD_FORWARD,
-// `attachment` when the mail carried an attachment record.js could not read as the original
-// message, else `sender`. A mail no run has held, or one held for any other reason, has none.
-export function noticeOf({ held_reason, skipped_attachments }) {
-  if (held_reason !== UNREAD_FORWARD) return null;
-  return skippedAny(skipped_attachments) ? "attachment" : "sender";
-}
-
 // One `newsletters` row as the inbox shows it: its text part, or its HTML part's text when it has
 // none, cut at TEXT_SHOWN; its links and its codes, read from the first MAIL_READ characters of
-// each part; and its `noticeOf`.
-export function mailView({ sender, subject, text, html, received_at, held_reason, skipped_attachments }) {
+// each part.
+export function mailView({ sender, subject, text, html, received_at }) {
   const read = readHtml(html ?? "");
   const plain = tidy(String(text ?? "").slice(0, MAIL_READ));
   const whole = plain || read.text;
@@ -256,7 +231,6 @@ export function mailView({ sender, subject, text, html, received_at, held_reason
     links,
     codes: codesOf(String(subject ?? "").slice(0, MAIL_READ), whole),
     confirm: confirmLink(sender, links),
-    notice: noticeOf({ held_reason, skipped_attachments }),
   };
 }
 

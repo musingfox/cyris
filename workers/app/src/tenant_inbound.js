@@ -18,14 +18,10 @@ export const MAX_QUEUED = 200;
 
 // The first arrival of an id is kept: a re-delivered copy, or a message whose forged From, Subject
 // and Date give it a queued issue's id, changes nothing, so no sender can overwrite an issue
-// already queued. `skipped_attachments` is written only when the record lists some and the table
-// has the column, which a migration step added (migrations.json): a tenant whose earlier step
-// failed lacks it, and its mail is stored all the same, since a refused mail is lost (ADR-0107).
-const COLUMNS = ["id", "sender", "subject", "html", "text", "date", "headers", "raw_size", "received_at"];
-const insert = (columns) =>
-  `INSERT OR IGNORE INTO newsletters (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
-const hasColumn = (sql, column) =>
-  sql.exec("SELECT 1 AS found FROM pragma_table_info('newsletters') WHERE name = ?", column).toArray().length > 0;
+// already queued.
+const INSERT = `INSERT OR IGNORE INTO newsletters
+  (id, sender, subject, html, text, date, headers, raw_size, received_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
 // Stores one message's record, `id` as record.js keys it, and answers `{stored: true}` (with
 // `evicted`, the held message it replaced, when the queue was full), `{duplicate: true}` when that
@@ -46,9 +42,17 @@ export function storeNewsletter(storage, id, record, { now = new Date() } = {}) 
     sql.exec("DELETE FROM newsletters WHERE id = ?", oldest.id);
     evicted = oldest.id;
   }
-  const values = [id, record.from, record.subject, record.html, record.text, record.date, JSON.stringify(record.headers), record.raw_size, now.toISOString()];
-  const skipped = record.skipped_attachments?.length && hasColumn(sql, "skipped_attachments");
-  if (skipped) sql.exec(insert([...COLUMNS, "skipped_attachments"]), ...values, JSON.stringify(record.skipped_attachments));
-  else sql.exec(insert(COLUMNS), ...values);
+  sql.exec(
+    INSERT,
+    id,
+    record.from,
+    record.subject,
+    record.html,
+    record.text,
+    record.date,
+    JSON.stringify(record.headers),
+    record.raw_size,
+    now.toISOString(),
+  );
   return evicted ? { stored: true, evicted } : { stored: true };
 }

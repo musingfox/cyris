@@ -1263,8 +1263,6 @@
   "inbox.links": "Links in this mail",
   "inbox.text": "Text",
   "inbox.cut": "The rest of this mail is not shown.",
-  "inbox.notice_attachment": "Attachment type not supported: no newsletter could be read from this mail's attachment, so it will not be read into an issue. Forward the newsletter's original mail as an attachment, or forward the newsletter itself.",
-  "inbox.notice_sender": "Original sender not found: this forward does not show who sent the newsletter, so it will not be read into an issue. Forward the newsletter itself, or forward its original mail as an attachment.",
   "inbox.see_help": "How to subscribe, forward from Gmail and more: see {#a}Help{/a}.",
   "account_mail.delete_subject": "Confirm deleting your cyris account",
   "account_mail.delete_open": "Open this link to confirm deleting your account:",

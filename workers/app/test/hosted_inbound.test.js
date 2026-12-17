@@ -231,40 +231,6 @@ describe("the hosted Worker's email() handler", () => {
     expect(forged.answered).toEqual([]);
   });
 
-  it("stores the types of the attachments a mail held that it could not read, and nothing of them else", async () => {
-    const { alpha } = await addressed("alpha");
-    const to = `${alpha}@${DOMAIN}`;
-    const withPdf = [
-      "From: reader@mail.example",
-      `To: ${to}`,
-      "Subject: Fwd: Issue 12",
-      "Content-Type: multipart/mixed; boundary=B",
-      "",
-      "--B",
-      "Content-Type: text/plain",
-      "",
-      "See attached.",
-      "--B",
-      "Content-Type: application/pdf; name=issue-12.pdf",
-      "Content-Disposition: attachment; filename=issue-12.pdf",
-      "Content-Transfer-Encoding: base64",
-      "",
-      "SGVsbG8=",
-      "--B--",
-      "",
-    ].join("\r\n");
-
-    await worker.email(message(to, withPdf));
-    await worker.email(message(to));
-
-    const stored = rows(bound.TENANT_DB, "alpha", "SELECT sender, skipped_attachments FROM newsletters ORDER BY sender");
-    expect(stored).toEqual([
-      { sender: "letter@news.example", skipped_attachments: null },
-      { sender: "reader@mail.example", skipped_attachments: '["application/pdf"]' },
-    ]);
-    expect(JSON.stringify(rows(bound.TENANT_DB, "alpha", "SELECT * FROM newsletters"))).not.toContain("issue-12.pdf");
-  });
-
   it("drops mail to every address no tenant holds without a word to the sender, and writes no tenant", async () => {
     const { alpha } = await addressed("alpha");
     const rotated = await (await operator("POST", "/hosted/tenants/alpha/rotate-address")).json();

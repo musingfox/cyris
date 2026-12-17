@@ -76,8 +76,6 @@ const template = {
       { class: "panel" },
       el("span", { "data-subject": "" }),
       el("p", { "data-from": "" }),
-      el("p", { "data-notice-attachment": "", hidden: "" }),
-      el("p", { "data-notice-sender": "", hidden: "" }),
       el("div", { "data-confirm-block": "", hidden: "" }, el("p", { "data-confirm": "" })),
       el("div", { "data-codes-block": "", hidden: "" }, el("ul", { "data-codes": "" })),
       el("div", { "data-links-block": "", hidden: "" }, el("ul", { "data-links": "" })),
@@ -96,7 +94,6 @@ const mail = (fields) => ({
   cut: false,
   links: [],
   codes: [],
-  notice: null,
   ...fields,
 });
 
@@ -172,18 +169,6 @@ describe("a mail's card on the Inbox", () => {
     expect(card.querySelector("[data-codes-block]").hidden).toBe(false);
     expect(card.querySelector("[data-codes]").textContent).toBe("123456789");
     expect(card.querySelector("[data-cut]").hidden).toBe(false);
-  });
-
-  it("shows the one notice the Worker chose, and none when it chose none", () => {
-    const shown = (notice) => {
-      const card = mailCard(doc, template, mail({ notice }), words);
-      return ["attachment", "sender"].filter((name) => !card.querySelector(`[data-notice-${name}]`).hidden);
-    };
-
-    expect(shown("attachment")).toEqual(["attachment"]);
-    expect(shown("sender")).toEqual(["sender"]);
-    expect(shown(null)).toEqual([]);
-    expect(shown(undefined)).toEqual([]);
   });
 
   it("takes only http and https as a web link", () => {
