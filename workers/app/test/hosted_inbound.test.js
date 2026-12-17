@@ -7,7 +7,7 @@ import { env } from "cloudflare:workers";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import worker from "../src/hosted.js";
 import { ADDRESS, ADDRESS_BYTES, randomAddress, recipientAddress } from "../src/inbound_address.js";
-import { MAX_RAW_BYTES, authResults } from "../src/hosted_inbound.js";
+import { MAX_RAW_BYTES, MAX_RECORD_BYTES, authResults } from "../src/hosted_inbound.js";
 import { DB_HOST, TenantDbGateway, isTenantTable } from "../src/tenant_db.js";
 import { MAX_QUEUED } from "../src/tenant_inbound.js";
 
@@ -318,6 +318,67 @@ describe("the hosted Worker's email() handler", () => {
     expect(over.answered).toEqual([]);
     expect(rows(bound.TENANT_DB, "alpha")).toHaveLength(MAX_QUEUED);
     expect(rows(bound.TENANT_DB, "alpha").map((row) => row.subject)).not.toContain("One more");
+  });
+
+  // A pure-HTML issue forwarded as an attachment: record.js quotes it into the record's html, and
+  // its text is plainText(html), far smaller than the html.
+  const attached = (to, html) =>
+    [
+      "From: reader@mail.example",
+      `To: ${to}`,
+      "Subject: Fwd: Big issue",
+      "Date: Tue, 18 Nov 2026 06:00:00 +0000",
+      "Content-Type: multipart/mixed; boundary=B",
+      "",
+      "--B",
+      "Content-Type: text/plain",
+      "",
+      "Forwarding this.",
+      "--B",
+      "Content-Type: message/rfc822",
+      "Content-Disposition: attachment; filename=issue.eml",
+      "",
+      "From: Weekly <news@letters.example>",
+      "Subject: Big issue",
+      "Content-Type: text/html",
+      "",
+      html,
+      "--B--",
+      "",
+    ].join("\r\n");
+
+  it("stores a record with only its text when the html is too large but the text is not", async () => {
+    const { alpha } = await addressed("alpha");
+    const to = `${alpha}@${DOMAIN}`;
+    const html = `<p class="row">Hello</p>\r\n`.repeat(Math.ceil((MAX_RECORD_BYTES * 1.1) / 26));
+    expect(html.length).toBeGreaterThan(MAX_RECORD_BYTES);
+    logs.length = 0;
+
+    const big = message(to, attached(to, html));
+    await worker.email(big);
+
+    expect(big.answered).toEqual([]);
+    const stored = rows(bound.TENANT_DB, "alpha", "SELECT subject, text, html FROM newsletters");
+    expect(stored).toHaveLength(1);
+    expect(stored[0].html).toBe("");
+    expect(stored[0].text).toContain("Hello");
+    expect(logs.join("\n")).toContain("inbound stored without html");
+    expect(logs.join("\n")).not.toContain("inbound dropped");
+    expect(logs.join("\n")).not.toContain("Hello");
+    expect(logs.join("\n")).not.toContain(alpha);
+  });
+
+  it("drops a message whose text is too large too", async () => {
+    const { alpha } = await addressed("alpha");
+    const to = `${alpha}@${DOMAIN}`;
+    const big = message(to, issue(to, { body: "word ".repeat(Math.ceil((MAX_RECORD_BYTES * 1.1) / 5)) }));
+    logs.length = 0;
+
+    await worker.email(big);
+
+    expect(big.answered).toEqual([]);
+    expect(rows(bound.TENANT_DB, "alpha")).toBeNull();
+    expect(logs).toContain(JSON.stringify(["inbound dropped", { tenant: "alpha", why: "too large" }]));
   });
 
   it("lets no flood of held, unmatched mail crowd out a new issue", async () => {

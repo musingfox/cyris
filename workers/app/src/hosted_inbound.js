@@ -23,7 +23,8 @@ import { recipientAddress } from "./inbound_address.js";
 export const MAX_RAW_BYTES = 5 * 1024 * 1024;
 
 // The largest record stored, under a Durable Object's 2 MB row: a newsletter's text and HTML
-// together are rarely past 300 KB.
+// together are rarely past 300 KB. A record over it is stored without its HTML when the text alone
+// fits: a run reads the text, and only the issue's links, which the HTML alone carries, are lost.
 // grade A: under a Durable Object's 2 MB row; a newsletter's text and HTML are rarely past 300 KB
 // (ADR-0034).
 export const MAX_RECORD_BYTES = 1024 * 1024;
@@ -45,7 +46,8 @@ const recordBytes = (record) => new TextEncoder().encode(JSON.stringify(record))
 // Takes one message, and answers what became of it: `{tenant, id}` when it is stored, `{dropped}`
 // when it is not. A dropped message is accepted and discarded, never rejected, whatever dropped
 // it: an address no tenant holds, a revoked one, a subaddress or a malformed recipient, a message
-// too large, a full queue. The product owner decided this on 2026-11-20, so the answer a sender
+// too large (a record whose text alone is over the cap, or is empty once the HTML is cleared), a
+// full queue. The product owner decided this on 2026-11-20, so the answer a sender
 // gets says nothing about whether an address exists. `setReject` is never called and nothing is
 // forwarded. `deps`: `tenantFor(address)`, the registry's tenant for an address or null, and
 // `store(tenant, id, record)`, the tenant's object's answer. The log names no address and holds
@@ -60,7 +62,13 @@ export async function receiveInbound(message, deps) {
   if (!tenant) return drop("no such address");
   if (typeof message.rawSize === "number" && message.rawSize > MAX_RAW_BYTES) return drop("too large", tenant);
   const { id, record, headers } = await newsletterRecord(message);
-  if (recordBytes(record) > MAX_RECORD_BYTES) return drop("too large", tenant);
+  if (recordBytes(record) > MAX_RECORD_BYTES) {
+    // The HTML is the part given up: a run reads the text.
+    if (!record.text?.trim()) return drop("too large", tenant);
+    record.html = "";
+    if (recordBytes(record) > MAX_RECORD_BYTES) return drop("too large", tenant);
+    console.log("inbound stored without html", { tenant });
+  }
   const stored = await deps.store(tenant, id, record);
   if (stored.refused) return drop(stored.refused, tenant);
   if (stored.duplicate) {
