@@ -977,9 +977,9 @@ describe("the sign-in pages with Google", () => {
   it("draw this site's sign-in button as the Google button's peer", async () => {
     for (const [path, key] of [["/login", "sign_in.send"], ["/login/confirm", "sign_in.confirm"]]) {
       const html = await (await call(path)).text();
-      expect(html, path).toContain(`<button type="submit" class="peer">${EN[key]}</button>`);
+      expect(html, path).toMatch(new RegExp(`<button type="submit" class="peer"><svg class="peer-mark"[^>]*>.*?</svg>${EN[key]}</button>`));
       expect(html, path).toMatch(/button\.peer\{[^}]*width:100%;height:40px;background:#131314/);
-      expect(html, path).toContain(".peers .google-button::before{position:absolute;left:11px;");
+      expect(html, path).toContain(".peers .google-button::before,.peer-mark{position:absolute;left:11px;");
     }
   });
 

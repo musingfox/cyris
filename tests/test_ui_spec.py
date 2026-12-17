@@ -719,6 +719,13 @@ def test_a_hosted_page_that_writes_its_own_site_bar_draws_the_templates_mark(wor
     assert f'{mark}<span class="brand-name">Cyris</span>' in source
 
 
+def test_the_sign_in_buttons_mark_is_the_templates_ring() -> None:
+    bar = HtmlDigestWriter("unused-by-these-tests").env.get_template("_site_bar.html.j2").render()
+    shapes = re.search(r'<svg class="brand-mark"[^>]*>(.*?)</svg>', bar, re.DOTALL)[1]
+    source = (REPO / "workers/app/src/hosted_login.js").read_text(encoding="utf-8")
+    assert f'focusable="false">{shapes}</svg>' in source
+
+
 def test_onboarding_links_only_the_shared_stylesheet_and_its_fonts() -> None:
     hrefs = re.findall(r'<link\b[^>]*href="(/static/[^"]+)"', _source("onboarding"))
     assert hrefs == FONT_AND_STYLE

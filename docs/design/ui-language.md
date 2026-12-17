@@ -1206,7 +1206,8 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   With the Google client set, the two ways to sign in are peers (owner, 2026-12-17): the site's button (`Mail me a
   sign-in link`, `Sign in` on the link's page) drops the primary look for the Google button's Dark colours and
   outline at 40px, and the two stack, each the card's width, so the page has no primary button. The G sits 12px from the button's
-  left edge, as Google's own button does by default (`logo_alignment: left`), so both buttons' words are centred.
+  left edge, as Google's own button does by default (`logo_alignment: left`), so both buttons' words are centred. The site's button carries the ring mark at the same place and size, in
+  `--accent`, so both have a mark (owner, 2026-12-17).
   Its faces are the system's, except Google Sans in the Google button alone (§1 *Allowed literal exceptions*): a
   page with that button has `font-src 'self'` and `img-src 'self'`, for the font and the G, which this Worker
   serves to anyone (`/static/fonts/GoogleSans-Medium-Latin.woff2`, `/static/google-g.png`); no policy lets a page

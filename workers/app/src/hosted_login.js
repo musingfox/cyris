@@ -445,7 +445,12 @@ const PEER_STYLE =
   ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}" +
   // The G sits at the left edge, as Google's own button does by default (logo_alignment "left"), so
   // the two buttons' words are centred on one axis.
-  ".peers .google-button::before{position:absolute;left:11px;top:calc(50% - 10px)}";
+  ".peers .google-button::before,.peer-mark{position:absolute;left:11px;top:calc(50% - 10px)}" +
+  // Cyris's ring mark where the G is on the other, at its size, so neither button looks the heavier.
+  ".peer-mark{width:20px;height:20px;fill:var(--accent)}";
+
+// The shapes of the site bar's mark (_brand_mark.html.j2), which tests/test_ui_spec.py holds them to.
+const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>';
 
 // Moves the link's token from the fragment into the form, then drops the fragment from the
 // address bar and the history, so a later visit or a shared screen does not carry it.
@@ -514,7 +519,7 @@ const askForm = (next = "/", paired = false) =>
   `<form method="post" action="/login"${paired ? ' class="peers"' : ""}><label for="email">${escape(t("sign_in.email_label"))}</label>` +
   '<input id="email" name="email" type="email" autocomplete="email" required>' +
   nextField(next) +
-  `<button type="submit"${paired ? ' class="peer"' : ""}>${escape(t("sign_in.send"))}</button></form>`;
+  `<button type="submit"${paired ? ' class="peer"' : ""}>${paired ? PEER_MARK : ""}${escape(t("sign_in.send"))}</button></form>`;
 
 const askAgain = () => `<p><a href="/login">${escape(t("sign_in.ask_again"))}</a></p>`;
 
@@ -628,7 +633,7 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
       const body =
         `<form id="confirm" method="post" action="/login/confirm"${google ? ' class="peers"' : ""} hidden><input id="token" name="token" type="hidden">` +
         nextField(next) +
-        `<button type="submit"${google ? ' class="peer"' : ""}>${escape(t("sign_in.confirm"))}</button>` +
+        `<button type="submit"${google ? ' class="peer"' : ""}>${google ? PEER_MARK : ""}${escape(t("sign_in.confirm"))}</button>` +
         withGoogle +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
         `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;
