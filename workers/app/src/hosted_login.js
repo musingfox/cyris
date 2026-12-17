@@ -442,7 +442,10 @@ const PEER_STYLE =
   "form+form.peers{margin-top:12px}" +
   "button.peer{display:block;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;font-size:14px;font-weight:500;box-shadow:none}" +
   "button.peer::after{content:'';position:absolute;inset:-2px 0}button.peer:active{opacity:.7}" +
-  ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}";
+  ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}" +
+  // The G sits at the left edge, as Google's own button does by default (logo_alignment "left"), so
+  // the two buttons' words are centred on one axis.
+  ".peers .google-button::before{position:absolute;left:11px;top:calc(50% - 10px)}";
 
 // Moves the link's token from the fragment into the form, then drops the fragment from the
 // address bar and the history, so a later visit or a shared screen does not carry it.

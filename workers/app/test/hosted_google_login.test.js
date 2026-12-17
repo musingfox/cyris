@@ -979,6 +979,7 @@ describe("the sign-in pages with Google", () => {
       const html = await (await call(path)).text();
       expect(html, path).toContain(`<button type="submit" class="peer">${EN[key]}</button>`);
       expect(html, path).toMatch(/button\.peer\{[^}]*width:100%;height:40px;background:#131314/);
+      expect(html, path).toContain(".peers .google-button::before{position:absolute;left:11px;");
     }
   });
 
