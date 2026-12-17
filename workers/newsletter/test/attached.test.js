@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { newsletterRecord } from "../src/record.js";
 
-const mail = (outerText, attachmentType, inner) =>
+const mail = (outerText, attachmentType, inner, filename = "issue.eml") =>
   [
     "From: reader@mail.example",
     "Subject: Fwd: Issue 1",
@@ -15,7 +15,7 @@ const mail = (outerText, attachmentType, inner) =>
     outerText,
     "--B",
     `Content-Type: ${attachmentType}`,
-    "Content-Disposition: attachment; filename=issue.eml",
+    `Content-Disposition: attachment; filename=${filename}`,
     "",
     ...inner,
     "--B--",
@@ -60,5 +60,36 @@ describe("a mail forwarded as an attachment", () => {
 
     expect(stored.text.trim()).toBe("See attached.");
     expect(stored.html).not.toContain("Not a message.");
+  });
+
+  it.each(["issue.eml", "ISSUE.EML"])("reads an application/octet-stream attachment named %s as the attached message", async (name) => {
+    const stored = await record(mail("", "application/octet-stream", ISSUE, name));
+
+    expect(stored.text).toContain("Forwarded message ---------\nFrom: <news@letters.example>\nSubject: Issue 1");
+    expect(stored.html).toContain("<p>Hello from the issue.</p>");
+  });
+
+  it("does not read an application/octet-stream attachment whose name does not end in .eml", async () => {
+    const stored = await record(mail("See attached.", "application/octet-stream", ISSUE, "issue.eml.bin"));
+
+    expect(stored.text.trim()).toBe("See attached.");
+    expect(stored.html).not.toContain("Hello from the issue.");
+  });
+
+  it("does not read an .eml attachment of another type", async () => {
+    const stored = await record(mail("See attached.", "text/plain", ISSUE, "issue.eml"));
+
+    expect(stored.text.trim()).toBe("See attached.");
+  });
+
+  it("prefers a message/rfc822 attachment over an .eml octet-stream one", async () => {
+    const other = ["From: Other <other@letters.example>", "Subject: Other", "Content-Type: text/plain", "", "Not this one."];
+    const first = mail("", "application/octet-stream", other, "other.eml");
+    const second = mail("", "message/rfc822", ISSUE);
+    const parts = second.slice(second.indexOf("--B\r\nContent-Type: message/rfc822"));
+    const stored = await record(first.replace("--B--\r\n", parts));
+
+    expect(stored.text).toContain("From: <news@letters.example>");
+    expect(stored.text).not.toContain("Not this one.");
   });
 });
