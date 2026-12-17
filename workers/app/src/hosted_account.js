@@ -20,6 +20,10 @@
 //   POST /api/account/google/unlink  every Google account bound to it unlinked
 //                                    (the settings page; the three only while the Worker has its
 //                                    Google client, ADR-0103, and a 404 without it)
+//   GET  /api/account/claude         the same three for a Claude account (ADR-0105), under the
+//   POST /api/account/claude/link    Worker's Claude client; the first answers 404 as well to a
+//   POST /api/account/claude/unlink  browser the link field is not drawn to, while no Claude
+//                                    account is linked
 //   every page of the reader site    while the deletion is pending, the page that cancels it
 //
 // The token rides in the link's fragment and then in a POST body, never in a URL a server or a
@@ -60,6 +64,10 @@ export const DISCONNECT_API = "/api/account/disconnect-tools";
 export const GOOGLE_API = "/api/account/google";
 export const GOOGLE_LINK_API = "/api/account/google/link";
 export const GOOGLE_UNLINK_API = "/api/account/google/unlink";
+export const CLAUDE_API = "/api/account/claude";
+export const CLAUDE_LINK_API = "/api/account/claude/link";
+export const CLAUDE_UNLINK_API = "/api/account/claude/unlink";
+export const CLAUDE_APIS = new Set([CLAUDE_API, CLAUDE_LINK_API, CLAUDE_UNLINK_API]);
 export const GOOGLE_APIS = new Set([GOOGLE_API, GOOGLE_LINK_API, GOOGLE_UNLINK_API]);
 // Where the settings page takes a reader once the cancel has landed: its Account category, with
 // the notice that says so (settings.js reads the hash).
@@ -222,6 +230,7 @@ export async function disconnectTools(t, account) {
 // session, `start()`, hosted_login.js `googleLinkStart` for it, and `unlink()`, the registry's
 // `unlinkIdentities` for it. Each answers null once the session is no longer live.
 
+// The words for an ended session are one for both providers.
 const googleGone = (t) => refused(t("account.google_failed"), "session", 409);
 
 export async function googleState(t, google) {
@@ -239,6 +248,31 @@ export async function linkGoogle(google) {
 export async function unlinkGoogle(t, google) {
   const answer = await google.unlink();
   return answer ? json({ ok: true, linked: false, note: t("account.google_unlinked") }) : googleGone(t);
+}
+
+// The same three for the Claude row (ADR-0105): `claude` has `linked()`, `start()`, `unlink()` as
+// `google` does, `address`, the session's own, and `shown`, whether the link field is drawn to this
+// browser. The state answers 404 to a browser it is not drawn to while no account is linked, which
+// leaves the field hidden; one with an account linked always gets the way to unlink it. Hiding is no
+// access control: the link route answers whoever posts to it, and Claude itself refuses a reader who
+// is not a tester.
+export async function claudeState(t, claude) {
+  const answer = await claude.linked();
+  if (!answer) return googleGone(t);
+  if (!answer.linked && !claude.shown) return json({ error: "not found" }, 404);
+  // The signed-in address comes with it, for the page to show beside the link button, so the reader
+  // sees which account Claude would be linked to (the docs' advice for a logged-in reader's link).
+  return json({ ok: true, linked: answer.linked, address: claude.address });
+}
+
+export async function linkClaude(claude) {
+  const { url, cookie } = await claude.start();
+  return json({ ok: true, url }, 200, { "Set-Cookie": cookie });
+}
+
+export async function unlinkClaude(t, claude) {
+  const answer = await claude.unlink();
+  return answer ? json({ ok: true, linked: false, note: t("account.claude_unlinked") }) : googleGone(t);
 }
 
 // The account pages: the pending page and the page a link opens with no session. Neither is the

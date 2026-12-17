@@ -207,8 +207,9 @@ async def triage() -> AsyncIterator[TestClient]:
 
 # The faces the shared stylesheet draws with, linked ahead of it (static/fonts/README.md).
 FONT_AND_STYLE = ["/static/fonts/fonts.css", "/static/style.css"]
-# Settings alone adds Google's button, drawn to Google's rules (ui-language.md).
-SETTINGS_STYLES = [*FONT_AND_STYLE, "/static/google-button.css"]
+# Settings alone adds Google's and Claude's buttons, each drawn to its provider's rules
+# (ui-language.md §4).
+SETTINGS_STYLES = [*FONT_AND_STYLE, "/static/google-button.css", "/static/claude-button.css"]
 
 
 async def _stylesheet_hrefs(client: TestClient, path: str) -> list[str]:

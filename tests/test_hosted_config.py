@@ -777,6 +777,43 @@ def test_the_google_client_is_the_hosted_workers_own_secret() -> None:
     assert "GOOGLE" not in _handed()
 
 
+def test_the_claude_client_is_the_hosted_workers_own_secret() -> None:
+    """The Claude sign-in's client (ADR-0105) is set on the hosted Worker by hosted.sh alone, as the
+    Google one is: in no self-hosted list, deploy form or env template, and no run container is
+    handed it."""
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+    listed = _js_const(_js("hosted_login.js"), "CLAUDE_SECRETS")
+    names = re.findall(r'"(CYRIS_HOSTED_CLAUDE_\w+)"', listed)
+
+    assert names == ["CYRIS_HOSTED_CLAUDE_CLIENT_ID", "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET"]
+    for name in names:
+        assert f"put_secret {name} " in hosted_sh
+        assert name in re.search(r"STATE_KEYS=\((.*?)\n\)", hosted_sh, re.S)[1]
+        assert name not in _js("index.js")
+        assert name not in (ROOT / ".env.example").read_text(encoding="utf-8")
+        assert name not in (ROOT / "package.json").read_text(encoding="utf-8")
+    assert "CLAUDE" not in _handed()
+
+
+def test_the_claude_public_var_is_a_grade_b_var_absent_by_default_and_no_secret() -> None:
+    """`CYRIS_HOSTED_CLAUDE_PUBLIC` (ADR-0105) opens the Claude button to every reader once
+    Anthropic approves the app. It is a var of the hosted file, commented out there, read by the
+    Worker alone, set by no script as a secret, and no container is told it."""
+    router = _js("router.js").splitlines()
+    [at] = [i for i, line in enumerate(router) if '"CYRIS_HOSTED_CLAUDE_PUBLIC"' in line]
+    hosted = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+
+    assert router[at].startswith("export const HOSTED_CLAUDE_PUBLIC = ")
+    assert any(line.startswith("// grade B:") for line in router[at - 5 : at])
+    assert re.search(r'^# CYRIS_HOSTED_CLAUDE_PUBLIC = "1"$', hosted, re.M)
+    assert "CYRIS_HOSTED_CLAUDE_PUBLIC" not in _toml("wrangler.hosted.toml")["vars"]
+    assert "env[HOSTED_CLAUDE_PUBLIC]" in _js("hosted_login.js")
+    assert "CLAUDE_PUBLIC" not in hosted_sh
+    assert "CLAUDE_PUBLIC" not in _handed()
+    assert "CYRIS_HOSTED_CLAUDE_PUBLIC" not in _js("index.js")
+
+
 def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() -> None:
     """One name from the hosted file, where it stays commented out until the operator tries the
     issue mail, to the Worker that mails it (ADR-0081): a stand-in no run container is told."""

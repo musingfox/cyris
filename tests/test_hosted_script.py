@@ -51,6 +51,8 @@ SECRETS_TYPED = [
     "cf-analytics-SECRET",
     "google-client.apps.googleusercontent.example",
     "google-SECRET",
+    "clid_01ABcDeFgHiJkLmNoPqRsTuV",
+    "claude-SECRET",
 ]
 
 # Records its argv, stdin and where it ran, one JSON line per call, and answers as wrangler would.
@@ -788,12 +790,15 @@ def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> 
         # A reader's Continue with Google (ADR-0103).
         ("CYRIS_HOSTED_GOOGLE_CLIENT_ID", "google-client.apps.googleusercontent.example"),
         ("CYRIS_HOSTED_GOOGLE_CLIENT_SECRET", "google-SECRET"),
+        # A reader's Continue with Claude (ADR-0105).
+        ("CYRIS_HOSTED_CLAUDE_CLIENT_ID", "clid_01ABcDeFgHiJkLmNoPqRsTuV"),
+        ("CYRIS_HOSTED_CLAUDE_CLIENT_SECRET", "claude-SECRET"),
     ]
     assert all(
         c["args"][5:] == ["--config", "wrangler.hosted.toml", "--env-file", "/dev/null"]
         for c in puts
     )
-    typed_secrets = ("cf-aig-SECRET", "cf-analytics-SECRET", "google-SECRET")
+    typed_secrets = ("cf-aig-SECRET", "cf-analytics-SECRET", "google-SECRET", "claude-SECRET")
     for secret in ("sk-ant-SECRET", "cf-embed-SECRET", OPERATOR_HOOK, *typed_secrets):
         assert not any(secret in " ".join(c["args"]) for c in calls)
         assert secret not in done.stdout + done.stderr
@@ -1892,7 +1897,7 @@ def test_deploy_leaves_the_state_file_as_it_was_but_for_its_mode(repo: Path) -> 
     assert stat.S_IMODE(state.stat().st_mode) == 0o600
 
 
-# The eleven names `secrets` asks for, in its order, and the value the tests type for each.
+# The thirteen names `secrets` asks for, in its order, and the value the tests type for each.
 ASKED = [
     "CYRIS_ACCESS_TEAM_DOMAIN",
     "CYRIS_ACCESS_AUD",
@@ -1905,6 +1910,8 @@ ASKED = [
     "CLOUDFLARE_ANALYTICS_TOKEN",
     "CYRIS_HOSTED_GOOGLE_CLIENT_ID",
     "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET",
+    "CYRIS_HOSTED_CLAUDE_CLIENT_ID",
+    "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET",
 ]
 VALUES = dict(zip(ASKED, SECRETS_TYPED[2:], strict=True))
 # Always put, never asked: the account.
@@ -1971,6 +1978,14 @@ def test_a_name_not_set_and_with_no_value_is_required(repo: Path) -> None:
     assert puts == {}
 
 
+def _typed_without(*names: str) -> list[str]:
+    """What `secrets` is typed, the answer to each of `names` left empty, as Enter leaves it."""
+    typed = [*SECRETS_TYPED[2:]]
+    for name in names:
+        typed[ASKED.index(name)] = ""
+    return typed
+
+
 def test_the_anthropic_key_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
     """A Worker that names an AI Gateway sends the gateway's stored key, not its own (ADR-0078)."""
     typed = [*SECRETS_TYPED[2:]]
@@ -1997,7 +2012,7 @@ def test_the_anthropic_key_is_required_when_no_gateway_token_is_given(repo: Path
 
 def test_the_gateway_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
     """A Worker that names no AI Gateway needs no token (ADR-0078)."""
-    done, puts, _ = _secrets(repo, [*SECRETS_TYPED[2:-4], "", *SECRETS_TYPED[-3:]])
+    done, puts, _ = _secrets(repo, _typed_without("CLOUDFLARE_AIG_TOKEN"))
 
     assert done.returncode == 0, done.stderr
     assert set(puts) == set(ASKED + NOT_ASKED) - {"CLOUDFLARE_AIG_TOKEN"}
@@ -2005,7 +2020,7 @@ def test_the_gateway_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo: P
 
 def test_the_analytics_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
     """A dashboard with no traffic panel needs no token (ADR-0082)."""
-    done, puts, _ = _secrets(repo, [*SECRETS_TYPED[2:-3], "", *SECRETS_TYPED[-2:]])
+    done, puts, _ = _secrets(repo, _typed_without("CLOUDFLARE_ANALYTICS_TOKEN"))
 
     assert done.returncode == 0, done.stderr
     assert set(puts) == set(ASKED + NOT_ASKED) - {"CLOUDFLARE_ANALYTICS_TOKEN"}
@@ -2013,12 +2028,27 @@ def test_the_analytics_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo:
 
 def test_the_google_client_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
     """A Worker whose readers sign in by mail alone needs no Google client (ADR-0103)."""
-    done, puts, _ = _secrets(repo, [*SECRETS_TYPED[2:-2], "", ""])
+    done, puts, _ = _secrets(
+        repo, _typed_without("CYRIS_HOSTED_GOOGLE_CLIENT_ID", "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET")
+    )
 
     assert done.returncode == 0, done.stderr
     assert set(puts) == set(ASKED + NOT_ASKED) - {
         "CYRIS_HOSTED_GOOGLE_CLIENT_ID",
         "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET",
+    }
+
+
+def test_the_claude_client_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
+    """A Worker whose readers sign in without Claude needs no Claude client (ADR-0105)."""
+    done, puts, _ = _secrets(
+        repo, _typed_without("CYRIS_HOSTED_CLAUDE_CLIENT_ID", "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET")
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert set(puts) == set(ASKED + NOT_ASKED) - {
+        "CYRIS_HOSTED_CLAUDE_CLIENT_ID",
+        "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET",
     }
 
 

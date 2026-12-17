@@ -37,7 +37,8 @@
     "account_delete": "deletion confirmation link",
     "deletion_pending": "deletion-pending notice",
     "deletion_reminder": "deletion reminder",
-    "google_linked": "notice that a Google account was linked"
+    "google_linked": "notice that a Google account was linked",
+    "claude_linked": "notice that a Claude account was linked"
   },
   "mail_causes": {
     "unset": "the mail config is missing (MAIL binding, sender address or reader host), so no send was attempted",
