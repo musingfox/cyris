@@ -134,6 +134,7 @@ PLACEHOLDERS = {
 }
 OPERATOR_VAR = "CYRIS_STORE_HOSTED_OPERATOR_HOST"
 PILOT_VAR = "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT"
+FLAGSHIP_VAR = "CYRIS_HOSTED_FLAGSHIP_APP_ID"
 
 
 def assert_hosted_template(text: str) -> None:
@@ -143,6 +144,11 @@ def assert_hosted_template(text: str) -> None:
     assert operator_routes == [PLACEHOLDERS["operator"]], f"operator route {operator_routes}"
     assert config["vars"].get(OPERATOR_VAR) == PLACEHOLDERS["operator"], OPERATOR_VAR
     assert PILOT_VAR not in config["vars"], PILOT_VAR
+    # The Flagship app id is optional (ADR-0109): the tracked file carries no binding, only the
+    # comment the render turns into one.
+    assert "flagship" not in config, "flagship binding"
+    assert 'app_id = "example-flagship-app-id"' in text
+    assert not re.search(r"^app_id\s*=", text, re.M), "an owner's Flagship app id"
     buckets = {b["binding"]: b["bucket_name"] for b in config["r2_buckets"]}
     assert buckets == {"BACKUP": PLACEHOLDERS["backup"], "READING": PLACEHOLDERS["reading"]}, (
         f"buckets {buckets}"
@@ -161,6 +167,7 @@ def test_the_hosted_file_holds_placeholders_for_the_owners_values() -> None:
         (f'# {PILOT_VAR} = "example-tenant"', f'{PILOT_VAR} = "tenant1"'),
         ('"example-hosted-backup"', '"owner-backup"'),
         ('"example-hosted-reading"', '"owner-reading"'),
+        ('# app_id = "example-flagship-app-id"', 'app_id = "owner-flag-app"'),
     ],
 )
 def test_an_owners_value_in_the_hosted_file_fails_the_gate(placeholder: str, value: str) -> None:
@@ -200,6 +207,44 @@ def test_the_render_fills_the_route_and_both_buckets_and_leaves_the_vars(tmp_pat
     expected["r2_buckets"][1]["bucket_name"] = "trial-reading-bucket"
     # The vars stay the template's: the deploy passes the owner's with --var.
     assert rendered == expected
+
+
+def test_the_render_makes_the_flagship_binding_only_for_an_app_id_and_never_provisions_one(
+    tmp_path: Path,
+) -> None:
+    """ADR-0109: no app id, no binding and a deploy that succeeds (every flag off); an app id, the
+    binding FLAGS to that app. The tracked file is otherwise rendered the same either way."""
+    plain = _render(tmp_path, **DEPLOY_VALUES)
+    assert plain.returncode == 0, plain.stderr
+    without = tomllib.loads((tmp_path / "out.toml").read_text(encoding="utf-8"))
+    assert "flagship" not in without
+
+    for empty in ("", None):
+        values = DEPLOY_VALUES if empty is None else {**DEPLOY_VALUES, FLAGSHIP_VAR: empty}
+        assert _render(tmp_path, **values).returncode == 0
+        assert tomllib.loads((tmp_path / "out.toml").read_text(encoding="utf-8")) == without
+
+    done = _render(tmp_path, **DEPLOY_VALUES, **{FLAGSHIP_VAR: "trial-flag-app-1"})
+    assert done.returncode == 0, done.stderr
+    with_app = tomllib.loads((tmp_path / "out.toml").read_text(encoding="utf-8"))
+    assert with_app.pop("flagship") == [{"binding": "FLAGS", "app_id": "trial-flag-app-1"}]
+    assert with_app == without
+    # Wrangler is handed an id, never asked to make an app.
+    template = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
+    assert "provision" not in template.lower().replace("never provisioned", "")
+
+
+@pytest.mark.parametrize(
+    "bad", ['app"id', "app\nmain = 'x'", "app id", "example-flagship-app-id"], ids=repr
+)
+def test_the_render_refuses_a_flagship_app_id_toml_would_read_as_more_than_a_name(
+    tmp_path: Path, bad: str
+) -> None:
+    done = _render(tmp_path, **DEPLOY_VALUES, **{FLAGSHIP_VAR: bad})
+
+    assert done.returncode == 1
+    assert FLAGSHIP_VAR in done.stderr
+    assert not (tmp_path / "out.toml").exists()
 
 
 @pytest.mark.parametrize("name", sorted(DEPLOY_VALUES))
@@ -795,23 +840,43 @@ def test_the_claude_client_is_the_hosted_workers_own_secret() -> None:
     assert "CLAUDE" not in _handed()
 
 
-def test_the_claude_public_var_is_a_grade_b_var_absent_by_default_and_no_secret() -> None:
-    """`CYRIS_HOSTED_CLAUDE_PUBLIC` (ADR-0105) opens the Claude button to every reader once
-    Anthropic approves the app. It is a var of the hosted file, commented out there, read by the
-    Worker alone, set by no script as a secret, and no container is told it."""
-    router = _js("router.js").splitlines()
-    [at] = [i for i, line in enumerate(router) if '"CYRIS_HOSTED_CLAUDE_PUBLIC"' in line]
-    hosted = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
-    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+def test_the_claude_public_var_is_gone_and_the_claude_flag_replaces_it() -> None:
+    """ADR-0109 retires `CYRIS_HOSTED_CLAUDE_PUBLIC` (ADR-0105): no constant, template line or
+    script names it, and the Claude button is the flag `claude-login`, read by the Worker alone."""
+    for rel in (
+        "workers/app/src/router.js",
+        "workers/app/src/hosted_login.js",
+        "wrangler.hosted.toml",
+        "scripts/hosted.sh",
+        "scripts/render-hosted-config.sh",
+        ".github/workflows/release-image.yml",
+    ):
+        assert "CLAUDE_PUBLIC" not in (ROOT / rel).read_text(encoding="utf-8"), rel
+    assert 'CLAUDE_LOGIN_FLAG = "claude-login"' in _js("hosted_flags.js")
+    assert "CLAUDE_LOGIN_FLAG" in _js("hosted_login.js")
 
-    assert router[at].startswith("export const HOSTED_CLAUDE_PUBLIC = ")
-    assert any(line.startswith("// grade B:") for line in router[at - 5 : at])
-    assert re.search(r'^# CYRIS_HOSTED_CLAUDE_PUBLIC = "1"$', hosted, re.M)
-    assert "CYRIS_HOSTED_CLAUDE_PUBLIC" not in _toml("wrangler.hosted.toml")["vars"]
-    assert "env[HOSTED_CLAUDE_PUBLIC]" in _js("hosted_login.js")
-    assert "CLAUDE_PUBLIC" not in hosted_sh
-    assert "CLAUDE_PUBLIC" not in _handed()
-    assert "CYRIS_HOSTED_CLAUDE_PUBLIC" not in _js("index.js")
+
+def test_the_flagship_binding_is_read_by_one_module_and_its_app_id_is_an_owner_value() -> None:
+    """ADR-0109: `env.FLAGS` is touched in hosted_flags.js alone; the app id is an owner value
+    (ADR-0087) from .env.hosted or a production secret, rendered into the binding and passed to
+    no container, set as no Worker secret, and not required by the release's preflight."""
+    for path in sorted((ROOT / "workers/app/src").glob("*.js")):
+        source = path.read_text(encoding="utf-8")
+        names_it = re.search(r"\bFLAGS\b", source) is not None
+        assert names_it is (path.name == "hosted_flags.js"), path
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/release-image.yml").read_text(encoding="utf-8")
+
+    state_keys = re.search(r"STATE_KEYS=\((.*?)\n\)", hosted_sh, re.S)[1]
+    assert "CYRIS_HOSTED_FLAGSHIP_APP_ID" in state_keys
+    assert not re.search(r"put_(secret|unless_kept) CYRIS_HOSTED_FLAGSHIP", hosted_sh)
+    assert "FLAGSHIP" not in _handed()
+    assert "FLAGSHIP" not in _js("index.js")
+    assert "CYRIS_HOSTED_FLAGSHIP_APP_ID" not in (ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "FLAGSHIP_APP_ID: ${{ secrets.CYRIS_HOSTED_FLAGSHIP_APP_ID }}" in workflow
+    # Only the hosted file binds it, and the default Worker bundles no flag module.
+    assert "flagship" not in _toml("wrangler.toml")
+    assert "hosted_flags" not in _js("index.js")
 
 
 def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() -> None:

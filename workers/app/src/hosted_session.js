@@ -53,9 +53,10 @@ export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // grade A: choosing an account takes a minute, and a link's token in the cookie should not outlive
 // the detour by much (ADR-0103, ADR-0105).
 export const GOOGLE_FLOW_TTL_MS = 10 * 60 * 1000;
-// The cookie that remembers a browser once opened /login?claude=preview, and how long it does: while
-// the Claude app is still in testing, only such a browser is drawn the Claude button (hosted_login.js
-// `claudeShown`, ADR-0105). `__Host-`, as the session's is.
+// The cookie that remembers a browser once opened /login?claude=preview, and how long it does: it is
+// the `preview` of the context the flag `claude-login` is judged with, so a dashboard rule can draw the
+// Claude button to such a browser alone (hosted_login.js `claudeShown`, ADR-0105, ADR-0109).
+// `__Host-`, as the session's is.
 // grade A: a tester opens the preview address once a month at most, and a longer memory outlives the
 // testing it is for (ADR-0105).
 export const CLAUDE_PREVIEW_COOKIE = "__Host-claude_preview";

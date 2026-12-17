@@ -316,12 +316,14 @@ jobs:
     # wrangler.hosted.toml is a template: the owner's operator host, pilot tenant and buckets
     # are secrets of this environment, rendered into wrangler.hosted.deploy.toml or passed with
     # --var, which wrangler prints as "(hidden)" (ADR-0087). The pilot tenant may be unset, and
-    # then no tenant's readers are mailed (ADR-0081).
+    # then no tenant's readers are mailed (ADR-0081). So may the Flagship app id: unset, the deploy
+    # renders no flagship binding, succeeds, and every feature flag is off (ADR-0109).
     env:
       CYRIS_STORE_HOSTED_OPERATOR_HOST: ${{ secrets.CYRIS_STORE_HOSTED_OPERATOR_HOST }}
       CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT: ${{ secrets.CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT }}
       CYRIS_HOSTED_BACKUP_BUCKET: ${{ secrets.CYRIS_HOSTED_BACKUP_BUCKET }}
       CYRIS_HOSTED_READING_BUCKET: ${{ secrets.CYRIS_HOSTED_READING_BUCKET }}
+      CYRIS_HOSTED_FLAGSHIP_APP_ID: ${{ secrets.CYRIS_HOSTED_FLAGSHIP_APP_ID }}
     steps:
       - uses: actions/checkout@v4
       # Before anything is installed: a missing secret is named here, not by wrangler later.

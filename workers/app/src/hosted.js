@@ -257,7 +257,8 @@ const hosted = {
     // The settings page's Google and Claude rows and the sign-in's two providers are one flow, run
     // once for each client (hosted_login.js).
     const google = googleClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) });
-    // Claude likewise, with its own two secrets (ADR-0105); its button is drawn by `claudeShown`.
+    // Claude likewise, with its own two secrets (ADR-0105); its button is drawn by `claudeShown`, which
+    // asks the Flagship flag `claude-login` (ADR-0109).
     const claude = claudeClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) });
     const askLink = createAccountLinks({
       issue: (tenant, email, purpose, codeHash) => registry().issueAccountLink(tenant, email, purpose, codeHash),
@@ -342,9 +343,9 @@ const hosted = {
                 unlink: () => registry().unlinkIdentities(sessionHash, GOOGLE),
               }
             : null,
-          // The same for Claude, with whether its link field is drawn to this browser: no one but a
-          // tester sees it while the app is in testing, and a reader with Claude linked always sees
-          // the way to unlink it (ADR-0105).
+          // The same for Claude, with whether its link field is drawn to this request, which the flag
+          // says for this tenant and browser (ADR-0109) and is asked only for a reader with nothing
+          // linked; a reader with Claude linked always sees the way to unlink it (ADR-0105).
           claude:
             claude && session ?
               {
@@ -352,7 +353,7 @@ const hosted = {
                 start: () => claudeLinkStart(claude, formToken),
                 unlink: () => registry().unlinkIdentities(sessionHash, CLAUDE),
                 address: session.email,
-                shown: claudeShown(claude, request),
+                shown: () => claudeShown(claude, request, { tenant }),
               }
             : null,
           mcpTokens: {

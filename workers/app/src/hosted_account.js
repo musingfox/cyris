@@ -22,7 +22,7 @@
 //                                    Google client, ADR-0103, and a 404 without it)
 //   GET  /api/account/claude         the same three for a Claude account (ADR-0105), under the
 //   POST /api/account/claude/link    Worker's Claude client; the first answers 404 as well to a
-//   POST /api/account/claude/unlink  browser the link field is not drawn to, while no Claude
+//   POST /api/account/claude/unlink  request the link field is not drawn to (ADR-0109), while no Claude
 //                                    account is linked
 //   every page of the reader site    while the deletion is pending, the page that cancels it
 //
@@ -251,15 +251,16 @@ export async function unlinkGoogle(t, google) {
 }
 
 // The same three for the Claude row (ADR-0105): `claude` has `linked()`, `start()`, `unlink()` as
-// `google` does, `address`, the session's own, and `shown`, whether the link field is drawn to this
-// browser. The state answers 404 to a browser it is not drawn to while no account is linked, which
-// leaves the field hidden; one with an account linked always gets the way to unlink it. Hiding is no
-// access control: the link route answers whoever posts to it, and Claude itself refuses a reader who
+// `google` does, `address`, the session's own, and `shown()`, whether the link field is drawn to this
+// request, which the Flagship flag says (ADR-0109) and which is asked only while no account is linked.
+// The state answers 404 to a request it is not drawn to while none is linked, which leaves the field
+// hidden; one with an account linked always gets the way to unlink it. Hiding is no access
+// control: the link route answers whoever posts to it, and Claude itself refuses a reader who
 // is not a tester.
 export async function claudeState(t, claude) {
   const answer = await claude.linked();
   if (!answer) return googleGone(t);
-  if (!answer.linked && !claude.shown) return json({ error: "not found" }, 404);
+  if (!answer.linked && !(await claude.shown())) return json({ error: "not found" }, 404);
   // The signed-in address comes with it, for the page to show beside the link button, so the reader
   // sees which account Claude would be linked to (the docs' advice for a logged-in reader's link).
   return json({ ok: true, linked: answer.linked, address: claude.address });

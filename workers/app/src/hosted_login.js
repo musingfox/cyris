@@ -47,10 +47,10 @@
 // settings page's row are Google's, run once for each provider (`providerStart`, `providerFlow`,
 // `pendingLink`). What differs is Claude's own: the callback's `iss`, a nonce, a client secret in a
 // JSON token request, and an ID token whose signature is checked against Claude's published keys
-// (`claudeSubject`). Its button is drawn only while Claude's app is in testing for a browser that
-// opened /login?claude=preview once, or for every reader once CYRIS_HOSTED_CLAUDE_PUBLIC is "1"
-// (`claudeShown`); that hides the button and is no access control, since Claude refuses a non-tester
-// itself. With the client unset the paths answer 404 and nothing else changes.
+// (`claudeSubject`). Its button is drawn only where the Flagship flag `claude-login` is true for the
+// request (`claudeShown`, ADR-0109): the operator's rules in the dashboard pick a browser that opened
+// /login?claude=preview once, chosen tenants, or everyone. That hides the button and is no access
+// control, since Claude refuses a non-tester itself. With the client unset the paths answer 404 and nothing else changes.
 //
 // The token travels in the link's fragment and then in a POST body, never in a URL a server or
 // a log sees, and the confirm page asks for a press: a mail scanner that opens the link spends
@@ -67,7 +67,8 @@ import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
 import { SHARED_PAGE } from "./hosted_shared_settings.js";
 import { CLAUDE, GOOGLE } from "./hosted_identity.js";
 import { claudeLinkedMessage, googleLinkedMessage, signInMessage } from "./hosted_sign_in_mail.js";
-import { HOSTED_CLAUDE_PUBLIC, returnPath } from "./router.js";
+import { returnPath } from "./router.js";
+import { CLAUDE_LOGIN_FLAG, flagOn } from "./hosted_flags.js";
 import {
   CLAUDE_PREVIEW_COOKIE,
   CLAUDE_PREVIEW_TTL_MS,
@@ -155,13 +156,13 @@ export function googleClient(env, { domain, fetch }) {
 }
 
 // What handleLogin's `claude` takes, as `googleClient` is made, with `fetch` the call to Claude's
-// discovery document, key set and token endpoint, and `public` whether the button is drawn to every
-// reader (`claudeShown`). Null unless both secrets are set, and then no page shows a Claude button
+// discovery document, key set and token endpoint, and `flag(context)` whether the Claude flag is true
+// for a request of that context (`claudeShown`). Null unless both secrets are set, and then no page shows a Claude button
 // and the three Claude paths are the fixed 404.
 export function claudeClient(env, { domain, fetch }) {
   const [id, secret] = CLAUDE_SECRETS.map((name) => env[name]);
   if (!id || !secret || !domain) return null;
-  return { name: CLAUDE, id, secret, redirectUri: `https://${domain}${CLAUDE_CALLBACK_PATH}`, fetch, public: env[HOSTED_CLAUDE_PUBLIC] === "1" };
+  return { name: CLAUDE, id, secret, redirectUri: `https://${domain}${CLAUDE_CALLBACK_PATH}`, fetch, flag: (context) => flagOn(env, CLAUDE_LOGIN_FLAG, context) };
 }
 
 // Google's OpenID Connect endpoints and the issuers its ID tokens name
@@ -743,12 +744,18 @@ const googleForm = (next = "/") =>
 // The Claude button under it, the same way (`claudeButton`).
 const claudeForm = (next = "/") => `<form method="post" action="${CLAUDE_PATH}" class="peers">${nextField(next)}${claudeButton()}</form>`;
 
-// Whether the Claude button is drawn for this request's browser: to every reader once the var says the
-// app is public, and until then only to a browser that opened /login?claude=preview and holds the
-// cookie that remembers it. This hides a button and is no access control: the routes answer all the
-// same, and Claude itself refuses a reader who is not one of the app's testers (ADR-0105).
-export function claudeShown(claude, request) {
-  return Boolean(claude) && (claude.public === true || cookieOf(request, CLAUDE_PREVIEW_COOKIE) === "1");
+// Whether the Claude button or link field is drawn for this request: whether the flag `claude-login`
+// is true for its context, which is `preview`, whether the browser holds the cookie that
+// /login?claude=preview sets (or `previewing`, this very request opening it), and `tenantId` when
+// the request is signed in. The dashboard's rules decide who that is. This hides a button and is no
+// access control: the routes answer all the same, and Claude itself refuses a reader who is not one
+// of the app's testers (ADR-0105, ADR-0109). Asked only where a button could be drawn, and a sign-in
+// page passes no tenant, as it has no session: a rule on tenant ids reaches signed-in pages alone.
+export async function claudeShown(claude, request, { tenant = null, previewing = false } = {}) {
+  if (!claude?.flag) return false;
+  const context = { preview: previewing || cookieOf(request, CLAUDE_PREVIEW_COOKIE) === "1" };
+  if (tenant) context.tenantId = tenant;
+  return claude.flag(context);
 }
 
 // The cookie `/login?claude=preview` sets: only to say this browser may be drawn the button.
@@ -872,26 +879,29 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
   const pages = { authorize: deps.authorize === true };
   const next = returnTo(url.searchParams.get("next"), url.origin, pages);
   const method = request.method === "HEAD" ? "GET" : request.method;
-  // The preview address, opened once, draws the Claude button in this very response and sets the
-  // cookie that draws it in later ones; once the app is public it changes nothing.
-  const previewing = path === "/login" && method === "GET" && claude !== null && !claude.public && url.searchParams.get("claude") === "preview";
-  const shown = [google, previewing || claudeShown(claude, request) ? claude : null].filter(Boolean);
+  // The preview address, opened once, sets the cookie that marks this browser as previewing, and the
+  // flag is judged for this very response as if it held it.
+  const previewing = path === "/login" && method === "GET" && claude !== null && url.searchParams.get("claude") === "preview";
+  // The clients whose buttons a page draws, asked for only by a page that draws them: the flag is
+  // evaluated at most once, and by no request that draws no button (ADR-0109).
+  let drawn = null;
+  const shownNow = () => (drawn ??= claudeShown(claude, request, { previewing }).then((on) => [google, on ? claude : null].filter(Boolean)));
   if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm(), { status: 405 });
   if (method === "POST" && crossSite(request)) return refused();
 
   if (provided) {
     const [, role] = provided;
-    if (role === "stopped") return method === "GET" ? stoppedPage(url) : loginPage(next, shown, { status: 405 });
+    if (role === "stopped") return method === "GET" ? stoppedPage(url) : loginPage(next, await shownNow(), { status: 405 });
     // Not HEAD either at the callback: it spends the provider's one-time code, which only a
     // navigation may do.
-    if (role === "callback" ? request.method !== "GET" : method !== "POST") return loginPage(next, shown, { status: 405 });
+    if (role === "callback" ? request.method !== "GET" : method !== "POST") return loginPage(next, await shownNow(), { status: 405 });
     if (role === "start") return startProvider(client, returnTo((await formOf(request)).get("next"), url.origin, pages));
-    if (role === "callback") return providerCallback(request, url, deps, client, shown, pages, now);
+    if (role === "callback") return providerCallback(request, url, deps, client, shownNow, pages, now);
     return providerLink(request, url, deps, client, pages, now);
   }
 
   if (path === "/login") {
-    if (method === "GET") return loginPage(next, shown, previewing ? { cookie: previewCookie() } : {});
+    if (method === "GET") return loginPage(next, await shownNow(), previewing ? { cookie: previewCookie() } : {});
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are
     // the same for an address on the list and one off it.
     const form = await formOf(request);
@@ -905,6 +915,7 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
 
   if (path === "/login/confirm") {
     if (method === "GET") {
+      const shown = await shownNow();
       // With a provider, the form's further buttons send the same token there instead of spending it.
       const withGoogle = google
         ? ` <button type="submit" name="provider" value="${GOOGLE}" class="google-button">${escape(t("sign_in.google"))}</button>`
@@ -968,7 +979,7 @@ function stoppedPage(url) {
 // taken for a decline, since Claude also answers `access_denied` to a reader who cannot approve
 // (the docs' Step 2). Each stop before the code is exchanged is a redirect to a fixed page, so the
 // code is not left in the address bar.
-async function providerCallback(request, url, deps, client, shown, pages, now) {
+async function providerCallback(request, url, deps, client, shownNow, pages, now) {
   const claude = client.name === CLAUDE;
   const cleared = clearedFlowCookie(client);
   const flow = providerFlow(client, request);
@@ -977,7 +988,7 @@ async function providerCallback(request, url, deps, client, shown, pages, now) {
   if (flow.session) return settingsLink(request, url, deps, client, flow, now);
   if (claude && url.searchParams.get("iss") !== CLAUDE_ISSUER) return redirect(stoppedAt("failed"), cleared);
   if (url.searchParams.has("error")) {
-    return claude ? redirect(stoppedAt("incomplete"), cleared) : loginPage(returnTo(flow.next, url.origin, pages), shown, { cookie: cleared });
+    return claude ? redirect(stoppedAt("incomplete"), cleared) : loginPage(returnTo(flow.next, url.origin, pages), await shownNow(), { cookie: cleared });
   }
   const subject = await subjectOf(client, url.searchParams.get("code") ?? "", flow, now);
   if (!subject) return failedPage(cleared);

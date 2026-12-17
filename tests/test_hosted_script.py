@@ -382,12 +382,22 @@ def test_deploy_ships_the_hosted_config_without_dotenv_and_keeps_no_url(repo: Pa
     assert stat.S_IMODE(state.stat().st_mode) == 0o600
 
 
-def _rendered(template: str) -> bytes:
-    """The template as scripts/render-hosted-config.sh fills it from DEPLOY_STATE."""
+def _rendered(template: str, flagship: str = "") -> bytes:
+    """The template as scripts/render-hosted-config.sh fills it from DEPLOY_STATE, with the
+    Flagship binding when the state names an app (ADR-0109)."""
     for placeholder, value in (
         ('pattern = "operator.example.com"', f'pattern = "{OPERATOR_HOST}"'),
         ('bucket_name = "example-hosted-backup"', 'bucket_name = "trial-backup-bucket"'),
         ('bucket_name = "example-hosted-reading"', 'bucket_name = "trial-reading-bucket"'),
+        *(
+            (
+                ("# [[flagship]]", "[[flagship]]"),
+                ('# binding = "FLAGS"', 'binding = "FLAGS"'),
+                ('# app_id = "example-flagship-app-id"', f'app_id = "{flagship}"'),
+            )
+            if flagship
+            else ()
+        ),
     ):
         assert template.count(placeholder) == 1
         template = template.replace(placeholder, value)
@@ -411,6 +421,33 @@ def test_deploy_passes_the_pilot_tenant_with_var_only_when_the_state_file_names_
     ]
     rendered = tomllib.loads(_rendered((ROOT / "wrangler.hosted.toml").read_text("utf-8")).decode())
     assert "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT" not in rendered["vars"]
+
+
+def test_deploy_renders_the_flagship_binding_only_when_the_state_file_names_an_app(
+    repo: Path,
+) -> None:
+    """The app id is an owner value (ADR-0087, ADR-0109): in the rendered copy when .env.hosted
+    holds it, absent when it does not, and either way the deploy runs and passes it as no --var."""
+    template = (ROOT / "wrangler.hosted.toml").read_text("utf-8")
+
+    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
+    assert done.returncode == 0, done.stderr
+    [without] = [c for c in calls if c["args"][2] == "deploy"]
+    assert without["config_sha256"] == hashlib.sha256(_rendered(template)).hexdigest()
+    assert "flagship" not in tomllib.loads(_rendered(template).decode())
+
+    (repo / ".env.hosted").write_text(
+        f"{DEPLOY_STATE}CYRIS_HOSTED_FLAGSHIP_APP_ID=trial-flag-app-1\n", encoding="utf-8"
+    )
+    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
+    assert done.returncode == 0, done.stderr
+    with_app = [c for c in calls if c["args"][2] == "deploy"][-1]  # the calls log accumulates
+    expected = _rendered(template, "trial-flag-app-1")
+    assert with_app["config_sha256"] == hashlib.sha256(expected).hexdigest()
+    assert tomllib.loads(expected.decode())["flagship"] == [
+        {"binding": "FLAGS", "app_id": "trial-flag-app-1"}
+    ]
+    assert not any("trial-flag-app-1" in arg for arg in with_app["args"])
 
 
 def _gate(repo: Path) -> list[dict]:

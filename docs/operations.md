@@ -96,6 +96,7 @@ repository anyone can read a run's log, and GitHub masks secrets there but print
 | Secret | `CYRIS_HOSTED_BACKUP_BUCKET` | The R2 bucket the hosted Worker's `BACKUP` binding writes the daily backup to |
 | Secret | `CYRIS_HOSTED_READING_BUCKET` | The R2 bucket the hosted Worker's `READING` binding writes the daily copy of readings to |
 | Secret | `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` | Optional: the one tenant whose readers are mailed each issue; unset, none is |
+| Secret | `CYRIS_HOSTED_FLAGSHIP_APP_ID` | Optional: the id of the Cloudflare Flagship app the hosted Worker's feature flags are read from, rendered into its `FLAGS` binding; unset, the deploy has no binding and every flag is off ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)) |
 
 `CLOUDFLARE_CONTAINERS_TOKEN` is for CI only and never enters the container. After `wrangler deploy`, the deploy workflow waits six minutes, reads `/api/build` at `CYRIS_DEPLOYMENT_URL` with the service token and fails unless `/api/build` names the commit baked into the deployed image; it asks once more after another six minutes before giving up.
 

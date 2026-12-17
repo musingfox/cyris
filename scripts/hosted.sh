@@ -14,7 +14,9 @@
 # deploy renders wrangler.hosted.deploy.toml there with scripts/render-hosted-config.sh from
 # .env.hosted's CYRIS_STORE_HOSTED_OPERATOR_HOST, CYRIS_HOSTED_BACKUP_BUCKET and
 # CYRIS_HOSTED_READING_BUCKET, refusing before anything else when one is missing, and passes the
-# operator host, and CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT when that is set, with --var. There is no
+# operator host, and CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT when that is set, with --var. The
+# Flagship app id, CYRIS_HOSTED_FLAGSHIP_APP_ID, is rendered as the FLAGS binding when .env.hosted
+# holds it, and without it the deploy has no binding and every feature flag is off (ADR-0109). There is no
 # flag, variable or switch that skips any of it.
 #
 # The account is the CLOUDFLARE_ACCOUNT_ID line of the repo's .env, parsed out alone: the file is
@@ -63,7 +65,7 @@ STATE_KEYS=(
   CLOUDFLARE_AIG_TOKEN CLOUDFLARE_ANALYTICS_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
   CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT CYRIS_HOSTED_BACKUP_BUCKET
   CYRIS_HOSTED_READING_BUCKET CYRIS_HOSTED_GOOGLE_CLIENT_ID CYRIS_HOSTED_GOOGLE_CLIENT_SECRET
-  CYRIS_HOSTED_CLAUDE_CLIENT_ID CYRIS_HOSTED_CLAUDE_CLIENT_SECRET
+  CYRIS_HOSTED_CLAUDE_CLIENT_ID CYRIS_HOSTED_CLAUDE_CLIENT_SECRET CYRIS_HOSTED_FLAGSHIP_APP_ID
 )
 
 # trim TEXT: TEXT without the whitespace around it.
@@ -106,7 +108,7 @@ need_operator_host() {
 
 # need_deploy_values: exits 1, naming the first one missing, unless .env.hosted holds the values a
 # deploy renders wrangler.hosted.toml's placeholders with. The pilot tenant may be missing: then no
-# tenant's readers are mailed (ADR-0081).
+# tenant's readers are mailed (ADR-0081). So may the Flagship app id: then every flag is off (ADR-0109).
 need_deploy_values() {
   local key
   for key in CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_BACKUP_BUCKET CYRIS_HOSTED_READING_BUCKET; do
@@ -606,6 +608,7 @@ case "${1:-}" in
     CYRIS_STORE_HOSTED_OPERATOR_HOST=$OPERATOR_HOST \
       CYRIS_HOSTED_BACKUP_BUCKET=$(state_get CYRIS_HOSTED_BACKUP_BUCKET) \
       CYRIS_HOSTED_READING_BUCKET=$(state_get CYRIS_HOSTED_READING_BUCKET) \
+      CYRIS_HOSTED_FLAGSHIP_APP_ID=$(state_get CYRIS_HOSTED_FLAGSHIP_APP_ID) \
       scripts/render-hosted-config.sh >/dev/null
     vars=(--var "CYRIS_STORE_HOSTED_OPERATOR_HOST:$OPERATOR_HOST")
     pilot=$(state_get CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT)
