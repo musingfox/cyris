@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted tenant's database is migrated by its own Durable Object as it wakes
 
+> Amended by [ADR-0107](0107-a-step-may-add-a-column-to-a-hosted-tenants-newsletter-queue.md) (2026-12-17), itself superseded by [ADR-0109](0109-the-inbox-gives-no-notice-for-an-unread-forward.md) (2026-12-18): no step touches the newsletter queue again; two columns the reverted steps added stay on the tenants they reached.
+
 ## Context and Problem Statement
 
 [ADR-0016](0016-version-table-schema-migrations.md) changes an existing database with versioned
