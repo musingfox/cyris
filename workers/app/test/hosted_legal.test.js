@@ -605,10 +605,10 @@ describe("changes and disputes", () => {
     }
   });
 
-  it("dates the pages by hosted_legal.json, and the date moved with Google sign-in's text", async () => {
+  it("dates the pages by hosted_legal.json, and the date moved with the feature switches' text", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-17");
+    expect(LEGAL.updated).toBe("2026-12-18");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });
