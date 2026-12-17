@@ -412,7 +412,7 @@ A hosted run whose tenant's AI allowance is spent or 0 is not: the issue stores 
 (`DigestContent.ai_paused`) and says the allowance did it, on every re-render too.
 
 ## 4. Data residency
-<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_buffer.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, workers/app/src/hosted_reading_export.js, workers/app/src/tenant_reads.js, workers/app/src/hosted_oauth.js, scripts/r2_backup_lifecycle.sh, scripts/pull_hosted_backup.py -->
+<!-- covers: src/cyris/adapters/store/schema.sql, src/cyris/adapters/store/hosted_schema.sql, src/cyris/adapters/store/migrations.py, src/cyris/adapters/store/migrations.json, workers/app/src/tenant_migrations.js, workers/app/src/tenant_buffer.js, workers/app/src/tenant_registry.js, workers/app/src/hosted_audit.js, workers/app/src/hosted_container.js, workers/app/src/hosted_reading_export.js, workers/app/src/tenant_reads.js, workers/app/src/hosted_oauth.js, workers/app/src/hosted_flags.js, scripts/r2_backup_lifecycle.sh, scripts/pull_hosted_backup.py -->
 
 Every persistent datum has one home. **Do not introduce a new place for state without adding it
 here**: scattering data across new homes to finish a feature is the failure this section exists to
@@ -533,6 +533,13 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   `pages_manifest` table; a hosted tenant's are rows of its own object's `hosted_pages`, keyed by
   file name and served at the reader site's URLs (§6), and a local install's are files under
   `agent-vault/html/`.
+- **Hosted feature flags**, on Cloudflare Flagship: each flag's value and the rules that choose who
+  gets it (the preview bit, tenant ids, everyone), held in the Flagship app the operator creates in
+  the dashboard, bound as `FLAGS` when the deploy has the app's id, and in no export or backup of
+  ours. The Worker sends it only a tenant id and whether the browser holds the preview cookie, so it
+  holds no reader's data and a tenant's deletion leaves nothing there; only
+  `workers/app/src/hosted_flags.js` reads it, and without the app every flag is off
+  ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
 - **The marketing website**: `website/` in its own Pages project, `cyris-site`, and the launch film
   in R2 `musingfox-media`, outside the pipeline (§6).
 
@@ -583,7 +590,9 @@ No table here lists the settings; each grade's own home is the list.
   their home is the `production` environment's secrets for the release workflow and `.env.hosted`
   for `scripts/hosted.sh`, under the same names. Each deploy renders the route and the buckets
   into a gitignored `wrangler.hosted.deploy.toml` with `scripts/render-hosted-config.sh`, and
-  passes the operator host and the pilot tenant with wrangler's `--var`.
+  passes the operator host and the pilot tenant with wrangler's `--var`. The Flagship app's id is
+  one more, optional: the render makes the template's commented `[[flagship]]` block the `FLAGS`
+  binding only when it is set (ADR-0109).
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
   `tests/test_deploy_inputs.py` holds in step. Which bearers share one value, why the promote Worker takes
   one per route, and why a published one is rotated:
@@ -594,9 +603,13 @@ No table here lists the settings; each grade's own home is the list.
   sign-in's client, `GOOGLE_SECRETS` in `workers/app/src/hosted_login.js`
   ([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)),
   and the Claude sign-in's, `CLAUDE_SECRETS` beside it
-  ([ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). The one var that
-  goes with them, `CYRIS_HOSTED_CLAUDE_PUBLIC`, is grade B and set to `"1"` in
-  `wrangler.hosted.toml` once Anthropic has approved the app; it is no secret.
+  ([ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). Who is drawn the
+  Claude button is no setting of the Worker's: it is the Flagship flag `claude-login`, whose
+  audience lives in Cloudflare's dashboard (§4,
+  [ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
+  The Flagship app's id, `CYRIS_HOSTED_FLAGSHIP_APP_ID`, is an owner value as the buckets' names are
+  (grade B, [ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)),
+  rendered into the binding by `scripts/render-hosted-config.sh` and never committed.
   `tests/test_hosted_config.py` holds that `hostedContainerEnv` names none of `SECRETS`, spreads
   nothing and reads no value of the Worker's env but the reader host
   ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)).

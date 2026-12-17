@@ -1230,8 +1230,9 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   load from Google's origins but the form's destination. When the Worker has its Google client, `Continue with Google`
   is a Google button under the form, and under `Sign in with Cyris` on the link's page. With its Claude client set
   too, `Continue with Claude` is Claude's Dark button (§1 *Allowed literal exceptions*) under the Google one, 12px
-  below it and the card's width, on a response that draws it: while the app is in testing, only to a browser that
-  opened `/login?claude=preview` (its cookie lasts 30 days), once public to every reader. The peer styling and each
+  below it and the card's width, on a response that draws it: where the Flagship flag `claude-login` is on for the
+  request (ADR-0109), which the operator's rules set to a browser that opened `/login?claude=preview` (its cookie
+  lasts 30 days), to chosen tenants on signed-in pages, or to every reader. The peer styling and each
   provider's origin in `form-action` follow the buttons a response draws, so a Claude client that is hidden, with no
   Google, leaves the page as it was, and the site's own button still takes the peer look when only Claude is drawn.
 - **Authorize (`/authorize`):** the OAuth consent page (`workers/app/src/hosted_oauth.js`, ADR-0084), the sign-in page's

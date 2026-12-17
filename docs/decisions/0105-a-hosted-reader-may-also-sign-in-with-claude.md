@@ -6,6 +6,11 @@ decision-makers: "the owner"
 
 # A hosted reader may also sign in with Claude, as a second provider beside Google
 
+> Superseded in part by [ADR-0109](0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)
+> (2026-12-17). `CYRIS_HOSTED_CLAUDE_PUBLIC` is gone: the Claude button and Settings field are drawn
+> when the Flagship flag `claude-login` is on for the request, and the preview cookie below is that
+> flag's `preview`. Everything else here still stands.
+
 ## Context and Problem Statement
 
 [ADR-0103](0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md) lets a hosted
