@@ -302,6 +302,24 @@ describe("the feedback link on /help, /privacy and /terms", () => {
     ]);
   });
 
+  // ADR-0102: the bar follows the tenant's interface language; its output language words it only
+  // while no interface language is set.
+  it.each([
+    ["ana@example.com", "alpha", "zh-Hant", "zh-Hant"],
+    ["bea@example.com", "bravo", "en", "en"],
+    ["bea@example.com", "bravo", "", "zh-Hant"],
+  ])("words /help's bar and mail in %s's interface language, else the output language", async (email, tenant, interfaceLanguage, tag) => {
+    await bound.TENANT_DB.getByName(tenant).saveSettings([["interface.language", interfaceLanguage]]);
+    const session = await signIn(email);
+
+    const bar = barOf(await (await call("/help", { session })).text());
+
+    expect(bar.lang).toBe(tag);
+    expect(bar.words).toEqual(wordsOf(tag, true));
+    expect(bar.feedback.subject).toBe(tag === "en" ? EN["feedback.subject"] : "Cyris 回饋");
+    expect(bar.feedback.body.split("\r\n")[0]).toBe(`${tag === "en" ? "Account email: " : "帳號信箱："}${email}`);
+  });
+
   it("follows the tenant, not the header, for an English tenant whose browser asks for Chinese", async () => {
     const session = await signIn("ana@example.com");
 

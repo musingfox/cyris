@@ -1,6 +1,6 @@
 // The hosted edition's feedback link: a `mailto:` to the operator's support address, in the site bar
 // of every page a reader sees (the owner, 2026-12-04), and on the help page. Its subject and body
-// are a template in the reader's UI language, the catalog the tenant's output language reaches,
+// are a template in the reader's UI language, the catalog the tenant's interface language reaches (ADR-0102),
 // with the signed-in member's address, the page the link is on and the time the page was served
 // filled in; a document page read with no session leaves the address blank for them to fill, and
 // words the template by the request's Accept-Language (hosted_legal.js). The time is the Worker's

@@ -344,8 +344,7 @@ def test_the_demo_settings_answers_are_triage_servers_with_the_hosted_locks(tour
         )
         settings = answers["/api/settings"]
         assert settings["locked"] == CASES["editions"]["hosted"]["locked"]
-        # Interim, until the hosted policy takes interface.language (ADR-0102, milestone 3).
-        assert settings["missing"] == ["interface.language"]
+        assert settings["missing"] == []
         assert settings["values"]["digest.output_language"] == tag
         assert settings["writable"] is True
         # Built with no key in the environment: no provider reads as set up by the build machine.

@@ -915,6 +915,30 @@ describe("a sign-in that starts at /authorize", () => {
     expect(card.html).toContain(html(t("oauth.title", { client: "Example Agent" })));
   });
 
+  it("words the consent card in the tenant's interface language, else its output language, and the sign-in in English", async () => {
+    const zh = translator("zh-Hant");
+    await db("alpha").saveSettings([["digest.output_language", "en"], ["interface.language", "zh-Hant"]]);
+    const { session, mail } = await signIn("ana@example.com");
+    const { challenge } = await pkce();
+    const query = authorizeQuery(challenge);
+
+    const interfaced = await consent(session, query);
+
+    expect(interfaced.html).toContain('<html lang="zh-Hant">');
+    expect(interfaced.html).toContain(html(zh("oauth.title", { client: "Example Agent" })));
+    // The sign-in mail is ADR-0033's: English, whatever the tenant sets.
+    expect(mail.text).not.toContain(zh("oauth.allow"));
+    expect(mail.subject).toBe(t("sign_in.mail_subject"));
+
+    await db("alpha").saveSettings([["digest.output_language", "zh-Hant"], ["interface.language", ""]]);
+
+    expect((await consent(session, query)).html).toContain(html(zh("oauth.title", { client: "Example Agent" })));
+
+    await db("alpha").saveSettings([["interface.language", "en"]]);
+
+    expect((await consent(session, query)).html).toContain(html(t("oauth.title", { client: "Example Agent" })));
+  });
+
   it("keeps no request whose encoded query would pass the cookie's bound, though the query itself is under it", async () => {
     // Each escape in the query grows to three characters once the cookie encodes it.
     const state = "%2F".repeat(500);

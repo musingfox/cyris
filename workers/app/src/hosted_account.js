@@ -20,7 +20,7 @@
 // The token rides in the link's fragment and then in a POST body, never in a URL a server or a
 // log sees, and every page asks for a press before it spends one: a mail scanner that opens the
 // link spends nothing. Every string a reader sees is a key of src/cyris/locales/*.json, worded in
-// the catalog the tenant's output language reaches (ADR-0027).
+// the catalog the tenant's interface language reaches (ADR-0027, ADR-0102).
 
 import BUILT from "./shared_settings.build.json";
 import LEGAL from "./hosted_legal.json";
@@ -391,7 +391,7 @@ function linkPage(tag) {
 // session or null (hosted_router.js `liveSession`), `redeem(codeHash, purpose)` (the registry's
 // `redeemAccountLink`), `exportDump(tenant)`, the tenant's dump as the daily backup makes it, each
 // issue's content kept and the pages of its older issues left out (TenantDb.exportDump,
-// ADR-0066), `language(tenant)`, the catalog its output language reaches, and
+// ADR-0066), `language(tenant)`, the catalog its interface language reaches, and
 // `deletionStarted({tenant, email, row})`, which mails that the grace period has started and is
 // handed to waitUntil.
 export async function handleAccountLink(request, path, deps) {

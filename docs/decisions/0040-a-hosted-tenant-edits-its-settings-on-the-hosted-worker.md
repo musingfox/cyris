@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant edits its settings and sources on a page the hosted Worker renders
 
+> **Superseded in part by [ADR-0102](0102-the-interface-has-its-own-language-setting.md):** a hosted tenant also writes `interface.language`, and its pages are worded in it while it is set, else in `digest.output_language`; where this record says the page's catalog follows the output language, read the interface language first. The rest of this record stands.
+
 > Superseded in part by [ADR-0090](0090-a-hosted-tenants-newsletter-sources-are-capped-apart-from-its-feeds.md)
 > (2026-12-12): the cap of 30 sources with newsletters counted is history. Feeds and newsletter
 > sources are capped apart.

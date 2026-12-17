@@ -230,7 +230,7 @@ function resumedQuery(request) {
 // `formToken`, the session's form token (hosted_session.js), which the consent form carries back, so
 // an answer is taken only from the session the card was shown to; `stale`, whether the request
 // brought a cookie that opened nothing; `language(tenant)`, the
-// catalog tag the tenant's language reaches; and `log(what, fields)`, a line that names no token.
+// catalog tag the tenant's interface language reaches (ADR-0102); and `log(what, fields)`, a line that names no token.
 // A HEAD answers the status and headers its GET would, with no body. It goes no further than a GET's
 // checks: no lookup of the client, no consent written to KV, and no request kept or dropped from the
 // resume cookie; only a stale session cookie is cleared, as a GET clears it.

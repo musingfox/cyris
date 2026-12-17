@@ -134,7 +134,7 @@ const UNAUTHORIZED = (challenge = 'Bearer realm="cyris"') => answer({ error: "un
 // null (the registry's `mcpTenant`); `oauth`, optional, `{grant(token), challenge}`: the tenant an
 // OAuth grant's token opens, `{tenant, manages_sources}` or null (hosted_oauth.js `grantTenant`),
 // and the `WWW-Authenticate` every 401 then carries; `sources`, what hosted_mcp_sources.js's tools take; `limit(tenant)`, whether the tenant may make another call now; `language(tenant)`,
-// the catalog tag the tenant's language reaches; `issue(tenant, {at})`, the
+// the catalog tag the tenant's interface language reaches, which words the tools and the layers' labels, never an issue's own text (ADR-0102); `issue(tenant, {at})`, the
 // tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `search(tenant, asked)`,
 // the tenant's object's `searchArticles`; `schedule(tenant)`, the registry's schedule the hourly tick reads,
 // `{times, timeZone}` or null (`registrySchedule`); `read(tenant, {date, period})`, optional, the

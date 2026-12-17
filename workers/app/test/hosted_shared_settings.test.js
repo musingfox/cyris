@@ -443,8 +443,7 @@ describe("GET /api/settings on the hosted Worker", () => {
     expect(embedders.map((embedder) => embedder.name)).toEqual([STARTING_VALUES["vote_similarity.provider"]]);
     // The keys no seed writes: an absent reasoning effort is the provider's default (ADR-0018), and
     // a tenant's feeds are polled by this Worker, so the local ingest window is never its own (ADR-0071).
-    // interface.language is no seed's and no tenant's to write until the hosted policy takes it (ADR-0102, milestone 3).
-    expect(missing).toEqual(["general.ingest_window_days", "interface.language", "llm_provider.reasoning_effort"]);
+    expect(missing).toEqual(["general.ingest_window_days", "llm_provider.reasoning_effort"]);
   });
 
   it("reads through TenantDb, which hands out no notify target whoever asks", async () => {
@@ -1462,5 +1461,74 @@ describe("a write to another tenant's settings routes", () => {
       expect(Object.fromEntries(existing.headers), `${method} ${path}`).toEqual(Object.fromEntries(absent.headers));
       expect(seen).not.toContain("bravo");
     }
+  });
+});
+
+// ADR-0102: the page and its answers are worded in the interface language, and in the output
+// language while that is empty or unsaved.
+describe("the interface language on the hosted settings page", () => {
+  const INTERFACE = "interface.language";
+
+  it("is writable and open on the page, not locked for the operator", async () => {
+    const session = await signIn();
+
+    const { locked, fields, values } = await (await call("/api/settings", { session })).json();
+
+    expect(POLICY.writable_settings).toContain(INTERFACE);
+    expect(locked).not.toHaveProperty(INTERFACE);
+    expect(fields[INTERFACE].tab).toBe("interface");
+    // A tenant seeded with it holds the empty value, which is not set.
+    expect(values[INTERFACE]).toBe("");
+    expect(BUILT.pages.en.html).toContain('id="interface-language"');
+  });
+
+  it("saves a tag, and the empty value, and answers the catalog the page is worded in from then", async () => {
+    const session = await signIn();
+
+    const chosen = await (await save(session, { values: { [INTERFACE]: "zh-TW" } })).json();
+
+    expect(chosen).toMatchObject({ ok: true, values: { [INTERFACE]: "zh-TW" }, ui_lang: "zh-Hant" });
+    expect((await settingsOf("alpha"))[INTERFACE]).toBe("zh-TW");
+
+    const cleared = await (await save(session, { values: { [INTERFACE]: "" } })).json();
+
+    expect(cleared).toMatchObject({ ok: true, values: { [INTERFACE]: "" }, ui_lang: "en" });
+    expect((await settingsOf("alpha"))[INTERFACE]).toBe("");
+  });
+
+  it("answers the output language's catalog while the interface language is empty, and its own once it is set", async () => {
+    const session = await signIn();
+
+    const output = await (await save(session, { values: { "digest.output_language": "zh-Hant" } })).json();
+    const both = await (await save(session, { values: { [INTERFACE]: "en" } })).json();
+
+    expect(output.ui_lang).toBe("zh-Hant");
+    expect(both.ui_lang).toBe("en");
+  });
+
+  it("words the page in the interface language, whatever the output language", async () => {
+    const session = await signIn();
+    await bound.TENANT_DB.getByName("alpha").saveSettings([["digest.output_language", "en"], [INTERFACE, "zh-Hant"]]);
+
+    const html = await (await call("/settings", { session })).text();
+    const refusal = await (await save(session, { values: { "llm_provider.model": "x" } })).json();
+
+    expect(untokened(html)).toBe(BUILT.pages["zh-Hant"].html);
+    expect(refusal.error).toContain(ZH_HANT["lock_reason.operator-set"].text);
+  });
+
+  it("refuses a value that is no language tag, in the tenant's words, and keeps what it held", async () => {
+    const session = await signIn();
+    await bound.TENANT_DB.getByName("alpha").saveSettings([[INTERFACE, "zh-Hant"]]);
+
+    const response = await save(session, { values: { [INTERFACE]: "not a tag" } });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      ok: false,
+      field: INTERFACE,
+      error: refusalText(translator("zh-Hant"), { reason: "language_tag", key: INTERFACE }),
+    });
+    expect((await settingsOf("alpha"))[INTERFACE]).toBe("zh-Hant");
   });
 });

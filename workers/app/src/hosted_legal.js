@@ -18,7 +18,7 @@
 // translation without the text it defers to. The help page is laid out the same way, but is no
 // legal text: it names no authoritative language and no date of change.
 // The page's chrome, its site bar and the Feedback mail the bar opens, follows the reader (product
-// owner, 2026-12-04): the language of the session's tenant when the request carries a live one,
+// owner, 2026-12-04): the interface language of the session's tenant when the request carries a live one,
 // which the router reads (hosted_router.js) and hands in as `reader`, else the catalog the
 // `Accept-Language` header reaches (ADR-0027), else English. The answer therefore varies by cookie
 // and header, and is never stored by a cache.
@@ -382,7 +382,7 @@ function render(path, { chromeTag, signedIn, email, address, when }) {
 
 // Answers GET or HEAD on one of DOCUMENT_PATHS with its page, and any other method with 405.
 // `reader` is `{tag, email, timeZone}` of a live session, which the router read, `tag` being the
-// catalog its tenant's language reaches and `timeZone` the tenant's schedule zone, or none; with no
+// catalog its tenant's interface language reaches and `timeZone` the tenant's schedule zone, or none; with no
 // reader the chrome is worded from the `Accept-Language` header and the time is UTC. `now` is the
 // clock the Feedback mail's time is read from, injected so a test fixes it. The
 // pages are no one's but this reader's to see: `no-store` keeps every cache from holding one, and

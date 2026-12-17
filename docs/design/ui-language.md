@@ -1203,7 +1203,7 @@ Worker serves a signed-in reader (§4 *site bar*), just before `Sign out`, and i
 section of `/help`, after Contact, in each language's own block.
 
 The link is `mailto:` the support address (`contacts.support` in `hosted_legal.json`), with a subject
-and a body in the reader's UI language, the catalog the tenant's output language reaches: the
+and a body in the reader's UI language, the catalog the tenant's interface language reaches (its output language while that is empty, ADR-0102): the
 `feedback.*` keys in `src/cyris/locales/en.json`, in the order `feedbackTemplate` in
 `workers/app/src/hosted_feedback.js` lays them out. The account address is filled with the signed-in
 member's, the page's address with the page the link was on, with no query or fragment, and the time with

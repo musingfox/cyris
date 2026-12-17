@@ -447,6 +447,7 @@
   "hosted_settings.refused_empty": {"text": "沒有要儲存的內容。", "source": "Nothing to save."},
   "hosted_settings.refused_form_token": {"text": "這個頁面是在上一次登入時開的。請重新載入後再儲存。", "source": "This page was opened for an earlier sign-in. Reload it, then save again."},
   "hosted_settings.refused_lane": {"text": "處理方式是瀏覽、必讀或關注其中之一。", "source": "Lane is skim, read or follow."},
+  "hosted_settings.refused_language_tag": {"text": "{$label}必須是語言標籤（例如 en 或 zh-Hant），或留空。", "source": "{$label} is a language tag, such as en or zh-Hant, or empty."},
   "hosted_settings.refused_not_seeded": {"text": "這份精選還沒設定好，要先由服務的營運方設定。", "source": "This digest is not set up yet. The service's operator sets it up first."},
   "hosted_settings.refused_on_off": {"text": "{$label}只能是開或關。", "source": "{$label} is on or off."},
   "hosted_settings.refused_operator_key": {"text": "{$key} 由服務的營運方設定，不在這個頁面設定。", "source": "{$key} is set by the service's operator, not on this page."},

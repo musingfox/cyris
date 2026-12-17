@@ -78,6 +78,7 @@
   "hosted_settings.refused_empty": "Nothing to save.",
   "hosted_settings.refused_form_token": "This page was opened for an earlier sign-in. Reload it, then save again.",
   "hosted_settings.refused_lane": "Lane is skim, read or follow.",
+  "hosted_settings.refused_language_tag": "{$label} is a language tag, such as en or zh-Hant, or empty.",
   "hosted_settings.refused_not_seeded": "This digest is not set up yet. The service's operator sets it up first.",
   "hosted_settings.refused_on_off": "{$label} is on or off.",
   "hosted_settings.refused_operator_key": "{$key} is set by the service's operator, not on this page.",

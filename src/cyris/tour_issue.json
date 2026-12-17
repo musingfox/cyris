@@ -14,7 +14,8 @@
   "general.timezone": "Asia/Taipei",
   "general.ingest_window_days": 8,
   "llm_provider.reasoning_effort": "default",
-  "notify.own_addresses": ""
+  "notify.own_addresses": "",
+  "interface.language": ""
  },
  "gmail_mail": {
   "sender": "forwarding-noreply@google.com",
