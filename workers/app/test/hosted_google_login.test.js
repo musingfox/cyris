@@ -937,8 +937,58 @@ describe("the sign-in pages with Google", () => {
       expect(html, path).toContain(EN["sign_in.google"]);
       expect(response.headers.get("Content-Security-Policy"), path).toContain("form-action 'self' https://accounts.google.com;");
     }
-    expect(await (await call("/login")).text()).toContain('<form method="post" action="/login/google">');
+    expect(await (await call("/login")).text()).toContain('<form method="post" action="/login/google" class="peers">');
     expect(await (await call("/login/confirm")).text()).toContain('name="provider" value="google"');
+  });
+
+  // Google's branding guidelines (https://developers.google.com/identity/branding-guidelines): one of
+  // three phrases, the standard G, Google Sans. The G and the font are this site's own files, so the
+  // page asks no other origin for them and its policy gains no Google host but the form's.
+  it("draw each Google button as Google's, with its allowed phrase, and load nothing from another origin", async () => {
+    const allowed = ["Sign in with Google", "Sign up with Google", "Continue with Google"];
+    expect(allowed).toContain(EN["sign_in.google"]);
+    const css = BUILT.files["/static/google-button.css"].body;
+    expect(css).toContain("url(/static/google-g.png)");
+    expect(css).toContain("url(/static/fonts/GoogleSans-Medium-Latin.woff2)");
+    for (const [path, button] of [
+      ["/login", `<button type="submit" class="google-button">${EN["sign_in.google"]}</button>`],
+      ["/login/confirm", `<button type="submit" name="provider" value="google" class="google-button">${EN["sign_in.google"]}</button>`],
+    ]) {
+      const response = await call(path);
+      const html = await response.text();
+      const policy = response.headers.get("Content-Security-Policy");
+      expect(html, path).toContain(button);
+      expect(html, path).toContain("@font-face { font-family: 'Google Sans';");
+      expect(html, path).toContain(".google-button::before {");
+      expect(html, path).not.toMatch(/(?:src|href)=["']https?:/);
+      expect(html, path).not.toMatch(/url\((?!\/static\/)/);
+      expect(policy, path).toContain("font-src 'self';");
+      expect(policy, path).toContain("img-src 'self';");
+      expect(policy.replace("form-action 'self' https://accounts.google.com;", ""), path).not.toMatch(/google|gstatic/i);
+    }
+    for (const [path, type] of [["/static/google-g.png", "image/png"], ["/static/fonts/GoogleSans-Medium-Latin.woff2", "font/woff2"]]) {
+      const served = await call(path);
+      expect(served.status, path).toBe(200);
+      expect(served.headers.get("Content-Type"), path).toBe(type);
+      expect((await served.arrayBuffer()).byteLength, path).toBeGreaterThan(1000);
+    }
+  });
+
+  it("draw this site's sign-in button as the Google button's peer", async () => {
+    for (const [path, key] of [["/login", "sign_in.send"], ["/login/confirm", "sign_in.confirm_peer"]]) {
+      const html = await (await call(path)).text();
+      expect(html, path).toMatch(new RegExp(`<button type="submit" class="peer"><svg class="peer-mark"[^>]*>.*?</svg>${EN[key]}</button>`));
+      expect(html, path).toMatch(/button\.peer\{[^}]*width:100%;height:40px;background:#131314/);
+      expect(html, path).toContain(".peers .google-button::before,.peer-mark{position:absolute;left:11px;");
+    }
+  });
+
+  it("carry the Google button's face and G on the pages with the button alone", async () => {
+    const response = await call("/logout");
+    const policy = response.headers.get("Content-Security-Policy");
+    expect(policy).not.toContain("font-src");
+    expect(policy).not.toContain("img-src");
+    expect(await response.text()).not.toContain("Google Sans");
   });
 
   it("let every other sign-in page post only to this site", async () => {

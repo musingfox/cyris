@@ -1164,7 +1164,7 @@ Only with the Google client set (section 3). In a browser signed in to a Google 
    account is linked, with `Unlink Google account`. Press it: the line says none is linked, you
    are still signed in, and Continue with Google at `/login` in a private window gets the page
    that says to sign in with a mailed link first.
-7. Back on the settings page, press `Link Google account` and choose the same account at Google:
+7. Back on the settings page, press `Continue with Google` and choose the same account at Google:
    you are back on Account, with a notice that it is linked, and no confirm page came between;
    the address gets the same mail as in step 1. Open a new mailed link and Continue with Google
    with the same account: you are signed in with no question, and no second mail comes.
@@ -1226,7 +1226,7 @@ Then check each of these, and keep the result:
    and the mail shows a Sign in button, in the inbox's light or dark look, with the same words as
    its plain-text part. Its link is `READER_URL/login/confirm#<token>`; the token after
    `#` never reaches the Worker.
-2. Opening the link shows a Sign in button. Pressing it lands on `READER_URL/`, a URL with no
+2. Opening the link shows a Sign in button (`Sign in with Cyris` with Google sign-in on). Pressing it lands on `READER_URL/`, a URL with no
    token and no tenant, and shows alpha's latest issue: the page's `cyris-issue` receipt names the
    issue `scripts/hosted.sh check` passed for alpha.
 3. Opening the mail's link a second time and pressing Sign in says the link has expired or has

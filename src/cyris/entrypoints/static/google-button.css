@@ -1,0 +1,50 @@
+/* The Google sign-in button, drawn to Google's Sign in with Google branding guidelines
+   (https://developers.google.com/identity/branding-guidelines) and not to this site's tokens: the
+   rules say its colours, its Google Sans Medium 14/20 face, its 40px height, and its padding of 12px
+   before the G, 10px after it and 12px after the text. docs/design/ui-language.md §4 records the
+   exception. The pages are dark only, so this is the guidelines' Dark style: #131314 fill, a 1px
+   #8e918f stroke inside the box, #e3e3e3 text. The G is Google's own artwork from its asset bundle,
+   cropped from the Dark button's PNG at 4x (static/fonts/README.md says how), never redrawn or
+   recoloured. `/login` carries these rules inline (hosted_login.js) and this file is what it takes
+   them from. */
+@font-face {
+    font-family: 'Google Sans';
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url(/static/fonts/GoogleSans-Medium-Latin.woff2) format('woff2');
+}
+.google-button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 11px;
+    background: #131314;
+    color: #e3e3e3;
+    border: 1px solid #8e918f;
+    border-radius: var(--r-tag);
+    font-family: 'Google Sans', var(--font-sans);
+    font-size: calc(14px * var(--type-scale, 1));
+    font-weight: 500;
+    line-height: 20px;
+    letter-spacing: 0;
+    text-transform: none;
+    text-decoration: none;
+    vertical-align: middle;
+    box-shadow: none;
+    cursor: pointer;
+}
+.google-button::before {
+    content: "";
+    flex: none;
+    width: 20px;
+    height: 20px;
+    background: url(/static/google-g.png) center / 20px 20px no-repeat;
+}
+/* The 44px tap area of ui-language.md §4, as `.btn.sm`'s: 2px past the box above and below. */
+.google-button::after { content: ""; position: absolute; inset: min(0px, calc((100% - 44px) / 2)); }
+/* The pressed state of ui-language.md §4, as every other button's. */
+.google-button:where(:not(:disabled)):active { opacity: .7; }
+.google-button:disabled { cursor: default; opacity: .4; }

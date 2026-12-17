@@ -48,6 +48,7 @@
 import EN from "../../../src/cyris/locales/en.json";
 import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/messageformat.js";
 import LEGAL from "./hosted_legal.json";
+import BUILT from "./shared_settings.build.json";
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
 import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
@@ -408,9 +409,10 @@ function tellIfLinked(deps, added, now) {
   );
 }
 
-// The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. No web
-// font: the page's policy loads nothing from another site, so it keeps the system faces. The OAuth
-// consent page (hosted_oauth.js) is the same card.
+// The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. They draw
+// in the system faces; the one web font is Google Sans, in the Google button alone (GOOGLE_STYLE),
+// which the page's policy takes from this site like everything else it loads. The OAuth consent page
+// (hosted_oauth.js) is the same card.
 export const STYLE =
   ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
@@ -428,6 +430,28 @@ export const STYLE =
   "button.secondary:hover{color:var(--text)}form+form,.note{margin-top:16px}" +
   "a{color:var(--accent)}.legal{margin:24px 0 0;font-size:13px}";
 
+// The Google button's rules, as the settings page links them (static/google-button.css, which says why
+// the button is not drawn in the tokens above), without the comment, and with the face and the G the
+// Worker serves to anyone (hosted_shared_settings.js `serveFont`). Only a page with a Google button
+// carries it and the policy that lets its font and its G load (pagePolicy).
+const GOOGLE_STYLE = BUILT.files["/static/google-button.css"].body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+
+// With Google, the two ways to sign in are peers (owner, 2026-12-17): this site's button takes the
+// Google button's colours, outline and 40px height, both as wide as the card (ui-language.md §6).
+const PEER_STYLE =
+  "form+form.peers{margin-top:12px}" +
+  "button.peer{display:block;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;font-size:14px;font-weight:500;box-shadow:none}" +
+  "button.peer::after{content:'';position:absolute;inset:-2px 0}button.peer:active{opacity:.7}" +
+  ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}" +
+  // The G sits at the left edge, as Google's own button does by default (logo_alignment "left"), so
+  // the two buttons' words are centred on one axis.
+  ".peers .google-button::before,.peer-mark{position:absolute;left:11px;top:calc(50% - 10px)}" +
+  // Cyris's ring mark where the G is on the other, at its size, so neither button looks the heavier.
+  ".peer-mark{width:20px;height:20px;fill:var(--accent)}";
+
+// The shapes of the site bar's mark (_brand_mark.html.j2), which tests/test_ui_spec.py holds them to.
+const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>';
+
 // Moves the link's token from the fragment into the form, then drops the fragment from the
 // address bar and the history, so a later visit or a shared screen does not carry it.
 const CONFIRM_SCRIPT =
@@ -442,13 +466,15 @@ let confirmHash;
 
 // The one script any sign-in page runs is CONFIRM_SCRIPT, allowed by its hash. A page with a form
 // that leads to Google also lets a form reach Google: a browser holds the redirect after a form's
-// POST to form-action too.
+// POST to form-action too. It loads the Google button's font and G from this site alone (`'self'`),
+// and no page loads anything from Google's.
 async function pagePolicy({ google = false } = {}) {
   confirmHash ??= sha256Base64(CONFIRM_SCRIPT);
   return [
     "default-src 'none'",
     `script-src 'sha256-${await confirmHash}'`,
     "style-src 'unsafe-inline'",
+    ...(google ? ["font-src 'self'", "img-src 'self'"] : []),
     google ? `form-action 'self' ${GOOGLE_ORIGIN}` : "form-action 'self'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
@@ -471,7 +497,7 @@ async function page(title, body, { status = 200, script = "", cookie = [], googl
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
     '<meta name="referrer" content="same-origin">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${escape(title)}</title><style>${STYLE}</style></head>` +
+    `<title>${escape(title)}</title><style>${STYLE}${google ? GOOGLE_STYLE + PEER_STYLE : ""}</style></head>` +
     `<body><main><h1>${escape(title)}</h1>${body}${legalLinks()}</main>${script && `<script>${script}</script>`}</body></html>`;
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
@@ -489,23 +515,23 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-const askForm = (next = "/") =>
-  `<form method="post" action="/login"><label for="email">${escape(t("sign_in.email_label"))}</label>` +
+const askForm = (next = "/", paired = false) =>
+  `<form method="post" action="/login"${paired ? ' class="peers"' : ""}><label for="email">${escape(t("sign_in.email_label"))}</label>` +
   '<input id="email" name="email" type="email" autocomplete="email" required>' +
   nextField(next) +
-  `<button type="submit">${escape(t("sign_in.send"))}</button></form>`;
+  `<button type="submit"${paired ? ' class="peer"' : ""}>${paired ? PEER_MARK : ""}${escape(t("sign_in.send"))}</button></form>`;
 
 const askAgain = () => `<p><a href="/login">${escape(t("sign_in.ask_again"))}</a></p>`;
 
 // The Google button under /login's form, with the page to return to.
 const googleForm = (next = "/") =>
-  `<form method="post" action="${GOOGLE_PATH}">` +
+  `<form method="post" action="${GOOGLE_PATH}" class="peers">` +
   nextField(next) +
-  `<button type="submit" class="secondary">${escape(t("sign_in.google"))}</button></form>`;
+  `<button type="submit" class="google-button">${escape(t("sign_in.google"))}</button></form>`;
 
 // /login's page: the form that asks for a link, and the Google button when the Worker has a client.
 const loginPage = (next, google, options = {}) =>
-  page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next)}${google ? googleForm(next) : ""}`, { ...options, google: Boolean(google) });
+  page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next, Boolean(google))}${google ? googleForm(next) : ""}`, { ...options, google: Boolean(google) });
 
 const failedPage = (cookie) =>
   page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400, cookie });
@@ -601,13 +627,13 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
     if (method === "GET") {
       // With Google, the form's second button sends the same token there instead of spending it.
       const withGoogle = google
-        ? ` <button type="submit" name="provider" value="${GOOGLE}" class="secondary">${escape(t("sign_in.google"))}</button>` +
+        ? ` <button type="submit" name="provider" value="${GOOGLE}" class="google-button">${escape(t("sign_in.google"))}</button>` +
           `<p class="note">${escape(t("sign_in.google_bind"))}</p>`
         : "";
       const body =
-        `<form id="confirm" method="post" action="/login/confirm" hidden><input id="token" name="token" type="hidden">` +
+        `<form id="confirm" method="post" action="/login/confirm"${google ? ' class="peers"' : ""} hidden><input id="token" name="token" type="hidden">` +
         nextField(next) +
-        `<button type="submit">${escape(t("sign_in.confirm"))}</button>` +
+        `<button type="submit"${google ? ' class="peer"' : ""}>${google ? PEER_MARK : ""}${escape(google ? t("sign_in.confirm_peer") : t("sign_in.confirm"))}</button>` +
         withGoogle +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
         `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;

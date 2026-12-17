@@ -10,6 +10,7 @@
   <link rel="icon" href="{{ links.favicon }}" type="image/svg+xml">
   <link rel="stylesheet" href="/static/fonts/fonts.css">
   <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/google-button.css">
   <style>
     /* This page's own layout. Every shared control and role comes from
        style.css; a rule here that another page also needs belongs there. */
@@ -594,12 +595,14 @@
               </div>
             </div>
             {#- Shown by settings.js only when the Worker answers /api/account/google, which it does
-                only with its Google client set (ADR-0103). -#}
+                only with its Google client set (ADR-0103). The link button is Google's, drawn to its
+                branding guidelines (google-button.css), so its text is one of theirs and
+                `google-state` says that pressing it links the account. -#}
             <div class="field" id="google-field" hidden>
               <span class="label">{{ t("account.google_label") }}</span>
               <p class="small" id="google-state"></p>
               <div class="actions-line">
-                <button class="btn secondary" type="button" id="google-link" hidden>{{ t("account.google_link") }}</button>
+                <button class="google-button" type="button" id="google-link" aria-describedby="google-state" hidden>{{ t("account.google_link") }}</button>
                 <button class="btn secondary" type="button" id="google-unlink" hidden>{{ t("account.google_unlink") }}</button>
                 <div class="notice" id="google-result" role="status" hidden></div>
               </div>

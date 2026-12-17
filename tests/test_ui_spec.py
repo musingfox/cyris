@@ -207,6 +207,8 @@ async def triage() -> AsyncIterator[TestClient]:
 
 # The faces the shared stylesheet draws with, linked ahead of it (static/fonts/README.md).
 FONT_AND_STYLE = ["/static/fonts/fonts.css", "/static/style.css"]
+# Settings alone adds Google's button, drawn to Google's rules (ui-language.md).
+SETTINGS_STYLES = [*FONT_AND_STYLE, "/static/google-button.css"]
 
 
 async def _stylesheet_hrefs(client: TestClient, path: str) -> list[str]:
@@ -228,7 +230,7 @@ async def _served_rules(client: TestClient, href: str) -> dict[str, set[str] | l
 
 
 async def test_settings_links_only_the_shared_stylesheet_and_its_fonts(triage: TestClient) -> None:
-    assert await _stylesheet_hrefs(triage, "/settings") == FONT_AND_STYLE
+    assert await _stylesheet_hrefs(triage, "/settings") == SETTINGS_STYLES
 
 
 async def test_the_shared_stylesheet_carries_no_deck_rule(triage: TestClient) -> None:
@@ -717,6 +719,13 @@ def test_a_hosted_page_that_writes_its_own_site_bar_draws_the_templates_mark(wor
     assert f'{mark}<span class="brand-name">Cyris</span>' in source
 
 
+def test_the_sign_in_buttons_mark_is_the_templates_ring() -> None:
+    bar = HtmlDigestWriter("unused-by-these-tests").env.get_template("_site_bar.html.j2").render()
+    shapes = re.search(r'<svg class="brand-mark"[^>]*>(.*?)</svg>', bar, re.DOTALL)[1]
+    source = (REPO / "workers/app/src/hosted_login.js").read_text(encoding="utf-8")
+    assert f'focusable="false">{shapes}</svg>' in source
+
+
 def test_onboarding_links_only_the_shared_stylesheet_and_its_fonts() -> None:
     hrefs = re.findall(r'<link\b[^>]*href="(/static/[^"]+)"', _source("onboarding"))
     assert hrefs == FONT_AND_STYLE
@@ -896,7 +905,7 @@ async def test_no_settings_element_is_a_category_hash_target(triage: TestClient)
 async def test_a_hidden_settings_field_stays_hidden_whatever_its_display(
     triage: TestClient,
 ) -> None:
-    assert await _stylesheet_hrefs(triage, "/settings") == FONT_AND_STYLE
+    assert await _stylesheet_hrefs(triage, "/settings") == SETTINGS_STYLES
     rules = await _served_rules(triage, "/static/style.css")
     assert rules["[hidden]"] == {"display: none !important"}
 
@@ -2648,12 +2657,14 @@ def test_an_unavailable_choice_dims_everything_but_its_state() -> None:
 # Every installation renders these files, so an example in them must suit any reader's
 # deployment: RFC 2606 domains for addresses, and no date from one deployment's history.
 # `static/vendor/` and `static/fonts/` are third-party files as built, with their notes; no example.
+# `static/google-g.png` is Google's image, not text.
 PRODUCT_FILES = sorted(
     path
     for path in Path(cyris.__file__).parent.rglob("*")
     if path.is_file()
     and {"templates", "static"} & set(path.parts)
     and not {"vendor", "fonts"} & set(path.parts)
+    and path.suffix != ".png"
 )
 RESERVED_DOMAINS = ("example.com", "example.net", "example.org")
 RESERVED_SUFFIXES = (".example", ".invalid", ".test")
