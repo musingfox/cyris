@@ -48,9 +48,13 @@ do, a store of readers, out of it.
 * **One function.** `flagOn(env, key, context)` in `workers/app/src/hosted_flags.js` is the only
   code that reads `env.FLAGS`, and answers a boolean. It calls `getBooleanValue(key, false,
   context)` and answers `true` only for `true`. It answers `false` when the binding is absent, when
-  the flag does not exist (the binding's own default), and when the call throws or rejects; it
-  never throws, so no request fails for a flag. A failure is logged by the error's name, never its
-  message and never the context, which an error might echo. `tests/test_hosted_config.py` holds
+  the flag does not exist (the binding's own default), when the call throws or rejects, and when it
+  has not answered in `FLAG_TIMEOUT_MS`, 500 ms, a grade A constant beside it: an evaluation is one
+  call inside Cloudflare's network, and a hung one must cost a reader a hidden button, not a held
+  sign-in page. The timer is cleared on any answer, and a rejection that comes after the limit is
+  handled and ignored, as is a late `true`. It never throws, so no request fails for a flag. A
+  failure is logged by the error's name, or by the key alone for a timeout, never the message and
+  never the context, which an error might echo. `tests/test_hosted_config.py` holds
   that no other module names the binding.
 * **The context is `{ preview, tenantId }` and nothing else.** `preview` is whether the browser
   holds `__Host-claude_preview` (ADR-0105's cookie, which keeps its name and its 30 days and is now
@@ -106,16 +110,20 @@ do, a store of readers, out of it.
   preview address once.
 * Bad, because the dashboard's audience is operator state outside the repo and outside the registry's
   backup. Losing the app loses the audience, and the flags are off until it is made again.
-* Bad, because Flagship's docs do not say that a rule can match a boolean context value. The runbook
-  asks the operator to check the `preview` rule on the first deploy (`docs/hosted-tenants.md`,
-  *Feature flags*), and a rule that never matches reads as off.
+* Bad, because it is not verified that a rule made in the dashboard's editor stores `true` as a
+  boolean and not as the string `"true"`, which an exact match on a boolean would not match. Flagship's
+  CLI reference shows a rule with a boolean value
+  (`{"attribute":"beta","operator":"equals","value":true}`), so a boolean is a value a rule can hold.
+  The runbook asks the operator to check the `preview` rule on the first deploy
+  (`docs/hosted-tenants.md`, *Feature flags*), and a rule that never matches reads as off.
 * Neutral, because `CYRIS_HOSTED_CLAUDE_PUBLIC` is retired: the deploy that ships this must find
   the app and `claude-login` made first, or testers lose the button until it is.
 
 ### Confirmation
 
 `workers/app/test/hosted_flags.test.js` holds the function over a fake binding: the arguments, the
-four ways it answers off, and what it logs. `workers/app/test/hosted_claude_login.test.js` holds the
+ways it answers off (no binding, a throw, a rejection, a flag that never settles, a rejection or an
+answer after the limit), the timer cleared on an answer, and what it logs. `workers/app/test/hosted_claude_login.test.js` holds the
 context on each page and on Settings (a tenant id on signed-in requests only, never an address, a
 subject or an IP), the calls made and not made, `/login?claude=preview` judged with `preview`,
 and each failure leaving the pages whole. `tests/test_hosted_config.py` and

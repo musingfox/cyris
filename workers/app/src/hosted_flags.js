@@ -5,7 +5,8 @@
 //
 // It fails closed. A Worker with no binding (the deploy renders one only when the operator named a
 // Flagship app, scripts/render-hosted-config.sh), a flag the app does not hold, and an evaluation
-// that throws or rejects all answer false, and it never throws: a flag must not fail a request. The
+// that throws, rejects or takes longer than `FLAG_TIMEOUT_MS` all answer false, and it never throws:
+// a flag must not fail a request, nor hold a sign-in page. The
 // binding's own typed method already answers its default for a missing flag, a mistyped one and
 // an invalid context, and may still throw for anything unexpected (Cloudflare's docs, Flagship
 // binding methods), which the catch below covers.
@@ -20,13 +21,34 @@
 // dashboard does not hold evaluates false (ADR-0109).
 export const CLAUDE_LOGIN_FLAG = "claude-login";
 
+// grade A: how long a page waits for Flagship before it is drawn without the button. An evaluation
+// is one call inside Cloudflare's network and answers in a few milliseconds; a half second is far past
+// that and short enough that a hung call costs a reader less than a slow sign-in page (ADR-0109).
+export const FLAG_TIMEOUT_MS = 500;
+
+const TIMED_OUT = Symbol("timed out");
+
 export async function flagOn(env, key, context = {}) {
   const flags = env?.FLAGS;
   if (!flags || typeof flags.getBooleanValue !== "function") return false;
+  let timer;
   try {
-    return (await flags.getBooleanValue(key, false, context)) === true;
+    // The call starts inside an async function, so a synchronous throw is a rejection like any other.
+    // The race holds a handler on it, so one that rejects after the limit is handled, not unhandled.
+    const evaluation = (async () => flags.getBooleanValue(key, false, context))();
+    const limit = new Promise((resolve) => {
+      timer = setTimeout(resolve, FLAG_TIMEOUT_MS, TIMED_OUT);
+    });
+    const answer = await Promise.race([evaluation, limit]);
+    if (answer === TIMED_OUT) {
+      console.error("flag evaluation timed out:", key);
+      return false;
+    }
+    return answer === true;
   } catch (error) {
     console.error("flag evaluation failed:", key, error?.name ?? "Error");
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }

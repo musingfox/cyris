@@ -521,9 +521,12 @@ draws the Claude button to no one.
    public tree like the buckets' names. It is optional: with it unset the deploy succeeds, renders
    no `[[flagship]]` binding, and every flag is off.
 4. Deploy. Then check the rule: open `READER_URL/login?claude=preview` and see the button, and
-   `READER_URL/login` in another browser and see none. **Flagship's docs show only strings in their
-   context examples and do not say that a rule can match a boolean, so this check is what shows the
-   `preview` rule matches.** If it does not, no flag is on, and the Worker is not at fault.
+   `READER_URL/login` in another browser and see none. **Flagship's CLI reference shows a rule with a
+   boolean value (`{"attribute":"beta","operator":"equals","value":true}`), but whether the
+   dashboard's editor stores `true` as a boolean, and not the string `"true"`, is not verified, so
+   this check is what shows the `preview` rule matches.** If it does not, no flag is on, and the
+   Worker is not at fault. The Worker also gives Flagship half a second (`FLAG_TIMEOUT_MS`): a
+   slower answer leaves the button hidden.
 
 What the Worker sends Flagship is `preview` (whether the browser holds the preview cookie) and, on
 a signed-in request, `tenantId`: never an address, a subject or an IP, so put none in a rule. An
