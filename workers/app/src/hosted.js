@@ -35,7 +35,7 @@ import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { checkIssues } from "./hosted_issues.js";
 import { dailyReadingCopy } from "./hosted_reading_export.js";
-import { GOOGLE, createSignIn, googleClient, googleLinkStart } from "./hosted_login.js";
+import { GOOGLE, createLinkedMail, createSignIn, googleClient, googleLinkStart } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
@@ -481,6 +481,14 @@ const hosted = {
         signInLink: (codeHash, options) => registry().signInLink(codeHash, options),
         endSession: (sessionHash) => registry().endSession(sessionHash),
         linkIdentity: (sessionHash, identity) => registry().linkIdentity(sessionHash, identity),
+        // The mail that tells an address a Google account was newly linked to it, through the
+        // sign-in's own binding and sender (ADR-0103).
+        tellLinked: createLinkedMail({
+          mail: env.MAIL,
+          from: env.CYRIS_HOSTED_MAIL_FROM,
+          domain: env[READER_HOST],
+          alert: mailAlert((post) => ctx.waitUntil(post)),
+        }),
         authorize: oauth !== null,
         google,
       },

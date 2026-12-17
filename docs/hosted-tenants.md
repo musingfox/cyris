@@ -479,10 +479,11 @@ changes: the pages show no Google button and `/login/google`, `/login/google/cal
 4. Check it as section 10's *Signing in with Google* says.
 
 The Worker keeps only Google's subject for each account, bound to the invited address, never the
-address Google names; the reader unlinking it on their settings page, a revoke or the tenant's
-deletion removes it. A signed-in reader can also link an account from the settings page's Account
-category, where their session proves the address. The secrets stay in the Worker,
-as every other secret of this section does: no container is handed them.
+address Google names, and mails that address each time an account is newly linked to it. The
+reader unlinking it on their settings page, a revoke or the tenant's deletion removes it. A
+signed-in reader can also link an account from the settings page's Account category, where their
+session proves the address. The secrets stay in the Worker, as every other secret of this section
+does: no container is handed them.
 
 ## 4. Wait for the container application
 
@@ -660,11 +661,12 @@ class, never its message, which is in the Worker's logs under the tenant
 
 A reader's mail that was not sent posts `[<tenant>] A reader's mail was not sent`, with the
 mail's kind (a sign-in link, an invitation, an export or deletion confirmation link, a
-deletion-pending notice or a deletion reminder) and the cause: the `MAIL` binding refused the send,
+deletion-pending notice, a deletion reminder or the notice that a Google account was linked) and the cause: the `MAIL` binding refused the send,
 or the Worker has no `MAIL` binding, sender or reader host, so none was attempted. An address
 invited with no tenant yet reads `[no tenant yet]`. It names no address, link or token, and the
 binding's error code is in the Worker's logs. Every route answers as it did: `/login` the same
-either way, an invite 502, an account link 502. A link the registry declines to issue is no
+either way, an invite 502, an account link 502, and a Google sign-in that linked an account signs
+the reader in all the same. A link the registry declines to issue is no
 alert. The same kind, cause and tenant posts once an hour per Worker isolate, so a standing fault
 (a missing mail config, which every `/login` meets, or a reminder the tick retries) is one alert an
 hour, not one a request or a tick.
@@ -1145,7 +1147,9 @@ Only with the Google client set (section 3). In a browser signed in to a Google 
    reader host, a page names alpha's reader's address and asks Link and sign in or Don't link.
    Press Don't link: nothing is linked, and the link in the mail still signs in. Open it again,
    choose Google again, and press Link and sign in: you land on `READER_URL/`, signed in to alpha,
-   and the link is spent.
+   and the link is spent. Alpha's reader's inbox gets a mail saying a Google account was linked to
+   their cyris sign-in, with the time in UTC, a link to `READER_URL/settings#account` and the
+   support address.
 2. Sign out, then press Continue with Google at `READER_URL/login`: you are signed in to alpha
    with no mail.
 3. In a private window, Continue with Google at `READER_URL/login` with a Google account no link
@@ -1161,8 +1165,10 @@ Only with the Google client set (section 3). In a browser signed in to a Google 
    are still signed in, and Continue with Google at `/login` in a private window gets the page
    that says to sign in with a mailed link first.
 7. Back on the settings page, press `Link Google account` and choose the same account at Google:
-   you are back on Account, with a notice that it is linked, and no confirm page came between.
-   Do the same as bravo's reader with that account: the notice says it is already linked to a
+   you are back on Account, with a notice that it is linked, and no confirm page came between;
+   the address gets the same mail as in step 1. Open a new mailed link and Continue with Google
+   with the same account: you are signed in with no question, and no second mail comes.
+   Do the same as bravo's reader from bravo's settings page with that account: the notice says it is already linked to a
    different cyris address, and nothing changes.
 8. `scripts/hosted.sh revoke alpha reader@example.net` removes the bound account with the address:
    after an invite again, Continue with Google at `/login` signs no one in until a link binds it.

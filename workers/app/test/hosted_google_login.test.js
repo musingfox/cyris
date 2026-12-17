@@ -7,6 +7,9 @@ import { sharedPagePolicy } from "../src/hosted_shared_settings.js";
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, newToken, tokenHash } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
+import { OPERATOR_WEBHOOK, mailAlertThrottle } from "../src/hosted_alerts.js";
+import WORDING from "../src/hosted_alerts.json" with { type: "json" };
+import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import { namespace, registryNamespace } from "./sql_storage.js";
 
 // A hosted reader's sign-in with Google, bound to their address through a mailed link (ADR-0103):
@@ -189,7 +192,8 @@ describe("binding a Google account through a mailed link", () => {
     expect(await sessionOf(again)).toMatchObject({ tenant_id: "alpha", email: "ana@example.com" });
     expect(registryRows("sessions")).toHaveLength(2);
     expect(registryRows("identities")).toHaveLength(1);
-    expect(bound.MAIL.sent).toEqual([]);
+    // No sign-in mail: the one mail is the notice that the account was linked, at the first binding.
+    expect(bound.MAIL.sent.map((mail) => mail.subject)).toEqual([EN["sign_in.google_mail_subject"]]);
   });
 
   it("returns to the page that sent the reader to sign in, and to the consent page only while the Worker has OAuth", async () => {
@@ -791,6 +795,138 @@ describe("linking and unlinking Google from the settings page", () => {
       for (const page of Object.values(BUILT.pages)) expect(page.html).toContain('<div class="field" id="google-field" hidden>');
     });
   }
+});
+
+// Each new binding is mailed to the address it was bound to (ADR-0103), after the answer.
+describe("the mail that tells an address a Google account was linked to it", () => {
+  const SETTINGS = `${ORIGIN}/settings#account`;
+  const linkedMails = () => bound.MAIL.sent.filter((mail) => mail.subject === EN["sign_in.google_mail_subject"]);
+
+  it("is sent once to the address a link's confirm step bound, with when, the settings page and the support address", async () => {
+    const token = await link("ana@example.com");
+    bound.MAIL.sent.length = 0;
+
+    const back = await linkViaGoogle(await fromLink(token), { sub: "sub-ana", email: "ana.elsewhere@gmail.example" });
+
+    expect(back.status).toBe(303);
+    expect(bound.MAIL.sent).toHaveLength(1);
+    const [mail] = bound.MAIL.sent;
+    expect(mail).toMatchObject({ to: "ana@example.com", from: "cyris@mail.example", replyTo: LEGAL.contacts.support, subject: EN["sign_in.google_mail_subject"] });
+    expect(mail.text).toContain("at 2026-12-17 06:00 UTC");
+    expect(mail.text).toContain(`If this was not you, unlink it on your settings page, ${SETTINGS}, and write to ${LEGAL.contacts.support}.`);
+    expect(mail.html).toContain(`href="${SETTINGS}"`);
+    expect(mail.html).toContain(`href="mailto:${LEGAL.contacts.support}"`);
+    // Nothing of Google's answer is in it: not its address, not the account's subject.
+    expect(`${mail.text}${mail.html}`).not.toMatch(/gmail\.example|sub-ana/);
+  });
+
+  it("is sent once to the session's address for a binding from the settings page", async () => {
+    const session = await signedIn("ana@example.com");
+    bound.MAIL.sent.length = 0;
+
+    const back = await settingsViaGoogle(await linkFromSettings(session), { sub: "sub-ana" }, session);
+
+    expect(back.headers.get("Location")).toBe("/settings#google-linked");
+    expect(bound.MAIL.sent.map((mail) => [mail.to, mail.subject])).toEqual([["ana@example.com", EN["sign_in.google_mail_subject"]]]);
+    expect(bound.MAIL.sent[0].text).toContain(SETTINGS);
+  });
+
+  it("is sent for an invitation's binding, to the address the tenant was made for", async () => {
+    const token = await link("dee@example.com", { invitation: true });
+    bound.MAIL.sent.length = 0;
+
+    await linkViaGoogle(await fromLink(token), { sub: "sub-dee" });
+
+    expect(linkedMails().map((mail) => mail.to)).toEqual(["dee@example.com"]);
+  });
+
+  it("is not sent for an account the address held already, nor for a sign-in, nor for an account bound elsewhere", async () => {
+    const session = await signedIn("ana@example.com");
+    await settingsViaGoogle(await linkFromSettings(session), { sub: "sub-ana" }, session);
+    expect(linkedMails()).toHaveLength(1);
+    bound.MAIL.sent.length = 0;
+
+    // Bound again from the settings page, through a link's page, and used at /login.
+    expect((await settingsViaGoogle(await linkFromSettings(session), { sub: "sub-ana" }, session)).headers.get("Location")).toBe("/settings#google-linked");
+    const again = await viaGoogle(await fromLink(await link("ana@example.com", { invitation: true })), { sub: "sub-ana" });
+    expect(await sessionOf(again)).toMatchObject({ email: "ana@example.com" });
+    await viaGoogle(await fromLogin(), { sub: "sub-ana" });
+    // Refused as bound to ana, from bea's settings page and bea's link.
+    const bea = await signedIn("bea@example.com");
+    bound.MAIL.sent.length = 0;
+    await settingsViaGoogle(await linkFromSettings(bea), { sub: "sub-ana" }, bea);
+    await viaGoogle(await fromLink(await link("bea@example.com", { invitation: true })), { sub: "sub-ana" });
+
+    expect(bound.MAIL.sent).toEqual([]);
+    expect(registryRows("identities")).toHaveLength(1);
+  });
+
+  describe("that cannot be sent", () => {
+    const WEBHOOK = "https://discord.com/api/webhooks/1/operator-token";
+    let posts;
+
+    beforeEach(() => {
+      posts = [];
+      mailAlertThrottle.reset();
+      env[OPERATOR_WEBHOOK] = WEBHOOK;
+      vi.stubGlobal("fetch", async (url, init) => {
+        if (String(url) !== WEBHOOK) return google.fetch(url, init);
+        posts.push(JSON.parse(init.body).content);
+        return new Response(null, { status: 204 });
+      });
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "log").mockImplementation(() => {});
+    });
+
+    afterEach(() => vi.restoreAllMocks());
+
+    const refuseMail = () => {
+      env.MAIL = {
+        async send(message) {
+          throw Object.assign(new Error(`refused ${message.to}`), { code: "E_RECIPIENT_NOT_ALLOWED" });
+        },
+      };
+    };
+
+    it("still signs the reader in and binds the account, and tells the operator without the address", async () => {
+      const token = await link("ana@example.com");
+      refuseMail();
+
+      const back = await linkViaGoogle(await fromLink(token), { sub: "sub-ana" });
+
+      expect(back.status).toBe(303);
+      expect(back.headers.get("Location")).toBe("/");
+      expect(await sessionOf(back)).toMatchObject({ tenant_id: "alpha", email: "ana@example.com" });
+      expect(registryRows("identities")).toHaveLength(1);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toContain(`[alpha] ${WORDING.mail_failed}`);
+      expect(posts[0]).toContain(WORDING.mail_kinds.google_linked);
+      expect(posts[0]).not.toMatch(/ana@example\.com|sub-ana|E_RECIPIENT/);
+    });
+
+    it("still links from the settings page and returns there as linked", async () => {
+      const session = await signedIn("ana@example.com");
+      refuseMail();
+
+      const back = await settingsViaGoogle(await linkFromSettings(session), { sub: "sub-ana" }, session);
+
+      expect(back.headers.get("Location")).toBe("/settings#google-linked");
+      expect(registryRows("identities")).toHaveLength(1);
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toContain(WORDING.mail_kinds.google_linked);
+    });
+
+    it("still signs the reader in on a Worker with no mail binding, and says the config is missing", async () => {
+      const token = await link("ana@example.com");
+      delete env.MAIL;
+
+      const back = await linkViaGoogle(await fromLink(token), { sub: "sub-ana" });
+
+      expect(await sessionOf(back)).toMatchObject({ email: "ana@example.com" });
+      expect(posts).toHaveLength(1);
+      expect(posts[0]).toContain(WORDING.mail_causes.unset);
+    });
+  });
 });
 
 describe("the sign-in pages with Google", () => {

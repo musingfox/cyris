@@ -316,13 +316,16 @@ describe("the registry's outside accounts", () => {
     expect(registry.identitySignIn(cy, "s-cy-3", { now: AT })).not.toHaveProperty("created");
   });
 
-  it("binds the same account to the same address again as a no-op", () => {
+  it("binds the same account to the same address again as a no-op, and says only the first one linked", () => {
     const registry = accounts();
     registry.issueSignIn("ana@example.com", "h-1", { now: AT });
-    registry.redeemSignIn("h-1", "s-1", { now: AT, identity: GOOGLE });
+    expect(registry.redeemSignIn("h-1", "s-1", { now: AT, identity: GOOGLE })).toMatchObject({ tenant: "alpha", linked: true, email: "ana@example.com" });
     registry.issueSignIn("ana@example.com", "h-2", { now: later(SIGN_IN_GAP_MS + 1000) });
 
-    expect(registry.redeemSignIn("h-2", "s-2", { now: later(SIGN_IN_GAP_MS + 2000), identity: GOOGLE })).toMatchObject({ tenant: "alpha" });
+    const again = registry.redeemSignIn("h-2", "s-2", { now: later(SIGN_IN_GAP_MS + 2000), identity: GOOGLE });
+    expect(again).toMatchObject({ tenant: "alpha" });
+    expect(again).not.toHaveProperty("linked");
+    expect(again).not.toHaveProperty("email");
     expect(rows(registry, "identities")).toEqual([{ provider: "google", subject: "sub-ana", email: "ana@example.com", created_at: STAMP }]);
   });
 
@@ -414,11 +417,12 @@ describe("the registry's outside accounts", () => {
     registry.redeemSignIn("h-bea", "s-bea", { now: AT });
 
     expect(registry.identityLinked("s-ana", "google", { now: AT })).toEqual({ linked: false });
-    expect(registry.linkIdentity("s-ana", GOOGLE, { now: AT })).toEqual({ linked: true });
+    const added = { linked: true, email: "ana@example.com", tenant: "alpha" };
+    expect(registry.linkIdentity("s-ana", GOOGLE, { now: AT })).toEqual(added);
     expect(registry.linkIdentity("s-ana", GOOGLE, { now: AT })).toEqual({ linked: false });
-    expect(registry.linkIdentity("s-ana", { provider: "google", subject: "sub-ana-2" }, { now: AT })).toEqual({ linked: true });
+    expect(registry.linkIdentity("s-ana", { provider: "google", subject: "sub-ana-2" }, { now: AT })).toEqual(added);
     expect(registry.linkIdentity("s-bea", GOOGLE, { now: AT })).toEqual({ refused: "bound_elsewhere" });
-    expect(registry.linkIdentity("s-bea", { provider: "google", subject: "sub-bea" }, { now: AT })).toEqual({ linked: true });
+    expect(registry.linkIdentity("s-bea", { provider: "google", subject: "sub-bea" }, { now: AT })).toEqual({ linked: true, email: "bea@example.com", tenant: "bravo" });
     expect(registry.identityLinked("s-ana", "google", { now: AT })).toEqual({ linked: true });
     expect(registry.identitySignIn(GOOGLE, "s-ana-2", { now: AT })).toMatchObject({ tenant: "alpha" });
 

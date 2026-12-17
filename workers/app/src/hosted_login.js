@@ -34,6 +34,9 @@
 // address at Google its script goes to, and the same callback binds the account to that session's
 // address and sends the reader back to the settings page.
 //
+// Every binding that adds an account to an address, from a link's page or the settings page, mails
+// that address that it was linked (`createLinkedMail`), after the answer and whatever the send does.
+//
 // Without it the confirm page and /login show no Google button, and both Google paths are the
 // fixed 404 any path no route serves gets.
 //
@@ -49,7 +52,7 @@ import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
 import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
 import { SHARED_PAGE } from "./hosted_shared_settings.js";
-import { signInMessage } from "./hosted_sign_in_mail.js";
+import { googleLinkedMessage, signInMessage } from "./hosted_sign_in_mail.js";
 import { returnPath } from "./router.js";
 import {
   GOOGLE_FLOW_TTL_MS,
@@ -359,6 +362,52 @@ export function createSignIn({ issue, mail, from, domain, alert, authorize = fal
   };
 }
 
+// `tellLinked({email, tenant}, at)`: mails `email` that a Google account was linked to its sign-in at
+// `at` (hosted_sign_in_mail.js `googleLinkedMessage`), from `from` through `mail`, the sign-in's own
+// binding and sender, a reply going to the support address the mail names. Called only when a binding
+// was added, never for one the address held already, and handed to waitUntil, so the sign-in's
+// answer never waits on it or changes with it. A send that fails, or a Worker with no mail binding,
+// sender or reader host, is logged and told to the operator through `alert(kind, tenant, cause)` as
+// createSignIn tells a failed sign-in mail, naming neither the address nor the account. Answers
+// `{sent}` or `{error}`.
+export function createLinkedMail({ mail, from, domain, alert }) {
+  return async ({ email, tenant = null }, at) => {
+    const tell = (cause) => {
+      try {
+        alert?.("google_linked", tenant, cause)?.catch?.(() => {});
+      } catch {
+        // An alert that cannot be raised never changes the answer.
+      }
+    };
+    const unset = [!mail && "MAIL binding", !from && "CYRIS_HOSTED_MAIL_FROM", !domain && "CYRIS_STORE_HOSTED_READER_HOST"];
+    if (unset.some(Boolean)) {
+      tell("unset");
+      return { error: `the Worker has no ${unset.filter(Boolean).join(", ")}, so no mail can be sent` };
+    }
+    try {
+      const support = LEGAL.contacts.support;
+      await mail.send({ to: email, replyTo: support, from, ...googleLinkedMessage({ domain, at, support, tag: LANGUAGE }) });
+    } catch (error) {
+      const code = String(error?.code ?? error?.name ?? "unknown error");
+      console.error("google linked mail not sent:", code);
+      tell("send_failed");
+      return { error: `the google linked mail was not sent: ${code}` };
+    }
+    return { sent: true };
+  };
+}
+
+// Tells the address a binding was just added to, after the answer (`createLinkedMail`): `added` is
+// the registry's answer, which names the address only when its row is new.
+function tellIfLinked(deps, added, now) {
+  if (!added?.linked || !added.email || !deps.tellLinked) return;
+  deps.waitUntil(
+    Promise.resolve()
+      .then(() => deps.tellLinked({ email: added.email, tenant: added.tenant ?? null }, now))
+      .catch((error) => console.error("google linked mail failed:", String(error?.message ?? error))),
+  );
+}
+
 // The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. No web
 // font: the page's policy loads nothing from another site, so it keeps the system faces. The OAuth
 // consent page (hosted_oauth.js) is the same card.
@@ -504,7 +553,8 @@ async function formOf(request) {
 // Worker has no Google client. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
 // `redeem(codeHash, sessionHash, {identity})` (the registry's `redeemSignIn`),
 // `identitySignIn(identity, sessionHash)` and `signInLink(codeHash, {identity})` (the registry's),
-// `endSession(sessionHash)`, `linkIdentity(sessionHash, identity)` (the registry's), `authorize`,
+// `endSession(sessionHash)`, `linkIdentity(sessionHash, identity)` (the registry's), `tellLinked`
+// (`createLinkedMail`'s), `authorize`,
 // whether the Worker has OAuth, so a sign-in may return to the consent page, and `google`,
 // `googleClient`'s, or null.
 export async function handleLogin(request, deps, { now = new Date() } = {}) {
@@ -613,7 +663,9 @@ async function googleCallback(request, url, deps, google, pages, now) {
       const pending = { id: newToken(), token: flow.token, subject, next: flow.next, expires: now.getTime() + GOOGLE_FLOW_TTL_MS };
       return linkConfirmPage(link.email, pending.id, [cleared, await pendingLinkCookie(google, pending)]);
     }
-    if (!link || !(await deps.redeem(codeHash, sessionHash, { identity }))) return failedPage(cleared);
+    const redeemed = link && (await deps.redeem(codeHash, sessionHash, { identity }));
+    if (!redeemed) return failedPage(cleared);
+    tellIfLinked(deps, redeemed, now);
   } else if (!(await deps.identitySignIn(identity, sessionHash))) {
     const body = `<p>${escape(t("sign_in.google_unbound"))}</p>${askForm(returnTo(flow.next, url.origin, pages))}`;
     return page(t("sign_in.google_unbound_title"), body, { status: 403, cookie: cleared });
@@ -636,6 +688,7 @@ async function settingsLink(request, url, deps, google, flow, now) {
   if (!subject) return back(SETTINGS_LINK_FAILED);
   const linked = await deps.linkIdentity(await tokenHash(token), { provider: GOOGLE, subject });
   if (linked?.refused) return back(SETTINGS_BOUND_ELSEWHERE);
+  tellIfLinked(deps, linked, now);
   return back(linked ? SETTINGS_LINKED : SETTINGS_LINK_FAILED);
 }
 
@@ -663,6 +716,8 @@ async function googleLink(request, url, deps, google, pages, now) {
   const link = await deps.signInLink(codeHash, { identity });
   if (link?.identity === "other") return boundElsewherePage(cleared);
   const session = newToken();
-  if (!link || !(await deps.redeem(codeHash, await tokenHash(session), { identity }))) return failedPage(cleared);
+  const redeemed = link && (await deps.redeem(codeHash, await tokenHash(session), { identity }));
+  if (!redeemed) return failedPage(cleared);
+  tellIfLinked(deps, redeemed, now);
   return redirect(returnTo(pending.next, url.origin, pages), sessionCookie(session), cleared);
 }

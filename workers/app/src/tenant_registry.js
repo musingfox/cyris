@@ -1108,23 +1108,25 @@ export class TenantRegistry extends DurableObject {
   // the list: the caller cannot tell which, and neither can the reader.
   // With `identity`, `{provider, subject}`, an outside account the reader chose on the link's page
   // (ADR-0103), a redeem that opens a session also binds it to the link's address, which the mail
-  // proved; binding it to that address again changes nothing. An identity bound to another address
-  // answers null before the link is spent, so the reader can still press Sign in with it.
+  // proved, and the answer has `linked: true` and that `email`, so the Worker tells the address;
+  // binding it to that address again changes nothing and has neither. An identity bound to another
+  // address answers null before the link is spent, so the reader can still press Sign in with it.
   redeemSignIn(codeHash, sessionHash, { now = new Date(), newId = newTenantId, identity } = {}) {
     const sql = this.ctx.storage.sql;
     const [link] = sql
       .exec("SELECT email, tenant_id FROM invites WHERE code = ? AND used_at IS NULL AND expires_at > ?", codeHash, stamp(now))
       .toArray();
     if (!link) return null;
-    if (identity) {
-      const held = this.#identityEmail(identity);
-      if (held !== null && held !== link.email) return null;
-    }
+    const held = identity ? this.#identityEmail(identity) : null;
+    if (held !== null && held !== link.email) return null;
     sql.exec("UPDATE invites SET used_at = ? WHERE code = ?", stamp(now), codeHash);
     const bound = link.tenant_id === null ? this.#bindInvited(link.email, now, newId) : { tenant: link.tenant_id };
     if (!bound) return null;
     const [member] = sql.exec(MEMBER_SQL, link.email).toArray();
     if (!member || member.tenant_id !== bound.tenant) return null;
+    // Whether this redeem adds the identity's row: none was held above, and the object runs one call
+    // at a time, so none was added since.
+    const linked = Boolean(identity) && held === null;
     if (identity) {
       sql.exec(
         "INSERT INTO identities (provider, subject, email, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(provider, subject) DO NOTHING",
@@ -1135,7 +1137,12 @@ export class TenantRegistry extends DurableObject {
       );
     }
     const expires = this.#openSession(sessionHash, bound.tenant, link.email, now);
-    return bound.created ? { tenant: bound.tenant, expires_at: expires, created: true } : { tenant: bound.tenant, expires_at: expires };
+    return {
+      tenant: bound.tenant,
+      expires_at: expires,
+      ...(bound.created ? { created: true } : {}),
+      ...(linked ? { linked: true, email: link.email } : {}),
+    };
   }
 
   // The address the sign-in link `codeHash` was mailed to, `{email}`, while it would still open a
@@ -1177,8 +1184,8 @@ export class TenantRegistry extends DurableObject {
 
   // Binds `{provider, subject}` to the address of the live session keyed by `sessionHash`, which is
   // the proof of the address here, as a mailed link's is on the confirm page (ADR-0103). Answers
-  // `{linked: true}` when the row was added, `{linked: false}` when the account is bound to that
-  // address already, `{refused: "bound_elsewhere"}`, binding nothing, when it is bound to another
+  // `{linked: true, email, tenant}`, the session's, when the row was added, so the Worker tells the
+  // address, `{linked: false}` when the account is bound to that address already, `{refused: "bound_elsewhere"}`, binding nothing, when it is bound to another
   // address, which is never named, or null when the session is not live.
   linkIdentity(sessionHash, identity, { now = new Date() } = {}) {
     const session = this.session(sessionHash, { now });
@@ -1192,7 +1199,7 @@ export class TenantRegistry extends DurableObject {
       session.email,
       stamp(now),
     );
-    return { linked: true };
+    return { linked: true, email: session.email, tenant: session.tenant_id };
   }
 
   // Deletes every account of `provider` bound to the address of the live session keyed by

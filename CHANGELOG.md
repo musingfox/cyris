@@ -139,7 +139,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   On such a deployment the settings page's Account category shows `Google sign-in`: whether a Google
   account is linked to the reader's address, `Link Google account`, which goes to Google and binds
   the account to the signed-in address with no confirm page, and `Unlink Google account`, which
-  unlinks every one, so Continue with Google signs them in no more.
+  unlinks every one, so Continue with Google signs them in no more. Each time a Google account is
+  newly linked to an address, by a mailed link or from the settings page, that address gets a mail
+  saying when, with a link to unlink it on the settings page and the support address; a failed send
+  never holds the sign-in and is alerted to the operator as `notice that a Google account was linked`.
 - On a hosted deployment, the onboarding waiting page's one primary button, while the first issue
   is made or left for later, is `See how it works`: a tour over a demo issue at `/tour`, drawn by the
   digest template from an invented issue and built into `workers/app/src/tour.build.json`. It writes

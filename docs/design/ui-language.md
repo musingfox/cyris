@@ -1304,8 +1304,8 @@ by value, from `_tokens.css.j2` and the §2 light palette (`adapters/output/emai
 
 ### sign-in mail
 
-The hosted Worker's sign-in mail and the operator's invitation (`workers/app/src/hosted_sign_in_mail.js`)
-take the run's mail look, with three differences, because a first mail goes to readers who do not yet
+The hosted Worker's sign-in mail, the operator's invitation and the notice that a Google account was
+linked to an address (`workers/app/src/hosted_sign_in_mail.js`) take the run's mail look, with three differences, because a first mail goes to readers who do not yet
 know the sender:
 
 - **Layout in inline styles alone.** Each element carries its layout and its light colours in `style`.
@@ -1324,6 +1324,9 @@ know the sender:
   with the URL under it in the small role for a client that draws no button. The invitation's beta
   sentence is a notice in `--accent`, not `--warn`, because it is news and not an error. The footer
   holds the Privacy policy and Terms of service links, and the invitation's holds Help before them.
+  The Google notice has no button, since it asks for nothing unless the reader did not link the
+  account: its heading, the UTC time, then a sentence whose settings page and support address are
+  links (ADR-0103).
 
 ## 7. Where styles live
 

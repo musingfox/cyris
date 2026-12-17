@@ -116,6 +116,14 @@ is not changed.
   do, and its script goes to the address at Google the route answers. An account bound to another
   address binds nothing, and the settings page says so in words of its own: the sign-in page's tell
   a signed-out reader to use their mail.
+* **Telling the address.** Each time an account is newly bound to an address, by a link's confirm
+  step or from the settings page, the Worker mails that address, through the sign-in's own binding
+  and sender, that a Google account was linked at that time, in UTC, and that if it was not them,
+  they unlink it on their settings page and write to support. The registry says whether its row
+  was added, so binding an account the address held already mails nothing. The mail is not awaited:
+  a send that fails never changes the sign-in's answer and is told to the operator as a failed
+  sign-in mail is, naming no address. It is what is left to the owner of an address whose link
+  someone else pressed Link on.
 * **Unlinking.** From the same category a reader unlinks every Google account bound to their
   address; Continue with Google at `/login` then signs them in no more, and their sessions stay.
 * **Leaving.** Unlinking, a revoke or the tenant's deletion deletes the address's identities, the
@@ -132,14 +140,14 @@ is not changed.
 * Bad, because the hosted sign-in depends on a second outside service, and its pages send the reader
   to `accounts.google.com`, so their form-action policy names that host.
 * Bad, because the registry now holds a Google subject for each bound reader, exported with the
-  registry's backup until the member's row goes. The privacy policy says so, and names Google as a
+  registry's backup until the reader unlinks it or the member's row goes. The privacy policy says so, and names Google as a
   recipient that learns a reader signed in: the one provider it names, since the button names it.
 * Good, because a reader sees on their settings page whether an account is linked, and can link or
   unlink one there.
 * Good, because a reader who opens someone else's link is shown that address before their Google
   account is tied to it, and can decline with nothing spent.
 * Bad, because binding takes one more press, and a reader who presses Link on an address that is not
-  theirs is still bound to it; nothing mails the address's owner that an account was linked.
+  theirs is still bound to it, until the address's owner, whom a mail tells, unlinks it.
 * Neutral, because the first Google sign-in still needs one mail, which a reader who signs in once a
   fortnight needed anyway.
 
@@ -160,7 +168,11 @@ returns to the settings page, that a flow one session started binds nothing for 
 none, that an account bound elsewhere binds nothing and gets its own words, that unlinking removes
 every account of the address so `/login` then answers 403, that both routes refuse a cross-site
 post, one without the form token and one with no session, and that without the settings the three
-routes answer 404.
+routes answer 404. "the mail that tells an address a Google account was linked to it" shows that a
+new binding, from a link's confirm step, an invitation or the settings page, mails the bound address
+once with the time, the settings page and the support address, that a rebind, a sign-in and an
+account bound elsewhere mail nothing, and that a failed send, or no mail binding, still signs the
+reader in and alerts the operator without the address.
 
 ## Pros and Cons of the Options
 
@@ -188,8 +200,7 @@ routes answer 404.
 
 * `docs/architecture.md` §4 has the `identities` table; `docs/hosted-tenants.md` has the operator's
   Google Cloud setup.
-* Left to later work: a mail to the address telling its owner an account was linked, and other
-  providers.
+* Left to later work: other providers.
 * Amended on 2026-12-17, before the first deploy, after an independent review found the forwarded
   link case: the confirm step, the dedicated answer for an account bound elsewhere, the check of
   the link before the detour, and HEAD on the callback answering 405 so it spends no code.
@@ -197,4 +208,5 @@ routes answer 404.
   address, which the binding id closes, and that the client secret does leave the Worker, which the
   confirm cookie's bullet now says.
 * Amended on 2026-12-17, still before the first deploy, with what the first version left open:
-  the privacy policy's words, linking and unlinking from the settings page.
+  the privacy policy's words, linking and unlinking from the settings page, and the mail that tells
+  an address an account was linked to it.
