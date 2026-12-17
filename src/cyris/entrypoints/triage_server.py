@@ -249,6 +249,15 @@ def _topic_refusal(t: Translator, field: str) -> str | None:
 # The keys `static/settings.js` formats beyond those listed with the other pages' below.
 SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "account.cancelled",
+    "account.claude_bound_elsewhere",
+    "account.claude_deletion_pending",
+    "account.claude_link_failed",
+    "account.claude_linked",
+    "account.claude_linked_now",
+    "account.claude_linking",
+    "account.claude_load_failed",
+    "account.claude_none",
+    "account.claude_unlinking",
     "account.confirm_delete",
     "account.confirm_from",
     "account.confirm_until",

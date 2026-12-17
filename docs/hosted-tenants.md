@@ -388,8 +388,9 @@ scripts/hosted.sh secrets
 This first lists the secrets `cyris-hosted` already has, then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
-`CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, `CYRIS_HOSTED_GOOGLE_CLIENT_ID` and
-`CYRIS_HOSTED_GOOGLE_CLIENT_SECRET` (Enter skips any of the last four, and
+`CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, `CYRIS_HOSTED_GOOGLE_CLIENT_ID`,
+`CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`, `CYRIS_HOSTED_CLAUDE_CLIENT_ID` and
+`CYRIS_HOSTED_CLAUDE_CLIENT_SECRET` (Enter skips any of the last six, and
 `ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`) one by one, and sets each one
 you answer as a secret of `cyris-hosted` on stdin. For each it says whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
@@ -484,6 +485,52 @@ reader unlinking it on their settings page, a revoke or the tenant's deletion re
 signed-in reader can also link an account from the settings page's Account category, where their
 session proves the address. The secrets stay in the Worker, as every other secret of this section
 does: no container is handed them.
+
+### Sign in with Claude (optional)
+
+With both Claude settings set, the flow above runs for Claude too, beside Google's: a reader who
+opens a mailed sign-in link can press Continue with Claude, confirm the address the page names, and
+from then on Continue with Claude at `READER_URL/login` signs them in with no mail; a reader may
+link both
+([ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). Without them nothing
+changes: the pages show no Claude button and `/login/claude`, `/login/claude/callback`,
+`/login/claude/link`, `/login/claude/stopped` and `/api/account/claude{,/link,/unlink}` answer 404.
+Anthropic's "Sign in with Claude" is a beta, so its endpoints and behaviour can change.
+
+1. In the Claude Console, in an organization on the first-party Claude API, open **OAuth apps** and
+   create an app: **Sign in with Claude for individuals**, a **confidential** client (an app with
+   a back end), the redirect URI `https://<CYRIS_STORE_HOSTED_READER_HOST>/login/claude/callback`,
+   exactly as `wrangler.hosted.toml` names the host, and accept the Linked Identity Terms for the
+   organization. Under **Permissions** leave `openid` on (the Worker asks for it alone; no
+   `email`, `profile` or `offline_access`); leave **ID token signing algorithm** on its default,
+   **ES256**, which is the only one the Worker accepts. Add a homepage and logo on **Appearance**.
+2. Under **Client authentication** choose **Create client secret** and copy it: the Console shows it
+   once. Run `scripts/hosted.sh secrets` and give it the app's client ID as
+   `CYRIS_HOSTED_CLAUDE_CLIENT_ID` and the secret as `CYRIS_HOSTED_CLAUDE_CLIENT_SECRET`. Claude is on
+   only once both are set; to turn it off, delete either
+   (`bun x wrangler secret delete CYRIS_HOSTED_CLAUDE_CLIENT_ID --config wrangler.hosted.toml --env-file /dev/null`).
+   The secret is the app's only credential and also seals the confirm step's cookie, so rotating it in
+   the Console voids a confirm under way and nothing else.
+3. While the app is in testing, only the Console's **Test users** (up to ten, each by the address
+   of their Claude account) can sign in, and the Worker draws no Claude button except in a browser
+   that has once opened `READER_URL/login?claude=preview` (its cookie lasts 30 days). That hides a
+   button and grants nothing: Claude itself refuses everyone else. Submit the app for review in the
+   Console; when Anthropic marks it **Active**, uncomment `CYRIS_HOSTED_CLAUDE_PUBLIC = "1"` in
+   `wrangler.hosted.toml` (it is a var, no secret) and deploy: that is the only step that draws the
+   button to every reader, and a change of the var is a deploy.
+4. Check it as section 10's *Signing in with Claude* says.
+
+The Worker keeps only Claude's `sub` for each account, bound to the invited address, never the
+address or name Claude holds (it asks for neither), and mails that address each time an account is
+newly linked. Unlinking it, a revoke or the tenant's deletion removes it, as they do Google's. Two
+things differ, by the owner's decision of 2026-12-17: when a reader confirms a deletion on the
+settings page, their Claude row is deleted at once, and cancelling does not restore it (they link
+Claude again), and the daily backup's registry export leaves Claude rows out, so a restore of the
+registry brings back no Claude link. Claude's `sub` is different in each OAuth app: a test app
+and a production app give a reader two, so keep one app for the life of the integration, or every
+reader links again. The Worker checks the ID token's ES256 signature against the keys at the
+`jwks_uri` of `https://identity.anthropic.com/users/.well-known/openid-configuration`, which it reads
+at each sign-in; switching the app to RS256 in the Console makes every sign-in fail.
 
 ## 4. Wait for the container application
 
@@ -661,12 +708,12 @@ class, never its message, which is in the Worker's logs under the tenant
 
 A reader's mail that was not sent posts `[<tenant>] A reader's mail was not sent`, with the
 mail's kind (a sign-in link, an invitation, an export or deletion confirmation link, a
-deletion-pending notice, a deletion reminder or the notice that a Google account was linked) and the cause: the `MAIL` binding refused the send,
+deletion-pending notice, a deletion reminder or the notice that a Google or a Claude account was linked) and the cause: the `MAIL` binding refused the send,
 or the Worker has no `MAIL` binding, sender or reader host, so none was attempted. An address
 invited with no tenant yet reads `[no tenant yet]`. It names no address, link or token, and the
 binding's error code is in the Worker's logs. Every route answers as it did: `/login` the same
-either way, an invite 502, an account link 502, and a Google sign-in that linked an account signs
-the reader in all the same. A link the registry declines to issue is no
+either way, an invite 502, an account link 502, and a Google or Claude sign-in that linked an account
+signs the reader in all the same. A link the registry declines to issue is no
 alert. The same kind, cause and tenant posts once an hour per Worker isolate, so a standing fault
 (a missing mail config, which every `/login` meets, or a reminder the tick retries) is one alert an
 hour, not one a request or a tick.
@@ -1174,6 +1221,37 @@ Only with the Google client set (section 3). In a browser signed in to a Google 
    after an invite again, Continue with Google at `/login` signs no one in until a link binds it.
 9. On a Worker without the Google client, Account shows no `Google sign-in` field.
 
+### Signing in with Claude
+
+Only with the Claude client set (section 3), in a browser signed in to a Claude account that is one
+of the app's test users, and with `CYRIS_HOSTED_CLAUDE_PUBLIC` unset:
+
+1. Open `READER_URL/login`: no Claude button. Open `READER_URL/login?claude=preview`: Continue with
+   Claude is drawn, in Claude's own dark button with its logo, under the mail button (and under
+   Continue with Google, if Google is set), each the card's width. Open `READER_URL/login` again:
+   the button stays.
+2. Ask for a link as alpha's reader and open it: the page shows Sign in, Continue with Claude and the
+   terms and privacy sentence. Press Continue with Claude and approve at Claude: back on the reader
+   host, a page names alpha's reader's address and asks Link and sign in or Don't link. Press Link
+   and sign in: you land on `READER_URL/`, signed in to alpha, and the link is spent. Alpha's
+   reader's inbox gets a mail saying a Claude account was linked.
+3. Sign out, then press Continue with Claude at `READER_URL/login`: you are signed in to alpha with
+   no mail. In a private window with a browser that opened the preview address, a Claude account no
+   link bound is told to sign in once with a mailed link and choose Claude there, and no session is
+   set.
+4. Open `READER_URL/settings#account`: `Claude sign-in` names the address and says a Claude account
+   is linked, with `Unlink Claude account`; press it, and the line says none is linked, you are still
+   signed in and `Link your Claude account` is there. Press it and approve: you are back on Account
+   with a notice that it is linked, and the address gets the mail. A browser that never opened the
+   preview address shows no `Claude sign-in` field while none is linked, and shows it, with the
+   unlink button, while one is.
+5. Ask to delete the account from Account, and open the mailed link and confirm: Continue with
+   Claude at `/login` now signs no one in, and a link pressed in that state cannot bind Claude. Cancel
+   the deletion: Claude is still not linked until it is linked again.
+6. With `CYRIS_HOSTED_CLAUDE_PUBLIC = "1"` deployed, a browser with no cookie is drawn the button.
+7. On a Worker without the Claude client, `/login?claude=preview` draws no button and sets no
+   cookie, and Account shows no `Claude sign-in` field.
+
 ### A new reader, invited by address alone
 
 A new reader needs no tenant of yours first. Invite their address alone:
@@ -1415,9 +1493,10 @@ recorded by its shape in the audit log like any `/query` (*The audit log*).
 `/privacy` and `/terms` are the Worker's own pages, read by anyone before signing in
 (`workers/app/src/hosted_legal.js`). The Traditional Chinese text is the authoritative one, and the
 English a translation. What they say is what this deployment does, each recipient named by its
-category and never by its provider, product or model, except Google, which the sign-in's Continue
-with Google button names already (ADR-0103): what it keeps of a reader, how they read each issue and
-the Google subject id of an account they linked included, that the cloud host
+category and never by its provider, product or model, except Google and Claude, which the sign-in's
+Continue with Google and Continue with Claude buttons name already (ADR-0103, ADR-0105): what it
+keeps of a reader, how they read each issue and the Google and Claude subject ids of the accounts
+they linked included, that the cloud host
 keeps it, that a language model receives the articles' text for the summaries, that an embedding model
 receives article titles at each run while a reader has vote similarity on and whenever you run
 `vote-sim`, `topic-sim` or `embed-compare` with `--tenant`, that a failed run's alert reaches you
@@ -1425,8 +1504,10 @@ through a message notification service, that what services outside cyris receive
 your control, that you may look at a tenant only for support, an incident or abuse, and query its reading record routinely, that an export
 lives `backup_days` days in the cloud host's storage, and that its copy on your own computer is on
 an encrypted disk and deleted by the `backup_days`th day after its date (11.5), and that Google learns a
-reader signed in when they choose Continue with Google. The categories are this deployment's Cloudflare,
-Anthropic, Workers AI and Discord webhook, and Google sign-in, which is named as itself. So a change to any of those changes the pages: the
+reader signed in when they choose Continue with Google, and that Anthropic learns it when they choose
+Continue with Claude, and that a Claude link is deleted at once when a reader confirms a deletion
+and is not in the backups. The categories are this deployment's Cloudflare, Anthropic, Workers AI
+and Discord webhook, and the Google and Claude sign-ins, which are named as themselves. So a change to any of those changes the pages: the
 wording is in the UI catalogs (`privacy.*`, `terms.*`, `legal.*`, each with its zh-Hant entry), and the
 contacts, the date, the retention periods and your deadlines are in `workers/app/src/hosted_legal.json`.
 Change its `updated` with the text.
@@ -2198,7 +2279,10 @@ and views, with two exceptions in a tenant's export:
 - It leaves out every row of the RSS buffer, `articles`, and keeps the table. The tenant's next
   poll refills it from its feeds, and what a run took from it is already in `stored_articles`.
 
-Its last line counts the rows left out, by table (`left_out`). `exported_issue_days`, and
+Its last line counts the rows left out, by table (`left_out`). The registry's export leaves out the
+Claude identity rows too (`identities` in its `left_out`, ADR-0105): a Claude link is in no backup,
+so a restored registry has none and each reader links Claude again; Google's are carried.
+`exported_issue_days`, and
 `backup_days` below, are keys of `workers/app/src/hosted_legal.json`, which holds the export and
 archive retention numbers: change one there and redeploy (ADR-0066). The RSS buffer's 8 days and
 the session and audit periods are still constants in code.

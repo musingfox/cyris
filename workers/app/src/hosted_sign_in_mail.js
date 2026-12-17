@@ -1,8 +1,8 @@
 // The words and the look of the mail that carries a sign-in link: the reader's own ask, from /login,
 // and the operator's invitation, the address's first link (hosted_login.js `createSignIn`); and of the
-// notice that a Google account was linked to an address (`createLinkedMail`, ADR-0103). Each is a
-// plain-text part that says everything alone and an HTML part that says the same, which the Email
-// Service binding sends together (`text` and `html`,
+// notice that a Google or a Claude account was linked to an address (`createLinkedMail`, ADR-0103,
+// ADR-0105). Each is a plain-text part that says everything alone and an HTML part that says the
+// same, which the Email Service binding sends together (`text` and `html`,
 // https://developers.cloudflare.com/email-service/api/send-emails/workers-api/).
 // No workerd-only imports: vitest runs this under Node.
 //
@@ -221,15 +221,31 @@ export function signInMessage({ link, domain, invitation = false, tag }) {
 // when, in UTC, and, for a reader who did not do it, the settings page to unlink it on and the
 // support address to write to, each an absolute link. `{subject, text, html}`, worded in `tag`.
 export function googleLinkedMessage({ domain, at, support, tag }) {
+  return linkedMessage({ domain, at, support, tag }, (t, time, settings) => [
+    t("sign_in.google_mail_subject"),
+    t("sign_in.google_mail_linked", { time }),
+    t("sign_in.google_mail_not_you", { settings, support }),
+  ]);
+}
+
+// The same for a Claude account (ADR-0105).
+export function claudeLinkedMessage({ domain, at, support, tag }) {
+  return linkedMessage({ domain, at, support, tag }, (t, time, settings) => [
+    t("sign_in.claude_mail_subject"),
+    t("sign_in.claude_mail_linked", { time }),
+    t("sign_in.claude_mail_not_you", { settings, support }),
+  ]);
+}
+
+// A linked notice: `words(t, time, settings)` answers its subject, what happened and what to do if
+// it was not the reader, each a literal key of the catalog, so every string stays one the catalog
+// tests read.
+function linkedMessage({ domain, at, support, tag }, words) {
   const t = translator(tag);
   const settings = `https://${domain}/settings#account`;
   const privacy = `https://${domain}${PRIVACY_PATH}`;
   const terms = `https://${domain}${TERMS_PATH}`;
-  const subject = t("sign_in.google_mail_subject");
-  const [linkedAt, notYou] = [
-    t("sign_in.google_mail_linked", { time: at.toISOString().slice(0, 16).replace("T", " ") }),
-    t("sign_in.google_mail_not_you", { settings, support }),
-  ];
+  const [subject, linkedAt, notYou] = words(t, at.toISOString().slice(0, 16).replace("T", " "), settings);
   const text = [linkedAt, notYou, [t("sign_in.mail_privacy", { url: privacy }), t("sign_in.mail_terms", { url: terms })].join("\n")].join("\n\n");
   const mailto = styled("a", "m-link", "text-decoration:underline", escape(support), ` href="mailto:${escape(support)}"`);
   const body =

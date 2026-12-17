@@ -63,6 +63,7 @@ STATE_KEYS=(
   CLOUDFLARE_AIG_TOKEN CLOUDFLARE_ANALYTICS_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
   CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT CYRIS_HOSTED_BACKUP_BUCKET
   CYRIS_HOSTED_READING_BUCKET CYRIS_HOSTED_GOOGLE_CLIENT_ID CYRIS_HOSTED_GOOGLE_CLIENT_SECRET
+  CYRIS_HOSTED_CLAUDE_CLIENT_ID CYRIS_HOSTED_CLAUDE_CLIENT_SECRET
 )
 
 # trim TEXT: TEXT without the whitespace around it.
@@ -653,6 +654,11 @@ case "${1:-}" in
     # may be skipped; docs/hosted-tenants.md has the Google Cloud client they come from.
     secret_step GOOGLE_ID CYRIS_HOSTED_GOOGLE_CLIENT_ID "CYRIS_HOSTED_GOOGLE_CLIENT_ID, the Google OAuth client's ID (Enter skips it if readers sign in by mail alone)" optional_secret
     secret_step GOOGLE_SECRET CYRIS_HOSTED_GOOGLE_CLIENT_SECRET "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET, the same client's secret (Enter skips it if readers sign in by mail alone)" optional_secret
+    # Only a reader's Continue with Claude reads them (ADR-0105), and only with both set, so either
+    # may be skipped; docs/hosted-tenants.md has the Claude Console OAuth app they come from. The
+    # app's client authenticates with a client secret, which the Console shows once.
+    secret_step CLAUDE_ID CYRIS_HOSTED_CLAUDE_CLIENT_ID "CYRIS_HOSTED_CLAUDE_CLIENT_ID, the Claude OAuth app's client ID (Enter skips it if readers sign in without Claude)" optional_secret
+    secret_step CLAUDE_SECRET CYRIS_HOSTED_CLAUDE_CLIENT_SECRET "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET, the same app's client secret (Enter skips it if readers sign in without Claude)" optional_secret
     offer_save
     put_unless_kept CYRIS_ACCESS_TEAM_DOMAIN TEAM_DOMAIN
     put_unless_kept CYRIS_ACCESS_AUD AUD
@@ -677,6 +683,12 @@ case "${1:-}" in
     fi
     if [[ -n "$GOOGLE_SECRET" ]]; then
       put_secret CYRIS_HOSTED_GOOGLE_CLIENT_SECRET "$GOOGLE_SECRET"
+    fi
+    if [[ -n "$CLAUDE_ID" ]]; then
+      put_secret CYRIS_HOSTED_CLAUDE_CLIENT_ID "$CLAUDE_ID"
+    fi
+    if [[ -n "$CLAUDE_SECRET" ]]; then
+      put_secret CYRIS_HOSTED_CLAUDE_CLIENT_SECRET "$CLAUDE_SECRET"
     fi
     # The reader and operator hosts are no secret: wrangler.hosted.toml's vars and the deploy's --var
     # set them, beside the routes that attach them (ADR-0033, ADR-0087).

@@ -37,8 +37,20 @@
 // Every binding that adds an account to an address, from a link's page or the settings page, mails
 // that address that it was linked (`createLinkedMail`), after the answer and whatever the send does.
 //
-// Without it the confirm page and /login show no Google button, and both Google paths are the
+// Without it the confirm page and /login show no Google button, and the three Google paths are the
 // fixed 404 any path no route serves gets.
+//
+// With the Worker's Claude client set (`claudeClient`), a reader may sign in with Claude the same way
+// (docs/decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md): `/login/claude`,
+// `/login/claude/callback` and `/login/claude/link` are the three paths above under that name, and
+// `claudeLinkStart` is the settings page's. The flow, the confirm step, the notice mail and the
+// settings page's row are Google's, run once for each provider (`providerStart`, `providerFlow`,
+// `pendingLink`). What differs is Claude's own: the callback's `iss`, a nonce, a client secret in a
+// JSON token request, and an ID token whose signature is checked against Claude's published keys
+// (`claudeSubject`). Its button is drawn only while Claude's app is in testing for a browser that
+// opened /login?claude=preview once, or for every reader once CYRIS_HOSTED_CLAUDE_PUBLIC is "1"
+// (`claudeShown`); that hides the button and is no access control, since Claude refuses a non-tester
+// itself. With the client unset the paths answer 404 and nothing else changes.
 //
 // The token travels in the link's fragment and then in a POST body, never in a URL a server or
 // a log sees, and the confirm page asks for a press: a mail scanner that opens the link spends
@@ -53,9 +65,12 @@ import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
 import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
 import { SHARED_PAGE } from "./hosted_shared_settings.js";
-import { googleLinkedMessage, signInMessage } from "./hosted_sign_in_mail.js";
-import { returnPath } from "./router.js";
+import { CLAUDE, GOOGLE } from "./hosted_identity.js";
+import { claudeLinkedMessage, googleLinkedMessage, signInMessage } from "./hosted_sign_in_mail.js";
+import { HOSTED_CLAUDE_PUBLIC, returnPath } from "./router.js";
 import {
+  CLAUDE_PREVIEW_COOKIE,
+  CLAUDE_PREVIEW_TTL_MS,
   GOOGLE_FLOW_TTL_MS,
   SIGN_IN_TTL_MS,
   clearedSessionCookie,
@@ -74,8 +89,22 @@ import {
 const GOOGLE_PATH = "/login/google";
 const GOOGLE_CALLBACK_PATH = "/login/google/callback";
 const GOOGLE_LINK_PATH = "/login/google/link";
-const GOOGLE_PATHS = new Set([GOOGLE_PATH, GOOGLE_CALLBACK_PATH, GOOGLE_LINK_PATH]);
-export const LOGIN_PATHS = new Set(["/login", "/login/confirm", "/logout", ...GOOGLE_PATHS]);
+const CLAUDE_PATH = "/login/claude";
+const CLAUDE_CALLBACK_PATH = "/login/claude/callback";
+const CLAUDE_LINK_PATH = "/login/claude/link";
+// Each provider's paths, the provider each belongs to and the part it plays: `start`, `callback` or
+// `link` (the answer to the confirm step); and, for Claude alone, `stopped`, the page a callback that
+// stops before its code is exchanged redirects to.
+const PROVIDER_PATHS = new Map([
+  [GOOGLE_PATH, [GOOGLE, "start"]],
+  [GOOGLE_CALLBACK_PATH, [GOOGLE, "callback"]],
+  [GOOGLE_LINK_PATH, [GOOGLE, "link"]],
+  [CLAUDE_PATH, [CLAUDE, "start"]],
+  [CLAUDE_CALLBACK_PATH, [CLAUDE, "callback"]],
+  [CLAUDE_LINK_PATH, [CLAUDE, "link"]],
+  ["/login/claude/stopped", [CLAUDE, "stopped"]],
+]);
+export const LOGIN_PATHS = new Set(["/login", "/login/confirm", "/logout", ...PROVIDER_PATHS.keys()]);
 // The OAuth consent page (hosted_oauth.js), which a sign-in it sent the reader to returns to.
 export const AUTHORIZE_PATH = "/authorize";
 
@@ -113,6 +142,8 @@ export function returnTo(next, origin, { authorize = false } = {}) {
 // The Google sign-in's OAuth client, the hosted Worker's own secrets (grade C): `scripts/hosted.sh
 // secrets` sets them, never SECRETS in index.js, and no container is handed them (ADR-0103).
 export const GOOGLE_SECRETS = ["CYRIS_HOSTED_GOOGLE_CLIENT_ID", "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET"];
+// The Claude sign-in's, set the same way (ADR-0105). Its client is confidential with a client secret.
+export const CLAUDE_SECRETS = ["CYRIS_HOSTED_CLAUDE_CLIENT_ID", "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET"];
 
 // What handleLogin's `google` takes: the client, the callback on the reader host `domain` that the
 // client registers, and `fetch`, the call to Google's token endpoint, which a test fakes. Null unless
@@ -120,7 +151,17 @@ export const GOOGLE_SECRETS = ["CYRIS_HOSTED_GOOGLE_CLIENT_ID", "CYRIS_HOSTED_GO
 export function googleClient(env, { domain, fetch }) {
   const [id, secret] = GOOGLE_SECRETS.map((name) => env[name]);
   if (!id || !secret || !domain) return null;
-  return { id, secret, redirectUri: `https://${domain}${GOOGLE_CALLBACK_PATH}`, fetch };
+  return { name: GOOGLE, id, secret, redirectUri: `https://${domain}${GOOGLE_CALLBACK_PATH}`, fetch };
+}
+
+// What handleLogin's `claude` takes, as `googleClient` is made, with `fetch` the call to Claude's
+// discovery document, key set and token endpoint, and `public` whether the button is drawn to every
+// reader (`claudeShown`). Null unless both secrets are set, and then no page shows a Claude button
+// and the three Claude paths are the fixed 404.
+export function claudeClient(env, { domain, fetch }) {
+  const [id, secret] = CLAUDE_SECRETS.map((name) => env[name]);
+  if (!id || !secret || !domain) return null;
+  return { name: CLAUDE, id, secret, redirectUri: `https://${domain}${CLAUDE_CALLBACK_PATH}`, fetch, public: env[HOSTED_CLAUDE_PUBLIC] === "1" };
 }
 
 // Google's OpenID Connect endpoints and the issuers its ID tokens name
@@ -129,26 +170,54 @@ const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_ORIGIN = new URL(GOOGLE_AUTH_URL).origin;
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
-// The provider an identity row of the registry names.
-export const GOOGLE = "google";
+
+// Claude's, from "How to sign users in" and "Sign-in scopes, tokens, and claims"
+// (https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-flow): the
+// authorization and token endpoints on auth.claude.com, the one issuer, which the callback's `iss`
+// and the ID token's name although the redirect comes from auth.claude.com, and the discovery
+// document the signing keys' address is read from. An app's ID tokens are signed ES256 unless the
+// operator switches it to RS256 in the Claude Console, and only the one algorithm is accepted.
+const CLAUDE_AUTH_URL = "https://auth.claude.com/oauth/authorize";
+const CLAUDE_TOKEN_URL = "https://auth.claude.com/v1/oauth/token";
+const CLAUDE_ORIGIN = new URL(CLAUDE_AUTH_URL).origin;
+const CLAUDE_ISSUER = "https://identity.anthropic.com/users";
+const CLAUDE_DISCOVERY_URL = `${CLAUDE_ISSUER}/.well-known/openid-configuration`;
+const CLAUDE_ALGORITHM = "ES256";
+// How long a call to Claude may take, which the docs' examples bound at ten seconds.
+// grade A: the docs' own bound on a call to auth.claude.com (ADR-0105).
+const CLAUDE_TIMEOUT_MS = 10_000;
+// How far a clock may differ from Claude's before an ID token's `nbf` refuses it.
+// grade A: two Workers' clocks and Anthropic's agree to the second, so a minute is slack and no more.
+const CLAUDE_CLOCK_SKEW_S = 60;
+
+// What differs between the providers' redirects: where the reader is sent, the one origin the page's
+// form may leave for, the scope asked and, for one, a nonce and the account chooser. Claude asks
+// `openid` alone, which is what `sub` needs (the docs' examples add `email`, which nothing here reads).
+const PROVIDERS = {
+  [GOOGLE]: { authorize: GOOGLE_AUTH_URL, origin: GOOGLE_ORIGIN, scope: "openid email", prompt: "select_account", nonce: false },
+  [CLAUDE]: { authorize: CLAUDE_AUTH_URL, origin: CLAUDE_ORIGIN, scope: "openid", prompt: null, nonce: true },
+};
+
+// A provider's two cookies, `__Host-` as the session's is so each is this host's alone.
+const flowCookieName = (client) => `__Host-${client.name}_sign_in`;
+const linkCookieName = (client) => `__Host-${client.name}_link`;
 
 // The flow's cookie: `state`, the PKCE verifier, the page to return to and, from a link's page, the
-// link's own token, until Google sends the reader back. `__Host-`, as the session's is, so it is
-// this host's alone; Lax, since Google's answer is a top-level navigation from another site.
-const GOOGLE_COOKIE = "__Host-google_sign_in";
-const GOOGLE_COOKIE_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
-const googleCookie = (value) => `${GOOGLE_COOKIE}=${value}; Max-Age=${GOOGLE_FLOW_TTL_MS / 1000}; ${GOOGLE_COOKIE_ATTRIBUTES}`;
-const clearedGoogleCookie = () => `${GOOGLE_COOKIE}=; Max-Age=0; ${GOOGLE_COOKIE_ATTRIBUTES}`;
+// link's own token, until the provider sends the reader back. Lax, since the provider's answer is a
+// top-level navigation from another site.
+const FLOW_COOKIE_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
+const flowCookie = (client, value) => `${flowCookieName(client)}=${value}; Max-Age=${GOOGLE_FLOW_TTL_MS / 1000}; ${FLOW_COOKIE_ATTRIBUTES}`;
+const clearedFlowCookie = (client) => `${flowCookieName(client)}=; Max-Age=0; ${FLOW_COOKIE_ATTRIBUTES}`;
 
-// The confirm step's cookie (ADR-0103): the link's raw token, Google's subject and the page to return
-// to, from Google's answer until the reader links or declines, as long as the flow's. Unlike the
-// flow's, what it carries was checked here, at Google's answer, so it is sealed: an HMAC keyed with
-// the Worker's Google client secret, so no reader can write one with another subject or link in it.
-// The secret is also sent to Google's token endpoint and shown to the Google Cloud project's members,
-// so whoever holds it could seal one too; ADR-0103 weighs that.
-const LINK_COOKIE = "__Host-google_link";
-const linkCookie = (value) => `${LINK_COOKIE}=${value}; Max-Age=${GOOGLE_FLOW_TTL_MS / 1000}; ${GOOGLE_COOKIE_ATTRIBUTES}`;
-const clearedLinkCookie = () => `${LINK_COOKIE}=; Max-Age=0; ${GOOGLE_COOKIE_ATTRIBUTES}`;
+// The confirm step's cookie (ADR-0103): the link's raw token, the provider's subject and the page to
+// return to, from the provider's answer until the reader links or declines, as long as the flow's.
+// Unlike the flow's, what it carries was checked here, at the provider's answer, so it is sealed: an
+// HMAC keyed with the Worker's client secret for that provider, so no reader can write one with
+// another subject or link in it. The secret is also sent to the provider's token endpoint, and shown
+// to the people who manage the app there, so whoever holds it could seal one too; ADR-0103 weighs
+// that.
+const linkCookie = (client, value) => `${linkCookieName(client)}=${value}; Max-Age=${GOOGLE_FLOW_TTL_MS / 1000}; ${FLOW_COOKIE_ATTRIBUTES}`;
+const clearedLinkCookie = (client) => `${linkCookieName(client)}=; Max-Age=0; ${FLOW_COOKIE_ATTRIBUTES}`;
 
 const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const unbase64url = (text) => atob(text.replaceAll("-", "+").replaceAll("_", "/"));
@@ -158,8 +227,9 @@ const unbase64url = (text) => atob(text.replaceAll("-", "+").replaceAll("_", "/"
 // route already holds and which only that session's token makes; never the registry's hash of the
 // token, which would open the session. The callback binds only for the session the request's own
 // cookie carries, and only when this is that session's, so a flow begun by one session cannot bind
-// an account to another's address.
-const sessionBinding = (form) => tokenHash(`google link\u0000${form}`);
+// an account to another's address. The Claude docs ask the same of a logged-in reader's link: that
+// the account that started it is still the one logged in when the code is exchanged.
+const sessionBinding = (client, form) => tokenHash(`${client.name} link\u0000${form}`);
 const isHash = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 
 // Where the settings page shows how a link from it ended: its Account category, with the notice
@@ -168,98 +238,124 @@ export const SETTINGS_LINKED = `${SHARED_PAGE}#google-linked`;
 export const SETTINGS_BOUND_ELSEWHERE = `${SHARED_PAGE}#google-elsewhere`;
 export const SETTINGS_LINK_FAILED = `${SHARED_PAGE}#google-failed`;
 const SETTINGS_ACCOUNT = `${SHARED_PAGE}#account`;
+const SETTINGS_CLAUDE = {
+  linked: `${SHARED_PAGE}#claude-linked`,
+  elsewhere: `${SHARED_PAGE}#claude-elsewhere`,
+  failed: `${SHARED_PAGE}#claude-failed`,
+  pending: `${SHARED_PAGE}#claude-pending`,
+};
+const SETTINGS_GOOGLE = { linked: SETTINGS_LINKED, elsewhere: SETTINGS_BOUND_ELSEWHERE, failed: SETTINGS_LINK_FAILED, pending: SETTINGS_LINK_FAILED };
+const settingsNotices = (client) => (client.name === CLAUDE ? SETTINGS_CLAUDE : SETTINGS_GOOGLE);
 
-// The flow the request's cookie carries, `{state, verifier, next, token, session}`, `token` present
-// when the flow began on a link's page and `session` when it began on the settings page, neither
-// when it began at /login, or null for none or one of the wrong shape. Each value is checked as the
-// start made it, so a cookie a reader wrote in their own browser can carry nothing else.
-function googleFlow(request) {
+// The value of the request's cookie `name`, or null.
+function cookieOf(request, name) {
   for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
-    const [name, ...value] = part.trim().split("=");
-    if (name !== GOOGLE_COOKIE) continue;
-    try {
-      const flow = JSON.parse(unbase64url(value.join("=")));
-      const shaped =
-        isToken(flow.state) &&
-        isToken(flow.verifier) &&
-        typeof flow.next === "string" &&
-        (flow.token === undefined || isToken(flow.token)) &&
-        (flow.session === undefined || isHash(flow.session)) &&
-        !(flow.token && flow.session);
-      return shaped ? flow : null;
-    } catch {
-      return null;
-    }
+    const [held, ...value] = part.trim().split("=");
+    if (held === name) return value.join("=");
   }
   return null;
 }
 
+// The flow the request's cookie carries, `{state, verifier, next, nonce, token, session}`, `nonce`
+// present for a provider that asks one, `token` when the flow began on a link's page and `session`
+// when it began on the settings page, neither when it began at /login, or null for none or one of
+// the wrong shape. Each value is checked as the start made it, so a cookie a reader wrote in their
+// own browser can carry nothing else.
+function providerFlow(client, request) {
+  const held = cookieOf(request, flowCookieName(client));
+  if (held === null) return null;
+  try {
+    const flow = JSON.parse(unbase64url(held));
+    const shaped =
+      isToken(flow.state) &&
+      isToken(flow.verifier) &&
+      typeof flow.next === "string" &&
+      (PROVIDERS[client.name].nonce ? isToken(flow.nonce) : flow.nonce === undefined) &&
+      (flow.token === undefined || isToken(flow.token)) &&
+      (flow.session === undefined || isHash(flow.session)) &&
+      !(flow.token && flow.session);
+    return shaped ? flow : null;
+  } catch {
+    return null;
+  }
+}
+
 // The seal of a confirm cookie's `payload`, as hex, under a label of its own.
-async function linkSeal(google, payload) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(google.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`google link\u0000${payload}`));
+async function linkSeal(client, payload) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(client.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${client.name} link\u0000${payload}`));
   return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 // The confirm cookie for `pending`, `{id, token, subject, next, expires}`: `id` a random value the
 // confirm page's form carries too, `expires` in milliseconds.
-async function pendingLinkCookie(google, pending) {
+async function pendingLinkCookie(client, pending) {
   const payload = base64url(new TextEncoder().encode(JSON.stringify(pending)));
-  return linkCookie(`${payload}.${await linkSeal(google, payload)}`);
+  return linkCookie(client, `${payload}.${await linkSeal(client, payload)}`);
 }
 
 // The pending link the request's confirm cookie carries, or null for none, one whose seal is not
 // this Worker's, one of the wrong shape and one past its time.
-async function pendingLink(google, request, now) {
-  for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
-    const [name, ...value] = part.trim().split("=");
-    if (name !== LINK_COOKIE) continue;
-    const [payload = "", seal = "", ...rest] = value.join("=").split(".");
-    if (rest.length || !payload || !sameText(seal, await linkSeal(google, payload))) return null;
-    try {
-      const pending = JSON.parse(unbase64url(payload));
-      const shaped =
-        isToken(pending.id) && isToken(pending.token) && typeof pending.subject === "string" && pending.subject && typeof pending.next === "string";
-      return shaped && pending.expires > now.getTime() ? pending : null;
-    } catch {
-      return null;
-    }
+async function pendingLink(client, request, now) {
+  const held = cookieOf(request, linkCookieName(client));
+  if (held === null) return null;
+  const [payload = "", seal = "", ...rest] = held.split(".");
+  if (rest.length || !payload || !sameText(seal, await linkSeal(client, payload))) return null;
+  try {
+    const pending = JSON.parse(unbase64url(payload));
+    const shaped =
+      isToken(pending.id) && isToken(pending.token) && typeof pending.subject === "string" && pending.subject && typeof pending.next === "string";
+    return shaped && pending.expires > now.getTime() ? pending : null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
-// The way to Google, `{url, cookie}`: a fresh `state` and PKCE verifier (S256) in the flow's cookie
-// with `next` and, from a link's page, the link's raw token, never its hash: the registry keeps only
-// hashes so that its rows open nothing, and a hash taken back from a cookie would make them
-// credentials again. The callback hashes the token itself. From the settings page, `session` is
-// the session's `sessionBinding` in place of a token.
-async function googleStart(google, next, { token, session } = {}) {
-  const flow = { state: newToken(), verifier: newToken(), next, ...(token ? { token } : {}), ...(session ? { session } : {}) };
+// The way to the provider, `{url, cookie}`: a fresh `state` and PKCE verifier (S256), and for Claude a
+// `nonce` the ID token must carry, in the flow's cookie with `next` and, from a link's page, the
+// link's raw token, never its hash: the registry keeps only hashes so that its rows open nothing, and
+// a hash taken back from a cookie would make them credentials again. The callback hashes the token
+// itself. From the settings page, `session` is the session's `sessionBinding` in place of a token.
+async function providerStart(client, next, { token, session } = {}) {
+  const way = PROVIDERS[client.name];
+  const flow = {
+    state: newToken(),
+    verifier: newToken(),
+    next,
+    ...(way.nonce ? { nonce: newToken() } : {}),
+    ...(token ? { token } : {}),
+    ...(session ? { session } : {}),
+  };
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(flow.verifier));
   const query = new URLSearchParams({
-    client_id: google.id,
-    redirect_uri: google.redirectUri,
+    client_id: client.id,
+    redirect_uri: client.redirectUri,
     response_type: "code",
-    scope: "openid email",
+    scope: way.scope,
     state: flow.state,
+    ...(way.nonce ? { nonce: flow.nonce } : {}),
     code_challenge: base64url(new Uint8Array(digest)),
     code_challenge_method: "S256",
-    prompt: "select_account",
+    ...(way.prompt ? { prompt: way.prompt } : {}),
   });
-  return { url: `${GOOGLE_AUTH_URL}?${query}`, cookie: googleCookie(base64url(new TextEncoder().encode(JSON.stringify(flow)))) };
+  return { url: `${way.authorize}?${query}`, cookie: flowCookie(client, base64url(new TextEncoder().encode(JSON.stringify(flow)))) };
 }
 
-// Sends the reader to Google (`googleStart`).
-async function startGoogle(google, next, token) {
-  const { url, cookie } = await googleStart(google, next, { token });
+// Sends the reader to the provider (`providerStart`).
+async function startProvider(client, next, token) {
+  const { url, cookie } = await providerStart(client, next, { token });
   return redirect(url, cookie);
 }
 
-// The settings page's link: the way to Google, `{url, cookie}`, for the live session whose form token
-// is `form`, to come back to the settings page. The page's own script goes to `url`: its policy lets
-// no form leave it (hosted_shared_settings.js `sharedPagePolicy`).
+// The settings page's link: the way to the provider, `{url, cookie}`, for the live session whose form
+// token is `form`, to come back to the settings page. The page's own script goes to `url`: its policy
+// lets no form leave it (hosted_shared_settings.js `sharedPagePolicy`).
 export async function googleLinkStart(google, form) {
-  return googleStart(google, SHARED_PAGE, { session: await sessionBinding(form) });
+  return providerStart(google, SHARED_PAGE, { session: await sessionBinding(google, form) });
+}
+
+export async function claudeLinkStart(claude, form) {
+  return providerStart(claude, SHARED_PAGE, { session: await sessionBinding(claude, form) });
 }
 
 // The Google subject the authorization `code` stands for, or null when the exchange fails or its ID
@@ -297,6 +393,89 @@ async function googleSubject(google, code, verifier, now) {
     return null;
   }
 }
+
+// The text of one base64url part of a JWT, parsed as JSON.
+const partOf = (part) => JSON.parse(new TextDecoder().decode(Uint8Array.from(unbase64url(part), (c) => c.charCodeAt(0))));
+
+// A call to Claude's side with the timeout the docs' examples use. A redirect is never followed, so
+// the client secret in a request is never sent on to another address.
+const claudeCall = (claude, url, init = {}) => claude.fetch(url, { redirect: "manual", signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS), ...init });
+
+// The public key that signed an ID token whose header names `kid`, or null. The keys are read from
+// the `jwks_uri` of Claude's discovery document, not hardcoded, and read afresh for each sign-in, so
+// a rotated key is never missed and there is no cached set to go stale: the docs' "fetch the keys
+// again if none matches" is satisfied by never holding them. Only a P-256 key of the one algorithm.
+async function claudeKey(claude, kid) {
+  const discovery = await claudeCall(claude, CLAUDE_DISCOVERY_URL);
+  if (!discovery.ok) return null;
+  const { jwks_uri: uri } = await discovery.json();
+  if (typeof uri !== "string" || !uri.startsWith("https://")) return null;
+  const keys = await claudeCall(claude, uri);
+  if (!keys.ok) return null;
+  const jwk = ((await keys.json()).keys ?? []).find((key) => key.kid === kid && key.alg === CLAUDE_ALGORITHM && key.kty === "EC" && key.crv === "P-256");
+  if (!jwk) return null;
+  return crypto.subtle.importKey("jwk", { kty: jwk.kty, crv: jwk.crv, x: jwk.x, y: jwk.y }, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+}
+
+// The claims of `idToken` once it passes every check the docs name for it (Step 4): its signature, by
+// the key its header's `kid` names and only for the one algorithm; `iss`; `aud`, which is this
+// client's ID; `exp` in the future; `nbf`, when present, not ahead of now; and `nonce`, which must be
+// the flow's. Null for any other. The docs' ES256 signature is the raw `r||s` WebCrypto verifies.
+async function claudeClaims(claude, idToken, nonce, now) {
+  const parts = String(idToken).split(".");
+  if (parts.length !== 3) return null;
+  const header = partOf(parts[0]);
+  if (header.alg !== CLAUDE_ALGORITHM || typeof header.kid !== "string") return null;
+  const key = await claudeKey(claude, header.kid);
+  if (!key) return null;
+  const signature = Uint8Array.from(unbase64url(parts[2]), (c) => c.charCodeAt(0));
+  if (!(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, signature, new TextEncoder().encode(`${parts[0]}.${parts[1]}`)))) return null;
+  const claims = partOf(parts[1]);
+  const seconds = now.getTime() / 1000;
+  const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (claims.iss !== CLAUDE_ISSUER || !audience.includes(claude.id) || !(claims.exp > seconds)) return null;
+  if (claims.nbf !== undefined && !(claims.nbf <= seconds + CLAUDE_CLOCK_SKEW_S)) return null;
+  if (typeof claims.nonce !== "string" || !sameText(claims.nonce, nonce)) return null;
+  return claims;
+}
+
+// The Claude subject the authorization `code` stands for, or null when the exchange fails or its ID
+// token is refused (`claudeClaims`) or has no subject. The exchange is a JSON body to the token
+// endpoint with the client secret in it as `client_secret`, in place of a client assertion (HTTP
+// Basic is not supported). Only `sub` is taken, and `sub` is pairwise, stable for one person within
+// this app: no scope beyond `openid` is asked, so no email or name is returned to be read. Nothing
+// of the answer is logged but a status or an error's name, so no token or code is.
+async function claudeSubject(claude, code, flow, now) {
+  try {
+    const response = await claudeCall(claude, CLAUDE_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        code,
+        code_verifier: flow.verifier,
+        redirect_uri: claude.redirectUri,
+        client_id: claude.id,
+        client_secret: claude.secret,
+      }),
+    });
+    if (!response.ok) {
+      console.error("claude sign-in: the token exchange was refused:", response.status);
+      return null;
+    }
+    const { id_token: idToken } = await response.json();
+    const claims = await claudeClaims(claude, idToken, flow.nonce, now);
+    // `sub` is an opaque, case-sensitive string of up to 255 ASCII characters.
+    return typeof claims?.sub === "string" && /^[\x20-\x7e]{1,255}$/.test(claims.sub) ? claims.sub : null;
+  } catch (error) {
+    console.error("claude sign-in: the token exchange failed:", String(error?.name ?? "unknown error"));
+    return null;
+  }
+}
+
+// The subject of `code` at `client`'s provider, or null.
+const subjectOf = (client, code, flow, now) =>
+  client.name === CLAUDE ? claudeSubject(client, code, flow, now) : googleSubject(client, code, flow.verifier, now);
 
 // `next` as a query string, for a page other than `/`.
 const nextQuery = (next) => (next === "/" ? "" : `?next=${encodeURIComponent(next)}`);
@@ -363,8 +542,9 @@ export function createSignIn({ issue, mail, from, domain, alert, authorize = fal
   };
 }
 
-// `tellLinked({email, tenant}, at)`: mails `email` that a Google account was linked to its sign-in at
-// `at` (hosted_sign_in_mail.js `googleLinkedMessage`), from `from` through `mail`, the sign-in's own
+// `tellLinked({email, tenant, provider}, at)`: mails `email` that an account of `provider`, Google
+// unless it says Claude, was linked to its sign-in at `at` (hosted_sign_in_mail.js
+// `googleLinkedMessage`, `claudeLinkedMessage`), from `from` through `mail`, the sign-in's own
 // binding and sender, a reply going to the support address the mail names. Called only when a binding
 // was added, never for one the address held already, and handed to waitUntil, so the sign-in's
 // answer never waits on it or changes with it. A send that fails, or a Worker with no mail binding,
@@ -372,10 +552,10 @@ export function createSignIn({ issue, mail, from, domain, alert, authorize = fal
 // createSignIn tells a failed sign-in mail, naming neither the address nor the account. Answers
 // `{sent}` or `{error}`.
 export function createLinkedMail({ mail, from, domain, alert }) {
-  return async ({ email, tenant = null }, at) => {
+  return async ({ email, tenant = null, provider = GOOGLE }, at) => {
     const tell = (cause) => {
       try {
-        alert?.("google_linked", tenant, cause)?.catch?.(() => {});
+        alert?.(`${provider}_linked`, tenant, cause)?.catch?.(() => {});
       } catch {
         // An alert that cannot be raised never changes the answer.
       }
@@ -387,25 +567,27 @@ export function createLinkedMail({ mail, from, domain, alert }) {
     }
     try {
       const support = LEGAL.contacts.support;
-      await mail.send({ to: email, replyTo: support, from, ...googleLinkedMessage({ domain, at, support, tag: LANGUAGE }) });
+      const message = provider === CLAUDE ? claudeLinkedMessage : googleLinkedMessage;
+      await mail.send({ to: email, replyTo: support, from, ...message({ domain, at, support, tag: LANGUAGE }) });
     } catch (error) {
       const code = String(error?.code ?? error?.name ?? "unknown error");
-      console.error("google linked mail not sent:", code);
+      console.error(`${provider} linked mail not sent:`, code);
       tell("send_failed");
-      return { error: `the google linked mail was not sent: ${code}` };
+      return { error: `the ${provider} linked mail was not sent: ${code}` };
     }
     return { sent: true };
   };
 }
 
-// Tells the address a binding was just added to, after the answer (`createLinkedMail`): `added` is
-// the registry's answer, which names the address only when its row is new.
-function tellIfLinked(deps, added, now) {
+// Tells the address a binding of `client`'s provider was just added to, after the answer
+// (`createLinkedMail`): `added` is the registry's answer, which names the address only when its row
+// is new.
+function tellIfLinked(deps, client, added, now) {
   if (!added?.linked || !added.email || !deps.tellLinked) return;
   deps.waitUntil(
     Promise.resolve()
-      .then(() => deps.tellLinked({ email: added.email, tenant: added.tenant ?? null }, now))
-      .catch((error) => console.error("google linked mail failed:", String(error?.message ?? error))),
+      .then(() => deps.tellLinked({ email: added.email, tenant: added.tenant ?? null, provider: client.name }, now))
+      .catch((error) => console.error(`${client.name} linked mail failed:`, String(error?.message ?? error))),
   );
 }
 
@@ -436,18 +618,43 @@ export const STYLE =
 // carries it and the policy that lets its font and its G load (pagePolicy).
 const GOOGLE_STYLE = BUILT.files["/static/google-button.css"].body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
 
-// With Google, the two ways to sign in are peers (owner, 2026-12-17): this site's button takes the
-// Google button's colours, outline and 40px height, both as wide as the card (ui-language.md §6).
+// This sheet's generic button rule, and the same rule skipping Claude's button, which the buttons page
+// asks of a site's own rules: its button is drawn by its own CSS (CLAUDE_STYLE), so no other rule of
+// the page may override it (the generic rule's 46px height and glow would). Only a page that draws the
+// Claude button is given the second, so every other page, and every response with the button hidden,
+// is the sheet it was; its zero specificity (`:where`) leaves every other rule, the Google button's
+// and `.peer`'s included, ranked as it was.
+const GENERIC_BUTTON_RULE = "button{height:46px;padding:0 24px;";
+const SKIPPING_CLAUDE_RULE = "button:where(:not(.claude-button)){height:46px;padding:0 24px;";
+if (!STYLE.includes(GENERIC_BUTTON_RULE)) throw new Error("the sign-in sheet's button rule is not the one CLAUDE_STYLE is told to skip");
+
+// The Claude button's rules, as the settings page links them (static/claude-button.css: the buttons
+// page's own CSS, whose one change is its font-size line), without the comment. Its logo is inline
+// (CLAUDE_MARK), so the page loads nothing for it. Only a page with a Claude button carries it.
+const CLAUDE_STYLE = BUILT.files["/static/claude-button.css"].body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+
+// Claude's logo as the buttons page gives it, inline, in the button's own text.
+// https://platform.claude.com/docs/en/manage-claude/oauth-apps/buttons
+const CLAUDE_MARK =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">' +
+  '<path fill="#D97757" d="M11.376 24L10.776 23.544L10.44 22.8L10.776 21.312L11.16 19.392L11.472 17.856L11.76 15.96 L11.928 15.336L11.904 15.288L11.784 15.312L10.344 17.28L8.16 20.232L6.432 22.056 L6.024 22.224L5.304 21.864L5.376 21.192L5.784 20.616L8.16 17.568L9.6 15.672L10.536 14.592 L10.512 14.448H10.464L4.128 18.576L3 18.72L2.496 18.264L2.568 17.52L2.808 17.28L4.704 15.96 L9.432 13.32L9.504 13.08L9.432 12.96H9.192L8.4 12.912L5.712 12.84L3.384 12.744L1.104 12.624 L0.528 12.504L0 11.784L0.048 11.424L0.528 11.112L1.224 11.16L2.736 11.28L5.016 11.424 L6.672 11.52L9.12 11.784H9.504L9.552 11.616L9.432 11.52L9.336 11.424L6.96 9.84L4.416 8.16 L3.072 7.176L2.352 6.672L1.992 6.216L1.848 5.208L2.496 4.488L3.384 4.56L3.6 4.608 L4.488 5.304L6.384 6.768L8.88 8.616L9.24 8.904L9.408 8.808V8.736L9.24 8.472L7.896 6.024 L6.456 3.528L5.808 2.496L5.64 1.872C5.576 1.656 5.544 1.416 5.544 1.152L6.288 0.144001 L6.696 0L7.704 0.144001L8.112 0.504001L8.736 1.92L9.72 4.152L11.28 7.176L11.736 8.088 L11.976 8.904L12.072 9.168H12.24V9.024L12.36 7.296L12.6 5.208L12.84 2.52L12.912 1.752 L13.296 0.840001L14.04 0.360001L14.616 0.624001L15.096 1.32L15.024 1.752L14.76 3.6 L14.184 6.504L13.824 8.472H14.04L14.28 8.208L15.264 6.912L16.92 4.848L17.64 4.032 L18.504 3.12L19.056 2.688H20.088L20.832 3.816L20.496 4.992L19.44 6.336L18.552 7.464 L17.28 9.168L16.512 10.536L16.584 10.632H16.752L19.608 10.008L21.168 9.744L22.992 9.432 L23.832 9.816L23.928 10.2L23.592 11.016L21.624 11.496L19.32 11.952L15.888 12.768 L15.84 12.792L15.888 12.864L17.424 13.008L18.096 13.056H19.728L22.752 13.272L23.544 13.8 L24 14.424L23.928 14.928L22.704 15.528L21.072 15.144L17.232 14.232L15.936 13.92H15.744 V14.016L16.848 15.096L18.84 16.896L21.36 19.224L21.48 19.8L21.168 20.28L20.832 20.232 L18.624 18.552L17.76 17.808L15.84 16.2H15.72V16.368L16.152 17.016L18.504 20.544 L18.624 21.624L18.456 21.96L17.832 22.176L17.184 22.056L15.792 20.136L14.376 17.952 L13.224 16.008L13.104 16.104L12.408 23.352L12.096 23.712L11.376 24Z"/>' +
+  "</svg>";
+// The Claude button, dark (these pages are dark only), in a form's submit button; `attributes` is the
+// rest of its tag. The label is one of the phrases the buttons page allows (ADR-0105).
+const claudeButton = (attributes = "") =>
+  `<button type="submit" ${attributes}class="claude-button claude-button-dark">${CLAUDE_MARK}${escape(t("sign_in.claude"))}</button>`;
+
+// With a provider's button drawn, the ways to sign in are peers (owner, 2026-12-17): this site's
+// button takes the Google button's colours, outline and 40px height, all as wide as the card
+// (ui-language.md §6). Claude's button keeps its own design and takes only the card's width.
 const PEER_STYLE =
   "form+form.peers{margin-top:12px}" +
-  "button.peer{display:block;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;font-size:14px;font-weight:500;box-shadow:none}" +
+  "button.peer{display:flex;align-items:center;justify-content:center;gap:10px;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;border-radius:8px;font-size:14px;font-weight:500;box-shadow:none}" +
   "button.peer::after{content:'';position:absolute;inset:-2px 0}button.peer:active{opacity:.7}" +
   ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}" +
-  // The G sits at the left edge, as Google's own button does by default (logo_alignment "left"), so
-  // the two buttons' words are centred on one axis.
-  ".peers .google-button::before,.peer-mark{position:absolute;left:11px;top:calc(50% - 10px)}" +
-  // Cyris's ring mark where the G is on the other, at its size, so neither button looks the heavier.
-  ".peer-mark{width:20px;height:20px;fill:var(--accent)}";
+  ".peers .claude-button{display:flex;width:100%}.peers .peer+.claude-button,.peers .google-button+.claude-button{margin-top:12px}" +
+  // Cyris's ring mark before its words, as each provider's logo is before theirs, at the same size.
+  ".peer-mark{flex:none;width:20px;height:20px;fill:var(--accent)}";
 
 // The shapes of the site bar's mark (_brand_mark.html.j2), which tests/test_ui_spec.py holds them to.
 const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>';
@@ -465,17 +672,20 @@ const sha256Base64 = async (text) =>
 let confirmHash;
 
 // The one script any sign-in page runs is CONFIRM_SCRIPT, allowed by its hash. A page with a form
-// that leads to Google also lets a form reach Google: a browser holds the redirect after a form's
-// POST to form-action too. It loads the Google button's font and G from this site alone (`'self'`),
-// and no page loads anything from Google's.
-async function pagePolicy({ google = false } = {}) {
+// that leads to a provider also lets a form reach that provider's origin, for each provider whose
+// button the page draws and no other: a browser holds the redirect after a form's POST to
+// form-action too. It loads the Google button's font and G from this site alone (`'self'`), Claude's
+// logo is inline, and no page loads anything from either provider's origin.
+// `shown`: the clients whose buttons the page draws.
+async function pagePolicy({ shown = [] } = {}) {
   confirmHash ??= sha256Base64(CONFIRM_SCRIPT);
+  const google = shown.some((client) => client.name === GOOGLE);
   return [
     "default-src 'none'",
     `script-src 'sha256-${await confirmHash}'`,
     "style-src 'unsafe-inline'",
     ...(google ? ["font-src 'self'", "img-src 'self'"] : []),
-    google ? `form-action 'self' ${GOOGLE_ORIGIN}` : "form-action 'self'",
+    ["form-action 'self'", ...shown.map((client) => PROVIDERS[client.name].origin)].join(" "),
     "base-uri 'none'",
     "frame-ancestors 'none'",
   ].join("; ");
@@ -492,17 +702,18 @@ const legalLinks = () =>
 // a form with `Origin: null` (Fetch, "append a request `Origin` header") and crossSite refuses it.
 // `same-origin` sends this origin to this site and still no referrer anywhere else; a form has no
 // `referrerpolicy` attribute, so the page declares it for itself.
-async function page(title, body, { status = 200, script = "", cookie = [], google = false } = {}) {
+async function page(title, body, { status = 200, script = "", cookie = [], shown = [] } = {}) {
+  const drawn = (name) => shown.some((client) => client.name === name);
   const html =
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
     '<meta name="referrer" content="same-origin">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${escape(title)}</title><style>${STYLE}${google ? GOOGLE_STYLE + PEER_STYLE : ""}</style></head>` +
+    `<title>${escape(title)}</title><style>${drawn(CLAUDE) ? STYLE.replace(GENERIC_BUTTON_RULE, SKIPPING_CLAUDE_RULE) : STYLE}${drawn(GOOGLE) ? GOOGLE_STYLE : ""}${drawn(CLAUDE) ? CLAUDE_STYLE : ""}${shown.length ? PEER_STYLE : ""}</style></head>` +
     `<body><main><h1>${escape(title)}</h1>${body}${legalLinks()}</main>${script && `<script>${script}</script>`}</body></html>`;
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
-    "Content-Security-Policy": await pagePolicy({ google }),
+    "Content-Security-Policy": await pagePolicy({ shown }),
     ...PRIVATE_HEADERS,
   });
   for (const each of [cookie].flat()) if (each) headers.append("Set-Cookie", each);
@@ -529,36 +740,102 @@ const googleForm = (next = "/") =>
   nextField(next) +
   `<button type="submit" class="google-button">${escape(t("sign_in.google"))}</button></form>`;
 
-// /login's page: the form that asks for a link, and the Google button when the Worker has a client.
-const loginPage = (next, google, options = {}) =>
-  page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next, Boolean(google))}${google ? googleForm(next) : ""}`, { ...options, google: Boolean(google) });
+// The Claude button under it, the same way (`claudeButton`).
+const claudeForm = (next = "/") => `<form method="post" action="${CLAUDE_PATH}" class="peers">${nextField(next)}${claudeButton()}</form>`;
+
+// Whether the Claude button is drawn for this request's browser: to every reader once the var says the
+// app is public, and until then only to a browser that opened /login?claude=preview and holds the
+// cookie that remembers it. This hides a button and is no access control: the routes answer all the
+// same, and Claude itself refuses a reader who is not one of the app's testers (ADR-0105).
+export function claudeShown(claude, request) {
+  return Boolean(claude) && (claude.public === true || cookieOf(request, CLAUDE_PREVIEW_COOKIE) === "1");
+}
+
+// The cookie `/login?claude=preview` sets: only to say this browser may be drawn the button.
+const PREVIEW_COOKIE_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
+const previewCookie = () => `${CLAUDE_PREVIEW_COOKIE}=1; Max-Age=${CLAUDE_PREVIEW_TTL_MS / 1000}; ${PREVIEW_COOKIE_ATTRIBUTES}`;
+
+// /login's page: the form that asks for a link, and a button for each provider the Worker has a
+// client for and `shown` names, in the order Google, Claude.
+const loginPage = (next, shown, options = {}) =>
+  page(
+    t("sign_in.title"),
+    `<p>${escape(t("sign_in.intro"))}</p>${askForm(next, shown.length > 0)}` +
+      `${shown.some((client) => client.name === GOOGLE) ? googleForm(next) : ""}` +
+      `${shown.some((client) => client.name === CLAUDE) ? claudeForm(next) : ""}`,
+    { ...options, shown },
+  );
 
 const failedPage = (cookie) =>
   page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400, cookie });
 
-// The confirm step: the address the link was mailed to, which the Google account will be bound to,
-// so a reader who opened someone else's link, forwarded or sent to trick them, sees it is not
-// theirs before their account is tied to it for good (ADR-0103). Its form names `binding`, the id of
-// the sealed binding it was drawn for: a browser holds one confirm cookie, so a page drawn before
-// another link's confirm replaced it must not link the account to that other link's address.
-const linkConfirmPage = (email, binding, cookies) =>
-  page(
-    t("sign_in.google_link_title"),
-    `<p>${escape(t("sign_in.google_link", { address: email }))}</p>` +
-      `<form method="post" action="${GOOGLE_LINK_PATH}"><input type="hidden" name="binding" value="${escape(binding)}">` +
-      `<button type="submit" name="decision" value="link">${escape(t("sign_in.google_link_confirm"))}</button> ` +
-      `<button type="submit" name="decision" value="decline" class="secondary">${escape(t("sign_in.google_link_decline"))}</button></form>`,
+// What a reader is told at a provider's own words: each is a key of the catalog, written out so the
+// catalog's tests read it.
+const WORDS = {
+  [GOOGLE]: {
+    linkTitle: () => t("sign_in.google_link_title"),
+    link: (address) => t("sign_in.google_link", { address }),
+    confirm: () => t("sign_in.google_link_confirm"),
+    decline: () => t("sign_in.google_link_decline"),
+    replaced: () => t("sign_in.google_link_replaced"),
+    declinedTitle: () => t("sign_in.google_declined_title"),
+    declined: () => t("sign_in.google_declined"),
+    boundElsewhere: () => t("sign_in.google_bound_elsewhere"),
+    unboundTitle: () => t("sign_in.google_unbound_title"),
+    unbound: () => t("sign_in.google_unbound"),
+  },
+  [CLAUDE]: {
+    linkTitle: () => t("sign_in.claude_link_title"),
+    link: (address) => t("sign_in.claude_link", { address }),
+    confirm: () => t("sign_in.claude_link_confirm"),
+    decline: () => t("sign_in.claude_link_decline"),
+    replaced: () => t("sign_in.claude_link_replaced"),
+    declinedTitle: () => t("sign_in.claude_declined_title"),
+    declined: () => t("sign_in.claude_declined"),
+    boundElsewhere: () => t("sign_in.claude_bound_elsewhere"),
+    unboundTitle: () => t("sign_in.claude_unbound_title"),
+    unbound: () => t("sign_in.claude_unbound"),
+    waits: () => t("sign_in.claude_waits"),
+    incomplete: () => t("sign_in.claude_incomplete"),
+  },
+};
+
+// The confirm step: the address the link was mailed to, which the account will be bound to, so a
+// reader who opened someone else's link, forwarded or sent to trick them, sees it is not theirs
+// before their account is tied to it for good (ADR-0103). Its form names `binding`, the id of the
+// sealed binding it was drawn for: a browser holds one confirm cookie, so a page drawn before another
+// link's confirm replaced it must not link the account to that other link's address.
+const linkConfirmPage = (client, email, binding, cookies) => {
+  const words = WORDS[client.name];
+  return page(
+    words.linkTitle(),
+    `<p>${escape(words.link(email))}</p>` +
+      `<form method="post" action="/login/${client.name}/link"><input type="hidden" name="binding" value="${escape(binding)}">` +
+      `<button type="submit" name="decision" value="link">${escape(words.confirm())}</button> ` +
+      `<button type="submit" name="decision" value="decline" class="secondary">${escape(words.decline())}</button></form>`,
     { cookie: cookies },
   );
+};
 
 // A confirm page whose binding a later one in the same browser replaced: nothing is linked, and the
 // later page's binding is left as it is.
-const replacedLinkPage = () =>
-  page(t("sign_in.google_link_title"), `<p>${escape(t("sign_in.google_link_replaced"))}</p>${askAgain()}`, { status: 409 });
+const replacedLinkPage = (client) =>
+  page(WORDS[client.name].linkTitle(), `<p>${escape(WORDS[client.name].replaced())}</p>${askAgain()}`, { status: 409 });
 
-// A Google account already bound to another address: the link is unspent, and its own Sign in works.
-const boundElsewherePage = (cookie) =>
-  page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.google_bound_elsewhere"))}</p>${askAgain()}`, { status: 409, cookie });
+// An account already bound to another address: the link is unspent, and its own Sign in works.
+const boundElsewherePage = (client, cookie) =>
+  page(t("sign_in.confirm_title"), `<p>${escape(WORDS[client.name].boundElsewhere())}</p>${askAgain()}`, { status: 409, cookie });
+
+// A Claude account the link would bind to an address whose digest has a deletion waiting out its
+// grace period: nothing is bound or spent (ADR-0105).
+const waitsPage = (client, cookie) =>
+  page(t("sign_in.confirm_title"), `<p>${escape(WORDS[client.name].waits())}</p>${askAgain()}`, { status: 409, cookie });
+
+// Where a Claude callback that stops before the code is exchanged sends the reader, so the unspent
+// code is not left in the address bar (the docs' Step 2): a fixed page, told what stopped by a fixed
+// `reason`, and the flow's cookie cleared.
+const CLAUDE_STOPPED_PATH = "/login/claude/stopped";
+const stoppedAt = (reason) => `${CLAUDE_STOPPED_PATH}${reason === "incomplete" ? "?reason=incomplete" : ""}`;
 
 const refused = () =>
   new Response(JSON.stringify({ error: "a sign-in form is sent from this site" }), {
@@ -575,43 +852,46 @@ async function formOf(request) {
   }
 }
 
-// Answers a request on one of LOGIN_PATHS, or null, the fixed 404, for a Google path while the
-// Worker has no Google client. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
+// Answers a request on one of LOGIN_PATHS, or null, the fixed 404, for a provider's path while the
+// Worker has no client for it. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
 // `redeem(codeHash, sessionHash, {identity})` (the registry's `redeemSignIn`),
 // `identitySignIn(identity, sessionHash)` and `signInLink(codeHash, {identity})` (the registry's),
 // `endSession(sessionHash)`, `linkIdentity(sessionHash, identity)` (the registry's), `tellLinked`
 // (`createLinkedMail`'s), `authorize`,
-// whether the Worker has OAuth, so a sign-in may return to the consent page, and `google`,
-// `googleClient`'s, or null.
+// whether the Worker has OAuth, so a sign-in may return to the consent page, `google`,
+// `googleClient`'s, or null, and `claude`, `claudeClient`'s, or null.
 export async function handleLogin(request, deps, { now = new Date() } = {}) {
   const url = new URL(request.url);
   const path = url.pathname;
-  const google = deps.google ?? null;
-  if (!google && GOOGLE_PATHS.has(path)) return null;
+  // Each client is named for its provider here, whatever built it.
+  const google = deps.google ? { ...deps.google, name: GOOGLE } : null;
+  const claude = deps.claude ? { ...deps.claude, name: CLAUDE } : null;
+  const provided = PROVIDER_PATHS.get(path);
+  const client = provided ? (provided[0] === GOOGLE ? google : claude) : null;
+  if (provided && !client) return null;
   const pages = { authorize: deps.authorize === true };
   const next = returnTo(url.searchParams.get("next"), url.origin, pages);
   const method = request.method === "HEAD" ? "GET" : request.method;
+  // The preview address, opened once, draws the Claude button in this very response and sets the
+  // cookie that draws it in later ones; once the app is public it changes nothing.
+  const previewing = path === "/login" && method === "GET" && claude !== null && !claude.public && url.searchParams.get("claude") === "preview";
+  const shown = [google, previewing || claudeShown(claude, request) ? claude : null].filter(Boolean);
   if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm(), { status: 405 });
   if (method === "POST" && crossSite(request)) return refused();
 
-  if (path === GOOGLE_PATH) {
-    if (method !== "POST") return loginPage(next, google, { status: 405 });
-    return startGoogle(google, returnTo((await formOf(request)).get("next"), url.origin, pages));
-  }
-
-  if (path === GOOGLE_CALLBACK_PATH) {
-    // Not HEAD either: the callback spends Google's one-time code, which only a navigation may do.
-    if (request.method !== "GET") return loginPage(next, google, { status: 405 });
-    return googleCallback(request, url, deps, google, pages, now);
-  }
-
-  if (path === GOOGLE_LINK_PATH) {
-    if (method !== "POST") return loginPage(next, google, { status: 405 });
-    return googleLink(request, url, deps, google, pages, now);
+  if (provided) {
+    const [, role] = provided;
+    if (role === "stopped") return method === "GET" ? stoppedPage(url) : loginPage(next, shown, { status: 405 });
+    // Not HEAD either at the callback: it spends the provider's one-time code, which only a
+    // navigation may do.
+    if (role === "callback" ? request.method !== "GET" : method !== "POST") return loginPage(next, shown, { status: 405 });
+    if (role === "start") return startProvider(client, returnTo((await formOf(request)).get("next"), url.origin, pages));
+    if (role === "callback") return providerCallback(request, url, deps, client, shown, pages, now);
+    return providerLink(request, url, deps, client, pages, now);
   }
 
   if (path === "/login") {
-    if (method === "GET") return loginPage(next, google);
+    if (method === "GET") return loginPage(next, shown, previewing ? { cookie: previewCookie() } : {});
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are
     // the same for an address on the list and one off it.
     const form = await formOf(request);
@@ -625,26 +905,33 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
 
   if (path === "/login/confirm") {
     if (method === "GET") {
-      // With Google, the form's second button sends the same token there instead of spending it.
+      // With a provider, the form's further buttons send the same token there instead of spending it.
       const withGoogle = google
-        ? ` <button type="submit" name="provider" value="${GOOGLE}" class="google-button">${escape(t("sign_in.google"))}</button>` +
-          `<p class="note">${escape(t("sign_in.google_bind"))}</p>`
+        ? ` <button type="submit" name="provider" value="${GOOGLE}" class="google-button">${escape(t("sign_in.google"))}</button>`
         : "";
+      const withClaude = shown.some((each) => each.name === CLAUDE) ? ` ${claudeButton(`name="provider" value="${CLAUDE}" `)}` : "";
+      const notes =
+        (google ? `<p class="note">${escape(t("sign_in.google_bind"))}</p>` : "") +
+        (withClaude ? `<p class="note">${escape(t("sign_in.claude_bind"))}</p>` : "");
       const body =
-        `<form id="confirm" method="post" action="/login/confirm"${google ? ' class="peers"' : ""} hidden><input id="token" name="token" type="hidden">` +
+        `<form id="confirm" method="post" action="/login/confirm"${shown.length ? ' class="peers"' : ""} hidden><input id="token" name="token" type="hidden">` +
         nextField(next) +
-        `<button type="submit"${google ? ' class="peer"' : ""}>${google ? PEER_MARK : ""}${escape(google ? t("sign_in.confirm_peer") : t("sign_in.confirm"))}</button>` +
+        `<button type="submit"${shown.length ? ' class="peer"' : ""}>${shown.length ? PEER_MARK : ""}${escape(shown.length ? t("sign_in.confirm_peer") : t("sign_in.confirm"))}</button>` +
         withGoogle +
+        withClaude +
+        notes +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
         `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;
-      return page(t("sign_in.confirm_title"), body, { script: CONFIRM_SCRIPT, google: Boolean(google) });
+      return page(t("sign_in.confirm_title"), body, { script: CONFIRM_SCRIPT, shown });
     }
     const form = await formOf(request);
     const token = form.get("token");
     const back = returnTo(form.get("next"), url.origin, pages);
-    // A link that would open nothing fails here, before the reader is sent through Google for it.
-    if (google && form.get("provider") === GOOGLE) {
-      return isToken(token) && (await deps.signInLink(await tokenHash(token))) ? startGoogle(google, back, token) : failedPage();
+    // A link that would open nothing fails here, before the reader is sent through a provider for it.
+    // Whether the button was drawn is no part of it: the choice is the form's field.
+    const chosen = [google, claude].find((each) => each && form.get("provider") === each.name);
+    if (chosen) {
+      return isToken(token) && (await deps.signInLink(await tokenHash(token))) ? startProvider(chosen, back, token) : failedPage();
     }
     const session = newToken();
     const redeemed = isToken(token) ? await deps.redeem(await tokenHash(token), await tokenHash(session)) : null;
@@ -662,60 +949,83 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
   return redirect("/login", clearedSessionCookie());
 }
 
-// Where Google sends the reader back. Refused unless its `state` is the flow cookie's; a reader who
-// declined at Google is shown the sign-in page again. From a link's page, an account bound to the
+// The page `stoppedAt` sends a reader to: the sign-in did not finish, for a reason a reader can act
+// on, which is the same either way: the mailed link still signs them in.
+function stoppedPage(url) {
+  const words = url.searchParams.get("reason") === "incomplete" ? WORDS[CLAUDE].incomplete() : t("sign_in.failed");
+  return page(t("sign_in.confirm_title"), `<p>${escape(words)}</p>${askAgain()}`, { status: 400 });
+}
+
+// Where the provider sends the reader back. Refused unless its `state` is the flow cookie's; a reader
+// who declined at Google is shown the sign-in page again. From a link's page, an account bound to the
 // link's address already is signed in by the link (`redeem`), one bound to another address is told
-// so, and any other is asked, on a page that names the address, whether to link it (`googleLink`):
+// so, and any other is asked, on a page that names the address, whether to link it (`providerLink`):
 // nothing is spent or bound until the reader answers. From /login, the account is signed in by the
 // address a link bound it to (`identitySignIn`), which an account no link bound is told how to do
 // once. The flow's cookie is cleared whatever the answer.
-async function googleCallback(request, url, deps, google, pages, now) {
-  const cleared = clearedGoogleCookie();
-  const flow = googleFlow(request);
+//
+// Claude's callback is also checked for its `iss`, which must be the one issuer, and an `error` is not
+// taken for a decline, since Claude also answers `access_denied` to a reader who cannot approve
+// (the docs' Step 2). Each stop before the code is exchanged is a redirect to a fixed page, so the
+// code is not left in the address bar.
+async function providerCallback(request, url, deps, client, shown, pages, now) {
+  const claude = client.name === CLAUDE;
+  const cleared = clearedFlowCookie(client);
+  const flow = providerFlow(client, request);
   const state = url.searchParams.get("state") ?? "";
-  if (!flow || !sameText(state, flow.state)) return failedPage(cleared);
-  if (flow.session) return settingsLink(request, url, deps, google, flow, now);
-  if (url.searchParams.has("error")) return loginPage(returnTo(flow.next, url.origin, pages), google, { cookie: cleared });
-  const subject = await googleSubject(google, url.searchParams.get("code") ?? "", flow.verifier, now);
+  if (!flow || !sameText(state, flow.state)) return claude ? redirect(stoppedAt("failed"), cleared) : failedPage(cleared);
+  if (flow.session) return settingsLink(request, url, deps, client, flow, now);
+  if (claude && url.searchParams.get("iss") !== CLAUDE_ISSUER) return redirect(stoppedAt("failed"), cleared);
+  if (url.searchParams.has("error")) {
+    return claude ? redirect(stoppedAt("incomplete"), cleared) : loginPage(returnTo(flow.next, url.origin, pages), shown, { cookie: cleared });
+  }
+  const subject = await subjectOf(client, url.searchParams.get("code") ?? "", flow, now);
   if (!subject) return failedPage(cleared);
-  const identity = { provider: GOOGLE, subject };
+  const identity = { provider: client.name, subject };
   const session = newToken();
   const sessionHash = await tokenHash(session);
   if (flow.token) {
     const codeHash = await tokenHash(flow.token);
     const link = await deps.signInLink(codeHash, { identity });
-    if (link?.identity === "other") return boundElsewherePage(cleared);
+    if (link?.identity === "other") return boundElsewherePage(client, cleared);
+    if (link?.identity === "waits") return waitsPage(client, cleared);
     if (link?.identity === "none") {
       const pending = { id: newToken(), token: flow.token, subject, next: flow.next, expires: now.getTime() + GOOGLE_FLOW_TTL_MS };
-      return linkConfirmPage(link.email, pending.id, [cleared, await pendingLinkCookie(google, pending)]);
+      return linkConfirmPage(client, link.email, pending.id, [cleared, await pendingLinkCookie(client, pending)]);
     }
     const redeemed = link && (await deps.redeem(codeHash, sessionHash, { identity }));
     if (!redeemed) return failedPage(cleared);
-    tellIfLinked(deps, redeemed, now);
+    tellIfLinked(deps, client, redeemed, now);
   } else if (!(await deps.identitySignIn(identity, sessionHash))) {
-    const body = `<p>${escape(t("sign_in.google_unbound"))}</p>${askForm(returnTo(flow.next, url.origin, pages))}`;
-    return page(t("sign_in.google_unbound_title"), body, { status: 403, cookie: cleared });
+    const words = WORDS[client.name];
+    const body = `<p>${escape(words.unbound())}</p>${askForm(returnTo(flow.next, url.origin, pages))}`;
+    return page(words.unboundTitle(), body, { status: 403, cookie: cleared });
   }
   return redirect(returnTo(flow.next, url.origin, pages), sessionCookie(session), cleared);
 }
 
-// Google's return to a flow the settings page started: the account is bound to the address of the
-// session the request's cookie carries, which must be the session that started the flow and still
-// live, and the reader goes back to the settings page, whose Account category says how it ended. No
-// confirm step: the session proves the address, as a mailed link does, and the reader chose to link
-// from their own settings page. An account bound to another address binds nothing. A reader who
-// declined at Google goes back with nothing said. No session cookie is set or changed.
-async function settingsLink(request, url, deps, google, flow, now) {
-  const back = (location) => redirect(location, clearedGoogleCookie());
-  if (url.searchParams.has("error")) return back(SETTINGS_ACCOUNT);
+// The provider's return to a flow the settings page started: the account is bound to the address of
+// the session the request's cookie carries, which must be the session that started the flow and
+// still live, and the reader goes back to the settings page, whose Account category says how it
+// ended. No confirm step: the session proves the address, as a mailed link does, and the reader chose
+// to link from their own settings page. An account bound to another address binds nothing, and a
+// Claude account binds nothing while its tenant's deletion is pending. A Google reader who declined
+// goes back with nothing said; a Claude callback with an `error` or a wrong `iss` says nothing was
+// linked. No session cookie is set or changed.
+async function settingsLink(request, url, deps, client, flow, now) {
+  const notices = settingsNotices(client);
+  const back = (location) => redirect(location, clearedFlowCookie(client));
+  if (client.name === CLAUDE && url.searchParams.get("iss") !== CLAUDE_ISSUER) return back(notices.failed);
+  if (url.searchParams.has("error")) return back(client.name === CLAUDE ? notices.failed : SETTINGS_ACCOUNT);
   const token = sessionToken(request);
-  if (!token || !sameText(await sessionBinding(await formToken(token)), flow.session)) return back(SETTINGS_LINK_FAILED);
-  const subject = await googleSubject(google, url.searchParams.get("code") ?? "", flow.verifier, now);
-  if (!subject) return back(SETTINGS_LINK_FAILED);
-  const linked = await deps.linkIdentity(await tokenHash(token), { provider: GOOGLE, subject });
-  if (linked?.refused) return back(SETTINGS_BOUND_ELSEWHERE);
-  tellIfLinked(deps, linked, now);
-  return back(linked ? SETTINGS_LINKED : SETTINGS_LINK_FAILED);
+  if (!token || !sameText(await sessionBinding(client, await formToken(token)), flow.session)) return back(notices.failed);
+  const subject = await subjectOf(client, url.searchParams.get("code") ?? "", flow, now);
+  if (!subject) return back(notices.failed);
+  const linked = await deps.linkIdentity(await tokenHash(token), { provider: client.name, subject });
+  if (linked?.refused === "deletion_pending") return back(notices.pending);
+  if (linked?.refused) return back(notices.elsewhere);
+  tellIfLinked(deps, client, linked, now);
+  return back(linked ? notices.linked : notices.failed);
 }
 
 // The reader's answer on the confirm page. A decline spends and binds nothing, whatever the cookie
@@ -725,25 +1035,27 @@ async function settingsLink(request, url, deps, google, flow, now) {
 // is kept; the link is asked again, so one spent since, or an account bound elsewhere since, is
 // refused, and a confirm posted a second time finds its link spent. The confirm cookie is cleared
 // whatever else the answer is.
-async function googleLink(request, url, deps, google, pages, now) {
-  const cleared = clearedLinkCookie();
+async function providerLink(request, url, deps, client, pages, now) {
+  const words = WORDS[client.name];
+  const cleared = clearedLinkCookie(client);
   const form = await formOf(request);
-  const pending = await pendingLink(google, request, now);
+  const pending = await pendingLink(client, request, now);
   const drawnFor = pending && sameText(form.get("binding") ?? "", pending.id);
   if (form.get("decision") !== "link") {
     // A decline on a page a later one replaced leaves that later page's binding to it.
     const cookie = pending && !drawnFor ? [] : cleared;
-    return page(t("sign_in.google_declined_title"), `<p>${escape(t("sign_in.google_declined"))}</p>${askAgain()}`, { cookie });
+    return page(words.declinedTitle(), `<p>${escape(words.declined())}</p>${askAgain()}`, { cookie });
   }
   if (!pending) return failedPage(cleared);
-  if (!drawnFor) return replacedLinkPage();
-  const identity = { provider: GOOGLE, subject: pending.subject };
+  if (!drawnFor) return replacedLinkPage(client);
+  const identity = { provider: client.name, subject: pending.subject };
   const codeHash = await tokenHash(pending.token);
   const link = await deps.signInLink(codeHash, { identity });
-  if (link?.identity === "other") return boundElsewherePage(cleared);
+  if (link?.identity === "other") return boundElsewherePage(client, cleared);
+  if (link?.identity === "waits") return waitsPage(client, cleared);
   const session = newToken();
   const redeemed = link && (await deps.redeem(codeHash, await tokenHash(session), { identity }));
   if (!redeemed) return failedPage(cleared);
-  tellIfLinked(deps, redeemed, now);
+  tellIfLinked(deps, client, redeemed, now);
   return redirect(returnTo(pending.next, url.origin, pages), sessionCookie(session), cleared);
 }

@@ -31,7 +31,8 @@
 //   GET  /api/account/google         whether a Google account signs the session's address in, and
 //   POST /api/account/google/link    the way to Google to link one, and
 //   POST /api/account/google/unlink  its unlinking, only while the Worker has its Google client
-//                                    (hosted_account.js, ADR-0103)
+//                                    (hosted_account.js, ADR-0103); and the same three under
+//                                    /api/account/claude for Claude (ADR-0105)
 //   GET|POST|DELETE /api/account/mcp the tenant's MCP token: whether it holds one, a new one shown
 //                                    once, its revocation (hosted_mcp_tokens.js, ADR-0067)
 //   GET  /api/inbox                  the tenant's newsletter address and the mail waiting at it
@@ -51,6 +52,10 @@ import FONTS from "./shared_fonts.build.json";
 import TOUR from "./tour.build.json";
 import {
   DISCONNECT_API,
+  CLAUDE_API,
+  CLAUDE_APIS,
+  CLAUDE_LINK_API,
+  CLAUDE_UNLINK_API,
   GOOGLE_API,
   GOOGLE_APIS,
   GOOGLE_LINK_API,
@@ -59,9 +64,12 @@ import {
   SIGN_OUT_API,
   askAccountLink,
   disconnectTools,
+  claudeState,
   googleState,
+  linkClaude,
   linkGoogle,
   signOutAll,
+  unlinkClaude,
   unlinkGoogle,
 } from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
@@ -115,6 +123,7 @@ export const isSharedPath = (path) =>
   path === SIGN_OUT_API ||
   path === DISCONNECT_API ||
   GOOGLE_APIS.has(path) ||
+  CLAUDE_APIS.has(path) ||
   path === INBOX_API ||
   path === MCP_TOKEN_API ||
   path.startsWith(STATIC);
@@ -589,7 +598,8 @@ function serveStatic(request, path) {
 // what hosted_mcp_tokens.js `handleMcpTokens` takes for the session's tenant, or none, which
 // answers its path 404; `google`, the session's Google row (hosted_account.js `googleState`,
 // `linkGoogle`, `unlinkGoogle`), or none while the Worker has no Google client, which answers its
-// three paths 404; and `pending`, whether the tenant's deletion is pending, which refuses
+// three paths 404; `claude`, the session's Claude row, the same for the Claude client (ADR-0105);
+// and `pending`, whether the tenant's deletion is pending, which refuses
 // every path.
 export async function handleSharedSettings(
   request,
@@ -608,13 +618,15 @@ export async function handleSharedSettings(
     inbox = null,
     mcpTokens = null,
     google = null,
+    claude = null,
     pending = false,
   },
 ) {
   // Without the Worker's Google client the Google paths are no route at all.
   if (GOOGLE_APIS.has(path) && !google) return json({ error: "not found" }, 404);
+  if (CLAUDE_APIS.has(path) && !claude) return json({ error: "not found" }, 404);
   const method = request.method === "HEAD" ? "GET" : request.method;
-  const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API, DISCONNECT_API, GOOGLE_LINK_API, GOOGLE_UNLINK_API];
+  const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API, DISCONNECT_API, GOOGLE_LINK_API, GOOGLE_UNLINK_API, CLAUDE_LINK_API, CLAUDE_UNLINK_API];
   const allowed =
     posts.includes(path) ? ["POST"]
     : path === SOURCES_API ? ["GET", "POST"]
@@ -642,6 +654,7 @@ export async function handleSharedSettings(
   if (path === MCP_TOKEN_API && !mcpTokens) return json({ error: "not found" }, 404);
   if (path === MCP_TOKEN_API && method === "GET") return handleMcpTokens(t, request, mcpTokens);
   if (path === GOOGLE_API) return googleState(t, google);
+  if (path === CLAUDE_API) return claudeState(t, claude);
   // A same-origin fetch only, as every hosted settings write (hosted_session.js `sameOrigin`); its
   // `reason` is TriageServer's for the same refusal, which the page words as its own.
   if (!sameOrigin(request)) {
@@ -658,6 +671,8 @@ export async function handleSharedSettings(
   if (path === DISCONNECT_API) return disconnectTools(t, account);
   if (path === GOOGLE_LINK_API) return linkGoogle(google);
   if (path === GOOGLE_UNLINK_API) return unlinkGoogle(t, google);
+  if (path === CLAUDE_LINK_API) return linkClaude(claude);
+  if (path === CLAUDE_UNLINK_API) return unlinkClaude(t, claude);
   if (path === MCP_TOKEN_API) return handleMcpTokens(t, request, mcpTokens);
   if (path === SOURCES_API) {
     const hosts = [...new Set([new URL(request.url).hostname, ...ownHosts].map((host) => host.toLowerCase()))];

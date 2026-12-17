@@ -200,7 +200,8 @@ reader in and alerts the operator without the address.
 
 * `docs/architecture.md` §4 has the `identities` table; `docs/hosted-tenants.md` has the operator's
   Google Cloud setup.
-* Left to later work: other providers.
+* Left to later work: other providers. Claude is the second, run through this ADR's flow, with its own
+  retention for its rows ([ADR-0105](0105-a-hosted-reader-may-also-sign-in-with-claude.md)).
 * Amended on 2026-12-17, before the first deploy, after an independent review found the forwarded
   link case: the confirm step, the dedicated answer for an account bound elsewhere, the check of
   the link before the detour, and HEAD on the callback answering 405 so it spends no code.

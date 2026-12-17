@@ -137,10 +137,13 @@ def test_the_sign_in_pages_policy_loads_the_font_and_the_g_from_this_site_alone(
 
     assert "font-src 'self'" in policy
     assert "img-src 'self'" in policy
-    # Google's origin is the form's destination and nothing else.
-    assert re.findall(r"[^\n]*GOOGLE_ORIGIN[^\n]*", policy) == [
-        "    google ? `form-action 'self' ${GOOGLE_ORIGIN}` : \"form-action 'self'\","
+    # A provider's origin is the form's destination and nothing else, for each provider whose button
+    # the page draws (`shown`): the policy names none that is not drawn.
+    assert re.findall(r"[^\n]*form-action[^\n]*", policy) == [
+        "    [\"form-action 'self'\","
+        ' ...shown.map((client) => PROVIDERS[client.name].origin)].join(" "),'
     ]
+    assert "GOOGLE_ORIGIN" not in policy
 
 
 def test_the_settings_page_names_no_third_party_font_or_image() -> None:

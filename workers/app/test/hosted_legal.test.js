@@ -8,7 +8,7 @@ import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
-import { GOOGLE_FLOW_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
+import { CLAUDE_PREVIEW_COOKIE, CLAUDE_PREVIEW_TTL_MS, GOOGLE_FLOW_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
 // The hosted Worker's entry, hosted.js, over a real registry: the pages must answer before any
@@ -296,11 +296,17 @@ describe("what the privacy policy states", () => {
 describe("who else receives a reader's data", () => {
   // The provider within a category may change, so neither page names one (product owner, 2026-12-02).
   const NAMES = [/Cloudflare/i, /Anthropic/i, /Discord/i, /Google/i, /Turnstile/i, /Workers Logs/i, /\bR2\b/i, /Claude/i, /Haiku/i];
-  // Google is the exception, since the sign-in's own button names it (ADR-0103): these messages name
-  // it, and no other sentence does.
+  // Google and Claude are the exceptions, since the sign-in's own buttons name them (ADR-0103,
+  // ADR-0105): these messages name them, and no other sentence does. The deletion and retention
+  // paragraphs name Claude for the one thing it does differently from every other row.
   const GOOGLE_MESSAGES = ["privacy.kept_google", "privacy.recipient_google", "privacy.cookies"];
+  const CLAUDE_MESSAGES = ["privacy.kept_claude", "privacy.recipient_claude", "privacy.cookies", "privacy.deletion", "privacy.retention"];
   const withoutGoogle = (html) =>
-    GOOGLE_MESSAGES.flatMap((key) => [...fragments(EN[key]), ...fragments(ZH_HANT[key].text)]).reduce((left, part) => left.replaceAll(part, ""), html);
+    [...GOOGLE_MESSAGES, ...CLAUDE_MESSAGES]
+      .flatMap((key) => [...fragments(EN[key]), ...fragments(ZH_HANT[key].text)])
+      .reduce((left, part) => left.replaceAll(part, ""), html)
+      // The cookie the preview address sets is named in the cookies sentence, and is the one name that is no message's text.
+      .replaceAll(CLAUDE_PREVIEW_COOKIE, "");
 
   it.each(Object.keys(PAGES))("names no provider, product or model on %s, in either language or its head", async (path) => {
     const html = withoutGoogle(await (await call(path)).text());
@@ -331,11 +337,63 @@ describe("who else receives a reader's data", () => {
     expect(items.some((item) => item.startsWith("If you choose Continue with Google"))).toBe(true);
   });
 
+  it("names Anthropic, whose Claude button the sign-in shows, as what Claude sign-in keeps and as a recipient, in both languages", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    for (const key of ["privacy.recipient_claude"]) {
+      for (const part of fragments(EN[key])) expect(english).toContain(part);
+      for (const part of fragments(ZH_HANT[key].text)) expect(chinese).toContain(part);
+    }
+    // What is kept: the subject id with the address and the time, nothing else, deleted on unlink, at
+    // once on a deletion request and with the rest of the data otherwise, and not in the backups.
+    const kept = EN["privacy.kept_claude"].replace("{$grace}", String(LEGAL.deletion_grace_days));
+    expect(english).toContain(escape(kept));
+    expect(english).toContain("the id Claude gives that account (its subject id), kept with your email address and the time you linked it");
+    expect(english).toContain("not the account&#39;s email address or name");
+    expect(english).toContain(`It is also deleted at once when you confirm the deletion of your account, without waiting for the ${LEGAL.deletion_grace_days} days, and cancelling that deletion does not bring it back.`);
+    expect(english).toContain("It is not in the daily backups.");
+    expect(chinese).toContain("它不會放進每日備份。");
+    expect(chinese).toContain(`不等 ${LEGAL.deletion_grace_days} 天的緩衝期結束，之後即使取消刪除也不會恢復`);
+    expect(english).toContain("Anthropic, which runs Claude, learns that you signed in to cyris with your Claude account.");
+    expect(chinese).toContain("經營 Claude 的 Anthropic 會得知您用您的 Claude 帳號登入了 cyris。");
+    // The kept item follows Google's, and the recipient follows Google's too.
+    const items = [...english.matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
+    expect(items.findIndex((item) => item.startsWith("A Claude account, if you link one"))).toBe(items.findIndex((item) => item.startsWith("A Google account, if you link one")) + 1);
+    expect(items.findIndex((item) => item.startsWith("If you choose Continue with Claude"))).toBe(items.findIndex((item) => item.startsWith("If you choose Continue with Google")) + 1);
+  });
+
+  it("says in the deletion and retention paragraphs that a Claude link goes at once and is not in the registry's backup", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("A Claude account linked to your address is the exception: it is deleted at once, when you confirm, and cancelling the deletion does not bring it back.");
+    expect(chinese).toContain("連結到您地址的 Claude 帳號是例外：您一確認就立即刪除，之後即使取消刪除也不會恢復。");
+    expect(english).toContain(`within ${LEGAL.backup_removal_hours} hours of that. The registry&#39;s export leaves out linked Claude accounts.`);
+    expect(chinese).toContain("登記庫的匯出不含已連結的 Claude 帳號。");
+  });
+
+  it("names the Claude preview cookie, its attributes' owner and its lifetime as the Worker sets them", async () => {
+    const html = await (await call("/privacy")).text();
+
+    for (const tag of ["en", "zh-Hant"]) expect(block(html, tag), tag).toContain(CLAUDE_PREVIEW_COOKIE);
+    expect(block(html, "en")).toContain(`the preview address sets ${CLAUDE_PREVIEW_COOKIE}, which only remembers that this browser may be shown the Claude button, for ${CLAUDE_PREVIEW_TTL_MS / (24 * 60 * 60 * 1000)} days`);
+    expect(block(html, "zh-Hant")).toContain(`保留 ${CLAUDE_PREVIEW_TTL_MS / (24 * 60 * 60 * 1000)} 天`);
+    expect(CLAUDE_PREVIEW_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000);
+  });
+
+  it("is dated, in the one file that holds the date, no earlier than the day the Claude sign-in was added", () => {
+    expect(LEGAL.updated).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(LEGAL.updated >= "2026-12-17").toBe(true);
+  });
+
   it("names the Google sign-in's two cookies and their lifetime as the Worker sets them", async () => {
     const html = await (await call("/privacy")).text();
     const minutes = GOOGLE_FLOW_TTL_MS / 60_000;
 
-    expect(block(html, "en")).toContain(`except while you continue with Google: one cookie carries that sign-in to Google and back, and one holds Google&#39;s answer while you confirm which address to link; each lasts at most ${minutes} minutes`);
+    expect(block(html, "en")).toContain(
+      `except while you continue with Google or Claude, and if you open the Claude preview address: continuing with either sets one cookie that carries that sign-in to the provider and back, and one that holds the provider&#39;s answer while you confirm which address to link, each lasting at most ${minutes} minutes`,
+    );
     expect(block(html, "zh-Hant")).toContain(`每個最長保留 ${minutes} 分鐘`);
   });
 

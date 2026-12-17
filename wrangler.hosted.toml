@@ -87,6 +87,13 @@ CYRIS_HOSTED_WORKER_NAME = "cyris-hosted"
 # tests/test_hosted_config.py holds equal (ADR-0081).
 CYRIS_HOSTED_ISSUE_MAIL_FROM = "digest@readcyris.com"
 CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME = "Cyris Digest"
+# Whether the sign-in's Continue with Claude button is drawn to every reader, grade B
+# (workers/app/src/router.js). Absent, as it is here, only a browser that opened
+# /login?claude=preview once is drawn it (its cookie lasts 30 days), which is how Claude's own testers
+# try the sign-in while Anthropic has not approved the app. After the approval, set it to "1" here
+# and deploy: it is read from the Worker's vars, so no secret changes it and nothing else does. It
+# hides a button and grants no access; Claude refuses a reader who is not a tester itself (ADR-0105).
+# CYRIS_HOSTED_CLAUDE_PUBLIC = "1"
 
 # Each tenant's tick asks its own database whether this hour is a digest hour.
 [triggers]

@@ -43,6 +43,16 @@ COLOUR_EXCEPTIONS = frozenset(
         "#131314",  # the Google button's fill (Google's branding guidelines, Dark style)
         "#8e918f",  # the Google button's 1px stroke
         "#e3e3e3",  # the Google button's text
+        # The Claude button, as Anthropic's buttons page gives it (static/claude-button.css): both
+        # variants' colours, which the page lists and a site may not change, and the logo's.
+        "#ffffff",  # the light button's fill
+        "#f5f4ed",  # the light button's fill on hover
+        "#141413",  # the dark button's fill, and the light button's text
+        "#87867f",  # the light button's border
+        "#262624",  # the dark button's fill on hover
+        "#faf9f5",  # the dark button's text
+        "#73726c",  # the dark button's border
+        "#d97757",  # the logo
     }
 )
 

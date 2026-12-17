@@ -47,12 +47,19 @@ export const SIGN_IN_DAY_MS = 24 * 60 * 60 * 1000;
 // grade A: not extended by use, so a lost device's session ends within two weeks without a revoke
 // (ADR-0033).
 export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
-// How long a reader has at Google to choose an account, and to answer the confirm step after: the
-// life of each of the Google sign-in's two cookies (hosted_login.js), which the privacy policy
-// states (hosted_legal.js).
+// How long a reader has at Google, or at Claude, to choose an account, and to answer the confirm step
+// after: the life of each of a provider's two sign-in cookies (hosted_login.js), which the privacy
+// policy states (hosted_legal.js).
 // grade A: choosing an account takes a minute, and a link's token in the cookie should not outlive
-// the detour by much (ADR-0103).
+// the detour by much (ADR-0103, ADR-0105).
 export const GOOGLE_FLOW_TTL_MS = 10 * 60 * 1000;
+// The cookie that remembers a browser once opened /login?claude=preview, and how long it does: while
+// the Claude app is still in testing, only such a browser is drawn the Claude button (hosted_login.js
+// `claudeShown`, ADR-0105). `__Host-`, as the session's is.
+// grade A: a tester opens the preview address once a month at most, and a longer memory outlives the
+// testing it is for (ADR-0105).
+export const CLAUDE_PREVIEW_COOKIE = "__Host-claude_preview";
+export const CLAUDE_PREVIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // How long a page's vote token lasts from the page view that made it, within its session's own
 // lifetime (ADR-0039). The token sits in the page, where a script injected into it could read it
 // and send it away; this bounds how long a stolen token votes from somewhere else. Twelve hours

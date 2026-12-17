@@ -5,7 +5,8 @@
 //
 // It serves the operator's routes behind Access, each tenant's pages to that tenant's signed-in
 // readers, and the sign-in that mails them a link (hosted_router.js, hosted_site.js,
-// hosted_login.js, ADR-0033), or with Google once a mailed link bound it (ADR-0103), whose first
+// hosted_login.js, ADR-0033), or with Google or Claude once a mailed link bound it (ADR-0103,
+// ADR-0105), whose first
 // use by an address invited with no tenant makes that reader's tenant and sends them through the
 // onboarding wizard (hosted_onboarding.js, ADR-0064),
 // and runs the hourly tick for every tenant: each tenant's RSS poll
@@ -35,7 +36,8 @@ import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { checkIssues } from "./hosted_issues.js";
 import { dailyReadingCopy } from "./hosted_reading_export.js";
-import { GOOGLE, createLinkedMail, createSignIn, googleClient, googleLinkStart } from "./hosted_login.js";
+import { CLAUDE, GOOGLE } from "./hosted_identity.js";
+import { claudeClient, claudeLinkStart, claudeShown, createLinkedMail, createSignIn, googleClient, googleLinkStart } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
@@ -252,7 +254,11 @@ const hosted = {
     });
     const send = accountMailer((post) => ctx.waitUntil(post));
     // Google on the reader host, only while both of the Worker's Google secrets are set (ADR-0103).
+    // The settings page's Google and Claude rows and the sign-in's two providers are one flow, run
+    // once for each client (hosted_login.js).
     const google = googleClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) });
+    // Claude likewise, with its own two secrets (ADR-0105); its button is drawn by `claudeShown`.
+    const claude = claudeClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) });
     const askLink = createAccountLinks({
       issue: (tenant, email, purpose, codeHash) => registry().issueAccountLink(tenant, email, purpose, codeHash),
       send,
@@ -334,6 +340,19 @@ const hosted = {
                 linked: () => registry().identityLinked(sessionHash, GOOGLE),
                 start: () => googleLinkStart(google, formToken),
                 unlink: () => registry().unlinkIdentities(sessionHash, GOOGLE),
+              }
+            : null,
+          // The same for Claude, with whether its link field is drawn to this browser: no one but a
+          // tester sees it while the app is in testing, and a reader with Claude linked always sees
+          // the way to unlink it (ADR-0105).
+          claude:
+            claude && session ?
+              {
+                linked: () => registry().identityLinked(sessionHash, CLAUDE),
+                start: () => claudeLinkStart(claude, formToken),
+                unlink: () => registry().unlinkIdentities(sessionHash, CLAUDE),
+                address: session.email,
+                shown: claudeShown(claude, request),
               }
             : null,
           mcpTokens: {
@@ -470,7 +489,7 @@ const hosted = {
         signIn,
         waitUntil: (promise) => ctx.waitUntil(promise),
         // The link's tenant, made now for an address invited with no tenant, is set up before the
-        // reader is sent on to it; so is the tenant of a sign-in by Google alone, so a setup that
+        // reader is sent on to it; so is the tenant of a sign-in by Google or Claude alone, so a setup that
         // failed is tried again whichever way the reader comes back (ADR-0103).
         redeem: async (codeHash, sessionHash, options) => {
           const redeemed = await registry().redeemSignIn(codeHash, sessionHash, options);
@@ -485,8 +504,8 @@ const hosted = {
         signInLink: (codeHash, options) => registry().signInLink(codeHash, options),
         endSession: (sessionHash) => registry().endSession(sessionHash),
         linkIdentity: (sessionHash, identity) => registry().linkIdentity(sessionHash, identity),
-        // The mail that tells an address a Google account was newly linked to it, through the
-        // sign-in's own binding and sender (ADR-0103).
+        // The mail that tells an address a Google or a Claude account was newly linked to it, through
+        // the sign-in's own binding and sender (ADR-0103, ADR-0105).
         tellLinked: createLinkedMail({
           mail: env.MAIL,
           from: env.CYRIS_HOSTED_MAIL_FROM,
@@ -495,6 +514,7 @@ const hosted = {
         }),
         authorize: oauth !== null,
         google,
+        claude,
       },
     });
   },
