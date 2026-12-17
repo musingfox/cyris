@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `scripts/hosted.sh secrets` lets Enter skip `ANTHROPIC_API_KEY` when the Worker has or is given
+  `CLOUDFLARE_AIG_TOKEN`, and still requires it otherwise: a hosted Worker that names a gateway never
+  sends its own key, so the operator can delete it from the Worker. Going back to
+  Anthropic directly needs the key set again first (ADR-0078).
 - On a hosted deployment, a tenant is given its newsletter address when the registry creates it (the
   operator's `register` of a tenant not yet held, and a reader's first sign-in), so a new reader's
   waiting page, Settings › Inbox and the tour show a real address with no operator step. Registering
