@@ -618,12 +618,13 @@ The categories' hashes and their order are `SETTINGS_HASHES` in `tests/test_ui_s
 them in that order and says what each holds. Inbox, AI tools and Account are the hosted page's alone,
 Inbox after Sources, AI tools just before Account and Account the last (owner, 2026-12-02 and
 2026-12-11; ADR-0062, ADR-0067): a local or cloud deployment has no newsletter address, no MCP
-endpoint and no account, so its page has the other six.
+endpoint and no account, so its page has the other seven.
 
 | Category | Contents |
 |---|---|
 | Model | LLM provider (a choice list, showing on the right whether the key is ready, with a last option `None — plain excerpts` meaning no LLM is called and only original excerpts are shown), model, a real call to verify before saving; the vote similarity switch, then the embedding provider and model and the number of votes compared against, shown only while the switch is on (owner, 2026-12-07) |
 | Digest | The two publishing periods, the time zone (a select, below), the output language (a select, below), the style prompt (multi-line input), the font size (a select: Smaller 0.875 / Default 1 / Larger 1.125; while unset it shows its starting value, Default), the vote order (a select: Off / On), and who judges it (a select: Your topic votes / Clef), whose Clef option depends on vote similarity being on and on a Workers AI token, which `GET /api/settings` reports as `clef_ready` (§4 *field*), whether follow articles are summarized (a select: Off / On), then the vote half-life and the topic lifetime (number inputs, in days) |
+| Interface | The language of the deployment's own pages (ADR-0102): one select, `Interface language`, holding the same languages as the output language and a first option `Same as output language`, which is the stored empty value and what an unset key shows. A save that changes the language the page is worded in reloads the page in it. A later colour theme sits here |
 | Pipeline | The hours to look back, the article limit per pass, the score threshold for grouping the Top story, how many characters each of the three steps reads, the reasoning effort (a select: Default / Low / Medium / High) |
 | Notifications | Discord webhook, with a stored value shown masked; a danger `Turn off` uses the destructive confirm, and after it the field is cleared and `Notifications are off.` is shown; then Send notifications to and Sender address, shown in full, where an empty Send notifications to means no mail and Save sends a test message before storing the pair |
 | Sources | A type filter (All / RSS / Newsletter) and `Add source`; table columns are name, type, lane, feed or sender, and tags; an RSS source that `cyris doctor` would warn about (the feed health thresholds in `src/cyris/feed_health_rules.json`) shows one line under its name, in the small role coloured `--warn` because a failing feed is an error (§1), saying why, such as `3 failures in a row · HTTP 503` or `no article in 30 days`, and a healthy one shows nothing; a source cyris made carries a `New source` pill after its name, and a stopped one a `Stopped` label; clicking a row, or pressing Enter or Space on it, expands it for editing in place, with focus on the Name field, and `Cancel` puts focus back on the row, or on `Add source` for a new one; a save, retire, stop or restore that fails puts focus back on its button, a retire that lands puts it on `Add source`, and a stop or a restore that lands puts it on the source's row; the form shows only the fields that type needs; `Retire` uses the destructive confirm, and retires the last source like any other: a table with none is a deployment waiting for onboarding; on a newsletter source it reads `Stop` (`Confirm stop` when armed) and keeps the row, marked `Stopped`, and a stopped row's editor shows a primary `Restore` in its place |
@@ -1202,7 +1203,7 @@ Worker serves a signed-in reader (§4 *site bar*), just before `Sign out`, and i
 section of `/help`, after Contact, in each language's own block.
 
 The link is `mailto:` the support address (`contacts.support` in `hosted_legal.json`), with a subject
-and a body in the reader's UI language, the catalog the tenant's output language reaches: the
+and a body in the reader's UI language, the catalog the tenant's interface language reaches (its output language while that is empty, ADR-0102): the
 `feedback.*` keys in `src/cyris/locales/en.json`, in the order `feedbackTemplate` in
 `workers/app/src/hosted_feedback.js` lays them out. The account address is filled with the signed-in
 member's, the page's address with the page the link was on, with no query or fragment, and the time with

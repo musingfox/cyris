@@ -295,6 +295,12 @@ class DigestConfig(BaseModel):
     topic_lifetime_days: int = Field(ge=1, le=365)
 
 
+class InterfaceConfig(BaseModel):
+    # BCP 47 tag of the interface's language, matched like `digest.output_language`; "" ⇒ not
+    # set, and the interface follows the output language (ADR-0102). Not NonBlank, unlike it.
+    language: str = ""
+
+
 class AgentVaultConfig(BaseModel):
     # grade A: a local install's default home for its generated pages; with Cloudflare D1 nothing is
     # written there.
@@ -622,6 +628,8 @@ class AppConfig(BaseModel):
     notify: NotifyConfig | None
     llm_provider: LLMProviderConfig | None
     digest: DigestConfig | None
+    # Holds only optional keys, so it is never None.
+    interface: InterfaceConfig = Field(default_factory=InterfaceConfig)
     agent_vault: AgentVaultConfig = Field(default_factory=AgentVaultConfig)
     routing: RoutingConfig | None
     html_output: HtmlOutputConfig = Field(default_factory=HtmlOutputConfig)
@@ -630,6 +638,15 @@ class AppConfig(BaseModel):
     rss: RssConfig = Field(default_factory=RssConfig)
     store: StoreConfig = Field(default_factory=StoreConfig)
     vote_similarity: VoteSimilarityConfig | None
+
+    @property
+    def interface_language(self) -> str:
+        """The tag the deployment's own pages and alerts are worded in (ADR-0102).
+
+        The saved `interface.language`; while it is empty, `digest.output_language`; "" when
+        neither is held, which the catalog lookup renders in English.
+        """
+        return self.interface.language or (self.digest.output_language if self.digest else "")
 
     # Before the vault check below, which has to ask about the file that will be opened.
     @model_validator(mode="after")
@@ -698,6 +715,7 @@ _SETTINGS_TABLES: dict[str, type[BaseModel]] = {
     "notify": NotifyConfig,
     "llm_provider": LLMProviderConfig,
     "digest": DigestConfig,
+    "interface": InterfaceConfig,
     "routing": RoutingConfig,
     "vote_similarity": VoteSimilarityConfig,
 }

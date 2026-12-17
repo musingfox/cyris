@@ -4,6 +4,8 @@ date: 2026-11-16
 decision-makers: ""
 ---
 
+> **Superseded in part by [ADR-0102](0102-the-interface-has-its-own-language-setting.md):** the interface now has its own `interface.language`, not the digest's output language. The catalog, matching and message decisions below stand.
+
 # The UI is worded from MessageFormat 2 catalogs, in the digest's output language
 
 ## Context and Problem Statement

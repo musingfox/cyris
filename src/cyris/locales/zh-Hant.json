@@ -447,6 +447,7 @@
   "hosted_settings.refused_empty": {"text": "沒有要儲存的內容。", "source": "Nothing to save."},
   "hosted_settings.refused_form_token": {"text": "這個頁面是在上一次登入時開的。請重新載入後再儲存。", "source": "This page was opened for an earlier sign-in. Reload it, then save again."},
   "hosted_settings.refused_lane": {"text": "處理方式是瀏覽、必讀或關注其中之一。", "source": "Lane is skim, read or follow."},
+  "hosted_settings.refused_language_tag": {"text": "{$label}必須是語言標籤（例如 en 或 zh-Hant），或留空。", "source": "{$label} is a language tag, such as en or zh-Hant, or empty."},
   "hosted_settings.refused_not_seeded": {"text": "這份精選還沒設定好，要先由服務的營運方設定。", "source": "This digest is not set up yet. The service's operator sets it up first."},
   "hosted_settings.refused_on_off": {"text": "{$label}只能是開或關。", "source": "{$label} is on or off."},
   "hosted_settings.refused_operator_key": {"text": "{$key} 由服務的營運方設定，不在這個頁面設定。", "source": "{$key} is set by the service's operator, not on this page."},
@@ -1069,6 +1070,7 @@
     "text": "每期何時發布、包含什麼內容，以及文字顯示多大。",
     "source": "When issues are published, what each one holds, and how large its text reads."
   },
+  "settings.interface_intro": {"text": "此部署自身頁面所使用的語言。", "source": "How this deployment's own pages are worded."},
   "settings.cross_origin": {
     "text": "這次儲存被拒絕：它不是從這個設定頁送出的。請重新載入頁面後再儲存。",
     "source": "This save was refused: it did not come from this settings page. Reload the page and save again."
@@ -1206,6 +1208,7 @@
   },
   "settings.sources_used": {"text": "{$count} / {$max} 個 RSS 訂閱源", "source": "{$count} of {$max} RSS feeds"},
   "settings.tab_digest": {"text": "精選", "source": "Digest"},
+  "settings.tab_interface": {"text": "介面", "source": "Interface"},
   "settings.tab_model": {"text": "模型", "source": "Model"},
   "settings.tab_notifications": {"text": "通知", "source": "Notifications"},
   "settings.tab_pipeline": {"text": "處理流程", "source": "Pipeline"},
@@ -1372,6 +1375,7 @@
   "settings_field.general.digest_window_hours": {"text": "時間範圍（小時）", "source": "Window (hours)"},
   "settings_field.general.ingest_window_days": {"text": "入庫範圍（天）", "source": "Ingest window (days)"},
   "settings_field.general.timezone": {"text": "時區", "source": "Timezone"},
+  "settings_field.interface.language": {"text": "介面語言", "source": "Interface language"},
   "settings_field.llm_provider.model": {"text": "模型", "source": "Model"},
   "settings_field.llm_provider.provider": {"text": "供應商", "source": "Provider"},
   "settings_field.llm_provider.reasoning_effort": {"text": "推理強度", "source": "Reasoning effort"},
@@ -1433,6 +1437,7 @@
     "source": "How far back an hourly ingest takes articles still in a feed, so a machine that was off catches up. Applies to a local install."
   },
   "settings_help.general.timezone": {"text": "發布時間採用的時區。", "source": "The clock the publish hours are read in."},
+  "settings_help.interface.language": {"text": "設定、標籤與新手引導頁面、封存頁和執行通知所使用的語言。每一期維持它撰寫時的語言。", "source": "The language of the settings, labels and onboarding pages, the archive and run alerts. Issues keep the language they were written in."},
   "settings_help.notify.email_from": {
     "text": "通知信會從這個地址寄出。必須是你在 Cloudflare Email Routing 設定的網域上的地址，例如 digest@ 加上你的網域。",
     "source": "The notification is sent from this address. It must be on the domain you set up in Cloudflare Email Routing, for example digest@ followed by your domain."
@@ -1466,6 +1471,7 @@
     "source": "The embedder vote similarity compares articles with. Its similarity cutoff comes with the model, so it is not set here."
   },
   "settings_option.off": {"text": "關閉", "source": "Off"},
+  "settings_option.interface_same_as_output": {"text": "與輸出語言相同", "source": "Same as output language"},
   "settings_option.on": {"text": "開啟", "source": "On"},
   "settings_option.preference_cosine": {"text": "你的主題投票", "source": "Your topic votes"},
   "settings_option.schedule_evening": {"text": "晚上發布", "source": "Evening"},

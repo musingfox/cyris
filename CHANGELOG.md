@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a local or Cloudflare container deployment, Settings has an Interface category with an
+  `Interface language` select (`interface.language`, an optional setting with no default). Saved,
+  it words the settings, labels and onboarding pages, the archive, the run alerts and the chrome of each
+  issue's pages (an issue's articles and summaries stay in its output language); while it is empty
+  they keep following the output language, so an existing deployment's language does not
+  change. Saving it reloads Settings in the new language (ADR-0102).
+- On a hosted deployment, a tenant sets `interface.language` in Settings › Interface. Saved, it words
+  the Worker's pages (settings, tour), the account pages and mail, `/authorize`, the signed-in chrome
+  of `/help`, `/privacy` and `/terms`, the feedback link and the wording of the `/mcp` tools and layers;
+  while it is empty they keep following the output language, so an existing tenant's language does not
+  change. Issue mail, issues' content and the Discord messages keep the output language, the sign-in and
+  invitation pages and mail stay English (ADR-0033), and `/onboarding` is unchanged (ADR-0102).
 - `scripts/hosted.sh secrets` lets Enter skip `ANTHROPIC_API_KEY` when the Worker has or is given
   `CLOUDFLARE_AIG_TOKEN`, and still requires it otherwise: a hosted Worker that names a gateway never
   sends its own key, so the operator can delete it from the Worker. Going back to

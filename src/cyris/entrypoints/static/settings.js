@@ -12,9 +12,9 @@ let state = null;
 
 // Inbox, AI tools and Account are the hosted edition's alone (ADR-0062, ADR-0067, ADR-0061): a page
 // without them has no such category.
-const TABS = ["model", "digest", "pipeline", "notifications", "sources", "inbox", "tracking", "ai-tools", "account"]
+const TABS = ["model", "digest", "interface", "pipeline", "notifications", "sources", "inbox", "tracking", "ai-tools", "account"]
   .filter((tab) => document.querySelector(`.settings-nav a[data-tab="${tab}"]`));
-const SETTINGS_NOTICES = ["model-result", "digest-result", "pipeline-result", "notify-result"];
+const SETTINGS_NOTICES = ["model-result", "digest-result", "interface-result", "pipeline-result", "notify-result"];
 
 // A mailed account link, `#<purpose>.<token>`, which the hosted Worker hands this page when the
 // browser holds a session, and `#cancelled`, where a cancelled deletion lands: each opens
@@ -164,9 +164,16 @@ function markSet(keys) {
 // The output languages, each stored as its BCP 47 tag and shown by the name
 // languages.json gives it, in that file's order. A stored tag the list lacks is
 // still a language the model is told to write in, so it stays an option of its
-// own, shown as the tag, and a save that leaves the field alone keeps it.
+// own, shown as the tag, and a save that leaves the field alone keeps it. A select
+// with a `data-blank` label leads with an empty option of that name: "not set", which
+// stays whatever a save does (the interface language, ADR-0102).
 function fillLanguages(select, languages, stored) {
   const options = languages.map(({tag, name}) => new Option(name, tag));
+  if (select.dataset.blank != null) {
+    const blank = new Option(select.dataset.blank, "");
+    blank.dataset.keep = "";
+    options.unshift(blank);
+  }
   if (stored != null && !languages.some(({tag}) => tag === stored)) {
     options.push(new Option(stored, stored));
   }
@@ -254,13 +261,14 @@ function render() {
   });
   showMaxima();
   fillLanguages($("output-language"), state.languages, values["digest.output_language"]);
+  fillLanguages($("interface-language"), state.languages, values["interface.language"]);
   fillTimezones($("timezone"), values["general.timezone"]);
   // A select would otherwise show its first option for a missing value. A missing
   // one shows its starting value, which a save stores; with no starting value it
   // says "Not set" and is not sent.
   for (const [id, key] of Object.entries(PLAIN)) {
     if (values[key] != null) $(id).value = values[key];
-    else if ($(id).tagName !== "SELECT") continue;
+    else if ($(id).tagName !== "SELECT" || $(id).dataset.blank != null) continue;
     else if (key in state.starting) $(id).value = String(state.starting[key]);
     else $(id).prepend(new Option(t("settings.not_set"), "", true, true));
   }
@@ -613,6 +621,20 @@ const shownValue = (value) => {
   return text.length > 40 ? `${text.slice(0, 40)}…` : text;
 };
 
+// A save's line a reload carries over, shown in the notice it was meant for. It rides the
+// history entry, which a reload keeps, so the page stores nothing.
+function reloadWith(notice, line) {
+  history.replaceState({pending: {notice, line}}, "");
+  location.reload();
+}
+
+function showPending() {
+  const pending = history.state?.pending;
+  if (!pending) return;
+  history.replaceState(null, "");
+  show("ok", pending.line, pending.notice);
+}
+
 // Every changed plain field of `form`, and every one it can save as it stands, in
 // one request, all or nothing. A field
 // that saved takes its sent value in `stored`; the result is one notice line.
@@ -627,13 +649,16 @@ async function savePlain(form, stored) {
     Object.assign(stored, sent);
     Object.assign(state.values, data.values);
     markSet(Object.keys(data.values));
-    ids.forEach((id) => $(id).querySelector('option[value=""]')?.remove());
+    ids.forEach((id) => $(id).querySelector('option[value=""]:not([data-keep])')?.remove());
     // The Worker sizes the next page it serves; this one follows at once.
     const scale = data.values["digest.type_scale"];
     if (scale != null) document.documentElement.style.setProperty("--type-scale", String(scale));
     const parts = ids.map((id) => t("settings.saved_value",
       {label: FIELDS[PLAIN[id]].label, value: shownValue(data.values[PLAIN[id]])}));
-    return {ok: true, line: t("settings.saved_values", {values: list(parts), note: data.note})};
+    // The server words the page in the language just saved (ADR-0102); a page worded in
+    // another reloads, as onboarding does.
+    const relanguage = data.ui_lang != null && data.ui_lang !== document.documentElement.lang;
+    return {ok: true, relanguage, line: t("settings.saved_values", {values: list(parts), note: data.note})};
   } catch (err) {
     refuseSetting(err);
     const labels = ids.map((id) => FIELDS[PLAIN[id]].label);
@@ -698,6 +723,23 @@ $("digest-form").addEventListener("submit", async (e) => {
   saving.delete(form);
   markClean(form, stored);
   show(failed ? "err" : "ok", lines.join("\n"), "digest-result");
+  // The output language words the interface while no interface language is set.
+  if (plain?.relanguage) reloadWith("digest-result", lines.join("\n"));
+});
+
+$("interface-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = $("interface-form");
+  const stored = {...clean.get(form)};
+  saving.add(form);
+  refresh(form);
+  unrefuse(form);
+  show("busy", t("settings.saving"), "interface-result");
+  const plain = await savePlain(form, stored);
+  saving.delete(form);
+  markClean(form, stored);
+  if (plain) show(plain.ok ? "ok" : "err", plain.line, "interface-result");
+  if (plain?.relanguage) reloadWith("interface-result", plain.line);
 });
 
 $("pipeline-form").addEventListener("submit", async (e) => {
@@ -1822,7 +1864,7 @@ if (accountTab) {
 
 fetch("/api/settings", {redirect: "manual"})
   .then(parseAnswer)
-  .then((d) => { state = d; render(); })
+  .then((d) => { state = d; render(); showPending(); })
   .catch((e) => {
     // Every Save stays disabled: tracking only starts once the values are known.
     const text = e.refusal ? e.message

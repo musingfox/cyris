@@ -809,6 +809,39 @@ describe("the reader host's MCP endpoint", () => {
     expect(parts(text).keys).toEqual(KEYS);
     expect(text).toContain("## 專題");
   });
+
+  // The tool's and the layers' words are the interface's; the issue's own text is as its run wrote it.
+  it("words the tool and the layers in the interface language, and leaves the issue's own text in its language", async () => {
+    const token = await issue("alpha");
+    const save = (key, value) => bound.TENANT_DB.getByName("alpha").query(SETTING_UPSERT, [key, JSON.stringify(value), "2026-12-05T00:00:00+00:00"]);
+    await save("digest.output_language", "en");
+    await save("interface.language", "zh-Hant");
+
+    const { text } = await getDigest(token);
+    const [tool] = (await (await modern("tools/list", {}, { token })).json()).result.tools;
+
+    expect(parts(text).rest[0]).toBe("# Cyris 精選，2026-12-05 08:05");
+    expect(text).toContain("## 專題");
+    expect(tool.title).toBe("你的 Cyris 精選");
+    // The stories are the run's own words, which no setting translates.
+    expect(text).toContain("alpha story 1 of 2026-12-05");
+    expect(text).toContain("alpha summary 1.");
+  });
+
+  it("follows the output language while the interface language is empty, and the interface language when they differ", async () => {
+    const token = await issue("alpha");
+    const save = (key, value) => bound.TENANT_DB.getByName("alpha").query(SETTING_UPSERT, [key, JSON.stringify(value), "2026-12-05T00:00:00+00:00"]);
+    await save("digest.output_language", "zh-Hant");
+    await save("interface.language", "");
+
+    expect((await getDigest(token)).text).toContain("## 專題");
+
+    await save("interface.language", "en");
+
+    const { text } = await getDigest(token);
+    expect(parts(text).rest[0]).toBe("# Cyris digest, 2026-12-05 08:05");
+    expect(text).not.toContain("## 專題");
+  });
 });
 
 // The block every answer opens with: the instant it is as of, the issue and its link, the zone, the

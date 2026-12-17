@@ -21,6 +21,7 @@ const DOMAIN = "app.cyris.example";
 const ORIGIN = `https://${DOMAIN}`;
 const AT = new Date("2026-12-13T06:00:00Z");
 const OUTPUT_LANGUAGE = "digest.output_language";
+const INTERFACE_LANGUAGE = "interface.language";
 // The inbound domain the operator routes to the Worker, and a tenant's address on it.
 const INBOUND = "in.cyris.example";
 const HELD = "k".repeat(26);
@@ -110,6 +111,18 @@ describe("GET /tour", () => {
   it("is worded in the catalog the tenant's output language reaches", async () => {
     const { session, db } = await newReader();
     await db.saveSettings([[OUTPUT_LANGUAGE, "zh-Hant"]]);
+
+    expect(withoutFeedback(await (await call(TOUR_PAGE, { session })).text())).toBe(TOUR.pages["zh-Hant"].html);
+  });
+
+  it("is worded in the tenant's interface language, whatever its output language, and in the output language while that is empty", async () => {
+    const { session, db } = await newReader();
+    await db.saveSettings([[OUTPUT_LANGUAGE, "en"], [INTERFACE_LANGUAGE, "zh-Hant"]]);
+
+    expect(withoutFeedback(await (await call(TOUR_PAGE, { session })).text())).toBe(TOUR.pages["zh-Hant"].html);
+    expect(withoutFeedback(await (await call(TOUR_SETTINGS_PAGE, { session })).text())).toContain('<html lang="zh-Hant">');
+
+    await db.saveSettings([[OUTPUT_LANGUAGE, "zh-Hant"], [INTERFACE_LANGUAGE, ""]]);
 
     expect(withoutFeedback(await (await call(TOUR_PAGE, { session })).text())).toBe(TOUR.pages["zh-Hant"].html);
   });
@@ -300,7 +313,7 @@ describe("handleTour", () => {
     return { db, asked };
   };
 
-  it("reads nothing of the tenant's but its output language", async () => {
+  it("reads nothing of the tenant's but its interface and output languages", async () => {
     const { db, asked } = onlyLanguage("zh-Hant");
 
     const { asked: addressAsked, inbox } = ownInbox(HELD);
@@ -308,7 +321,7 @@ describe("handleTour", () => {
     const response = await handleTour(new Request(`${ORIGIN}${TOUR_PAGE}`), { db, inbox });
 
     expect(await response.text()).toBe(TOUR.pages["zh-Hant"].html);
-    expect(asked).toEqual([[OUTPUT_LANGUAGE]]);
+    expect(asked).toEqual([[INTERFACE_LANGUAGE, OUTPUT_LANGUAGE]]);
     // The demo issue shows no address: it does not ask for one.
     expect(addressAsked).toEqual([]);
   });
@@ -319,7 +332,7 @@ describe("handleTour", () => {
 
     const html = await (await handleTour(new Request(`${ORIGIN}${TOUR_SETTINGS_PAGE}`), { db, inbox })).text();
 
-    expect(asked).toEqual([[OUTPUT_LANGUAGE]]);
+    expect(asked).toEqual([[INTERFACE_LANGUAGE, OUTPUT_LANGUAGE]]);
     expect(addressAsked).toEqual(["address"]);
     expect(island(html, "tour-address")).toBe(OWN);
     // The build's data stays the build's: the address is the Worker's, beside it.

@@ -41,6 +41,19 @@ const nonBlank = (value) => text(value) ?? (value.trim() ? null : { reason: "bla
 // `DigestConfig.type_scale`'s steps, which type_scale.js serves.
 const TYPE_SCALES = [0.875, 1, 1.125];
 const typeScale = (value) => (TYPE_SCALES.includes(value) ? null : { reason: "type_scale" });
+// `InterfaceConfig.language` in config.py: "" is not set, and the interface follows the output language
+// (ADR-0102); otherwise a BCP 47 tag, as `Intl.Locale` reads one. A tag no catalog matches is
+// still saved: its pages are worded in English, as the container words them.
+const interfaceLanguage = (value) => {
+  if (typeof value !== "string") return { reason: "text" };
+  if (value === "") return null;
+  try {
+    new Intl.Locale(value);
+    return null;
+  } catch {
+    return { reason: "language_tag" };
+  }
+};
 // `_address_list` in config.py: addresses split on commas and spaces, each one name@host.domain.
 const ADDRESS_SEPARATOR = /[\s,]+/;
 const ONE_ADDRESS = /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/;
@@ -54,6 +67,7 @@ const RULES = new Map([
   ["digest.output_language", nonBlank],
   ["digest.style_prompt", text],
   ["digest.type_scale", typeScale],
+  ["interface.language", interfaceLanguage],
   ["digest.max_articles_per_digest", whole(1, POLICY.max_articles_per_digest)],
   ["general.digest_window_hours", whole(1, 168)],
   ["digest.rank_by_preference", onOff],
@@ -116,6 +130,13 @@ function matchedCatalog(language, catalogs) {
 // The UI catalog a tenant's `digest.output_language` is worded from: the catalog of the same
 // language and script, else English, as `i18n.resolve` matches a tag in the container.
 export const catalogTag = (language, catalogs) => matchedCatalog(language, catalogs) ?? "en";
+
+// The UI catalog a tenant's interface is worded from: its `interface.language`, and while that is
+// empty or has no row, its `digest.output_language`, as the container's `_ui_language` picks it
+// (ADR-0102). `stored` is the tenant's settings, `{key: value}`, or null for a tenant with none: a
+// tenant seeded with no output language either is worded in English.
+export const interfaceCatalogTag = (stored, catalogs) =>
+  catalogTag(stored?.["interface.language"] || stored?.["digest.output_language"], catalogs);
 
 // The first catalog an `Accept-Language` header's tags reach, by `q`, as `i18n.accept_language`
 // does in the container (RFC 9110 section 12.5.4, ADR-0027): highest `q` first, equal weights in

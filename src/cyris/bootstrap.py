@@ -682,8 +682,10 @@ def build_deps(
     d1 = build_d1_client(cfg)
     store = build_store(cfg, d1)
     vote = cfg.app.vote_similarity
-    # The current setting: the archive's language, and an issue's when it stored none.
+    # The current output language: an issue's when it stored none.
     language = cfg.app.digest.output_language if cfg.app.digest else ""
+    # The saved interface language, "" when unset: an unset one follows each issue's language.
+    interface_language = cfg.app.interface.language
     hosted = cfg.app.store.is_hosted
 
     from cyris.adapters.fetch.newsletter_worker_source import (
@@ -762,6 +764,7 @@ def build_deps(
         html_writer = HtmlDigestWriter(
             Path(cfg.app.html_output.output_dir),
             language=language,
+            interface_language=interface_language,
             starts=D1ArchiveMeta(d1).issue_starts,
             # A tenant's pages are served at the reader host's root, to the tenant its reader's
             # session names: its Settings link is the shared settings page there (ADR-0040),

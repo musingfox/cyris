@@ -45,7 +45,7 @@ import { handleHostedRequest } from "./hosted_router.js";
 import { MCP_LIMIT } from "./hosted_mcp.js";
 import { OAUTH_LIMIT, OAUTH_RESOURCE_PATHS, grantTenant, oauthServer } from "./hosted_oauth.js";
 import { CATALOGS } from "./hosted_settings.js";
-import { COUNTED_SOURCES, catalogTag } from "./hosted_settings_rules.js";
+import { COUNTED_SOURCES, interfaceCatalogTag } from "./hosted_settings_rules.js";
 import { handleSharedSettings } from "./hosted_shared_settings.js";
 import { createSitePage } from "./hosted_site.js";
 import { addNewsletterSource, seedSchedule, seedTenant, startSettings, tenantReport, writeSchedule } from "./hosted_seed.js";
@@ -93,13 +93,17 @@ async function deleteTenant(tenant) {
   return { ...answer, tables, last_export: await lastExport(env, tenant) };
 }
 
-// The catalog `tenant`'s output language reaches, which its account pages and mails are worded
-// in; English for a tenant whose settings cannot be read.
-async function tenantLanguage(tenant) {
+// The catalog `tenant`'s interface language reaches (ADR-0102): its `interface.language`, and while
+// that is empty or unsaved its `digest.output_language`, as the container's `_ui_language` words its
+// pages. It words the account pages and mails, /authorize, the signed-in chrome of /help, /privacy
+// and /terms, the settings and tour pages and the /mcp tools and layers; an issue's mail and content
+// keep the issue's own language, and the sign-in and invitation pages stay English (ADR-0033).
+// English for a tenant whose settings cannot be read.
+async function tenantInterfaceLanguage(tenant) {
   const stored = await Promise.resolve()
-    .then(() => tenantDb(env, tenant).settings(["digest.output_language"]))
+    .then(() => tenantDb(env, tenant).settings(["interface.language", "digest.output_language"]))
     .catch(() => null);
-  return catalogTag(stored?.["digest.output_language"], Object.keys(CATALOGS));
+  return interfaceCatalogTag(stored, Object.keys(CATALOGS));
 }
 
 // The IANA zone of `tenant`'s schedule, which the feedback mail's time is written in, or null for a
@@ -253,7 +257,7 @@ const hosted = {
     // A session's account writes on its settings page: a link mailed to its own address, in its
     // tenant's catalog, the sign-out of all devices, and the disconnect of every AI tool.
     const account = (tenant, session) => ({
-      ask: async (purpose) => askLink(tenant, session.email, purpose, await tenantLanguage(tenant)),
+      ask: async (purpose) => askLink(tenant, session.email, purpose, await tenantInterfaceLanguage(tenant)),
       signOutAll: () => registry().signOutEverywhere(tenant),
       disconnectTools: () => registry().disconnectTools(tenant),
     });
@@ -394,7 +398,7 @@ const hosted = {
           ownHosts: () => ownHosts(env),
         },
         limit: async (tenant) => (env[MCP_LIMIT] ? (await env[MCP_LIMIT].limit({ key: tenant })).success : true),
-        language: tenantLanguage,
+        language: tenantInterfaceLanguage,
         issue: (tenant, which) => tenantDb(env, tenant).digestIssue(which),
         search: (tenant, asked) => tenantDb(env, tenant).searchArticles(asked),
         read: (tenant, issue) => tenantDb(env, tenant).recordMcpReading(issue),
@@ -408,7 +412,7 @@ const hosted = {
         // The OAUTH_LIMIT binding (wrangler.hosted.toml), counted per Cloudflare location; a Worker
         // without it, as in a test, is not limited.
         limit: async (key) => (env[OAUTH_LIMIT] ? (await env[OAUTH_LIMIT].limit({ key })).success : true),
-        language: tenantLanguage,
+        language: tenantInterfaceLanguage,
         log: (what, fields) => console.log(what, fields),
       },
       // The feedback link in the site bar of a page a signed-in reader gets, in the catalog the
@@ -416,16 +420,16 @@ const hosted = {
       // (hosted_feedback.js).
       timeZone: tenantTimeZone,
       feedback: async (response, { tenant, email, url, at }) =>
-        injectFeedback(response, { tag: await tenantLanguage(tenant), email, url, at, timeZone: await tenantTimeZone(tenant) }),
+        injectFeedback(response, { tag: await tenantInterfaceLanguage(tenant), email, url, at, timeZone: await tenantTimeZone(tenant) }),
       pendingPage: async (request, tenant, formToken) =>
-        pendingPage({ tag: await tenantLanguage(tenant), row: await registry().tenant(tenant), formToken }),
+        pendingPage({ tag: await tenantInterfaceLanguage(tenant), row: await registry().tenant(tenant), formToken }),
       account: {
         redeem: (codeHash, purpose) => registry().redeemAccountLink(codeHash, purpose),
         exportDump: (tenant) => tenantDb(env, tenant).exportDump(),
-        language: tenantLanguage,
+        language: tenantInterfaceLanguage,
         // The mail that the grace period has started goes to the address that confirmed it.
         deletionStarted: async ({ tenant, email, row }) => {
-          const tag = await tenantLanguage(tenant);
+          const tag = await tenantInterfaceLanguage(tenant);
           return send((domain) => deletionMail({ to: email, tag, domain, row }), { kind: "deletion_pending", tenant });
         },
         waitUntil: (promise) => ctx.waitUntil(promise),
@@ -578,7 +582,7 @@ async function settleDeletions(registry) {
     erase: eraseTenant,
     tenant: (tenant) => registry.tenant(tenant),
     members: (tenant) => registry.members(tenant),
-    language: tenantLanguage,
+    language: tenantInterfaceLanguage,
     send: accountMailer((post) => alerts.push(post)),
     reminded: (tenant) => registry.deletionReminded(tenant),
   };

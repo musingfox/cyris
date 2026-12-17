@@ -19,6 +19,7 @@ from cyris.config import (
     AppConfig,
     DigestConfig,
     GeneralConfig,
+    InterfaceConfig,
     LLMProviderConfig,
     NotifyConfig,
     RoutingConfig,
@@ -36,9 +37,15 @@ TABLES = {
     "notify": NotifyConfig,
     "llm_provider": LLMProviderConfig,
     "digest": DigestConfig,
+    "interface": InterfaceConfig,
     "routing": RoutingConfig,
     "vote_similarity": VoteSimilarityConfig,
 }
+
+# The tables a home can leave unbuilt: `interface` holds only optional keys, so it is always built.
+REQUIRED_TABLES = tuple(
+    table for table in TABLES if any(key.startswith(f"{table}.") for key in REQUIRED_KEYS)
+)
 
 
 def _table_values(table: str) -> dict:
@@ -55,11 +62,12 @@ def test_every_runtime_setting_is_required_unless_it_is_optional(key):
     assert TABLES[table].model_fields[field].is_required() is (key not in OPTIONAL_SETTINGS)
 
 
-def test_the_optional_exceptions_are_the_default_mode_no_other_addresses_and_the_ingest_window():
+def test_the_optional_exceptions_are_the_default_mode_the_addresses_the_window_and_the_interface():
     assert OPTIONAL_SETTINGS == {
         "llm_provider.reasoning_effort": "default",
         "general.ingest_window_days": 8,
         "notify.own_addresses": "",
+        "interface.language": "",
     }
 
 
@@ -85,7 +93,7 @@ def test_an_app_config_needs_every_settings_table():
         AppConfig.model_validate({})
 
     locations = {err["loc"][0] for err in exc.value.errors()}
-    assert set(TABLES) <= locations
+    assert set(REQUIRED_TABLES) <= locations
 
 
 def test_a_store_missing_one_key_leaves_only_that_table_unbuilt(tmp_path):
@@ -119,7 +127,8 @@ def test_an_empty_d1_leaves_every_settings_table_unbuilt(tmp_path, empty_d1):
 
     cfg = load_effective_config(empty_d1, tmp_path / "sources.yaml")
 
-    assert [getattr(cfg.app, table) for table in TABLES] == [None] * len(TABLES)
+    assert [getattr(cfg.app, table) for table in REQUIRED_TABLES] == [None] * len(REQUIRED_TABLES)
+    assert cfg.app.interface.language == ""
     assert cfg.missing_settings == sorted(REQUIRED_KEYS)
 
 

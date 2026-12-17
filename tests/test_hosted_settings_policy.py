@@ -63,6 +63,11 @@ def test_a_value_the_page_refuses_is_one_the_run_refuses_or_no_tenant_writes(cas
         assert key in GRADE_D_KEYS or key in POLICY["operator_keys"]
     elif reason == "unknown_key":
         assert key not in GRADE_D_KEYS and key not in POLICY["operator_keys"]
+    elif reason == "language_tag":
+        # The container keeps any string as the interface language and words an unknown tag in
+        # English, so a stored value never stops a run; the page's rule is the tighter (ADR-0102).
+        assert key in POLICY["writable_settings"]
+        assert isinstance(case["value"], str)
     else:
         assert key in POLICY["writable_settings"]
         assert not _runs_on(key, case["value"])

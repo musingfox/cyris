@@ -181,7 +181,9 @@ def _shows(html: str, text: str) -> bool:
 
 
 def _digest(language: str, tmp_path, **overrides) -> str:
-    return HtmlDigestWriter(tmp_path).render(_content(language, **overrides), raw_page=True)
+    return HtmlDigestWriter(tmp_path, interface_language=language).render(
+        _content(language, **overrides), raw_page=True
+    )
 
 
 # ---- the digest page --------------------------------------------------------------------
@@ -274,8 +276,8 @@ def test_an_empty_issue_says_so_and_links_its_raw_page_inside_the_sentence(
         tracked_topics=[],
     )
 
-    html = HtmlDigestWriter(tmp_path).render(content, raw_page=True)
-    alone = HtmlDigestWriter(tmp_path).render(content, raw_page=False)
+    html = HtmlDigestWriter(tmp_path, interface_language=language).render(content, raw_page=True)
+    alone = HtmlDigestWriter(tmp_path, interface_language=language).render(content, raw_page=False)
 
     link = {"link": ("a", {"href": "2026-01-02-morning-raw.html"})}
     assert t("issue.empty_raw", elements=link) in html
@@ -284,7 +286,9 @@ def test_an_empty_issue_says_so_and_links_its_raw_page_inside_the_sentence(
 
 @pytest.mark.parametrize("language", LANGUAGES)
 def test_a_degraded_issue_is_noted_in_its_language(language, tmp_path) -> None:
-    html = HtmlDigestWriter(tmp_path).render(_content(language), degraded=True)
+    html = HtmlDigestWriter(tmp_path, interface_language=language).render(
+        _content(language), degraded=True
+    )
 
     assert str(escape(translator(language)("issue.degraded"))) in html
 
@@ -296,11 +300,15 @@ def test_an_issue_stored_with_no_language_is_worded_in_the_current_setting(tmp_p
     assert "專題" in html
 
 
-def test_a_rerender_under_another_setting_keeps_the_issues_language(tmp_path) -> None:
-    html = HtmlDigestWriter(tmp_path, language="en").render(_content("zh-Hant"))
+def test_a_rerender_under_another_interface_language_rewords_the_chrome_and_keeps_the_content(
+    tmp_path,
+) -> None:
+    html = HtmlDigestWriter(tmp_path, language="zh-Hant", interface_language="en").render(
+        _content("zh-Hant")
+    )
 
-    assert _html_lang(html) == "zh-Hant"
-    assert _english_words(html) == set()
+    assert _html_lang(html) == "en"
+    assert 'lang="zh-Hant"' in html
 
 
 # ---- the raw page ----------------------------------------------------------------------
@@ -313,9 +321,9 @@ def _raw(language: str, tmp_path, current: str = "en") -> str:
         _article("待定的文章" if zh else "Held", "來源甲" if zh else "A", ArticleState.PENDING),
         _article("略過的文章" if zh else "Cut", "來源乙" if zh else "B", ArticleState.REJECTED),
     ]
-    return HtmlDigestWriter(tmp_path, language=current).render_raw(
-        "2026-01-02", "evening", articles, language, started_at=STARTED
-    )
+    return HtmlDigestWriter(
+        tmp_path, language=current, interface_language=language or current
+    ).render_raw("2026-01-02", "evening", articles, language, started_at=STARTED)
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

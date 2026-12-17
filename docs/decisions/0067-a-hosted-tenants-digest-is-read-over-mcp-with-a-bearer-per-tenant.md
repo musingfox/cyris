@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant's digest is read over MCP, with one bearer token per tenant
 
+> **Superseded in part by [ADR-0102](0102-the-interface-has-its-own-language-setting.md):** the wording of `/mcp` tools and layers follows the tenant's `interface.language`, else its `digest.output_language`; an issue's own text stays in the language it was made in. The rest of this record stands.
+
 > Superseded in part by [ADR-0077](0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)
 > (2026-12-08). `get_digest` is no longer a call that writes nothing: when it answers an issue it
 > leaves one row of channel `mcp` in the tenant's `reading_views`.
