@@ -26,7 +26,7 @@
     border: 1px solid #8e918f;
     border-radius: var(--r-tag);
     font-family: 'Google Sans', var(--font-sans);
-    font-size: 14px;
+    font-size: calc(14px * var(--type-scale, 1));
     font-weight: 500;
     line-height: 20px;
     letter-spacing: 0;

@@ -33,8 +33,8 @@ allowed so long as it travels with it.
 Made with fontTools (`instancer`, then `subset`): the variable font fixed at `wght=500` (Medium),
 `opsz=18`, `GRAD=0`; Basic Latin U+0020–007E; layout features `kern liga calt ccmp locl mark mkmk`; name
 records 2, 4 and 6 set to Medium; written as WOFF2. SHA-256:
-`1b8565caea06c46f2be5075c1ed1d1173a6b30f88dbb2e39fe6da17973d7f869`. The label is Latin in every catalog,
-since the Traditional Chinese settings page keeps the English phrase.
+`1b8565caea06c46f2be5075c1ed1d1173a6b30f88dbb2e39fe6da17973d7f869`. The Traditional Chinese label's Chinese
+characters are outside the subset and draw in the system faces; its `Google` draws in this one.
 
 The G, `../google-g.png`, is not a font: it is Google's official artwork, the 80×80 crop at (40, 40) of
 `Android + Web/PNG @4x/Dark/Theme=Dark, Show text=No, Shape=Square, Platform=Android+Web@4x.png` in

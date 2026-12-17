@@ -51,13 +51,11 @@ def test_a_google_button_says_a_phrase_the_guidelines_allow(key: str) -> None:
     assert json.loads((LOCALES / "en.json").read_text("utf-8"))[key] in ALLOWED
 
 
-def test_the_settings_button_keeps_the_english_phrase_in_zh_hant() -> None:
-    # The sign-in pages are English only. Google Sans has no Traditional Chinese glyphs, and the
-    # guidelines and assets give no wording for it, so the settings page keeps the English phrase,
-    # as the catalog's other strings quote it.
+def test_the_settings_button_uses_googles_own_wording_in_zh_hant() -> None:
+    # The wording the guidelines' Traditional Chinese page gives (branding-guidelines?hl=zh-tw).
     zh = json.loads((LOCALES / "zh-Hant.json").read_text("utf-8"))["account.google_link"]
 
-    assert zh["text"] in ALLOWED
+    assert zh["text"] == "使用 Google 帳戶繼續"
     assert zh["source"] in ALLOWED
 
 
@@ -89,7 +87,7 @@ def test_the_button_is_the_guidelines_dark_style_at_40px() -> None:
     assert button["color"] == "#e3e3e3"
     assert button["border"] == "1px solid #8e918f"
     assert button["height"] == "40px"
-    assert button["font-size"] == "14px"
+    assert button["font-size"] == "calc(14px * var(--type-scale, 1))"
     assert button["line-height"] == "20px"
     assert button["font-weight"] == "500"
     assert button["font-family"].startswith("'Google Sans'")
