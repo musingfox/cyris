@@ -13,9 +13,29 @@
 //   GET  /logout           the sign-out button
 //   POST /logout           ends the session
 //
+// With the Worker's Google client set (`googleClient`), a reader may also sign in with Google, bound
+// to their address through a mailed link (docs/decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md):
+//
+//   POST /login/google     from /login: sends the reader to Google, to sign in with the Google
+//                          account a link bound
+//   POST /login/confirm with provider=google
+//                          from the link's page: sends the reader to Google without spending the
+//                          link, which the callback spends, binding the account to its address
+//   GET  /login/google/callback
+//                          where Google sends the reader back: from /login, opens the session and
+//                          returns to P; from a link's page, names the link's address and asks
+//                          whether to link the account to it
+//   POST /login/google/link
+//                          the answer to that question: links the account and spends the link, or
+//                          declines, spending and binding nothing
+//
+// Without it the confirm page and /login show no Google button, and both Google paths are the
+// fixed 404 any path no route serves gets.
+//
 // The token travels in the link's fragment and then in a POST body, never in a URL a server or
 // a log sees, and the confirm page asks for a press: a mail scanner that opens the link spends
-// nothing. Every string a reader sees is a key of src/cyris/locales/en.json (ADR-0027).
+// nothing. On the way through Google it waits in the flow's own cookie, never in a URL either.
+// Every string a reader sees is a key of src/cyris/locales/en.json (ADR-0027).
 
 import EN from "../../../src/cyris/locales/en.json";
 import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/messageformat.js";
@@ -34,12 +54,17 @@ import {
   isToken,
   newToken,
   normalEmail,
+  sameText,
   sessionCookie,
   sessionToken,
   tokenHash,
 } from "./hosted_session.js";
 
-export const LOGIN_PATHS = new Set(["/login", "/login/confirm", "/logout"]);
+const GOOGLE_PATH = "/login/google";
+const GOOGLE_CALLBACK_PATH = "/login/google/callback";
+const GOOGLE_LINK_PATH = "/login/google/link";
+const GOOGLE_PATHS = new Set([GOOGLE_PATH, GOOGLE_CALLBACK_PATH, GOOGLE_LINK_PATH]);
+export const LOGIN_PATHS = new Set(["/login", "/login/confirm", "/logout", ...GOOGLE_PATHS]);
 // The OAuth consent page (hosted_oauth.js), which a sign-in it sent the reader to returns to.
 export const AUTHORIZE_PATH = "/authorize";
 
@@ -72,6 +97,161 @@ export function returnTo(next, origin, { authorize = false } = {}) {
   const { pathname } = new URL(returnPath(next, origin), origin);
   const page = pathname === SHARED_PAGE || pathname === ONBOARDING_PAGE || isSitePath(pathname) || (authorize && pathname === AUTHORIZE_PATH);
   return page ? pathname : "/";
+}
+
+// The Google sign-in's OAuth client, the hosted Worker's own secrets (grade C): `scripts/hosted.sh
+// secrets` sets them, never SECRETS in index.js, and no container is handed them (ADR-0103).
+export const GOOGLE_SECRETS = ["CYRIS_HOSTED_GOOGLE_CLIENT_ID", "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET"];
+
+// What handleLogin's `google` takes: the client, the callback on the reader host `domain` that the
+// client registers, and `fetch`, the call to Google's token endpoint, which a test fakes. Null unless
+// both secrets are set, which leaves every page and path as it was without them.
+export function googleClient(env, { domain, fetch }) {
+  const [id, secret] = GOOGLE_SECRETS.map((name) => env[name]);
+  if (!id || !secret || !domain) return null;
+  return { id, secret, redirectUri: `https://${domain}${GOOGLE_CALLBACK_PATH}`, fetch };
+}
+
+// Google's OpenID Connect endpoints and the issuers its ID tokens name
+// (https://developers.google.com/identity/openid-connect/openid-connect).
+const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const GOOGLE_ORIGIN = new URL(GOOGLE_AUTH_URL).origin;
+const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
+// The provider an identity row of the registry names.
+const GOOGLE = "google";
+
+// The flow's cookie: `state`, the PKCE verifier, the page to return to and, from a link's page, the
+// link's own token, until Google sends the reader back. `__Host-`, as the session's is, so it is
+// this host's alone; Lax, since Google's answer is a top-level navigation from another site.
+const GOOGLE_COOKIE = "__Host-google_sign_in";
+// How long a reader has at Google to choose an account.
+// grade A: choosing an account takes a minute, and a link's token in the cookie should not outlive
+// the detour by much (ADR-0103).
+const GOOGLE_FLOW_TTL_MS = 10 * 60 * 1000;
+const GOOGLE_COOKIE_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
+const googleCookie = (value) => `${GOOGLE_COOKIE}=${value}; Max-Age=${GOOGLE_FLOW_TTL_MS / 1000}; ${GOOGLE_COOKIE_ATTRIBUTES}`;
+const clearedGoogleCookie = () => `${GOOGLE_COOKIE}=; Max-Age=0; ${GOOGLE_COOKIE_ATTRIBUTES}`;
+
+// The confirm step's cookie (ADR-0103): the link's raw token, Google's subject and the page to return
+// to, from Google's answer until the reader links or declines, as long as the flow's. Unlike the
+// flow's, what it carries was checked here, at Google's answer, so it is sealed: an HMAC keyed with
+// the Worker's Google client secret, so no reader can write one with another subject or link in it.
+// The secret is also sent to Google's token endpoint and shown to the Google Cloud project's members,
+// so whoever holds it could seal one too; ADR-0103 weighs that.
+const LINK_COOKIE = "__Host-google_link";
+const linkCookie = (value) => `${LINK_COOKIE}=${value}; Max-Age=${GOOGLE_FLOW_TTL_MS / 1000}; ${GOOGLE_COOKIE_ATTRIBUTES}`;
+const clearedLinkCookie = () => `${LINK_COOKIE}=; Max-Age=0; ${GOOGLE_COOKIE_ATTRIBUTES}`;
+
+const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const unbase64url = (text) => atob(text.replaceAll("-", "+").replaceAll("_", "/"));
+
+// The flow the request's cookie carries, `{state, verifier, next, token}`, `token` absent when the
+// flow began at /login, or null for none or one of the wrong shape. Each value is checked as the
+// start made it, so a cookie a reader wrote in their own browser can carry nothing else.
+function googleFlow(request) {
+  for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
+    const [name, ...value] = part.trim().split("=");
+    if (name !== GOOGLE_COOKIE) continue;
+    try {
+      const flow = JSON.parse(unbase64url(value.join("=")));
+      const shaped = isToken(flow.state) && isToken(flow.verifier) && typeof flow.next === "string" && (flow.token === undefined || isToken(flow.token));
+      return shaped ? flow : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// The seal of a confirm cookie's `payload`, as hex, under a label of its own.
+async function linkSeal(google, payload) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(google.secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`google link\u0000${payload}`));
+  return [...new Uint8Array(mac)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The confirm cookie for `pending`, `{id, token, subject, next, expires}`: `id` a random value the
+// confirm page's form carries too, `expires` in milliseconds.
+async function pendingLinkCookie(google, pending) {
+  const payload = base64url(new TextEncoder().encode(JSON.stringify(pending)));
+  return linkCookie(`${payload}.${await linkSeal(google, payload)}`);
+}
+
+// The pending link the request's confirm cookie carries, or null for none, one whose seal is not
+// this Worker's, one of the wrong shape and one past its time.
+async function pendingLink(google, request, now) {
+  for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
+    const [name, ...value] = part.trim().split("=");
+    if (name !== LINK_COOKIE) continue;
+    const [payload = "", seal = "", ...rest] = value.join("=").split(".");
+    if (rest.length || !payload || !sameText(seal, await linkSeal(google, payload))) return null;
+    try {
+      const pending = JSON.parse(unbase64url(payload));
+      const shaped =
+        isToken(pending.id) && isToken(pending.token) && typeof pending.subject === "string" && pending.subject && typeof pending.next === "string";
+      return shaped && pending.expires > now.getTime() ? pending : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// Sends the reader to Google: a fresh `state` and PKCE verifier (S256) in the flow's cookie with
+// `next` and, from a link's page, the link's raw token, never its hash: the registry keeps only
+// hashes so that its rows open nothing, and a hash taken back from a cookie would make them
+// credentials again. The callback hashes the token itself.
+async function startGoogle(google, next, token) {
+  const flow = { state: newToken(), verifier: newToken(), next, ...(token ? { token } : {}) };
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(flow.verifier));
+  const query = new URLSearchParams({
+    client_id: google.id,
+    redirect_uri: google.redirectUri,
+    response_type: "code",
+    scope: "openid email",
+    state: flow.state,
+    code_challenge: base64url(new Uint8Array(digest)),
+    code_challenge_method: "S256",
+    prompt: "select_account",
+  });
+  return redirect(`${GOOGLE_AUTH_URL}?${query}`, googleCookie(base64url(new TextEncoder().encode(JSON.stringify(flow)))));
+}
+
+// The Google subject the authorization `code` stands for, or null when the exchange fails or its ID
+// token is refused: another issuer, another client's audience, past its expiry, or no subject.
+// WHY no signature check: the ID token comes straight from Google's token endpoint, over HTTPS,
+// in answer to a request this Worker authenticated with its client secret, and Google's OpenID
+// Connect guide says such a token can be trusted without validating it
+// (https://developers.google.com/identity/openid-connect/openid-connect, "Obtain user information
+// from the ID token"). Its email is not read: the address is the mailed link's (ADR-0103).
+async function googleSubject(google, code, verifier, now) {
+  try {
+    const response = await google.fetch(GOOGLE_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: google.id,
+        client_secret: google.secret,
+        redirect_uri: google.redirectUri,
+        grant_type: "authorization_code",
+        code_verifier: verifier,
+      }).toString(),
+    });
+    if (!response.ok) {
+      console.error("google sign-in: the token exchange was refused:", response.status);
+      return null;
+    }
+    const { id_token: idToken } = await response.json();
+    const claims = JSON.parse(new TextDecoder().decode(Uint8Array.from(unbase64url(String(idToken).split(".")[1] ?? ""), (c) => c.charCodeAt(0))));
+    const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!GOOGLE_ISSUERS.has(claims.iss) || !audience.includes(google.id) || !(claims.exp * 1000 > now.getTime())) return null;
+    return typeof claims.sub === "string" && claims.sub ? claims.sub : null;
+  } catch (error) {
+    console.error("google sign-in: the token exchange failed:", String(error?.name ?? "unknown error"));
+    return null;
+  }
 }
 
 // `next` as a query string, for a page other than `/`.
@@ -143,7 +323,7 @@ export function createSignIn({ issue, mail, from, domain, alert, authorize = fal
 // font: the page's policy loads nothing from another site, so it keeps the system faces. The OAuth
 // consent page (hosted_oauth.js) is the same card.
 export const STYLE =
-  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
+  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
   "--glow-primary:0 0 28px -8px color-mix(in srgb, var(--accent) 50%, transparent);--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
   "--font-sans:system-ui,-apple-system,sans-serif;--font-mono:ui-monospace,monospace}" +
@@ -155,6 +335,8 @@ export const STYLE =
   "input{width:100%;height:48px;padding:0 16px;margin-bottom:16px;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--r-field);font:inherit}" +
   "input:focus{border-color:var(--accent)}" +
   "button{height:46px;padding:0 24px;background:var(--accent);color:var(--bg);border:1px solid var(--accent);border-radius:var(--r-tag);font:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;box-shadow:var(--glow-primary)}" +
+  "button.secondary{background:color-mix(in srgb, var(--surface-2) 75%, transparent);color:var(--text-dim);border-color:var(--border-strong);box-shadow:none}" +
+  "button.secondary:hover{color:var(--text)}form+form,.note{margin-top:16px}" +
   "a{color:var(--accent)}.legal{margin:24px 0 0;font-size:13px}";
 
 // Moves the link's token from the fragment into the form, then drops the fragment from the
@@ -169,14 +351,16 @@ const sha256Base64 = async (text) =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
 let confirmHash;
 
-// The one script any sign-in page runs is CONFIRM_SCRIPT, allowed by its hash.
-async function pagePolicy() {
+// The one script any sign-in page runs is CONFIRM_SCRIPT, allowed by its hash. A page with a form
+// that leads to Google also lets a form reach Google: a browser holds the redirect after a form's
+// POST to form-action too.
+async function pagePolicy({ google = false } = {}) {
   confirmHash ??= sha256Base64(CONFIRM_SCRIPT);
   return [
     "default-src 'none'",
     `script-src 'sha256-${await confirmHash}'`,
     "style-src 'unsafe-inline'",
-    "form-action 'self'",
+    google ? `form-action 'self' ${GOOGLE_ORIGIN}` : "form-action 'self'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
   ].join("; ");
@@ -193,7 +377,7 @@ const legalLinks = () =>
 // a form with `Origin: null` (Fetch, "append a request `Origin` header") and crossSite refuses it.
 // `same-origin` sends this origin to this site and still no referrer anywhere else; a form has no
 // `referrerpolicy` attribute, so the page declares it for itself.
-async function page(title, body, { status = 200, script = "", cookie } = {}) {
+async function page(title, body, { status = 200, script = "", cookie = [], google = false } = {}) {
   const html =
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
     '<meta name="referrer" content="same-origin">' +
@@ -203,16 +387,16 @@ async function page(title, body, { status = 200, script = "", cookie } = {}) {
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
-    "Content-Security-Policy": await pagePolicy(),
+    "Content-Security-Policy": await pagePolicy({ google }),
     ...PRIVATE_HEADERS,
   });
-  if (cookie) headers.append("Set-Cookie", cookie);
+  for (const each of [cookie].flat()) if (each) headers.append("Set-Cookie", each);
   return new Response(html, { status, headers });
 }
 
-function redirect(location, cookie) {
+function redirect(location, ...cookies) {
   const headers = new Headers({ Location: location, "Cache-Control": "no-store", ...PRIVATE_HEADERS });
-  if (cookie) headers.append("Set-Cookie", cookie);
+  for (const cookie of cookies) headers.append("Set-Cookie", cookie);
   return new Response(null, { status: 303, headers });
 }
 
@@ -223,6 +407,43 @@ const askForm = (next = "/") =>
   `<button type="submit">${escape(t("sign_in.send"))}</button></form>`;
 
 const askAgain = () => `<p><a href="/login">${escape(t("sign_in.ask_again"))}</a></p>`;
+
+// The Google button under /login's form, with the page to return to.
+const googleForm = (next = "/") =>
+  `<form method="post" action="${GOOGLE_PATH}">` +
+  nextField(next) +
+  `<button type="submit" class="secondary">${escape(t("sign_in.google"))}</button></form>`;
+
+// /login's page: the form that asks for a link, and the Google button when the Worker has a client.
+const loginPage = (next, google, options = {}) =>
+  page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next)}${google ? googleForm(next) : ""}`, { ...options, google: Boolean(google) });
+
+const failedPage = (cookie) =>
+  page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400, cookie });
+
+// The confirm step: the address the link was mailed to, which the Google account will be bound to,
+// so a reader who opened someone else's link, forwarded or sent to trick them, sees it is not
+// theirs before their account is tied to it for good (ADR-0103). Its form names `binding`, the id of
+// the sealed binding it was drawn for: a browser holds one confirm cookie, so a page drawn before
+// another link's confirm replaced it must not link the account to that other link's address.
+const linkConfirmPage = (email, binding, cookies) =>
+  page(
+    t("sign_in.google_link_title"),
+    `<p>${escape(t("sign_in.google_link", { address: email }))}</p>` +
+      `<form method="post" action="${GOOGLE_LINK_PATH}"><input type="hidden" name="binding" value="${escape(binding)}">` +
+      `<button type="submit" name="decision" value="link">${escape(t("sign_in.google_link_confirm"))}</button> ` +
+      `<button type="submit" name="decision" value="decline" class="secondary">${escape(t("sign_in.google_link_decline"))}</button></form>`,
+    { cookie: cookies },
+  );
+
+// A confirm page whose binding a later one in the same browser replaced: nothing is linked, and the
+// later page's binding is left as it is.
+const replacedLinkPage = () =>
+  page(t("sign_in.google_link_title"), `<p>${escape(t("sign_in.google_link_replaced"))}</p>${askAgain()}`, { status: 409 });
+
+// A Google account already bound to another address: the link is unspent, and its own Sign in works.
+const boundElsewherePage = (cookie) =>
+  page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.google_bound_elsewhere"))}</p>${askAgain()}`, { status: 409, cookie });
 
 const refused = () =>
   new Response(JSON.stringify({ error: "a sign-in form is sent from this site" }), {
@@ -239,20 +460,42 @@ async function formOf(request) {
   }
 }
 
-// Answers a request on one of LOGIN_PATHS. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
-// `redeem(codeHash, sessionHash)` (the registry's `redeemSignIn`), `endSession(sessionHash)`, and
-// `authorize`, whether the Worker has OAuth, so a sign-in may return to the consent page.
-export async function handleLogin(request, deps) {
+// Answers a request on one of LOGIN_PATHS, or null, the fixed 404, for a Google path while the
+// Worker has no Google client. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
+// `redeem(codeHash, sessionHash, {identity})` (the registry's `redeemSignIn`),
+// `identitySignIn(identity, sessionHash)` and `signInLink(codeHash, {identity})` (the registry's),
+// `endSession(sessionHash)`, `authorize`,
+// whether the Worker has OAuth, so a sign-in may return to the consent page, and `google`,
+// `googleClient`'s, or null.
+export async function handleLogin(request, deps, { now = new Date() } = {}) {
   const url = new URL(request.url);
   const path = url.pathname;
+  const google = deps.google ?? null;
+  if (!google && GOOGLE_PATHS.has(path)) return null;
   const pages = { authorize: deps.authorize === true };
   const next = returnTo(url.searchParams.get("next"), url.origin, pages);
   const method = request.method === "HEAD" ? "GET" : request.method;
   if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm(), { status: 405 });
   if (method === "POST" && crossSite(request)) return refused();
 
+  if (path === GOOGLE_PATH) {
+    if (method !== "POST") return loginPage(next, google, { status: 405 });
+    return startGoogle(google, returnTo((await formOf(request)).get("next"), url.origin, pages));
+  }
+
+  if (path === GOOGLE_CALLBACK_PATH) {
+    // Not HEAD either: the callback spends Google's one-time code, which only a navigation may do.
+    if (request.method !== "GET") return loginPage(next, google, { status: 405 });
+    return googleCallback(request, url, deps, google, pages, now);
+  }
+
+  if (path === GOOGLE_LINK_PATH) {
+    if (method !== "POST") return loginPage(next, google, { status: 405 });
+    return googleLink(request, url, deps, google, pages, now);
+  }
+
   if (path === "/login") {
-    if (method === "GET") return page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next)}`);
+    if (method === "GET") return loginPage(next, google);
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are
     // the same for an address on the list and one off it.
     const form = await formOf(request);
@@ -266,22 +509,31 @@ export async function handleLogin(request, deps) {
 
   if (path === "/login/confirm") {
     if (method === "GET") {
+      // With Google, the form's second button sends the same token there instead of spending it.
+      const withGoogle = google
+        ? ` <button type="submit" name="provider" value="${GOOGLE}" class="secondary">${escape(t("sign_in.google"))}</button>` +
+          `<p class="note">${escape(t("sign_in.google_bind"))}</p>`
+        : "";
       const body =
         `<form id="confirm" method="post" action="/login/confirm" hidden><input id="token" name="token" type="hidden">` +
         nextField(next) +
         `<button type="submit">${escape(t("sign_in.confirm"))}</button>` +
+        withGoogle +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
         `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;
-      return page(t("sign_in.confirm_title"), body, { script: CONFIRM_SCRIPT });
+      return page(t("sign_in.confirm_title"), body, { script: CONFIRM_SCRIPT, google: Boolean(google) });
     }
     const form = await formOf(request);
     const token = form.get("token");
+    const back = returnTo(form.get("next"), url.origin, pages);
+    // A link that would open nothing fails here, before the reader is sent through Google for it.
+    if (google && form.get("provider") === GOOGLE) {
+      return isToken(token) && (await deps.signInLink(await tokenHash(token))) ? startGoogle(google, back, token) : failedPage();
+    }
     const session = newToken();
     const redeemed = isToken(token) ? await deps.redeem(await tokenHash(token), await tokenHash(session)) : null;
-    if (!redeemed) {
-      return page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400 });
-    }
-    return redirect(returnTo(form.get("next"), url.origin, pages), sessionCookie(session));
+    if (!redeemed) return failedPage();
+    return redirect(back, sessionCookie(session));
   }
 
   // /logout
@@ -292,4 +544,66 @@ export async function handleLogin(request, deps) {
   const token = sessionToken(request);
   if (token) await deps.endSession(await tokenHash(token));
   return redirect("/login", clearedSessionCookie());
+}
+
+// Where Google sends the reader back. Refused unless its `state` is the flow cookie's; a reader who
+// declined at Google is shown the sign-in page again. From a link's page, an account bound to the
+// link's address already is signed in by the link (`redeem`), one bound to another address is told
+// so, and any other is asked, on a page that names the address, whether to link it (`googleLink`):
+// nothing is spent or bound until the reader answers. From /login, the account is signed in by the
+// address a link bound it to (`identitySignIn`), which an account no link bound is told how to do
+// once. The flow's cookie is cleared whatever the answer.
+async function googleCallback(request, url, deps, google, pages, now) {
+  const cleared = clearedGoogleCookie();
+  const flow = googleFlow(request);
+  const state = url.searchParams.get("state") ?? "";
+  if (!flow || !sameText(state, flow.state)) return failedPage(cleared);
+  if (url.searchParams.has("error")) return loginPage(returnTo(flow.next, url.origin, pages), google, { cookie: cleared });
+  const subject = await googleSubject(google, url.searchParams.get("code") ?? "", flow.verifier, now);
+  if (!subject) return failedPage(cleared);
+  const identity = { provider: GOOGLE, subject };
+  const session = newToken();
+  const sessionHash = await tokenHash(session);
+  if (flow.token) {
+    const codeHash = await tokenHash(flow.token);
+    const link = await deps.signInLink(codeHash, { identity });
+    if (link?.identity === "other") return boundElsewherePage(cleared);
+    if (link?.identity === "none") {
+      const pending = { id: newToken(), token: flow.token, subject, next: flow.next, expires: now.getTime() + GOOGLE_FLOW_TTL_MS };
+      return linkConfirmPage(link.email, pending.id, [cleared, await pendingLinkCookie(google, pending)]);
+    }
+    if (!link || !(await deps.redeem(codeHash, sessionHash, { identity }))) return failedPage(cleared);
+  } else if (!(await deps.identitySignIn(identity, sessionHash))) {
+    const body = `<p>${escape(t("sign_in.google_unbound"))}</p>${askForm(returnTo(flow.next, url.origin, pages))}`;
+    return page(t("sign_in.google_unbound_title"), body, { status: 403, cookie: cleared });
+  }
+  return redirect(returnTo(flow.next, url.origin, pages), sessionCookie(session), cleared);
+}
+
+// The reader's answer on the confirm page. A decline spends and binds nothing, whatever the cookie
+// holds, and clears the cookie of the binding its page was drawn for, so this browser cannot link
+// that binding later. To link, the confirm cookie must be this Worker's seal and still in time, and
+// the binding the form names must be the cookie's, else nothing is linked and a later page's cookie
+// is kept; the link is asked again, so one spent since, or an account bound elsewhere since, is
+// refused, and a confirm posted a second time finds its link spent. The confirm cookie is cleared
+// whatever else the answer is.
+async function googleLink(request, url, deps, google, pages, now) {
+  const cleared = clearedLinkCookie();
+  const form = await formOf(request);
+  const pending = await pendingLink(google, request, now);
+  const drawnFor = pending && sameText(form.get("binding") ?? "", pending.id);
+  if (form.get("decision") !== "link") {
+    // A decline on a page a later one replaced leaves that later page's binding to it.
+    const cookie = pending && !drawnFor ? [] : cleared;
+    return page(t("sign_in.google_declined_title"), `<p>${escape(t("sign_in.google_declined"))}</p>${askAgain()}`, { cookie });
+  }
+  if (!pending) return failedPage(cleared);
+  if (!drawnFor) return replacedLinkPage();
+  const identity = { provider: GOOGLE, subject: pending.subject };
+  const codeHash = await tokenHash(pending.token);
+  const link = await deps.signInLink(codeHash, { identity });
+  if (link?.identity === "other") return boundElsewherePage(cleared);
+  const session = newToken();
+  if (!link || !(await deps.redeem(codeHash, await tokenHash(session), { identity }))) return failedPage(cleared);
+  return redirect(returnTo(pending.next, url.origin, pages), sessionCookie(session), cleared);
 }

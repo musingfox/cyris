@@ -5,8 +5,9 @@
 //
 // It serves the operator's routes behind Access, each tenant's pages to that tenant's signed-in
 // readers, and the sign-in that mails them a link (hosted_router.js, hosted_site.js,
-// hosted_login.js, ADR-0033), whose first use by an address invited with no tenant makes that
-// reader's tenant and sends them through the onboarding wizard (hosted_onboarding.js, ADR-0064),
+// hosted_login.js, ADR-0033), or with Google once a mailed link bound it (ADR-0103), whose first
+// use by an address invited with no tenant makes that reader's tenant and sends them through the
+// onboarding wizard (hosted_onboarding.js, ADR-0064),
 // and runs the hourly tick for every tenant: each tenant's RSS poll
 // into its own buffer (tenant_buffer.js), then its run, queued in the registry, when one is due
 // by the registry's schedule (run_queue.js). Its email() handler takes each tenant's newsletters
@@ -34,7 +35,7 @@ import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { checkIssues } from "./hosted_issues.js";
 import { dailyReadingCopy } from "./hosted_reading_export.js";
-import { createSignIn } from "./hosted_login.js";
+import { createSignIn, googleClient } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
@@ -453,14 +454,23 @@ const hosted = {
         signIn,
         waitUntil: (promise) => ctx.waitUntil(promise),
         // The link's tenant, made now for an address invited with no tenant, is set up before the
-        // reader is sent on to it.
-        redeem: async (codeHash, sessionHash) => {
-          const redeemed = await registry().redeemSignIn(codeHash, sessionHash);
+        // reader is sent on to it; so is the tenant of a sign-in by Google alone, so a setup that
+        // failed is tried again whichever way the reader comes back (ADR-0103).
+        redeem: async (codeHash, sessionHash, options) => {
+          const redeemed = await registry().redeemSignIn(codeHash, sessionHash, options);
           if (redeemed) await setUpTenant(redeemed);
           return redeemed;
         },
+        identitySignIn: async (identity, sessionHash) => {
+          const opened = await registry().identitySignIn(identity, sessionHash);
+          if (opened) await setUpTenant(opened);
+          return opened;
+        },
+        signInLink: (codeHash, options) => registry().signInLink(codeHash, options),
         endSession: (sessionHash) => registry().endSession(sessionHash),
         authorize: oauth !== null,
+        // Google on the reader host, only while both of the Worker's Google secrets are set.
+        google: googleClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) }),
       },
     });
   },
