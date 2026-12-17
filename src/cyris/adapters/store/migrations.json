@@ -46,6 +46,17 @@
       "statements": [
         "UPDATE blind_labels SET title = (SELECT a.title FROM stored_articles a WHERE a.url = blind_labels.url), source_name = (SELECT a.source_name FROM stored_articles a WHERE a.url = blind_labels.url), content = (SELECT a.content FROM stored_articles a WHERE a.url = blind_labels.url) WHERE title IS NULL AND EXISTS (SELECT 1 FROM stored_articles a WHERE a.url = blind_labels.url)"
       ]
+    },
+    {
+      "_comment": "A hosted tenant's queued mail says why a run held it and which attachments it could not read, for the reader's Inbox (hosted_schema.sql). Only a tenant's object has `newsletters`, so on any other database the precondition does not hold and the step is recorded unrun. The mail store writes `skipped_attachments` only once the table has it, so a tenant whose earlier step failed still stores its mail (ADR-0107).",
+      "id": "0008_newsletters_held_reason",
+      "statements": ["ALTER TABLE newsletters ADD COLUMN held_reason TEXT"],
+      "requires": { "table": "newsletters", "column": "held_reason", "present": false }
+    },
+    {
+      "id": "0009_newsletters_skipped_attachments",
+      "statements": ["ALTER TABLE newsletters ADD COLUMN skipped_attachments TEXT"],
+      "requires": { "table": "newsletters", "column": "skipped_attachments", "present": false }
     }
   ]
 }

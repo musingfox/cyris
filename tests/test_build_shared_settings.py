@@ -235,6 +235,18 @@ def test_every_slot_the_inbox_script_fills_is_in_the_hosted_pages_mail_template(
         assert {slot for slot in slots if f" {slot}" not in template[1]} == set()
 
 
+def test_the_mail_template_says_why_a_held_forward_is_not_read_in_each_language(built) -> None:
+    """A forward a run held for want of its original sender gets one of two error notices on its
+    card (`static/inbox.js`, `noticeOf` in workers/app/src/hosted_inbox.js), each hidden until the
+    card shows it, in the page's own words."""
+    for tag, page in built["pages"].items():
+        template = re.search(r'<template id="mail-tpl">(.*?)</template>', page["html"], re.DOTALL)
+        for notice in ("attachment", "sender"):
+            text = escape(catalogs()[tag].texts[f"inbox.notice_{notice}"])
+            line = f'<p class="notice err" data-notice-{notice} hidden>{text}</p>'
+            assert line in template[1], (tag, notice)
+
+
 def test_the_account_terms_are_the_operators_commitments(tmp_path) -> None:
     """The grace period and the backups' stay the Account category states, and the newsletter
     hold and the support address the Inbox category states, are hosted_legal.json's."""

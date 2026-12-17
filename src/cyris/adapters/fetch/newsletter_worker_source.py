@@ -63,6 +63,15 @@ MAX_NEW_SOURCES_PER_RUN = 10
 # source (ADR-0034).
 UNMATCHED_HOLD_DAYS = 8
 
+# Why a run left a message queued, written with its `held_at` on a hosted tenant (`held_reason` in
+# adapters/store/hosted_schema.sql): the reader's own forward whose original sender it could not
+# read; a sender a cap, a failed write or a taken name left without its source; mail no source
+# matches and none is made for, a system sender's. The hosted Inbox shows a notice beside the first
+# alone (workers/app/src/hosted_inbox.js compares the same identifier). Stored, never shown.
+HOLD_UNREAD_FORWARD = "unread_forward"
+HOLD_SOURCE_NOT_MADE = "source_not_made"
+HOLD_UNMATCHED = "unmatched"
+
 _BRACKETED_ADDRESS = re.compile(r"<([^<>@\s]+@[^<>\s]+)>")
 _ADDRESS = re.compile(r"[\w.!#$%&'*+/=?^`{|}~-]+@[\w-]+(?:\.[\w-]+)+")
 _HTML_BREAK = re.compile(r"<(?:br|/p|/div|/tr|/li)\b[^>]*>", re.IGNORECASE)
@@ -200,11 +209,14 @@ def _match_address(address: str, sources: dict[str, SourceConfig]) -> SourceConf
 
 
 class _Filing(NamedTuple):
-    """Where one mail goes: its source or none, the forward its sender was read from, or kept."""
+    """Where one mail goes: its source or none, the forward its sender was read from, or kept.
+
+    `keep` is why a later run may yet file it (a `HOLD_*` reason), None for mail this run settles.
+    """
 
     source: SourceConfig | None
     forward: Forward | None = None
-    keep: bool = False
+    keep: str | None = None
 
 
 class CloudflareNewsletterSource:
@@ -240,8 +252,9 @@ class CloudflareNewsletterSource:
         arrived = self._arrived(item)
         return arrived is not None and self._now() - arrived < timedelta(days=UNMATCHED_HOLD_DAYS)
 
-    def _hold(self, ids: list[str]) -> None:
-        """Mark messages this run left queued; the KV queue has no such mark."""
+    def _hold(self, held: dict[str, str]) -> None:
+        """Mark messages this run left queued, each id with its `HOLD_*` reason; the KV queue has
+        no such mark."""
 
     def _source_cap(self) -> int | None:
         """How many newsletter sources this deployment may hold, or None for no cap."""
@@ -300,7 +313,7 @@ class CloudflareNewsletterSource:
             return self._new_source(item, address, sources, created)
         forward = read_forward(_plain_body(item), self._own)
         if forward is None:
-            return _Filing(None, keep=True)
+            return _Filing(None, keep=HOLD_UNREAD_FORWARD)
         found = _match_address(forward.sender, sources)
         if found is not None:
             return _Filing(found, forward)
@@ -323,10 +336,10 @@ class CloudflareNewsletterSource:
         if key in sources:
             # A row of that name whose `email_match` names another address, as a failed write.
             logger.info("Newsletter source not created, its name is taken: %s", key)
-            return _Filing(None, keep=True)
+            return _Filing(None, keep=HOLD_SOURCE_NOT_MADE)
         if len(created) >= MAX_NEW_SOURCES_PER_RUN:
             logger.info("Newsletter source not created, %d made this run: %s", len(created), key)
-            return _Filing(None, keep=True)
+            return _Filing(None, keep=HOLD_SOURCE_NOT_MADE)
         cap = self._source_cap()
         # A stopped source reads nothing, so it holds no place under the cap.
         held = sum(
@@ -336,7 +349,7 @@ class CloudflareNewsletterSource:
         )
         if cap is not None and held >= cap:
             logger.info("Newsletter source not created, %d newsletter sources held: %s", held, key)
-            return _Filing(None, keep=True)
+            return _Filing(None, keep=HOLD_SOURCE_NOT_MADE)
         source = SourceConfig(
             name=key,
             type=NEWSLETTER_SOURCE_TYPE,
@@ -351,9 +364,9 @@ class CloudflareNewsletterSource:
                 written = self._create_source(source)
             except Exception:  # noqa: BLE001 - a failed write keeps the mail for a later run
                 logger.warning("Newsletter source write failed: %s", key, exc_info=True)
-                return _Filing(None, keep=True)
+                return _Filing(None, keep=HOLD_SOURCE_NOT_MADE)
             if not written:
-                return _Filing(None, keep=True)
+                return _Filing(None, keep=HOLD_SOURCE_NOT_MADE)
             logger.info("Newsletter source created: %s", key)
         sources[key] = source
         created.append(key)
@@ -387,7 +400,7 @@ class CloudflareNewsletterSource:
 
         articles: list[Article] = []
         processed_ids: list[str] = []
-        held: set[str] = set()
+        held: dict[str, str] = {}
         # The run's own copy, which the sources this run creates join; the caller's stays as given.
         run_sources = dict(sources)
         created: list[str] = []
@@ -400,14 +413,14 @@ class CloudflareNewsletterSource:
                 source = filing.source
                 if filing.keep:
                     if item_id is not None and self._keeps(item):
-                        held.add(item_id)
+                        held[item_id] = filing.keep
                         logger.info("Newsletter kept for a later run: %s", item.get("from"))
                         continue
                     logger.info("Newsletter kept past its hold, acked: %s", item.get("from"))
                     continue
                 if source is None:
                     if item_id is not None and self._holds_unmatched(item):
-                        held.add(item_id)
+                        held[item_id] = HOLD_UNMATCHED
                         logger.info("Newsletter from unknown sender held: %s", item.get("from"))
                         continue
                     logger.info("Newsletter from unknown sender skipped: %s", item.get("from"))
@@ -441,7 +454,7 @@ class CloudflareNewsletterSource:
                 )
 
         self._processed = [item_id for item_id in processed_ids if item_id not in held]
-        self._hold(sorted(held))
+        self._hold(held)
         logger.info(
             "Pulled %d newsletter(s), produced %d article(s), held %d",
             len(queued),
@@ -497,7 +510,8 @@ class CloudflareNewsletterSource:
 
 # A hosted tenant's queue as the Worker's `GET /newsletters` answers it, oldest first, with when
 # each message arrived. `held_at` is written here and read by the Worker's store
-# (workers/app/src/tenant_inbound.js), which evicts the oldest held message when the queue is full.
+# (workers/app/src/tenant_inbound.js), which evicts the oldest held message when the queue is full;
+# `held_reason`, written with it, by the reader's Inbox (workers/app/src/hosted_inbox.js).
 TENANT_QUEUE_SQL = (
     'SELECT id, sender AS "from", subject, html, text, date, received_at FROM newsletters '
     "ORDER BY received_at, id"
@@ -520,7 +534,8 @@ class TenantNewsletterSource(CloudflareNewsletterSource):
     `UNMATCHED_HOLD_DAYS` from its arrival, so an issue that came before its source reaches the
     first run after it is added; an older one is acked. A held message is stamped `held_at`, and
     the Worker evicts the oldest stamped one when the queue is full, so held mail never crowds out
-    new mail.
+    new mail. Its `held_reason` (a `HOLD_*` value) is stamped with it, and the reader's Inbox says
+    why beside a forward whose sender could not be read.
 
     No link that can name its recipient becomes an article URL here (`recipient_links=False`):
     an ESP's "view in browser" link is the recipient's own copy and often carries a token that
@@ -553,24 +568,29 @@ class TenantNewsletterSource(CloudflareNewsletterSource):
 
         return hosted_policy()["max_newsletter_sources"]
 
-    def _hold(self, ids: list[str]) -> None:
-        """Stamp each message this run left queued, so the Worker may evict it before new mail.
+    def _hold(self, held: dict[str, str]) -> None:
+        """Stamp each message this run left queued, and why, so the Worker may evict it before new
+        mail and the reader's Inbox may say why a forward of theirs is not read.
 
         Only a message a run has seen and found no source for is evictable: without the stamp,
         mail no source matches would fill the queue's cap for its whole hold, and every later
-        issue would be dropped. A preview writes no stamp, as it deletes nothing.
+        issue would be dropped. The first run to hold a message writes both, and a later one
+        neither. A preview writes no stamp, as it deletes nothing.
         """
-        if not ids or not self._ack_enabled:
+        if not held or not self._ack_enabled:
             return
         stamp = self._now().astimezone(UTC).isoformat()
         try:
-            for start in range(0, len(ids), TENANT_ACK_CHUNK):
-                chunk = ids[start : start + TENANT_ACK_CHUNK]
-                marks = ", ".join("?" for _ in chunk)
-                self._d1.query(
-                    f"UPDATE newsletters SET held_at = ? WHERE held_at IS NULL AND id IN ({marks})",
-                    [stamp, *chunk],
-                )
+            for reason in sorted(set(held.values())):
+                ids = sorted(item_id for item_id, why in held.items() if why == reason)
+                for start in range(0, len(ids), TENANT_ACK_CHUNK):
+                    chunk = ids[start : start + TENANT_ACK_CHUNK]
+                    marks = ", ".join("?" for _ in chunk)
+                    self._d1.query(
+                        "UPDATE newsletters SET held_at = ?, held_reason = ? "
+                        f"WHERE held_at IS NULL AND id IN ({marks})",
+                        [stamp, reason, *chunk],
+                    )
         except Exception:  # noqa: BLE001 - a failed stamp only leaves mail unevictable
             logger.warning("Tenant newsletter hold stamp failed", exc_info=True)
 

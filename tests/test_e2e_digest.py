@@ -377,6 +377,12 @@ EXPECTED_D1 = [
     "INSERT OR IGNORE INTO schema_migrations",
     "UPDATE blind_labels SET title",
     "INSERT OR IGNORE INTO schema_migrations",
+    # The two newsletter-queue column steps read a table only a hosted tenant's object has:
+    # each reads its precondition, which does not hold here, and is recorded unrun.
+    "PRAGMA table_info",
+    "INSERT OR IGNORE INTO schema_migrations",
+    "PRAGMA table_info",
+    "INSERT OR IGNORE INTO schema_migrations",
     "SELECT settings",
     "SELECT sources",
     # An empty table: the run tracks no topic, so it embeds nothing.

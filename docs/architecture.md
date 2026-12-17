@@ -198,7 +198,10 @@ deletes nothing and the next run reads the same issues again
 A mail forwarded as an attachment has its attached message quoted into the
 body by `workers/newsletter/src/record.js`, so a run reads it as an inline forward. The message is a
 `message/rfc822` part or, failing that, the first `application/octet-stream` part named `*.eml`; no
-other attachment is read. A forward's article is titled by the quoted block's Subject line (labels in `keywords.json`'s `forwarded_subject_labels`) when it has a non-blank one, else by the outer subject. **No mail is filtered by its subject.** How a sender is matched, forwards from the
+other attachment is read. A forward's article is titled by the quoted block's Subject line (labels in `keywords.json`'s `forwarded_subject_labels`) when it has a non-blank one, else by the outer subject. When none is read, `record.js` keeps the media types of the mail's
+attachments, and a hosted run writes why it held a mail with `held_at`, so the reader's Inbox says
+beside a forward of theirs whose sender it could not read how to forward it again
+(`workers/app/src/hosted_inbox.js`). **No mail is filtered by its subject.** How a sender is matched, forwards from the
 reader's own addresses, the source made for an unknown sender, how long unfiled mail stays queued
 and the paging are `adapters/fetch/newsletter_worker_source.py` and
 `workers/newsletter/src/index.js`; why an unknown sender becomes a source the reader keeps or stops
@@ -424,7 +427,9 @@ home nobody added.
   file (§2) and a hosted tenant's Durable Object
   ([ADR-0028](decisions/0028-one-sqlite-durable-object-per-hosted-tenant.md)).
 - `src/cyris/adapters/store/hosted_schema.sql`: the tables only a hosted tenant's object holds,
-  its pages, RSS buffer, votes, newsletter queue, reading record (`reading_views`; it lives and
+  its pages, RSS buffer, votes, newsletter queue (each held message with why a run held it, and
+  the media types of attachments `record.js` could not read as the original mail, never their
+  names or content, which the reader's Inbox reads), reading record (`reading_views`; it lives and
   dies with the tenant, and apart from the tenant's own backup only the de-identified daily copy below leaves it,
   [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)) and issue
   mail (`digest_mails`, which the run writes and the hosted Worker mails,
@@ -432,7 +437,10 @@ home nobody added.
 - `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
   exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
   (`workers/app/src/tenant_migrations.js`,
-  [ADR-0063](decisions/0063-a-hosted-tenants-database-is-migrated-as-its-object-wakes.md)).
+  [ADR-0063](decisions/0063-a-hosted-tenants-database-is-migrated-as-its-object-wakes.md)). A step
+  changes the newsletter queue only by adding a column the mail store writes once it is there, so
+  a tenant whose earlier step failed still stores its mail
+  ([ADR-0107](decisions/0107-a-step-may-add-a-column-to-a-hosted-tenants-newsletter-queue.md)).
 
 The RSS buffer's table is created by `workers/rss` itself, and the hosted operator's registry has
 its own schema, `REGISTRY_SCHEMA` in `workers/app/src/tenant_registry.js`

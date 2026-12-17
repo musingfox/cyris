@@ -39,7 +39,15 @@ CREATE INDEX IF NOT EXISTS idx_articles_fetched_at ON articles(fetched_at);
 -- `record.js` keeps, values only for the list headers it names. `received_at` orders the pull.
 -- `held_at` is when a run found no source for the message and left it queued
 -- (`TenantNewsletterSource`); the email() handler evicts the oldest such message when the queue is
--- full, so held mail never crowds out new mail. NULL until a run holds it.
+-- full, so held mail never crowds out new mail. NULL until a run holds it. `held_reason` is why,
+-- written with it: `unread_forward` for the reader's own forward whose original sender the run
+-- could not read, `source_not_made` for a sender a cap or a failed write left without its source,
+-- `unmatched` for mail no source matches and none is made for, a system sender's. The reader's
+-- Inbox shows a notice beside an `unread_forward` alone (workers/app/src/hosted_inbox.js).
+-- `skipped_attachments` is the JSON list of media types `record.js` keeps for a mail none of whose
+-- attachments it read as the original message, NULL for any other; never a part's name or content.
+-- Both columns came with migration steps (migrations.json), so a tenant whose earlier step failed
+-- may lack them: the email() handler then stores the mail without its list (tenant_inbound.js).
 CREATE TABLE IF NOT EXISTS newsletters (
     id TEXT PRIMARY KEY,
     sender TEXT NOT NULL,
@@ -50,7 +58,9 @@ CREATE TABLE IF NOT EXISTS newsletters (
     headers TEXT NOT NULL,
     raw_size INTEGER,
     received_at TEXT NOT NULL,
-    held_at TEXT
+    held_at TEXT,
+    held_reason TEXT,
+    skipped_attachments TEXT
 );
 
 -- The tenant's vote queue: each vote a signed-in reader cast on one of the tenant's own articles

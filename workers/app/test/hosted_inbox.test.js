@@ -9,7 +9,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { seedTenant } from "../src/hosted_seed.js";
-import { CODES_SHOWN, INBOX_SHOWN, LINKS_SHOWN, MAIL_READ, TEXT_SHOWN, mailView } from "../src/hosted_inbox.js";
+import { CODES_SHOWN, INBOX_SHOWN, LINKS_SHOWN, MAIL_READ, TEXT_SHOWN, UNREAD_FORWARD, mailView, noticeOf } from "../src/hosted_inbox.js";
 import { MAX_RECORD_BYTES } from "../src/hosted_inbound.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
@@ -115,6 +115,7 @@ describe("GET /api/inbox", () => {
         links: [{ url: "https://news.example/confirm?t=alpha1", text: "" }],
         codes: [],
         confirm: null,
+        notice: null,
       },
     ]);
     const bravo = await inbox(ben);
@@ -171,6 +172,60 @@ describe("GET /api/inbox", () => {
   it("takes GET alone", async () => {
     const ana = await signIn("ana@example.com");
     expect((await call("/api/inbox", { method: "POST", session: ana, headers: { Origin: ORIGIN } })).status).toBe(405);
+  });
+
+  it("puts one notice beside a forward a run held for want of its sender, and none beside other mail", async () => {
+    const to = `${ALPHA}@${INBOUND}`;
+    const forward = { from: "ana@example.com", type: "multipart/mixed; boundary=B" };
+    const pdf = ["--B", "Content-Type: application/pdf", "Content-Disposition: attachment; filename=issue.pdf", "", "x", "--B--"];
+    await deliver(to, { ...forward, subject: "Fwd: as a PDF", body: ["--B", "Content-Type: text/plain", "", "See attached.", ...pdf].join("\r\n") });
+    await deliver(to, { ...forward, subject: "Fwd: unread", body: ["--B", "Content-Type: text/plain", "", "De : someone", "--B--"].join("\r\n") });
+    await deliver(to, { subject: "Held for a cap" });
+    await deliver(to, { subject: "Held unmatched", from: "forwarding-noreply@google.com" });
+    await deliver(to, { subject: "Not held" });
+    // What the run writes as it holds each (TenantNewsletterSource._hold).
+    const db = bound.TENANT_DB.getByName("alpha");
+    for (const [subject, reason] of [
+      ["Fwd: as a PDF", UNREAD_FORWARD],
+      ["Fwd: unread", UNREAD_FORWARD],
+      ["Held for a cap", "source_not_made"],
+      ["Held unmatched", "unmatched"],
+    ]) {
+      await db.query("UPDATE newsletters SET held_at = ?, held_reason = ? WHERE subject = ?", ["2026-12-02T08:00:00+00:00", reason, subject]);
+    }
+
+    const notices = Object.fromEntries((await inbox(await signIn("ana@example.com"))).messages.map((mail) => [mail.subject, mail.notice]));
+    expect(notices).toEqual({
+      "Fwd: as a PDF": "attachment",
+      "Fwd: unread": "sender",
+      "Held for a cap": null,
+      "Held unmatched": null,
+      "Not held": null,
+    });
+  });
+});
+
+describe("the notice beside a waiting mail", () => {
+  it("is for a forward held as unread alone: attachment when it listed one, else sender", () => {
+    expect(noticeOf({ held_reason: UNREAD_FORWARD, skipped_attachments: '["application/pdf"]' })).toBe("attachment");
+    expect(noticeOf({ held_reason: UNREAD_FORWARD, skipped_attachments: null })).toBe("sender");
+    expect(noticeOf({ held_reason: UNREAD_FORWARD, skipped_attachments: "[]" })).toBe("sender");
+    expect(noticeOf({ held_reason: "unmatched", skipped_attachments: '["application/pdf"]' })).toBeNull();
+    expect(noticeOf({ held_reason: "source_not_made", skipped_attachments: null })).toBeNull();
+    expect(noticeOf({ held_reason: null, skipped_attachments: '["application/pdf"]' })).toBeNull();
+    expect(noticeOf({})).toBeNull();
+  });
+
+  it("reads a list it cannot parse as none", () => {
+    expect(noticeOf({ held_reason: UNREAD_FORWARD, skipped_attachments: "not json" })).toBe("sender");
+    expect(noticeOf({ held_reason: UNREAD_FORWARD, skipped_attachments: '{"a":1}' })).toBe("sender");
+  });
+
+  it("is in a mail's view, and none of the list's types are", () => {
+    const view = mailView({ sender: "ana@example.com", subject: "Fwd", text: "", html: "", received_at: "2026-12-02T06:00:00.000Z", held_reason: UNREAD_FORWARD, skipped_attachments: '["application/pdf"]' });
+
+    expect(view.notice).toBe("attachment");
+    expect(JSON.stringify(view)).not.toContain("application/pdf");
   });
 });
 
