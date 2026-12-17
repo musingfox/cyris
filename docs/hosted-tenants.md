@@ -1226,7 +1226,7 @@ Then check each of these, and keep the result:
    and the mail shows a Sign in button, in the inbox's light or dark look, with the same words as
    its plain-text part. Its link is `READER_URL/login/confirm#<token>`; the token after
    `#` never reaches the Worker.
-2. Opening the link shows a Sign in button. Pressing it lands on `READER_URL/`, a URL with no
+2. Opening the link shows a Sign in button (`Sign in with Cyris` with Google sign-in on). Pressing it lands on `READER_URL/`, a URL with no
    token and no tenant, and shows alpha's latest issue: the page's `cyris-issue` receipt names the
    issue `scripts/hosted.sh check` passed for alpha.
 3. Opening the mail's link a second time and pressing Sign in says the link has expired or has

@@ -633,7 +633,7 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
       const body =
         `<form id="confirm" method="post" action="/login/confirm"${google ? ' class="peers"' : ""} hidden><input id="token" name="token" type="hidden">` +
         nextField(next) +
-        `<button type="submit"${google ? ' class="peer"' : ""}>${google ? PEER_MARK : ""}${escape(t("sign_in.confirm"))}</button>` +
+        `<button type="submit"${google ? ' class="peer"' : ""}>${google ? PEER_MARK : ""}${escape(google ? t("sign_in.confirm_peer") : t("sign_in.confirm"))}</button>` +
         withGoogle +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
         `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;

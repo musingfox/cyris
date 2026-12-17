@@ -1204,7 +1204,7 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   another site. One raised card (`--r-step`, `--shadow-card`, owner 2026-12-06) of the step card's ground holds the
   title, a field in the label role over a `--r-field` input, and a primary pill button lit by `--glow-primary`.
   With the Google client set, the two ways to sign in are peers (owner, 2026-12-17): the site's button (`Mail me a
-  sign-in link`, `Sign in` on the link's page) drops the primary look for the Google button's Dark colours and
+  sign-in link`, `Sign in with Cyris` on the link's page) drops the primary look for the Google button's Dark colours and
   outline at 40px, and the two stack, each the card's width, so the page has no primary button. The G sits 12px from the button's
   left edge, as Google's own button does by default (`logo_alignment: left`), so both buttons' words are centred. The site's button carries the ring mark at the same place and size, in
   `--accent`, so both have a mark (owner, 2026-12-17).
@@ -1212,7 +1212,7 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   page with that button has `font-src 'self'` and `img-src 'self'`, for the font and the G, which this Worker
   serves to anyone (`/static/fonts/GoogleSans-Medium-Latin.woff2`, `/static/google-g.png`); no policy lets a page
   load from Google's origins but the form's destination. When the Worker has its Google client, `Continue with Google`
-  is a Google button under the form, and under `Sign in` on the link's page.
+  is a Google button under the form, and under `Sign in with Cyris` on the link's page.
 - **Authorize (`/authorize`):** the OAuth consent page (`workers/app/src/hosted_oauth.js`, ADR-0084), the sign-in page's
   card and sheet, in the tenant's catalog since its reader is signed in. The title asks whether to connect the tool; then
   lines in the body role, each a `p`, name who publishes it, where access goes (with a line of warning when that is the
