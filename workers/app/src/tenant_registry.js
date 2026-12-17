@@ -26,6 +26,7 @@ import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import { AUDIT_DAY_MS, AUDIT_KEPT_DAYS, AUDIT_SCHEMA, auditLog, recordAccess } from "./hosted_audit.js";
 import LEGAL from "./hosted_legal.json";
 import RESERVED_IDS from "./hosted_reserved_ids.json";
+import { SHORT_RETENTION } from "./hosted_identity.js";
 import { dumpObject } from "./sqlite_dump.js";
 import {
   ACCOUNT_DELETE,
@@ -116,9 +117,11 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // address accepted the mail or `failed` when none did; `reason` is null or one of a fixed list of
 // error codes or `other`; `attempts` counts the claims. It holds no address, no mail and no message
 // id, so a deleted tenant's rows are kept as its `runs` are. `identities` is each outside account a
-// reader signs in with, `provider` and its `subject` (Google's `sub`), bound to `email`, the address
-// of the mailed link it was first used with (ADR-0103): never the address the provider names, which
-// is not read. Its rows go with the member's row of that address.
+// reader signs in with, `provider` (`google` or `claude`) and its `subject` (the provider's `sub`),
+// bound to `email`, the address of the mailed link it was first used with (ADR-0103, ADR-0105): never
+// the address the provider names, which is not read. Its rows go with the member's row of that
+// address. A Claude row also goes when its tenant's reader confirms a deletion, and is left out of
+// the registry's backup export (ADR-0105).
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -279,6 +282,9 @@ const INVITES_OF = "tenant_id = ?1 OR email IN (SELECT email FROM members WHERE 
 // The outside accounts bound to a tenant's members, ?1 the tenant, found before its members are
 // deleted: an identity names an address, not a tenant.
 const IDENTITIES_OF = "email IN (SELECT email FROM members WHERE tenant_id = ?1)";
+// The providers of SHORT_RETENTION as `?2, ?3, ...`, for the identity rows a reader's confirmed
+// deletion removes at once, and the same as a list of values, for the dump that leaves them out.
+const SHORT_RETENTION_MARKS = SHORT_RETENTION.map((_, i) => `?${i + 2}`).join(", ");
 
 // An address's tenant, only while the registry holds that tenant and its deletion is not pending:
 // a pending tenant keeps its address, so a cancel gives it back, but takes no mail (ADR-0061).
@@ -356,10 +362,15 @@ export class TenantRegistry extends DurableObject {
   }
 
   // The registry's tables as one gzip dump (sqlite_dump.js), for the daily backup
-  // (hosted_backup.js), every row of them. No route loads one back: the registry makes its own
-  // tables as it starts. `maxBytes` lowers the size it is refused above, as a test does.
+  // (hosted_backup.js), every row of them but the Claude identities (ADR-0105). No route loads one
+  // back: the registry makes its own tables as it starts. `maxBytes` lowers the size it is refused
+  // above, as a test does.
   exportDump({ maxBytes } = {}) {
-    return dumpObject(this.ctx, { maxBytes });
+    // The identity rows of SHORT_RETENTION's providers are the one thing left out, and the dump's
+    // trailer counts them (ADR-0105).
+    const marks = SHORT_RETENTION.map(() => "?").join(", ");
+    const leaveOut = { identities: { where: `provider IN (${marks})`, params: [...SHORT_RETENTION] } };
+    return dumpObject(this.ctx, { maxBytes, leaveOut });
   }
 
   // The operator's audit log (hosted_audit.js, ADR-0056). Records `access`, `{identity, tenant,
@@ -1119,6 +1130,9 @@ export class TenantRegistry extends DurableObject {
     if (!link) return null;
     const held = identity ? this.#identityEmail(identity) : null;
     if (held !== null && held !== link.email) return null;
+    // Nothing of a provider on the short retention is bound while the address's tenant waits to be
+    // deleted, and the link stays unspent (ADR-0105).
+    if (identity && this.#bindingWaits(identity, link.email)) return null;
     sql.exec("UPDATE invites SET used_at = ? WHERE code = ?", stamp(now), codeHash);
     const bound = link.tenant_id === null ? this.#bindInvited(link.email, now, newId) : { tenant: link.tenant_id };
     if (!bound) return null;
@@ -1148,13 +1162,16 @@ export class TenantRegistry extends DurableObject {
   // The address the sign-in link `codeHash` was mailed to, `{email}`, while it would still open a
   // session, or null: it reads and spends nothing, so a page can name the address before the reader
   // chooses (ADR-0103). With `identity`, `{provider, subject}`, it also says whether that account is
-  // bound to `none`, the `same` address or an `other`, which it never names.
+  // bound to `none`, the `same` address or an `other`, which it never names, or that it `waits`: the
+  // address's tenant has a deletion pending and the provider is one whose identity is not bound
+  // while it does (ADR-0105), so nothing of it is bound or spent.
   signInLink(codeHash, { identity, now = new Date() } = {}) {
     const [link] = this.ctx.storage.sql
       .exec("SELECT email FROM invites WHERE code = ? AND used_at IS NULL AND expires_at > ?", codeHash, stamp(now))
       .toArray();
     if (!link) return null;
     if (!identity) return { email: link.email };
+    if (this.#bindingWaits(identity, link.email)) return { email: link.email, identity: "waits" };
     const held = this.#identityEmail(identity);
     return { email: link.email, identity: held === null ? "none" : held === link.email ? "same" : "other" };
   }
@@ -1186,10 +1203,13 @@ export class TenantRegistry extends DurableObject {
   // the proof of the address here, as a mailed link's is on the confirm page (ADR-0103). Answers
   // `{linked: true, email, tenant}`, the session's, when the row was added, so the Worker tells the
   // address, `{linked: false}` when the account is bound to that address already, `{refused: "bound_elsewhere"}`, binding nothing, when it is bound to another
-  // address, which is never named, or null when the session is not live.
+  // address, which is never named, `{refused: "deletion_pending"}`, binding nothing, for a provider
+  // of SHORT_RETENTION while the session's tenant has a deletion pending (ADR-0105), or null when
+  // the session is not live.
   linkIdentity(sessionHash, identity, { now = new Date() } = {}) {
     const session = this.session(sessionHash, { now });
     if (!session) return null;
+    if (SHORT_RETENTION.includes(identity.provider) && session.status === PENDING_DELETION) return { refused: "deletion_pending" };
     const held = this.#identityEmail(identity);
     if (held !== null) return held === session.email ? { linked: false } : { refused: "bound_elsewhere" };
     this.ctx.storage.sql.exec(
@@ -1212,6 +1232,17 @@ export class TenantRegistry extends DurableObject {
     const unlinked = sql.exec("SELECT count(*) AS n FROM identities WHERE email = ? AND provider = ?", session.email, provider).one().n;
     sql.exec("DELETE FROM identities WHERE email = ? AND provider = ?", session.email, provider);
     return { unlinked };
+  }
+
+  // Whether binding `identity` to `email` must wait: its provider is one of SHORT_RETENTION and the
+  // tenant `email` is a member of has a deletion pending. An address that is a member of no tenant
+  // yet, an invitation's, has none pending.
+  #bindingWaits({ provider }, email) {
+    if (!SHORT_RETENTION.includes(provider)) return false;
+    const [row] = this.ctx.storage.sql
+      .exec("SELECT t.status FROM members m JOIN tenants t ON t.id = m.tenant_id WHERE m.email = ?", email)
+      .toArray();
+    return row?.status === PENDING_DELETION;
   }
 
   // The address `{provider, subject}` is bound to, or null.
@@ -1403,6 +1434,9 @@ export class TenantRegistry extends DurableObject {
       stamp(now),
       link.tenant_id,
     );
+    // The identities of SHORT_RETENTION's providers go now, not at the end of the grace period, and a
+    // cancel does not bring them back (ADR-0105).
+    sql.exec(`DELETE FROM identities WHERE provider IN (${SHORT_RETENTION_MARKS}) AND ${IDENTITIES_OF}`, link.tenant_id, ...SHORT_RETENTION);
     return { ...answer, row: this.tenant(link.tenant_id) };
   }
 

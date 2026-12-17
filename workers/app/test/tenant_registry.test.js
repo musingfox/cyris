@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
+import { gunzipSync } from "node:zlib";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 import worker from "../src/hosted.js";
 import { LOCATION_HINT, TENANT } from "../src/tenant_db.js";
@@ -1755,5 +1756,140 @@ describe("the waitlist entry of an invited address", () => {
 
     expect(waiting(restarted)).toEqual(["cy@example.com"]);
     expect(new TenantRegistry(registry.ctx, {}).waitlistEntries().entries).toHaveLength(1);
+  });
+});
+
+// How long the Claude binding is kept (ADR-0105, the owner's decision of 2026-12-17): unlike Google's,
+// it goes at once when a reader confirms a deletion, is not bound while one is pending, and is left
+// out of the registry's backup export.
+describe("the registry's Claude identity rows", () => {
+  const GOOGLE = { provider: "google", subject: "sub-ana" };
+  const CLAUDE = { provider: "claude", subject: "claude-sub-ana" };
+  const rows = (registry, table) => registry.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray();
+  const providers = (registry) => rows(registry, "identities").map((row) => `${row.provider}:${row.email}`).sort();
+
+  // alpha with ana, and bravo with bea, each signed in with both providers bound.
+  function bound() {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    registry.register("bravo", { now: AT });
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    registry.invite("bravo", "bea@example.com", { now: AT });
+    for (const [email, subject] of [["ana@example.com", "ana"], ["bea@example.com", "bea"]]) {
+      registry.issueSignIn(email, `h-${subject}`, { now: AT });
+      registry.redeemSignIn(`h-${subject}`, `s-${subject}`, { now: AT });
+      registry.linkIdentity(`s-${subject}`, { provider: "google", subject: `sub-${subject}` }, { now: AT });
+      registry.linkIdentity(`s-${subject}`, { provider: "claude", subject: `claude-sub-${subject}` }, { now: AT });
+    }
+    return registry;
+  }
+
+  // The reader of `email` confirms the deletion of their tenant, as the mailed delete link does.
+  function confirmDeletion(registry, tenant, email, now = AT) {
+    registry.issueAccountLink(tenant, email, "delete", `del-${tenant}`, { now });
+    return registry.redeemAccountLink(`del-${tenant}`, "delete", { now });
+  }
+
+  it("holds a Claude row beside a Google row of the same address, and unlinks each provider alone", () => {
+    const registry = bound();
+
+    expect(providers(registry)).toEqual(["claude:ana@example.com", "claude:bea@example.com", "google:ana@example.com", "google:bea@example.com"]);
+    expect(registry.identityLinked("s-ana", "claude", { now: AT })).toEqual({ linked: true });
+    expect(registry.unlinkIdentities("s-ana", "claude", { now: AT })).toEqual({ unlinked: 1 });
+    expect(providers(registry)).toEqual(["claude:bea@example.com", "google:ana@example.com", "google:bea@example.com"]);
+    expect(registry.identitySignIn(GOOGLE, "s-g", { now: AT })).toMatchObject({ tenant: "alpha" });
+    expect(registry.identitySignIn(CLAUDE, "s-c", { now: AT })).toBeNull();
+  });
+
+  it("deletes its tenant's Claude rows at once when the reader confirms a deletion, and no other row", () => {
+    const registry = bound();
+
+    const answer = confirmDeletion(registry, "alpha", "ana@example.com");
+
+    expect(answer).toMatchObject({ tenant: "alpha", email: "ana@example.com", row: { status: "pending_deletion" } });
+    // At once: no waiting for the grace period, which has not begun to run.
+    expect(providers(registry)).toEqual(["claude:bea@example.com", "google:ana@example.com", "google:bea@example.com"]);
+    expect(registry.identitySignIn(CLAUDE, "s-c", { now: AT })).toBeNull();
+    expect(registry.identitySignIn(GOOGLE, "s-g", { now: AT })).toMatchObject({ tenant: "alpha" });
+  });
+
+  it("deletes nothing at an export's confirmation, nor at a link that is refused or unknown", () => {
+    const registry = bound();
+    registry.issueAccountLink("alpha", "ana@example.com", "export", "h-export", { now: AT });
+
+    expect(registry.redeemAccountLink("h-export", "export", { now: AT })).toMatchObject({ tenant: "alpha" });
+    expect(registry.redeemAccountLink("h-nothing", "delete", { now: AT })).toBeNull();
+    expect(providers(registry)).toHaveLength(4);
+  });
+
+  it("does not bring a deleted row back when the deletion is cancelled", () => {
+    const registry = bound();
+    confirmDeletion(registry, "alpha", "ana@example.com");
+
+    expect(registry.cancelDeletion("alpha", { now: later(1000) })).toMatchObject({ tenant: { status: "active" } });
+
+    expect(providers(registry)).toEqual(["claude:bea@example.com", "google:ana@example.com", "google:bea@example.com"]);
+    expect(registry.identityLinked("s-ana", "claude", { now: later(1000) })).toEqual({ linked: false });
+  });
+
+  it("refuses to bind Claude while the tenant's deletion is pending, from a link or from a session, and spends nothing", () => {
+    const registry = bound();
+    confirmDeletion(registry, "alpha", "ana@example.com");
+    registry.issueSignIn("ana@example.com", "h-again", { now: later(SIGN_IN_GAP_MS + 1000) });
+
+    expect(registry.signInLink("h-again", { identity: CLAUDE, now: later(SIGN_IN_GAP_MS + 2000) })).toEqual({ email: "ana@example.com", identity: "waits" });
+    expect(registry.redeemSignIn("h-again", "s-new", { now: later(SIGN_IN_GAP_MS + 2000), identity: CLAUDE })).toBeNull();
+    expect(rows(registry, "invites").find((row) => row.code === "h-again").used_at).toBeNull();
+    expect(registry.linkIdentity("s-ana", CLAUDE, { now: later(SIGN_IN_GAP_MS + 2000) })).toEqual({ refused: "deletion_pending" });
+    expect(providers(registry)).not.toContain("claude:ana@example.com");
+    // Google's binding is what it was, and a plain sign-in by the same link still opens the session.
+    expect(registry.signInLink("h-again", { identity: GOOGLE, now: later(SIGN_IN_GAP_MS + 2000) })).toEqual({ email: "ana@example.com", identity: "same" });
+    expect(registry.redeemSignIn("h-again", "s-new", { now: later(SIGN_IN_GAP_MS + 2000) })).toMatchObject({ tenant: "alpha" });
+  });
+
+  it("binds Claude again once the deletion is cancelled", () => {
+    const registry = bound();
+    confirmDeletion(registry, "alpha", "ana@example.com");
+    registry.cancelDeletion("alpha", { now: later(1000) });
+
+    expect(registry.linkIdentity("s-ana", CLAUDE, { now: later(2000) })).toEqual({ linked: true, email: "ana@example.com", tenant: "alpha" });
+  });
+
+  it("still binds Claude to an address invited with no tenant, which has no deletion to wait on", () => {
+    const registry = bound();
+    registry.inviteAddress("cy@example.com", { now: AT });
+    registry.issueSignIn("cy@example.com", "h-cy", { now: AT, invitation: true });
+
+    expect(registry.signInLink("h-cy", { identity: { provider: "claude", subject: "claude-sub-cy" }, now: AT })).toEqual({ email: "cy@example.com", identity: "none" });
+  });
+
+  it("removes Claude rows at unlink, a revoke and the tenant's deletion as it removes Google's", () => {
+    const registry = bound();
+
+    registry.revoke("alpha", "ana@example.com");
+    expect(providers(registry)).toEqual(["claude:bea@example.com", "google:bea@example.com"]);
+    expect(registry.deleteTenant("bravo", { now: AT }).deleted).toMatchObject({ identities: 2 });
+    expect(rows(registry, "identities")).toEqual([]);
+  });
+
+  describe("in the daily export of the registry", () => {
+    const lines = async (registry) => gunzipSync(await registry.exportDump()).toString("utf8").trim().split("\n").map((line) => JSON.parse(line));
+
+    it("leaves every Claude row out and carries every Google row, counting what it left out", async () => {
+      const registry = bound();
+
+      const dump = await lines(registry);
+      const carried = dump.filter((line) => Array.isArray(line) && ["google", "claude"].includes(line[0]));
+
+      expect(carried.map((row) => `${row[0]}:${row[1]}`).sort()).toEqual(["google:sub-ana", "google:sub-bea"]);
+      expect(JSON.stringify(dump)).not.toContain("claude-sub");
+      expect(dump.at(-1).end.left_out.identities).toBe(2);
+    });
+
+    it("carries the identities table itself, so a restore has it, empty of Claude", async () => {
+      const dump = await lines(bound());
+
+      expect(dump.find((line) => line.table === "identities")).toMatchObject({ columns: ["provider", "subject", "email", "created_at"] });
+    });
   });
 });
