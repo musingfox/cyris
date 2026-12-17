@@ -64,13 +64,17 @@ function plainText(html) {
   return out.replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_, entity) => ENTITIES[entity]);
 }
 
-// A mail forwarded as an attachment carries the original as a message/rfc822 part and often an
+// A mail forwarded as an attachment carries the original as a message/rfc822 part, or as an
+// application/octet-stream part named *.eml when no message/rfc822 part is there, and often an
 // empty body. It is appended to the body as the quoted block an inline forward has, so a run reads
 // it like any forward, and trusts the sender it names only when the outer From is the reader's
 // (read_forward). One attached message, and nothing of any other attachment type.
 async function withAttachedMessage(parsed) {
   const body = { html: parsed.html || "", text: parsed.text || "" };
-  const attachment = parsed.attachments?.find((part) => part.mimeType === "message/rfc822");
+  const attachments = parsed.attachments || [];
+  const attachment =
+    attachments.find((part) => part.mimeType === "message/rfc822") ||
+    attachments.find((part) => part.mimeType === "application/octet-stream" && /\.eml$/i.test(part.filename || ""));
   if (!attachment) return body;
   // postal-mime throws past its nesting and header limits, which the outer parse never reached in
   // here: the mail is then stored without its attachment rather than lost.
