@@ -11,6 +11,7 @@ what keeps a config holding a plain language name working.
 """
 
 import json
+import re
 from collections.abc import Sequence
 from functools import cache
 from importlib.resources import files
@@ -294,6 +295,19 @@ Respond in JSON format:
 )
 
 
+# Every character `str.splitlines` ends a line at: \r, \n, \v, \f, FS, GS, RS, NEL, LS and PS.
+_LINE_BREAKS = re.compile("[\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029]+")
+
+
+def _one_line(text: str) -> str:
+    """`text` on one line: a run of line-break characters becomes one space, ends trimmed.
+
+    A title, source name or tag that can end its line could start a forged "[n] ..." or marker
+    line inside the data, so each goes through here before it is put in a prompt.
+    """
+    return _LINE_BREAKS.sub(" ", text).strip()
+
+
 def _topic_lines(topic_names: Sequence[str]) -> list[str]:
     # Numbered without brackets and one line each, so a topic line never reads as an article line.
     numbered = [f"{i}: {topic_name(name)}" for i, name in enumerate(topic_names)]
@@ -322,10 +336,10 @@ def build_filter_prompt(
     lines += ["", "Articles:"]
     # Positional ids, as in build_summarize_prompt: see the reason there.
     for i, a in enumerate(articles):
-        lines.append(f"[{i}] ({a.source_name}) {a.title}")
+        lines.append(f"[{i}] ({_one_line(a.source_name)}) {_one_line(a.title)}")
         if a.source_lane != Lane.SKIM:
             lines.append(f"    {KEEP_MARKER}")
-        snippet = a.content[:snippet_length].replace("\n", " ").strip()
+        snippet = _one_line(a.content[:snippet_length])
         if snippet:
             lines.append(f"    {snippet}")
     return "\n".join(lines)
@@ -339,13 +353,13 @@ def build_summarize_prompt(tag: str, articles: list[Article], *, snippet_length:
         articles: Articles in this group.
         snippet_length: Maximum length of content snippet to include.
     """
-    lines = [f"Topic group: {tag}", ""]
+    lines = [f"Topic group: {_one_line(tag)}", ""]
     # Positional index as the prompt id: short ints echo back reliably, unlike
     # the URL-string ids newsletter articles carry; gpt-oss-120b returned
     # 'CNA/2026-09-17/202609170255' as 255 on 2026-09-17.
     for i, a in enumerate(articles):
-        lines.append(f"[{i}] ({a.source_name}) {a.title}")
-        snippet = a.content[:snippet_length].replace("\n", " ").strip()
+        lines.append(f"[{i}] ({_one_line(a.source_name)}) {_one_line(a.title)}")
+        snippet = _one_line(a.content[:snippet_length])
         lines.append(f"    {snippet or NO_BODY_MARKER}")
         lines.append("")
     return "\n".join(lines)
@@ -389,9 +403,9 @@ def build_sand_line_prompt(topics: Sequence[tuple[str, Sequence[tuple[str, str]]
     for i, (heading, reports) in enumerate(topics):
         lines.append(f"[{i}] {topic_name(heading)}")
         for title, text in reports:
-            one_line = title.replace("\n", " ").strip()
+            one_line = _one_line(title)
             lines.append(f"    - {one_line}")
-            snippet = text.replace("\n", " ").strip()
+            snippet = _one_line(text)
             if snippet:
                 lines.append(f"      {snippet}")
         lines.append("")
@@ -450,8 +464,8 @@ def build_scoring_prompt(articles: list, *, snippet_length: int) -> str:
     lines = ["Score the following articles:\n"]
     for i, article in enumerate(articles):
         content_snippet = article.content[:snippet_length] if article.content else ""
-        lines.append(f"[{i}] {article.title}")
-        lines.append(f"    Source: {article.source_name}")
+        lines.append(f"[{i}] {_one_line(article.title)}")
+        lines.append(f"    Source: {_one_line(article.source_name)}")
         if content_snippet:
             lines.append(f"    Content: {content_snippet}")
         lines.append("")
