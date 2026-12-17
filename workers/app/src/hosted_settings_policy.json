@@ -4,6 +4,7 @@
     "digest.output_language",
     "digest.style_prompt",
     "digest.type_scale",
+    "interface.language",
     "digest.max_articles_per_digest",
     "general.digest_window_hours",
     "digest.rank_by_preference",

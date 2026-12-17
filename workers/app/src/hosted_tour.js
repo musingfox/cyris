@@ -3,13 +3,13 @@
 // catalog by scripts/build_shared_settings.py into tour.build.json. A waiting reader reaches the
 // issue from the onboarding wizard's quiet page or from the reader's own settings page (its replay
 // entries, static/tour.js `BACK`), and the demo settings page from the issue's chapter 1 or the
-// Inbox's replay. Both are the same for every tenant but the catalog its output language picks, and
+// Inbox's replay. Both are the same for every tenant but the catalog its interface language picks, and
 // the demo settings page shows the reader's own newsletter address in place of the demo's
 // (ADR-0100): nothing else of the tenant's is read. No workerd-only imports: vitest runs this under
 // Node.
 //
-//   GET /tour?step=<id>&from=<where>           the demo issue, in the catalog the tenant's output
-//                                              language reaches; the step and the way back are the
+//   GET /tour?step=<id>&from=<where>           the demo issue, in the catalog the tenant's interface
+//                                              language reaches (ADR-0102); the step and the way back are the
 //                                              page's own, read by static/tour.js: from=wait (the
 //                                              quiet page), settings (the whole tour replayed from
 //                                              the settings page), settings-inbox and
@@ -28,7 +28,7 @@
 
 import TOUR from "./tour.build.json";
 import { CATALOGS, translator } from "./hosted_settings.js";
-import { catalogTag } from "./hosted_settings_rules.js";
+import { interfaceCatalogTag } from "./hosted_settings_rules.js";
 import { inboxAddress, mailView } from "./hosted_inbox.js";
 
 // The demo issue's path at the reader site's root, which the quiet page's tour button names
@@ -39,7 +39,8 @@ export const TOUR_SETTINGS_PAGE = "/tour/settings";
 const STATIC = "/static/";
 // The one place the page may fetch from: the catalog file static/i18n.js reads its words from.
 const CATALOG_FILES = "/static/i18n/";
-const OUTPUT_LANGUAGE = "digest.output_language";
+// The keys the tour's catalog follows: the interface language, else the output language (ADR-0102).
+const LANGUAGE_KEYS = ["interface.language", "digest.output_language"];
 // The elements the demo settings page's stand-in and tour read the Gmail mail and the reader's own
 // address from (tour_pages.py MAIL_ID, ADDRESS_ID).
 const MAIL_ID = "tour-mail";
@@ -77,7 +78,7 @@ export function tourPolicy(origin, page) {
   ].join("; ");
 }
 
-// `deps`: `db`, the session's tenant's object, of which only `settings([output language])` is read;
+// `deps`: `db`, the session's tenant's object, of which only `settings([interface language, output language])` is read;
 // `inbox`, the `{address, domain}` the reader's own Inbox reads its address with (inboxAddress),
 // asked for the demo settings page alone; and `pending`, whether the tenant's deletion is pending,
 // which refuses the page (ADR-0061).
@@ -94,8 +95,7 @@ async function ownAddress(inbox) {
 
 export async function handleTour(request, { db, inbox, pending = false }) {
   if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: `${new URL(request.url).pathname} takes GET` }, 405);
-  const stored = await db.settings([OUTPUT_LANGUAGE]);
-  const tag = catalogTag(stored?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS));
+  const tag = interfaceCatalogTag(await db.settings(LANGUAGE_KEYS), Object.keys(CATALOGS));
   if (pending) return json({ ok: false, error: translator(tag)("account.refused_pending"), reason: "deletion_pending" }, 409);
   const settings = new URL(request.url).pathname === TOUR_SETTINGS_PAGE;
   const pages = settings ? TOUR.settings_pages : TOUR.pages;

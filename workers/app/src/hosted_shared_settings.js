@@ -9,7 +9,7 @@
 // zone, which go to the registry, and the tenant's RSS sources; the policy's `shared_page` locks
 // every other key for the operator, and Tracking answers read-only and empty.
 //
-//   GET  /settings                   the page, in the catalog the tenant's output language reaches
+//   GET  /settings                   the page, in the catalog the tenant's interface language reaches
 //   GET  /static/<file>              the page's scripts, its style and its browser messages
 //   GET  /api/settings               values, fields, what is missing, `locked` and `limits`
 //   POST /api/settings/values        {values: {key: value}}: an open key is saved, a locked one refused
@@ -70,7 +70,7 @@ import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { LANES } from "./hosted_seed.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, catalogTag, checkSettings, rssSource, withCatalog } from "./hosted_settings_rules.js";
+import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, checkSettings, interfaceCatalogTag, rssSource, withCatalog } from "./hosted_settings_rules.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { NEWSLETTER, SOURCE_DECISIONS, isDecision } from "./source_review.js";
 import { DEFAULT_MAX_DIGEST_TIMES, checkSchedule, registrySchedule } from "./run_queue.js";
@@ -91,7 +91,8 @@ const EMPTY_READS = {
   "/api/topics": { writable: false, topics: [], embedding_model: "" },
 };
 const STATIC = "/static/";
-const OUTPUT_LANGUAGE = "digest.output_language";
+// The keys the page's catalog follows: the interface language, else the output language (ADR-0102).
+const LANGUAGE_KEYS = ["interface.language", "digest.output_language"];
 const ARTICLE_CAP = "digest.max_articles_per_digest";
 
 // `/api/sources/<name>`: the source's name, percent-encoded as one path segment.
@@ -309,13 +310,13 @@ async function saveValues(t, values, { db, stored, locks, registryRow, setSchedu
       return refused(refusalText(t, { reason: saved.refused, key: saved.key }), saved.key, saved.status);
     }
   }
-  const language = written[OUTPUT_LANGUAGE] ?? stored[OUTPUT_LANGUAGE];
+  const held = { ...stored, ...written };
   return json({
     ok: true,
     values: written,
     note: valuesNote(t, Object.keys(written)),
     // The catalog the page is worded from now, as TriageServer's `ui_lang`.
-    ui_lang: catalogTag(language, Object.keys(CATALOGS)),
+    ui_lang: interfaceCatalogTag(held, Object.keys(CATALOGS)),
   });
 }
 
@@ -623,7 +624,7 @@ export async function handleSharedSettings(
     : ["GET"];
   if (!allowed.includes(method)) return json({ ok: false, error: `${path} takes ${allowed.join(" or ")}` }, 405);
   if (pending) {
-    const t = translator(catalogTag((await db.settings([OUTPUT_LANGUAGE]))?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS)));
+    const t = translator(interfaceCatalogTag(await db.settings(LANGUAGE_KEYS), Object.keys(CATALOGS)));
     return json({ ok: false, error: t("account.refused_pending"), reason: "deletion_pending" }, 409);
   }
   if (path.startsWith(STATIC)) return serveStatic(request, path);
@@ -633,7 +634,7 @@ export async function handleSharedSettings(
     return json(await inboxAnswer({ ...inbox, mail: (limit) => db.inbox(limit) }));
   }
   const stored = await db.settings(STORED_KEYS);
-  const tag = catalogTag(stored?.[OUTPUT_LANGUAGE], Object.keys(CATALOGS));
+  const tag = interfaceCatalogTag(stored, Object.keys(CATALOGS));
   if (path === SHARED_PAGE) return servePage(request, tag, voteToken && request.method === "GET" ? await voteToken() : null, formToken);
   const t = translator(tag);
   if (path === SETTINGS_API) return json(settingsAnswer(t, stored, await registryRow(), secrets, locks, backupHours));

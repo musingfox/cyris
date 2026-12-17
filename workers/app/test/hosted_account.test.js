@@ -242,6 +242,32 @@ describe("a reader's export of their data", () => {
     expect(page).toBe("/account/confirm?lang=zh-Hant");
     expect(await (await call(page)).text()).toContain("下載匯出檔");
   });
+
+  // ADR-0102: the account's words are the interface's. The sign-in mail stays English (ADR-0033).
+  it("words the mail and the page in the interface language, and the output language while it is empty", async () => {
+    const save = (key, value) =>
+      dbOf("alpha").query("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES (?, ?, ?)", [key, JSON.stringify(value), "2026-12-01T00:00:00+00:00"]);
+    save("digest.output_language", "en");
+    save("interface.language", "zh-Hant");
+    const session = await signIn("ana@example.com");
+
+    expect(bound.MAIL.sent.at(-1).subject).toBe(EN["sign_in.mail_subject"]);
+    await ask(session, "export");
+    expect(bound.MAIL.sent.at(-1).subject).toBe("下載你的 cyris 資料");
+    expect(mailedLink().page).toBe("/account/confirm?lang=zh-Hant");
+
+    // A second link waits out the ask's own throttle.
+    vi.setSystemTime(new Date(AT.getTime() + 3 * 60 * 1000));
+    save("digest.output_language", "zh-Hant");
+    save("interface.language", "en");
+    await ask(session, "export");
+    expect(bound.MAIL.sent.at(-1).subject).toBe(EN["account_mail.export_subject"]);
+
+    vi.setSystemTime(new Date(AT.getTime() + 6 * 60 * 1000));
+    save("interface.language", "");
+    await ask(session, "export");
+    expect(bound.MAIL.sent.at(-1).subject).toBe("下載你的 cyris 資料");
+  });
 });
 
 describe("a re-verification link", () => {

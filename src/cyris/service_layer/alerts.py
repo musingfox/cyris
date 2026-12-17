@@ -22,7 +22,8 @@ class RunAlert:
     # Aware; the subject shows it as a minute in `timezone`.
     started_at: datetime
     timezone: str
-    # The current `digest.output_language`: an alert is about the deployment, not one issue.
+    # The interface language (`interface.language`, else `digest.output_language`): an alert is
+    # about the deployment, not one issue.
     language: str
     # `run_failed`, `could_not_start`: the raw `Type: message` of the error.
     error: str = ""

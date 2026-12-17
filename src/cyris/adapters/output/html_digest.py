@@ -288,6 +288,7 @@ class HtmlDigestWriter:
         self,
         output_dir: Path,
         language: str = "",
+        interface_language: str = "",
         starts: Callable[[], Mapping[tuple[str, str], datetime]] | None = None,
         settings_path: str = SETTINGS_PATH,
         interest_path: str = INTEREST_PATH,
@@ -307,8 +308,10 @@ class HtmlDigestWriter:
 
         Args:
             output_dir: Directory to write HTML digests
-            language: The current `digest.output_language`: the archive and the interest
-                page are worded in it, and so is an issue stored with none
+            language: The current `digest.output_language`: an issue stored with none is
+                worded in it
+            interface_language: The interface language, which words the archive and the
+                interest page (ADR-0102); "" is `language`
             starts: Reads each stored issue's `started_at`; `write_index` names the
                 archive's rows by it
             settings_path: Where every page's Settings link leads: `/settings` on a
@@ -334,6 +337,10 @@ class HtmlDigestWriter:
         """
         self.output_dir = Path(output_dir)
         self.language = language
+        # The explicit interface language, or "": an unset one words each issue's pages in that
+        # issue's own language, as before (ADR-0102).
+        self.interface_setting = interface_language
+        self.interface_language = interface_language or language
         self.starts = starts
         self.settings_path = settings_path
         self.interest_path = interest_path
@@ -380,8 +387,8 @@ class HtmlDigestWriter:
 
     @property
     def env(self) -> Environment:
-        """The environment of the pages about the deployment, worded in the current setting."""
-        return environment(self.language)
+        """The environment of the pages about the deployment, worded in the interface language."""
+        return environment(self.interface_language)
 
     def site_assets(self) -> dict[str, bytes]:
         """Files every deployment of the site carries beside its pages, by file name."""
@@ -403,9 +410,9 @@ class HtmlDigestWriter:
         Raises:
             jinja2.TemplateNotFound: If template is missing
         """
-        template = environment(issue_language(content, self.language)).get_template(
-            "digest.html.j2"
-        )
+        template = environment(
+            self.interface_setting or issue_language(content, self.language)
+        ).get_template("digest.html.j2")
         layers = layer_by_lane(content)
         # The issue's own record, so a re-render in a later month says what the run did.
         ai_paused = content.ai_paused is not None
@@ -637,8 +644,9 @@ class HtmlDigestWriter:
     ) -> str:
         """The companion page's HTML: the given articles, grouped by source.
 
-        Worded in `language`, the issue's `output_language`; "" is the current setting. Named,
-        as the digest page is, by `started_at`, the issue's `started_at`.
+        The chrome is worded in the interface language; `language`, the issue's `output_language`,
+        marks the group list's content ("" is the current setting). Named, as the digest page is, by
+        `started_at`, the issue's `started_at`.
         """
         groups: dict[str, list[StoredArticle]] = {}
         for a in articles:
@@ -654,7 +662,7 @@ class HtmlDigestWriter:
         ]
 
         return (
-            environment(language or self.language)
+            environment(self.interface_setting or language or self.language)
             .get_template("raw.html.j2")
             .render(
                 settings_path=self.settings_path,
@@ -663,6 +671,7 @@ class HtmlDigestWriter:
                 period=period,
                 started_at=started_at,
                 total=len(articles),
+                content_lang=_html_lang(language or self.language),
                 groups=rendered_groups,
             )
         )

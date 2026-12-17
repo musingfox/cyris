@@ -192,6 +192,7 @@ def test_an_empty_d1_starts_the_page_with_only_the_optional_defaults(
         "llm_provider.reasoning_effort": "default",
         "general.ingest_window_days": 8,
         "notify.own_addresses": "",
+        "interface.language": "",
     }
     assert kwargs["settings"] is not None
     assert kwargs["feed_health"].read() == {}

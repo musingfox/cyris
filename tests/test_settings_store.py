@@ -12,6 +12,7 @@ from cyris.config import (
     REQUIRED_KEYS,
     DigestConfig,
     GeneralConfig,
+    InterfaceConfig,
     LLMProviderConfig,
     NotifyConfig,
     RoutingConfig,
@@ -60,8 +61,8 @@ def test_several_grade_d_keys_are_stored_in_one_set(settings):
     assert settings.all() == {"routing.score_threshold": 80, "vote_similarity.max_seeds": 50}
 
 
-def test_the_whitelist_is_exactly_the_twenty_eight_grade_d_keys():
-    assert len(GRADE_D_KEYS) == 28
+def test_the_whitelist_is_exactly_the_twenty_nine_grade_d_keys():
+    assert len(GRADE_D_KEYS) == 29
     assert set(WRITABLE_KEYS) == set(GRADE_D_KEYS)
 
 
@@ -72,6 +73,7 @@ def test_every_grade_d_key_names_a_field_of_its_table(key):
         "notify": NotifyConfig,
         "llm_provider": LLMProviderConfig,
         "digest": DigestConfig,
+        "interface": InterfaceConfig,
         "routing": RoutingConfig,
         "vote_similarity": VoteSimilarityConfig,
     }

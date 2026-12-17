@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # The tour's demo issue is drawn at build time by the real renderers and served by the hosted Worker, apart from the reader's data
 
+> **Superseded in part by [ADR-0102](0102-the-interface-has-its-own-language-setting.md):** the tour's demo pages are served in the catalog the tenant's `interface.language` reaches, else its `digest.output_language`. The rest of this record stands.
+
 > Superseded in part by [ADR-0096](0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)
 > (2026-12-13). The waiting page the tour ends on no longer opens a published issue by itself: it
 > offers `Read it`, and the reader opens it. The rest of this record stands.

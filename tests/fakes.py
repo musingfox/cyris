@@ -36,6 +36,7 @@ _TEST_VALUES: dict[str, Any] = {
     "digest.preference_source": "cosine",
     "digest.vote_half_life_days": 7,
     "digest.topic_lifetime_days": 7,
+    "interface.language": "",
     "routing.score_threshold": 70,
     "vote_similarity.enabled": False,
     "vote_similarity.provider": "workers_ai",

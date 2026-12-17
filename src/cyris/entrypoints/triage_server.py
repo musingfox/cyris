@@ -91,6 +91,7 @@ WEBHOOK_KEY = "notify.discord_webhook_url"
 # The embedder vote similarity runs on: an edition that locks both keeps it its operator's.
 EMBEDDER_KEYS = ("vote_similarity.provider", "vote_similarity.model")
 OUTPUT_LANGUAGE_KEY = "digest.output_language"
+INTERFACE_LANGUAGE_KEY = "interface.language"
 # The steps `DigestConfig.type_scale` allows; the app Worker's own list is `type_scale.js`'s.
 TYPE_SCALES = tuple(get_args(DigestConfig.model_fields["type_scale"].annotation))
 NEUTRAL_TYPE_SCALE = 1
@@ -1201,9 +1202,11 @@ class TriageServer:
     def _ui_language(self, request: web.Request) -> str:
         """The catalog this deployment's own pages and errors are worded from.
 
-        The saved `digest.output_language`; until one is saved, the browser's `Accept-Language`.
+        The saved `interface.language`; while it is empty or unsaved, the saved
+        `digest.output_language`; until that is saved too, the browser's `Accept-Language`;
+        else English (ADR-0102). A tag with no catalog renders English.
         """
-        saved = self._values.get(OUTPUT_LANGUAGE_KEY)
+        saved = self._values.get(INTERFACE_LANGUAGE_KEY) or self._values.get(OUTPUT_LANGUAGE_KEY)
         if saved:
             return resolve(saved)
         return accept_language(request.headers.get("Accept-Language", "")) or ENGLISH

@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # The tour's Inbox shows the reader's own newsletter address
 
+> **Superseded in part by [ADR-0102](0102-the-interface-has-its-own-language-setting.md):** the tour's catalog is picked by the tenant's `interface.language`, else its `digest.output_language`; the Worker reads those two settings and the newsletter address, and nothing else of the tenant's. The rest of this record stands.
+
 ## Context and Problem Statement
 
 [ADR-0093](0093-the-tours-demo-issue-is-drawn-at-build-time-and-served-apart-from-the-readers-data.md)

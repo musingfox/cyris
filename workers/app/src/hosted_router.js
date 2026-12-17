@@ -424,12 +424,12 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // settings page, its JSON and its files (hosted_shared_settings.js), the page with the token
 // `voteToken()` answers and every write held to `formToken`, the session's form token,
 // `pendingPage(request, tenant, formToken)`, the page a tenant whose deletion is pending shows,
-// `account.language(tenant)`, the catalog tag the tenant's language reaches, which also words the document
+// `account.language(tenant)`, the catalog tag the tenant's interface language reaches, which also words the document
 // pages' site bar for a signed-in reader,
 // `timeZone(tenant)`, the IANA zone of the tenant's schedule or null, which the Feedback mail's time is
 // written in, `now()`, the clock that time is read from (the real one when absent),
 // `feedback(response, {tenant, email, url, at, timeZone})`, that page with the feedback link in its
-// site bar (hosted_feedback.js), in the catalog the tenant's language reaches, `at` being the time
+// site bar (hosted_feedback.js), in the catalog the tenant's interface language reaches, `at` being the time
 // the page was served, and `timeZone` being the tenant's zone for it, or none,
 // `account`, what hosted_account.js's `handleAccountLink` takes and `cancel(tenant)`, the
 // registry's `cancelDeletion`,

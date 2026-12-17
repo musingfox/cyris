@@ -1609,7 +1609,7 @@ Model steps, whose keys are yours
 its Votes step, which the tour teaches on a digest page instead
 ([ADR-0097](decisions/0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md)).
 Its steps are Basics, Sources and First issue. Basics saves through the settings
-page's own routes: the output language into the tenant, the time zone and the hours into the
+page's own routes: the output language into the tenant (onboarding keeps following it, not the interface language), the time zone and the hours into the
 registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them, the AI tool first: the reader connects their AI tool in a dialog (Claude on the web,
 Claude Code, ChatGPT, Gemini on the web, Gemini CLI, Grok on
@@ -1639,7 +1639,7 @@ which opens `READER_URL/tour`, the tour over a demo issue
 ([ADR-0093](decisions/0093-the-tours-demo-issue-is-drawn-at-build-time-and-served-apart-from-the-readers-data.md)):
 an invented issue drawn by the digest template, the same for every tenant but its language, built
 into the committed `workers/app/src/tour.build.json` that step 1 deploys with the wizard. It carries
-no token, reads nothing of the tenant's but its output language and, on its demo settings page,
+no token, reads nothing of the tenant's but its interface language (its output language while that is empty) and, on its demo settings page,
 the tenant's newsletter address, may fetch only the catalog files, and writes nothing; Leave tour,
 Esc and its end card's primary come back to the waiting page, which then offers the issue with Read
 it once it is made rather than opening it
@@ -1783,7 +1783,7 @@ reader's own tenant's settings page, a local or cloud deployment serves at `/set
 rendered into the committed `workers/app/src/shared_settings.build.json` that step 1 deploys, with
 the keys the hosted policy keeps from a tenant locked
 ([ADR-0043](decisions/0043-one-settings-page-an-edition-locks-a-key.md)); no container starts for
-it (ADR-0040). There the reader changes the tenant's output language, style, type size, articles
+it (ADR-0040). There the reader changes the tenant's output language, interface language (the Interface category: the language of the Worker's own pages, account pages and mail, `/authorize`, the signed-in `/help`, `/privacy` and `/terms`, the tour and the MCP wording; empty means the output language; issue mail, issue content and the Discord messages keep the output language, and the sign-in and invitation pages and mail stay English, ADR-0033, ADR-0102), style, type size, articles
 per run (at most 400), window, vote order, follow summaries, Top story score, vote half-life, topic
 survival days, vote similarity on or off, vote seeds, the three snippet lengths, publish hour and time zone, and adds or removes RSS feeds, 30 at most; newsletter sources are capped apart, at 100 ([ADR-0090](decisions/0090-a-hosted-tenants-newsletter-sources-are-capped-apart-from-its-feeds.md)). The page offers a
 second publish hour only to a tenant you allowed two: for a tenant allowed one, Evening is disabled

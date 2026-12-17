@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
+from fakes import make_config
 
 import cyris
 from cyris.adapters.notify import build_discord_embeds
@@ -122,16 +123,22 @@ def test_each_surface_string_has_a_chinese_text_unlike_its_english(key) -> None:
 
 
 @pytest.mark.parametrize(("language", "catalog"), LANGUAGES)
-def test_the_digest_pages_settings_link_follows_the_issue(tmp_path, language, catalog) -> None:
-    html = HtmlDigestWriter(tmp_path, language="en").render(_content(language))
+def test_the_digest_pages_chrome_follows_the_interface_language(
+    tmp_path, language, catalog
+) -> None:
+    html = HtmlDigestWriter(tmp_path, language="en", interface_language=catalog).render(
+        _content(language)
+    )
 
     assert _settings_link(html) == _text(catalog, "site.settings")
     assert _html_lang(html) == catalog
 
 
 @pytest.mark.parametrize(("language", "catalog"), LANGUAGES)
-def test_the_raw_page_follows_the_issue_it_belongs_to(tmp_path, language, catalog) -> None:
-    html = HtmlDigestWriter(tmp_path, language="en").render_raw(DATE, "morning", [], language)
+def test_the_raw_page_chrome_follows_the_interface_language(tmp_path, language, catalog) -> None:
+    html = HtmlDigestWriter(tmp_path, language="en", interface_language=catalog).render_raw(
+        DATE, "morning", [], language
+    )
 
     assert _settings_link(html) == _text(catalog, "site.settings")
     assert _html_lang(html) == catalog
@@ -294,6 +301,88 @@ def test_a_saved_language_takes_effect_on_the_next_request() -> None:
     assert _named_file(_serve(server, "/labels")) == "/static/i18n/zh-Hant.json"
 
 
+def test_a_saved_interface_language_outranks_the_output_language_and_the_browser() -> None:
+    server = TriageServer(values={"interface.language": "zh-Hant", "digest.output_language": "en"})
+
+    html = _serve(server, "/settings", {"Accept-Language": "en"})
+
+    assert _html_lang(html) == "zh-Hant"
+    assert _settings_link(html) == _text("zh-Hant", "site.settings")
+
+
+def test_the_interface_language_leaves_the_output_language_to_the_issues() -> None:
+    server = TriageServer(values={"interface.language": "en", "digest.output_language": "zh-Hant"})
+
+    assert _html_lang(_serve(server, "/labels")) == "en"
+
+
+@pytest.mark.parametrize("interface", ["", None])
+def test_an_empty_or_unsaved_interface_language_falls_to_the_output_language(interface) -> None:
+    values = {"digest.output_language": "zh-Hant"}
+    if interface is not None:
+        values["interface.language"] = interface
+    server = TriageServer(values=values)
+
+    assert _html_lang(_serve(server, "/settings", {"Accept-Language": "en"})) == "zh-Hant"
+
+
+@pytest.mark.parametrize(
+    ("values", "header", "catalog"),
+    [
+        ({}, "zh-TW,zh;q=0.9", "zh-Hant"),
+        ({"interface.language": ""}, "zh-TW,zh;q=0.9", "zh-Hant"),
+        ({"interface.language": ""}, "fr", "en"),
+        ({}, "", "en"),
+    ],
+)
+def test_with_no_interface_or_output_language_the_browser_then_english_decide(
+    values, header, catalog
+) -> None:
+    html = _serve(TriageServer(values=values), "/settings", {"Accept-Language": header})
+
+    assert _html_lang(html) == catalog
+
+
+def test_an_interface_language_with_no_catalog_renders_english() -> None:
+    server = TriageServer(values={"interface.language": "ja", "digest.output_language": "zh-Hant"})
+
+    assert _html_lang(_serve(server, "/settings", {"Accept-Language": "zh-TW"})) == "en"
+
+
+def test_an_unset_interface_language_changes_no_existing_deployments_language() -> None:
+    saved = {"digest.output_language": "zh-Hant"}
+    before = _serve(TriageServer(values=dict(saved)), "/settings")
+    after = _serve(TriageServer(values={**saved, "interface.language": ""}), "/settings")
+
+    assert _html_lang(before) == _html_lang(after) == "zh-Hant"
+    assert after == before
+
+
+def test_a_saved_interface_language_takes_effect_on_the_next_request() -> None:
+    server = TriageServer(settings=_Settings(), values={"digest.output_language": "en"})
+    assert _html_lang(_serve(server, "/settings")) == "en"
+
+    assert server._store({"interface.language": "zh-Hant"}) is None
+
+    assert _html_lang(_serve(server, "/settings")) == "zh-Hant"
+
+
+@pytest.mark.parametrize(
+    ("interface", "output", "tag"),
+    [("zh-Hant", "en", "zh-Hant"), ("", "zh-Hant", "zh-Hant"), ("", "en", "en")],
+)
+def test_the_archive_and_alerts_take_the_interface_language_then_the_output_language(
+    tmp_path, interface, output, tag
+) -> None:
+    app = make_config(interface={"language": interface}, digest={"output_language": output}).app
+
+    assert app.interface_language == tag
+    html = HtmlDigestWriter(
+        tmp_path, language=output, interface_language=app.interface_language
+    ).render_index([f"{DATE}-morning.html"])
+    assert _html_lang(html) == tag
+
+
 # The browser formatter, run as the page runs it: `static/i18n.js` fetches the file the
 # page's meta names, answered here with `status` and `catalog`, before `t` is exported.
 RUNNER = """
@@ -425,3 +514,14 @@ def test_the_browser_formatter_throws_on_a_missing_variable_and_isolates_nothing
     assert "name" in results[0]["error"]
     assert results[1] == {"text": "Hello Ada"}
     assert "a.absent" in results[2]["error"]
+
+
+def test_a_raw_page_is_chromed_in_the_interface_and_its_list_marked_as_the_output(tmp_path) -> None:
+    """The companion page is an issue's page: its chrome follows the interface language, and the
+    list of its articles is marked with the issue's output language (ADR-0102)."""
+    html = HtmlDigestWriter(tmp_path, language="zh-Hant", interface_language="en").render_raw(
+        DATE, "morning", [], "zh-Hant"
+    )
+
+    assert _html_lang(html) == "en"
+    assert 'id="raw-groups" lang="zh-Hant"' in html

@@ -119,6 +119,15 @@
     ],
     "route": "plain"
   },
+  "interface.language": {
+    "tab": "interface",
+    "controls": [
+      "interface-language"
+    ],
+    "route": "plain",
+    "optional": true,
+    "select": true
+  },
   "general.digest_window_hours": {
     "tab": "pipeline",
     "controls": [
