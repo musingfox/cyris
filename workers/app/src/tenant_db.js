@@ -245,8 +245,9 @@ export class TenantDb extends DurableObject {
   // One newsletter the hosted Worker's email() handler took at this tenant's address, into its own
   // queue (tenant_inbound.js); the handler found the tenant in the registry, and the address is
   // not passed here. An erased object refuses it, and the handler drops it as it drops any other.
-  // A step that failed does not hold it back: the queue is a table no step changes (ADR-0063), and
-  // a refused mail is dropped for good, so it is stored and waits for a run that can read it.
+  // A step that failed does not hold it back: a step changes the queue only by adding a column the
+  // store writes once it is there (ADR-0107), and a refused mail is dropped for good, so it is
+  // stored and waits for a run that can read it.
   receiveNewsletter(id, record) {
     if (this.#erased) return { refused: ERASED_REFUSAL };
     return storeNewsletter(this.ctx.storage, id, record);
@@ -493,13 +494,19 @@ export class TenantDb extends DurableObject {
   }
 
   // The newest `limit` messages of the tenant's newsletter queue, the mail no run has read yet,
-  // for its reader's inbox (hosted_inbox.js). A tenant whose queue has had no mail, or an erased
+  // for its reader's inbox (hosted_inbox.js), each with why a run held it and the attachments it
+  // could not read, which migration steps added. A tenant whose queue has had no mail, or an erased
   // one, holds none.
   inbox(limit) {
+    this.#refuseUnmigrated();
     const sql = this.ctx.storage.sql;
     if (!hasTable(sql, "newsletters")) return [];
     return sql
-      .exec("SELECT sender, subject, text, html, received_at FROM newsletters ORDER BY received_at DESC, id LIMIT ?", limit)
+      .exec(
+        "SELECT sender, subject, text, html, received_at, held_reason, skipped_attachments FROM newsletters " +
+          "ORDER BY received_at DESC, id LIMIT ?",
+        limit,
+      )
       .toArray();
   }
 
