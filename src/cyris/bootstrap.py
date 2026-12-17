@@ -684,8 +684,8 @@ def build_deps(
     vote = cfg.app.vote_similarity
     # The current output language: an issue's when it stored none.
     language = cfg.app.digest.output_language if cfg.app.digest else ""
-    # The archive's and the interest page's language (ADR-0102).
-    interface_language = cfg.app.interface_language
+    # The saved interface language, "" when unset: an unset one follows each issue's language.
+    interface_language = cfg.app.interface.language
     hosted = cfg.app.store.is_hosted
 
     from cyris.adapters.fetch.newsletter_worker_source import (

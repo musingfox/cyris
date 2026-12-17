@@ -123,16 +123,22 @@ def test_each_surface_string_has_a_chinese_text_unlike_its_english(key) -> None:
 
 
 @pytest.mark.parametrize(("language", "catalog"), LANGUAGES)
-def test_the_digest_pages_settings_link_follows_the_issue(tmp_path, language, catalog) -> None:
-    html = HtmlDigestWriter(tmp_path, language="en").render(_content(language))
+def test_the_digest_pages_chrome_follows_the_interface_language(
+    tmp_path, language, catalog
+) -> None:
+    html = HtmlDigestWriter(tmp_path, language="en", interface_language=catalog).render(
+        _content(language)
+    )
 
     assert _settings_link(html) == _text(catalog, "site.settings")
     assert _html_lang(html) == catalog
 
 
 @pytest.mark.parametrize(("language", "catalog"), LANGUAGES)
-def test_the_raw_page_follows_the_issue_it_belongs_to(tmp_path, language, catalog) -> None:
-    html = HtmlDigestWriter(tmp_path, language="en").render_raw(DATE, "morning", [], language)
+def test_the_raw_page_chrome_follows_the_interface_language(tmp_path, language, catalog) -> None:
+    html = HtmlDigestWriter(tmp_path, language="en", interface_language=catalog).render_raw(
+        DATE, "morning", [], language
+    )
 
     assert _settings_link(html) == _text(catalog, "site.settings")
     assert _html_lang(html) == catalog
@@ -508,3 +514,14 @@ def test_the_browser_formatter_throws_on_a_missing_variable_and_isolates_nothing
     assert "name" in results[0]["error"]
     assert results[1] == {"text": "Hello Ada"}
     assert "a.absent" in results[2]["error"]
+
+
+def test_a_raw_page_is_chromed_in_the_interface_and_its_list_marked_as_the_output(tmp_path) -> None:
+    """The companion page is an issue's page: its chrome follows the interface language, and the
+    list of its articles is marked with the issue's output language (ADR-0102)."""
+    html = HtmlDigestWriter(tmp_path, language="zh-Hant", interface_language="en").render_raw(
+        DATE, "morning", [], "zh-Hant"
+    )
+
+    assert _html_lang(html) == "en"
+    assert 'id="raw-groups" lang="zh-Hant"' in html

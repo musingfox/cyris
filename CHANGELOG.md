@@ -9,9 +9,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - On a local or Cloudflare container deployment, Settings has an Interface category with an
   `Interface language` select (`interface.language`, an optional setting with no default). Saved,
-  it words the settings, labels and onboarding pages, the archive and the run alerts; while it is
-  empty they keep following the output language, so an existing deployment's language does not
-  change. Saving it reloads Settings in the new language (ADR-0102).
+  it words the settings, labels and onboarding pages, the archive, the run alerts and the chrome of each
+  issue's pages (an issue's articles and summaries stay in its output language); while it is empty
+  they keep following the output language, so an existing deployment's language does not change. Saving it reloads Settings in the new language (ADR-0102).
 - On a hosted deployment, a tenant is given its newsletter address when the registry creates it (the
   operator's `register` of a tenant not yet held, and a reader's first sign-in), so a new reader's
   waiting page, Settings › Inbox and the tour show a real address with no operator step. Registering

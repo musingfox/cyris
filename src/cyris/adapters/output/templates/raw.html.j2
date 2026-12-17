@@ -82,7 +82,7 @@
             <div class="seg gated" role="group" aria-label="{{ t("raw.views") }}" id="raw-views" hidden><button type="button" data-raw-view="list" aria-pressed="true">{{ t("raw.view_list") }}</button><button type="button" data-raw-view="triage" aria-pressed="false">{{ t("raw.view_triage") }}</button></div>
         </div>
 
-        <div id="raw-groups">
+        <div id="raw-groups" lang="{{ content_lang }}">
         {% for group in groups %}
         <section class="panel">
             <div class="panel-head"><span class="source-name">{{ group.name }}</span><span class="label">{{ group.articles | length }}</span></div>
