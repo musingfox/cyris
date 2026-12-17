@@ -244,7 +244,7 @@ describe("what the privacy policy states", () => {
       "the daily backups",
       "the service's logs",
       "what services outside cyris received (see “Who else receives it”)",
-      "the run records, AI spend and schedule kept under your digest's id",
+      "the run records, AI spend and schedule kept under your digest's id, and the delivery record of each issue we mailed (whether it was sent, why it failed if it did, how many tries, and when)",
       "the record of each access by the operator's tools",
     ]) {
       expect(english).toContain(escape(left));
@@ -253,7 +253,7 @@ describe("what the privacy policy states", () => {
       "每日備份",
       "服務日誌",
       "cyris 以外的服務收到的資訊（見「還有誰會收到」）",
-      "以精選摘要代號記錄的執行紀錄、AI 費用與排程，",
+      "以精選摘要代號記錄的執行紀錄、AI 費用與排程，以及我們寄出的每一期的寄送紀錄（是否寄出、若失敗的原因、嘗試次數與時間）",
       "營運者工具每次存取的紀錄",
     ]) {
       expect(chinese).toContain(left);
@@ -261,6 +261,16 @@ describe("what the privacy policy states", () => {
     // A failed run's alert is a message in the operator's channel, not a row the registry keeps.
     expect(english).not.toContain("failed-run alerts");
     expect(chinese).not.toContain("執行失敗警示");
+  });
+
+  it("names the delivery record of a mailed issue, and says it holds no address or mail", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain(
+      "For each issue we mail, we also keep a record of the mailing: whether it was sent, why it failed if it did, how many tries it took, and when. It holds no email address and no mail content.",
+    );
+    expect(chinese).toContain("我們寄出的每一期也會留下一筆寄送紀錄：是否寄出、若失敗的原因、嘗試次數與時間。其中不含電子郵件地址，也不含郵件內容。");
   });
 
   it("answers a request within the periods of the Act's Article 13", async () => {
