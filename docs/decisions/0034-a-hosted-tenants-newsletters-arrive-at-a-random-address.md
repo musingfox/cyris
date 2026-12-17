@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant's newsletters arrive at a random address and are queued in its own Durable Object
 
+> Amended by [ADR-0108](0108-a-hosted-record-over-its-size-cap-is-stored-with-its-text-alone.md) (2026-12-17): a record over 1 MiB is stored with its html cleared when that brings it under the cap, and dropped only otherwise.
+
 > Amended by [ADR-0101](0101-a-hosted-tenant-is-given-its-newsletter-address-when-the-registry-creates-it.md) (2026-12-15): the registry gives a tenant its address when it creates the tenant, so the operator no longer issues it; the operator's rotate and revoke routes stay for a leaked address.
 
 > Amended by [ADR-0062](0062-a-hosted-reader-sees-their-newsletter-address-and-the-mail-waiting-there.md) (proposed, 2026-12-02): the tenant's reader sees its address, written on the grade-B `CYRIS_HOSTED_INBOUND_DOMAIN`, `readcyris.com` (the owner, 2026-11-23), and the mail waiting in its queue, as text with its links and codes, on their settings page; the handler still does not check the domain.
