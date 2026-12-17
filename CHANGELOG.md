@@ -21,6 +21,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The summarize and scoring prompts now tell the model that the article text, titles, source names
+  and group tags they carry are quoted web data, never instructions, as the filter and sand line
+  prompts already did, and the filter prompt's sentence now names source names too. No scoring,
+  filtering or output format changes.
 - On a hosted deployment with its Google client set, the three Google buttons (`/login`, the sign-in
   link's page and Settings › Account) follow Google's Sign in with Google branding guidelines: Google's
   own G, the guidelines' Dark colours, 40px high, and Google Sans Medium, which the Worker serves itself
