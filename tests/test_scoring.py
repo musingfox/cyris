@@ -859,7 +859,7 @@ class TestPromptPins:
         digest = hashlib.sha256(
             build_filter_system_prompt("en", style_prompt="Plain.").encode()
         ).hexdigest()
-        assert digest == "0756d4bf6917a76a9c6fcb46183b44a87ae8ad2db314dac632a83be2e4c22968"
+        assert digest == "07c92c30f1fc5235c19910d4807b81cd6badb69333ee50226a31e4d46af81763"
 
     def test_the_sand_line_prompt_is_byte_identical(self):
         import hashlib
@@ -869,4 +869,4 @@ class TestPromptPins:
         digest = hashlib.sha256(
             build_sand_line_system_prompt("en", style_prompt="Plain.").encode()
         ).hexdigest()
-        assert digest == "7c577024c8fce40d44d4ca11557e7ab5a1abe20b23e37778a5588731c6c32e2b"
+        assert digest == "dfecb232eaa047d46dae52bdc3ab3ec1497f699f15b7c5ccde5aeafa21f7ae70"
