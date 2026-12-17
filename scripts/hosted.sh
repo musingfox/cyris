@@ -62,7 +62,7 @@ STATE_KEYS=(
   CLOUDFLARE_EMBEDDING_API_TOKEN CYRIS_HOSTED_OPERATOR_WEBHOOK CYRIS_HOSTED_MAIL_FROM
   CLOUDFLARE_AIG_TOKEN CLOUDFLARE_ANALYTICS_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
   CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT CYRIS_HOSTED_BACKUP_BUCKET
-  CYRIS_HOSTED_READING_BUCKET
+  CYRIS_HOSTED_READING_BUCKET CYRIS_HOSTED_GOOGLE_CLIENT_ID CYRIS_HOSTED_GOOGLE_CLIENT_SECRET
 )
 
 # trim TEXT: TEXT without the whitespace around it.
@@ -649,6 +649,10 @@ case "${1:-}" in
     fi
     # Only the operator dashboard's traffic panel reads it (ADR-0082), so it may be skipped.
     secret_step ANALYTICS CLOUDFLARE_ANALYTICS_TOKEN "CLOUDFLARE_ANALYTICS_TOKEN, an Account Analytics Read token of this account (Enter skips it if you want no traffic panel)" optional_secret
+    # Only a reader's Continue with Google reads them (ADR-0103), and only with both set, so either
+    # may be skipped; docs/hosted-tenants.md has the Google Cloud client they come from.
+    secret_step GOOGLE_ID CYRIS_HOSTED_GOOGLE_CLIENT_ID "CYRIS_HOSTED_GOOGLE_CLIENT_ID, the Google OAuth client's ID (Enter skips it if readers sign in by mail alone)" optional_secret
+    secret_step GOOGLE_SECRET CYRIS_HOSTED_GOOGLE_CLIENT_SECRET "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET, the same client's secret (Enter skips it if readers sign in by mail alone)" optional_secret
     offer_save
     put_unless_kept CYRIS_ACCESS_TEAM_DOMAIN TEAM_DOMAIN
     put_unless_kept CYRIS_ACCESS_AUD AUD
@@ -667,6 +671,12 @@ case "${1:-}" in
     fi
     if [[ -n "$ANALYTICS" ]]; then
       put_secret CLOUDFLARE_ANALYTICS_TOKEN "$ANALYTICS"
+    fi
+    if [[ -n "$GOOGLE_ID" ]]; then
+      put_secret CYRIS_HOSTED_GOOGLE_CLIENT_ID "$GOOGLE_ID"
+    fi
+    if [[ -n "$GOOGLE_SECRET" ]]; then
+      put_secret CYRIS_HOSTED_GOOGLE_CLIENT_SECRET "$GOOGLE_SECRET"
     fi
     # The reader and operator hosts are no secret: wrangler.hosted.toml's vars and the deploy's --var
     # set them, beside the routes that attach them (ADR-0033, ADR-0087).

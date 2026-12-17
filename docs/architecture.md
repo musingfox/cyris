@@ -448,7 +448,12 @@ deletion
 Each tenant's MCP token is a row of the registry's
 `mcp_tokens`, the token's SHA-256 and whether it manages sources (ADR-0076) alone: the token itself is in no table, log or export, and the
 tenant's deletion removes the row
-([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)). The article
+([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
+Each Google account a reader signs in with is a row of the registry's `identities`: the provider,
+its subject (Google's `sub`) and the address of the mailed link that bound it, never the address
+Google names. It is exported with the registry, and goes when that address's member row goes, at a
+revoke or the tenant's deletion
+([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)). The article
 store and the RSS buffer share one database on purpose, with different lifecycles
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
 
@@ -570,7 +575,9 @@ No table here lists the settings; each grade's own home is the list.
   [ADR-0072](decisions/0072-a-published-promote-token-is-rotated.md). The hosted
   Worker's secrets stay in that Worker, and a tenant's run container is handed none of them: the
   model keys and the AI Gateway token its model gateway adds to a run's calls are `MODEL_SECRETS` in
-  `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets.
+  `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets, as it sets the Google
+  sign-in's client, `GOOGLE_SECRETS` in `workers/app/src/hosted_login.js`
+  ([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)).
   `tests/test_hosted_config.py` holds that `hostedContainerEnv` names none of `SECRETS`, spreads
   nothing and reads no value of the Worker's env but the reader host
   ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)).
@@ -864,7 +871,8 @@ and every path on any other host, is a 404. The Worker has separate doors, each 
 credential, and none opens another: the operator's routes take the Access JWT of an identity
 `CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session, for the
 one reader a tenant has, and a settings write also the form token its page was served with
-(ADR-0033, ADR-0060); the routes below marked "no cookie" or "no session" each take the one
+(ADR-0033, ADR-0060), a session that Continue with Google opens too once a mailed link has bound the
+Google account to the reader's address (ADR-0103); the routes below marked "no cookie" or "no session" each take the one
 credential they name (ADR-0039, ADR-0061, ADR-0067, ADR-0068, ADR-0076, ADR-0084, ADR-0085); and the help page,
 the privacy policy, the terms and the waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the
@@ -916,9 +924,12 @@ POST /mcp                  the tenant's issues and a search of their articles, a
                            a mailed account link, no session needed (ADR-0061)
 POST /account/cancel       the end of a pending deletion, from the page that shows it
 /login* · /logout · /help · /privacy · /terms · POST /waitlist
-                           the sign-in, the help and legal pages (their site bar in the
-                           session's or `Accept-Language`'s language, with Archive, Settings
-                           and Sign out for a live session) and the waitlist
+                           the sign-in, by mailed link or, with the Google client set,
+                           /login/google, its callback and the confirm that links an
+                           account to a link's address (ADR-0103), the help and legal
+                           pages (their site bar in the session's or `Accept-Language`'s
+                           language, with Archive, Settings and Sign out for a live
+                           session) and the waitlist
 ```
 
 A page asked for with no session sends the reader to `/login?next=<page>`, and the sign-in returns

@@ -388,7 +388,8 @@ scripts/hosted.sh secrets
 This first lists the secrets `cyris-hosted` already has, then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
-`CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ANALYTICS_TOKEN` (Enter skips either of those two, and
+`CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, `CYRIS_HOSTED_GOOGLE_CLIENT_ID` and
+`CYRIS_HOSTED_GOOGLE_CLIENT_SECRET` (Enter skips any of the last four, and
 `ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`) one by one, and sets each one
 you answer as a secret of `cyris-hosted` on stdin. For each it says whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
@@ -453,6 +454,33 @@ With a gateway named, the Worker never sends its own `ANTHROPIC_API_KEY`, so you
 the Worker; delete its line from `.env.hosted` too, or the next `scripts/hosted.sh secrets` offers it
 again. To go back to Anthropic directly, set a valid `ANTHROPIC_API_KEY` with
 `scripts/hosted.sh secrets` first, then comment the var out and deploy.
+
+### Sign in with Google (optional)
+
+With both Google settings set, a reader who opens a mailed sign-in link can press Continue with
+Google instead of Sign in, which, once they confirm the address the page names, binds their Google
+account to that link's address, and from then on Continue with Google at `READER_URL/login` signs
+them in with no mail
+([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)).
+A Google account no link bound signs no one in and never gets a tenant. Without them nothing
+changes: the pages show no Google button and `/login/google`, `/login/google/callback` and
+`/login/google/link` answer 404.
+
+1. In the Google Cloud console, pick or create a project for the hosted Worker, and set up its
+   OAuth consent screen (Google Auth Platform > Branding): the app's name, the support address,
+   and `READER_URL`'s domain as an authorized domain. The Worker asks for the `openid` and `email`
+   scopes only, which need no verification by Google.
+2. Under Clients, create an OAuth client of type **Web application**, with one authorized redirect
+   URI: `https://<CYRIS_STORE_HOSTED_READER_HOST>/login/google/callback`, the reader host exactly as
+   `wrangler.hosted.toml` names it. No JavaScript origin is needed.
+3. Run `scripts/hosted.sh secrets` and give it the client's ID as `CYRIS_HOSTED_GOOGLE_CLIENT_ID`
+   and its secret as `CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`. Google is on only once both are set; to
+   turn it off, delete either (`bun x wrangler secret delete CYRIS_HOSTED_GOOGLE_CLIENT_ID --config wrangler.hosted.toml --env-file /dev/null`).
+4. Check it as section 10's *Signing in with Google* says.
+
+The Worker keeps only Google's subject for each account, bound to the invited address, never the
+address Google names; a revoke or the tenant's deletion removes it. The secrets stay in the Worker,
+as every other secret of this section does: no container is handed them.
 
 ## 4. Wait for the container application
 
@@ -1105,6 +1133,29 @@ one-argument `invite new@example.net` makes the new address a tenant of its own 
 the old one with no reader: the tick still polls a tenant with no reader but queues none of its
 runs, so it starts no container until a reader is invited to it, and `delete-tenant` removes it
 for good.
+
+### Signing in with Google
+
+Only with the Google client set (section 3). In a browser signed in to a Google account:
+
+1. Ask for a link at `READER_URL/login` as alpha's reader and open it: the page shows Sign in and
+   Continue with Google. Press Continue with Google and choose the account at Google: back on the
+   reader host, a page names alpha's reader's address and asks Link and sign in or Don't link.
+   Press Don't link: nothing is linked, and the link in the mail still signs in. Open it again,
+   choose Google again, and press Link and sign in: you land on `READER_URL/`, signed in to alpha,
+   and the link is spent.
+2. Sign out, then press Continue with Google at `READER_URL/login`: you are signed in to alpha
+   with no mail.
+3. In a private window, Continue with Google at `READER_URL/login` with a Google account no link
+   bound: the page says to sign in once with a mailed link and choose Google there, and no
+   session is set.
+4. An invitation's link works the same: Continue with Google, then Link and sign in, makes the new
+   reader's tenant, as Sign in does.
+5. Open bravo's reader's link and Continue with Google with the account step 1 linked to alpha's
+   reader: the page says the account is linked to a different cyris address, and bravo's link is
+   still unspent.
+6. `scripts/hosted.sh revoke alpha reader@example.net` removes the bound account with the address:
+   after an invite again, Continue with Google at `/login` signs no one in until a link binds it.
 
 ### A new reader, invited by address alone
 

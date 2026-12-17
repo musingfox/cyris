@@ -125,6 +125,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment with `CYRIS_HOSTED_GOOGLE_CLIENT_ID` and `CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`
+  set (`scripts/hosted.sh secrets`), a reader who opens a mailed sign-in link, an invitation's or
+  their own, can press `Continue with Google` beside `Sign in`. Back from Google, a page names the
+  link's address and asks `Link and sign in` or `Don't link`: linking spends the link as `Sign in`
+  does and binds the Google account they chose to that address, and declining spends and binds
+  nothing. From then on `Continue with Google` at `/login` signs them in with no mail. A Google account no link bound signs no one in and
+  never gets a tenant; Google's email is not read. A revoke or a tenant's deletion removes the bound
+  account with the address. Without the two settings nothing changes (ADR-0103).
 - On a hosted deployment, the onboarding waiting page's one primary button, while the first issue
   is made or left for later, is `See how it works`: a tour over a demo issue at `/tour`, drawn by the
   digest template from an invented issue and built into `workers/app/src/tour.build.json`. It writes
