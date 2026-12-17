@@ -111,6 +111,7 @@
       <nav class="settings-nav" aria-label="{{ t("settings.nav_label") }}">
         <a class="label" href="#model" data-tab="model">{{ t("settings.tab_model") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#digest" data-tab="digest">{{ t("settings.tab_digest") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
+        <a class="label" href="#interface" data-tab="interface">{{ t("settings.tab_interface") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#pipeline" data-tab="pipeline">{{ t("settings.tab_pipeline") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#notifications" data-tab="notifications">{{ t("settings.tab_notifications") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
         <a class="label" href="#sources" data-tab="sources">{{ t("settings.tab_sources") }} <span class="nav-dots"><span class="missing-dot"></span><span class="dirty-dot"></span></span></a>
@@ -238,6 +239,26 @@
             <div class="actions-line">
               <button class="btn primary" type="submit" id="save-digest" disabled>{{ t("settings.save") }}</button>
               <div class="notice" id="digest-result" role="status" hidden></div>
+            </div>
+          </div>
+        </form>
+
+        <form class="tab" data-tab="interface" id="interface-form" novalidate hidden>
+          <div class="tab-head">
+            <h2 class="heading">{{ t("settings.tab_interface") }}</h2>
+            <p class="small">{{ t("settings.interface_intro") }}</p>
+            <p class="small" data-loading>{{ t("settings.loading_settings") }}</p>
+            <div class="notice err" id="interface-missing" hidden></div>
+          </div>
+          <div class="form">
+            <div class="field">
+              <label class="label" for="interface-language">{{ t("settings_field.interface.language") }}</label>
+              <p class="small">{{ t("settings_help.interface.language") }}</p>
+              <select class="select" id="interface-language" data-blank="{{ t("settings_option.interface_same_as_output") }}"></select>
+            </div>
+            <div class="actions-line">
+              <button class="btn primary" type="submit" id="save-interface" disabled>{{ t("settings.save") }}</button>
+              <div class="notice" id="interface-result" role="status" hidden></div>
             </div>
           </div>
         </form>

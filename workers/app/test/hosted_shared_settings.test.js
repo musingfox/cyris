@@ -443,7 +443,8 @@ describe("GET /api/settings on the hosted Worker", () => {
     expect(embedders.map((embedder) => embedder.name)).toEqual([STARTING_VALUES["vote_similarity.provider"]]);
     // The keys no seed writes: an absent reasoning effort is the provider's default (ADR-0018), and
     // a tenant's feeds are polled by this Worker, so the local ingest window is never its own (ADR-0071).
-    expect(missing).toEqual(["general.ingest_window_days", "llm_provider.reasoning_effort"]);
+    // interface.language is no seed's and no tenant's to write until the hosted policy takes it (ADR-0102, milestone 3).
+    expect(missing).toEqual(["general.ingest_window_days", "interface.language", "llm_provider.reasoning_effort"]);
   });
 
   it("reads through TenantDb, which hands out no notify target whoever asks", async () => {

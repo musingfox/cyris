@@ -288,6 +288,7 @@ class HtmlDigestWriter:
         self,
         output_dir: Path,
         language: str = "",
+        interface_language: str = "",
         starts: Callable[[], Mapping[tuple[str, str], datetime]] | None = None,
         settings_path: str = SETTINGS_PATH,
         interest_path: str = INTEREST_PATH,
@@ -307,8 +308,10 @@ class HtmlDigestWriter:
 
         Args:
             output_dir: Directory to write HTML digests
-            language: The current `digest.output_language`: the archive and the interest
-                page are worded in it, and so is an issue stored with none
+            language: The current `digest.output_language`: an issue stored with none is
+                worded in it
+            interface_language: The interface language, which words the archive and the
+                interest page (ADR-0102); "" is `language`
             starts: Reads each stored issue's `started_at`; `write_index` names the
                 archive's rows by it
             settings_path: Where every page's Settings link leads: `/settings` on a
@@ -334,6 +337,7 @@ class HtmlDigestWriter:
         """
         self.output_dir = Path(output_dir)
         self.language = language
+        self.interface_language = interface_language or language
         self.starts = starts
         self.settings_path = settings_path
         self.interest_path = interest_path
@@ -380,8 +384,8 @@ class HtmlDigestWriter:
 
     @property
     def env(self) -> Environment:
-        """The environment of the pages about the deployment, worded in the current setting."""
-        return environment(self.language)
+        """The environment of the pages about the deployment, worded in the interface language."""
+        return environment(self.interface_language)
 
     def site_assets(self) -> dict[str, bytes]:
         """Files every deployment of the site carries beside its pages, by file name."""

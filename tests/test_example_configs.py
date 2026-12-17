@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from cyris.config import _SETTINGS_TABLES, GRADE_D_KEYS, REQUIRED_KEYS
+from cyris.config import GRADE_D_KEYS, REQUIRED_KEYS
 from cyris.entrypoints.cli import app
 
 pytestmark = pytest.mark.integration
@@ -57,7 +57,8 @@ def test_the_example_no_longer_claims_its_keys_must_stay() -> None:
 def test_the_settings_file_holds_every_required_key_and_nothing_else() -> None:
     doc = _doc(SETTINGS)
 
-    assert set(doc) == set(_SETTINGS_TABLES)
+    # A table of optional keys alone, as `interface` is, has nothing the file must hold.
+    assert set(doc) == {key.split(".", 1)[0] for key in REQUIRED_KEYS}
     keys = {f"{table}.{field}" for table, body in doc.items() for field in body}
     assert keys == set(REQUIRED_KEYS)
     assert keys <= set(GRADE_D_KEYS)

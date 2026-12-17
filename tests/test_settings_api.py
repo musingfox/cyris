@@ -328,7 +328,9 @@ class TestEveryKeyReported:
         }.isdisjoint(data["sent_as_shown"])
         assert set(data["sent_as_shown"]) <= set(data["missing"])
         assert set(data["starting"]) >= {
-            key for key in data["sent_as_shown"] if data["fields"][key].get("select")
+            key
+            for key in data["sent_as_shown"]
+            if data["fields"][key].get("select") and key in STARTING_VALUES
         }
 
     async def test_a_stored_select_is_still_listed_but_not_missing(self, settings):

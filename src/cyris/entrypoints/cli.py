@@ -254,14 +254,13 @@ def _alert_could_not_start(
             counts = schedule_counts(hosted=cfg.app.store.is_hosted)
             due = due_period(now, cfg.app.general.digest_schedule, counts)
             if due is not None:
-                # A `digest` table missing any of its settings is None, and the alert is in English.
-                digest = cfg.app.digest
+                # With no interface language and no `digest` table, the alert is in English.
                 alert = RunAlert(
                     kind="could_not_start",
                     period=due,
                     started_at=now,
                     timezone=tz,
-                    language=digest.output_language if digest is not None else ENGLISH,
+                    language=cfg.app.interface_language or ENGLISH,
                     error=failure_alert_text(error),
                 )
     except Exception as e:
