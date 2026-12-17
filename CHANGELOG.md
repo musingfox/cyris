@@ -132,7 +132,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   does and binds the Google account they chose to that address, and declining spends and binds
   nothing. From then on `Continue with Google` at `/login` signs them in with no mail. A Google account no link bound signs no one in and
   never gets a tenant; Google's email is not read. A revoke or a tenant's deletion removes the bound
-  account with the address. Without the two settings nothing changes (ADR-0103).
+  account with the address. Without the two settings nothing changes (ADR-0103). The privacy policy
+  says what Google sign-in keeps (the account's Google subject id, tied to the address, and nothing
+  else Google returns), when it is deleted, the two short-lived cookies of the way through Google,
+  and that Google learns a reader signed in to cyris: Google is the one recipient it names by name.
 - On a hosted deployment, the onboarding waiting page's one primary button, while the first issue
   is made or left for later, is `See how it works`: a tour over a demo issue at `/tour`, drawn by the
   digest template from an invented issue and built into `workers/app/src/tour.build.json`. It writes

@@ -118,8 +118,8 @@ is not changed.
 * Bad, because the hosted sign-in depends on a second outside service, and its pages send the reader
   to `accounts.google.com`, so their form-action policy names that host.
 * Bad, because the registry now holds a Google subject for each bound reader, exported with the
-  registry's backup until the member's row goes. The privacy policy must say so before readers are
-  offered the button.
+  registry's backup until the member's row goes. The privacy policy says so, and names Google as a
+  recipient that learns a reader signed in: the one provider it names, since the button names it.
 * Bad, because a reader cannot yet see or remove a bound account; only a revoke or a deletion removes
   it.
 * Good, because a reader who opens someone else's link is shown that address before their Google
@@ -168,9 +168,8 @@ again, forged, sealed under another secret or past its time is refused.
 
 * `docs/architecture.md` §4 has the `identities` table; `docs/hosted-tenants.md` has the operator's
   Google Cloud setup.
-* Left to later work: linking and unlinking an account from the settings page, the privacy policy's
-  words for the stored subject, a mail to the address telling its owner an account was linked, and
-  other providers.
+* Left to later work: linking and unlinking an account from the settings page, a mail to the address
+  telling its owner an account was linked, and other providers.
 * Amended on 2026-12-17, before the first deploy, after an independent review found the forwarded
   link case: the confirm step, the dedicated answer for an account bound elsewhere, the check of
   the link before the detour, and HEAD on the callback answering 405 so it spends no code.

@@ -1398,15 +1398,18 @@ recorded by its shape in the audit log like any `/query` (*The audit log*).
 `/privacy` and `/terms` are the Worker's own pages, read by anyone before signing in
 (`workers/app/src/hosted_legal.js`). The Traditional Chinese text is the authoritative one, and the
 English a translation. What they say is what this deployment does, each recipient named by its
-category and never by its provider, product or model: what it keeps of a reader, how they read each issue included, that the cloud host
+category and never by its provider, product or model, except Google, which the sign-in's Continue
+with Google button names already (ADR-0103): what it keeps of a reader, how they read each issue and
+the Google subject id of an account they linked included, that the cloud host
 keeps it, that a language model receives the articles' text for the summaries, that an embedding model
 receives article titles at each run while a reader has vote similarity on and whenever you run
 `vote-sim`, `topic-sim` or `embed-compare` with `--tenant`, that a failed run's alert reaches you
 through a message notification service, that what services outside cyris received is retained outside
 your control, that you may look at a tenant only for support, an incident or abuse, and query its reading record routinely, that an export
 lives `backup_days` days in the cloud host's storage, and that its copy on your own computer is on
-an encrypted disk and deleted by the `backup_days`th day after its date (11.5). The categories are this deployment's Cloudflare,
-Anthropic, Workers AI and Discord webhook. So a change to any of those changes the pages: the
+an encrypted disk and deleted by the `backup_days`th day after its date (11.5), and that Google learns a
+reader signed in when they choose Continue with Google. The categories are this deployment's Cloudflare,
+Anthropic, Workers AI and Discord webhook, and Google sign-in, which is named as itself. So a change to any of those changes the pages: the
 wording is in the UI catalogs (`privacy.*`, `terms.*`, `legal.*`, each with its zh-Hant entry), and the
 contacts, the date, the retention periods and your deadlines are in `workers/app/src/hosted_legal.json`.
 Change its `updated` with the text.

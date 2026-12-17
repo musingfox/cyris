@@ -47,6 +47,7 @@ import { SHARED_PAGE } from "./hosted_shared_settings.js";
 import { signInMessage } from "./hosted_sign_in_mail.js";
 import { returnPath } from "./router.js";
 import {
+  GOOGLE_FLOW_TTL_MS,
   SIGN_IN_TTL_MS,
   clearedSessionCookie,
   crossSite,
@@ -125,10 +126,6 @@ const GOOGLE = "google";
 // link's own token, until Google sends the reader back. `__Host-`, as the session's is, so it is
 // this host's alone; Lax, since Google's answer is a top-level navigation from another site.
 const GOOGLE_COOKIE = "__Host-google_sign_in";
-// How long a reader has at Google to choose an account.
-// grade A: choosing an account takes a minute, and a link's token in the cookie should not outlive
-// the detour by much (ADR-0103).
-const GOOGLE_FLOW_TTL_MS = 10 * 60 * 1000;
 const GOOGLE_COOKIE_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
 const googleCookie = (value) => `${GOOGLE_COOKIE}=${value}; Max-Age=${GOOGLE_FLOW_TTL_MS / 1000}; ${GOOGLE_COOKIE_ATTRIBUTES}`;
 const clearedGoogleCookie = () => `${GOOGLE_COOKIE}=; Max-Age=0; ${GOOGLE_COOKIE_ATTRIBUTES}`;
