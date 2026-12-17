@@ -50,6 +50,9 @@
     }
   },
 
+  "_comment_forwarded_subject": "The labels, in any language forwarded_blocks lists, of a quoted header block's subject line. Each is also listed under that language's headers, so the line is read as part of the block; this list only says which of those lines holds the original message's subject.",
+  "forwarded_subject_labels": ["Subject", "Betreff", "Objet", "Asunto", "件名", "主题", "主旨", "標題"],
+
   "_comment_system_senders": "Exact addresses whose mail never becomes a newsletter source, and stays the unknown sender's it was before sources were made: held on a hosted tenant, acked self-hosted. Gmail's forwarding confirmation is one: it is no newsletter, so it must not make a source the reader would then have to stop, and on a hosted tenant its code stays readable in the operator's report. Substack's no-reply address is another: it sends notices such as new notes from writers the reader follows, while each publication mails from its own address.",
   "system_senders": ["forwarding-noreply@google.com", "no-reply@substack.com"],
 
