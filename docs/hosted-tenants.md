@@ -388,7 +388,8 @@ scripts/hosted.sh secrets
 This first lists the secrets `cyris-hosted` already has, then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
-`CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ANALYTICS_TOKEN` (Enter skips either of those two, and
+`CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, `CYRIS_HOSTED_GOOGLE_CLIENT_ID` and
+`CYRIS_HOSTED_GOOGLE_CLIENT_SECRET` (Enter skips any of the last four, and
 `ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`) one by one, and sets each one
 you answer as a secret of `cyris-hosted` on stdin. For each it says whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
@@ -453,6 +454,36 @@ With a gateway named, the Worker never sends its own `ANTHROPIC_API_KEY`, so you
 the Worker; delete its line from `.env.hosted` too, or the next `scripts/hosted.sh secrets` offers it
 again. To go back to Anthropic directly, set a valid `ANTHROPIC_API_KEY` with
 `scripts/hosted.sh secrets` first, then comment the var out and deploy.
+
+### Sign in with Google (optional)
+
+With both Google settings set, a reader who opens a mailed sign-in link can press Continue with
+Google instead of Sign in, which, once they confirm the address the page names, binds their Google
+account to that link's address, and from then on Continue with Google at `READER_URL/login` signs
+them in with no mail
+([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)).
+A Google account no link bound signs no one in and never gets a tenant. Without them nothing
+changes: the pages show no Google button and `/login/google`, `/login/google/callback` and
+`/login/google/link` answer 404.
+
+1. In the Google Cloud console, pick or create a project for the hosted Worker, and set up its
+   OAuth consent screen (Google Auth Platform > Branding): the app's name, the support address,
+   and `READER_URL`'s domain as an authorized domain. The Worker asks for the `openid` and `email`
+   scopes only, which need no verification by Google.
+2. Under Clients, create an OAuth client of type **Web application**, with one authorized redirect
+   URI: `https://<CYRIS_STORE_HOSTED_READER_HOST>/login/google/callback`, the reader host exactly as
+   `wrangler.hosted.toml` names it. No JavaScript origin is needed.
+3. Run `scripts/hosted.sh secrets` and give it the client's ID as `CYRIS_HOSTED_GOOGLE_CLIENT_ID`
+   and its secret as `CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`. Google is on only once both are set; to
+   turn it off, delete either (`bun x wrangler secret delete CYRIS_HOSTED_GOOGLE_CLIENT_ID --config wrangler.hosted.toml --env-file /dev/null`).
+4. Check it as section 10's *Signing in with Google* says.
+
+The Worker keeps only Google's subject for each account, bound to the invited address, never the
+address Google names, and mails that address each time an account is newly linked to it. The
+reader unlinking it on their settings page, a revoke or the tenant's deletion removes it. A
+signed-in reader can also link an account from the settings page's Account category, where their
+session proves the address. The secrets stay in the Worker, as every other secret of this section
+does: no container is handed them.
 
 ## 4. Wait for the container application
 
@@ -630,11 +661,12 @@ class, never its message, which is in the Worker's logs under the tenant
 
 A reader's mail that was not sent posts `[<tenant>] A reader's mail was not sent`, with the
 mail's kind (a sign-in link, an invitation, an export or deletion confirmation link, a
-deletion-pending notice or a deletion reminder) and the cause: the `MAIL` binding refused the send,
+deletion-pending notice, a deletion reminder or the notice that a Google account was linked) and the cause: the `MAIL` binding refused the send,
 or the Worker has no `MAIL` binding, sender or reader host, so none was attempted. An address
 invited with no tenant yet reads `[no tenant yet]`. It names no address, link or token, and the
 binding's error code is in the Worker's logs. Every route answers as it did: `/login` the same
-either way, an invite 502, an account link 502. A link the registry declines to issue is no
+either way, an invite 502, an account link 502, and a Google sign-in that linked an account signs
+the reader in all the same. A link the registry declines to issue is no
 alert. The same kind, cause and tenant posts once an hour per Worker isolate, so a standing fault
 (a missing mail config, which every `/login` meets, or a reminder the tick retries) is one alert an
 hour, not one a request or a tick.
@@ -1106,6 +1138,42 @@ the old one with no reader: the tick still polls a tenant with no reader but que
 runs, so it starts no container until a reader is invited to it, and `delete-tenant` removes it
 for good.
 
+### Signing in with Google
+
+Only with the Google client set (section 3). In a browser signed in to a Google account:
+
+1. Ask for a link at `READER_URL/login` as alpha's reader and open it: the page shows Sign in and
+   Continue with Google. Press Continue with Google and choose the account at Google: back on the
+   reader host, a page names alpha's reader's address and asks Link and sign in or Don't link.
+   Press Don't link: nothing is linked, and the link in the mail still signs in. Open it again,
+   choose Google again, and press Link and sign in: you land on `READER_URL/`, signed in to alpha,
+   and the link is spent. Alpha's reader's inbox gets a mail saying a Google account was linked to
+   their cyris sign-in, with the time in UTC, a link to `READER_URL/settings#account` and the
+   support address.
+2. Sign out, then press Continue with Google at `READER_URL/login`: you are signed in to alpha
+   with no mail.
+3. In a private window, Continue with Google at `READER_URL/login` with a Google account no link
+   bound: the page says to sign in once with a mailed link and choose Google there, and no
+   session is set.
+4. An invitation's link works the same: Continue with Google, then Link and sign in, makes the new
+   reader's tenant, as Sign in does.
+5. Open bravo's reader's link and Continue with Google with the account step 1 linked to alpha's
+   reader: the page says the account is linked to a different cyris address, and bravo's link is
+   still unspent.
+6. Signed in as alpha's reader, open `READER_URL/settings#account`: `Google sign-in` says a Google
+   account is linked, with `Unlink Google account`. Press it: the line says none is linked, you
+   are still signed in, and Continue with Google at `/login` in a private window gets the page
+   that says to sign in with a mailed link first.
+7. Back on the settings page, press `Link Google account` and choose the same account at Google:
+   you are back on Account, with a notice that it is linked, and no confirm page came between;
+   the address gets the same mail as in step 1. Open a new mailed link and Continue with Google
+   with the same account: you are signed in with no question, and no second mail comes.
+   Do the same as bravo's reader from bravo's settings page with that account: the notice says it is already linked to a
+   different cyris address, and nothing changes.
+8. `scripts/hosted.sh revoke alpha reader@example.net` removes the bound account with the address:
+   after an invite again, Continue with Google at `/login` signs no one in until a link binds it.
+9. On a Worker without the Google client, Account shows no `Google sign-in` field.
+
 ### A new reader, invited by address alone
 
 A new reader needs no tenant of yours first. Invite their address alone:
@@ -1347,15 +1415,18 @@ recorded by its shape in the audit log like any `/query` (*The audit log*).
 `/privacy` and `/terms` are the Worker's own pages, read by anyone before signing in
 (`workers/app/src/hosted_legal.js`). The Traditional Chinese text is the authoritative one, and the
 English a translation. What they say is what this deployment does, each recipient named by its
-category and never by its provider, product or model: what it keeps of a reader, how they read each issue included, that the cloud host
+category and never by its provider, product or model, except Google, which the sign-in's Continue
+with Google button names already (ADR-0103): what it keeps of a reader, how they read each issue and
+the Google subject id of an account they linked included, that the cloud host
 keeps it, that a language model receives the articles' text for the summaries, that an embedding model
 receives article titles at each run while a reader has vote similarity on and whenever you run
 `vote-sim`, `topic-sim` or `embed-compare` with `--tenant`, that a failed run's alert reaches you
 through a message notification service, that what services outside cyris received is retained outside
 your control, that you may look at a tenant only for support, an incident or abuse, and query its reading record routinely, that an export
 lives `backup_days` days in the cloud host's storage, and that its copy on your own computer is on
-an encrypted disk and deleted by the `backup_days`th day after its date (11.5). The categories are this deployment's Cloudflare,
-Anthropic, Workers AI and Discord webhook. So a change to any of those changes the pages: the
+an encrypted disk and deleted by the `backup_days`th day after its date (11.5), and that Google learns a
+reader signed in when they choose Continue with Google. The categories are this deployment's Cloudflare,
+Anthropic, Workers AI and Discord webhook, and Google sign-in, which is named as itself. So a change to any of those changes the pages: the
 wording is in the UI catalogs (`privacy.*`, `terms.*`, `legal.*`, each with its zh-Hant entry), and the
 contacts, the date, the retention periods and your deadlines are in `workers/app/src/hosted_legal.json`.
 Change its `updated` with the text.

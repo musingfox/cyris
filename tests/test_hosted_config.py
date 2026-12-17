@@ -761,6 +761,22 @@ def test_the_worker_name_var_is_the_hosted_files_name_and_the_analytics_token_is
     assert "WORKER_NAME" not in _handed()
 
 
+def test_the_google_client_is_the_hosted_workers_own_secret() -> None:
+    """The Google sign-in's client (ADR-0103) is set on the hosted Worker by hosted.sh alone: it is
+    in no self-hosted list, deploy form or env template, and no run container is handed it."""
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+    listed = _js_const(_js("hosted_login.js"), "GOOGLE_SECRETS")
+    names = re.findall(r'"(CYRIS_HOSTED_GOOGLE_\w+)"', listed)
+
+    assert names == ["CYRIS_HOSTED_GOOGLE_CLIENT_ID", "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET"]
+    for name in names:
+        assert f"put_secret {name} " in hosted_sh
+        assert name not in _js("index.js")
+        assert name not in (ROOT / ".env.example").read_text(encoding="utf-8")
+        assert name not in (ROOT / "package.json").read_text(encoding="utf-8")
+    assert "GOOGLE" not in _handed()
+
+
 def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() -> None:
     """One name from the hosted file, where it stays commented out until the operator tries the
     issue mail, to the Worker that mails it (ADR-0081): a stand-in no run container is told."""

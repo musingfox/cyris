@@ -15,6 +15,11 @@
 //   POST /api/account/link {purpose} mails a delete or an export link (the settings page)
 //   POST /api/account/sign-out       ends every session of the tenant (the settings page)
 //   POST /api/account/disconnect-tools  ends every AI tool of the tenant (the settings page)
+//   GET  /api/account/google         whether a Google account signs the session's address in
+//   POST /api/account/google/link    the way to Google to link one to it, which the page goes to
+//   POST /api/account/google/unlink  every Google account bound to it unlinked
+//                                    (the settings page; the three only while the Worker has its
+//                                    Google client, ADR-0103, and a 404 without it)
 //   every page of the reader site    while the deletion is pending, the page that cancels it
 //
 // The token rides in the link's fragment and then in a POST body, never in a URL a server or a
@@ -52,6 +57,10 @@ export const ACCOUNT_PATHS = new Set([CONFIRM_PATH, CANCEL_PATH, ...Object.value
 export const LINK_API = "/api/account/link";
 export const SIGN_OUT_API = "/api/account/sign-out";
 export const DISCONNECT_API = "/api/account/disconnect-tools";
+export const GOOGLE_API = "/api/account/google";
+export const GOOGLE_LINK_API = "/api/account/google/link";
+export const GOOGLE_UNLINK_API = "/api/account/google/unlink";
+export const GOOGLE_APIS = new Set([GOOGLE_API, GOOGLE_LINK_API, GOOGLE_UNLINK_API]);
 // Where the settings page takes a reader once the cancel has landed: its Account category, with
 // the notice that says so (settings.js reads the hash).
 export const CANCELLED_PAGE = "/settings#cancelled";
@@ -206,6 +215,30 @@ export async function signOutAll(account) {
 export async function disconnectTools(t, account) {
   const { connections, mcp_tokens } = await account.disconnectTools();
   return json({ ok: true, connections, mcp_tokens, note: t("settings.ai_tools_disconnected") });
+}
+
+// The settings page's Google row (ADR-0103), after hosted_shared_settings.js has checked the origin
+// and the form token of a write. `google`: `linked()`, the registry's `identityLinked` for the
+// session, `start()`, hosted_login.js `googleLinkStart` for it, and `unlink()`, the registry's
+// `unlinkIdentities` for it. Each answers null once the session is no longer live.
+
+const googleGone = (t) => refused(t("account.google_failed"), "session", 409);
+
+export async function googleState(t, google) {
+  const answer = await google.linked();
+  return answer ? json({ ok: true, linked: answer.linked }) : googleGone(t);
+}
+
+// The address at Google the page's script goes to, with the flow's cookie set now; the account is
+// bound when Google sends the reader back (hosted_login.js `settingsLink`).
+export async function linkGoogle(google) {
+  const { url, cookie } = await google.start();
+  return json({ ok: true, url }, 200, { "Set-Cookie": cookie });
+}
+
+export async function unlinkGoogle(t, google) {
+  const answer = await google.unlink();
+  return answer ? json({ ok: true, linked: false, note: t("account.google_unlinked") }) : googleGone(t);
 }
 
 // The account pages: the pending page and the page a link opens with no session. Neither is the

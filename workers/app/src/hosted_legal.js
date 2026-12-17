@@ -3,7 +3,8 @@
 // change to what the hosted Worker stores, where, or who receives it changes these pages in the same
 // commit. A number the Worker holds is read from where the Worker holds it, and the rest from
 // hosted_legal.json. A recipient is named by its category, never by its provider, product or model:
-// the provider within a category may change (product owner, 2026-12-02).
+// the provider within a category may change (product owner, 2026-12-02). Google is the one exception:
+// the sign-in's Continue with Google button names it, so the policy names it too (ADR-0103).
 // No workerd-only imports: vitest runs this under Node.
 //
 //   GET /help       how to add each kind of source, votes, publish times, whom to write to, and the
@@ -32,7 +33,7 @@ import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
 import { feedbackHref, feedbackWhen, pageAddress } from "./hosted_feedback.js";
 import LEGAL from "./hosted_legal.json";
 import { ARCHIVE_PAGE, PRIVATE_HEADERS } from "./hosted_pages.js";
-import { INVITE_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
+import { GOOGLE_FLOW_TTL_MS, INVITE_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
 import { CATALOGS, translator } from "./hosted_settings.js";
 import { POLICY, acceptedCatalogTag } from "./hosted_settings_rules.js";
 
@@ -98,6 +99,7 @@ function privacyBody(t) {
       list([
         t("privacy.kept_account"),
         t("privacy.kept_sign_in", { minutes: String(SIGN_IN_TTL_MS / 60_000), inviteDays: String(INVITE_TTL_MS / (24 * 60 * 60 * 1000)), days: sessionDays }),
+        t("privacy.kept_google"),
         t("privacy.kept_digest"),
         t("privacy.kept_newsletters", { days: String(LEGAL.newsletter_hold_days) }),
         t("privacy.kept_spend"),
@@ -117,11 +119,12 @@ function privacyBody(t) {
         t("privacy.recipient_anthropic"),
         t("privacy.recipient_embedding"),
         t("privacy.recipient_mcp"),
+        t("privacy.recipient_google"),
         t("privacy.recipient_discord"),
         t("privacy.recipient_browser"),
       ]) + paragraph(t("privacy.recipient_outside")),
     ) +
-    section(t("privacy.cookies_heading"), paragraph(t("privacy.cookies", { cookie: SESSION_COOKIE, days: sessionDays }))) +
+    section(t("privacy.cookies_heading"), paragraph(t("privacy.cookies", { cookie: SESSION_COOKIE, days: sessionDays, minutes: String(GOOGLE_FLOW_TTL_MS / 60_000) }))) +
     section(t("privacy.operator_heading"), paragraph(t("privacy.operator")) + paragraph(t("privacy.operator_record", { days: String(AUDIT_KEPT_DAYS) }))) +
     section(
       t("privacy.retention_heading"),

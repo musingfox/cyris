@@ -17,16 +17,23 @@ const TABS = ["model", "digest", "interface", "pipeline", "notifications", "sour
 const SETTINGS_NOTICES = ["model-result", "digest-result", "interface-result", "pipeline-result", "notify-result"];
 
 // A mailed account link, `#<purpose>.<token>`, which the hosted Worker hands this page when the
-// browser holds a session, and `#cancelled`, where a cancelled deletion lands: each opens
-// Account, and leaves the address bar and the history at `#account`, so no token stays there.
+// browser holds a session, `#cancelled`, where a cancelled deletion lands, and the three a Google
+// link from this page comes back to (hosted_login.js `settingsLink`), each with its notice: each
+// opens Account, and leaves the address bar and the history at `#account`, so no token stays there.
 const ACCOUNT_LINK = /^(delete|export)\.([A-Za-z0-9_-]{43})$/;
+const ARRIVALS = {
+  cancelled: () => ["ok", t("account.cancelled")],
+  "google-linked": () => ["ok", t("account.google_linked_now")],
+  "google-elsewhere": () => ["err", t("account.google_bound_elsewhere")],
+  "google-failed": () => ["err", t("account.google_link_failed")],
+};
 let arrived = null;
 
 // The category lives in the hash, not the path: the Worker guards /settings by
 // exact match, and a hash never leaves the browser.
 function route() {
   let hash = location.hash.slice(1);
-  if (TABS.includes("account") && (ACCOUNT_LINK.test(hash) || hash === "cancelled")) {
+  if (TABS.includes("account") && (ACCOUNT_LINK.test(hash) || Object.hasOwn(ARRIVALS, hash))) {
     arrived = hash;
     history.replaceState(null, "", `${location.pathname}#account`);
     hash = "account";
@@ -1722,6 +1729,54 @@ if (accountTab) {
     openDelete(false);
   });
 
+  // Google sign-in (ADR-0103): shown only when the Worker answers its route, which it does only with
+  // its Google client set; a 404, as the tour's stand-in answers too, leaves the field hidden.
+  // Linking goes to Google, by this script since the page's policy lets no form leave it, and comes
+  // back to this category with a notice; unlinking ends every Google sign-in of this address.
+  const drawGoogle = (linked) => {
+    $("google-field").hidden = false;
+    $("google-state").textContent = linked ? t("account.google_linked") : t("account.google_none");
+    $("google-link").hidden = linked;
+    $("google-unlink").hidden = !linked;
+  };
+  fetch("/api/account/google", {redirect: "manual"}).then(async (res) => {
+    if (res.status === 404) return;
+    try {
+      const answer = await parseAnswer(res);
+      if (!answer.ok) throw refusal(answer.error);
+      drawGoogle(answer.linked);
+    } catch (e) {
+      $("google-field").hidden = false;
+      show("err", e.refusal ? e.message : t("account.google_load_failed", {error: String(e)}), "google-result");
+    }
+  }, () => {});
+  $("google-link").addEventListener("click", async () => {
+    const button = $("google-link");
+    button.disabled = true;
+    show("busy", t("account.google_linking"), "google-result");
+    try {
+      location.assign((await post("/api/account/google/link")).url);
+    } catch (err) {
+      show("err", err.message, "google-result");
+      button.disabled = false;
+    }
+  });
+  $("google-unlink").addEventListener("click", async () => {
+    const button = $("google-unlink");
+    button.disabled = true;
+    show("busy", t("account.google_unlinking"), "google-result");
+    try {
+      const done = await post("/api/account/google/unlink");
+      drawGoogle(false);
+      show("ok", done.note, "google-result");
+      $("google-link").focus();
+    } catch (err) {
+      show("err", err.message, "google-result");
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   // Every session of this tenant ends, this one with it, so the page goes to the sign-in.
   $("sign-out-all").addEventListener("click", async () => {
     const button = $("sign-out-all");
@@ -1765,8 +1820,9 @@ if (accountTab) {
     const hash = arrived;
     arrived = null;
     closeLink();
-    if (hash === "cancelled") {
-      show("ok", t("account.cancelled"), "account-notice");
+    if (Object.hasOwn(ARRIVALS, hash)) {
+      const [kind, text] = ARRIVALS[hash]();
+      show(kind, text, "account-notice");
       return;
     }
     const [, purpose, token] = ACCOUNT_LINK.exec(hash);

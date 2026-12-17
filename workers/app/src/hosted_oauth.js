@@ -190,12 +190,8 @@ function page(t, tag, title, body, { status = 200, headers = new Headers(), form
 }
 
 // The card's two buttons side by side, the second the spec's secondary button (ui-language.md §4
-// *button*), with the one token it needs that the sign-in sheet lacks, as _tokens.css.j2 has it.
-const CONSENT_STYLE =
-  ":root{--surface-2:#161622}" +
-  ".actions{display:flex;gap:12px;flex-wrap:wrap}" +
-  "button.secondary{background:color-mix(in srgb, var(--surface-2) 75%, transparent);color:var(--text-dim);border-color:var(--border-strong);box-shadow:none}" +
-  "button.secondary:hover{color:var(--text)}";
+// *button*), which the sign-in sheet styles.
+const CONSENT_STYLE = ".actions{display:flex;gap:12px;flex-wrap:wrap}";
 
 const redirect = (location, headers = new Headers()) => {
   const answer = new Headers(headers);

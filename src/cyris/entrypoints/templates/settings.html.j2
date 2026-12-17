@@ -593,6 +593,17 @@
                 <div class="notice" id="export-result" role="status" hidden></div>
               </div>
             </div>
+            {#- Shown by settings.js only when the Worker answers /api/account/google, which it does
+                only with its Google client set (ADR-0103). -#}
+            <div class="field" id="google-field" hidden>
+              <span class="label">{{ t("account.google_label") }}</span>
+              <p class="small" id="google-state"></p>
+              <div class="actions-line">
+                <button class="btn secondary" type="button" id="google-link" hidden>{{ t("account.google_link") }}</button>
+                <button class="btn secondary" type="button" id="google-unlink" hidden>{{ t("account.google_unlink") }}</button>
+                <div class="notice" id="google-result" role="status" hidden></div>
+              </div>
+            </div>
             <div class="field">
               <span class="label">{{ t("account.sign_out_all") }}</span>
               <p class="small">{{ t("account.sign_out_all_help") }}</p>

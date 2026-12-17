@@ -8,7 +8,7 @@ import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
-import { SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
+import { GOOGLE_FLOW_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
 // The hosted Worker's entry, hosted.js, over a real registry: the pages must answer before any
@@ -296,15 +296,47 @@ describe("what the privacy policy states", () => {
 describe("who else receives a reader's data", () => {
   // The provider within a category may change, so neither page names one (product owner, 2026-12-02).
   const NAMES = [/Cloudflare/i, /Anthropic/i, /Discord/i, /Google/i, /Turnstile/i, /Workers Logs/i, /\bR2\b/i, /Claude/i, /Haiku/i];
+  // Google is the exception, since the sign-in's own button names it (ADR-0103): these messages name
+  // it, and no other sentence does.
+  const GOOGLE_MESSAGES = ["privacy.kept_google", "privacy.recipient_google", "privacy.cookies"];
+  const withoutGoogle = (html) =>
+    GOOGLE_MESSAGES.flatMap((key) => [...fragments(EN[key]), ...fragments(ZH_HANT[key].text)]).reduce((left, part) => left.replaceAll(part, ""), html);
 
   it.each(Object.keys(PAGES))("names no provider, product or model on %s, in either language or its head", async (path) => {
-    const html = await (await call(path)).text();
+    const html = withoutGoogle(await (await call(path)).text());
     const model = new RegExp(POLICY.model.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
 
     for (const name of [...NAMES, model]) {
       for (const tag of ["zh-Hant", "en"]) expect(block(html, tag), `${tag} ${name}`).not.toMatch(name);
       expect(html, `${path} ${name}`).not.toMatch(name);
     }
+  });
+
+  it("names Google, whose button the sign-in shows, as what Google sign-in keeps and as a recipient, in both languages", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    for (const key of GOOGLE_MESSAGES) {
+      for (const part of fragments(EN[key])) expect(english).toContain(part);
+      for (const part of fragments(ZH_HANT[key].text)) expect(chinese).toContain(part);
+    }
+    expect(english).toContain(escape("Nothing else Google returns is kept: not the account's email address, name or picture. It is used only to sign you in."));
+    expect(english).toContain("It is deleted when you unlink it on your settings page, when your address is taken off the invite list, or when your account is deleted");
+    expect(english).toContain("Google learns that you signed in to cyris with your Google account.");
+    expect(chinese).toContain("Google 傳回的其他資料一概不保存，包括該帳號的電子郵件地址、名稱與頭像。它只用來讓您登入。");
+    expect(chinese).toContain("Google 會得知您用您的 Google 帳號登入了 cyris。");
+    // The kept item follows the sign-ins; the recipient is in the list of who else receives it.
+    const items = [...english.matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1]);
+    expect(items.findIndex((item) => item.startsWith("A Google account, if you link one"))).toBe(items.findIndex((item) => item.startsWith("Your sign-ins:")) + 1);
+    expect(items.some((item) => item.startsWith("If you choose Continue with Google"))).toBe(true);
+  });
+
+  it("names the Google sign-in's two cookies and their lifetime as the Worker sets them", async () => {
+    const html = await (await call("/privacy")).text();
+    const minutes = GOOGLE_FLOW_TTL_MS / 60_000;
+
+    expect(block(html, "en")).toContain(`except while you continue with Google: one cookie carries that sign-in to Google and back, and one holds Google&#39;s answer while you confirm which address to link; each lasts at most ${minutes} minutes`);
+    expect(block(html, "zh-Hant")).toContain(`每個最長保留 ${minutes} 分鐘`);
   });
 
   it("names each recipient by its category, in both languages", async () => {
@@ -505,10 +537,10 @@ describe("changes and disputes", () => {
     }
   });
 
-  it("dates the pages by hosted_legal.json, and the date moved with the MCP recipient's text", async () => {
+  it("dates the pages by hosted_legal.json, and the date moved with Google sign-in's text", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-11");
+    expect(LEGAL.updated).toBe("2026-12-17");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });

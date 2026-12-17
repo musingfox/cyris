@@ -137,6 +137,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment with `CYRIS_HOSTED_GOOGLE_CLIENT_ID` and `CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`
+  set (`scripts/hosted.sh secrets`), a reader who opens a mailed sign-in link, an invitation's or
+  their own, can press `Continue with Google` beside `Sign in`. Back from Google, a page names the
+  link's address and asks `Link and sign in` or `Don't link`: linking spends the link as `Sign in`
+  does and binds the Google account they chose to that address, and declining spends and binds
+  nothing. From then on `Continue with Google` at `/login` signs them in with no mail. A Google account no link bound signs no one in and
+  never gets a tenant; Google's email is not read. A revoke or a tenant's deletion removes the bound
+  account with the address. Without the two settings nothing changes (ADR-0103). The privacy policy
+  says what Google sign-in keeps (the account's Google subject id, tied to the address, and nothing
+  else Google returns), when it is deleted, the two short-lived cookies of the way through Google,
+  and that Google learns a reader signed in to cyris: Google is the one recipient it names by name.
+  On such a deployment the settings page's Account category shows `Google sign-in`: whether a Google
+  account is linked to the reader's address, `Link Google account`, which goes to Google and binds
+  the account to the signed-in address with no confirm page, and `Unlink Google account`, which
+  unlinks every one, so Continue with Google signs them in no more. Each time a Google account is
+  newly linked to an address, by a mailed link or from the settings page, that address gets a mail
+  saying when, with a link to unlink it on the settings page and the support address; a failed send
+  never holds the sign-in and is alerted to the operator as `notice that a Google account was linked`.
 - On a hosted deployment, the onboarding waiting page's one primary button, while the first issue
   is made or left for later, is `See how it works`: a tour over a demo issue at `/tour`, drawn by the
   digest template from an invented issue and built into `workers/app/src/tour.build.json`. It writes
