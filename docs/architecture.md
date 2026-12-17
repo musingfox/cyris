@@ -197,7 +197,7 @@ deletes nothing and the next run reads the same issues again
 ([ADR-0083](decisions/0083-a-newsletter-issue-is-acked-only-after-its-article-is-stored.md)).
 A mail forwarded as an attachment has its attached message quoted into the
 body by `workers/newsletter/src/record.js`, so a run reads it as an inline forward; no other
-attachment type is read. **No mail is filtered by its subject.** How a sender is matched, forwards from the
+attachment type is read. A forward's article is titled by the quoted block's Subject line (labels in `keywords.json`'s `forwarded_subject_labels`) when it has a non-blank one, else by the outer subject. **No mail is filtered by its subject.** How a sender is matched, forwards from the
 reader's own addresses, the source made for an unknown sender, how long unfiled mail stays queued
 and the paging are `adapters/fetch/newsletter_worker_source.py` and
 `workers/newsletter/src/index.js`; why an unknown sender becomes a source the reader keeps or stops
