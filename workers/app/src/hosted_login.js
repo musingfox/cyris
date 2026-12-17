@@ -436,6 +436,14 @@ export const STYLE =
 // carries it and the policy that lets its font and its G load (pagePolicy).
 const GOOGLE_STYLE = BUILT.files["/static/google-button.css"].body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
 
+// With Google, the two ways to sign in are peers (owner, 2026-12-17): this site's button takes the
+// Google button's colours, outline and 40px height, both as wide as the card (ui-language.md §6).
+const PEER_STYLE =
+  "form+form.peers{margin-top:12px}" +
+  "button.peer{display:block;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;font-size:14px;font-weight:500;box-shadow:none}" +
+  "button.peer::after{content:'';position:absolute;inset:-2px 0}button.peer:active{opacity:.7}" +
+  ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}";
+
 // Moves the link's token from the fragment into the form, then drops the fragment from the
 // address bar and the history, so a later visit or a shared screen does not carry it.
 const CONFIRM_SCRIPT =
@@ -481,7 +489,7 @@ async function page(title, body, { status = 200, script = "", cookie = [], googl
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
     '<meta name="referrer" content="same-origin">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${escape(title)}</title><style>${STYLE}${google ? GOOGLE_STYLE : ""}</style></head>` +
+    `<title>${escape(title)}</title><style>${STYLE}${google ? GOOGLE_STYLE + PEER_STYLE : ""}</style></head>` +
     `<body><main><h1>${escape(title)}</h1>${body}${legalLinks()}</main>${script && `<script>${script}</script>`}</body></html>`;
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
@@ -499,23 +507,23 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-const askForm = (next = "/") =>
-  `<form method="post" action="/login"><label for="email">${escape(t("sign_in.email_label"))}</label>` +
+const askForm = (next = "/", paired = false) =>
+  `<form method="post" action="/login"${paired ? ' class="peers"' : ""}><label for="email">${escape(t("sign_in.email_label"))}</label>` +
   '<input id="email" name="email" type="email" autocomplete="email" required>' +
   nextField(next) +
-  `<button type="submit">${escape(t("sign_in.send"))}</button></form>`;
+  `<button type="submit"${paired ? ' class="peer"' : ""}>${escape(t("sign_in.send"))}</button></form>`;
 
 const askAgain = () => `<p><a href="/login">${escape(t("sign_in.ask_again"))}</a></p>`;
 
 // The Google button under /login's form, with the page to return to.
 const googleForm = (next = "/") =>
-  `<form method="post" action="${GOOGLE_PATH}">` +
+  `<form method="post" action="${GOOGLE_PATH}" class="peers">` +
   nextField(next) +
   `<button type="submit" class="google-button">${escape(t("sign_in.google"))}</button></form>`;
 
 // /login's page: the form that asks for a link, and the Google button when the Worker has a client.
 const loginPage = (next, google, options = {}) =>
-  page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next)}${google ? googleForm(next) : ""}`, { ...options, google: Boolean(google) });
+  page(t("sign_in.title"), `<p>${escape(t("sign_in.intro"))}</p>${askForm(next, Boolean(google))}${google ? googleForm(next) : ""}`, { ...options, google: Boolean(google) });
 
 const failedPage = (cookie) =>
   page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400, cookie });
@@ -615,9 +623,9 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
           `<p class="note">${escape(t("sign_in.google_bind"))}</p>`
         : "";
       const body =
-        `<form id="confirm" method="post" action="/login/confirm" hidden><input id="token" name="token" type="hidden">` +
+        `<form id="confirm" method="post" action="/login/confirm"${google ? ' class="peers"' : ""} hidden><input id="token" name="token" type="hidden">` +
         nextField(next) +
-        `<button type="submit">${escape(t("sign_in.confirm"))}</button>` +
+        `<button type="submit"${google ? ' class="peer"' : ""}>${escape(t("sign_in.confirm"))}</button>` +
         withGoogle +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
         `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;

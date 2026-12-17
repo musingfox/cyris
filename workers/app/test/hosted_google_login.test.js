@@ -937,7 +937,7 @@ describe("the sign-in pages with Google", () => {
       expect(html, path).toContain(EN["sign_in.google"]);
       expect(response.headers.get("Content-Security-Policy"), path).toContain("form-action 'self' https://accounts.google.com;");
     }
-    expect(await (await call("/login")).text()).toContain('<form method="post" action="/login/google">');
+    expect(await (await call("/login")).text()).toContain('<form method="post" action="/login/google" class="peers">');
     expect(await (await call("/login/confirm")).text()).toContain('name="provider" value="google"');
   });
 
@@ -971,6 +971,14 @@ describe("the sign-in pages with Google", () => {
       expect(served.status, path).toBe(200);
       expect(served.headers.get("Content-Type"), path).toBe(type);
       expect((await served.arrayBuffer()).byteLength, path).toBeGreaterThan(1000);
+    }
+  });
+
+  it("draw this site's sign-in button as the Google button's peer", async () => {
+    for (const [path, key] of [["/login", "sign_in.send"], ["/login/confirm", "sign_in.confirm"]]) {
+      const html = await (await call(path)).text();
+      expect(html, path).toContain(`<button type="submit" class="peer">${EN[key]}</button>`);
+      expect(html, path).toMatch(/button\.peer\{[^}]*width:100%;height:40px;background:#131314/);
     }
   });
 
