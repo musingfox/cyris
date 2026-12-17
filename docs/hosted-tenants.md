@@ -389,7 +389,7 @@ This first lists the secrets `cyris-hosted` already has, then goes through `CYRI
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
 `CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ANALYTICS_TOKEN` (Enter skips either of those two, and
-`ANTHROPIC_API_KEY` if you use an AI Gateway) one by one, and sets each one
+`ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`) one by one, and sets each one
 you answer as a secret of `cyris-hosted` on stdin. For each it says whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
 `cf` for. `cf` runs from `workers/`, where no `.env` is, with no `CLOUDFLARE_API_TOKEN`, as

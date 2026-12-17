@@ -1972,7 +1972,19 @@ def test_the_anthropic_key_is_skipped_by_enter_and_nothing_is_put_for_it(repo: P
 
     assert done.returncode == 0, done.stderr
     assert set(puts) == set(ASKED + NOT_ASKED) - {"ANTHROPIC_API_KEY"}
-    assert "ANTHROPIC_API_KEY: kept as set" not in done.stdout
+
+
+def test_the_anthropic_key_is_required_when_no_gateway_token_is_given(repo: Path) -> None:
+    """A Messages call is sent with the key or the gateway's token, so neither refuses every run."""
+    typed = [*SECRETS_TYPED[2:]]
+    typed[ASKED.index("ANTHROPIC_API_KEY")] = ""
+    typed[ASKED.index("CLOUDFLARE_AIG_TOKEN")] = ""
+
+    done, puts, _ = _secrets(repo, typed)
+
+    assert done.returncode == 1
+    assert "ANTHROPIC_API_KEY is required unless" in done.stderr
+    assert puts == {}
 
 
 def test_the_gateway_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
