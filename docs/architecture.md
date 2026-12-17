@@ -449,12 +449,17 @@ Each tenant's MCP token is a row of the registry's
 `mcp_tokens`, the token's SHA-256 and whether it manages sources (ADR-0076) alone: the token itself is in no table, log or export, and the
 tenant's deletion removes the row
 ([ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
-Each Google account a reader signs in with is a row of the registry's `identities`: the provider,
-its subject (Google's `sub`) and the address that bound it, by a mailed link or from a session's
-settings page, never the address Google names. It is exported with the registry, and goes when the
-reader unlinks it on the settings page, or when that address's member row goes, at a revoke or the
-tenant's deletion
-([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)). The article
+Each Google or Claude account a reader signs in with is a row of the registry's `identities`: the
+provider, its subject (the provider's `sub`) and the address that bound it, by a mailed link or from a
+session's settings page, never the address the provider names. It goes when the reader unlinks it on
+the settings page, or when that address's member row goes, at a revoke or the tenant's deletion
+([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)). A
+Google row is exported with the registry and goes with the tenant when its deletion is done, after the
+grace period. A Claude row is the exception on both counts, by the owner's decision of 2026-12-17: the
+registry's daily export leaves it out, and it is deleted at once when the reader confirms a deletion,
+which cancelling does not undo; Claude is not bound while a deletion is pending
+(`SHORT_RETENTION` in `workers/app/src/hosted_identity.js`,
+[ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). The article
 store and the RSS buffer share one database on purpose, with different lifecycles
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
 
@@ -578,7 +583,11 @@ No table here lists the settings; each grade's own home is the list.
   model keys and the AI Gateway token its model gateway adds to a run's calls are `MODEL_SECRETS` in
   `workers/app/src/hosted_model.js`, which `scripts/hosted.sh secrets` sets, as it sets the Google
   sign-in's client, `GOOGLE_SECRETS` in `workers/app/src/hosted_login.js`
-  ([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)).
+  ([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)),
+  and the Claude sign-in's, `CLAUDE_SECRETS` beside it
+  ([ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). The one var that
+  goes with them, `CYRIS_HOSTED_CLAUDE_PUBLIC`, is grade B and set to `"1"` in
+  `wrangler.hosted.toml` once Anthropic has approved the app; it is no secret.
   `tests/test_hosted_config.py` holds that `hostedContainerEnv` names none of `SECRETS`, spreads
   nothing and reads no value of the Worker's env but the reader host
   ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)).
@@ -892,7 +901,9 @@ site's, and every other path is one of the Worker's routes or the 404:
                            tenant's newsletter address and waiting mail (ADR-0062), the account
                            (ADR-0061) with the tenant's MCP token (ADR-0067) and, with the
                            Google client set, /api/account/google{,/link,/unlink}, the Google
-                           account the session's address signs in with (ADR-0103); /settings
+                           account the session's address signs in with (ADR-0103), and with the
+                           Claude client set, /api/account/claude{,/link,/unlink}, its Claude
+                           account (ADR-0105); /settings
                            sends a tenant with no source to /onboarding; the fonts,
                            /static/fonts/*.woff2, and the Google button's G,
                            /static/google-g.png, need no session
@@ -931,7 +942,10 @@ POST /account/cancel       the end of a pending deletion, from the page that sho
                            the sign-in, by mailed link or, with the Google client set,
                            /login/google, its callback, which also binds an account a
                            settings page sent to Google to that session's address, and the
-                           confirm that links an account to a link's address (ADR-0103), the help and legal
+                           confirm that links an account to a link's address (ADR-0103), and
+                           the same under /login/claude with the Claude client set, where
+                           /login/claude/stopped is the page a callback that stopped before its
+                           code was exchanged redirects to (ADR-0105); the help and legal
                            pages (their site bar in the session's or `Accept-Language`'s
                            language, with Archive, Settings and Sign out for a live
                            session) and the waitlist

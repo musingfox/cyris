@@ -5,6 +5,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- On a hosted deployment with `CYRIS_HOSTED_CLAUDE_CLIENT_ID` and `CYRIS_HOSTED_CLAUDE_CLIENT_SECRET`
+  set (`scripts/hosted.sh secrets`), a reader can sign in with Claude as well as with Google, bound to
+  their address through a mailed link the same way (ADR-0105): `Continue with Claude` on `/login` and
+  on the sign-in link's page, and `Claude sign-in` in Settings › Account to link and unlink. The
+  button is Claude's own Dark button. Only the account's `sub` is kept, with the address and the time
+  linked; the ID token's ES256 signature, `iss`, `aud`, `exp` and nonce are checked, and no email,
+  name or token is requested or kept. While Anthropic's app is in testing, only a browser that opened
+  `/login?claude=preview` is drawn the button, until `CYRIS_HOSTED_CLAUDE_PUBLIC = "1"` is deployed.
+  A Claude link is deleted at once when a reader confirms the deletion of their account, which
+  cancelling does not undo, and the registry's daily backup export leaves it out. The privacy policy
+  says so and names Anthropic as a recipient. Google's sign-in is unchanged.
+
 ### Changed
 
 - On a hosted deployment with its Google client set, the three Google buttons (`/login`, the sign-in
