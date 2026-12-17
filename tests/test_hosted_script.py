@@ -1963,6 +1963,30 @@ def test_a_name_not_set_and_with_no_value_is_required(repo: Path) -> None:
     assert puts == {}
 
 
+def test_the_anthropic_key_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
+    """A Worker that names an AI Gateway sends the gateway's stored key, not its own (ADR-0078)."""
+    typed = [*SECRETS_TYPED[2:]]
+    typed[ASKED.index("ANTHROPIC_API_KEY")] = ""
+
+    done, puts, _ = _secrets(repo, typed)
+
+    assert done.returncode == 0, done.stderr
+    assert set(puts) == set(ASKED + NOT_ASKED) - {"ANTHROPIC_API_KEY"}
+
+
+def test_the_anthropic_key_is_required_when_no_gateway_token_is_given(repo: Path) -> None:
+    """A Messages call is sent with the key or the gateway's token, so neither refuses every run."""
+    typed = [*SECRETS_TYPED[2:]]
+    typed[ASKED.index("ANTHROPIC_API_KEY")] = ""
+    typed[ASKED.index("CLOUDFLARE_AIG_TOKEN")] = ""
+
+    done, puts, _ = _secrets(repo, typed)
+
+    assert done.returncode == 1
+    assert "ANTHROPIC_API_KEY is required unless" in done.stderr
+    assert puts == {}
+
+
 def test_the_gateway_token_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
     """A Worker that names no AI Gateway needs no token (ADR-0078)."""
     done, puts, _ = _secrets(repo, [*SECRETS_TYPED[2:-2], "", SECRETS_TYPED[-1]])

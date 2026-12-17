@@ -35,6 +35,59 @@ export async function sha256(text) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+const escapeHtml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const ENTITIES = { nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+
+const HIDDEN_ELEMENTS = new Set(["head", "style", "script"]);
+const LINE_ENDS = new Set(["br", "/p", "/div", "/tr", "/li"]);
+
+// For an attached message with no text part: the run reads `text` as it is, so a stylesheet or an
+// entity left in it would reach the digest. One pass over the tags, not a regex over the whole
+// string: any sender's mail reaches this, and an unclosed "<" made that regex quadratic.
+function plainText(html) {
+  const [first, ...parts] = html.split("<");
+  let out = first;
+  let hidden = null;
+  for (const part of parts) {
+    const end = part.indexOf(">");
+    const name = end < 0 ? "" : (/^\/?[a-z0-9]+/i.exec(part)?.[0].toLowerCase() ?? "");
+    if (hidden) {
+      if (name !== `/${hidden}`) continue;
+      hidden = null;
+    } else if (HIDDEN_ELEMENTS.has(name)) {
+      hidden = name;
+      continue;
+    }
+    out += end < 0 ? `<${part}` : (LINE_ENDS.has(name) ? "\n" : " ") + part.slice(end + 1);
+  }
+  return out.replace(/&(nbsp|amp|lt|gt|quot|#39);/g, (_, entity) => ENTITIES[entity]);
+}
+
+// A mail forwarded as an attachment carries the original as a message/rfc822 part and often an
+// empty body. It is appended to the body as the quoted block an inline forward has, so a run reads
+// it like any forward, and trusts the sender it names only when the outer From is the reader's
+// (read_forward). One attached message, and nothing of any other attachment type.
+async function withAttachedMessage(parsed) {
+  const body = { html: parsed.html || "", text: parsed.text || "" };
+  const attachment = parsed.attachments?.find((part) => part.mimeType === "message/rfc822");
+  if (!attachment) return body;
+  // postal-mime throws past its nesting and header limits, which the outer parse never reached in
+  // here: the mail is then stored without its attachment rather than lost.
+  const inner = await PostalMime.parse(attachment.content).catch(() => null);
+  if (!inner?.from?.address) return body;
+  const block = [
+    "---------- Forwarded message ---------",
+    `From: <${inner.from.address}>`,
+    `Subject: ${(inner.subject || "").replace(/\s+/g, " ")}`,
+  ];
+  const text = inner.text?.trim() ? inner.text : plainText(inner.html || "");
+  return {
+    html: `${body.html}<div>${block.map(escapeHtml).join("<br>")}</div>${inner.html || escapeHtml(text)}`,
+    text: [body.text, block.join("\n"), text].join("\n\n"),
+  };
+}
+
 // The message parsed: its id, the record a queue stores, and every header in the order the
 // message carries them, which only the hosted handler reads (for Cloudflare's own
 // Authentication-Results, the topmost one).
@@ -46,8 +99,7 @@ export async function newsletterRecord(message) {
   const record = {
     from,
     subject: parsed.subject || "",
-    html: parsed.html || "",
-    text: parsed.text || "",
+    ...(await withAttachedMessage(parsed)),
     date: (parsed.date ? new Date(parsed.date) : new Date()).toISOString(),
     headers: safeHeaders(parsed.headers),
     raw_size: typeof message.rawSize === "number" ? message.rawSize : null,

@@ -51,7 +51,8 @@ Every command runs, as pasted, from the root of a checkout of this repository. `
   The Worker refuses a valid Access sign-in of anyone else.
 - `ANTHROPIC_API_KEY`: the key the Worker's model gateway adds to each tenant run's
   `claude-haiku-5-5` call. No run container is handed it, and a run is not started while it is
-  unset. The seed fixes that model for both tenants, and the gateway refuses any other.
+  unset, unless the Worker names an AI Gateway, which sends its own stored key (step 3).
+  The seed fixes that model for both tenants, and the gateway refuses any other.
 - `CYRIS_HOSTED_OPERATOR_WEBHOOK`: a Discord webhook URL of your own (Server Settings >
   Integrations > Webhooks, *label unverified*). A tenant's failed run is posted there with the
   tenant's id. The run posts its own failures with the raw error: it raised, it fetched nothing
@@ -387,8 +388,9 @@ scripts/hosted.sh secrets
 This first lists the secrets `cyris-hosted` already has, then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
-`CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ANALYTICS_TOKEN` (Enter skips either) one by one, and sets each one you answer as a secret of `cyris-hosted` on stdin. For each it says
-whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
+`CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ANALYTICS_TOKEN` (Enter skips either of those two, and
+`ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`) one by one, and sets each one
+you answer as a secret of `cyris-hosted` on stdin. For each it says whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
 `cf` for. `cf` runs from `workers/`, where no `.env` is, with no `CLOUDFLARE_API_TOKEN`, as
 whoever `cf` is logged in as. The team domain is the account's Zero Trust organization's
@@ -447,8 +449,10 @@ It puts a cap on money in front of every tenant's Messages calls, beside each te
 8. Run one digest (step 7). The gateway's log shows each call with its `tenant`.
 
 A call past the cap is answered 429 and that issue is published as plain excerpts. The Worker posts one alert to the operator's webhook per tenant per hour for it (`workers/app/src/hosted_model.js`); the gateway's own message in the alert says whether its cap or the provider refused the call.
-To go back to Anthropic directly, comment the var out and deploy; the Worker's `ANTHROPIC_API_KEY`
-must still be valid.
+With a gateway named, the Worker never sends its own `ANTHROPIC_API_KEY`, so you can delete it from
+the Worker; delete its line from `.env.hosted` too, or the next `scripts/hosted.sh secrets` offers it
+again. To go back to Anthropic directly, set a valid `ANTHROPIC_API_KEY` with
+`scripts/hosted.sh secrets` first, then comment the var out and deploy.
 
 ## 4. Wait for the container application
 
@@ -1737,7 +1741,8 @@ To check it on a trial tenant, after a deploy that built the page:
 2. Under Provider, `anthropic` is the one choice, selected and disabled; Model reads
    `claude-haiku-5-5` and is disabled. Each has the line `Set by the service's operator.` under its
    name, no line promises a call to the provider, and Save stays disabled. `anthropic` reads `key
-   ready` only if `ANTHROPIC_API_KEY` is set on the Worker (`scripts/hosted.sh secrets`). Under
+   ready` only if `ANTHROPIC_API_KEY` is set on the Worker or, with an AI Gateway named,
+   `CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are (`scripts/hosted.sh secrets`). Under
    Embedding provider, `workers_ai` is the one choice and disabled, and the embedding model is
    empty, showing `Empty uses @cf/baai/bge-m3`, and disabled, both with `Set by the service's
    operator.`, and no line under the model

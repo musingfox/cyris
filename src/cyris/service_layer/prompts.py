@@ -96,6 +96,9 @@ or paywall offer, no remark that the text breaks off. These were written and are
 - 「文末夾帶一段 Datadog 電子書的廣告文字」
 - 「開頭附有 Railway 雲端平台的廣告」
 
+A name in a greeting or salutation is the reader's, not the author's: never mention it in a \
+summary. When the text does not name its author, do not guess one.
+
 The wrong examples above are in the language they were written in; they show what to \
 avoid, and everything you write is still in <output_language>."""
 
