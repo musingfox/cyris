@@ -1164,7 +1164,7 @@ Only with the Google client set (section 3). In a browser signed in to a Google 
    account is linked, with `Unlink Google account`. Press it: the line says none is linked, you
    are still signed in, and Continue with Google at `/login` in a private window gets the page
    that says to sign in with a mailed link first.
-7. Back on the settings page, press `Link Google account` and choose the same account at Google:
+7. Back on the settings page, press `Continue with Google` and choose the same account at Google:
    you are back on Account, with a notice that it is linked, and no confirm page came between;
    the address gets the same mail as in step 1. Open a new mailed link and Continue with Google
    with the same account: you are signed in with no question, and no second mail comes.

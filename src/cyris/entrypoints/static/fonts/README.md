@@ -16,3 +16,29 @@ SHA-256, so a replacement is a visible change:
 link it before `style.css`, and the published pages and the hosted account page carry its rules
 inline (`SiteLinks.font_faces` in `html_digest.py`, `hosted_account.js`). Replace a file only by taking a new pinned version of the package and
 updating the version and hashes here.
+
+## Google Sans, for the Google sign-in button
+
+`GoogleSans-Medium-Latin.woff2` is Google Sans cut down for the one button that needs it, drawn to
+Google's branding guidelines (`../google-button.css`, `docs/design/ui-language.md` §1). It is **not**
+loaded by `fonts.css`: only the settings page and the hosted sign-in pages that carry the button take it.
+
+Source: `ofl/googlesans/GoogleSans[GRAD,opsz,wght].ttf` of <https://github.com/google/fonts> (METADATA.pb:
+`license: "OFL"`, upstream <https://github.com/googlefonts/googlesans>, v14.000), SHA-256
+`d0a87d835a944b8b40d0e82a5651bb59ab97b936a2aeed5946eb57e7b2a3a90a`. Licence: SIL Open Font License 1.1,
+copyright 2025 The Google Sans Project Authors, no Reserved Font Name; the full text is
+`GoogleSans.LICENSE` beside it (`ofl/googlesans/OFL.txt`), and redistributing a subset under the OFL is
+allowed so long as it travels with it.
+
+Made with fontTools (`instancer`, then `subset`): the variable font fixed at `wght=500` (Medium),
+`opsz=18`, `GRAD=0`; Basic Latin U+0020–007E; layout features `kern liga calt ccmp locl mark mkmk`; name
+records 2, 4 and 6 set to Medium; written as WOFF2. SHA-256:
+`1b8565caea06c46f2be5075c1ed1d1173a6b30f88dbb2e39fe6da17973d7f869`. The label is Latin in every catalog,
+since the Traditional Chinese settings page keeps the English phrase.
+
+The G, `../google-g.png`, is not a font: it is Google's official artwork, the 80×80 crop at (40, 40) of
+`Android + Web/PNG @4x/Dark/Theme=Dark, Show text=No, Shape=Square, Platform=Android+Web@4x.png` in
+<https://developers.google.com/static/identity/images/signin-assets.zip>, unaltered (SHA-256 of the
+crop `2ff3c1882456b0e5bc4d7802e186babe0be4067d46bc04d1c88b80b1f57b99f9`). The bundle's SVG draws
+the G with `foreignObject` conic gradients that Safari and Firefox do not all render, so the raster is
+used.

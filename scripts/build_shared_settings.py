@@ -24,9 +24,10 @@ What the file holds, so the Worker serves the page exactly as the local edition 
 * `files`: each `/static/` path a page loads and each module those import, with its type and its
   ETag; and each catalog's browser messages, `/static/i18n/<tag>.json`, as `TriageServer` serves
   them.
-* `workers/app/src/shared_fonts.build.json`: each font a loaded stylesheet names, as `files` holds a
-  file but with its body in base64 and `"encoding": "base64"`, in a file of its own because the
-  two faces' base64 would take the first one past the size a commit may hold.
+* `workers/app/src/shared_fonts.build.json`: each font, and the Google button's G, that a loaded
+  stylesheet names, as `files` holds a file but with its body in base64 and `"encoding": "base64"`,
+  in a file of its own because the two faces' base64 would take the first one past the size a
+  commit may hold.
 * `sent_as_shown` and `languages`: the two parts of `GET /api/settings` that only the Python side
   can answer, as `TriageServer` answers them; and `key_env`, the variables each provider's key is
   read from, which the Worker checks against the keys its operator set to answer `configured`.
@@ -80,9 +81,11 @@ TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".json": "application/json",
     ".woff2": "font/woff2",
+    ".png": "image/png",
 }
-# A font file is binary, so the build holds it as base64 and says so; the Worker decodes it.
-BINARY = {".woff2"}
+# A font file, or the Google button's G (google-button.css), is binary, so the build holds it as
+# base64 and says so; the Worker decodes it.
+BINARY = {".woff2", ".png"}
 # A font does not go into OUT: the base64 of the two faces would take that file past what a commit
 # may hold (the pre-commit hook's 614,400 bytes), so the Worker imports them from this file.
 FONTS_OUT = ROOT / "workers/app/src/shared_fonts.build.json"

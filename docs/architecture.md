@@ -894,7 +894,8 @@ site's, and every other path is one of the Worker's routes or the 404:
                            Google client set, /api/account/google{,/link,/unlink}, the Google
                            account the session's address signs in with (ADR-0103); /settings
                            sends a tenant with no source to /onboarding; the fonts,
-                           /static/fonts/*.woff2, need no session
+                           /static/fonts/*.woff2, and the Google button's G,
+                           /static/google-g.png, need no session
 /onboarding · /api/onboarding/* · POST /run?period=&date=
                            the shared onboarding wizard, without notify and model, its JSON, and
                            its start of the first issue, queued in the registry (ADR-0064)

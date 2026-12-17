@@ -48,6 +48,7 @@
 import EN from "../../../src/cyris/locales/en.json";
 import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/messageformat.js";
 import LEGAL from "./hosted_legal.json";
+import BUILT from "./shared_settings.build.json";
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
 import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
@@ -408,9 +409,10 @@ function tellIfLinked(deps, added, now) {
   );
 }
 
-// The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. No web
-// font: the page's policy loads nothing from another site, so it keeps the system faces. The OAuth
-// consent page (hosted_oauth.js) is the same card.
+// The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. They draw
+// in the system faces; the one web font is Google Sans, in the Google button alone (GOOGLE_STYLE),
+// which the page's policy takes from this site like everything else it loads. The OAuth consent page
+// (hosted_oauth.js) is the same card.
 export const STYLE =
   ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
@@ -428,6 +430,12 @@ export const STYLE =
   "button.secondary:hover{color:var(--text)}form+form,.note{margin-top:16px}" +
   "a{color:var(--accent)}.legal{margin:24px 0 0;font-size:13px}";
 
+// The Google button's rules, as the settings page links them (static/google-button.css, which says why
+// the button is not drawn in the tokens above), without the comment, and with the face and the G the
+// Worker serves to anyone (hosted_shared_settings.js `serveFont`). Only a page with a Google button
+// carries it and the policy that lets its font and its G load (pagePolicy).
+const GOOGLE_STYLE = BUILT.files["/static/google-button.css"].body.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim();
+
 // Moves the link's token from the fragment into the form, then drops the fragment from the
 // address bar and the history, so a later visit or a shared screen does not carry it.
 const CONFIRM_SCRIPT =
@@ -442,13 +450,15 @@ let confirmHash;
 
 // The one script any sign-in page runs is CONFIRM_SCRIPT, allowed by its hash. A page with a form
 // that leads to Google also lets a form reach Google: a browser holds the redirect after a form's
-// POST to form-action too.
+// POST to form-action too. It loads the Google button's font and G from this site alone (`'self'`),
+// and no page loads anything from Google's.
 async function pagePolicy({ google = false } = {}) {
   confirmHash ??= sha256Base64(CONFIRM_SCRIPT);
   return [
     "default-src 'none'",
     `script-src 'sha256-${await confirmHash}'`,
     "style-src 'unsafe-inline'",
+    ...(google ? ["font-src 'self'", "img-src 'self'"] : []),
     google ? `form-action 'self' ${GOOGLE_ORIGIN}` : "form-action 'self'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
@@ -471,7 +481,7 @@ async function page(title, body, { status = 200, script = "", cookie = [], googl
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
     '<meta name="referrer" content="same-origin">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${escape(title)}</title><style>${STYLE}</style></head>` +
+    `<title>${escape(title)}</title><style>${STYLE}${google ? GOOGLE_STYLE : ""}</style></head>` +
     `<body><main><h1>${escape(title)}</h1>${body}${legalLinks()}</main>${script && `<script>${script}</script>`}</body></html>`;
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
@@ -501,7 +511,7 @@ const askAgain = () => `<p><a href="/login">${escape(t("sign_in.ask_again"))}</a
 const googleForm = (next = "/") =>
   `<form method="post" action="${GOOGLE_PATH}">` +
   nextField(next) +
-  `<button type="submit" class="secondary">${escape(t("sign_in.google"))}</button></form>`;
+  `<button type="submit" class="google-button">${escape(t("sign_in.google"))}</button></form>`;
 
 // /login's page: the form that asks for a link, and the Google button when the Worker has a client.
 const loginPage = (next, google, options = {}) =>
@@ -601,7 +611,7 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
     if (method === "GET") {
       // With Google, the form's second button sends the same token there instead of spending it.
       const withGoogle = google
-        ? ` <button type="submit" name="provider" value="${GOOGLE}" class="secondary">${escape(t("sign_in.google"))}</button>` +
+        ? ` <button type="submit" name="provider" value="${GOOGLE}" class="google-button">${escape(t("sign_in.google"))}</button>` +
           `<p class="note">${escape(t("sign_in.google_bind"))}</p>`
         : "";
       const body =

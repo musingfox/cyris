@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- On a hosted deployment with its Google client set, the three Google buttons (`/login`, the sign-in
+  link's page and Settings › Account) follow Google's Sign in with Google branding guidelines: Google's
+  own G, the guidelines' Dark colours, 40px high, and Google Sans Medium, which the Worker serves itself
+  (SIL OFL), so no page loads a font or an image from another site. The Settings button now says
+  `Continue with Google` in place of `Link Google account`, and the line above it says that it links the
+  account; nothing the buttons send changes.
 - On a local or Cloudflare container deployment, Settings has an Interface category with an
   `Interface language` select (`interface.language`, an optional setting with no default). Saved,
   it words the settings, labels and onboarding pages, the archive, the run alerts and the chrome of each
@@ -149,7 +155,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   else Google returns), when it is deleted, the two short-lived cookies of the way through Google,
   and that Google learns a reader signed in to cyris: Google is the one recipient it names by name.
   On such a deployment the settings page's Account category shows `Google sign-in`: whether a Google
-  account is linked to the reader's address, `Link Google account`, which goes to Google and binds
+  account is linked to the reader's address, `Continue with Google`, which goes to Google and binds
   the account to the signed-in address with no confirm page, and `Unlink Google account`, which
   unlinks every one, so Continue with Google signs them in no more. Each time a Google account is
   newly linked to an address, by a mailed link or from the settings page, that address gets a mail
