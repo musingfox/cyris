@@ -608,8 +608,8 @@
                 <div class="notice" id="google-result" role="status" hidden></div>
               </div>
             </div>
-            {#- The same for Claude (ADR-0105), under the Worker's Claude client, and only to a browser its
-                field is drawn to while Claude's app is in testing. The button is Claude's own, in its
+            {#- The same for Claude (ADR-0105), under the Worker's Claude client, and only where the Flagship
+                flag `claude-login` is on for the request (ADR-0109; `claude-state` answers 404 otherwise). The button is Claude's own, in its
                 Dark variant (claude-button.css, whose HTML and logo the buttons page gives), so its
                 text is one of the phrases that page allows. `claude-state` names the address the link
                 is for and says that pressing the button links it. -#}

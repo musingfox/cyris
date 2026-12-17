@@ -306,7 +306,11 @@ HOSTED_OWNER_VALUES = (
     "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT",
     "CYRIS_HOSTED_BACKUP_BUCKET",
     "CYRIS_HOSTED_READING_BUCKET",
+    "CYRIS_HOSTED_FLAGSHIP_APP_ID",
 )
+# Owner values the deploy may lack: the pilot tenant mails no one (ADR-0081), and without the
+# Flagship app id the deploy renders no binding and every flag is off (ADR-0109).
+HOSTED_OPTIONAL_VALUES = ("CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT", "CYRIS_HOSTED_FLAGSHIP_APP_ID")
 
 
 def test_the_hosted_job_reads_the_owners_values_as_secrets_and_deploys_the_rendered_file() -> None:
@@ -321,9 +325,8 @@ def test_the_hosted_job_reads_the_owners_values_as_secrets_and_deploys_the_rende
     steps = {step.get("id"): step for step in job["steps"]}
     assert list(steps).index("preflight") < list(steps).index("deps")
     preflight = steps["preflight"]["run"]
-    # The pilot tenant may be unset: then no tenant is mailed (ADR-0081).
     for required in ("CLOUDFLARE_HOSTED_TOKEN", *HOSTED_OWNER_VALUES):
-        assert (required in preflight) is (required != "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT")
+        assert (required in preflight) is (required not in HOSTED_OPTIONAL_VALUES)
     deploy = steps["deploy"]["run"]
     assert deploy.index("scripts/render-hosted-config.sh") < deploy.index("wrangler deploy")
     for flag in (

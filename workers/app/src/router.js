@@ -70,12 +70,6 @@ export const HOSTED_ISSUE_MAIL_PILOT_TENANT = "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TEN
 export const HOSTED_ISSUE_MAIL_FROM = "CYRIS_HOSTED_ISSUE_MAIL_FROM";
 export const HOSTED_ISSUE_MAIL_FROM_NAME = "CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME";
 
-// grade B: Worker-only, the hosted Worker's (hosted_login.js); "1" draws the Continue with Claude
-// button to every reader, which the operator sets once Anthropic has approved the sign-in app. Absent,
-// only a browser that opened /login?claude=preview is drawn it. It is no secret and no access
-// control, and a change of it is a deploy (ADR-0105).
-export const HOSTED_CLAUDE_PUBLIC = "CYRIS_HOSTED_CLAUDE_PUBLIC";
-
 // grade B: Worker-only, the hosted Worker's (hosted.js); its own script name, which the dashboard's
 // traffic query (cf_analytics.js) filters Cloudflare's analytics by, and which wrangler.hosted.toml's
 // `name` is the twin of (ADR-0082).

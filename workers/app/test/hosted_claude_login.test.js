@@ -41,6 +41,7 @@ const ACCESS_TOKEN = "access-token-SECRET";
 let bound;
 let ctx;
 let claude;
+let flags;
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const text = (value) => b64url(new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value)));
@@ -111,6 +112,24 @@ function fakeClaude(keyPair, publicJwk) {
   return fake;
 }
 
+// Flagship's side (ADR-0109): the binding `env.FLAGS`, with `getBooleanValue(key, fallback, context)`
+// as Cloudflare documents it, answering `fallback` for a flag no rule is set for. Each flag's rule is
+// a function of the context, as the dashboard's rules are of the one the Worker sends, and `calls`
+// keeps what the Worker asked, deep-copied. The dashboard's rule for `claude-login` is the preview one.
+function fakeFlags() {
+  const fake = {
+    calls: [],
+    rules: { "claude-login": (context) => context.preview === true },
+    failure: null,
+    async getBooleanValue(key, fallback, context) {
+      fake.calls.push({ key, fallback, context: structuredClone(context) });
+      if (fake.failure) throw fake.failure;
+      return fake.rules[key] ? fake.rules[key](context) : fallback;
+    },
+  };
+  return fake;
+}
+
 // The keys are made once: generating a pair is the slow part of a test. `other` is a key Claude
 // never published.
 const keys = (async () => {
@@ -126,7 +145,8 @@ beforeEach(async () => {
   const { pair, publicJwk } = await keys;
   claude = fakeClaude(pair, publicJwk);
   vi.stubGlobal("fetch", (...args) => claude.fetch(...args));
-  bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), MAIL: { sent: [], async send(message) { this.sent.push(message); } } };
+  flags = fakeFlags();
+  bound = { FLAGS: flags, REGISTRY: registryNamespace(), TENANT_DB: namespace(), MAIL: { sent: [], async send(message) { this.sent.push(message); } } };
   Object.assign(env, bound, {
     CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
     CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example",
@@ -904,15 +924,65 @@ describe("who is shown the Claude link on the settings page", () => {
     expect((await fromSettings("/api/account/claude", session, { method: "GET", cookies: [`${CLAUDE_PREVIEW_COOKIE}=0`] })).status).toBe(404);
   });
 
-  it("answers every browser once the app is public, and a reader with Claude linked always, preview cookie or not", async () => {
+  it("answers every browser while the flag is true for everyone, and a reader with Claude linked always, flag or not", async () => {
     const session = await signedIn("ana@example.com");
     await settingsViaClaude(await linkFromSettings(session), { sub: "claude-sub-ana" }, session);
 
     expect(await claudeRow(session)).toEqual({ ok: true, linked: true, address: "ana@example.com" });
     const other = await signedIn("bea@example.com");
     expect((await fromSettings("/api/account/claude", other, { method: "GET" })).status).toBe(404);
-    env.CYRIS_HOSTED_CLAUDE_PUBLIC = "1";
+    flags.rules["claude-login"] = () => true;
     expect(await claudeRow(other)).toMatchObject({ ok: true, linked: false });
+    flags.rules["claude-login"] = () => false;
+    expect(await claudeRow(session)).toEqual({ ok: true, linked: true, address: "ana@example.com" });
+  });
+
+  it("asks the flag for the reader's tenant and preview and nothing else, and not at all for a reader with Claude linked", async () => {
+    const ana = await signedIn("ana@example.com");
+    const bea = await signedIn("bea@example.com");
+
+    await claudeRow(ana, { cookies: [PREVIEW] });
+    await claudeRow(bea);
+
+    expect(flags.calls).toEqual([
+      { key: "claude-login", fallback: false, context: { preview: true, tenantId: "alpha" } },
+      { key: "claude-login", fallback: false, context: { preview: false, tenantId: "bravo" } },
+    ]);
+    await settingsViaClaude(await linkFromSettings(ana), { sub: "claude-sub-ana" }, ana);
+    flags.calls.length = 0;
+    expect(await claudeRow(ana)).toMatchObject({ linked: true });
+    expect(flags.calls).toEqual([]);
+  });
+
+  it("shows the field to the tenants a dashboard rule names, and to no other, preview cookie or not", async () => {
+    flags.rules["claude-login"] = (context) => context.tenantId === "alpha";
+    const ana = await signedIn("ana@example.com");
+    const bea = await signedIn("bea@example.com");
+
+    expect(await claudeRow(ana)).toMatchObject({ ok: true, linked: false });
+    expect((await fromSettings("/api/account/claude", bea, { method: "GET", cookies: [PREVIEW] })).status).toBe(404);
+  });
+
+  it("answers 404 and breaks no request when the flag cannot be evaluated: no binding, no flag, a throw or a rejection", async () => {
+    const session = await signedIn("ana@example.com");
+    const failing = [
+      () => delete env.FLAGS,
+      () => {
+        flags.rules = {};
+      },
+      () => {
+        flags.failure = new Error("flagship is down for ana@example.com");
+      },
+      () => {
+        flags.getBooleanValue = () => Promise.reject(new TypeError("rejected"));
+      },
+    ];
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const [index, fail] of failing.entries()) {
+      fail();
+      expect((await fromSettings("/api/account/claude", session, { method: "GET", cookies: [PREVIEW] })).status, String(index)).toBe(404);
+    }
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/ana@example\.com|alpha|flagship is down/);
   });
 
   it("answers the link and unlink routes to anyone who posts to them, shown the field or not: hiding is no access control", async () => {
@@ -922,11 +992,11 @@ describe("who is shown the Claude link on the settings page", () => {
     expect((await unlinkFromSettings(session)).status).toBe(200);
   });
 
-  it("is not taken for public by any value of the var but 1", async () => {
+  it("takes only a true boolean for the flag being on", async () => {
     const session = await signedIn("ana@example.com");
-    for (const value of ["0", "true", "yes", ""]) {
-      env.CYRIS_HOSTED_CLAUDE_PUBLIC = value;
-      expect((await fromSettings("/api/account/claude", session, { method: "GET" })).status, value).toBe(404);
+    for (const value of ["true", "1", 1, "yes", "", null, undefined, {}]) {
+      flags.rules["claude-login"] = () => value;
+      expect((await fromSettings("/api/account/claude", session, { method: "GET" })).status, String(value)).toBe(404);
     }
   });
 });
@@ -1056,13 +1126,88 @@ describe("the sign-in pages with Claude", () => {
     expect(await (await shownTo("/login/confirm")).text()).toContain('name="provider" value="claude"');
   });
 
-  it("draws it to every browser once CYRIS_HOSTED_CLAUDE_PUBLIC is 1, and to none for any other value", async () => {
-    env.CYRIS_HOSTED_CLAUDE_PUBLIC = "1";
+  it("draws it to every browser while the flag is true for everyone, and to none for a value that is not true", async () => {
+    flags.rules["claude-login"] = () => true;
     for (const path of ["/login", "/login/confirm"]) expect(await (await call(path)).text(), path).toMatch(CLAUDE_BUTTON);
-    for (const value of ["0", "true", "yes", ""]) {
-      env.CYRIS_HOSTED_CLAUDE_PUBLIC = value;
-      expect(await (await call("/login")).text(), value).not.toContain("claude-button");
+    for (const value of ["0", "true", "yes", "", null, 1]) {
+      flags.rules["claude-login"] = () => value;
+      expect(await (await call("/login")).text(), String(value)).not.toContain("claude-button");
     }
+  });
+
+  it("asks the flag for `preview` alone, on the pages that draw a button, and sends no tenant, address, subject or IP", async () => {
+    const headers = { "CF-Connecting-IP": "203.0.113.9" };
+    await worker.fetch(new Request(`${ORIGIN}/login`, { headers: { ...headers, Cookie: PREVIEW } }), env, ctx);
+    await call("/login");
+    await call("/login/confirm");
+    await call("/login?claude=preview");
+    // A page that draws the buttons again, the 405 a provider's start answers a GET with; a callback
+    // with no flow and a method no route takes draw none.
+    await call("/login/claude");
+    await call("/login/claude/callback", { cookies: [PREVIEW] });
+    await call("/login", { method: "PUT" });
+
+    expect(flags.calls.map((each) => each.context)).toEqual([{ preview: true }, { preview: false }, { preview: false }, { preview: true }, { preview: false }]);
+    for (const each of flags.calls) {
+      expect(each).toMatchObject({ key: "claude-login", fallback: false });
+      expect(JSON.stringify(each)).not.toMatch(/example\.com|203\.0\.113|@/);
+    }
+  });
+
+  it("ignores a rule on tenant ids: a sign-in page has no session, so it is judged by `preview` alone", async () => {
+    flags.rules["claude-login"] = (context) => context.tenantId === "alpha";
+
+    for (const path of ["/login", "/login?claude=preview", "/login/confirm"]) {
+      expect(await (await call(path, { cookies: [PREVIEW] })).text(), path).not.toContain("claude-button");
+    }
+    expect(flags.calls.every((each) => !("tenantId" in each.context))).toBe(true);
+  });
+
+  it("calls the flag once per page, and on no request that draws no button", async () => {
+    await call("/login");
+    expect(flags.calls).toHaveLength(1);
+    flags.calls.length = 0;
+
+    const session = await signedIn("ana@example.com");
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    await call("/logout", { cookies: [session] });
+    await call("/logout", { method: "POST", form: {}, cookies: [session] });
+    await call("/login/confirm", { method: "POST", form: { token: "x".repeat(43) } });
+    await call("/login/claude", { method: "POST", form: {} });
+    await call("/login/claude/stopped");
+    await call("/login/google", { method: "POST", form: {} });
+    await call("/help");
+    await call("/");
+    await fromSettings("/api/account/mcp", session, { method: "GET" });
+
+    expect(flags.calls).toEqual([]);
+  });
+
+  it("fails closed: no binding, no flag, a throw, a rejection or a value that is not true draws no button and breaks no page", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failing = [
+      () => delete env.FLAGS,
+      () => {
+        flags.rules = {};
+      },
+      () => {
+        flags.failure = new Error("flagship says alpha ana@example.com");
+      },
+      () => {
+        flags.getBooleanValue = () => Promise.reject(new TypeError("rejected"));
+      },
+    ];
+    for (const [index, fail] of failing.entries()) {
+      fail();
+      for (const path of ["/login", "/login/confirm", "/login?claude=preview"]) {
+        const response = await call(path, { cookies: [PREVIEW] });
+        expect(response.status, `${index} ${path}`).toBe(200);
+        expect(await response.text(), `${index} ${path}`).not.toContain("claude-button");
+      }
+      // Google, where it is set, and the mailed link are untouched.
+      expect((await call("/login", { method: "POST", form: { email: "ana@example.com" } })).status).toBe(200);
+    }
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/ana@example\.com|alpha|flagship says/);
   });
 
   describe("/login?claude=preview", () => {
@@ -1076,15 +1221,25 @@ describe("the sign-in pages with Claude", () => {
       expect(await (await call("/login", { cookies: [valueOf(cookieNamed(response, CLAUDE_PREVIEW_COOKIE))] })).text()).toMatch(CLAUDE_BUTTON);
     });
 
-    it("sets no cookie and draws no button with no Claude client, and no cookie once the app is public", async () => {
-      env.CYRIS_HOSTED_CLAUDE_PUBLIC = "1";
+    it("sets the cookie whenever the client is configured, even while the flag is true for everyone, and judges the same response with preview true", async () => {
+      flags.rules["claude-login"] = () => false;
+      const response = await call("/login?claude=preview");
+      expect(cookieNamed(response, CLAUDE_PREVIEW_COOKIE)).toBeDefined();
+      expect(flags.calls.map((each) => each.context)).toEqual([{ preview: true }]);
+      expect(await response.text()).not.toContain("claude-button");
+
+      flags.rules["claude-login"] = () => true;
       const open = await call("/login?claude=preview");
-      expect(cookieNamed(open, CLAUDE_PREVIEW_COOKIE)).toBeUndefined();
-      delete env.CYRIS_HOSTED_CLAUDE_PUBLIC;
+      expect(cookieNamed(open, CLAUDE_PREVIEW_COOKIE)).toBeDefined();
+      expect(await open.text()).toMatch(CLAUDE_BUTTON);
+    });
+
+    it("sets no cookie, draws no button and asks no flag with no Claude client", async () => {
       delete env.CYRIS_HOSTED_CLAUDE_CLIENT_ID;
-      const unset = await call("/login?claude=preview");
+      const unset = await call("/login?claude=preview", { cookies: [PREVIEW] });
       expect(cookieNamed(unset, CLAUDE_PREVIEW_COOKIE)).toBeUndefined();
       expect(await unset.text()).not.toContain("claude-button");
+      expect(flags.calls).toEqual([]);
     });
 
     it("is read only as the one value preview, on /login alone, and by GET", async () => {
@@ -1221,9 +1376,10 @@ describe("the sign-in pages without Claude", () => {
   for (const unset of ["CYRIS_HOSTED_CLAUDE_CLIENT_ID", "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET"]) {
     it(`show no Claude button and answer 404 on the four Claude paths while ${unset} is unset`, async () => {
       delete env[unset];
-      env.CYRIS_HOSTED_CLAUDE_PUBLIC = "1";
+      flags.rules["claude-login"] = () => true;
 
       for (const path of ["/login", "/login/confirm"]) expect(await (await call(path, { cookies: [PREVIEW] })).text(), path).not.toContain("claude");
+      expect(flags.calls).toEqual([]);
       for (const [path, method] of [["/login/claude", "POST"], ["/login/claude/callback", "GET"], ["/login/claude/link", "POST"], ["/login/claude/stopped", "GET"]]) {
         expect((await call(path, { method, ...(method === "POST" ? { form: {} } : {}) })).status, path).toBe(404);
       }
@@ -1235,7 +1391,7 @@ describe("handleLogin's Claude, with its deps", () => {
   const deps = (extra = {}) => ({
     redeem: async () => null,
     identitySignIn: async (identity) => (identity.provider === "claude" && identity.subject === "claude-sub-ana" ? { tenant: "alpha", expires_at: "later" } : null),
-    claude: { id: CLIENT_ID, secret: CLIENT_SECRET, redirectUri: CALLBACK, fetch: (...args) => claude.fetch(...args), public: false },
+    claude: { id: CLIENT_ID, secret: CLIENT_SECRET, redirectUri: CALLBACK, fetch: (...args) => claude.fetch(...args), flag: async () => false },
     ...extra,
   });
   const post = (path, form) =>
