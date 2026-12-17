@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-17
 decision-makers: owner
 supersedes-in-part: ADR-0102
