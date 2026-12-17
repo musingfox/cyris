@@ -146,8 +146,8 @@ removed there, not here.
   self-hosted (below). The G is Google's own artwork from its asset bundle
   (<https://developers.google.com/static/identity/images/signin-assets.zip>), cropped from the Dark
   button's 4x PNG and shown at 20px, so it is neither redrawn nor recoloured; the bundle's own Dark button
-  carries it on the button's `#131314` ground, with no white plate behind it. What stays ours is the
-  shape, `--r-tag`, the 44px tap area (the table's *tap area*) and the pressed and disabled states; the
+  carries it on the button's `#131314` ground, with no white plate behind it. The guidelines allow a rectangular or a pill shape; it is rectangular with Claude's 8px radius (owner,
+  2026-12-17), so the sign-in buttons match. What stays ours is the 44px tap area (the table's *tap area*) and the pressed and disabled states; the
   guidelines give no hover or focus. Its text is 14px times `--type-scale` (§3), as
   every other text is (owner, 2026-12-17); the guidelines' 14px is its size at the normal setting. Its text is one of the guidelines' phrases (`Sign in with Google`, `Sign up with
   Google`, `Continue with Google`) and never `Link Google account`. The Account category's button is
@@ -160,7 +160,7 @@ removed there, not here.
   text, a 1px `#73726C` border, `#262624` on hover, 8px radius, 40px high at the page's 14px, a 20px
   logo `#D97757` before its words, in the system's sans-serif at weight 500; the light variant's
   `#FFFFFF`, `#F5F4ED` and `#87867F` are in the file too and so in `COLOUR_EXCEPTIONS`, with all the
-  others. It is not drawn in `--r-tag`, the site's shadows or states, and its logo is inline and not moved,
+  others. It takes none of the site's shape tokens, shadows or states, and its logo is inline and not moved,
   so no page loads anything for it. The one change to the page's CSS is its `font-size` line, 0.875rem
   times `--type-scale` (§3), the size change the page allows and the reader's text size as the Google
   button's; the sign-in pages set no `--type-scale`, so there it is 0.875rem. The sign-in pages' own
@@ -1221,9 +1221,9 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   title, a field in the label role over a `--r-field` input, and a primary pill button lit by `--glow-primary`.
   With the Google client set, the two ways to sign in are peers (owner, 2026-12-17): the site's button (`Mail me a
   sign-in link`, `Sign in with Cyris` on the link's page) drops the primary look for the Google button's Dark colours and
-  outline at 40px, and the two stack, each the card's width, so the page has no primary button. The G sits 12px from the button's
-  left edge, as Google's own button does by default (`logo_alignment: left`), so both buttons' words are centred. The site's button carries the ring mark at the same place and size, in
-  `--accent`, so both have a mark (owner, 2026-12-17).
+  outline at 40px and 8px radius, and the two stack, each the card's width, so the page has no primary button. Each
+  button's logo sits 10px before its words and the pair is centred, as on Claude's button, which allows no other
+  layout; the site's button carries the ring mark at 20px, in `--accent` (owner, 2026-12-17).
   Its faces are the system's, except Google Sans in the Google button alone (§1 *Allowed literal exceptions*): a
   page with that button has `font-src 'self'` and `img-src 'self'`, for the font and the G, which this Worker
   serves to anyone (`/static/fonts/GoogleSans-Medium-Latin.woff2`, `/static/google-g.png`); no policy lets a page

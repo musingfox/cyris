@@ -979,7 +979,7 @@ describe("the sign-in pages with Google", () => {
       const html = await (await call(path)).text();
       expect(html, path).toMatch(new RegExp(`<button type="submit" class="peer"><svg class="peer-mark"[^>]*>.*?</svg>${EN[key]}</button>`));
       expect(html, path).toMatch(/button\.peer\{[^}]*width:100%;height:40px;background:#131314/);
-      expect(html, path).toContain(".peers .google-button::before,.peer-mark{position:absolute;left:11px;");
+      expect(html, path).toMatch(/button\.peer\{display:flex;align-items:center;justify-content:center;gap:10px;[^}]*border-radius:8px/);
     }
   });
 

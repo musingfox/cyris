@@ -649,15 +649,12 @@ const claudeButton = (attributes = "") =>
 // (ui-language.md §6). Claude's button keeps its own design and takes only the card's width.
 const PEER_STYLE =
   "form+form.peers{margin-top:12px}" +
-  "button.peer{display:block;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;font-size:14px;font-weight:500;box-shadow:none}" +
+  "button.peer{display:flex;align-items:center;justify-content:center;gap:10px;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;border-radius:8px;font-size:14px;font-weight:500;box-shadow:none}" +
   "button.peer::after{content:'';position:absolute;inset:-2px 0}button.peer:active{opacity:.7}" +
   ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}" +
   ".peers .claude-button{display:flex;width:100%}.peers .peer+.claude-button,.peers .google-button+.claude-button{margin-top:12px}" +
-  // The G sits at the left edge, as Google's own button does by default (logo_alignment "left"), so
-  // the two buttons' words are centred on one axis.
-  ".peers .google-button::before,.peer-mark{position:absolute;left:11px;top:calc(50% - 10px)}" +
-  // Cyris's ring mark where the G is on the other, at its size, so neither button looks the heavier.
-  ".peer-mark{width:20px;height:20px;fill:var(--accent)}";
+  // Cyris's ring mark before its words, as each provider's logo is before theirs, at the same size.
+  ".peer-mark{flex:none;width:20px;height:20px;fill:var(--accent)}";
 
 // The shapes of the site bar's mark (_brand_mark.html.j2), which tests/test_ui_spec.py holds them to.
 const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>';
