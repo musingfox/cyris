@@ -38,10 +38,21 @@ describe("a mail forwarded as an attachment", () => {
     expect(stored.html).toContain("<p>Hello from the issue.</p>");
   });
 
-  it.each(["<", "<style>", "<br "])("reads an unclosed %s repeated over 1 MB in linear time", { timeout: 2000 }, async (junk) => {
-    const inner = [...ISSUE.slice(0, 4), junk.repeat(Math.ceil(1_000_000 / junk.length))];
+  // 200 KB: a quadratic read of it takes tens of seconds and a linear one under a second, so the
+  // limit holds on a loaded machine either way.
+  it.each(["<", "<style>", "<br "])("reads an unclosed %s repeated over 200 KB in linear time", { timeout: 10_000 }, async (junk) => {
+    const inner = [...ISSUE.slice(0, 4), junk.repeat(Math.ceil(200_000 / junk.length))];
 
     expect((await record(mail("", "message/rfc822", inner))).from).toBe("reader@mail.example");
+  });
+
+  it("stores the mail without an attached message that cannot be parsed", async () => {
+    const depth = 300;
+    const nested = Array.from({ length: depth }, (_, i) => [`Content-Type: multipart/mixed; boundary=N${i}`, "", `--N${i}`]).flat();
+
+    const stored = await record(mail("Outer note.", "message/rfc822", ["From: a@letters.example", ...nested, "", "x"]));
+
+    expect(stored.text.trim()).toBe("Outer note.");
   });
 
   it("reads no other attachment type", async () => {

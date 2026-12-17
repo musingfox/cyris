@@ -72,8 +72,10 @@ async function withAttachedMessage(parsed) {
   const body = { html: parsed.html || "", text: parsed.text || "" };
   const attachment = parsed.attachments?.find((part) => part.mimeType === "message/rfc822");
   if (!attachment) return body;
-  const inner = await PostalMime.parse(attachment.content);
-  if (!inner.from?.address) return body;
+  // postal-mime throws past its nesting and header limits, which the outer parse never reached in
+  // here: the mail is then stored without its attachment rather than lost.
+  const inner = await PostalMime.parse(attachment.content).catch(() => null);
+  if (!inner?.from?.address) return body;
   const block = [
     "---------- Forwarded message ---------",
     `From: <${inner.from.address}>`,
