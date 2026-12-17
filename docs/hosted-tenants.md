@@ -479,7 +479,9 @@ changes: the pages show no Google button and `/login/google`, `/login/google/cal
 4. Check it as section 10's *Signing in with Google* says.
 
 The Worker keeps only Google's subject for each account, bound to the invited address, never the
-address Google names; a revoke or the tenant's deletion removes it. The secrets stay in the Worker,
+address Google names; the reader unlinking it on their settings page, a revoke or the tenant's
+deletion removes it. A signed-in reader can also link an account from the settings page's Account
+category, where their session proves the address. The secrets stay in the Worker,
 as every other secret of this section does: no container is handed them.
 
 ## 4. Wait for the container application
@@ -1154,8 +1156,17 @@ Only with the Google client set (section 3). In a browser signed in to a Google 
 5. Open bravo's reader's link and Continue with Google with the account step 1 linked to alpha's
    reader: the page says the account is linked to a different cyris address, and bravo's link is
    still unspent.
-6. `scripts/hosted.sh revoke alpha reader@example.net` removes the bound account with the address:
+6. Signed in as alpha's reader, open `READER_URL/settings#account`: `Google sign-in` says a Google
+   account is linked, with `Unlink Google account`. Press it: the line says none is linked, you
+   are still signed in, and Continue with Google at `/login` in a private window gets the page
+   that says to sign in with a mailed link first.
+7. Back on the settings page, press `Link Google account` and choose the same account at Google:
+   you are back on Account, with a notice that it is linked, and no confirm page came between.
+   Do the same as bravo's reader with that account: the notice says it is already linked to a
+   different cyris address, and nothing changes.
+8. `scripts/hosted.sh revoke alpha reader@example.net` removes the bound account with the address:
    after an invite again, Continue with Google at `/login` signs no one in until a link binds it.
+9. On a Worker without the Google client, Account shows no `Google sign-in` field.
 
 ### A new reader, invited by address alone
 

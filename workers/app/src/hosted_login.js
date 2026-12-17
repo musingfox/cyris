@@ -29,6 +29,11 @@
 //                          the answer to that question: links the account and spends the link, or
 //                          declines, spending and binding nothing
 //
+// The settings page links an account too, with its session as the proof of the address
+// (hosted_shared_settings.js answers its routes): `googleLinkStart` makes the flow's cookie and the
+// address at Google its script goes to, and the same callback binds the account to that session's
+// address and sends the reader back to the settings page.
+//
 // Without it the confirm page and /login show no Google button, and both Google paths are the
 // fixed 404 any path no route serves gets.
 //
@@ -51,6 +56,7 @@ import {
   SIGN_IN_TTL_MS,
   clearedSessionCookie,
   crossSite,
+  formToken,
   isEmail,
   isToken,
   newToken,
@@ -120,7 +126,7 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_ORIGIN = new URL(GOOGLE_AUTH_URL).origin;
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
 // The provider an identity row of the registry names.
-const GOOGLE = "google";
+export const GOOGLE = "google";
 
 // The flow's cookie: `state`, the PKCE verifier, the page to return to and, from a link's page, the
 // link's own token, until Google sends the reader back. `__Host-`, as the session's is, so it is
@@ -143,8 +149,25 @@ const clearedLinkCookie = () => `${LINK_COOKIE}=; Max-Age=0; ${GOOGLE_COOKIE_ATT
 const base64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const unbase64url = (text) => atob(text.replaceAll("-", "+").replaceAll("_", "/"));
 
-// The flow the request's cookie carries, `{state, verifier, next, token}`, `token` absent when the
-// flow began at /login, or null for none or one of the wrong shape. Each value is checked as the
+// What ties a flow the settings page started to the session that started it: a hash, under a label
+// of its own, of the session's form token (hosted_session.js `formToken`), which the settings page's
+// route already holds and which only that session's token makes; never the registry's hash of the
+// token, which would open the session. The callback binds only for the session the request's own
+// cookie carries, and only when this is that session's, so a flow begun by one session cannot bind
+// an account to another's address.
+const sessionBinding = (form) => tokenHash(`google link\u0000${form}`);
+const isHash = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+
+// Where the settings page shows how a link from it ended: its Account category, with the notice
+// each names (settings.js reads the hash).
+export const SETTINGS_LINKED = `${SHARED_PAGE}#google-linked`;
+export const SETTINGS_BOUND_ELSEWHERE = `${SHARED_PAGE}#google-elsewhere`;
+export const SETTINGS_LINK_FAILED = `${SHARED_PAGE}#google-failed`;
+const SETTINGS_ACCOUNT = `${SHARED_PAGE}#account`;
+
+// The flow the request's cookie carries, `{state, verifier, next, token, session}`, `token` present
+// when the flow began on a link's page and `session` when it began on the settings page, neither
+// when it began at /login, or null for none or one of the wrong shape. Each value is checked as the
 // start made it, so a cookie a reader wrote in their own browser can carry nothing else.
 function googleFlow(request) {
   for (const part of (request.headers.get("Cookie") ?? "").split(";")) {
@@ -152,7 +175,13 @@ function googleFlow(request) {
     if (name !== GOOGLE_COOKIE) continue;
     try {
       const flow = JSON.parse(unbase64url(value.join("=")));
-      const shaped = isToken(flow.state) && isToken(flow.verifier) && typeof flow.next === "string" && (flow.token === undefined || isToken(flow.token));
+      const shaped =
+        isToken(flow.state) &&
+        isToken(flow.verifier) &&
+        typeof flow.next === "string" &&
+        (flow.token === undefined || isToken(flow.token)) &&
+        (flow.session === undefined || isHash(flow.session)) &&
+        !(flow.token && flow.session);
       return shaped ? flow : null;
     } catch {
       return null;
@@ -195,12 +224,13 @@ async function pendingLink(google, request, now) {
   return null;
 }
 
-// Sends the reader to Google: a fresh `state` and PKCE verifier (S256) in the flow's cookie with
-// `next` and, from a link's page, the link's raw token, never its hash: the registry keeps only
+// The way to Google, `{url, cookie}`: a fresh `state` and PKCE verifier (S256) in the flow's cookie
+// with `next` and, from a link's page, the link's raw token, never its hash: the registry keeps only
 // hashes so that its rows open nothing, and a hash taken back from a cookie would make them
-// credentials again. The callback hashes the token itself.
-async function startGoogle(google, next, token) {
-  const flow = { state: newToken(), verifier: newToken(), next, ...(token ? { token } : {}) };
+// credentials again. The callback hashes the token itself. From the settings page, `session` is
+// the session's `sessionBinding` in place of a token.
+async function googleStart(google, next, { token, session } = {}) {
+  const flow = { state: newToken(), verifier: newToken(), next, ...(token ? { token } : {}), ...(session ? { session } : {}) };
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(flow.verifier));
   const query = new URLSearchParams({
     client_id: google.id,
@@ -212,7 +242,20 @@ async function startGoogle(google, next, token) {
     code_challenge_method: "S256",
     prompt: "select_account",
   });
-  return redirect(`${GOOGLE_AUTH_URL}?${query}`, googleCookie(base64url(new TextEncoder().encode(JSON.stringify(flow)))));
+  return { url: `${GOOGLE_AUTH_URL}?${query}`, cookie: googleCookie(base64url(new TextEncoder().encode(JSON.stringify(flow)))) };
+}
+
+// Sends the reader to Google (`googleStart`).
+async function startGoogle(google, next, token) {
+  const { url, cookie } = await googleStart(google, next, { token });
+  return redirect(url, cookie);
+}
+
+// The settings page's link: the way to Google, `{url, cookie}`, for the live session whose form token
+// is `form`, to come back to the settings page. The page's own script goes to `url`: its policy lets
+// no form leave it (hosted_shared_settings.js `sharedPagePolicy`).
+export async function googleLinkStart(google, form) {
+  return googleStart(google, SHARED_PAGE, { session: await sessionBinding(form) });
 }
 
 // The Google subject the authorization `code` stands for, or null when the exchange fails or its ID
@@ -461,7 +504,7 @@ async function formOf(request) {
 // Worker has no Google client. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
 // `redeem(codeHash, sessionHash, {identity})` (the registry's `redeemSignIn`),
 // `identitySignIn(identity, sessionHash)` and `signInLink(codeHash, {identity})` (the registry's),
-// `endSession(sessionHash)`, `authorize`,
+// `endSession(sessionHash)`, `linkIdentity(sessionHash, identity)` (the registry's), `authorize`,
 // whether the Worker has OAuth, so a sign-in may return to the consent page, and `google`,
 // `googleClient`'s, or null.
 export async function handleLogin(request, deps, { now = new Date() } = {}) {
@@ -555,6 +598,7 @@ async function googleCallback(request, url, deps, google, pages, now) {
   const flow = googleFlow(request);
   const state = url.searchParams.get("state") ?? "";
   if (!flow || !sameText(state, flow.state)) return failedPage(cleared);
+  if (flow.session) return settingsLink(request, url, deps, google, flow, now);
   if (url.searchParams.has("error")) return loginPage(returnTo(flow.next, url.origin, pages), google, { cookie: cleared });
   const subject = await googleSubject(google, url.searchParams.get("code") ?? "", flow.verifier, now);
   if (!subject) return failedPage(cleared);
@@ -575,6 +619,24 @@ async function googleCallback(request, url, deps, google, pages, now) {
     return page(t("sign_in.google_unbound_title"), body, { status: 403, cookie: cleared });
   }
   return redirect(returnTo(flow.next, url.origin, pages), sessionCookie(session), cleared);
+}
+
+// Google's return to a flow the settings page started: the account is bound to the address of the
+// session the request's cookie carries, which must be the session that started the flow and still
+// live, and the reader goes back to the settings page, whose Account category says how it ended. No
+// confirm step: the session proves the address, as a mailed link does, and the reader chose to link
+// from their own settings page. An account bound to another address binds nothing. A reader who
+// declined at Google goes back with nothing said. No session cookie is set or changed.
+async function settingsLink(request, url, deps, google, flow, now) {
+  const back = (location) => redirect(location, clearedGoogleCookie());
+  if (url.searchParams.has("error")) return back(SETTINGS_ACCOUNT);
+  const token = sessionToken(request);
+  if (!token || !sameText(await sessionBinding(await formToken(token)), flow.session)) return back(SETTINGS_LINK_FAILED);
+  const subject = await googleSubject(google, url.searchParams.get("code") ?? "", flow.verifier, now);
+  if (!subject) return back(SETTINGS_LINK_FAILED);
+  const linked = await deps.linkIdentity(await tokenHash(token), { provider: GOOGLE, subject });
+  if (linked?.refused) return back(SETTINGS_BOUND_ELSEWHERE);
+  return back(linked ? SETTINGS_LINKED : SETTINGS_LINK_FAILED);
 }
 
 // The reader's answer on the confirm page. A decline spends and binds nothing, whatever the cookie

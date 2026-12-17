@@ -28,6 +28,10 @@
 //                                    address (hosted_account.js, ADR-0061)
 //   POST /api/account/sign-out       every session of the tenant ended, this one with it,
 //                                    and every AI tool's connection and MCP token (ADR-0088)
+//   GET  /api/account/google         whether a Google account signs the session's address in, and
+//   POST /api/account/google/link    the way to Google to link one, and
+//   POST /api/account/google/unlink  its unlinking, only while the Worker has its Google client
+//                                    (hosted_account.js, ADR-0103)
 //   GET|POST|DELETE /api/account/mcp the tenant's MCP token: whether it holds one, a new one shown
 //                                    once, its revocation (hosted_mcp_tokens.js, ADR-0067)
 //   GET  /api/inbox                  the tenant's newsletter address and the mail waiting at it
@@ -45,7 +49,21 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import BUILT from "./shared_settings.build.json";
 import FONTS from "./shared_fonts.build.json";
 import TOUR from "./tour.build.json";
-import { DISCONNECT_API, LINK_API, SIGN_OUT_API, askAccountLink, disconnectTools, signOutAll } from "./hosted_account.js";
+import {
+  DISCONNECT_API,
+  GOOGLE_API,
+  GOOGLE_APIS,
+  GOOGLE_LINK_API,
+  GOOGLE_UNLINK_API,
+  LINK_API,
+  SIGN_OUT_API,
+  askAccountLink,
+  disconnectTools,
+  googleState,
+  linkGoogle,
+  signOutAll,
+  unlinkGoogle,
+} from "./hosted_account.js";
 import { healthJson } from "./hosted_feed_health.js";
 import { INBOX_API, inboxAnswer } from "./hosted_inbox.js";
 import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
@@ -95,6 +113,7 @@ export const isSharedPath = (path) =>
   path === LINK_API ||
   path === SIGN_OUT_API ||
   path === DISCONNECT_API ||
+  GOOGLE_APIS.has(path) ||
   path === INBOX_API ||
   path === MCP_TOKEN_API ||
   path.startsWith(STATIC);
@@ -567,7 +586,9 @@ function serveStatic(request, path) {
 // the session's account writes (hosted_account.js `askAccountLink`, `signOutAll`, `disconnectTools`); `inbox`, what
 // hosted_inbox.js `inboxAnswer` takes but the tenant's mail, which is read from `db`; `mcpTokens`,
 // what hosted_mcp_tokens.js `handleMcpTokens` takes for the session's tenant, or none, which
-// answers its path 404; and `pending`, whether the tenant's deletion is pending, which refuses
+// answers its path 404; `google`, the session's Google row (hosted_account.js `googleState`,
+// `linkGoogle`, `unlinkGoogle`), or none while the Worker has no Google client, which answers its
+// three paths 404; and `pending`, whether the tenant's deletion is pending, which refuses
 // every path.
 export async function handleSharedSettings(
   request,
@@ -585,11 +606,14 @@ export async function handleSharedSettings(
     account = null,
     inbox = null,
     mcpTokens = null,
+    google = null,
     pending = false,
   },
 ) {
+  // Without the Worker's Google client the Google paths are no route at all.
+  if (GOOGLE_APIS.has(path) && !google) return json({ error: "not found" }, 404);
   const method = request.method === "HEAD" ? "GET" : request.method;
-  const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API, DISCONNECT_API];
+  const posts = [VALUES_API, SCHEDULE_API, VOTE_API, LINK_API, SIGN_OUT_API, DISCONNECT_API, GOOGLE_LINK_API, GOOGLE_UNLINK_API];
   const allowed =
     posts.includes(path) ? ["POST"]
     : path === SOURCES_API ? ["GET", "POST"]
@@ -616,6 +640,7 @@ export async function handleSharedSettings(
   if (path === SOURCES_API && method === "GET") return json(sourcesAnswer(t, await db.sourceList()));
   if (path === MCP_TOKEN_API && !mcpTokens) return json({ error: "not found" }, 404);
   if (path === MCP_TOKEN_API && method === "GET") return handleMcpTokens(t, request, mcpTokens);
+  if (path === GOOGLE_API) return googleState(t, google);
   // A same-origin fetch only, as every hosted settings write (hosted_session.js `sameOrigin`); its
   // `reason` is TriageServer's for the same refusal, which the page words as its own.
   if (!sameOrigin(request)) {
@@ -630,6 +655,8 @@ export async function handleSharedSettings(
   if (path === LINK_API) return askAccountLink(t, request, account);
   if (path === SIGN_OUT_API) return signOutAll(account);
   if (path === DISCONNECT_API) return disconnectTools(t, account);
+  if (path === GOOGLE_LINK_API) return linkGoogle(google);
+  if (path === GOOGLE_UNLINK_API) return unlinkGoogle(t, google);
   if (path === MCP_TOKEN_API) return handleMcpTokens(t, request, mcpTokens);
   if (path === SOURCES_API) {
     const hosts = [...new Set([new URL(request.url).hostname, ...ownHosts].map((host) => host.toLowerCase()))];

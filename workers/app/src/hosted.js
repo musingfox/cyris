@@ -35,7 +35,7 @@ import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { checkIssues } from "./hosted_issues.js";
 import { dailyReadingCopy } from "./hosted_reading_export.js";
-import { createSignIn, googleClient } from "./hosted_login.js";
+import { GOOGLE, createSignIn, googleClient, googleLinkStart } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
@@ -247,6 +247,8 @@ const hosted = {
       alert: mailAlert((post) => ctx.waitUntil(post)),
     });
     const send = accountMailer((post) => ctx.waitUntil(post));
+    // Google on the reader host, only while both of the Worker's Google secrets are set (ADR-0103).
+    const google = googleClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) });
     const askLink = createAccountLinks({
       issue: (tenant, email, purpose, codeHash) => registry().issueAccountLink(tenant, email, purpose, codeHash),
       send,
@@ -320,6 +322,16 @@ const hosted = {
           inbox: inbox(tenant),
           // The reader's own MCP token (ADR-0067): issued only to an active tenant, while its
           // session is live, and replacing one only when the page asked to.
+          // The session's Google row: whether an account signs its address in, the way to Google to
+          // link one, and its unlinking, all for the session's own address (ADR-0103).
+          google:
+            google && session ?
+              {
+                linked: () => registry().identityLinked(sessionHash, GOOGLE),
+                start: () => googleLinkStart(google, formToken),
+                unlink: () => registry().unlinkIdentities(sessionHash, GOOGLE),
+              }
+            : null,
           mcpTokens: {
             held: () => registry().mcpToken(tenant),
             issue: (tokenHash, { replace }) => registry().issueMcpToken(tenant, tokenHash, { activeOnly: true, replace, sessionHash }),
@@ -468,9 +480,9 @@ const hosted = {
         },
         signInLink: (codeHash, options) => registry().signInLink(codeHash, options),
         endSession: (sessionHash) => registry().endSession(sessionHash),
+        linkIdentity: (sessionHash, identity) => registry().linkIdentity(sessionHash, identity),
         authorize: oauth !== null,
-        // Google on the reader host, only while both of the Worker's Google secrets are set.
-        google: googleClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) }),
+        google,
       },
     });
   },

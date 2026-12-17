@@ -136,6 +136,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   says what Google sign-in keeps (the account's Google subject id, tied to the address, and nothing
   else Google returns), when it is deleted, the two short-lived cookies of the way through Google,
   and that Google learns a reader signed in to cyris: Google is the one recipient it names by name.
+  On such a deployment the settings page's Account category shows `Google sign-in`: whether a Google
+  account is linked to the reader's address, `Link Google account`, which goes to Google and binds
+  the account to the signed-in address with no confirm page, and `Unlink Google account`, which
+  unlinks every one, so Continue with Google signs them in no more.
 - On a hosted deployment, the onboarding waiting page's one primary button, while the first issue
   is made or left for later, is `See how it works`: a tour over a demo issue at `/tour`, drawn by the
   digest template from an invented issue and built into `workers/app/src/tour.build.json`. It writes

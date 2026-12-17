@@ -105,8 +105,22 @@ is not changed.
   a copy of the sealed value taken before the decline still links until its ten minutes end. That
   window is accepted as the reader's own, since the cookie is `HttpOnly` and only the browser that
   saw the page held it.
-* **Leaving.** A revoke or the tenant's deletion deletes the address's identities with its member
-  row, so an address invited again is signed in by no account its earlier reader bound.
+* **Linking from the settings page.** A signed-in reader can link an account from the Account
+  category of their settings page: their session proves the address, as a mailed link does, so no
+  confirm page comes between, and Google's return binds the account to that session's address and
+  goes back to the settings page. The flow's cookie carries a hash, under a label of its own, of
+  the session's form token, and the callback binds only when the request's own session makes the
+  same hash, so a flow one session started cannot bind to another session's address; a reader who
+  signed out and back in as someone else meanwhile binds nothing. The settings page's policy lets no
+  form leave it, so its button posts with `fetch` and its form token as its other account buttons
+  do, and its script goes to the address at Google the route answers. An account bound to another
+  address binds nothing, and the settings page says so in words of its own: the sign-in page's tell
+  a signed-out reader to use their mail.
+* **Unlinking.** From the same category a reader unlinks every Google account bound to their
+  address; Continue with Google at `/login` then signs them in no more, and their sessions stay.
+* **Leaving.** Unlinking, a revoke or the tenant's deletion deletes the address's identities, the
+  last two with its member row, so an address invited again is signed in by no account its earlier
+  reader bound.
 
 ### Consequences
 
@@ -120,8 +134,8 @@ is not changed.
 * Bad, because the registry now holds a Google subject for each bound reader, exported with the
   registry's backup until the member's row goes. The privacy policy says so, and names Google as a
   recipient that learns a reader signed in: the one provider it names, since the button names it.
-* Bad, because a reader cannot yet see or remove a bound account; only a revoke or a deletion removes
-  it.
+* Good, because a reader sees on their settings page whether an account is linked, and can link or
+  unlink one there.
 * Good, because a reader who opens someone else's link is shown that address before their Google
   account is tied to it, and can decline with nothing spent.
 * Bad, because binding takes one more press, and a reader who presses Link on an address that is not
@@ -140,7 +154,13 @@ refused; an identity bound to another address is told so and leaves the link uns
 member deletes its identities; the flow cookie's attributes; and with the settings unset, no button
 and 404s. "the confirm step between Google and the link" shows that nothing is bound or spent until
 the Link answer, that a decline leaves the link unspent and nothing bound, and that a confirm posted
-again, forged, sealed under another secret or past its time is refused.
+again, forged, sealed under another secret or past its time is refused. "linking and unlinking
+Google from the settings page" shows that a link from settings binds to the session's address and
+returns to the settings page, that a flow one session started binds nothing for another or for
+none, that an account bound elsewhere binds nothing and gets its own words, that unlinking removes
+every account of the address so `/login` then answers 403, that both routes refuse a cross-site
+post, one without the form token and one with no session, and that without the settings the three
+routes answer 404.
 
 ## Pros and Cons of the Options
 
@@ -168,11 +188,13 @@ again, forged, sealed under another secret or past its time is refused.
 
 * `docs/architecture.md` §4 has the `identities` table; `docs/hosted-tenants.md` has the operator's
   Google Cloud setup.
-* Left to later work: linking and unlinking an account from the settings page, a mail to the address
-  telling its owner an account was linked, and other providers.
+* Left to later work: a mail to the address telling its owner an account was linked, and other
+  providers.
 * Amended on 2026-12-17, before the first deploy, after an independent review found the forwarded
   link case: the confirm step, the dedicated answer for an account bound elsewhere, the check of
   the link before the detour, and HEAD on the callback answering 405 so it spends no code.
   A second review that day found two confirm pages in one browser binding to the later page's
   address, which the binding id closes, and that the client secret does leave the Worker, which the
   confirm cookie's bullet now says.
+* Amended on 2026-12-17, still before the first deploy, with what the first version left open:
+  the privacy policy's words, linking and unlinking from the settings page.

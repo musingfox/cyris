@@ -3,7 +3,9 @@ import { env } from "cloudflare:workers";
 import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { handleLogin } from "../src/hosted_login.js";
-import { SESSION_COOKIE, newToken, tokenHash } from "../src/hosted_session.js";
+import { sharedPagePolicy } from "../src/hosted_shared_settings.js";
+import BUILT from "../src/shared_settings.build.json" with { type: "json" };
+import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, newToken, tokenHash } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
@@ -629,6 +631,166 @@ describe("the flow's start", () => {
     expect(response.status).toBe(403);
     expect(cookieNamed(response, FLOW_COOKIE)).toBeUndefined();
   });
+});
+
+// A signed-in reader of `email`, through a mailed link's Sign in: the session cookie it set, as the
+// request's Cookie names it. `invitation` mails the link as the operator's invite does, which no gap
+// between asks holds, for a second session of one address.
+async function signedIn(email, { invitation = false } = {}) {
+  const response = await call("/login/confirm", { method: "POST", form: { token: await link(email, { invitation }) } });
+  return valueOf(cookieNamed(response, SESSION_COOKIE));
+}
+
+// The settings page's request to `path` from the page served to `session`: its script's fetch, from
+// `origin`, with that session's form token, as settings.js `post` makes it.
+async function fromSettings(path, session, { method = "POST", origin = ORIGIN, form = true } = {}) {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (session) headers.set("Cookie", session);
+  if (method !== "GET") headers.set("Origin", origin);
+  if (session && form) headers.set(FORM_TOKEN_HEADER, await formToken(session.split("=")[1]));
+  const response = await worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers, body: method === "GET" ? undefined : "{}" }), env, ctx);
+  await Promise.all(ctx.pending.splice(0));
+  return response;
+}
+
+const linkFromSettings = (session) => fromSettings("/api/account/google/link", session);
+const unlinkFromSettings = (session) => fromSettings("/api/account/google/unlink", session);
+const googleRow = async (session) => (await fromSettings("/api/account/google", session, { method: "GET" })).json();
+
+// The reader at Google from the settings page: its script went to the address the link route
+// answered; back at the callback with Google's answer, the flow's cookie and `session`, the session
+// cookie the browser holds then, or none.
+async function settingsViaGoogle(started, claims, session) {
+  expect(started.status).toBe(200);
+  const { url } = await started.json();
+  const { code, state } = google.signIn(url, claims);
+  const cookies = [valueOf(cookieNamed(started, FLOW_COOKIE)), ...(session ? [session] : [])];
+  return call(`/login/google/callback?${new URLSearchParams({ code, state })}`, { cookies });
+}
+
+describe("linking and unlinking Google from the settings page", () => {
+  it("binds the account to the session's address with no confirm page, and returns to the settings page", async () => {
+    const session = await signedIn("ana@example.com");
+    expect(await googleRow(session)).toEqual({ ok: true, linked: false });
+
+    const started = await linkFromSettings(session);
+    const flow = cookieNamed(started, FLOW_COOKIE);
+    expect(flow).toMatch(/; Max-Age=600; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
+    const back = await settingsViaGoogle(started, { sub: "sub-ana", email: "ana.elsewhere@gmail.example" }, session);
+
+    expect(back.status).toBe(303);
+    expect(back.headers.get("Location")).toBe("/settings#google-linked");
+    expect(cookieNamed(back, FLOW_COOKIE)).toMatch(/^__Host-google_sign_in=; Max-Age=0;/);
+    expect(cookieNamed(back, SESSION_COOKIE)).toBeUndefined();
+    expect(cookieNamed(back, LINK_COOKIE)).toBeUndefined();
+    expect(registryRows("identities")).toEqual([{ provider: "google", subject: "sub-ana", email: "ana@example.com", created_at: "2026-12-17T06:00:00+00:00" }]);
+    expect(await googleRow(session)).toEqual({ ok: true, linked: true });
+    // From then on Continue with Google at /login signs the reader in.
+    expect(await sessionOf(await viaGoogle(await fromLogin(), { sub: "sub-ana" }))).toMatchObject({ tenant_id: "alpha", email: "ana@example.com" });
+  });
+
+  it("answers the address at Google as JSON, for the page's script, and keeps the settings page's policy closed to forms", async () => {
+    const session = await signedIn("ana@example.com");
+    const started = await linkFromSettings(session);
+    const { ok, url } = await started.clone().json();
+    const asked = new URL(url);
+
+    expect(ok).toBe(true);
+    expect(started.headers.get("Content-Type")).toBe("application/json");
+    expect(asked.origin + asked.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    expect(asked.searchParams.get("redirect_uri")).toBe(CALLBACK);
+    for (const page of Object.values(BUILT.pages)) {
+      const policy = sharedPagePolicy(ORIGIN, page);
+      expect(policy).toContain("form-action 'none'");
+      expect(policy).not.toContain("accounts.google.com");
+    }
+  });
+
+  it("binds nothing for a flow another session started, nor with no session at the return", async () => {
+    const ana = await signedIn("ana@example.com");
+    const bea = await signedIn("bea@example.com");
+    const anaAgain = await signedIn("ana@example.com", { invitation: true });
+
+    for (const [label, session] of [
+      ["another address's session", bea],
+      ["another session of the same address", anaAgain],
+      ["no session", null],
+    ]) {
+      const back = await settingsViaGoogle(await linkFromSettings(ana), { sub: "sub-ana" }, session);
+      expect(back.headers.get("Location"), label).toBe("/settings#google-failed");
+      expect(cookieNamed(back, SESSION_COOKIE), label).toBeUndefined();
+    }
+    expect(registryRows("identities")).toEqual([]);
+  });
+
+  it("binds nothing for an account linked to another address, and says so in its own words", async () => {
+    const bea = await signedIn("bea@example.com");
+    await settingsViaGoogle(await linkFromSettings(bea), { sub: "sub-shared" }, bea);
+    const ana = await signedIn("ana@example.com");
+
+    const back = await settingsViaGoogle(await linkFromSettings(ana), { sub: "sub-shared" }, ana);
+
+    expect(back.headers.get("Location")).toBe("/settings#google-elsewhere");
+    expect(registryRows("identities")).toEqual([expect.objectContaining({ subject: "sub-shared", email: "bea@example.com" })]);
+    expect(await googleRow(ana)).toEqual({ ok: true, linked: false });
+    expect(EN["account.google_bound_elsewhere"]).toBe(
+      "This Google account is already linked to a different cyris address. Unlink it there first, or choose another Google account.",
+    );
+    expect(EN["account.google_bound_elsewhere"]).not.toBe(EN["sign_in.google_bound_elsewhere"]);
+  });
+
+  it("unlinks every Google account of the session's address, after which Continue with Google at /login is refused", async () => {
+    const ana = await signedIn("ana@example.com");
+    for (const sub of ["sub-ana", "sub-ana-2"]) await settingsViaGoogle(await linkFromSettings(ana), { sub }, ana);
+    const bea = await signedIn("bea@example.com");
+    await settingsViaGoogle(await linkFromSettings(bea), { sub: "sub-bea" }, bea);
+    expect(registryRows("identities")).toHaveLength(3);
+
+    const unlinked = await unlinkFromSettings(ana);
+
+    expect(unlinked.status).toBe(200);
+    expect(await unlinked.json()).toEqual({ ok: true, linked: false, note: EN["account.google_unlinked"] });
+    expect(registryRows("identities")).toEqual([expect.objectContaining({ subject: "sub-bea", email: "bea@example.com" })]);
+    expect(await googleRow(ana)).toEqual({ ok: true, linked: false });
+    const refused = await viaGoogle(await fromLogin(), { sub: "sub-ana" });
+    expect(refused.status).toBe(403);
+    expect(cookieNamed(refused, SESSION_COOKIE)).toBeUndefined();
+    // Unlinking is no sign-out: the session that asked is still live.
+    expect(await tenantRegistry(env).session(await tokenHash(ana.split("=")[1]))).toMatchObject({ email: "ana@example.com" });
+  });
+
+  it("refuses a link or an unlink posted from another site, without the page's form token, or with no session", async () => {
+    const ana = await signedIn("ana@example.com");
+    await settingsViaGoogle(await linkFromSettings(ana), { sub: "sub-ana" }, ana);
+
+    for (const path of ["/api/account/google/link", "/api/account/google/unlink"]) {
+      const crossSite = await fromSettings(path, ana, { origin: "https://evil.example" });
+      expect(crossSite.status, path).toBe(403);
+      expect((await crossSite.json()).reason, path).toBe("cross_origin");
+      const noForm = await fromSettings(path, ana, { form: false });
+      expect(noForm.status, path).toBe(403);
+      expect((await noForm.json()).reason, path).toBe("form_token");
+      const signedOut = await fromSettings(path, null);
+      expect(signedOut.status, path).toBe(401);
+      for (const response of [crossSite, noForm, signedOut]) expect(cookieNamed(response, FLOW_COOKIE), path).toBeUndefined();
+    }
+    expect(registryRows("identities")).toHaveLength(1);
+  });
+
+  for (const unset of ["CYRIS_HOSTED_GOOGLE_CLIENT_ID", "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET"]) {
+    it(`answers 404 on the three settings routes while ${unset} is unset, so the page shows no Google row`, async () => {
+      const ana = await signedIn("ana@example.com");
+      delete env[unset];
+
+      expect((await fromSettings("/api/account/google", ana, { method: "GET" })).status).toBe(404);
+      for (const response of [await linkFromSettings(ana), await unlinkFromSettings(ana)]) {
+        expect(response.status).toBe(404);
+        expect(cookieNamed(response, FLOW_COOKIE)).toBeUndefined();
+      }
+      // The row is in each built page, hidden; settings.js shows it only once the route answers.
+      for (const page of Object.values(BUILT.pages)) expect(page.html).toContain('<div class="field" id="google-field" hidden>');
+    });
+  }
 });
 
 describe("the sign-in pages with Google", () => {

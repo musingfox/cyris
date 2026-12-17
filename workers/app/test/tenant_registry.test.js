@@ -404,6 +404,47 @@ describe("the registry's outside accounts", () => {
     expect(registry.identitySignIn(GOOGLE, "s-2", { now: AT })).toBeNull();
     expect(registry.session("s-2", { now: AT })).toBeNull();
   });
+
+  // The settings page's row (ADR-0103): the live session is the proof of the address.
+  it("links an account to a live session's address, says whether one is linked, and unlinks every one", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+    registry.redeemSignIn("h-ana", "s-ana", { now: AT });
+    registry.issueSignIn("bea@example.com", "h-bea", { now: AT });
+    registry.redeemSignIn("h-bea", "s-bea", { now: AT });
+
+    expect(registry.identityLinked("s-ana", "google", { now: AT })).toEqual({ linked: false });
+    expect(registry.linkIdentity("s-ana", GOOGLE, { now: AT })).toEqual({ linked: true });
+    expect(registry.linkIdentity("s-ana", GOOGLE, { now: AT })).toEqual({ linked: false });
+    expect(registry.linkIdentity("s-ana", { provider: "google", subject: "sub-ana-2" }, { now: AT })).toEqual({ linked: true });
+    expect(registry.linkIdentity("s-bea", GOOGLE, { now: AT })).toEqual({ refused: "bound_elsewhere" });
+    expect(registry.linkIdentity("s-bea", { provider: "google", subject: "sub-bea" }, { now: AT })).toEqual({ linked: true });
+    expect(registry.identityLinked("s-ana", "google", { now: AT })).toEqual({ linked: true });
+    expect(registry.identitySignIn(GOOGLE, "s-ana-2", { now: AT })).toMatchObject({ tenant: "alpha" });
+
+    expect(registry.unlinkIdentities("s-ana", "google", { now: AT })).toEqual({ unlinked: 2 });
+    expect(rows(registry, "identities").map((row) => row.subject)).toEqual(["sub-bea"]);
+    expect(registry.identityLinked("s-ana", "google", { now: AT })).toEqual({ linked: false });
+    expect(registry.identitySignIn(GOOGLE, "s-ana-3", { now: AT })).toBeNull();
+    // Unlinking ends no session.
+    expect(registry.session("s-ana", { now: AT })).toMatchObject({ email: "ana@example.com" });
+  });
+
+  it("links, reads and unlinks nothing for a session that is not live", () => {
+    const registry = accounts();
+    registry.issueSignIn("ana@example.com", "h-ana", { now: AT });
+    registry.redeemSignIn("h-ana", "s-ana", { now: AT });
+    registry.linkIdentity("s-ana", GOOGLE, { now: AT });
+    const past = later(SESSION_TTL_MS + 1000);
+
+    for (const session of ["s-none", "s-ana"]) {
+      const now = session === "s-ana" ? past : AT;
+      expect(registry.identityLinked(session, "google", { now }), session).toBeNull();
+      expect(registry.linkIdentity(session, { provider: "google", subject: "sub-other" }, { now }), session).toBeNull();
+      expect(registry.unlinkIdentities(session, "google", { now }), session).toBeNull();
+    }
+    expect(rows(registry, "identities").map((row) => row.subject)).toEqual(["sub-ana"]);
+  });
 });
 
 // The registry's schema as main (62eefb3d) created it, before the hosted beta's cards: a deployed

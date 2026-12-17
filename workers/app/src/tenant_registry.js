@@ -1165,6 +1165,48 @@ export class TenantRegistry extends DurableObject {
     return { tenant: member.tenant_id, expires_at: this.#openSession(sessionHash, member.tenant_id, email, now) };
   }
 
+  // Whether an account of `provider` is bound to the address of the live session keyed by
+  // `sessionHash`, `{linked}`, or null when the session is not live: the settings page's account
+  // row, for the session's own address and no other (ADR-0103).
+  identityLinked(sessionHash, provider, { now = new Date() } = {}) {
+    const session = this.session(sessionHash, { now });
+    if (!session) return null;
+    const count = this.ctx.storage.sql.exec("SELECT count(*) AS n FROM identities WHERE email = ? AND provider = ?", session.email, provider).one().n;
+    return { linked: count > 0 };
+  }
+
+  // Binds `{provider, subject}` to the address of the live session keyed by `sessionHash`, which is
+  // the proof of the address here, as a mailed link's is on the confirm page (ADR-0103). Answers
+  // `{linked: true}` when the row was added, `{linked: false}` when the account is bound to that
+  // address already, `{refused: "bound_elsewhere"}`, binding nothing, when it is bound to another
+  // address, which is never named, or null when the session is not live.
+  linkIdentity(sessionHash, identity, { now = new Date() } = {}) {
+    const session = this.session(sessionHash, { now });
+    if (!session) return null;
+    const held = this.#identityEmail(identity);
+    if (held !== null) return held === session.email ? { linked: false } : { refused: "bound_elsewhere" };
+    this.ctx.storage.sql.exec(
+      "INSERT INTO identities (provider, subject, email, created_at) VALUES (?, ?, ?, ?)",
+      identity.provider,
+      identity.subject,
+      session.email,
+      stamp(now),
+    );
+    return { linked: true };
+  }
+
+  // Deletes every account of `provider` bound to the address of the live session keyed by
+  // `sessionHash`, so none of them signs that address in again, and answers `{unlinked}`, how many,
+  // or null when the session is not live. Its sessions stay: unlinking is no sign-out.
+  unlinkIdentities(sessionHash, provider, { now = new Date() } = {}) {
+    const session = this.session(sessionHash, { now });
+    if (!session) return null;
+    const sql = this.ctx.storage.sql;
+    const unlinked = sql.exec("SELECT count(*) AS n FROM identities WHERE email = ? AND provider = ?", session.email, provider).one().n;
+    sql.exec("DELETE FROM identities WHERE email = ? AND provider = ?", session.email, provider);
+    return { unlinked };
+  }
+
   // The address `{provider, subject}` is bound to, or null.
   #identityEmail({ provider, subject }) {
     const [row] = this.ctx.storage.sql.exec("SELECT email FROM identities WHERE provider = ? AND subject = ?", provider, subject).toArray();
