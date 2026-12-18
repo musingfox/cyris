@@ -365,8 +365,12 @@ export class TenantRegistry extends DurableObject {
     for (const [table, column, type, once] of ADDED_COLUMNS) {
       const columns = ctx.storage.sql.exec(`PRAGMA table_info(${table})`).toArray().map((row) => row.name);
       if (columns.includes(column)) continue;
-      ctx.storage.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
-      if (once) once(ctx.storage.sql, new Date());
+      // One transaction, so a start that dies after the ALTER leaves no column without its one-time
+      // fill: the next start sees the column missing and runs both again.
+      ctx.storage.transactionSync(() => {
+        ctx.storage.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+        if (once) once(ctx.storage.sql, new Date());
+      });
     }
     // A waitlist entry is deleted once its address is invited or signs up (the privacy policy's
     // retention). Rows left by a registry from before that: removed here, and a no-op once none match.

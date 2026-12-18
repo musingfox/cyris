@@ -1931,6 +1931,29 @@ describe("the registry's last sign-in date", () => {
     expect(dates(restarted)).toEqual({ "ana@example.com": "2026-12-18", "bea@example.com": "2026-12-18", "cy@example.com": null });
   });
 
+  it("adds the column again with its fill on the next start when the fill failed on the first", () => {
+    const sql = sqlStorage();
+    sql.exec(MAIN_REGISTRY_SCHEMA);
+    sql.exec("CREATE TABLE members (email TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, created_at TEXT NOT NULL)");
+    sql.exec("INSERT INTO tenants VALUES ('alpha', 'active', NULL, ?, ?)", STAMP, STAMP);
+    sql.exec("INSERT INTO members VALUES ('ana@example.com', 'alpha', '2026-03-01T06:00:00+00:00')");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-18T09:30:00Z"));
+    const failing = {
+      ...sql,
+      exec: (query, ...params) => {
+        if (query.startsWith("UPDATE members SET last_sign_in_on")) throw new Error("evicted");
+        return sql.exec(query, ...params);
+      },
+    };
+
+    expect(() => new TenantRegistry({ storage: alarmStorage(failing) }, {})).toThrow("evicted");
+    expect(sql.exec("PRAGMA table_info(members)").toArray().map((row) => row.name)).toEqual(["email", "tenant_id", "created_at"]);
+
+    const restarted = new TenantRegistry({ storage: alarmStorage(sql) }, {});
+    expect(dates(restarted)).toEqual({ "ana@example.com": "2026-12-18" });
+  });
+
   it("starts a registry made new with no date and no stamp on a later invite", () => {
     const registry = registered();
 
