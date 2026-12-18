@@ -59,7 +59,7 @@ const colours = (c) => ({
   "m-link": `color:${c.accent}`,
   "m-mark": `border-color:${c.accent};color:${c.accent}`,
   "m-button": `background-color:${c.accent};border-color:${c.accent};color:${c.bg}`,
-  "m-notice": `background-color:${c["accent-tint"]};border-left-color:${c.accent};color:${c.text}`,
+  "m-notice": `background-color:${c["accent-tint"]};color:${c.text}`,
   "m-rule": `border-top-color:${c.border}`,
 });
 const LIGHT_COLOURS = colours(LIGHT.light);
@@ -199,9 +199,9 @@ export function signInMessage({ link, domain, invitation = false, tag }) {
   const body =
     styled("h1", "m-text", HEADING, escape(heading)) +
     paragraph(BODY, "m-dim", escape(what)) +
-    // The notice (§4): a 2px edge and a tint, the accent's, since the beta is news and no error.
+    // The notice (§4): the accent's tint, since the beta is news and no error.
     paragraph(
-      `${SMALL};margin:0 0 ${TOKENS["s-6"]};padding:${TOKENS["s-2"]} ${TOKENS["s-3"]};border-left:2px solid`,
+      `${SMALL};margin:0 0 ${TOKENS["s-6"]};padding:${TOKENS["s-2"]} ${TOKENS["s-3"]};border-radius:${TOKENS["r-field"]}`,
       "m-notice",
       escape(beta),
     ) +

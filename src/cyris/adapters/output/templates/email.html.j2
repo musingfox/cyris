@@ -11,7 +11,7 @@
         .stats, .summary, .desc, .desc a, .meta a, .footer a { color: {{ c['text-dim'] }}; }
         .btn.primary { background: {{ c['accent'] }}; border-color: {{ c['accent'] }}; color: {{ c['bg'] }}; }
         .btn.secondary { background: {{ c['surface-2'] }}; border-color: {{ c['border-strong'] }}; color: {{ c['text-dim'] }}; }
-        .notice { border-left-color: {{ c['warn'] }}; background: {{ c['warn-tint'] }}; color: {{ c['text'] }}; }
+        .notice { background: {{ c['warn-tint'] }}; color: {{ c['warn'] }}; }
         .lead { background: {{ c['surface'] }}; border-color: {{ c['border-strong'] }}; }
         .pill { color: {{ c['accent'] }}; border-color: {{ c['accent-dim'] }}; background: {{ c['accent-tint'] }}; }
         .item, .footer { border-color: {{ c['border'] }}; }
@@ -63,7 +63,7 @@
         {#- The page's pill button (action role): 46px high, as 20 line + 2 x --s-3 + 2 border; the radius is --r-tag. A client that drops border-radius shows the square it had. -#}
         .btn { display: inline-block; padding: {{ tok['s-3'] }} {{ tok['s-6'] }}; line-height: 20px; border: 1px solid; border-radius: {{ tok['r-tag'] }}; font-family: {{ tok['font-sans'] }}; font-weight: 500; font-size: 13px; text-decoration: none; margin: 0 {{ tok['s-2'] }} {{ tok['s-2'] }} 0; }
         .btn.primary { font-weight: 600; }
-        .notice { padding: {{ tok['s-3'] }} {{ tok['s-4'] }}; border-radius: {{ tok['r-field'] }}; border-left: 2px solid; font-size: 14px; line-height: 1.5; margin: 0 0 {{ tok['s-12'] }}; }
+        .notice { padding: {{ tok['s-3'] }} {{ tok['s-4'] }}; border-radius: {{ tok['r-field'] }}; font-size: 14px; line-height: 1.5; margin: 0 0 {{ tok['s-12'] }}; }
         .section { margin: 0 0 {{ tok['s-12'] }}; }
         .section-tag { margin: 0 0 {{ tok['s-5'] }}; }
         .rule { display: inline-block; width: 24px; height: 1px; vertical-align: middle; margin-right: {{ tok['s-3'] }}; }
