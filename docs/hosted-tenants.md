@@ -1543,13 +1543,14 @@ on no list: `scripts/hosted.sh invites` and the dashboard's invitations still li
 and the link is marked a self sign-up in the registry's `invites.self_sign_up`. Its first sign-in
 makes the reader's tenant as an invitation's does (a random id, onboarding). The cap is checked
 again at that moment: if it filled since, or you closed sign-up, the link is spent, no tenant is
-made, and the page says sign-up is full and links the waitlist. Your invitations, by either invite
+made, and the page says no new sign-ups are being taken and links the waitlist. Your invitations, by either invite
 route, ignore the cap, and always make their tenant.
 
 At the cap, `READER_URL/login` says new sign-ups are full and links the landing page's waitlist,
 `https://CYRIS_HOSTED_LANDING_HOST/#waitlist` (`wrangler.hosted.toml`'s vars), and a member still
 asks for a link with the same form. A newcomer's ask is answered with the same page as any other,
-and mails nothing.
+and mails nothing. If the registry cannot be read for the sign-up state, `READER_URL/login` is drawn
+without the notice and Workers Logs shows `sign-up state not read; /login drawn as not full`.
 
 **Turn the bot check on before you open sign-up** (*Bot check on the email sign-in form*, step 3).
 The caps on asking hold each address to three links an hour and ten a day, but nothing in them

@@ -990,7 +990,14 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
 
   if (path === "/login") {
     if (method === "GET") {
-      const full = Boolean(deps.signUp && (await deps.signUp())?.full);
+      // Whether to say sign-up is full: a registry that cannot say is taken as not full, so the
+      // form is always drawn, with the words that are true when sign-up is closed (ADR-0111).
+      let full = false;
+      try {
+        full = Boolean(deps.signUp && (await deps.signUp())?.full);
+      } catch (error) {
+        console.error("sign-up state not read; /login drawn as not full:", String(error?.message ?? error));
+      }
       return loginPage(next, await shownNow(), { turnstile, full, waitlist: deps.waitlist ?? null, ...(previewing ? { cookie: previewCookie() } : {}) });
     }
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are

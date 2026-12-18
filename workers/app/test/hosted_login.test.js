@@ -27,7 +27,7 @@ import {
   SIGN_IN_TTL_MS,
   tokenHash,
 } from "../src/hosted_session.js";
-import { tenantRegistry } from "../src/tenant_registry.js";
+import { TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
@@ -632,6 +632,24 @@ describe("sign-up up to the operator's cap", () => {
 
     expect(late.status).toBe(409);
     expect(await madeTenants()).toEqual([]);
+  });
+
+  it("draws /login as not full, and logs it, when the registry cannot say whether sign-up is full", async () => {
+    await setCap(3);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(TenantRegistry.prototype, "signUp").mockImplementation(() => {
+      throw new Error("registry overloaded");
+    });
+
+    const login = await call("/login");
+    const html = await login.text();
+
+    expect(login.status).toBe(200);
+    expect(html).toContain('<form method="post" action="/login"');
+    expect(html).toContain(escaped(EN["sign_in.intro"]));
+    expect(html).not.toContain(escaped(EN["sign_in.full_notice"]));
+    expect(html).not.toContain(WAITLIST);
+    expect(logged.mock.calls.map((args) => args.join(" ")).join("\n")).toContain("sign-up state not read; /login drawn as not full: registry overloaded");
   });
 
   it("names no waitlist link while the Worker names no landing page, and still says sign-up is full", async () => {

@@ -81,13 +81,15 @@ operator turns it on before opening sign-up.
 **Signing in.** A self sign-up's link makes the tenant at its first sign-in as an invited address's
 does (`#bindInvited`, a random id, onboarding). The cap is checked again in the transaction that
 would make the tenant. If it was reached since the ask, or sign-up was closed, the link is spent,
-no tenant and no session are made, and the page says sign-up is full with the waitlist's link. An
+no tenant and no session are made, and the page says no new sign-ups are being taken, which is
+true whether the cap filled or sign-up closed, with the waitlist's link. An
 address the operator invited after the ask is an invitation by then, and its tenant is made
 whatever the cap.
 
 **Full.** While sign-up is open and the count has reached the cap, `GET /login` says new sign-ups
 are full and links the landing page's waitlist, and a member still asks for a link with the same
-form. The landing page's host is the grade B `CYRIS_HOSTED_LANDING_HOST` in
+form. A registry that cannot answer for the sign-up state is taken as not full: the page is drawn
+as when sign-up is closed and the failure is logged, so the form never fails for it. The landing page's host is the grade B `CYRIS_HOSTED_LANDING_HOST` in
 `wrangler.hosted.toml`'s vars, beside the reader and operator hosts; the link is its `#waitlist`
 section. Unset, the notice names no link.
 
