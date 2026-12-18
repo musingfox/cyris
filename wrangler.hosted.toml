@@ -67,6 +67,9 @@ CYRIS_STORE_HOSTED_OPERATOR_HOST = "operator.example.com"
 # routes to this Worker (the owner, 2026-11-23): a reader's inbox writes their address with it
 # (ADR-0062). The email() handler does not check it yet.
 CYRIS_HOSTED_INBOUND_DOMAIN = "readcyris.com"
+# The landing page's host, grade B (workers/app/src/router.js): while sign-up is full, /login and a
+# self sign-up's link opened too late point a newcomer to the waitlist form there (ADR-0111).
+CYRIS_HOSTED_LANDING_HOST = "readcyris.com"
 # The id of the operator's AI Gateway, grade B (workers/app/src/router.js). Set, every tenant's
 # Messages call goes through it, with its stored Anthropic key and its spend cap, and no run starts without
 # CLOUDFLARE_AIG_TOKEN. Unset, calls go to Anthropic with the Worker's key (ADR-0078). Set the

@@ -1,15 +1,21 @@
 // A hosted reader's sign-in pages and the mail that carries the link: an address on the
 // operator's invite list asks for a link, opens it, and gets a session for the tenant the
-// registry names. docs/decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md.
+// registry names. docs/decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md. While the
+// operator has sign-up open, an address on no list is mailed a link too, whose first sign-in makes
+// its tenant, until the registry holds as many tenants as the operator's cap
+// (docs/decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md).
 // No workerd-only imports: vitest runs this under Node.
 //
 //   GET  /login[?next=P]   the form that asks for a link
-//   POST /login            mails a link if the address is on the list; one answer either way
+//   GET  /login            says so too while sign-up is open and full, with the waitlist's link
+//   POST /login            mails a link if the address is on the list, or may sign up now; one
+//                          answer either way
 //   GET  /login/confirm[?next=P]
 //                          the page the link opens: it moves the token from the fragment into a form
 //   POST /login/confirm    spends the link, sets the session cookie, and sends the reader to P, the
 //                          page that sent them to sign in, or to /, the latest issue of the tenant
-//                          the session names (ADR-0029)
+//                          the session names (ADR-0029); a self sign-up's link opened once sign-up
+//                          is full spends itself, opens nothing and says so
 //   GET  /logout           the sign-out button
 //   POST /logout           ends the session
 //
@@ -823,12 +829,24 @@ export async function claudeShown(claude, request, { tenant = null, previewing =
 const PREVIEW_COOKIE_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
 const previewCookie = () => `${CLAUDE_PREVIEW_COOKIE}=1; Max-Age=${CLAUDE_PREVIEW_TTL_MS / 1000}; ${PREVIEW_COOKIE_ATTRIBUTES}`;
 
+// The landing page's waitlist form, on `host`, the landing page's host (router.js
+// HOSTED_LANDING_HOST), or null while the Worker names none. `waitlist` is the id website/index.html
+// gives the form's section, which tests/test_hosted_config.py holds.
+export const waitlistUrl = (host) => (host ? `https://${host}/#waitlist` : null);
+
+// The waitlist's link, where the Worker names the landing page (`waitlist`), else nothing.
+const waitlistLink = (waitlist) => (waitlist ? ` <a href="${escape(waitlist)}">${escape(t("sign_in.waitlist"))}</a>` : "");
+
 // /login's page: the form that asks for a link, and a button for each provider the Worker has a
-// client for and `shown` names, in the order Google, Claude.
-const loginPage = (next, shown, options = {}) =>
+// client for and `shown` names, in the order Google, Claude. With `full`, sign-up is open and has
+// reached its cap: the page says a new address cannot sign up now, and links the waitlist, and a
+// reader who has one still asks for a link with the same form (ADR-0111).
+const loginPage = (next, shown, { full = false, waitlist = null, ...options } = {}) =>
   page(
     t("sign_in.title"),
-    `<p>${escape(t("sign_in.intro"))}</p>${askForm(next, shown.length > 0, options.turnstile)}` +
+    `<p>${escape(t("sign_in.intro"))}</p>` +
+      (full ? `<p class="note">${escape(t("sign_in.full_notice"))}${waitlistLink(waitlist)}</p>` : "") +
+      askForm(next, shown.length > 0, options.turnstile) +
       `${shown.some((client) => client.name === GOOGLE) ? googleForm(next) : ""}` +
       `${shown.some((client) => client.name === CLAUDE) ? claudeForm(next) : ""}`,
     { ...options, shown },
@@ -836,6 +854,10 @@ const loginPage = (next, shown, options = {}) =>
 
 const failedPage = (cookie) =>
   page(t("sign_in.confirm_title"), `<p>${escape(t("sign_in.failed"))}</p>${askAgain()}`, { status: 400, cookie });
+
+// A self sign-up's link opened after sign-up filled or closed: spent, and no tenant made (ADR-0111).
+const fullPage = (waitlist, cookie) =>
+  page(t("sign_in.full_title"), `<p>${escape(t("sign_in.full_link"))}${waitlistLink(waitlist)}</p>`, { status: 409, cookie });
 
 // What a reader is told at a provider's own words: each is a key of the catalog, written out so the
 // catalog's tests read it.
@@ -929,7 +951,9 @@ async function formOf(request) {
 // whether the Worker has OAuth, so a sign-in may return to the consent page, `google`,
 // `googleClient`'s, or null, `claude`, `claudeClient`'s, or null, and `turnstile`, `loginTurnstile`'s,
 // or null: set, every page that draws the email form carries the bot check's widget, and POST /login
-// issues nothing for a request whose token Siteverify does not pass.
+// issues nothing for a request whose token Siteverify does not pass. `signUp()`, optional, the
+// registry's `signUp` (`{open, full}`, ADR-0111), and `waitlist`, the landing page's waitlist URL or
+// null, word /login while sign-up is full and the page of a self sign-up's link opened too late.
 export async function handleLogin(request, deps, { now = new Date() } = {}) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -965,9 +989,12 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
   }
 
   if (path === "/login") {
-    if (method === "GET") return loginPage(next, await shownNow(), { turnstile, ...(previewing ? { cookie: previewCookie() } : {}) });
+    if (method === "GET") {
+      const full = Boolean(deps.signUp && (await deps.signUp())?.full);
+      return loginPage(next, await shownNow(), { turnstile, full, waitlist: deps.waitlist ?? null, ...(previewing ? { cookie: previewCookie() } : {}) });
+    }
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are
-    // the same for an address on the list and one off it.
+    // the same for an address on the list, one off it, and one that may sign up now or not.
     const form = await formOf(request);
     // With the check on, a request that does not pass it is answered before anything is asked of the
     // registry or the mail, so it issues no link, writes no row and sends no mail.
@@ -1015,6 +1042,7 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
     }
     const session = newToken();
     const redeemed = isToken(token) ? await deps.redeem(await tokenHash(token), await tokenHash(session)) : null;
+    if (redeemed?.full) return fullPage(deps.waitlist);
     if (!redeemed) return failedPage();
     return redirect(back, sessionCookie(session));
   }
@@ -1076,6 +1104,7 @@ async function providerCallback(request, url, deps, client, shownNow, pages, now
       return linkConfirmPage(client, link.email, pending.id, [cleared, await pendingLinkCookie(client, pending)]);
     }
     const redeemed = link && (await deps.redeem(codeHash, sessionHash, { identity }));
+    if (redeemed?.full) return fullPage(deps.waitlist, cleared);
     if (!redeemed) return failedPage(cleared);
     tellIfLinked(deps, client, redeemed, now);
   } else if (!(await deps.identitySignIn(identity, sessionHash))) {
@@ -1137,6 +1166,7 @@ async function providerLink(request, url, deps, client, pages, now) {
   if (link?.identity === "waits") return waitsPage(client, cleared);
   const session = newToken();
   const redeemed = link && (await deps.redeem(codeHash, await tokenHash(session), { identity }));
+  if (redeemed?.full) return fullPage(deps.waitlist, cleared);
   if (!redeemed) return failedPage(cleared);
   tellIfLinked(deps, client, redeemed, now);
   return redirect(returnTo(pending.next, url.origin, pages), sessionCookie(session), cleared);

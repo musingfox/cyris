@@ -55,6 +55,11 @@ export const PROTECTED = (path) =>
 // the address with: `readcyris.com` (the owner, 2026-11-23; ADR-0062).
 export const HOSTED_INBOUND_DOMAIN = "CYRIS_HOSTED_INBOUND_DOMAIN";
 
+// grade B: Worker-only, the hosted Worker's (hosted.js); the host of the landing page whose
+// waitlist form /login points a newcomer to while sign-up is full, which wrangler.hosted.toml's
+// [vars] set beside the two hosts: `readcyris.com`. Unset, the notice names no link (ADR-0111).
+export const HOSTED_LANDING_HOST = "CYRIS_HOSTED_LANDING_HOST";
+
 // grade B: Worker-only, the hosted Worker's (hosted_model.js); the id of the operator's AI Gateway,
 // which every tenant's Messages calls then go through. Unset, they go to Anthropic (ADR-0078).
 export const HOSTED_AI_GATEWAY_ID = "CYRIS_HOSTED_AI_GATEWAY_ID";

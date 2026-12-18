@@ -339,7 +339,7 @@ describe("who else receives a reader's data", () => {
       for (const part of fragments(ZH_HANT[key].text)) expect(chinese).toContain(part);
     }
     expect(english).toContain(escape("Nothing else Google returns is kept: not the account's email address, name or picture. It is used only to sign you in."));
-    expect(english).toContain("It is deleted when you unlink it on your settings page, when your address is taken off the invite list, or when your account is deleted");
+    expect(english).toContain("It is deleted when you unlink it on your settings page, when your address is taken off the list of readers, or when your account is deleted");
     expect(english).toContain("Google learns that you signed in to cyris with your Google account.");
     expect(chinese).toContain("Google 傳回的其他資料一概不保存，包括該帳號的電子郵件地址、名稱與頭像。它只用來讓您登入。");
     expect(chinese).toContain("Google 會得知您用您的 Google 帳號登入了 cyris。");
