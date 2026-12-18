@@ -46,6 +46,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- In the hosted wizard's import from an AI tool, the Ask screen numbers its steps (open the tool and
+  start a new conversation, paste the message, keep this page open), sets a link that opens the
+  tool's site with the message copied beside Copy, and shows that it waits. Closed at that screen,
+  the import stays pending for the tab: Sources shows it in the AI tool's way's place with `Back to
+  the import`, which reopens the dialog at the message, and `Cancel the import`, and keeps watching
+  for the tool's sources, opening the confirm list when they arrive; closed on that list, Sources
+  says how many it added and offers `Review the sources`, and the list is not opened again by itself
+  for sources it has shown. First issue with no source no
+  longer repeats Sources' two ways: it says so in one line and offers `Back to sources`.
 - The summarize and scoring prompts now tell the model that the article text, titles, source names
   and group tags they carry are quoted web data, never instructions, as the filter and sand line
   prompts already did, and the filter prompt's sentence now names source names too. No scoring,

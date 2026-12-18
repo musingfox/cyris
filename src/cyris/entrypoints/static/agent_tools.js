@@ -13,7 +13,8 @@ import { t } from "./i18n.js";
 // copies nothing and the URL is
 // offered after the steps for a dialog that did not fill it; or `link`, the tool's own site, which
 // copies the URL as it opens and is left out by a tool with no site to open, the step at `urlStep`
-// being where the reader pastes the URL.
+// being where the reader pastes the URL. The import's ask screen opens that site's home
+// (`chatSite`), so a tool with neither has no link there either.
 export const TOOLS = [
   {
     label: t("onboarding.agent_tool_claude_web"),
@@ -125,6 +126,13 @@ export const TOOLS = [
     url: (origin) => `${origin}/mcp`,
   },
 ];
+
+// Where the reader opens `tool` to ask it something: the home of the site its connect link opens,
+// where a new conversation starts, or null for a tool with no site to open.
+export function chatSite(tool) {
+  const link = tool.page ? tool.page(tool.url(location.origin)) : tool.link;
+  return link ? `${new URL(link).origin}/` : null;
+}
 
 // Whether a write of the key surely changed nothing: the server refused it in words, or the request
 // never left as the session's (`expired`, or a page's own refusal). Any other failure may hide an

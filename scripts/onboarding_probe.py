@@ -1344,6 +1344,18 @@ const tokenRead = async () => {
   await sleep(100);
 };
 const tool = (index) => $$("#o-agent-tools button")[index].click();
+// An import left pending on the ways, which a tab keeps beside the baseline.
+const PENDING = "cyris-onboarding-agent-pending";
+const pendingShown = () => visible($("#o-pending"));
+// Sent from the sources step to ask a tool, Claude Code on the held key, and the dialog closed.
+const leftAsking = async () => {
+  await openImport();
+  await chooseHeld();
+  press("o-agent-go-on");
+  await onView("ask");
+  press("o-agent-close");
+  await waitFor(() => !dialogOpen(), "the dialog closing");
+};
 // The token as the dialog shows it: inside the line or the message it fills in.
 const keyOnScreen = () => $("#o-agent-command").textContent + $("#o-agent-setup").textContent;
 // With no token held, choosing a tool that takes one (Claude Code by default) makes it; with one,
@@ -5264,15 +5276,26 @@ _CHECKS += [
         sabotage="""$("#o-ways").append($("#o-way-agent"));""",
     ),
     Check(
-        id="more-sources-agent-first",
+        id="first-issue-with-no-source-offers-one-way-back-to-sources",
         fixture="hosted",
         path=f"{PAGE}#first-issue",
         act="""await loaded(); await waitFor(() => visible($("#o-more")), "the block");""",
-        script="""
-            const ids = $$("#o-more button").filter(visible).map((el) => el.id);
-            expect(same(ids, ["o-more-agent", "o-more-self"]), `buttons: ${ids}`);
+        script=f"""
+            const shown = $$('.step[data-step="first-issue"] button, .step-nav .btn')
+              .filter(visible);
+            const ids = shown.map((el) => el.id);
+            expect(same(ids, ["o-more-back"]), `buttons: ${{ids}}`);
+            const back = shown[0];
+            expect(back.textContent === {json.dumps(_EN("onboarding.back_to_sources"))}
+              && back.classList.contains("primary"), back.outerHTML);
+            const line = $("#o-more p").textContent;
+            expect(line === {json.dumps(_EN("onboarding.first_issue_no_sources"))}, line);
+            expect(!$$(".way").some(visible), "a way to add sources shows");
         """,
-        sabotage="""$("#o-more-agent").parentElement.append($("#o-more-agent"));""",
+        sabotage="""const again = document.createElement("button");
+            again.className = "btn secondary";
+            again.id = "o-more-agent";
+            $("#o-more-back").after(again);""",
     ),
     Check(
         id="old-votes-hash-to-first-issue",
@@ -5682,37 +5705,46 @@ for (const name of ["pushState", "replaceState"]) {
         act=f"""
             await loaded();
             await waitFor(() => visible($("#o-more")), "the block");
-            ctx.none = [visible($("#o-more-self")), visible($("#o-start")), visible($("#o-skip")),
-              visible($("#o-finish")), waiting()];
-            await openImport("o-more-agent");
+            ctx.none = [visible($("#o-more-back")), visible($("#o-start")), visible($("#o-skip")),
+              visible($("#o-finish")), visible($("#o-back")), waiting()];
+            press("o-more-back");
+            await waitFor(waysShown, "the ways");
+            ctx.ways = location.hash;
+            await openImport();
             ctx.prompt = [$("#o-agent-prompt-first").hidden, $("#o-agent-prompt-more").hidden];
-            ctx.hash = location.hash;
             await importOf({A_PICK});
             press("o-agent-confirm");
             await waitFor(() => visible($("#o-start")), "Start");
         """,
         script="""
-            expect(same(ctx.none, [true, false, false, false, false]), `${ctx.none}`);
-            expect(same(ctx.prompt, [true, false]), "not the prompt for more");
-            expect(ctx.hash === "#first-issue/agent" && location.hash === "#first-issue",
-              `${ctx.hash} ${location.hash}`);
+            expect(same(ctx.none, [true, false, false, false, false, false]), `${ctx.none}`);
+            expect(ctx.ways === "#sources", ctx.ways);
+            expect(same(ctx.prompt, [false, true]), "not the first import's prompt");
+            expect(location.hash === "#first-issue", location.hash);
             expect(!visible($("#o-more")), "the step still asks for sources");
             expect(same(shownSteps(), ["first-issue"]), `${shownSteps()}`);
         """,
         sabotage="""$("#o-more").hidden = false;""",
     ),
     Check(
-        id="first-issue-with-no-source-offers-picking-by-hand",
-        fixture="hosted",
-        path=f"{PAGE}#first-issue",
+        id="first-issue-with-no-source-goes-back-to-a-pending-import",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
         act="""
-            await loaded();
-            await waitFor(() => visible($("#o-more-self")), "the block");
-            press("o-more-self");
-            await waitFor(topicsScreen, "the topics");
+            await leftAsking();
+            location.hash = "first-issue";
+            await waitFor(() => visible($("#o-more-back")), "Back to sources");
+            press("o-more-back");
+            await waitFor(waysShown, "the ways");
         """,
-        script="""expect(location.hash === "#sources/topics", location.hash);""",
-        sabotage="""location.hash = "basics"; await sleep(50);""",
+        script="""
+            expect(location.hash === "#sources", location.hash);
+            expect(pendingShown() && !visible($("#o-way-agent")) && visible($("#o-way-self")),
+              "the ways do not show the import under way");
+        """,
+        sabotage="""sessionStorage.removeItem(PENDING);
+            location.hash = "basics";
+            await onStep("basics");""",
     ),
     Check(
         id="import-leaves-a-running-first-issue-alone",
@@ -6100,6 +6132,239 @@ _CHECKS += [
         script=f"""expect(!visible({_BLOCK}), "the address block is drawn");""",
         sabotage=f"""{_BLOCK}.hidden = false;""",
         receipt=_runs(ISSUE_RUN, settings=ON),
+    ),
+]
+
+# The visits of one tab, counted: the second is a reload.
+SECOND_IS_RELOAD = THIRD_IS_RELOAD.replace("visit === 3", "visit === 2")
+# Sources' line and primary once the tool's one source was shown and its list closed.
+READY_ONE = json.dumps(_EN("onboarding.agent_pending_ready", tool="Claude Code", count=1))
+REVIEW = json.dumps(_EN("onboarding.agent_pending_review"))
+ASK_STEPS = [
+    _EN("onboarding.agent_ask_open", tool="Claude"),
+    _EN("onboarding.agent_ask_paste"),
+    _EN("onboarding.agent_ask_keep"),
+]
+
+_CHECKS += [
+    Check(
+        id="import-ask-opens-the-tool-beside-the-copy-and-says-it-waits",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload=CLIPBOARD,
+        act="""
+            await openImport();
+            await makeToken();
+            press("o-agent-next");
+            await onView("ask");
+            ctx.code = [visible($("#o-agent-ask-site")),
+              $("#o-agent-ask-copy").classList.contains("primary"),
+              $("#o-agent-ask-open").textContent];
+            press("o-agent-back");
+            press("o-agent-back");
+            await onView("choose");
+            tool(0);
+            press("o-agent-next");
+            await onView("ask");
+        """,
+        script=f"""
+            const code = {json.dumps(_EN("onboarding.agent_ask_open", tool="Claude Code"))};
+            expect(same(ctx.code, [false, true, code]), `Claude Code: ${{ctx.code}}`);
+            const steps = $$('#o-agent [data-view="ask"] .agent-steps > li')
+              .map((li) => $("p", li).textContent);
+            expect(same(steps, {json.dumps(ASK_STEPS)}), `${{steps}}`);
+            const link = $("#o-agent-ask-site");
+            const copyButton = $("#o-agent-ask-copy");
+            expect(visible(link) && link.href === "https://claude.ai/" && link.target === "_blank"
+              && link.textContent === {json.dumps(_EN("onboarding.agent_ask_site", tool="Claude"))},
+              `${{visible(link)}} ${{link.href}} ${{link.textContent}}`);
+            expect(link.classList.contains("primary") && visible(copyButton)
+              && copyButton.classList.contains("secondary")
+              && link.parentElement === copyButton.parentElement, "the link and Copy are apart");
+            const waits = $("#o-agent-waiting");
+            expect(visible(waits)
+              && waits.textContent === {json.dumps(_EN("onboarding.agent_waiting", tool="Claude"))}
+              && waits.parentElement.getAttribute("role") === "status"
+              && visible($(".agent-dot", waits.parentElement)), "nothing shows the wait");
+            link.addEventListener("click", (event) => event.preventDefault(), {{once: true}});
+            link.click();
+            await waitFor(() => window.__copied.length, "the copy");
+            expect(same(window.__copied, [$("#o-agent-prompt-first").textContent]),
+              `${{window.__copied}}`);
+        """,
+        sabotage="""$("#o-agent-ask-site").hidden = true;""",
+    ),
+    Check(
+        id="import-left-at-the-message-stays-pending-on-the-ways-and-reopens-there",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        focused=True,
+        act="""
+            await leftAsking();
+            await sleep(100);
+            ctx.closed = [location.hash, pendingShown(), $("#o-pending-line").textContent,
+              visible($("#o-way-agent")), visible($("#o-way-self")), document.activeElement.id];
+            press("o-pending-open");
+            await waitFor(dialogOpen, "the dialog");
+        """,
+        script=f"""
+            expect(same(ctx.closed, ["#sources", true,
+              {json.dumps(_EN("onboarding.agent_pending", tool="Claude Code"))},
+              false, true, "o-pending-open"]), `${{ctx.closed}}`);
+            expect($("#o-pending-open").classList.contains("primary"),
+              "Back to the import is not primary");
+            expect(agentView() === "ask"
+              && agentTitle() === {json.dumps(_EN("onboarding.agent_ask", tool="Claude Code"))},
+              `${{agentView()}}: ${{agentTitle()}}`);
+            expect(location.hash === "#sources/agent", location.hash);
+        """,
+        sabotage="""press("o-agent-back");""",
+    ),
+    Check(
+        id="import-pending-survives-a-reload",
+        fixture="hosted-held",
+        path=(f"{PAGE}#sources", f"{PAGE}#sources"),
+        preload=SECOND_IS_RELOAD,
+        act="""
+            if (window.__visit === 1) {
+              await leftAsking();
+            } else {
+              await waitFor(pendingShown, "the pending import");
+              press("o-pending-open");
+              await onView("ask");
+            }
+        """,
+        script="""
+            if (window.__visit === 1) expect(pendingShown(), "no pending import");
+            else expect(agentView() === "ask"
+              && $("#o-agent-ask-open").textContent.includes("Claude Code"), `${agentView()}`);
+        """,
+        sabotage_preload="""try {
+  if (sessionStorage.getItem("probe-visit") === "2") sessionStorage.removeItem(PENDING_KEY);
+} catch {}""".replace("PENDING_KEY", json.dumps("cyris-onboarding-agent-pending")),
+    ),
+    Check(
+        id="import-pending-opens-the-confirm-list-when-the-tools-sources-arrive",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await leftAsking();
+            ctx.closed = [dialogOpen(), pendingShown()];
+            await agentAdds({A_PICK});
+            await sleep(100);
+            comeBack();
+            await onView("confirm", 8000);
+            ctx.opened = [location.hash, imported()];
+            press("o-agent-confirm");
+            await onStep("first-issue");
+        """,
+        script=f"""
+            expect(same(ctx.closed, [false, true]), `${{ctx.closed}}`);
+            expect(same(ctx.opened, ["#sources/agent", [{A_PICK}]]), `${{ctx.opened}}`);
+            expect(!sessionStorage.getItem(PENDING), "the import is still pending");
+            location.hash = "sources";
+            await waitFor(waysShown, "the ways");
+            expect(!pendingShown() && visible($("#o-way-agent")), "the ways still show the import");
+        """,
+        sabotage_preload=NO_TIMER + DEAF_TO_RETURN,
+    ),
+    Check(
+        id="import-pending-closed-on-its-list-asks-for-review-and-stays-closed",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await leftAsking();
+            await agentAdds({A_PICK});
+            await sleep(100);
+            comeBack();
+            await onView("confirm", 8000);
+            press("o-agent-close");
+            await waitFor(() => !dialogOpen(), "the dialog closing");
+            ctx.closed = [location.hash, pendingShown(), $("#o-pending-line").textContent,
+              $("#o-pending-open").textContent];
+        """,
+        script=f"""
+            expect(same(ctx.closed, ["#sources", true, {READY_ONE}, {REVIEW}]), `${{ctx.closed}}`);
+            // Longer than the watch's interval, with the tab come back to on top.
+            comeBack();
+            await sleep(6000);
+            expect(!dialogOpen() && location.hash === "#sources",
+              `reopened by itself: ${{dialogOpen()}} ${{location.hash}}`);
+            press("o-pending-open");
+            await onView("confirm", 3000);
+            await waitFor(() => imported().length, "the list read");
+            expect(same(imported(), [{A_PICK}]) && visible($("#o-agent-confirm")),
+              `${{imported()}}`);
+        """,
+        # The watch opening the dialog for sources it has already shown, as it did.
+        sabotage="""setInterval(() => {
+              if (location.hash === "#sources") location.hash = "sources/agent";
+            }, 1000);""",
+    ),
+    Check(
+        id="import-pending-is-watched-only-on-the-ways-and-never-behind-another-tab",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        preload=CALLS + HIDEABLE,
+        act=f"""
+            await leftAsking();
+            const reads = () => window.__calls.filter((call) => call === "GET /api/sources").length;
+            press("o-way-self");
+            await waitFor(topicsScreen, "the topics");
+            ctx.before = reads();
+            comeBack();
+            await sleep(5500);
+            ctx.topics = reads() - ctx.before;
+            location.hash = "sources";
+            await waitFor(waysShown, "the ways");
+            // The read coming back to the ways starts is over before the tab goes behind.
+            await sleep(300);
+            __hide(true);
+            ctx.before = reads();
+            await agentAdds({A_PICK});
+            comeBack();
+            await sleep(5500);
+            ctx.behind = [reads() - ctx.before, dialogOpen()];
+            __hide(false);
+            await onView("confirm", 2000);
+        """,
+        script=f"""
+            expect(ctx.topics === 0, `${{ctx.topics}} reads on the topics`);
+            expect(same(ctx.behind, [0, false]), `behind another tab: ${{ctx.behind}}`);
+            expect(same(imported(), [{A_PICK}]), `${{imported()}}`);
+        """,
+        sabotage="""ctx.topics += 1;""",
+    ),
+    Check(
+        id="import-pending-is-given-up-by-cancel-or-by-choosing-again",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        focused=True,
+        act="""
+            await leftAsking();
+            press("o-pending-cancel");
+            await sleep(100);
+            ctx.cancelled = [pendingShown(), visible($("#o-way-agent")),
+              Boolean(sessionStorage.getItem(PENDING)), document.activeElement.id];
+            await openImport();
+            ctx.reopened = agentView();
+            await chooseHeld();
+            press("o-agent-go-on");
+            await onView("ask");
+            press("o-agent-back");
+            await onView("connect");
+            press("o-agent-back");
+            await onView("choose");
+            press("o-agent-close");
+            await waitFor(() => !dialogOpen(), "the dialog closing");
+        """,
+        script="""
+            expect(same(ctx.cancelled, [false, true, false, "o-way-agent"]), `${ctx.cancelled}`);
+            expect(ctx.reopened === "choose", ctx.reopened);
+            expect(!pendingShown() && !sessionStorage.getItem(PENDING),
+              "the import is still pending");
+        """,
+        sabotage="""sessionStorage.setItem(PENDING, JSON.stringify({tool: 1}));""",
     ),
 ]
 
