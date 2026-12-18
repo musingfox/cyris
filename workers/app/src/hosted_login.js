@@ -68,6 +68,7 @@ import { SHARED_PAGE } from "./hosted_shared_settings.js";
 import { CLAUDE, GOOGLE } from "./hosted_identity.js";
 import { claudeLinkedMessage, googleLinkedMessage, signInMessage } from "./hosted_sign_in_mail.js";
 import { returnPath } from "./router.js";
+import { TURNSTILE_MAX_TOKEN_CHARS, TURNSTILE_SITEVERIFY_URL, verifyTurnstile } from "./hosted_waitlist.js";
 import { CLAUDE_LOGIN_FLAG, flagOn } from "./hosted_flags.js";
 import {
   CLAUDE_PREVIEW_COOKIE,
@@ -163,6 +164,47 @@ export function claudeClient(env, { domain, fetch }) {
   const [id, secret] = CLAUDE_SECRETS.map((name) => env[name]);
   if (!id || !secret || !domain) return null;
   return { name: CLAUDE, id, secret, redirectUri: `https://${domain}${CLAUDE_CALLBACK_PATH}`, fetch, flag: (context) => flagOn(env, CLAUDE_LOGIN_FLAG, context) };
+}
+
+// The sign-in form's bot check, Cloudflare Turnstile: the hosted Worker's own settings, which
+// `scripts/hosted.sh secrets` sets, never SECRETS in index.js, and no container is handed them. The
+// secret is grade C; the widget's site key is public (grade B) and is set the same way, as the Google
+// client's ID is. Both set, the form draws the widget and POST /login verifies its token before a
+// link is issued; either missing, every page and route is as it is without them.
+export const LOGIN_TURNSTILE_SECRETS = ["CYRIS_LOGIN_TURNSTILE_SITEKEY", "CYRIS_LOGIN_TURNSTILE_SECRET"];
+// The action the widget is drawn with and Siteverify must report, which tells a token made for this
+// form from one made for the waitlist's.
+// grade A: a label both ends of one widget agree on, tied to the markup `askForm` draws.
+const LOGIN_TURNSTILE_ACTION = "login";
+// What Cloudflare's implicit rendering loads and frames: the host of Siteverify's own address, whose
+// script is at /turnstile/v0/api.js.
+const TURNSTILE_ORIGIN = new URL(TURNSTILE_SITEVERIFY_URL).origin;
+const TURNSTILE_SCRIPT_URL = `${TURNSTILE_ORIGIN}/turnstile/v0/api.js`;
+// The widget's own field, which the script adds to the form it sits in.
+const TURNSTILE_FIELD = "cf-turnstile-response";
+
+// What handleLogin's `turnstile` takes: the widget's `sitekey`, the `secret`, the `hostname` a token
+// must name, which is the reader host `domain`, and `fetch`, the call to Siteverify, which a test
+// fakes. Null unless both settings and the host are set.
+export function loginTurnstile(env, { domain, fetch }) {
+  const [sitekey, secret] = LOGIN_TURNSTILE_SECRETS.map((name) => (typeof env[name] === "string" ? env[name].trim() : ""));
+  if (!sitekey || !secret || !domain) return null;
+  return { sitekey, secret, hostname: domain, fetch };
+}
+
+// Whether the Siteverify answer for the form's token is a pass: a token made for this widget, on the
+// reader host, and any failure or error of the call counts as none.
+async function checked(turnstile, form, request) {
+  const token = form.get(TURNSTILE_FIELD);
+  if (typeof token !== "string" || token.length === 0 || token.length > TURNSTILE_MAX_TOKEN_CHARS) return false;
+  return verifyTurnstile({
+    token,
+    secret: turnstile.secret,
+    remoteip: (request.headers.get("CF-Connecting-IP") ?? "").trim() || undefined,
+    expectedHostnames: new Set([turnstile.hostname]),
+    action: LOGIN_TURNSTILE_ACTION,
+    fetchFn: turnstile.fetch,
+  });
 }
 
 // Google's OpenID Connect endpoints and the issuers its ID tokens name
@@ -677,13 +719,16 @@ let confirmHash;
 // button the page draws and no other: a browser holds the redirect after a form's POST to
 // form-action too. It loads the Google button's font and G from this site alone (`'self'`), Claude's
 // logo is inline, and no page loads anything from either provider's origin.
-// `shown`: the clients whose buttons the page draws.
-async function pagePolicy({ shown = [] } = {}) {
+// `shown`: the clients whose buttons the page draws. `turnstile`: whether it draws the email form with
+// the bot check's widget, which loads its script and frames its challenge from Cloudflare's host, and
+// nothing else of it.
+async function pagePolicy({ shown = [], turnstile = false } = {}) {
   confirmHash ??= sha256Base64(CONFIRM_SCRIPT);
   const google = shown.some((client) => client.name === GOOGLE);
   return [
     "default-src 'none'",
-    `script-src 'sha256-${await confirmHash}'`,
+    `script-src 'sha256-${await confirmHash}'${turnstile ? ` ${TURNSTILE_ORIGIN}` : ""}`,
+    ...(turnstile ? [`frame-src ${TURNSTILE_ORIGIN}`] : []),
     "style-src 'unsafe-inline'",
     ...(google ? ["font-src 'self'", "img-src 'self'"] : []),
     ["form-action 'self'", ...shown.map((client) => PROVIDERS[client.name].origin)].join(" "),
@@ -703,18 +748,18 @@ const legalLinks = () =>
 // a form with `Origin: null` (Fetch, "append a request `Origin` header") and crossSite refuses it.
 // `same-origin` sends this origin to this site and still no referrer anywhere else; a form has no
 // `referrerpolicy` attribute, so the page declares it for itself.
-async function page(title, body, { status = 200, script = "", cookie = [], shown = [] } = {}) {
+async function page(title, body, { status = 200, script = "", cookie = [], shown = [], turnstile = null } = {}) {
   const drawn = (name) => shown.some((client) => client.name === name);
   const html =
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
     '<meta name="referrer" content="same-origin">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    `<title>${escape(title)}</title><style>${drawn(CLAUDE) ? STYLE.replace(GENERIC_BUTTON_RULE, SKIPPING_CLAUDE_RULE) : STYLE}${drawn(GOOGLE) ? GOOGLE_STYLE : ""}${drawn(CLAUDE) ? CLAUDE_STYLE : ""}${shown.length ? PEER_STYLE : ""}</style></head>` +
+    `<title>${escape(title)}</title><style>${drawn(CLAUDE) ? STYLE.replace(GENERIC_BUTTON_RULE, SKIPPING_CLAUDE_RULE) : STYLE}${drawn(GOOGLE) ? GOOGLE_STYLE : ""}${drawn(CLAUDE) ? CLAUDE_STYLE : ""}${shown.length ? PEER_STYLE : ""}${turnstile ? TURNSTILE_STYLE : ""}</style></head>` +
     `<body><main><h1>${escape(title)}</h1>${body}${legalLinks()}</main>${script && `<script>${script}</script>`}</body></html>`;
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
-    "Content-Security-Policy": await pagePolicy({ shown }),
+    "Content-Security-Policy": await pagePolicy({ shown, turnstile: turnstile !== null }),
     ...PRIVATE_HEADERS,
   });
   for (const each of [cookie].flat()) if (each) headers.append("Set-Cookie", each);
@@ -727,10 +772,20 @@ function redirect(location, ...cookies) {
   return new Response(null, { status: 303, headers });
 }
 
-const askForm = (next = "/", paired = false) =>
+// The bot check's widget, in the form by Cloudflare's implicit rendering: the script finds the div by its
+// class and adds the response field to the form around it, so no inline script is needed.
+const TURNSTILE_STYLE = ".cf-turnstile{margin-bottom:16px}";
+const turnstileWidget = (turnstile) =>
+  `<div class="cf-turnstile" data-sitekey="${escape(turnstile.sitekey)}" data-action="${LOGIN_TURNSTILE_ACTION}"></div>` +
+  `<script src="${TURNSTILE_SCRIPT_URL}" async defer></script>`;
+
+// The email form. `turnstile`, when the check is on, adds the widget; a page that draws it passes the
+// same value to `page`, whose policy then lets the widget load.
+const askForm = (next = "/", paired = false, turnstile = null) =>
   `<form method="post" action="/login"${paired ? ' class="peers"' : ""}><label for="email">${escape(t("sign_in.email_label"))}</label>` +
   '<input id="email" name="email" type="email" autocomplete="email" required>' +
   nextField(next) +
+  (turnstile ? turnstileWidget(turnstile) : "") +
   `<button type="submit"${paired ? ' class="peer"' : ""}>${paired ? PEER_MARK : ""}${escape(t("sign_in.send"))}</button></form>`;
 
 const askAgain = () => `<p><a href="/login">${escape(t("sign_in.ask_again"))}</a></p>`;
@@ -767,7 +822,7 @@ const previewCookie = () => `${CLAUDE_PREVIEW_COOKIE}=1; Max-Age=${CLAUDE_PREVIE
 const loginPage = (next, shown, options = {}) =>
   page(
     t("sign_in.title"),
-    `<p>${escape(t("sign_in.intro"))}</p>${askForm(next, shown.length > 0)}` +
+    `<p>${escape(t("sign_in.intro"))}</p>${askForm(next, shown.length > 0, options.turnstile)}` +
       `${shown.some((client) => client.name === GOOGLE) ? googleForm(next) : ""}` +
       `${shown.some((client) => client.name === CLAUDE) ? claudeForm(next) : ""}`,
     { ...options, shown },
@@ -866,13 +921,16 @@ async function formOf(request) {
 // `endSession(sessionHash)`, `linkIdentity(sessionHash, identity)` (the registry's), `tellLinked`
 // (`createLinkedMail`'s), `authorize`,
 // whether the Worker has OAuth, so a sign-in may return to the consent page, `google`,
-// `googleClient`'s, or null, and `claude`, `claudeClient`'s, or null.
+// `googleClient`'s, or null, `claude`, `claudeClient`'s, or null, and `turnstile`, `loginTurnstile`'s,
+// or null: set, every page that draws the email form carries the bot check's widget, and POST /login
+// issues nothing for a request whose token Siteverify does not pass.
 export async function handleLogin(request, deps, { now = new Date() } = {}) {
   const url = new URL(request.url);
   const path = url.pathname;
   // Each client is named for its provider here, whatever built it.
   const google = deps.google ? { ...deps.google, name: GOOGLE } : null;
   const claude = deps.claude ? { ...deps.claude, name: CLAUDE } : null;
+  const turnstile = deps.turnstile ?? null;
   const provided = PROVIDER_PATHS.get(path);
   const client = provided ? (provided[0] === GOOGLE ? google : claude) : null;
   if (provided && !client) return null;
@@ -886,25 +944,30 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
   // evaluated at most once, and by no request that draws no button (ADR-0109).
   let drawn = null;
   const shownNow = () => (drawn ??= claudeShown(claude, request, { previewing }).then((on) => [google, on ? claude : null].filter(Boolean)));
-  if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm(), { status: 405 });
+  if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm("/", false, turnstile), { status: 405, turnstile });
   if (method === "POST" && crossSite(request)) return refused();
 
   if (provided) {
     const [, role] = provided;
-    if (role === "stopped") return method === "GET" ? stoppedPage(url) : loginPage(next, await shownNow(), { status: 405 });
+    if (role === "stopped") return method === "GET" ? stoppedPage(url) : loginPage(next, await shownNow(), { status: 405, turnstile });
     // Not HEAD either at the callback: it spends the provider's one-time code, which only a
     // navigation may do.
-    if (role === "callback" ? request.method !== "GET" : method !== "POST") return loginPage(next, await shownNow(), { status: 405 });
+    if (role === "callback" ? request.method !== "GET" : method !== "POST") return loginPage(next, await shownNow(), { status: 405, turnstile });
     if (role === "start") return startProvider(client, returnTo((await formOf(request)).get("next"), url.origin, pages));
     if (role === "callback") return providerCallback(request, url, deps, client, shownNow, pages, now);
     return providerLink(request, url, deps, client, pages, now);
   }
 
   if (path === "/login") {
-    if (method === "GET") return loginPage(next, await shownNow(), previewing ? { cookie: previewCookie() } : {});
+    if (method === "GET") return loginPage(next, await shownNow(), { turnstile, ...(previewing ? { cookie: previewCookie() } : {}) });
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are
     // the same for an address on the list and one off it.
     const form = await formOf(request);
+    // With the check on, a request that does not pass it is answered before anything is asked of the
+    // registry or the mail, so it issues no link, writes no row and sends no mail.
+    if (turnstile && !(await checked(turnstile, form, request))) {
+      return page(t("sign_in.title"), `<p>${escape(t("sign_in.check_failed"))}</p>${askAgain()}`, { status: 403 });
+    }
     const email = normalEmail(form.get("email"));
     if (isEmail(email)) {
       const back = returnTo(form.get("next"), url.origin, pages);
@@ -988,7 +1051,9 @@ async function providerCallback(request, url, deps, client, shownNow, pages, now
   if (flow.session) return settingsLink(request, url, deps, client, flow, now);
   if (claude && url.searchParams.get("iss") !== CLAUDE_ISSUER) return redirect(stoppedAt("failed"), cleared);
   if (url.searchParams.has("error")) {
-    return claude ? redirect(stoppedAt("incomplete"), cleared) : loginPage(returnTo(flow.next, url.origin, pages), await shownNow(), { cookie: cleared });
+    return claude
+      ? redirect(stoppedAt("incomplete"), cleared)
+      : loginPage(returnTo(flow.next, url.origin, pages), await shownNow(), { cookie: cleared, turnstile: deps.turnstile ?? null });
   }
   const subject = await subjectOf(client, url.searchParams.get("code") ?? "", flow, now);
   if (!subject) return failedPage(cleared);
@@ -1009,8 +1074,8 @@ async function providerCallback(request, url, deps, client, shownNow, pages, now
     tellIfLinked(deps, client, redeemed, now);
   } else if (!(await deps.identitySignIn(identity, sessionHash))) {
     const words = WORDS[client.name];
-    const body = `<p>${escape(words.unbound())}</p>${askForm(returnTo(flow.next, url.origin, pages))}`;
-    return page(words.unboundTitle(), body, { status: 403, cookie: cleared });
+    const body = `<p>${escape(words.unbound())}</p>${askForm(returnTo(flow.next, url.origin, pages), false, deps.turnstile ?? null)}`;
+    return page(words.unboundTitle(), body, { status: 403, cookie: cleared, turnstile: deps.turnstile ?? null });
   }
   return redirect(returnTo(flow.next, url.origin, pages), sessionCookie(session), cleared);
 }
