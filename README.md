@@ -44,8 +44,8 @@ written in Traditional Chinese.
 Each guide runs top to bottom, so you can also hand it to a coding agent. The Cloudflare
 guide has so far been verified on one account only.
 
-The maintainer also runs a hosted edition as an invite-only closed beta; the
-[website](https://readcyris.com/) has its waitlist.
+The maintainer also runs a hosted edition as a free beta with a limited number of places; the
+[website](https://readcyris.com/) has its waitlist for when they are taken.
 
 ## Docs
 

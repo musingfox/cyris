@@ -36,7 +36,13 @@ export const INVITE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 // stranger asking in a reader's name holds that reader until an hour after the asking stops, or,
 // past ten in a day, until those asks are a day old. The cost of a flood is at most ten mails a
 // day per tenant: for every tenant of a 100-tenant beta held for a month, 30,000 mails, about
-// ten dollars past Workers Paid's included 3,000.
+// ten dollars past Workers Paid's included 3,000. That bound is per tenant. An ask for an address
+// on no list while sign-up is open (ADR-0111) has no tenant: it is held per address alone, three
+// an hour and ten a day for that address, so nothing here bounds how many new addresses one
+// stranger asks for. What bounds those is the form's Turnstile check (`loginTurnstile`,
+// hosted_login.js), which runs before any link is issued, self sign-ups' included, once the
+// operator sets its two values; the operator turns it on before opening sign-up. Without it each
+// new address asked for is mailed, up to the Email Service's own quota.
 // grade A: no one asking at /login can spend more than a tenant's share of the operator's Email
 // Service quota, or hold another tenant's reader out at all (ADR-0060).
 export const SIGN_IN_ADDRESS_CAP = 3;

@@ -26,6 +26,12 @@
 //   POST /hosted/invite {"email": E}                        invite E with no tenant: its first sign-in makes one
 //   GET  /hosted/invites                                    the addresses invited so that have not signed in yet
 //   POST /hosted/invite/revoke {"email": E}                 take such an address off the list, with its links
+//   GET  /hosted/sign-up                                    the sign-up cap, how many tenants count against it,
+//                                                           and whether sign-up is open and full (ADR-0111)
+//   POST /hosted/sign-up?cap=N                              set the cap: N tenants, 0 to close sign-up
+//   GET  /hosted/sign-up/denied                             the addresses the operator revoked, which may not
+//                                                           sign themselves up again (ADR-0111)
+//   POST /hosted/sign-up/denied/remove {"email": E}         take E off that list
 //   POST /hosted/tenants/<tenant>/register[?status=S]       register a tenant, or set its status
 //   POST /hosted/tenants/<tenant>/schedule?times=T&timezone=Z[&daily_run_cap=N][&max_digest_times=M]
 //                                                           the tenant's digest hours, run cap and most hours
@@ -176,10 +182,16 @@ const METHOD = {
 // tenant's export. So none takes another site's request (`crossSite`); a GET route changes
 // nothing and is left to Access.
 
+// The operator's sign-up cap, the addresses denied sign-up, and the removal of one (ADR-0111).
+const SIGN_UP_PATH = "/hosted/sign-up";
+const DENIED_PATH = "/hosted/sign-up/denied";
+const DENIED_REMOVE_PATH = "/hosted/sign-up/denied/remove";
+
 // The operator routes that reach every tenant at once, which the audit log records under no one
 // tenant: every tenant's spend, the dashboard, the backup, which reads every tenant's database, and
-// the inactive readers, whose addresses and tenants it lists.
-const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/dashboard", "/hosted/backup", "/hosted/inactive"]);
+// the inactive readers, whose addresses and tenants it lists, and the sign-up cap, which decides
+// whether a stranger may make a tenant, and its deny list, which names revoked readers (ADR-0111).
+const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/dashboard", "/hosted/backup", "/hosted/inactive", SIGN_UP_PATH, DENIED_PATH, DENIED_REMOVE_PATH]);
 
 // What a run the registry would not queue is answered with: an issue already queued or running,
 // or a tenant no longer active, is a conflict; a tenant at its daily cap is told to wait.
@@ -411,7 +423,10 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `{refused, status}`, `members(tenant)`, and `signIn(email, {invitation})` (hosted_login.js's
 // createSignIn); `inviteAddress(email)`, which answers the registry's `{member}` with a null
 // `tenant_id` for an address invited with no tenant, or `{refused, status}`, `pendingInvites()` and
-// `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `restore(tenant, {date, from})`, which answers what hosted_backup.js's
+// `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `signUp()` and
+// `setSignUpCap(cap)`, the registry's sign-up state and its setter, which answers it or `{refused}`,
+// `deniedSignUps()` and `allowSignUp(email)`, its deny list and the removal of one address from it,
+// which answers `{allowed}` or `{refused, status}`; `restore(tenant, {date, from})`, which answers what hosted_backup.js's
 // restoreExport does, and `backup()`, today's backup's summary; `deletion(tenant)`, what deleting
 // it would remove, and `deleteTenant(tenant)`, which deletes it and answers what went or
 // `{refused, status}`; `issueMcpToken(tenant, tokenHash)` and `revokeMcpToken(tenant)`, the
@@ -565,6 +580,32 @@ async function operatorRoute(request, url, env, deps) {
     if (answer.refused) return json({ error: answer.refused }, answer.status);
     const mail = await deps.signIn(answer.member.email, { invitation: true });
     return json({ ...answer.member, mail }, mail.error ? 502 : 200);
+  }
+
+  // The sign-up cap (ADR-0111): operator state in the registry, never a reader's setting. Read with
+  // GET; set with POST, from the next ask at /login on, deleting no tenant. Both are recorded above,
+  // before either acts.
+  if (url.pathname === SIGN_UP_PATH) {
+    if (request.method === "GET") return json(await deps.signUp());
+    if (request.method !== "POST") return json({ error: "sign-up takes GET or POST" }, 405);
+    if (crossSite(request)) return json({ error: "sign-up is posted from this site or with curl, not from another site" }, 403);
+    const answer = await deps.setSignUpCap(url.searchParams.get("cap"));
+    return answer.refused ? json({ error: answer.refused }, 400) : json(answer);
+  }
+
+  // The deny list: the addresses `revoke` and `invite/revoke` took off, which may not sign
+  // themselves up while sign-up is open; an invitation, or this removal, lifts a denial.
+  if (url.pathname === DENIED_PATH) {
+    if (request.method !== "GET") return json({ error: "sign-up/denied takes GET" }, 405);
+    return json(await deps.deniedSignUps());
+  }
+  if (url.pathname === DENIED_REMOVE_PATH) {
+    if (request.method !== "POST") return json({ error: "sign-up/denied/remove takes POST" }, 405);
+    if (crossSite(request)) {
+      return json({ error: "sign-up/denied/remove is posted from this site or with curl, not from another site" }, 403);
+    }
+    const answer = await deps.allowSignUp(await bodyEmail(request));
+    return answer.refused ? json({ error: answer.refused }, answer.status) : json(answer);
   }
 
   if (url.pathname === "/hosted/invites") {

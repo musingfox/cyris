@@ -37,7 +37,7 @@ import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "
 import { checkIssues } from "./hosted_issues.js";
 import { dailyReadingCopy } from "./hosted_reading_export.js";
 import { CLAUDE, GOOGLE } from "./hosted_identity.js";
-import { claudeClient, claudeLinkStart, claudeShown, createLinkedMail, createSignIn, googleClient, googleLinkStart, loginTurnstile } from "./hosted_login.js";
+import { claudeClient, claudeLinkStart, claudeShown, createLinkedMail, createSignIn, googleClient, googleLinkStart, loginTurnstile, waitlistUrl } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
@@ -52,7 +52,7 @@ import { COUNTED_SOURCES, interfaceCatalogTag } from "./hosted_settings_rules.js
 import { handleSharedSettings } from "./hosted_shared_settings.js";
 import { createSitePage } from "./hosted_site.js";
 import { addNewsletterSource, seedSchedule, seedTenant, startSettings, tenantReport, writeSchedule } from "./hosted_seed.js";
-import { HOSTED_INBOUND_DOMAIN, HOSTED_WORKER_NAME } from "./router.js";
+import { HOSTED_INBOUND_DOMAIN, HOSTED_LANDING_HOST, HOSTED_WORKER_NAME } from "./router.js";
 import { ANALYTICS_TOKEN, workerTraffic } from "./cf_analytics.js";
 import { CATCH_UP, registrySchedule } from "./run_queue.js";
 import { HOSTED_TIMES, planTick } from "./schedule.js";
@@ -396,6 +396,10 @@ const hosted = {
       pendingInvites: () => registry().pendingInvites(),
       inactiveMembers: () => registry().inactiveMembers(),
       revokeInvite: (email) => registry().revokeInvite(email),
+      signUp: () => registry().signUp(),
+      setSignUpCap: (cap) => registry().setSignUpCap(cap),
+      deniedSignUps: () => registry().deniedSignUps(),
+      allowSignUp: (email) => registry().allowSignUp(email),
       revoke: (tenant, email) => registry().revoke(tenant, email),
       members: (tenant) => registry().members(tenant),
       signIn,
@@ -495,9 +499,10 @@ const hosted = {
         // The link's tenant, made now for an address invited with no tenant, is set up before the
         // reader is sent on to it; so is the tenant of a sign-in by Google or Claude alone, so a setup that
         // failed is tried again whichever way the reader comes back (ADR-0103).
+        // A self sign-up's link opened once sign-up is full makes none, and sets nothing up (ADR-0111).
         redeem: async (codeHash, sessionHash, options) => {
           const redeemed = await registry().redeemSignIn(codeHash, sessionHash, options);
-          if (redeemed) await setUpTenant(redeemed);
+          if (redeemed?.tenant) await setUpTenant(redeemed);
           return redeemed;
         },
         identitySignIn: async (identity, sessionHash) => {
@@ -506,6 +511,10 @@ const hosted = {
           return opened;
         },
         signInLink: (codeHash, options) => registry().signInLink(codeHash, options),
+        // Whether sign-up is open and full, and the landing page's waitlist, which /login names
+        // while it is (ADR-0111).
+        signUp: () => registry().signUp(),
+        waitlist: waitlistUrl(env[HOSTED_LANDING_HOST]),
         endSession: (sessionHash) => registry().endSession(sessionHash),
         linkIdentity: (sessionHash, identity) => registry().linkIdentity(sessionHash, identity),
         // The mail that tells an address a Google or a Claude account was newly linked to it, through

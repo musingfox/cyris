@@ -609,6 +609,24 @@ def test_the_waitlist_secrets_are_not_handed_to_a_container_and_are_set_by_hoste
         assert f"put_secret {name} " in hosted_sh
 
 
+def test_the_full_notices_waitlist_link_is_the_landing_pages_own_form() -> None:
+    """While sign-up is full, /login links the landing page's waitlist (ADR-0111).
+
+    The host is the hosted file's var, the landing page's own canonical host, and the section the
+    Worker links is the one the page gives its form; no container is handed the var.
+    """
+    page = (ROOT / "website/index.html").read_text(encoding="utf-8")
+    login = (ROOT / "workers/app/src/hosted_login.js").read_text(encoding="utf-8")
+    router = (ROOT / "workers/app/src/router.js").read_text(encoding="utf-8")
+    [canonical] = re.findall(r'<link rel="canonical" href="([^"]+)">', page)
+    name = json.loads(_js_const(router, "HOSTED_LANDING_HOST"))
+
+    assert _toml("wrangler.hosted.toml")["vars"][name] == urlsplit(canonical).hostname
+    assert 'id="waitlist"' in page
+    assert "`https://${host}/#waitlist`" in login
+    assert name not in _handed()
+
+
 def _js_const(source: str, name: str) -> str:
     [value] = re.findall(rf"^export const {name} = (.+);$", source, re.M)
     return value

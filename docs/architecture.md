@@ -447,7 +447,10 @@ operator's audit log is a table of that registry, `audit_log`, created by `AUDIT
 written before the route acts, kept `AUDIT_KEPT_DAYS` days and exported with the registry in the
 daily backup; no route changes a row, and `/query` reaches only a tenant's own object
 ([ADR-0056](decisions/0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)).
-Workers Logs below is not that record. Each issue's mail has a delivery row in the registry's
+Workers Logs below is not that record. The registry's `sign_up` row is the operator's sign-up cap,
+and `sign_up_denied` each address the operator revoked, which may not sign itself up again until
+it is invited again or removed; a reader's own deletion adds none
+([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). Each issue's mail has a delivery row in the registry's
 `issue_mails`, claimed before the first send, which holds no address and outlives the tenant's
 deletion
 ([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).
@@ -896,7 +899,13 @@ tenant has a SQLite Durable Object for its tables and one for its run container 
 operator's registry is one more (§4, ADR-0030). A reader's tenant is made at their first sign-in,
 from an address the operator invited with no tenant: a random id, its database set up for
 onboarding, and no run while it has no source
-([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). **The registry, never a tenant's own `settings`, is
+([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). **Hosted
+sign-up is capped, not invite-only**: while the operator's sign-up cap, a row of the registry set by
+`POST /hosted/sign-up?cap=N` and never a §5 grade, is above the count of tenants not deleted, an
+address on no list that asks at `/login` is mailed a link marked a self sign-up, and its first
+sign-in makes its tenant the same way, the cap checked again then; 0 or unset closes sign-up, and
+the operator's invitations ignore it
+([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). **The registry, never a tenant's own `settings`, is
 the truth for who is active and when each tenant runs**, because a tenant's run container can
 rewrite its own `settings` (ADR-0032). Every hosted run waits in the registry's run queue, which
 names its period and date when it is queued (ADR-0032). The Worker answers on two custom domains and
@@ -973,7 +982,8 @@ POST /account/cancel       the end of a pending deletion, from the page that sho
                            /login/claude/stopped is the page a callback that stopped before its
                            code was exchanged redirects to (ADR-0105); with the Turnstile pair
                            set, the email form's widget and the verification `POST /login`
-                           makes before it mails a link; the help and legal
+                           makes before it mails a link; /login says so while sign-up is full
+                           and links the landing page's waitlist (ADR-0111); the help and legal
                            pages (their site bar in the session's or `Accept-Language`'s
                            language, with Archive, Settings and Sign out for a live
                            session) and the waitlist

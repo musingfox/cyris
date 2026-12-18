@@ -275,6 +275,17 @@ describe("what the privacy policy states", () => {
     expect(chinese).toContain("我們寄出的每一期也會留下一筆寄送紀錄：是否寄出、若失敗的原因、嘗試次數與時間。其中不含電子郵件地址，也不含郵件內容。");
   });
 
+  it("names the list that keeps a revoked address from signing up again, and that an own deletion adds nothing to it", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("on a list that keeps that address from signing up again by itself");
+    expect(english).toContain("Deleting your own account does not put your address on it.");
+    expect(english).toContain("the list of addresses kept from signing up");
+    expect(chinese).toContain("使該地址無法自行再次註冊");
+    expect(chinese).toContain("不得自行註冊的地址名單");
+  });
+
   it("answers a request within the periods of the Act's Article 13", async () => {
     const html = await (await call("/privacy")).text();
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
@@ -339,7 +350,7 @@ describe("who else receives a reader's data", () => {
       for (const part of fragments(ZH_HANT[key].text)) expect(chinese).toContain(part);
     }
     expect(english).toContain(escape("Nothing else Google returns is kept: not the account's email address, name or picture. It is used only to sign you in."));
-    expect(english).toContain("It is deleted when you unlink it on your settings page, when your address is taken off the invite list, or when your account is deleted");
+    expect(english).toContain("It is deleted when you unlink it on your settings page, when your address is taken off the list of readers, or when your account is deleted");
     expect(english).toContain("Google learns that you signed in to cyris with your Google account.");
     expect(chinese).toContain("Google 傳回的其他資料一概不保存，包括該帳號的電子郵件地址、名稱與頭像。它只用來讓您登入。");
     expect(chinese).toContain("Google 會得知您用您的 Google 帳號登入了 cyris。");

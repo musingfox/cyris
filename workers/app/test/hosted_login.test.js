@@ -5,6 +5,7 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type:
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
+import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { MAIL_ALERT_WINDOW_MS, OPERATOR_WEBHOOK, mailAlertThrottle } from "../src/hosted_alerts.js";
 import WORDING from "../src/hosted_alerts.json" with { type: "json" };
@@ -26,7 +27,7 @@ import {
   SIGN_IN_TTL_MS,
   tokenHash,
 } from "../src/hosted_session.js";
-import { tenantRegistry } from "../src/tenant_registry.js";
+import { TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
@@ -491,6 +492,285 @@ describe("an address the operator invites with no tenant", () => {
     expect(bound.MAIL.sent).toEqual([]);
     // The reader host serves none of them, and the operator host none without Access.
     expect((await call("/hosted/invite", { method: "POST", body: { email: "dee@example.com" } })).status).toBe(403);
+  });
+});
+
+// Sign-up up to the operator's cap (ADR-0111). The file's registry holds three tenants, alpha, bravo
+// and charlie, none deleted, so a cap of 3 is full and one of 4 has one place.
+describe("sign-up up to the operator's cap", () => {
+  const SEEDED = ["alpha", "bravo", "charlie"];
+  const LANDING = "landing.cyris.example";
+  const WAITLIST = `https://${LANDING}/#waitlist`;
+  const escaped = (text) => text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const madeTenants = async () => (await tenantRegistry(env).tenants()).map((row) => row.id).filter((id) => !SEEDED.includes(id));
+  const setCap = (cap) => call(`/hosted/sign-up?cap=${cap}`, { method: "POST", operator: true });
+  const ask = (email) => call("/login", { method: "POST", form: { email } });
+  const open = (mail) => call("/login/confirm", { method: "POST", form: { token: linkToken(mail) } });
+  const mailsTo = (email) => bound.MAIL.sent.filter((mail) => mail.to === email);
+
+  beforeEach(() => {
+    env.CYRIS_HOSTED_LANDING_HOST = LANDING;
+  });
+
+  it("mails an address on no list nothing and records no link while the cap is unset or 0, as before it existed", async () => {
+    for (const cap of [null, 0]) {
+      if (cap !== null) expect((await setCap(cap)).status).toBe(200);
+      const login = await (await call("/login")).text();
+      const stranger = await ask("new@example.com");
+      const member = await ask("ana@example.com");
+
+      expect(login).not.toContain(escaped(EN["sign_in.full_notice"]));
+      expect(login).not.toContain(WAITLIST);
+      expect(await stranger.text()).toBe(await member.text());
+      expect(mailsTo("new@example.com")).toEqual([]);
+      expect(rows("invites").filter((row) => row.email === "new@example.com")).toEqual([]);
+      expect(rows("sign_in_asks").filter((row) => row.email === "new@example.com")).toEqual([]);
+      vi.setSystemTime(new Date(Date.now() + SIGN_IN_GAP_MS + 1000));
+    }
+    expect(mailsTo("ana@example.com")).toHaveLength(2);
+    expect(await madeTenants()).toEqual([]);
+  });
+
+  it("below the cap, mails an address on no list a link marked a self sign-up, puts it on no list, and its first sign-in makes its tenant", async () => {
+    await setCap(4);
+
+    const asked = await ask("New@Example.com");
+    const member = await ask("ana@example.com");
+
+    expect(await asked.text()).toBe(await member.text());
+    const [mail] = mailsTo("new@example.com");
+    expect(mail).toMatchObject({ from: SENDER, subject: "Your cyris sign-in link" });
+    expect(rows("invites").filter((row) => row.email === "new@example.com").map((row) => [row.tenant_id, row.self_sign_up])).toEqual([[null, 1]]);
+    expect(rows("invites").find((row) => row.email === "ana@example.com").self_sign_up).toBe(0);
+    expect(rows("pending_members")).toEqual([]);
+    expect(await (await call("/hosted/invites", { operator: true })).json()).toEqual([]);
+    expect(await madeTenants()).toEqual([]);
+
+    const opened = await open(mail);
+
+    expect(opened.status).toBe(303);
+    expect(opened.headers.get("Location")).toBe("/");
+    const [made] = await madeTenants();
+    expect(made).toMatch(/^[a-z2-7]{12}$/);
+    expect(rows("members").find((row) => row.email === "new@example.com").tenant_id).toBe(made);
+    expect(rows("sessions").find((row) => row.email === "new@example.com").tenant_id).toBe(made);
+    // Set up for onboarding as an invited address's first sign-in is: the seed's hour, no source.
+    const { times } = seedSchedule(SEED, made, HOURS_A_RUN_MAY_START);
+    expect(await tenantRegistry(env).tenant(made)).toMatchObject({ status: "active", digest_times: JSON.stringify(times), timezone: "UTC" });
+    expect(bound.TENANT_DB.getByName(made).query("SELECT count(*) AS n FROM sources").rows[0].n).toBe(0);
+    const latest = await call("/", { session: cookieOf(opened) });
+    expect(latest.headers.get("Location")).toBe("/onboarding");
+    expect(await tenantRegistry(env).signUp()).toEqual({ cap: 4, tenants: 4, open: true, full: true });
+  });
+
+  it("holds a self sign-up to the same cap on asking as any address", async () => {
+    await setCap(4);
+    for (let i = 0; i <= SIGN_IN_ADDRESS_CAP; i++) {
+      await ask("new@example.com");
+      vi.setSystemTime(new Date(Date.now() + SIGN_IN_GAP_MS + 1000));
+    }
+
+    expect(mailsTo("new@example.com")).toHaveLength(SIGN_IN_ADDRESS_CAP);
+  });
+
+  it("at the cap, says on /login that sign-up is full with the waitlist's link, mails a new address nothing, and still mails a member", async () => {
+    await setCap(3);
+
+    const login = await call("/login");
+    const html = await login.text();
+    const stranger = await ask("new@example.com");
+    const member = await ask("ana@example.com");
+
+    expect(login.status).toBe(200);
+    expect(html).toContain(escaped(EN["sign_in.full_notice"]));
+    expect(html).toContain(`<a href="${WAITLIST}">${EN["sign_in.waitlist"]}</a>`);
+    // The form to ask for a link is still there, for a reader who has one.
+    expect(html).toContain('<form method="post" action="/login"');
+    expect([stranger.status, member.status]).toEqual([200, 200]);
+    expect(await stranger.text()).toBe(await member.text());
+    expect(mailsTo("new@example.com")).toEqual([]);
+    expect(mailsTo("ana@example.com")).toHaveLength(1);
+    expect(rows("invites").map((row) => row.email)).toEqual(["ana@example.com"]);
+    // One place more, and the notice is gone.
+    await setCap(4);
+    expect(await (await call("/login")).text()).not.toContain(escaped(EN["sign_in.full_notice"]));
+  });
+
+  it("checks the cap again when a self sign-up's link is opened: one filled meanwhile makes no tenant, spends the link and says sign-up is full", async () => {
+    await setCap(4);
+    await ask("first@example.com");
+    await ask("second@example.com");
+    const [first] = mailsTo("first@example.com");
+    const [second] = mailsTo("second@example.com");
+
+    expect((await open(first)).status).toBe(303);
+    const [made] = await madeTenants();
+    const late = await open(second);
+
+    expect(late.status).toBe(409);
+    expect(cookieOf(late)).toBeUndefined();
+    const html = await late.text();
+    expect(html).toContain(escaped(EN["sign_in.full_title"]));
+    expect(html).toContain(escaped(EN["sign_in.full_link"]));
+    expect(html).toContain(`<a href="${WAITLIST}">`);
+    expect(await madeTenants()).toEqual([made]);
+    expect(rows("members").map((row) => row.email)).not.toContain("second@example.com");
+    expect(rows("sessions").map((row) => row.email)).not.toContain("second@example.com");
+    expect(rows("invites").find((row) => row.email === "second@example.com").used_at).not.toBeNull();
+    // Spent: a place that opens later does not bring the link back.
+    await setCap(10);
+    expect((await open(second)).status).toBe(400);
+    expect(await madeTenants()).toEqual([made]);
+  });
+
+  it("makes no tenant for a self sign-up's link opened after the operator closed sign-up", async () => {
+    await setCap(10);
+    await ask("new@example.com");
+    await setCap(0);
+
+    const late = await open(mailsTo("new@example.com")[0]);
+
+    expect(late.status).toBe(409);
+    expect(await madeTenants()).toEqual([]);
+  });
+
+  it("draws /login as not full, and logs it, when the registry cannot say whether sign-up is full", async () => {
+    await setCap(3);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(TenantRegistry.prototype, "signUp").mockImplementation(() => {
+      throw new Error("registry overloaded");
+    });
+
+    const login = await call("/login");
+    const html = await login.text();
+
+    expect(login.status).toBe(200);
+    expect(html).toContain('<form method="post" action="/login"');
+    expect(html).toContain(escaped(EN["sign_in.intro"]));
+    expect(html).not.toContain(escaped(EN["sign_in.full_notice"]));
+    expect(html).not.toContain(WAITLIST);
+    expect(logged.mock.calls.map((args) => args.join(" ")).join("\n")).toContain("sign-up state not read; /login drawn as not full: registry overloaded");
+  });
+
+  it("names no waitlist link while the Worker names no landing page, and still says sign-up is full", async () => {
+    delete env.CYRIS_HOSTED_LANDING_HOST;
+    await setCap(3);
+
+    const html = await (await call("/login")).text();
+
+    expect(html).toContain(escaped(EN["sign_in.full_notice"]));
+    expect(html).not.toContain("#waitlist");
+  });
+
+  it("lets the operator read and set the cap, each request recorded in the audit log under no tenant before it acts", async () => {
+    const read = await call("/hosted/sign-up", { operator: true });
+    expect(await read.json()).toEqual({ cap: 0, tenants: 3, open: false, full: false });
+
+    const set = await setCap(50);
+    expect(set.status).toBe(200);
+    expect(await set.json()).toEqual({ cap: 50, tenants: 3, open: true, full: false });
+    expect(await (await call("/hosted/sign-up", { operator: true })).json()).toMatchObject({ cap: 50 });
+
+    expect(rows("audit_log").map((row) => [row.identity, row.tenant_id, row.method, row.path])).toEqual([
+      [OPERATOR, null, "GET", "/hosted/sign-up"],
+      [OPERATOR, null, "POST", "/hosted/sign-up?cap=50"],
+      [OPERATOR, null, "GET", "/hosted/sign-up"],
+    ]);
+  });
+
+  it("refuses a cap that is not a whole number, a POST from another site, and any other method, changing nothing", async () => {
+    await setCap(5);
+    for (const cap of ["-1", "abc", "2.5", "", "1e3"]) {
+      const refused = await setCap(cap);
+      expect(refused.status, cap).toBe(400);
+    }
+    const forged = await call("/hosted/sign-up?cap=500", {
+      method: "POST",
+      operator: true,
+      text: "",
+      headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
+    });
+
+    expect(forged.status).toBe(403);
+    expect((await call("/hosted/sign-up", { method: "PUT", operator: true })).status).toBe(405);
+    expect(await tenantRegistry(env).signUp()).toMatchObject({ cap: 5 });
+    // The reader host serves it not, and the operator host not without Access.
+    expect((await call("/hosted/sign-up?cap=9", { method: "POST" })).status).toBe(403);
+    expect(await tenantRegistry(env).signUp()).toMatchObject({ cap: 5 });
+  });
+
+  it("mails no link to an address the operator revoked, answering as for any address, until it is invited again", async () => {
+    await setCap(10);
+    const revoked = await call("/hosted/tenants/alpha/revoke", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+    expect(revoked.status).toBe(200);
+
+    const denied = await ask("ana@example.com");
+    const stranger = await ask("new@example.com");
+
+    expect(await denied.text()).toBe(await stranger.text());
+    expect(mailsTo("ana@example.com")).toEqual([]);
+    expect(mailsTo("new@example.com")).toHaveLength(1);
+    expect(rows("invites").filter((row) => row.email === "ana@example.com")).toEqual([]);
+    expect(await (await call("/hosted/sign-up/denied", { operator: true })).json()).toEqual([
+      { email: "ana@example.com", created_at: "2026-11-20T06:00:00+00:00" },
+    ]);
+
+    const reinvited = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+    expect(reinvited.status).toBe(200);
+    expect(await (await call("/hosted/sign-up/denied", { operator: true })).json()).toEqual([]);
+    vi.setSystemTime(new Date(Date.now() + SIGN_IN_GAP_MS + 1000));
+    await ask("ana@example.com");
+    expect(mailsTo("ana@example.com")).toHaveLength(2);
+  });
+
+  it("lets the operator list the deny list and take an address off it, each request in the audit log under no tenant", async () => {
+    await setCap(10);
+    await call("/hosted/invite", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    await call("/hosted/invite/revoke", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    const before = rows("audit_log").length;
+
+    expect(await (await call("/hosted/sign-up/denied", { operator: true })).json()).toMatchObject([{ email: "dee@example.com" }]);
+    await ask("dee@example.com");
+    expect(mailsTo("dee@example.com")).toHaveLength(1);
+
+    const removed = await call("/hosted/sign-up/denied/remove", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toEqual({ allowed: "dee@example.com" });
+    expect((await call("/hosted/sign-up/denied/remove", { method: "POST", operator: true, body: { email: "dee@example.com" } })).status).toBe(404);
+    expect((await call("/hosted/sign-up/denied/remove", { operator: true })).status).toBe(405);
+    const forged = await call("/hosted/sign-up/denied/remove", {
+      method: "POST",
+      operator: true,
+      text: JSON.stringify({ email: "dee@example.com" }),
+      headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(forged.status).toBe(403);
+    vi.setSystemTime(new Date(Date.now() + SIGN_IN_GAP_MS + 1000));
+    await ask("dee@example.com");
+    expect(mailsTo("dee@example.com")).toHaveLength(2);
+    expect(rows("audit_log").slice(before).map((row) => [row.tenant_id, row.method, row.path])).toEqual([
+      [null, "GET", "/hosted/sign-up/denied"],
+      [null, "POST", "/hosted/sign-up/denied/remove"],
+      [null, "POST", "/hosted/sign-up/denied/remove"],
+      [null, "GET", "/hosted/sign-up/denied/remove"],
+      [null, "POST", "/hosted/sign-up/denied/remove"],
+    ]);
+  });
+
+  it("holds neither of the operator's invite routes to the cap", async () => {
+    await setCap(3);
+
+    const invited = await call("/hosted/invite", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    expect(invited.status).toBe(200);
+    expect((await open(mailsTo("dee@example.com").at(-1))).status).toBe(303);
+    const made = await madeTenants();
+    expect(made).toHaveLength(1);
+    expect(await tenantRegistry(env).signUp()).toMatchObject({ tenants: 4, full: true });
+
+    const toTenant = await call("/hosted/tenants/charlie/invite", { method: "POST", operator: true, body: { email: "cy@example.com" } });
+    expect(toTenant.status).toBe(200);
+    expect((await open(mailsTo("cy@example.com").at(-1))).status).toBe(303);
+    expect(rows("sessions").find((row) => row.email === "cy@example.com").tenant_id).toBe("charlie");
   });
 });
 
@@ -1084,7 +1364,7 @@ describe("the sign-in mail", () => {
     const [tenantInvite, addressInvite, asked] = bound.MAIL.sent;
 
     for (const mail of [tenantInvite, addressInvite]) {
-      expect(mail.subject).toBe("Your invitation to the cyris hosted closed beta");
+      expect(mail.subject).toBe("Your invitation to the cyris hosted beta");
       expect(mail.text).not.toContain("did not ask");
       expect(mail.html).not.toContain("did not ask");
     }
@@ -1095,13 +1375,13 @@ describe("the sign-in mail", () => {
   it("says in an invitation who it is from, what cyris and the beta are, how long the link works and where to get another", () => {
     const mail = signInMail({ to: "dee@example.com", domain: DOMAIN, token: "T".repeat(43), invitation: true });
 
-    expect(mail).toMatchObject({ to: "dee@example.com", replyTo: LEGAL.contacts.support, subject: "Your invitation to the cyris hosted closed beta" });
+    expect(mail).toMatchObject({ to: "dee@example.com", replyTo: LEGAL.contacts.support, subject: "Your invitation to the cyris hosted beta" });
     expect(mail.text.split("\n\n")).toEqual([
-      "You are invited to the cyris hosted closed beta",
+      "You are invited to the cyris hosted beta",
       "cyris reads the newsletters and feeds you give it and makes a digest of them at the hours you choose, its summaries " +
         "written by an AI model. Your votes on its stories teach it what you want more and less of.",
-      "The beta is free, and only an address we have invited can sign in. The service is still being built, so during the " +
-        "beta it may be unstable, and features may be added, changed or removed.",
+      "The beta is free. The service is still being built, so during the beta it may be unstable, and features may be " +
+        "added, changed or removed.",
       "Open this link to sign in:",
       `https://${DOMAIN}/login/confirm#${"T".repeat(43)}`,
       `The link works once, within 3 days. After that, ask for a new one at https://${DOMAIN}/login with the address this mail was sent to.`,
@@ -1167,7 +1447,7 @@ describe("the sign-in mail", () => {
       const mail = signInMessage({ link, domain: DOMAIN, invitation, tag: "zh-Hant" });
 
       expect(mail.html).toMatch(/^<!doctype html><html lang="zh-Hant">/);
-      expect(mail.subject).toBe(invitation ? "你受邀加入 cyris 託管服務的封閉測試版" : "你的 cyris 登入連結");
+      expect(mail.subject).toBe(invitation ? "你受邀加入 cyris 託管服務的測試版" : "你的 cyris 登入連結");
       expect(mail.text).toContain(link);
       expect(mail.text).toContain(invitation ? "3 天" : "15 分鐘");
       expect(mail.text.includes("不用理會")).toBe(!invitation);

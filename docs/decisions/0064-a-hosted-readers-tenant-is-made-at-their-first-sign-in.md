@@ -10,6 +10,8 @@ decision-makers: "the owner"
 
 > Superseded in part by [ADR-0097](0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md) (2026-12-14): the hosted wizard's steps are basics, sources and first issue.
 
+> Superseded in part by [ADR-0111](0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md) (2026-12-18): the operator's invitation is no longer the only thing that makes a tenant; a self sign-up's link, asked for at `/login` below the operator's cap, makes one at its first sign-in in the same way.
+
 ## Context and Problem Statement
 
 A hosted tenant was made by hand: the operator registered an id, seeded it with four of the
