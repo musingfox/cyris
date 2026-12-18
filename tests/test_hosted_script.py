@@ -53,6 +53,8 @@ SECRETS_TYPED = [
     "google-SECRET",
     "clid_01ABcDeFgHiJkLmNoPqRsTuV",
     "claude-SECRET",
+    "0x4AAAAAAA-login-sitekey",
+    "turnstile-login-SECRET",
 ]
 
 # Records its argv, stdin and where it ran, one JSON line per call, and answers as wrangler would.
@@ -833,12 +835,21 @@ def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> 
         # A reader's Continue with Claude (ADR-0105).
         ("CYRIS_HOSTED_CLAUDE_CLIENT_ID", "clid_01ABcDeFgHiJkLmNoPqRsTuV"),
         ("CYRIS_HOSTED_CLAUDE_CLIENT_SECRET", "claude-SECRET"),
+        # The email sign-in form's Turnstile check, on only with both.
+        ("CYRIS_LOGIN_TURNSTILE_SITEKEY", "0x4AAAAAAA-login-sitekey"),
+        ("CYRIS_LOGIN_TURNSTILE_SECRET", "turnstile-login-SECRET"),
     ]
     assert all(
         c["args"][5:] == ["--config", "wrangler.hosted.toml", "--env-file", "/dev/null"]
         for c in puts
     )
-    typed_secrets = ("cf-aig-SECRET", "cf-analytics-SECRET", "google-SECRET", "claude-SECRET")
+    typed_secrets = (
+        "cf-aig-SECRET",
+        "cf-analytics-SECRET",
+        "google-SECRET",
+        "claude-SECRET",
+        "turnstile-login-SECRET",
+    )
     for secret in ("sk-ant-SECRET", "cf-embed-SECRET", OPERATOR_HOOK, *typed_secrets):
         assert not any(secret in " ".join(c["args"]) for c in calls)
         assert secret not in done.stdout + done.stderr
@@ -1950,7 +1961,7 @@ def test_deploy_leaves_the_state_file_as_it_was_but_for_its_mode(repo: Path) -> 
     assert stat.S_IMODE(state.stat().st_mode) == 0o600
 
 
-# The thirteen names `secrets` asks for, in its order, and the value the tests type for each.
+# The fifteen names `secrets` asks for, in its order, and the value the tests type for each.
 ASKED = [
     "CYRIS_ACCESS_TEAM_DOMAIN",
     "CYRIS_ACCESS_AUD",
@@ -1965,6 +1976,8 @@ ASKED = [
     "CYRIS_HOSTED_GOOGLE_CLIENT_SECRET",
     "CYRIS_HOSTED_CLAUDE_CLIENT_ID",
     "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET",
+    "CYRIS_LOGIN_TURNSTILE_SITEKEY",
+    "CYRIS_LOGIN_TURNSTILE_SECRET",
 ]
 VALUES = dict(zip(ASKED, SECRETS_TYPED[2:], strict=True))
 # Always put, never asked: the account.
@@ -2102,6 +2115,19 @@ def test_the_claude_client_is_skipped_by_enter_and_nothing_is_put_for_it(repo: P
     assert set(puts) == set(ASKED + NOT_ASKED) - {
         "CYRIS_HOSTED_CLAUDE_CLIENT_ID",
         "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET",
+    }
+
+
+def test_the_login_turnstile_is_skipped_by_enter_and_nothing_is_put_for_it(repo: Path) -> None:
+    """A Worker whose sign-in form needs no bot check sets neither of its two values."""
+    done, puts, _ = _secrets(
+        repo, _typed_without("CYRIS_LOGIN_TURNSTILE_SITEKEY", "CYRIS_LOGIN_TURNSTILE_SECRET")
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert set(puts) == set(ASKED + NOT_ASKED) - {
+        "CYRIS_LOGIN_TURNSTILE_SITEKEY",
+        "CYRIS_LOGIN_TURNSTILE_SECRET",
     }
 
 

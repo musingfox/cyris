@@ -66,6 +66,7 @@ STATE_KEYS=(
   CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT CYRIS_HOSTED_BACKUP_BUCKET
   CYRIS_HOSTED_READING_BUCKET CYRIS_HOSTED_GOOGLE_CLIENT_ID CYRIS_HOSTED_GOOGLE_CLIENT_SECRET
   CYRIS_HOSTED_CLAUDE_CLIENT_ID CYRIS_HOSTED_CLAUDE_CLIENT_SECRET CYRIS_HOSTED_FLAGSHIP_APP_ID
+  CYRIS_LOGIN_TURNSTILE_SITEKEY CYRIS_LOGIN_TURNSTILE_SECRET
 )
 
 # trim TEXT: TEXT without the whitespace around it.
@@ -662,6 +663,11 @@ case "${1:-}" in
     # app's client authenticates with a client secret, which the Console shows once.
     secret_step CLAUDE_ID CYRIS_HOSTED_CLAUDE_CLIENT_ID "CYRIS_HOSTED_CLAUDE_CLIENT_ID, the Claude OAuth app's client ID (Enter skips it if readers sign in without Claude)" optional_secret
     secret_step CLAUDE_SECRET CYRIS_HOSTED_CLAUDE_CLIENT_SECRET "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET, the same app's client secret (Enter skips it if readers sign in without Claude)" optional_secret
+    # Only the email sign-in form's bot check reads them, and only with both set, so either may be
+    # skipped; docs/hosted-tenants.md has the Turnstile widget they come from. The site key is public
+    # and the secret is the widget's, which the Worker sends to Siteverify.
+    secret_step LOGIN_SITEKEY CYRIS_LOGIN_TURNSTILE_SITEKEY "CYRIS_LOGIN_TURNSTILE_SITEKEY, the sign-in Turnstile widget's site key (Enter skips it if the sign-in form needs no bot check)" optional_secret
+    secret_step LOGIN_TURNSTILE_SECRET CYRIS_LOGIN_TURNSTILE_SECRET "CYRIS_LOGIN_TURNSTILE_SECRET, the same widget's secret (Enter skips it if the sign-in form needs no bot check)" optional_secret
     offer_save
     put_unless_kept CYRIS_ACCESS_TEAM_DOMAIN TEAM_DOMAIN
     put_unless_kept CYRIS_ACCESS_AUD AUD
@@ -692,6 +698,12 @@ case "${1:-}" in
     fi
     if [[ -n "$CLAUDE_SECRET" ]]; then
       put_secret CYRIS_HOSTED_CLAUDE_CLIENT_SECRET "$CLAUDE_SECRET"
+    fi
+    if [[ -n "$LOGIN_SITEKEY" ]]; then
+      put_secret CYRIS_LOGIN_TURNSTILE_SITEKEY "$LOGIN_SITEKEY"
+    fi
+    if [[ -n "$LOGIN_TURNSTILE_SECRET" ]]; then
+      put_secret CYRIS_LOGIN_TURNSTILE_SECRET "$LOGIN_TURNSTILE_SECRET"
     fi
     # The reader and operator hosts are no secret: wrangler.hosted.toml's vars and the deploy's --var
     # set them, beside the routes that attach them (ADR-0033, ADR-0087).
