@@ -905,7 +905,8 @@ sign-up is capped, not invite-only**: while the operator's sign-up cap, a row of
 address on no list that asks at `/login` is mailed a link marked a self sign-up, and its first
 sign-in makes its tenant the same way, the cap checked again then; 0 or unset closes sign-up, and
 the operator's invitations ignore it
-([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). **The registry, never a tenant's own `settings`, is
+([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). The landing page's form is a second way to ask, answering the same whatever the address and falling back to the waitlist when there is no room
+([ADR-0112](decisions/0112-the-landing-form-signs-a-visitor-up-while-there-is-room.md)). **The registry, never a tenant's own `settings`, is
 the truth for who is active and when each tenant runs**, because a tenant's run container can
 rewrite its own `settings` (ADR-0032). Every hosted run waits in the registry's run queue, which
 names its period and date when it is queued (ADR-0032). The Worker answers on two custom domains and
@@ -983,7 +984,9 @@ POST /account/cancel       the end of a pending deletion, from the page that sho
                            code was exchanged redirects to (ADR-0105); with the Turnstile pair
                            set, the email form's widget and the verification `POST /login`
                            makes before it mails a link; /login says so while sign-up is full
-                           and links the landing page's waitlist (ADR-0111); the help and legal
+                           and links the landing page's waitlist (ADR-0111); POST /waitlist,
+                           behind its own widget, signs the visitor up while sign-up has room
+                           and joins the waitlist otherwise (ADR-0112); the help and legal
                            pages (their site bar in the session's or `Accept-Language`'s
                            language, with Archive, Settings and Sign out for a live
                            session) and the waitlist

@@ -45,7 +45,7 @@ Each guide runs top to bottom, so you can also hand it to a coding agent. The Cl
 guide has so far been verified on one account only.
 
 The maintainer also runs a hosted edition as a free beta with a limited number of places; the
-[website](https://readcyris.com/) has its waitlist for when they are taken.
+[website](https://readcyris.com/) signs you up while there are places and has a waitlist for when they are taken.
 
 ## Docs
 

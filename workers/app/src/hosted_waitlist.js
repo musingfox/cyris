@@ -2,8 +2,8 @@
 // from the static landing page (website/index.html) and stored in TenantRegistry (tenant_registry.js).
 // Protected by strict Origin allowlist, IP/daily rate limits, Cloudflare Turnstile Siteverify, and
 // a registry entry cap. A new entry tells the operator through `deps.notify` (hosted_alerts.js's
-// alertOperator, bound in hosted.js), in the background. No workerd-only imports: vitest runs this
-// under Node.
+// alertOperator, bound in hosted.js), in the background. While sign-up is open and not full the same
+// form signs the visitor up instead (ADR-0112). No workerd-only imports: vitest runs this under Node.
 
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
 import { isEmail, normalEmail, tokenHash } from "./hosted_session.js";

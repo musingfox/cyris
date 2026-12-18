@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the landing page's form signs a visitor up while sign-up is open and not
+  full, and joins the waitlist only when there is no room (ADR-0112). `POST /waitlist` answers
+  `{"ok": true, "signed_up": true}` at once whatever the address, mails a sign-in link after the
+  answer, and joins the waitlist if the registry answers "not invited"; closed, full or unwired, it
+  behaves as before. The page's heading, button and links say "Get started", and a signed-up visitor
+  is told to check their inbox for the English sign-in mail. Self sign-up asks now come by this path
+  too, behind the waitlist widget and `WAITLIST_IP_HOURLY_CAP` and `WAITLIST_DAILY_CAP`, and spend
+  the waitlist's daily budget.
 - On a hosted deployment with `CYRIS_HOSTED_CLAUDE_CLIENT_ID` and `CYRIS_HOSTED_CLAUDE_CLIENT_SECRET`
   set (`scripts/hosted.sh secrets`), a reader can sign in with Claude as well as with Google, bound to
   their address through a mailed link the same way (ADR-0105): `Continue with Claude` on `/login` and

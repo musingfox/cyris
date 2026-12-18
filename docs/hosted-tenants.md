@@ -1569,19 +1569,33 @@ asks for a link with the same form. A newcomer's ask is answered with the same p
 and mails nothing. If the registry cannot be read for the sign-up state, `READER_URL/login` is drawn
 without the notice and Workers Logs shows `sign-up state not read; /login drawn as not full`.
 
-**Turn the bot check on before you open sign-up** (*Bot check on the email sign-in form*, step 3).
-The caps on asking hold each address to three links an hour and ten a day, but nothing in them
-bounds how many new addresses one person asks for; the Turnstile check does, since `POST /login`
-runs it before any link is issued, a self sign-up's included. Without it, someone asking in many
-addresses' names makes the Worker mail each of them. Even with it, if Workers Logs or the Email
-Service's usage shows a burst of sign-in mail, close sign-up with `scripts/hosted.sh sign-up 0`
-until it stops.
+A self sign-up's ask comes by two paths (ADR-0112). One is `POST /login`, behind the sign-in
+form's Turnstile check. The other is the landing page's form, `POST /waitlist`: while sign-up is
+open and not full, it answers `{"ok": true, "signed_up": true}` at once whatever the address, and
+after the answer asks the same mailer for a link, joining the waitlist instead if the registry
+answers "not invited". That path is behind the waitlist widget and the waitlist's caps,
+`WAITLIST_IP_HOURLY_CAP` (5 an hour for a client address) and `WAITLIST_DAILY_CAP` (500 a day for
+all), and every attempt counts against them, so a burst of sign-ups can use up the day's budget
+and make `/waitlist` answer `rate_limited` to the waitlist's own visitors. When sign-up is closed
+or full the form joins the waitlist as before and mails nothing. A link held back (one mailed a
+moment ago, a cap on asking) or a mail that failed is logged without the address and does not
+change the form's answer; a failed mail raises the usual mail alert.
+
+**Turn the bot checks on before you open sign-up** (*Bot check on the email sign-in form*, step 3,
+and the waitlist's, *Waitlist*). The caps on asking hold each address to three links an hour and
+ten a day, but nothing in them bounds how many new addresses one person asks for; the Turnstile
+checks do, since `POST /login` and `POST /waitlist` each run theirs before any link is issued, a
+self sign-up's included. Without them, someone asking in many addresses' names makes the Worker
+mail each of them. Even with them, if Workers Logs or the Email Service's usage shows a burst of
+sign-in mail, close sign-up with `scripts/hosted.sh sign-up 0` until it stops.
 
 To check it on the trial: with sign-up closed, check item 5 above. Set the cap to one above
 `tenants`, ask for a link with a new address you can read, and open it: you land on the onboarding
 wizard of a new tenant, and `scripts/hosted.sh sign-up` answers `"full": true`. Then
 `READER_URL/login` shows the full notice and its waitlist link, another new address asking gets no
-mail, and alpha's reader asking still does.
+mail, and alpha's reader asking still does. Do the same from the landing page's form: with room,
+a new address you can read gets the sign-in mail and the form says to check the inbox; when full,
+it says it joined the waitlist, mails nothing, and the waitlist lists the address.
 
 ### Reading how issues are read
 
@@ -2390,7 +2404,9 @@ registration is a KV write that lasts 180 days unless the client is used.
 
 ### Waitlist
 
-The landing page (`website/index.html`, `#waitlist`) accepts hosted waitlist signups and posts cross-origin to the reader host, `https://app.readcyris.com/waitlist` (`POST /waitlist` on `cyris-hosted`). Only the reader host serves it: any other host, the apex `readcyris.com` and the operator host included, answers 404. Until a Turnstile widget is configured, the form stays disabled and shows an unavailable notice.
+The landing page (`website/index.html`, `#waitlist`) starts hosted sign-ups and posts cross-origin to the reader host, `https://app.readcyris.com/waitlist` (`POST /waitlist` on `cyris-hosted`). Only the reader host serves it: any other host, the apex `readcyris.com` and the operator host included, answers 404. Until a Turnstile widget is configured, the form stays disabled and shows an unavailable notice.
+
+The form takes one email address. While sign-up is open and not full (*Opening and closing sign-up*, step 10) the Worker answers `{"ok": true, "signed_up": true}`, mails the address a sign-in link after the answer, and joins the waitlist only if the registry refuses the address as not invited (the cap filled meanwhile, or it is denied). When sign-up is closed or full, or the registry cannot be read, the address joins the waitlist and the answer is `{"ok": true}` (ADR-0112). The answer never depends on the address, so it says nothing about who is a member, invited or denied.
 
 To enable the waitlist:
 
