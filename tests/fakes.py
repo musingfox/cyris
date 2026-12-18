@@ -151,19 +151,20 @@ def seed_d1_settings(d1, *, omit: Iterable[str] = (), **overrides: Any) -> None:
 class FakeLLM:
     """In-memory LLMClient: returns queued response texts, records every call.
 
-    Responses are consumed in order; the last one repeats for extra calls.
+    Responses are consumed in order; the last one repeats for extra calls. An item is the reply
+    text, or an `LLMResponse` to hand back as it is (a reply that was truncated or refused).
     """
 
     def __init__(
         self,
-        responses: str | list[str] = "{}",
+        responses: str | LLMResponse | list[str | LLMResponse] = "{}",
         model: str = "test-model",
         input_tokens: int = 500,
         output_tokens: int = 100,
         error: Exception | None = None,
     ) -> None:
         self.model = model
-        self._responses = [responses] if isinstance(responses, str) else list(responses)
+        self._responses = list(responses) if isinstance(responses, list) else [responses]
         self._input_tokens = input_tokens
         self._output_tokens = output_tokens
         self._error = error
@@ -190,6 +191,8 @@ class FakeLLM:
         if self._error is not None:
             raise self._error
         text = self._responses.pop(0) if len(self._responses) > 1 else self._responses[0]
+        if isinstance(text, LLMResponse):
+            return text
         return LLMResponse(
             text=text,
             input_tokens=self._input_tokens,

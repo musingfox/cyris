@@ -91,4 +91,6 @@ class AnthropicClient:
             output_tokens=message.usage.output_tokens,
             cache_creation_input_tokens=written,
             cache_read_input_tokens=read,
+            truncated=message.stop_reason == "max_tokens",
+            refused=message.stop_reason == "refusal",
         )

@@ -355,6 +355,11 @@ group, and the vote sync turns its posts into one vote on the item's topic.
 for each sand topic. A topic it leaves without a line keeps its first member's excerpt, and falling
 back to it does not make the run degraded, since the stand-in is what the page showed before the
 line was written.
+A reply that will not parse raises `UnusableReplyError` from `complete_json`
+(`service_layer/ports.py`) for every step that reads JSON, and the error names the cause. An
+empty or malformed reply is asked for again, three calls at most. One the provider reports as cut
+off at the output limit or as refused is not, since the same prompt gives the same result; the
+Anthropic adapter is the one that reports either. Only after that does a step fall back.
 
 **The vote order** (`[digest] rank_by_preference`) scores each item as its topic, from the topic's
 own decayed votes and its entity tags' (`domain/topic_rank.py`, `service_layer/topic_order.py`,

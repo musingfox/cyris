@@ -14,6 +14,7 @@ run makes. `None` is the answer for a provider that reports nothing — Gemini's
 measured cost of nothing.
 """
 
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -30,7 +31,17 @@ from cyris.domain.models import (
     TopicVote,
     UsageStats,
 )
-from cyris.service_layer.parse import extract_json
+from cyris.service_layer.parse import Cause, UnusableReplyError, extract_json
+
+logger = logging.getLogger(__name__)
+
+# Calls `complete_json` makes in all for a reply a second call can fix (an empty or malformed one).
+# grade A: a model writes a malformed object about 2 times in 242 calls (run 199, 2026-12-18) and
+# the same call then parsed 240 of 242 times, so a second try nearly always fixes it and a third
+# bounds the extra spend.
+COMPLETE_JSON_MAX_ATTEMPTS = 3
+# How much of each end of an unparseable reply the warning keeps.
+_LOGGED_REPLY_EDGE = 200  # grade A: enough to see the shape of the failure, not a whole reply
 
 
 @dataclass(frozen=True)
@@ -48,6 +59,11 @@ class LLMResponse:
     # 0 from a provider whose response has no such field.
     cache_creation_input_tokens: int = 0
     cache_read_input_tokens: int = 0
+    # Why the text may hold no JSON, as the provider said it: the reply was cut off at the output
+    # limit, or the model declined. False is "not reported", which includes a provider whose
+    # response carries no such field, so it never means the reply is whole.
+    truncated: bool = False
+    refused: bool = False
 
 
 @dataclass(frozen=True)
@@ -318,18 +334,60 @@ async def complete_json(
 
     max_tokens=None lets each adapter default to its provider's output limit —
     thinking tokens count against the cap, so callers should not guess a number.
+
+    A reply that does not parse raises `UnusableReplyError`, which names the cause. An empty or a
+    malformed reply is asked for again, up to `COMPLETE_JSON_MAX_ATTEMPTS` calls in all. A reply
+    the provider reports as cut off at the output limit or as refused is not: the same prompt under
+    the same limit gives the same result, and each call is paid for. Every attempt's spend is added
+    to `usage`. An error from `llm.complete` propagates at once, since the adapters own the
+    transport retries. `extract_json` is not made to salvage a reply: reading only its first
+    object would return one topic of seven and no sign of the six it dropped.
     """
     # Passed only when there is one, so a client that does not know it is called as before.
     extra = {"cache_prefix": cache_prefix} if cache_prefix else {}
-    response = await llm.complete(
-        prompt, system=system, max_tokens=max_tokens, temperature=temperature, **extra
-    )
-    if usage is not None:
-        usage.add(
-            response.input_tokens,
-            response.output_tokens,
-            response.neurons,
-            cache_write_tokens=response.cache_creation_input_tokens,
-            cache_read_tokens=response.cache_read_input_tokens,
+    for attempt in range(1, COMPLETE_JSON_MAX_ATTEMPTS + 1):
+        response = await llm.complete(
+            prompt, system=system, max_tokens=max_tokens, temperature=temperature, **extra
         )
-    return extract_json(response.text)
+        if usage is not None:
+            usage.add(
+                response.input_tokens,
+                response.output_tokens,
+                response.neurons,
+                cache_write_tokens=response.cache_creation_input_tokens,
+                cache_read_tokens=response.cache_read_input_tokens,
+            )
+        try:
+            return extract_json(response.text)
+        except ValueError as parse_error:
+            cause = _unusable_cause(response)
+            text = response.text
+            logger.warning(
+                "Reply is not a JSON object (%s, attempt %d/%d); first %d chars: %r; "
+                "last %d chars: %r",
+                cause,
+                attempt,
+                COMPLETE_JSON_MAX_ATTEMPTS,
+                _LOGGED_REPLY_EDGE,
+                text[:_LOGGED_REPLY_EDGE],
+                _LOGGED_REPLY_EDGE,
+                text[-_LOGGED_REPLY_EDGE:],
+            )
+            if cause in _NOT_RETRIED or attempt == COMPLETE_JSON_MAX_ATTEMPTS:
+                raise UnusableReplyError(cause, attempt) from parse_error
+    raise AssertionError("unreachable: the last attempt returns or raises")
+
+
+# A cause a second call cannot fix: the same prompt and output limit give the same reply.
+_NOT_RETRIED: frozenset[Cause] = frozenset({"refused", "truncated"})
+
+
+def _unusable_cause(response: LLMResponse) -> Cause:
+    """Why a reply holds no JSON object, the provider's word first."""
+    if response.refused:
+        return "refused"
+    if response.truncated:
+        return "truncated"
+    if not response.text.strip():
+        return "empty"
+    return "malformed"
