@@ -488,6 +488,9 @@ const hosted = {
       waitlist: {
         recordAttempt: (ipHash) => registry().recordWaitlistAttempt(ipHash),
         join: (entry) => registry().joinWaitlist(entry),
+        // The landing form signs a visitor up while sign-up has room (ADR-0112).
+        signUp: () => registry().signUp(),
+        signIn,
         notify: (count) => alertOperator(env, WORDING.waitlist_no_tenant, waitlistAlert(count)),
         waitUntil: (promise) => ctx.waitUntil(promise),
       },

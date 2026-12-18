@@ -354,6 +354,111 @@ describe("handleWaitlist validation, CORS, rate limit, and Turnstile", () => {
     await expect(Promise.all(background)).resolves.toBeDefined();
   });
 
+  describe("the form signs a visitor up while sign-up has room (ADR-0112)", () => {
+    const verified = async () =>
+      Response.json({ success: true, action: WAITLIST_TURNSTILE_ACTION, hostname: "cyris.musingfox.com" });
+    const BODY = { email: "Reader@Example.com", note: "hi", language: "zh-Hant", "cf-turnstile-response": "tok" };
+    const run = async (deps, body = BODY) => {
+      const background = [];
+      const join = vi.fn(async () => ({ created: true, count: 3 }));
+      const notify = vi.fn(async () => {});
+      const response = await handleWaitlist(makePost(body), BASE_ENV, {
+        recordAttempt: async () => ({ ok: true }),
+        fetchTurnstile: verified,
+        join,
+        notify,
+        waitUntil: (promise) => background.push(promise),
+        ...deps,
+      });
+      const answered = { status: response.status, body: await response.json() };
+      await Promise.all(background);
+      return { ...answered, join, notify };
+    };
+    const SIGNED_UP = { status: 200, body: { ok: true, signed_up: true } };
+
+    it("answers signed_up and mails the address, with no waitlist row on a sent link", async () => {
+      const signIn = vi.fn(async () => ({ sent: true, tenant: null, expires_at: "x" }));
+      const result = await run({ signUp: async () => ({ open: true, full: false }), signIn });
+      expect({ status: result.status, body: result.body }).toEqual(SIGNED_UP);
+      expect(signIn.mock.calls).toEqual([["reader@example.com"]]);
+      expect(result.join).not.toHaveBeenCalled();
+      expect(result.notify).not.toHaveBeenCalled();
+    });
+
+    it("joins the waitlist as before when the registry answers not invited, the answer unchanged", async () => {
+      const signIn = vi.fn(async () => ({ refused: "not invited" }));
+      const result = await run({ signUp: async () => ({ open: true, full: false }), signIn });
+      expect({ status: result.status, body: result.body }).toEqual(SIGNED_UP);
+      expect(result.join.mock.calls).toEqual([[{ email: "reader@example.com", note: "hi", language: "zh-Hant" }]]);
+      expect(result.notify.mock.calls).toEqual([[3]]);
+    });
+
+    it("answers the same and joins nothing on another refusal or an error, logging no address", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      for (const answer of [{ refused: "a link was sent a moment ago" }, { error: "the sign-in mail was not sent: x" }]) {
+        const result = await run({ signUp: async () => ({ open: true, full: false }), signIn: async () => answer });
+        expect({ status: result.status, body: result.body }).toEqual(SIGNED_UP);
+        expect(result.join).not.toHaveBeenCalled();
+      }
+      for (const signIn of [
+        async () => {
+          throw new Error("mail for reader@example.com failed");
+        },
+      ]) {
+        const result = await run({ signUp: async () => ({ open: true, full: false }), signIn });
+        expect({ status: result.status, body: result.body }).toEqual(SIGNED_UP);
+        expect(result.join).not.toHaveBeenCalled();
+      }
+      expect(log).toHaveBeenCalled();
+      expect(JSON.stringify(log.mock.calls)).not.toContain("example.com");
+    });
+
+    it("keeps today's answers and never mails when sign-up is full or closed", async () => {
+      for (const state of [{ open: true, full: true }, { open: false, full: false }]) {
+        const signIn = vi.fn(async () => ({ sent: true }));
+        const result = await run({ signUp: async () => state, signIn });
+        expect({ status: result.status, body: result.body }).toEqual({ status: 200, body: { ok: true } });
+        expect(signIn).not.toHaveBeenCalled();
+        expect(result.join).toHaveBeenCalledTimes(1);
+        expect(result.notify.mock.calls).toEqual([[3]]);
+      }
+      const refused = await run(
+        { signUp: async () => ({ open: false }), signIn: vi.fn(), join: async () => ({ refused: "waitlist is full", code: "waitlist_full", status: 503 }) },
+      );
+      expect(refused).toMatchObject({ status: 503, body: { code: "waitlist_full" } });
+    });
+
+    it("joins the waitlist when signUp throws or signUp or signIn is absent", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const signIn = vi.fn(async () => ({ sent: true }));
+      const cases = [
+        { signUp: async () => Promise.reject(new Error("registry down")), signIn },
+        { signUp: () => { throw new Error("sync"); }, signIn },
+        { signIn },
+        { signUp: async () => ({ open: true, full: false }) },
+        {},
+      ];
+      for (const deps of cases) {
+        const result = await run(deps);
+        expect({ status: result.status, body: result.body }).toEqual({ status: 200, body: { ok: true } });
+        expect(result.join).toHaveBeenCalledTimes(1);
+      }
+      expect(signIn).not.toHaveBeenCalled();
+    });
+
+    it("mails and joins nothing for a request that fails an earlier check", async () => {
+      const signIn = vi.fn(async () => ({ sent: true }));
+      const open = { signUp: async () => ({ open: true, full: false }), signIn };
+      const failed = await run({ ...open, fetchTurnstile: async () => Response.json({ success: false }) });
+      expect(failed.status).toBe(403);
+      const limited = await run({ ...open, recordAttempt: async () => ({ refused: "too many" }) });
+      expect(limited.status).toBe(429);
+      const bad = await run(open, { ...BODY, email: "nope" });
+      expect(bad.status).toBe(400);
+      expect(signIn).not.toHaveBeenCalled();
+    });
+  });
+
   it("has matching defaults for caps", () => {
     expect(WAITLIST_MAX_ENTRIES).toBe(5000);
     expect(WAITLIST_IP_HOURLY_CAP).toBe(5);

@@ -130,8 +130,13 @@ function respond(body, status, allowOrigin, extraHeaders = {}) {
 }
 
 // `deps`: `{ recordAttempt(ipHash), join({ email, note, language }), fetchTurnstile?, notify?(count),
-// waitUntil?(promise) }`. `notify` tells the operator a new entry arrived; it gets the count only,
-// never the address or the note.
+// waitUntil?(promise), signUp?(), signIn?(email) }`. `notify` tells the operator a new entry arrived;
+// it gets the count only, never the address or the note. `signUp` is the registry's `{open, full}`
+// and `signIn` the /login mailer (ADR-0112): once Turnstile has passed and sign-up is open and not
+// full, the answer is `{ok, signed_up}` and the link is mailed in the background, the waitlist joined
+// instead when the mailer answers `{refused: "not invited"}`. The answer depends on the deployment's
+// sign-up state alone, never on the address, so it reveals nothing about a member, an invitation or
+// a denial (ADR-0111). Without `signUp` and `signIn`, or when `signUp` throws, the form joins the waitlist.
 export async function handleWaitlist(request, env, deps) {
   const allowed = parseAllowedOrigins(env?.CYRIS_WAITLIST_ORIGINS);
   const secret = typeof env?.CYRIS_WAITLIST_TURNSTILE_SECRET === "string"
@@ -211,27 +216,82 @@ export async function handleWaitlist(request, env, deps) {
     return respond({ error: "verification failed", code: "verification_failed" }, 403, allowOrigin);
   }
 
-  const saved = await deps.join({ email, note: noteResult.note, language });
+  const entry = { email, note: noteResult.note, language };
+  if (await signUpOpen(deps)) {
+    background(deps, () => signUpInstead(deps, entry), "sign-up not completed");
+    return respond({ ok: true, signed_up: true }, 200, allowOrigin);
+  }
+
+  const saved = await deps.join(entry);
   if (saved?.refused) {
     return respond({ error: saved.refused, code: saved.code ?? "waitlist_full" }, saved.status ?? 503, allowOrigin);
   }
 
   // A repeat submission is no new entry. WAITLIST_DAILY_CAP bounds the notices a day.
-  if (saved?.created && deps.notify) {
-    // In the background, so a slow Discord never delays the visitor, and nothing it does reaches them.
-    const sent = (async () => {
-      try {
-        await deps.notify(saved.count);
-      } catch (error) {
-        console.log("waitlist notice not sent", { reason: String(error?.message ?? error) });
-      }
-    })();
-    try {
-      deps.waitUntil?.(sent);
-    } catch {
-      // The notice is best effort: a runtime that refuses the promise still answers the visitor.
-    }
-  }
+  if (saved?.created) background(deps, () => notifyOperator(deps, saved.count), "waitlist notice not sent");
 
   return respond({ ok: true }, 200, allowOrigin);
+}
+
+// Whether the form signs the visitor up now: sign-up open and not full, and both the state and the
+// mailer wired. A state that cannot be read is taken as not open, so the form joins the waitlist.
+async function signUpOpen(deps) {
+  if (typeof deps.signUp !== "function" || typeof deps.signIn !== "function") return false;
+  try {
+    const state = await deps.signUp();
+    return Boolean(state?.open) && !state?.full;
+  } catch (error) {
+    console.error("sign-up state not read; the form joins the waitlist:", String(error?.message ?? error));
+    return false;
+  }
+}
+
+// Runs `work()` after the answer, through `deps.waitUntil` when there is one, so a slow mail never
+// delays the visitor and nothing it does reaches them. Nothing it logs names the address.
+function background(deps, work, failure) {
+  const guarded = (async () => {
+    try {
+      await work();
+    } catch (error) {
+      console.log(failure, { reason: String(error?.message ?? error) });
+    }
+  })();
+  try {
+    deps.waitUntil?.(guarded);
+  } catch {
+    // Best effort: a runtime that refuses the promise still answers the visitor.
+  }
+}
+
+// The background half of a sign-up: mail the link; when the registry answers "not invited" (the cap
+// filled meanwhile, or the address is denied) put the visitor on the waitlist as the form always did.
+// Any other refusal is a link mailed lately or a cap on asking, and an error is the mailer's: both
+// are logged without the address, and nothing else happens.
+async function signUpInstead(deps, entry) {
+  let answer;
+  try {
+    answer = await deps.signIn(entry.email);
+  } catch (error) {
+    // The class of failure only: a message may carry what the address was asked with.
+    console.log("sign-up from the landing form not mailed", { reason: String(error?.name ?? "Error") });
+    return;
+  }
+  if (answer?.refused === "not invited") {
+    const saved = await deps.join(entry);
+    // Already in the background, so the notice is awaited here rather than handed on.
+    if (saved?.created) await notifyOperator(deps, saved.count);
+  } else if (answer?.refused || answer?.error) {
+    console.log("sign-up from the landing form not mailed", { reason: answer.refused ? "refused" : "error" });
+  }
+}
+
+// Tells the operator a new entry arrived, if the deployment can. A repeat submission is no new entry;
+// WAITLIST_DAILY_CAP bounds the notices a day. A failure is logged, never raised.
+async function notifyOperator(deps, count) {
+  if (!deps.notify) return;
+  try {
+    await deps.notify(count);
+  } catch (error) {
+    console.log("waitlist notice not sent", { reason: String(error?.message ?? error) });
+  }
 }
