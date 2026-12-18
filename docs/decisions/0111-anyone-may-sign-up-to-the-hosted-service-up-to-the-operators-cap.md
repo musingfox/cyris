@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # Anyone may sign up to the hosted service, up to a cap the operator sets
 
+> Superseded in part by [ADR-0112](0112-the-landing-form-signs-a-visitor-up-while-there-is-room.md) (2026-12-18): the landing page's form is a second path to a self sign-up, behind the waitlist widget and its caps, not only `POST /login` behind the sign-in check.
+
 ## Context and Problem Statement
 
 Until now only an address the operator invited could sign in to the hosted service
