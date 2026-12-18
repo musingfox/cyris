@@ -19,6 +19,8 @@
 //   GET  /hosted/dashboard                                  a read-only page of every tenant, the pending
 //                                                           invitations, the waitlist and the Worker's traffic (hosted_dashboard.js)
 //   POST /hosted/backup                                     today's backup, now (hosted_backup.js)
+//   GET  /hosted/inactive                                   the readers past inactive_months without a sign-in, and those
+//                                                           within inactive_reminder_days of it (hosted_inactive.js)
 //   GET  /hosted/waitlist                                   hosted waitlist entries in signup order
 //   POST /hosted/waitlist/remove {"email": E}               remove an address from the waitlist
 //   POST /hosted/invite {"email": E}                        invite E with no tenant: its first sign-in makes one
@@ -175,8 +177,9 @@ const METHOD = {
 // nothing and is left to Access.
 
 // The operator routes that reach every tenant at once, which the audit log records under no one
-// tenant: every tenant's spend, the dashboard, and the backup, which reads every tenant's database.
-const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/dashboard", "/hosted/backup"]);
+// tenant: every tenant's spend, the dashboard, the backup, which reads every tenant's database, and
+// the inactive readers, whose addresses and tenants it lists.
+const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/dashboard", "/hosted/backup", "/hosted/inactive"]);
 
 // What a run the registry would not queue is answered with: an issue already queued or running,
 // or a tenant no longer active, is a conflict; a tenant at its daily cap is told to wait.
@@ -527,6 +530,13 @@ async function operatorRoute(request, url, env, deps) {
     const month = url.searchParams.get("month");
     if (month !== null && !MONTH.test(month)) return json({ error: `month is YYYY-MM, not ${month}` }, 400);
     return json(await deps.spend(month ?? undefined));
+  }
+
+  // The readers whose last sign-in the privacy policy's inactivity promise reaches: it only lists,
+  // sends nothing and deletes nothing.
+  if (url.pathname === "/hosted/inactive") {
+    if (request.method !== "GET") return json({ error: "inactive takes GET" }, 405);
+    return json(await deps.inactiveMembers());
   }
 
   // The operator's overview page, from the registry and Cloudflare's analytics of this Worker: no

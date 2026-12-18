@@ -27,6 +27,7 @@ import { AUDIT_DAY_MS, AUDIT_KEPT_DAYS, AUDIT_SCHEMA, auditLog, recordAccess } f
 import LEGAL from "./hosted_legal.json";
 import RESERVED_IDS from "./hosted_reserved_ids.json";
 import { SHORT_RETENTION } from "./hosted_identity.js";
+import { inactiveMembers, signInDate } from "./hosted_inactive.js";
 import { dumpObject } from "./sqlite_dump.js";
 import {
   ACCOUNT_DELETE,
@@ -245,7 +246,9 @@ ${AUDIT_SCHEMA}`;
 const DELETION_COLUMNS = ["deletion_requested_at", "deletion_due_at", "status_before_deletion", "deletion_reminded_at"];
 
 // The columns a registry created before them lacks, added in place: each is additive and has a
-// default, so a check of the table's own columns is the whole migration (ADR-0032).
+// default, so a check of the table's own columns is the whole migration (ADR-0032). An entry may
+// name a fourth element, a function of the registry's SQL and the start's time that runs once,
+// right after its column is added and never again.
 const ADDED_COLUMNS = [
   ["tenants", "timezone", "TEXT"],
   ["tenants", "daily_run_cap", `INTEGER NOT NULL DEFAULT ${DEFAULT_DAILY_RUN_CAP}`],
@@ -257,6 +260,15 @@ const ADDED_COLUMNS = [
   ["runs", "retry_of", "INTEGER"],
   // Only a token made after ADR-0076 manages sources: a row from before it keeps the default 0.
   ["mcp_tokens", "manages_sources", "INTEGER NOT NULL DEFAULT 0"],
+  // The UTC date, YYYY-MM-DD, of the member's last sign-in (`#openSession`); null until one. No default,
+  // since a fixed date would stamp every later invitation too: the members there already are
+  // stamped with the day the column is added, when the policy's count of inactive months starts.
+  [
+    "members",
+    "last_sign_in_on",
+    "TEXT",
+    (sql, now) => sql.exec("UPDATE members SET last_sign_in_on = ?", signInDate(now)),
+  ],
 ];
 
 const TENANT_COLUMNS =
@@ -350,9 +362,11 @@ export class TenantRegistry extends DurableObject {
     super(ctx, env);
     // Every statement is CREATE ... IF NOT EXISTS, so this is a no-op on every start but the first.
     ctx.storage.sql.exec(REGISTRY_SCHEMA);
-    for (const [table, column, type] of ADDED_COLUMNS) {
+    for (const [table, column, type, once] of ADDED_COLUMNS) {
       const columns = ctx.storage.sql.exec(`PRAGMA table_info(${table})`).toArray().map((row) => row.name);
-      if (!columns.includes(column)) ctx.storage.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      if (columns.includes(column)) continue;
+      ctx.storage.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      if (once) once(ctx.storage.sql, new Date());
     }
     // A waitlist entry is deleted once its address is invited or signs up (the privacy policy's
     // retention). Rows left by a registry from before that: removed here, and a no-op once none match.
@@ -1055,6 +1069,16 @@ export class TenantRegistry extends DurableObject {
     return rows.toArray().map((row) => ({ ...row }));
   }
 
+  // The members the privacy policy's inactivity promise reaches (hosted_inactive.js): those more than
+  // `inactive_months` past their last sign-in, and those within `inactive_reminder_days` of it, each
+  // with its tenant and date. It only lists.
+  inactiveMembers({ now = new Date() } = {}) {
+    const rows = this.ctx.storage.sql
+      .exec("SELECT m.email, m.tenant_id, m.created_at, m.last_sign_in_on FROM members m JOIN tenants t ON t.id = m.tenant_id")
+      .toArray();
+    return inactiveMembers(rows, now);
+  }
+
   // Records a sign-in link for `email`, keyed by `codeHash`, the SHA-256 of a token only the mail
   // will carry, and answers `{tenant, expires_at}`: the tenant the link opens, from the invite
   // list, or null for an address invited with no tenant, whose link makes one (`redeemSignIn`). An
@@ -1257,6 +1281,9 @@ export class TenantRegistry extends DurableObject {
     const sql = this.ctx.storage.sql;
     // Whatever path the sign-in took, a reader who signs in has no waitlist entry.
     sql.exec("DELETE FROM waitlist WHERE email = ?", email);
+    // The one write of a member's last sign-in: a mailed link, an invitation's first, Google and
+    // Claude all open their session here, and nothing else does.
+    sql.exec("UPDATE members SET last_sign_in_on = ? WHERE email = ?", signInDate(now), email);
     sql.exec("DELETE FROM sessions WHERE expires_at <= ?", stamp(now));
     const expires = after(now, SESSION_TTL_MS);
     sql.exec(

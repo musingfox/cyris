@@ -392,6 +392,7 @@ const hosted = {
       invite: (tenant, email) => registry().invite(tenant, email),
       inviteAddress: (email) => registry().inviteAddress(email),
       pendingInvites: () => registry().pendingInvites(),
+      inactiveMembers: () => registry().inactiveMembers(),
       revokeInvite: (email) => registry().revokeInvite(email),
       revoke: (tenant, email) => registry().revoke(tenant, email),
       members: (tenant) => registry().members(tenant),
