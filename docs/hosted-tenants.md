@@ -1251,8 +1251,10 @@ the address, and the link or code, their Inbox shows (step 10, *The reader's inb
 ## 10. Invite a reader and check the sign-in
 
 Only the operator puts an address on a tenant's invite list. An address belongs to one tenant,
-and a tenant has one reader, so its list holds one address (ADR-0060). Invite an address you can
-read, from step 0's external inbox:
+and a tenant has one reader, so its list holds one address (ADR-0060). While sign-up is open, a
+newcomer can also sign up at `READER_URL/login` without an invitation, up to a cap you set
+(*Opening and closing sign-up*, below; ADR-0111); until you set one, only an invited address signs
+in. Invite an address you can read, from step 0's external inbox:
 
 ```bash
 scripts/hosted.sh invite alpha reader@example.net
@@ -1354,9 +1356,8 @@ answering as the tenant's invite does, with a `tenant_id` of `null`.
 
 Both invite routes mail the invitation, which is worded apart from the link a reader asks for at
 `READER_URL/login` (`workers/app/src/hosted_sign_in_mail.js`). Its subject is `sign_in.invite_subject`
-of `src/cyris/locales/en.json`. It says it comes from the cyris hosted closed beta, what cyris does,
-that the beta is free and invite-only and may be unstable while features change (as `terms.beta`
-says), then gives the Sign in button and its link, says the link works once within 3 days and
+of `src/cyris/locales/en.json`. It says it comes from the cyris hosted beta, what cyris does,
+that the beta is free and may be unstable while features change (as `terms.beta` says), then gives the Sign in button and its link, says the link works once within 3 days and
 that a new one is asked for at `READER_URL/login` with the same address, and ends with links to
 `/help`, `/privacy` and `/terms`. It has no line telling the reader to ignore a mail they did not
 ask for. A reader's own ask keeps the sign-in mail's words. Each mail is sent as a plain-text part
@@ -1389,7 +1390,7 @@ makes none. While the tenant has no source, it waits for onboarding: the tick po
 Then check each of these, and keep the result:
 
 1. The invitation reaches the external inbox, which is not a verified address of the account.
-   Look in its spam folder too. Its subject is `Your invitation to the cyris hosted closed beta`,
+   Look in its spam folder too. Its subject is `Your invitation to the cyris hosted beta`,
    and the mail shows a Sign in button, in the inbox's light or dark look, with the same words as
    its plain-text part. Its link is `READER_URL/login/confirm#<token>`; the token after
    `#` never reaches the Worker.
@@ -1410,7 +1411,8 @@ Then check each of these, and keep the result:
    - on the archive at `/issues`: each row's Digest and All articles, and the headline card's;
    - on the settings page: the brand and Archive (`/issues`) and the tab's icon.
    Then sign in as bravo's reader in another browser: the same URLs show bravo's own pages.
-5. `READER_URL/login` with an address that is on no list answers as it does for a listed one,
+5. With sign-up closed (`scripts/hosted.sh sign-up` answers `"open": false`),
+   `READER_URL/login` with an address that is on no list answers as it does for a listed one,
    and no mail arrives.
 6. In Workers Logs, open the invocation record of one request for alpha's `/` *(label unverified)*.
    Note whether it shows the request's `Cookie` header. Cloudflare's documentation does not
@@ -1501,6 +1503,60 @@ cannot be written leaves the page as it was, with no `cyris-view` tag, and the p
 nothing. To check a trial tenant, open its latest issue as its reader, close the tab, and read
 the report: `reading_views` lists one row. *Unverified in a browser:* that Chrome, Firefox and
 Safari each deliver the beacon from a sandboxed page, which needs a deployed hosted Worker.
+
+### Opening and closing sign-up
+
+Sign-up lets an address on no list sign up at `READER_URL/login` on its own, up to a cap on
+tenants you set ([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)).
+The cap is operator state in the registry, like a tenant's AI allowance: set at runtime, with no
+deploy, and no reader sees or sets it. Unset or 0, sign-up is closed and every sign-in is as above:
+only an invited address signs in. Read it:
+
+```bash
+scripts/hosted.sh sign-up
+```
+
+This runs `GET /hosted/sign-up` and answers `{"cap": 0, "tenants": 3, "open": false, "full":
+false}`: `tenants` is every tenant that is not deleted, however it was made, paused and pending
+deletions included, `open` whether the cap is above 0, and `full` whether it is open and `tenants`
+has reached it. Open sign-up for 50 readers, raise it to 100 later, or close it:
+
+```bash
+scripts/hosted.sh sign-up 50
+scripts/hosted.sh sign-up 100
+scripts/hosted.sh sign-up 0
+```
+
+Each runs `POST /hosted/sign-up?cap=N` and answers the same object after the change. A cap that is
+not a whole number is refused 400 and changes nothing. A cap below the tenants you hold deletes
+none; it only stops new sign-ups. Both requests, the read too, are in the audit log with no tenant,
+written before the route acts (`scripts/hosted.sh audit <any tenant>` lists them with the other
+routes that reach every tenant).
+
+While sign-up is open and below the cap, an address on no list that asks at `READER_URL/login` is
+mailed the ordinary sign-in link, held to the same caps on asking as any address. The address goes
+on no list: `scripts/hosted.sh invites` and the dashboard's invitations still list only your own,
+and the link is marked a self sign-up in the registry's `invites.self_sign_up`. Its first sign-in
+makes the reader's tenant as an invitation's does (a random id, onboarding). The cap is checked
+again at that moment: if it filled since, or you closed sign-up, the link is spent, no tenant is
+made, and the page says sign-up is full and links the waitlist. Your invitations, by either invite
+route, ignore the cap, and always make their tenant.
+
+At the cap, `READER_URL/login` says new sign-ups are full and links the landing page's waitlist,
+`https://CYRIS_HOSTED_LANDING_HOST/#waitlist` (`wrangler.hosted.toml`'s vars), and a member still
+asks for a link with the same form. A newcomer's ask is answered with the same page as any other,
+and mails nothing.
+
+Asks for new addresses are bounded only per address (three links an hour, ten a day) until the
+sign-in form gets Turnstile, so someone asking in many addresses' names can make the Worker mail
+each of them. If Workers Logs or the Email Service's usage shows a burst of sign-in mail, close
+sign-up with `scripts/hosted.sh sign-up 0` until it stops.
+
+To check it on the trial: with sign-up closed, check item 5 above. Set the cap to one above
+`tenants`, ask for a link with a new address you can read, and open it: you land on the onboarding
+wizard of a new tenant, and `scripts/hosted.sh sign-up` answers `"full": true`. Then
+`READER_URL/login` shows the full notice and its waitlist link, another new address asking gets no
+mail, and alpha's reader asking still does.
 
 ### Reading how issues are read
 
@@ -2338,10 +2394,12 @@ To enable the waitlist:
    ```
 
    An invite removes the address's entry itself: `invite`, `inviteAddress` and a reader's first
-   sign-in (by any link) each delete it, `joinWaitlist` stores no entry for an address already in `members` or `pending_members` (it answers as a repeat submission, so nothing shows who is a member), and when the registry starts it deletes the entries of every address
+   sign-in (by any link, a self sign-up's included) each delete it, `joinWaitlist` stores no entry for an address already in `members` or `pending_members` (it answers as a repeat submission, so nothing shows who is a member), and when the registry starts it deletes the entries of every address
    already in `members` or `pending_members`. So you never remove an invited row by hand. The
    privacy policy says an entry never invited is kept until 30 days after the hosted service opens
-   to the public (owner, 2026-12-11), with no date promised for the opening. Nothing purges them
+   to the public (owner, 2026-12-11), with no date promised for the opening. Whether sign-up up to
+   a cap (*Opening and closing sign-up*, step 10) is that opening is the owner's call, not yet made
+   (ADR-0111); until it is, treat it as not. Nothing purges them
    on a date: 30 days after the public opening, delete every remaining entry yourself, with
    `scripts/hosted.sh waitlist remove <address>` (the `removeWaitlist` route) for each address
    `scripts/hosted.sh waitlist` lists.

@@ -36,7 +36,11 @@ export const INVITE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 // stranger asking in a reader's name holds that reader until an hour after the asking stops, or,
 // past ten in a day, until those asks are a day old. The cost of a flood is at most ten mails a
 // day per tenant: for every tenant of a 100-tenant beta held for a month, 30,000 mails, about
-// ten dollars past Workers Paid's included 3,000.
+// ten dollars past Workers Paid's included 3,000. That bound is per tenant. An ask for an address
+// on no list while sign-up is open (ADR-0111) has no tenant: it is held per address alone, three
+// an hour and ten a day for that address, so nothing here bounds how many new addresses one
+// stranger asks for, and each is mailed, up to the Email Service's own quota. The operator closes
+// sign-up to stop such a flood; Turnstile on the form, a separate change, is to bound it.
 // grade A: no one asking at /login can spend more than a tenant's share of the operator's Email
 // Service quota, or hold another tenant's reader out at all (ADR-0060).
 export const SIGN_IN_ADDRESS_CAP = 3;
