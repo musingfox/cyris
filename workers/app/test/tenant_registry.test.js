@@ -90,6 +90,7 @@ describe("the registry's sign-in", () => {
         created_at: STAMP,
         expires_at: "2026-11-18T06:15:00+00:00",
         used_at: null,
+        self_sign_up: 0,
       },
     ]);
   });
@@ -628,6 +629,122 @@ CREATE INDEX IF NOT EXISTS idx_inbound_addresses_tenant ON inbound_addresses(ten
 CREATE TABLE IF NOT EXISTS spend_rollup (tenant_id TEXT NOT NULL, month TEXT NOT NULL, cost_usd REAL NOT NULL DEFAULT 0, runs INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY (tenant_id, month));
 `;
 
+// Sign-up up to the operator's cap (ADR-0111).
+describe("the registry's sign-up", () => {
+  const rows = (registry, table) => registry.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray();
+  const ids = (...list) => () => list.shift();
+
+  function registryWith(...tenants) {
+    const registry = registryObject();
+    for (const tenant of tenants) registry.register(tenant, { now: AT });
+    return registry;
+  }
+
+  it("is closed with no cap set, and counts every tenant that is not deleted, however it was made", () => {
+    const registry = registryWith("alpha", "bravo", "charlie");
+    registry.register("bravo", { status: "paused", now: AT });
+
+    expect(registry.signUp()).toEqual({ cap: 0, tenants: 3, open: false, full: false });
+    registry.deleteTenant("charlie", { now: AT });
+    expect(registry.signUp()).toEqual({ cap: 0, tenants: 2, open: false, full: false });
+    expect(registry.setSignUpCap("2", { now: AT })).toEqual({ cap: 2, tenants: 2, open: true, full: true });
+    expect(registry.setSignUpCap(3, { now: AT })).toEqual({ cap: 3, tenants: 2, open: true, full: false });
+    expect(rows(registry, "sign_up")).toEqual([{ id: 1, cap: 3, updated_at: STAMP }]);
+    expect(registry.setSignUpCap("0", { now: later(1000) })).toEqual({ cap: 0, tenants: 2, open: false, full: false });
+    expect(rows(registry, "sign_up")).toEqual([{ id: 1, cap: 0, updated_at: "2026-11-18T06:00:01+00:00" }]);
+  });
+
+  it("refuses a cap that is not a whole number, writing nothing", () => {
+    const registry = registryWith("alpha");
+    for (const raw of [undefined, null, "", "-1", "1.5", "abc", "1e3", " ", "1234567890"]) {
+      expect(registry.setSignUpCap(raw).refused, String(raw)).toMatch(/whole number/);
+    }
+    expect(rows(registry, "sign_up")).toEqual([]);
+  });
+
+  it("issues an address on no list no link while sign-up is closed or full, and a self sign-up's link below the cap", () => {
+    const registry = registryWith("alpha");
+
+    expect(registry.issueSignIn("new@example.com", "h-closed", { now: AT })).toEqual({ refused: "not invited" });
+    registry.setSignUpCap(1);
+    expect(registry.issueSignIn("new@example.com", "h-full", { now: AT })).toEqual({ refused: "not invited" });
+    expect(rows(registry, "invites")).toEqual([]);
+    expect(rows(registry, "sign_in_asks")).toEqual([]);
+
+    registry.setSignUpCap(2);
+    expect(registry.issueSignIn("New@Example.com", "h-new", { now: AT })).toEqual({
+      tenant: null,
+      expires_at: "2026-11-18T06:15:00+00:00",
+      self_sign_up: true,
+    });
+    expect(rows(registry, "invites")).toMatchObject([{ code: "h-new", email: "new@example.com", tenant_id: null, self_sign_up: 1 }]);
+    expect(rows(registry, "pending_members")).toEqual([]);
+    expect(registry.pendingInvites()).toEqual([]);
+    expect(registry.issueSignIn("not an address", "h-bad", { now: later(SIGN_IN_GAP_MS + 1000) })).toEqual({ refused: "not invited" });
+  });
+
+  it("makes the tenant at a self sign-up's first sign-in, and opens that one tenant from every link of the address after", () => {
+    const registry = registryWith("alpha");
+    registry.setSignUpCap(3);
+    registry.issueSignIn("new@example.com", "h-1", { now: AT });
+    registry.issueSignIn("new@example.com", "h-2", { now: later(SIGN_IN_GAP_MS + 1000) });
+
+    expect(registry.redeemSignIn("h-1", "s-1", { now: later(SIGN_IN_GAP_MS + 2000), newId: ids("newtenant234") })).toMatchObject({
+      tenant: "newtenant234",
+      created: true,
+    });
+    expect(registry.redeemSignIn("h-2", "s-2", { now: later(SIGN_IN_GAP_MS + 3000), newId: ids("othertenant2") })).toEqual({
+      tenant: "newtenant234",
+      expires_at: expect.any(String),
+    });
+    expect(registry.members("newtenant234", { now: AT }).map((row) => row.email)).toEqual(["new@example.com"]);
+    expect(registry.inboundAddress("newtenant234")).not.toBeNull();
+    expect(registry.signUp()).toMatchObject({ tenants: 2, full: false });
+  });
+
+  it("spends a self sign-up's link and makes nothing when sign-up filled or closed before it was opened", () => {
+    const registry = registryWith("alpha");
+    registry.setSignUpCap(2);
+    registry.issueSignIn("new@example.com", "h-new", { now: AT });
+    registry.register("bravo", { now: AT });
+
+    expect(registry.redeemSignIn("h-new", "s-new", { now: later(1000), newId: ids("newtenant234") })).toEqual({ full: true });
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha", "bravo"]);
+    expect(rows(registry, "members")).toEqual([]);
+    expect(rows(registry, "sessions")).toEqual([]);
+    expect(rows(registry, "invites")[0].used_at).not.toBeNull();
+    registry.setSignUpCap(10);
+    expect(registry.redeemSignIn("h-new", "s-new", { now: later(2000), newId: ids("newtenant234") })).toBeNull();
+
+    registry.issueSignIn("late@example.com", "h-late", { now: later(3000) });
+    registry.setSignUpCap(0);
+    expect(registry.redeemSignIn("h-late", "s-late", { now: later(4000), newId: ids("latetenant23") })).toEqual({ full: true });
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha", "bravo"]);
+  });
+
+  it("lets the operator's invitation of a self sign-up's address since make its tenant at its first sign-in, whatever the cap", () => {
+    const registry = registryWith("alpha");
+    registry.setSignUpCap(2);
+    registry.issueSignIn("new@example.com", "h-new", { now: AT });
+    registry.setSignUpCap(0);
+    registry.inviteAddress("new@example.com", { now: AT });
+
+    expect(registry.redeemSignIn("h-new", "s-new", { now: later(1000), newId: ids("newtenant234") })).toMatchObject({ tenant: "newtenant234", created: true });
+    expect(registry.pendingInvites()).toEqual([]);
+  });
+
+  it("holds none of the operator's invitations to the cap", () => {
+    const registry = registryWith("alpha");
+    registry.setSignUpCap(1);
+    registry.inviteAddress("dee@example.com", { now: AT });
+
+    expect(registry.issueSignIn("dee@example.com", "h-dee", { now: AT, invitation: true })).toMatchObject({ tenant: null });
+    expect(rows(registry, "invites")[0].self_sign_up).toBe(0);
+    expect(registry.redeemSignIn("h-dee", "s-dee", { now: later(1000), newId: ids("deetenant234") })).toMatchObject({ created: true });
+    expect(registry.signUp()).toEqual({ cap: 1, tenants: 2, open: true, full: true });
+  });
+});
+
 describe("the registry's schema on a registry an earlier version created", () => {
   // The object's own `_cf_*` tables and SQLite's are not the registry's.
   const tables = (sql) =>
@@ -696,7 +813,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "identities", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "identities", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "sign_up", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
