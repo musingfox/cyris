@@ -8,6 +8,8 @@ decision-makers: "the owner"
 
 > Amended by [ADR-0067](0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md) (proposed, 2026-12-05): the operator's revoke of a tenant's reader also revokes the tenant's MCP token, which was handed to that reader, so the next reader invited does not inherit it.
 
+> Superseded in part by [ADR-0111](0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md) (2026-12-18): an address on no list may sign up at `/login` while the operator's sign-up cap has room, so a tenant's reader is no longer always an address the operator invited. One reader per tenant, the form token and the caps on asking still stand.
+
 ## Context and Problem Statement
 
 [ADR-0028](0028-one-sqlite-durable-object-per-hosted-tenant.md) named a tenant as one reader
