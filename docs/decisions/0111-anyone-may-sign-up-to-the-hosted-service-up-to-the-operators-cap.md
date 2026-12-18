@@ -73,7 +73,10 @@ same caps on asking as an invited address with no tenant (`SIGN_IN_ADDRESS_CAP` 
 and the link is mailed in the ordinary sign-in mail. The address goes on no list:
 `pending_members` stays the operator's invitations alone, so `GET /hosted/invites`, the dashboard,
 and the cap's exemption for invitations are unchanged. At the cap, or closed, the ask is refused as
-an unlisted address always was. The answer to `POST /login` is one page in every case.
+an unlisted address always was. The answer to `POST /login` is one page in every case. With the
+sign-in form's Turnstile check on, an ask that does not pass it issues no link before any of this
+is asked, so the check is what bounds how many new addresses a stranger can have mailed; the
+operator turns it on before opening sign-up.
 
 **Signing in.** A self sign-up's link makes the tenant at its first sign-in as an invited address's
 does (`#bindInvited`, a random id, onboarding). The cap is checked again in the transaction that
@@ -117,9 +120,12 @@ a reader by address; nothing else makes a tenant").
 * Bad, because a newcomer whose link was mailed below the cap can find it spent for nothing, if
   others signed in first. The page says so and links the waitlist.
 * Bad, because asks for new addresses are no longer bounded per tenant: they have no tenant. Each
-  address is held to three links an hour and ten a day, but a stranger asking for many addresses
-  makes the Worker mail each of them, up to the Email Service's quota. A separate change puts
-  Turnstile on the form; until then that is the only bound.
+  address is held to three links an hour and ten a day; what bounds a stranger asking for many
+  addresses is the sign-in form's Turnstile check (`loginTurnstile`,
+  `workers/app/src/hosted_login.js`), which `POST /login` runs before any link is issued, a self
+  sign-up's included. It is on only once the operator sets its two values, so the operator turns it
+  on before opening sign-up; without it, each address asked for is mailed, up to the Email
+  Service's quota.
 * Neutral, because a paused or pending-deletion tenant counts against the cap, as it still holds a
   reader; only a deleted one frees its place.
 

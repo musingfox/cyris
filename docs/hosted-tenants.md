@@ -621,6 +621,9 @@ The privacy policy's sentences on the sign-in pages and the cloud host say this 
    (`bun x wrangler secret delete CYRIS_LOGIN_TURNSTILE_SECRET --config wrangler.hosted.toml --env-file /dev/null`).
 3. Open `READER_URL/login`: the widget is in the form, and a link is mailed only after it passes.
 
+Turn it on before you open sign-up (step 10, *Opening and closing sign-up*): it is what bounds how
+many new addresses one person can have mailed a link, which the caps on asking do not.
+
 ## 4. Wait for the container application
 
 ```bash
@@ -1510,7 +1513,8 @@ Sign-up lets an address on no list sign up at `READER_URL/login` on its own, up 
 tenants you set ([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)).
 The cap is operator state in the registry, like a tenant's AI allowance: set at runtime, with no
 deploy, and no reader sees or sets it. Unset or 0, sign-up is closed and every sign-in is as above:
-only an invited address signs in. Read it:
+only an invited address signs in. Before you open it, turn on the bot check (step 3), as below. Read
+it:
 
 ```bash
 scripts/hosted.sh sign-up
@@ -1547,10 +1551,13 @@ At the cap, `READER_URL/login` says new sign-ups are full and links the landing 
 asks for a link with the same form. A newcomer's ask is answered with the same page as any other,
 and mails nothing.
 
-Asks for new addresses are bounded only per address (three links an hour, ten a day) until the
-sign-in form gets Turnstile, so someone asking in many addresses' names can make the Worker mail
-each of them. If Workers Logs or the Email Service's usage shows a burst of sign-in mail, close
-sign-up with `scripts/hosted.sh sign-up 0` until it stops.
+**Turn the bot check on before you open sign-up** (*Bot check on the email sign-in form*, step 3).
+The caps on asking hold each address to three links an hour and ten a day, but nothing in them
+bounds how many new addresses one person asks for; the Turnstile check does, since `POST /login`
+runs it before any link is issued, a self sign-up's included. Without it, someone asking in many
+addresses' names makes the Worker mail each of them. Even with it, if Workers Logs or the Email
+Service's usage shows a burst of sign-in mail, close sign-up with `scripts/hosted.sh sign-up 0`
+until it stops.
 
 To check it on the trial: with sign-up closed, check item 5 above. Set the cap to one above
 `tenants`, ask for a link with a new address you can read, and open it: you land on the onboarding
