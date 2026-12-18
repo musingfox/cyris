@@ -57,7 +57,7 @@ html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(
 .tour-title[tabindex="-1"]:focus { outline: none; }
 .tour-text { margin-top: var(--s-2); }
 /* The task line (spec §4 coach): the step's one action, drawn as a notice is, in --text. */
-.tour-task { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-left: 2px solid var(--accent); border-radius: var(--r-field); background: var(--accent-tint); color: var(--text); }
+.tour-task { margin-top: var(--s-4); padding: var(--s-3) var(--s-4); border-radius: var(--r-field); background: var(--accent-tint); color: var(--text); }
 /* What the page needs first, under the task line: back to the step's layer, or the named card. */
 .tour-note { margin-top: var(--s-3); color: var(--text); }
 .tour-actions { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-2); padding: var(--s-5); }
@@ -73,7 +73,6 @@ html.tour-room .headline-block { grid-template-columns: minmax(0, 1fr) min(calc(
     z-index: 31;
     width: calc(var(--tour-side) - 2 * var(--s-4));
     padding: var(--s-3) var(--s-4);
-    border-left: 2px solid var(--accent);
     border-radius: var(--r-field);
     background: color-mix(in srgb, var(--accent) 7%, var(--bg-elev));
     box-shadow: var(--shadow-card);

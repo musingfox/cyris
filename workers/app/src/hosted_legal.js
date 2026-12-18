@@ -301,7 +301,7 @@ html[lang^="zh"] .display{line-height:1.18;letter-spacing:-.015em}
 .heading{font-weight:600;font-size:calc(24px * var(--type-scale));letter-spacing:-.025em;line-height:1.3;color:var(--text)}
 html[lang^="zh"] .heading{letter-spacing:-.01em}
 .small{font-size:calc(14px * var(--type-scale));line-height:1.5;color:var(--text-dim)}
-.notice{max-width:var(--measure);padding:var(--s-3) var(--s-4);border-radius:var(--r-field);border-left:2px solid var(--accent);background:var(--accent-tint);font-size:calc(14px * var(--type-scale));line-height:1.5;display:grid;gap:var(--s-2)}
+.notice{max-width:var(--measure);padding:var(--s-3) var(--s-4);border-radius:var(--r-field);background:var(--accent-tint);font-size:calc(14px * var(--type-scale));line-height:1.5;display:grid;gap:var(--s-2)}
 .versions{display:flex;flex-wrap:wrap;gap:var(--s-5)}
 .versions a{padding:var(--s-1) var(--s-3);border:1px solid var(--border-strong);border-radius:var(--r-tag);background:color-mix(in srgb, var(--surface-2) 75%, transparent);font-family:var(--font-sans);font-size:calc(13px * var(--type-scale));letter-spacing:0;text-transform:none;text-decoration:none}
 .versions a:hover{color:var(--text)}
