@@ -465,8 +465,12 @@ grace period. A Claude row is the exception on both counts, by the owner's decis
 registry's daily export leaves it out, and it is deleted at once when the reader confirms a deletion,
 which cancelling does not undo; Claude is not bound while a deletion is pending
 (`SHORT_RETENTION` in `workers/app/src/hosted_identity.js`,
-[ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). The article
-store and the RSS buffer share one database on purpose, with different lifecycles
+[ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). Each reader's row in
+the registry's `members` holds the UTC date of its last sign-in, `last_sign_in_on`, null until one:
+every path that opens a session writes it (`#openSession`) and nothing else does, and
+`GET /hosted/inactive` (`hosted.sh inactive`) lists the readers past the privacy policy's
+`inactive_months` and those within `inactive_reminder_days` of it, mailing and deleting no one. The
+article store and the RSS buffer share one database on purpose, with different lifecycles
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
 
 A hosted tenant's `stored_articles` keeps a row for good but not its text: the hourly poll that

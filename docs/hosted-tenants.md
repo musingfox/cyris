@@ -1597,11 +1597,16 @@ The pages also make promises that only you keep; nothing in the code does it for
 - **Deletion without a request.** When you end a reader's access, delete their data as below
   within `deletion_days` (30). Do the same for a reader who has not signed in for
   `inactive_months` (12), after mailing them a reminder `inactive_reminder_days` (30) before the
-  months are up. One sign-in starts the count again. The registry does not keep a last sign-in
-  time: a session row lasts 14 days, and a spent link's row goes at the next ask after its 15 minutes. So until a
-  card records it, run `scripts/hosted.sh members TENANT` at least every 14 days and note the date
-  for each address with a live session. The latest noted date is that reader's last sign-in, at
-  most 14 days earlier than the real one, which the 30 days absorb.
+  months are up. One sign-in starts the count again. The registry keeps each reader's last sign-in
+  as a UTC date (`members.last_sign_in_on`), written by every sign-in that opens a session (a
+  mailed link, an invitation's first, Google, Claude) and by nothing else: an MCP call, a page view
+  or an OAuth refresh does not. The members there were when the column was added carry that day,
+  where the count started; a reader with no sign-in yet counts from the day they were invited.
+  Run `scripts/hosted.sh inactive` (`GET /hosted/inactive`, recorded in the audit log) at least
+  every 14 days, so a reader is mailed well inside the reminder's window: it lists each address with its tenant and date, those
+  whose `stage` is `reminder` (within `inactive_reminder_days` of the months being up, not past
+  them), which you mail, and those `overdue` (more than `inactive_months` ago), which you delete as
+  below. It only lists; it mails and deletes no one.
 - **The beta ends with notice.** Mail every reader at least `end_notice_days` (30) days before
   the beta ends, and send a copy to each reader who asks until it ends. Only an urgent case, such
   as a security incident or a legal requirement, may stop it at once, and then you mail the
