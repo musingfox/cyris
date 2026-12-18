@@ -181,16 +181,6 @@ html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015
 .edition .go { margin-top: auto; padding-top: var(--s-6); font: 500 calc(13px * var(--type-scale))/1.5 var(--font-sans); color: var(--accent); }
 .edition .go span { display: inline-block; transition: transform var(--t-fast); }
 .edition:hover .go span { transform: translate(2px, -2px); }
-.edition.soon { border-color: color-mix(in srgb, var(--warn) 45%, var(--border-strong)); background: linear-gradient(180deg, color-mix(in srgb, var(--warn) 6%, var(--bg-elev)), var(--bg-elev)); }
-.edition.soon:hover { border-color: var(--accent); background: var(--surface); }
-.edition.soon .ill-a { fill: var(--warn); }
-.edition.soon .ill-as { stroke: var(--warn); }
-.edition.soon:hover .ill { stroke: var(--accent); }
-.edition.soon:hover .ill-a { fill: var(--accent); }
-.edition.soon:hover .ill-as { stroke: var(--accent); }
-.edition.soon .go { color: var(--warn); }
-.edition.soon:hover .go { color: var(--accent); }
-.edition.soon:hover .go span { transform: translateY(3px); }
 .editions-foot { margin: var(--s-12) auto 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s-3); width: fit-content; }
 /* The pair is one shape: the same height, padding, weight and arrow, and equal widths (the wider label
    sets both), so the primary differs from the secondary by colour alone (owner, 2026-12-03). */
@@ -275,7 +265,6 @@ footer a:hover { color: var(--accent); }
 :root[data-theme="light"] .edition::after { display: none; }
 :root[data-theme="light"] .edition:hover { background: var(--bg-elev); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 :root[data-theme="light"] .edition svg { background: var(--surface); border-color: var(--border); }
-:root[data-theme="light"] .edition.soon { background: var(--bg-elev); border-color: color-mix(in srgb, var(--warn) 40%, var(--border-strong)); }
 :root[data-theme="light"] .btn.primary { box-shadow: none; }
 :root[data-theme="light"] .btn.primary:hover { background: var(--accent-hover); }
 :root[data-theme="light"] .btn.secondary { background: var(--bg-elev); }
@@ -461,7 +450,7 @@ footer a:hover { color: var(--accent); }
                 </a>
             </li>
             <li>
-                <a class="edition soon" href="#waitlist" aria-label="Hosted, get started" data-zh-label="託管版：開始使用">
+                <a class="edition" href="#waitlist" aria-label="Hosted, get started" data-zh-label="託管版：開始使用">
                     <!-- Run for you: the servers are someone else's to keep running; the issue simply arrives on your phone. -->
                     <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false">
                         <rect class="ill ill-s" x="16" y="20" width="62" height="20" rx="3"/>
@@ -559,7 +548,7 @@ footer a:hover { color: var(--accent); }
             lightTheme: 'Preview light theme',
             darkTheme: 'Preview dark theme',
             flow: { rss: 'RSS feeds', newsletters: 'Newsletters', read: 'read', follow: 'follow', skim: 'skim', stories: 'Features', topics: 'Topics', glance: 'Briefs', toYou: 'to you', votes: '↑↓ votes' },
-            waitlist: { submit: 'Get started', submitting: 'Sending…', signedUp: 'Check your inbox for a sign-in link.', success: "You're on the list. We'll email you when it opens.", invalidEmail: 'Enter a valid email address.', missingVerification: 'Please complete the check above.', verificationFailed: "The check didn't pass. Please try again.", rateLimited: 'Too many tries. Please try again later.', full: 'The waitlist is full right now.', unavailable: "The waitlist isn't open yet.", refused: "Can't send right now. Please try again later.", failed: 'Something went wrong. Please try again later.' }
+            waitlist: { submit: 'Get started', submitting: 'Sending…', signedUp: 'Check your inbox for a sign-in link.', success: "You're on the waitlist. We'll email you when a place opens.", invalidEmail: 'Enter a valid email address.', missingVerification: 'Please complete the check above.', verificationFailed: "The check didn't pass. Please try again.", rateLimited: 'Too many tries. Please try again later.', full: 'The waitlist is full right now.', unavailable: "The waitlist isn't open yet.", refused: "Can't send right now. Please try again later.", failed: 'Something went wrong. Please try again later.' }
         },
         'zh-Hant': {
             title: 'Cyris：把注意力放在真正重要的事情',
@@ -573,7 +562,7 @@ footer a:hover { color: var(--accent); }
             lightTheme: '預覽淺色主題',
             darkTheme: '預覽深色主題',
             flow: { rss: 'RSS 訂閱', newsletters: '電子報', read: 'read', follow: 'follow', skim: 'skim', stories: '專題', topics: '主題', glance: '消息', toYou: '送到你手上', votes: '↑↓ 投票' },
-            waitlist: { submit: '開始使用', submitting: '送出中…', signedUp: '請到信箱收取登入連結（信件為英文）。', success: '你已在名單上，開放時我們會寄信通知你。', invalidEmail: '請輸入有效的電子郵件地址。', missingVerification: '請先完成上方的驗證。', verificationFailed: '驗證沒有通過，請再試一次。', rateLimited: '嘗試太多次，請稍後再試。', full: '目前候補名單已滿。', unavailable: '候補名單尚未開放。', refused: '目前無法送出，請稍後再試。', failed: '發生錯誤，請稍後再試。' }
+            waitlist: { submit: '開始使用', submitting: '送出中…', signedUp: '請到信箱收取登入連結（信件為英文）。', success: '你已在候補名單上，有名額時我們會寄信通知你。', invalidEmail: '請輸入有效的電子郵件地址。', missingVerification: '請先完成上方的驗證。', verificationFailed: '驗證沒有通過，請再試一次。', rateLimited: '嘗試太多次，請稍後再試。', full: '目前候補名單已滿。', unavailable: '候補名單尚未開放。', refused: '目前無法送出，請稍後再試。', failed: '發生錯誤，請稍後再試。' }
         }
     };
 
