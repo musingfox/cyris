@@ -447,7 +447,10 @@ operator's audit log is a table of that registry, `audit_log`, created by `AUDIT
 written before the route acts, kept `AUDIT_KEPT_DAYS` days and exported with the registry in the
 daily backup; no route changes a row, and `/query` reaches only a tenant's own object
 ([ADR-0056](decisions/0056-operator-accesses-are-recorded-in-the-registry-before-they-act.md)).
-Workers Logs below is not that record. Each issue's mail has a delivery row in the registry's
+Workers Logs below is not that record. The registry's `sign_up` row is the operator's sign-up cap,
+and `sign_up_denied` each address the operator revoked, which may not sign itself up again until
+it is invited again or removed; a reader's own deletion adds none
+([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). Each issue's mail has a delivery row in the registry's
 `issue_mails`, claimed before the first send, which holds no address and outlives the tenant's
 deletion
 ([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).

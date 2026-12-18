@@ -699,6 +699,64 @@ describe("sign-up up to the operator's cap", () => {
     expect(await tenantRegistry(env).signUp()).toMatchObject({ cap: 5 });
   });
 
+  it("mails no link to an address the operator revoked, answering as for any address, until it is invited again", async () => {
+    await setCap(10);
+    const revoked = await call("/hosted/tenants/alpha/revoke", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+    expect(revoked.status).toBe(200);
+
+    const denied = await ask("ana@example.com");
+    const stranger = await ask("new@example.com");
+
+    expect(await denied.text()).toBe(await stranger.text());
+    expect(mailsTo("ana@example.com")).toEqual([]);
+    expect(mailsTo("new@example.com")).toHaveLength(1);
+    expect(rows("invites").filter((row) => row.email === "ana@example.com")).toEqual([]);
+    expect(await (await call("/hosted/sign-up/denied", { operator: true })).json()).toEqual([
+      { email: "ana@example.com", created_at: "2026-11-20T06:00:00+00:00" },
+    ]);
+
+    const reinvited = await call("/hosted/tenants/alpha/invite", { method: "POST", operator: true, body: { email: "ana@example.com" } });
+    expect(reinvited.status).toBe(200);
+    expect(await (await call("/hosted/sign-up/denied", { operator: true })).json()).toEqual([]);
+    vi.setSystemTime(new Date(Date.now() + SIGN_IN_GAP_MS + 1000));
+    await ask("ana@example.com");
+    expect(mailsTo("ana@example.com")).toHaveLength(2);
+  });
+
+  it("lets the operator list the deny list and take an address off it, each request in the audit log under no tenant", async () => {
+    await setCap(10);
+    await call("/hosted/invite", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    await call("/hosted/invite/revoke", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    const before = rows("audit_log").length;
+
+    expect(await (await call("/hosted/sign-up/denied", { operator: true })).json()).toMatchObject([{ email: "dee@example.com" }]);
+    await ask("dee@example.com");
+    expect(mailsTo("dee@example.com")).toHaveLength(1);
+
+    const removed = await call("/hosted/sign-up/denied/remove", { method: "POST", operator: true, body: { email: "dee@example.com" } });
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toEqual({ allowed: "dee@example.com" });
+    expect((await call("/hosted/sign-up/denied/remove", { method: "POST", operator: true, body: { email: "dee@example.com" } })).status).toBe(404);
+    expect((await call("/hosted/sign-up/denied/remove", { operator: true })).status).toBe(405);
+    const forged = await call("/hosted/sign-up/denied/remove", {
+      method: "POST",
+      operator: true,
+      text: JSON.stringify({ email: "dee@example.com" }),
+      headers: { Origin: "https://evil.example", "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(forged.status).toBe(403);
+    vi.setSystemTime(new Date(Date.now() + SIGN_IN_GAP_MS + 1000));
+    await ask("dee@example.com");
+    expect(mailsTo("dee@example.com")).toHaveLength(2);
+    expect(rows("audit_log").slice(before).map((row) => [row.tenant_id, row.method, row.path])).toEqual([
+      [null, "GET", "/hosted/sign-up/denied"],
+      [null, "POST", "/hosted/sign-up/denied/remove"],
+      [null, "POST", "/hosted/sign-up/denied/remove"],
+      [null, "GET", "/hosted/sign-up/denied/remove"],
+      [null, "POST", "/hosted/sign-up/denied/remove"],
+    ]);
+  });
+
   it("holds neither of the operator's invite routes to the cap", async () => {
     await setCap(3);
 

@@ -1454,7 +1454,8 @@ Then check each of these, and keep the result:
 
 `scripts/hosted.sh members alpha` lists alpha's addresses, each with its live session count.
 `scripts/hosted.sh revoke alpha reader@example.net` takes an address off the list. Its sessions
-end at their next request, and any unspent link stops working. A reader signs out at
+end at their next request, and any unspent link stops working, and the address goes on the sign-up
+deny list (*Opening and closing sign-up*, below), so it cannot sign itself up again. A reader signs out at
 `READER_URL/logout`. A reader whose session has expired, after 14 days, asks for a new link at
 `READER_URL/login`. A reader's asks are capped: one address gets at most one link a minute and
 three an hour, and one tenant ten a day. No cap is shared between tenants, so asking in the names
@@ -1545,6 +1546,22 @@ makes the reader's tenant as an invitation's does (a random id, onboarding). The
 again at that moment: if it filled since, or you closed sign-up, the link is spent, no tenant is
 made, and the page says no new sign-ups are being taken and links the waitlist. Your invitations, by either invite
 route, ignore the cap, and always make their tenant.
+
+An address you take off the service, with `scripts/hosted.sh revoke TENANT EMAIL` or
+`scripts/hosted.sh revoke-invite EMAIL`, goes on the registry's deny list: while sign-up is open it
+asks at `READER_URL/login` as anyone does and gets the same page, but no link and no mail. Inviting
+it again, by either invite, takes it off. A reader who deletes their own account, and a tenant you
+delete, put nothing on it. List it, or take an address off it without inviting it (when the person
+asks, as the privacy policy promises):
+
+```bash
+scripts/hosted.sh sign-up-denied
+scripts/hosted.sh sign-up-denied remove reader@example.net
+```
+
+These run `GET /hosted/sign-up/denied` and `POST /hosted/sign-up/denied/remove` with the address in
+a JSON body; the removal answers `{"allowed": ...}`, or 404 for an address not on the list. Both are
+in the audit log with no tenant.
 
 At the cap, `READER_URL/login` says new sign-ups are full and links the landing page's waitlist,
 `https://CYRIS_HOSTED_LANDING_HOST/#waitlist` (`wrangler.hosted.toml`'s vars), and a member still

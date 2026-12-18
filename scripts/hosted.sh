@@ -956,6 +956,25 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
       call sign-up GET /hosted/sign-up "$out/sign-up.json" || finish sign-up
     fi
     ;;
+  sign-up-denied)
+    # sign-up-denied: the addresses revoke and revoke-invite took off, which may not sign themselves
+    # up while sign-up is open (ADR-0111). Inviting one again lifts its denial.
+    # sign-up-denied remove EMAIL: take EMAIL off that list without inviting it.
+    sub=${2:-list}
+    if [[ "$sub" == list ]]; then
+      ask_access
+      make_out sign-up-denied
+      call sign-up-denied GET /hosted/sign-up/denied "$out/denied.json" || finish sign-up-denied
+    elif [[ "$sub" == remove && -n "${3:-}" ]]; then
+      ask_access
+      make_out sign-up-denied
+      call sign-up-denied POST /hosted/sign-up/denied/remove "$out/remove.json" "$(email_body "$3")" ||
+        finish sign-up-denied
+    else
+      echo "usage: $0 sign-up-denied [remove EMAIL]" >&2
+      exit 2
+    fi
+    ;;
   members)
     tenant=${2:-}
     [[ -n "$tenant" ]] || { echo "usage: $0 members TENANT" >&2; exit 2; }
@@ -1079,7 +1098,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|sign-up [CAP]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
+    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac

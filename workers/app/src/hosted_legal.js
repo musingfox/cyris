@@ -111,6 +111,7 @@ function privacyBody(t) {
         t("privacy.kept_sign_in", { minutes: String(SIGN_IN_TTL_MS / 60_000), inviteDays: String(INVITE_TTL_MS / (24 * 60 * 60 * 1000)), days: sessionDays }),
         t("privacy.kept_google"),
         t("privacy.kept_claude", { grace: String(LEGAL.deletion_grace_days) }),
+        t("privacy.kept_denied"),
         t("privacy.kept_digest"),
         t("privacy.kept_newsletters", { days: String(LEGAL.newsletter_hold_days) }),
         t("privacy.kept_spend"),

@@ -86,6 +86,19 @@ true whether the cap filled or sign-up closed, with the waitlist's link. An
 address the operator invited after the ask is an invitation by then, and its tenant is made
 whatever the cap.
 
+**Revoked addresses.** An address the operator takes off the service, by `revoke` (off a tenant)
+or `revoke-invite` (an invitation withdrawn before it was used), is put on the registry's deny list,
+`sign_up_denied`, with when. A self sign-up ask from it issues no link, writes no row and sends no
+mail, and `POST /login` answers the same page as for any address, so a revoked reader cannot come
+back by asking while sign-up is open. An invitation of the address, by either invite route, takes
+it off the list; so does `POST /hosted/sign-up/denied/remove` (`scripts/hosted.sh sign-up-denied
+remove EMAIL`), and `GET /hosted/sign-up/denied` (`scripts/hosted.sh sign-up-denied`) lists it. Both
+routes are among those that reach every tenant, recorded in the audit log before they act. A
+reader's own account deletion, and the operator's deletion of a tenant, put nothing on it: the
+reader left, or the tenant went, but neither was a decision that the address may not come back. The
+privacy policy names the list (`privacy.kept_denied`, `privacy.where`), in words true whether
+sign-up is open or closed.
+
 **Full.** While sign-up is open and the count has reached the cap, `GET /login` says new sign-ups
 are full and links the landing page's waitlist, and a member still asks for a link with the same
 form. A registry that cannot answer for the sign-up state is taken as not full: the page is drawn
@@ -128,6 +141,10 @@ a reader by address; nothing else makes a tenant").
   sign-up's included. It is on only once the operator sets its two values, so the operator turns it
   on before opening sign-up; without it, each address asked for is mailed, up to the Email
   Service's quota.
+* Good, because an address the operator revoked does not come back by asking, and a re-invite
+  needs no second step to lift that.
+* Bad, because the deny list keeps an address with no end date: it is kept until the operator
+  invites or removes it, which the privacy policy says.
 * Neutral, because a paused or pending-deletion tenant counts against the cap, as it still holds a
   reader; only a deleted one frees its place.
 
@@ -139,7 +156,9 @@ exemption. `workers/app/test/hosted_login.test.js` (*sign-up up to the operator'
 Worker over the real registry: a closed cap mails no stranger, a cap with room mails one and makes
 their tenant at the first sign-in, a full cap shows the notice and mails only a member, a link
 opened after the cap filled makes nothing, the operator's route sets and reads the cap and is
-recorded in the audit log, and both invite routes ignore it. `workers/app/test/hosted.test.js` (*the
+recorded in the audit log, both invite routes ignore it, a revoked address asking while sign-up is
+open is mailed nothing until it is invited again, and the deny list is listed and emptied through
+its audited routes. The registry's tests also hold that a reader's own deletion denies nothing. `workers/app/test/hosted.test.js` (*the
 hosted Worker's audit log at the operator's door*) holds the route's record before it acts.
 
 ## Pros and Cons of the Options

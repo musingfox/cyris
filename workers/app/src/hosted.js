@@ -398,6 +398,8 @@ const hosted = {
       revokeInvite: (email) => registry().revokeInvite(email),
       signUp: () => registry().signUp(),
       setSignUpCap: (cap) => registry().setSignUpCap(cap),
+      deniedSignUps: () => registry().deniedSignUps(),
+      allowSignUp: (email) => registry().allowSignUp(email),
       revoke: (tenant, email) => registry().revoke(tenant, email),
       members: (tenant) => registry().members(tenant),
       signIn,

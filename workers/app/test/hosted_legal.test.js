@@ -275,6 +275,17 @@ describe("what the privacy policy states", () => {
     expect(chinese).toContain("我們寄出的每一期也會留下一筆寄送紀錄：是否寄出、若失敗的原因、嘗試次數與時間。其中不含電子郵件地址，也不含郵件內容。");
   });
 
+  it("names the list that keeps a revoked address from signing up again, and that an own deletion adds nothing to it", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("on a list that keeps that address from signing up again by itself");
+    expect(english).toContain("Deleting your own account does not put your address on it.");
+    expect(english).toContain("the list of addresses kept from signing up");
+    expect(chinese).toContain("使該地址無法自行再次註冊");
+    expect(chinese).toContain("不得自行註冊的地址名單");
+  });
+
   it("answers a request within the periods of the Act's Article 13", async () => {
     const html = await (await call("/privacy")).text();
     const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];

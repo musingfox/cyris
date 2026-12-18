@@ -733,6 +733,76 @@ describe("the registry's sign-up", () => {
     expect(registry.pendingInvites()).toEqual([]);
   });
 
+  it("denies a self sign-up to an address the operator revoked from a tenant or whose invitation it withdrew", () => {
+    const registry = registryWith("alpha");
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    registry.inviteAddress("dee@example.com", { now: AT });
+    registry.revoke("alpha", "Ana@Example.com", { now: later(1000) });
+    registry.revokeInvite("dee@example.com", { now: later(2000) });
+    registry.setSignUpCap(10);
+
+    for (const email of ["ana@example.com", "dee@example.com"]) {
+      expect(registry.issueSignIn(email, `h-${email}`, { now: later(3000) }), email).toEqual({ refused: "not invited" });
+    }
+    expect(rows(registry, "invites")).toEqual([]);
+    expect(rows(registry, "sign_in_asks")).toEqual([]);
+    expect(registry.deniedSignUps()).toEqual([
+      { email: "ana@example.com", created_at: "2026-11-18T06:00:01+00:00" },
+      { email: "dee@example.com", created_at: "2026-11-18T06:00:02+00:00" },
+    ]);
+    // A revoke that takes nothing off denies nothing.
+    expect(registry.revoke("alpha", "nobody@example.com").status).toBe(404);
+    expect(registry.revokeInvite("nobody@example.com").status).toBe(404);
+    expect(registry.deniedSignUps()).toHaveLength(2);
+  });
+
+  it("lifts a denial when the operator invites the address again, by either invite, or removes it", () => {
+    const registry = registryWith("alpha", "bravo");
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    registry.revoke("alpha", "ana@example.com", { now: AT });
+    registry.inviteAddress("dee@example.com", { now: AT });
+    registry.revokeInvite("dee@example.com", { now: AT });
+    registry.inviteAddress("cy@example.com", { now: AT });
+    registry.revokeInvite("cy@example.com", { now: AT });
+    registry.setSignUpCap(10);
+
+    expect(registry.invite("bravo", "ana@example.com", { now: later(1000) }).member).toMatchObject({ tenant_id: "bravo" });
+    expect(registry.inviteAddress("dee@example.com", { now: later(1000) }).member).toMatchObject({ tenant_id: null });
+    expect(registry.deniedSignUps().map((row) => row.email)).toEqual(["cy@example.com"]);
+    expect(registry.allowSignUp("not an address")).toMatchObject({ status: 400 });
+    expect(registry.allowSignUp("nobody@example.com")).toMatchObject({ status: 404 });
+    expect(registry.allowSignUp(" CY@example.com ")).toEqual({ allowed: "cy@example.com" });
+    expect(registry.deniedSignUps()).toEqual([]);
+    expect(registry.issueSignIn("cy@example.com", "h-cy", { now: later(2000) })).toMatchObject({ tenant: null, self_sign_up: true });
+  });
+
+  it("makes no tenant from a denied address's self sign-up link, should one be left", () => {
+    const registry = registryWith("alpha");
+    registry.setSignUpCap(10);
+    registry.issueSignIn("new@example.com", "h-new", { now: AT });
+    // A denial written beside a link the revoke would have deleted: the link opens nothing.
+    registry.ctx.storage.sql.exec("INSERT INTO sign_up_denied (email, created_at) VALUES (?, ?)", "new@example.com", STAMP);
+
+    expect(registry.redeemSignIn("h-new", "s-new", { now: later(1000), newId: ids("newtenant234") })).toBeNull();
+    expect(registry.tenants().map((row) => row.id)).toEqual(["alpha"]);
+  });
+
+  it("denies nothing when a reader deletes their own account, or the operator deletes a tenant", () => {
+    const registry = registryWith("alpha", "bravo");
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    registry.invite("bravo", "bea@example.com", { now: AT });
+    registry.issueAccountLink("alpha", "ana@example.com", "delete", "h-delete", { now: AT });
+    const started = registry.redeemAccountLink("h-delete", "delete", { now: AT });
+    const access = { identity: "system:hourly-tick", tenant: "alpha", method: "TICK", path: "/hosted/tenants/alpha/delete" };
+    const due = new Date(Date.parse(started.row.deletion_due_at));
+
+    expect(registry.deleteDueTenant("alpha", access, { now: due }).tenant).toMatchObject({ status: "deleted" });
+    expect(registry.deleteTenant("bravo", { now: due }).tenant).toMatchObject({ status: "deleted" });
+    expect(registry.deniedSignUps()).toEqual([]);
+    registry.setSignUpCap(10);
+    expect(registry.issueSignIn("ana@example.com", "h-ana", { now: later(1000) })).toMatchObject({ self_sign_up: true });
+  });
+
   it("holds none of the operator's invitations to the cap", () => {
     const registry = registryWith("alpha");
     registry.setSignUpCap(1);
@@ -813,7 +883,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "identities", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "sign_up", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "identities", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "sign_up", "sign_up_denied", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 

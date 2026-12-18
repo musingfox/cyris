@@ -101,7 +101,10 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // either and has `invites.self_sign_up` 1; its address is put in no list until its first sign-in
 // makes its tenant, and its asks are kept under NO_TENANT too. `sign_up` is the operator's one row
 // of sign-up state: `cap`, the most tenants not deleted that a self sign-up may bring the registry
-// to, 0 or no row for sign-up closed (`signUp`). `vote_key` is the one key that signs a vote
+// to, 0 or no row for sign-up closed (`signUp`). `sign_up_denied` is each address the operator
+// took off the service, by `revoke` or `revokeInvite`, with when: a self sign-up from it is issued
+// no link, so a revoked reader cannot come back by asking, until the operator invites it again or
+// removes it (`allowSignUp`). A reader's own deletion adds none. `vote_key` is the one key that signs a vote
 // token (ADR-0039), made on first use and never read outside this object. `spend_rollup` is each
 // tenant's AI spend per UTC month, which its runs report through SpendGateway (hosted_spend.js),
 // and `tenants.monthly_ai_budget_usd` the allowance a run is checked against as it starts
@@ -158,6 +161,10 @@ CREATE TABLE IF NOT EXISTS sign_up (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   cap INTEGER NOT NULL,
   updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sign_up_denied (
+  email TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,
@@ -826,6 +833,8 @@ export class TenantRegistry extends DurableObject {
     const [reader] = held ? [] : sql.exec("SELECT email FROM members WHERE tenant_id = ?", tenant).toArray();
     if (reader) return { refused: `${tenant} already has a reader, ${reader.email}; revoke it first`, status: 409 };
     if (!held) sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", email, tenant, stamp(now));
+    // The operator's invitation lifts a denial of sign-up (ADR-0111).
+    sql.exec("DELETE FROM sign_up_denied WHERE email = ?", email);
     this.#adoptInvited(email, tenant);
     return { member: { ...sql.exec(MEMBER_SQL, email).one() } };
   }
@@ -842,6 +851,8 @@ export class TenantRegistry extends DurableObject {
     const sql = this.ctx.storage.sql;
     const [member] = sql.exec(MEMBER_SQL, email).toArray();
     sql.exec("DELETE FROM waitlist WHERE email = ?", email);
+    // The operator's invitation lifts a denial of sign-up (ADR-0111).
+    sql.exec("DELETE FROM sign_up_denied WHERE email = ?", email);
     if (member) return { member: { ...member } };
     sql.exec("INSERT INTO pending_members (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING", email, stamp(now));
     const { created_at } = sql.exec("SELECT created_at FROM pending_members WHERE email = ?", email).one();
@@ -874,6 +885,34 @@ export class TenantRegistry extends DurableObject {
       stamp(now),
     );
     return this.signUp();
+  }
+
+  // The addresses the operator took off the service that may not sign themselves up again, oldest
+  // first, `{email, created_at}` each (ADR-0111).
+  deniedSignUps() {
+    return this.ctx.storage.sql
+      .exec("SELECT email, created_at FROM sign_up_denied ORDER BY created_at, email")
+      .toArray()
+      .map((row) => ({ ...row }));
+  }
+
+  // Takes `email` off the deny list, so it may sign itself up again while sign-up has room. Answers
+  // `{allowed: email}`, or `{refused, status}`: 400 for what is not an address, 404 for one not on it.
+  allowSignUp(rawEmail) {
+    const email = normalEmail(rawEmail);
+    if (!isEmail(email)) return { refused: "allowing a sign-up needs an email address", status: 400 };
+    if (!this.#denied(email)) return { refused: `${email} is not denied sign-up`, status: 404 };
+    this.ctx.storage.sql.exec("DELETE FROM sign_up_denied WHERE email = ?", email);
+    return { allowed: email };
+  }
+
+  // Puts `email` on the deny list, keeping the first time it was put there.
+  #deny(email, now) {
+    this.ctx.storage.sql.exec("INSERT INTO sign_up_denied (email, created_at) VALUES (?, ?) ON CONFLICT(email) DO NOTHING", email, stamp(now));
+  }
+
+  #denied(email) {
+    return this.ctx.storage.sql.exec("SELECT 1 AS held FROM sign_up_denied WHERE email = ?", email).toArray().length > 0;
   }
 
   // Whether a self sign-up may make a tenant now: sign-up is open and not full.
@@ -922,8 +961,9 @@ export class TenantRegistry extends DurableObject {
   // Takes an address invited with no tenant off the list, with every link and ask it holds, so no
   // link mailed to it opens anything. Answers `{revoked: {email, links}}`, the links it held, or
   // `{refused, status}`: 404 for an address not invited this way, 409 for one already a tenant's
-  // reader, which the tenant's own revoke takes off.
-  revokeInvite(rawEmail) {
+  // reader, which the tenant's own revoke takes off. The address is put on the deny list, so it
+  // cannot sign itself up in the invitation's place (ADR-0111).
+  revokeInvite(rawEmail, { now = new Date() } = {}) {
     const email = normalEmail(rawEmail);
     const sql = this.ctx.storage.sql;
     const [member] = sql.exec("SELECT tenant_id FROM members WHERE email = ?", email).toArray();
@@ -933,6 +973,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM invites WHERE email = ? AND tenant_id IS NULL", email);
     sql.exec("DELETE FROM sign_in_asks WHERE email = ? AND tenant_id = ?", email, NO_TENANT);
     sql.exec("DELETE FROM pending_members WHERE email = ?", email);
+    this.#deny(email, now);
     return { revoked: { email, links } };
   }
 
@@ -971,7 +1012,7 @@ export class TenantRegistry extends DurableObject {
         return { tenant: member.tenant_id };
       }
       if (!this.#invitedWithNoTenant(email)) {
-        if (!selfSignUp) return null;
+        if (!selfSignUp || this.#denied(email)) return null;
         if (!this.#signUpRoom()) return { full: true };
       }
       const tenant = this.#unheldId(newId);
@@ -1000,7 +1041,9 @@ export class TenantRegistry extends DurableObject {
   // that one reader (ADR-0060, ADR-0067), and its OAuth connections, so a reader invited after them never
   // inherits either. Answers
   // `{revoked: {email, tenant_id, sessions, mcp_tokens}}`, the sessions ended and the tokens revoked.
-  revoke(tenant, rawEmail) {
+  // The address is put on the deny list, so it cannot sign itself up again while sign-up is open
+  // (ADR-0111); a reader's own deletion never comes here, and denies nothing.
+  revoke(tenant, rawEmail, { now = new Date() } = {}) {
     const email = normalEmail(rawEmail);
     const sql = this.ctx.storage.sql;
     const [held] = sql.exec("SELECT tenant_id FROM members WHERE email = ?", email).toArray();
@@ -1011,6 +1054,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM sign_in_asks WHERE email = ?", email);
     sql.exec("DELETE FROM identities WHERE email = ?", email);
     sql.exec("DELETE FROM members WHERE email = ?", email);
+    this.#deny(email, now);
     const { revoked: mcp_tokens } = this.revokeMcpToken(tenant);
     this.#endConnections(tenant);
     return { revoked: { email, tenant_id: tenant, sessions, mcp_tokens } };
@@ -1145,7 +1189,8 @@ export class TenantRegistry extends DurableObject {
   // that table holds at most SIGN_IN_TENANT_DAILY_CAP rows a tenant.
   // A reader's ask for an address on no list is a self sign-up (ADR-0111): while sign-up is open
   // and not full (`signUp`) it is issued a link as an address invited with no tenant is, held to the
-  // same caps on asking, and the link is marked `self_sign_up`; the address goes on no list.
+  // same caps on asking, and the link is marked `self_sign_up`; the address goes on no list. An
+  // address on the deny list (`revoke`, `revokeInvite`) is refused as one with sign-up closed.
   // Otherwise it is refused as before. The operator's invitation never comes here unlisted.
   issueSignIn(rawEmail, codeHash, { now = new Date(), invitation = false } = {}) {
     const email = normalEmail(rawEmail);
@@ -1155,7 +1200,7 @@ export class TenantRegistry extends DurableObject {
     sql.exec("DELETE FROM sign_in_asks WHERE asked_at <= ?", since(SIGN_IN_DAY_MS));
     const [member] = sql.exec(MEMBER_SQL, email).toArray();
     const listed = Boolean(member) || this.#invitedWithNoTenant(email);
-    const selfSignUp = !listed && !invitation && isEmail(email) && this.#signUpRoom();
+    const selfSignUp = !listed && !invitation && isEmail(email) && !this.#denied(email) && this.#signUpRoom();
     if (!listed && !selfSignUp) return { refused: "not invited" };
     const tenant = member ? member.tenant_id : null;
     if (!invitation) {
