@@ -263,10 +263,11 @@ function background(deps, work, failure) {
   }
 }
 
-// The background half of a sign-up: mail the link; when the registry answers "not invited" (the cap
-// filled meanwhile, or the address is denied) put the visitor on the waitlist as the form always did.
-// Any other refusal is a link mailed lately or a cap on asking, and an error is the mailer's: both
-// are logged without the address, and nothing else happens.
+// The background half of a sign-up: mail the link. When the registry answers "not invited" (the cap
+// filled meanwhile, or the address is denied), or no link could be mailed (a throw or the mailer's
+// error), put the visitor on the waitlist as the form always did, so the address told to check its
+// inbox is not lost. Any other refusal is a link mailed lately or a cap on asking, which that link
+// serves: it is logged without the address, and nothing else happens.
 async function signUpInstead(deps, entry) {
   let answer;
   try {
@@ -274,9 +275,10 @@ async function signUpInstead(deps, entry) {
   } catch (error) {
     // The class of failure only: a message may carry what the address was asked with.
     console.log("sign-up from the landing form not mailed", { reason: String(error?.name ?? "Error") });
-    return;
+    answer = { error: "thrown" };
   }
-  if (answer?.refused === "not invited") {
+  if (answer?.error) console.log("sign-up from the landing form not mailed", { reason: "error" });
+  if (answer?.refused === "not invited" || answer?.error) {
     const saved = await deps.join(entry);
     if (saved?.refused) {
       // The visitor was told to check their inbox and gets nothing: the operator sees how often.
@@ -285,8 +287,8 @@ async function signUpInstead(deps, entry) {
     }
     // Already in the background, so the notice is awaited here rather than handed on.
     if (saved?.created) await notifyOperator(deps, saved.count);
-  } else if (answer?.refused || answer?.error) {
-    console.log("sign-up from the landing form not mailed", { reason: answer.refused ? "refused" : "error" });
+  } else if (answer?.refused) {
+    console.log("sign-up from the landing form not mailed", { reason: "refused" });
   }
 }
 

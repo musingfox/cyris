@@ -406,21 +406,21 @@ describe("handleWaitlist validation, CORS, rate limit, and Turnstile", () => {
       log.mockRestore();
     });
 
-    it("answers the same and joins nothing on another refusal or an error, logging no address", async () => {
+    it("answers the same, joins nothing on another refusal, and keeps the address on the waitlist when no link was mailed", async () => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
-      for (const answer of [{ refused: "a link was sent a moment ago" }, { error: "the sign-in mail was not sent: x" }]) {
-        const result = await run({ signUp: async () => ({ open: true, full: false }), signIn: async () => answer });
-        expect({ status: result.status, body: result.body }).toEqual(SIGNED_UP);
-        expect(result.join).not.toHaveBeenCalled();
-      }
+      const refused = await run({ signUp: async () => ({ open: true, full: false }), signIn: async () => ({ refused: "a link was sent a moment ago" }) });
+      expect({ status: refused.status, body: refused.body }).toEqual(SIGNED_UP);
+      expect(refused.join).not.toHaveBeenCalled();
       for (const signIn of [
+        async () => ({ error: "the sign-in mail was not sent: x" }),
         async () => {
           throw new Error("mail for reader@example.com failed");
         },
       ]) {
         const result = await run({ signUp: async () => ({ open: true, full: false }), signIn });
         expect({ status: result.status, body: result.body }).toEqual(SIGNED_UP);
-        expect(result.join).not.toHaveBeenCalled();
+        expect(result.join.mock.calls).toEqual([[{ email: "reader@example.com", note: "hi", language: "zh-Hant" }]]);
+        expect(result.notify.mock.calls).toEqual([[3]]);
       }
       expect(log).toHaveBeenCalled();
       expect(JSON.stringify(log.mock.calls)).not.toContain("example.com");

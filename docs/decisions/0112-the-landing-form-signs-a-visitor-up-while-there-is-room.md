@@ -43,10 +43,11 @@ unchanged, `POST /waitlist` reads the registry's `signUp()`:
 * **Open and not full.** The answer is at once `200 {ok: true, signed_up: true}`. In the background
   (`waitUntil`, as the operator's notice is) the `/login` mailer, `createSignIn`, is called with the
   address. If it answers `{refused: "not invited"}` (the cap filled meanwhile, or the address is
-  denied), the address joins the waitlist with the same entry as before, and the operator's notice
-  follows a new one. Any other refusal (a link mailed lately, a cap on asking) or an error is logged
-  without the address, and nothing else happens. The answer never waits on, or changes with, any of
-  this.
+  denied), or no link could be mailed (the mailer threw or answered an error), the address joins the
+  waitlist with the same entry as before, and the operator's notice follows a new one: an address
+  told to check its inbox is never dropped. Any other refusal (a link mailed lately, a cap on asking,
+  which that link serves) is logged without the address, and nothing else happens. A fallback join
+  the full waitlist refuses is logged too. The answer never waits on, or changes with, any of this.
 * **Closed or full.** Exactly as before: the entry is joined, with the same answers, codes and
   operator notice, and no mail is sent.
 * **`signUp` throws, or `signUp` or `signIn` is not wired.** The same as closed, so a deployment
