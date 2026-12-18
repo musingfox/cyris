@@ -1616,6 +1616,9 @@ const AUDITED = [
   ["GET", "/hosted/dashboard", null],
   ["POST", "/hosted/backup", null],
   ["GET", "/hosted/inactive", null],
+  // The sign-up cap, which decides whether a stranger may make a tenant (ADR-0111).
+  ["GET", "/hosted/sign-up", null],
+  ["POST", "/hosted/sign-up?cap=50", null],
   // The audit log itself.
   ["GET", "/hosted/tenants/alpha/audit", "alpha"],
 ];
@@ -1677,6 +1680,8 @@ function auditDeps(log = []) {
     deletion: effect("deletion", { tenant: { id: "alpha" }, rows: {}, tables: {} }),
     deleteTenant: effect("deleteTenant", { tenant: { id: "alpha", status: "deleted" }, deleted: {}, tables: {} }),
     waitlistEntries: effect("waitlistEntries", { count: 0, entries: [] }),
+    signUp: effect("signUp", { cap: 0, tenants: 1, open: false, full: false }),
+    setSignUpCap: effect("setSignUpCap", { cap: 50, tenants: 1, open: true, full: false }),
   });
   return deps;
 }

@@ -396,6 +396,8 @@ const hosted = {
       pendingInvites: () => registry().pendingInvites(),
       inactiveMembers: () => registry().inactiveMembers(),
       revokeInvite: (email) => registry().revokeInvite(email),
+      signUp: () => registry().signUp(),
+      setSignUpCap: (cap) => registry().setSignUpCap(cap),
       revoke: (tenant, email) => registry().revoke(tenant, email),
       members: (tenant) => registry().members(tenant),
       signIn,
