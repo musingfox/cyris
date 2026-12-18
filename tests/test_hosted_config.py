@@ -840,6 +840,24 @@ def test_the_claude_client_is_the_hosted_workers_own_secret() -> None:
     assert "CLAUDE" not in _handed()
 
 
+def test_the_login_turnstile_settings_are_the_hosted_workers_own() -> None:
+    """The email sign-in form's bot check is set on the hosted Worker by hosted.sh alone, as the
+    Google client is: in no self-hosted list, deploy form or env template, and no run container is
+    handed it."""
+    hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
+    listed = _js_const(_js("hosted_login.js"), "LOGIN_TURNSTILE_SECRETS")
+    names = re.findall(r'"(CYRIS_LOGIN_TURNSTILE_\w+)"', listed)
+
+    assert names == ["CYRIS_LOGIN_TURNSTILE_SITEKEY", "CYRIS_LOGIN_TURNSTILE_SECRET"]
+    for name in names:
+        assert f"put_secret {name} " in hosted_sh
+        assert name in re.search(r"STATE_KEYS=\((.*?)\n\)", hosted_sh, re.S)[1]
+        assert name not in _js("index.js")
+        assert name not in (ROOT / ".env.example").read_text(encoding="utf-8")
+        assert name not in (ROOT / "package.json").read_text(encoding="utf-8")
+    assert "TURNSTILE" not in _handed()
+
+
 def test_the_claude_public_var_is_gone_and_the_claude_flag_replaces_it() -> None:
     """ADR-0109 retires `CYRIS_HOSTED_CLAUDE_PUBLIC` (ADR-0105): no constant, template line or
     script names it, and the Claude button is the flag `claude-login`, read by the Worker alone."""

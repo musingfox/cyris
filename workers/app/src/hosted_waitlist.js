@@ -70,7 +70,16 @@ export function normalizeLanguage(raw) {
   return WAITLIST_LANGUAGES.includes(raw) ? raw : "en";
 }
 
-export async function verifyTurnstile({ token, secret, remoteip, expectedHostnames, fetchFn = fetch }) {
+// `action` is the widget's `data-action` the token must carry: the waitlist's unless a caller names
+// its own (the sign-in form's, hosted_login.js).
+export async function verifyTurnstile({
+  token,
+  secret,
+  remoteip,
+  expectedHostnames,
+  action = WAITLIST_TURNSTILE_ACTION,
+  fetchFn = fetch,
+}) {
   if (
     typeof secret !== "string" ||
     !secret.trim() ||
@@ -95,7 +104,7 @@ export async function verifyTurnstile({ token, secret, remoteip, expectedHostnam
     const result = await response.json();
     return (
       result?.success === true &&
-      result?.action === WAITLIST_TURNSTILE_ACTION &&
+      result?.action === action &&
       expectedHostnames.has(result?.hostname)
     );
   } catch {

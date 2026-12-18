@@ -621,10 +621,10 @@ describe("changes and disputes", () => {
 
     expect(english).toContain("Waitlist signups:");
     expect(english).toContain("SHA-256 hash of your IP address");
-    expect(english).toContain("checks each submission of the waitlist form to block automated ones");
+    expect(english).toContain("checks each submission of the waitlist form and, while the service&#39;s sign-in check is on, each request for a sign-in link");
     expect(chinese).toContain("候補名單登記：");
     expect(chinese).toContain("IP 位址的 SHA-256 雜湊值");
-    expect(chinese).toContain("檢查候補名單表單的每次送出，以阻擋自動化程式的提交");
+    expect(chinese).toContain("檢查候補名單表單的每次送出；本服務的登入檢查啟用時，也檢查每次索取登入連結的請求，以阻擋自動化程式的提交");
   });
 
   // A digest page contacts the sites of its articles' pictures
@@ -643,8 +643,12 @@ describe("changes and disputes", () => {
     expect(block(html, "zh-Hant")).not.toContain("也不使用分析、廣告或追蹤工具");
     expect(block(html, "en")).toContain("A digest page loads each article&#39;s picture from other sites");
     expect(block(html, "zh-Hant")).toContain("精選摘要頁面會從其他網站載入每篇文章的圖片");
-    expect(block(html, "en")).toContain("The sign-in pages, this page and the settings page load nothing from any other site.");
-    expect(block(html, "zh-Hant")).toContain("登入頁、本頁與設定頁不從任何其他網站載入內容。");
+    expect(block(html, "en")).toContain(
+      "The settings page and this page load nothing from any other site. The sign-in pages load nothing from any other site either, except that, while the service checks its sign-in form to block automated requests, they load that check from the cloud host.",
+    );
+    expect(block(html, "zh-Hant")).toContain(
+      "設定頁與本頁不從任何其他網站載入內容。登入頁同樣不從其他網站載入內容，唯一的例外是：本服務對登入表單啟用防止自動化請求的檢查時，登入頁會從雲端服務供應商載入該檢查。",
+    );
     expect(html).not.toMatch(/no third-party trackers|沒有第三方追蹤工具/);
   });
 });

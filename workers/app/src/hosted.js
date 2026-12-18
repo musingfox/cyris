@@ -37,7 +37,7 @@ import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "
 import { checkIssues } from "./hosted_issues.js";
 import { dailyReadingCopy } from "./hosted_reading_export.js";
 import { CLAUDE, GOOGLE } from "./hosted_identity.js";
-import { claudeClient, claudeLinkStart, claudeShown, createLinkedMail, createSignIn, googleClient, googleLinkStart } from "./hosted_login.js";
+import { claudeClient, claudeLinkStart, claudeShown, createLinkedMail, createSignIn, googleClient, googleLinkStart, loginTurnstile } from "./hosted_login.js";
 import SEED from "./hosted_seed.json";
 import { receiveInbound } from "./hosted_inbound.js";
 import { heldSecrets } from "./hosted_model.js";
@@ -260,6 +260,8 @@ const hosted = {
     // Claude likewise, with its own two secrets (ADR-0105); its button is drawn by `claudeShown`, which
     // asks the Flagship flag `claude-login` (ADR-0109).
     const claude = claudeClient(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) });
+    // The email form's bot check, only while both of the Worker's two settings for it are set (hosted_login.js).
+    const turnstile = loginTurnstile(env, { domain: env[READER_HOST], fetch: (...args) => fetch(...args) });
     const askLink = createAccountLinks({
       issue: (tenant, email, purpose, codeHash) => registry().issueAccountLink(tenant, email, purpose, codeHash),
       send,
@@ -517,6 +519,7 @@ const hosted = {
         authorize: oauth !== null,
         google,
         claude,
+        turnstile,
       },
     });
   },
