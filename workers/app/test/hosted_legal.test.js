@@ -213,11 +213,13 @@ describe("what the privacy policy states", () => {
     expect(english).toContain(`We delete it within ${days} days after you ask us to (see “Your rights”) or after we end your access.`);
     expect(english).toContain(`once you have gone ${months} months without signing in: ${reminder} days before that`);
     expect(english).toContain("signing in once starts the count again");
-    // Until the registry records a last sign-in, the months cannot start from one (hosted-member-last-sign-in).
-    expect(english).toContain("The service does not yet record the date you last signed in");
+    // The registry records the date of each sign-in, so the policy no longer says the count has not started.
+    expect(english).not.toContain("does not yet record the date you last signed in");
+    expect(english).toContain("the date you last signed in.");
     expect(chinese).toContain(`我們終止您的使用權限時，我們會在其後 ${days} 天內刪除`);
     expect(chinese).toContain(`您連續 ${months} 個月沒有登入時，我們也會刪除：屆滿前 ${reminder} 天`);
-    expect(chinese).toContain("本服務目前還不記錄您最後一次登入的日期");
+    expect(chinese).not.toContain("還不記錄您最後一次登入的日期");
+    expect(chinese).toContain("您最後一次登入的日期。");
     expect(english).toContain(`If the beta is to end, we tell you at least ${LEGAL.end_notice_days} days before`);
   });
 

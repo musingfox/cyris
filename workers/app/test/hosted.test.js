@@ -1615,6 +1615,7 @@ const AUDITED = [
   ["GET", "/hosted/spend", null],
   ["GET", "/hosted/dashboard", null],
   ["POST", "/hosted/backup", null],
+  ["GET", "/hosted/inactive", null],
   // The audit log itself.
   ["GET", "/hosted/tenants/alpha/audit", "alpha"],
 ];
@@ -1672,6 +1673,7 @@ function auditDeps(log = []) {
     traffic: effect("traffic", { unavailable: "not read in this test" }),
     backup: effect("backup", { exports: 0 }),
     audit: effect("audit", { tenant: "alpha", accesses: [] }),
+    inactiveMembers: effect("inactiveMembers", []),
     deletion: effect("deletion", { tenant: { id: "alpha" }, rows: {}, tables: {} }),
     deleteTenant: effect("deleteTenant", { tenant: { id: "alpha", status: "deleted" }, deleted: {}, tables: {} }),
     waitlistEntries: effect("waitlistEntries", { count: 0, entries: [] }),
@@ -1803,6 +1805,28 @@ describe("the hosted Worker's audit log at the operator's door", () => {
     };
     const refused = await handleHostedRequest(await audited("POST", "/hosted/tenants/alpha/delete"), ENV, unrecorded);
     expect(refused.status).toBe(503);
+    expect(unrecorded.calls).toEqual([]);
+    logged.mockRestore();
+  });
+
+  it("lists the inactive readers only after its record is written, and not at all when it cannot be", async () => {
+    const log = [];
+    const deps = auditDeps(log);
+    const record = deps.recordAccess;
+    deps.recordAccess = async (access) => {
+      log.push("record");
+      return record(access);
+    };
+
+    expect((await handleHostedRequest(await audited("GET", "/hosted/inactive"), ENV, deps)).status).toBe(200);
+    expect(log).toEqual(["record", "inactiveMembers"]);
+
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const unrecorded = auditDeps();
+    unrecorded.recordAccess = async () => {
+      throw new Error("registry overloaded");
+    };
+    expect((await handleHostedRequest(await audited("GET", "/hosted/inactive"), ENV, unrecorded)).status).toBe(503);
     expect(unrecorded.calls).toEqual([]);
     logged.mockRestore();
   });

@@ -196,6 +196,18 @@ describe("binding a Google account through a mailed link", () => {
     expect(bound.MAIL.sent.map((mail) => mail.subject)).toEqual([EN["sign_in.google_mail_subject"]]);
   });
 
+  it("sets the member's last sign-in date at the link's sign-in and at each sign-in from /login", async () => {
+    const lastSignIn = () => registryRows("members").find((row) => row.email === "ana@example.com").last_sign_in_on;
+    expect(lastSignIn()).toBeNull();
+    await linkViaGoogle(await fromLink(await link("ana@example.com")), { sub: "sub-ana" });
+    expect(lastSignIn()).toBe("2026-12-17");
+
+    bound.REGISTRY.getByName(REGISTRY_NAME).ctx.storage.sql.exec("UPDATE members SET last_sign_in_on = '2026-01-01'");
+    await viaGoogle(await fromLogin(), { sub: "sub-ana" });
+
+    expect(lastSignIn()).toBe("2026-12-17");
+  });
+
   it("returns to the page that sent the reader to sign in, and to the consent page only while the Worker has OAuth", async () => {
     const token = await link("ana@example.com");
     expect((await linkViaGoogle(await fromLink(token, "/settings"), { sub: "sub-ana" })).headers.get("Location")).toBe("/settings");

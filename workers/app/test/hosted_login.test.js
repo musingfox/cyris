@@ -1342,3 +1342,42 @@ describe("the operator's alert for a mail that was not sent", () => {
     expect(unset.status).toBe(200);
   });
 });
+
+describe("the operator's list of readers who have not signed in", () => {
+  const set = (email, date) => bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec("UPDATE members SET last_sign_in_on = ? WHERE email = ?", date, email);
+  const audits = () => rows("audit_log").filter((row) => row.path === "/hosted/inactive");
+
+  it("lists the addresses past inactive_months and within the reminder's days of it, with tenant and date, and writes an audit row first", async () => {
+    // The clock stands at 2026-11-20: ana is past a year, bea is 20 days from it.
+    set("ana@example.com", "2025-11-19");
+    set("bea@example.com", "2025-12-10");
+
+    const listed = await call("/hosted/inactive", { operator: true });
+
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual([
+      { email: "ana@example.com", tenant_id: "alpha", last_sign_in_on: "2025-11-19", counted_from: "2025-11-19", due_on: "2026-11-19", stage: "overdue" },
+      { email: "bea@example.com", tenant_id: "bravo", last_sign_in_on: "2025-12-10", counted_from: "2025-12-10", due_on: "2026-12-10", stage: "reminder" },
+    ]);
+    expect(audits()).toEqual([
+      expect.objectContaining({ identity: OPERATOR, tenant_id: null, from_tenant_id: null, method: "GET", path: "/hosted/inactive", sql: null }),
+    ]);
+  });
+
+  it("lists no one who signed in lately, changes no row, and refuses a POST", async () => {
+    const before = JSON.stringify([rows("members"), rows("sessions"), rows("invites")]);
+
+    const listed = await call("/hosted/inactive", { operator: true });
+
+    expect(await listed.json()).toEqual([]);
+    expect(JSON.stringify([rows("members"), rows("sessions"), rows("invites")])).toBe(before);
+    expect((await call("/hosted/inactive", { method: "POST", operator: true })).status).toBe(405);
+  });
+
+  it("is the operator's alone: a request with no Access token, or from a reader's host, gets nothing", async () => {
+    expect((await call("/hosted/inactive")).status).toBe(403);
+    const onReaderHost = await worker.fetch(new Request(`${ORIGIN}/hosted/inactive`), env, ctx);
+    expect(onReaderHost.status).toBe(404);
+    expect(audits()).toEqual([]);
+  });
+});

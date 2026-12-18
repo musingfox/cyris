@@ -21,6 +21,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   A Claude link is deleted at once when a reader confirms the deletion of their account, which
   cancelling does not undo, and the registry's daily backup export leaves it out. The privacy policy
   says so and names Anthropic as a recipient. Google's sign-in is unchanged.
+- On a hosted deployment, the registry keeps each reader's last sign-in as a UTC date, written by
+  every sign-in that opens a session (a mailed link, an invitation's first, Google, Claude) and by
+  nothing else. The members there already are stamped with the day the registry first starts with
+  the column, which is when the privacy policy's `inactive_months` count begins. `scripts/hosted.sh
+  inactive` (`GET /hosted/inactive`, in the audit log) lists the addresses past `inactive_months`
+  and those within `inactive_reminder_days` of it, each with its tenant and date; it mails and
+  deletes no one. The privacy policy names the date it keeps and no longer says the count has not
+  started.
 
 ### Changed
 

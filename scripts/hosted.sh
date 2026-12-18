@@ -911,6 +911,14 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
     make_out invites
     call invites GET /hosted/invites "$out/invites.json" || finish invites
     ;;
+  inactive)
+    # inactive: the addresses whose last sign-in is more than inactive_months ago, and those within
+    # inactive_reminder_days of it (hosted_legal.json), each with its tenant and date. It only
+    # lists: the reminder mail and the deletion stay the operator's by hand.
+    ask_access
+    make_out inactive
+    call inactive GET /hosted/inactive "$out/inactive.json" || finish inactive
+    ;;
   revoke-invite)
     # revoke-invite EMAIL: take an address invited by address alone off the list before it signs
     # in, with every link mailed to it. Once it has signed in, revoke it from its tenant instead.
@@ -1044,7 +1052,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|revoke-invite EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
+    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac
