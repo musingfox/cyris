@@ -2,8 +2,12 @@
 // choose the tool, connect it with an MCP token, send it a message, and confirm what it added. The hash
 // names the dialog (#sources/agent, #first-issue/agent), so a reload reopens it over the step it
 // was opened from. Only the hosted page has the dialog; on any other this module does nothing.
+// Once the reader has reached the message from the sources step, the import is pending until it is
+// confirmed or cancelled: closed, the dialog leaves a line on the sources step's ways that reopens
+// it at the message, and that screen keeps watching the sources, opening the confirm list when
+// sources it has not shown arrive. Closed on that list, the line says they wait to be confirmed.
 import { t } from "./i18n.js";
-import { refusedOutright, toolButtons, toolWay } from "./agent_tools.js";
+import { TOOLS, chatSite, refusedOutright, toolButtons, toolWay } from "./agent_tools.js";
 import { saveLanes, sourceRow } from "./onboarding_lanes.js";
 
 const $ = (id) => document.getElementById(id);
@@ -17,8 +21,15 @@ const ARMED_MS = 3000;
 // The names of the sources held when the import began, kept for this tab so a reload still tells
 // what the tool added from them.
 const BASELINE_KEY = "cyris-onboarding-agent-baseline";
+// The import pending beside it: the place in TOOLS of the tool the reader was sent to ask, and the
+// names of its sources the confirm list has shown. It lives and goes with the baseline, without
+// which the tool's sources could not be told.
+const PENDING_KEY = "cyris-onboarding-agent-pending";
 const VIEWS = ["choose", "connect", "ask", "confirm"];
 const hashEntry = () => /^#(sources|first-issue)(?:\/later)?\/agent$/.exec(location.hash)?.[1] ?? null;
+// The sources step's choice of ways, where a pending import is shown and watched: no source is
+// added by hand there, so none is taken for the tool's.
+const onWays = () => location.hash === "#sources";
 
 // The hosted Worker sends a read with no session to the sign-in page: followed, it would be read
 // as an answer.
@@ -36,9 +47,23 @@ function storedBaseline() {
   const visit = performance.getEntriesByType("navigation")[0]?.type;
   try {
     // A visit from another page starts anew: the reader may have added sources by hand there.
-    if (visit !== "reload" && !hashEntry()) sessionStorage.removeItem(BASELINE_KEY);
+    if (visit !== "reload" && !hashEntry()) {
+      sessionStorage.removeItem(BASELINE_KEY);
+      sessionStorage.removeItem(PENDING_KEY);
+    }
     const names = JSON.parse(sessionStorage.getItem(BASELINE_KEY));
     return Array.isArray(names) ? new Set(names) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The import pending, `{tool, shown}`, or null.
+function storedPending() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(PENDING_KEY));
+    const tool = TOOLS[kept?.tool];
+    return tool ? {tool, shown: new Set(Array.isArray(kept.shown) ? kept.shown : [])} : null;
   } catch {
     return null;
   }
@@ -86,6 +111,9 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   const mayGoOn = () => signsIn() || tool?.connects === "message";
   const connected = () => Boolean(endpoint || token?.manages_sources || mayGoOn());
   let baseline = storedBaseline();
+  // The import pending from the sources step: its tool, and the names of its sources the confirm
+  // list has shown, which the ways' watch does not open the dialog for again; or null.
+  let pending = baseline ? storedPending() : null;
   // The imported sources' rows by name, and the names that have already opened the confirm view.
   const rows = new Map();
   const seen = new Set();
@@ -97,6 +125,40 @@ export function agentImport({post, expired, held, onSources, onShut}) {
       if (names) sessionStorage.setItem(BASELINE_KEY, JSON.stringify([...names]));
       else sessionStorage.removeItem(BASELINE_KEY);
     } catch {}
+    if (!names) keepPending(null);
+  }
+
+  function keepPending(kept) {
+    pending = kept;
+    try {
+      if (kept) {
+        sessionStorage.setItem(PENDING_KEY, JSON.stringify({tool: TOOLS.indexOf(kept.tool), shown: [...kept.shown]}));
+      } else sessionStorage.removeItem(PENDING_KEY);
+    } catch {}
+    drawPending();
+  }
+
+  // The import of `chosen` pending; what it has shown is kept while the tool stays the same.
+  const askedOf = (chosen) => keepPending(pending?.tool === chosen ? pending : {tool: chosen, shown: new Set()});
+
+  // The tool's sources the confirm list has shown and the table still holds.
+  function noteShown(names) {
+    const shown = new Set(names);
+    if (!pending || (shown.size === pending.shown.size && [...shown].every((name) => pending.shown.has(name)))) return;
+    keepPending({...pending, shown});
+  }
+
+  // On the ways, a pending import takes the AI tool's way's place: waiting for the tool, or, once its
+  // sources were shown and the list was closed, waiting for the reader to confirm them.
+  function drawPending() {
+    const ready = Boolean(pending?.shown.size);
+    $("o-pending").hidden = !pending;
+    $("o-way-agent").hidden = Boolean(pending);
+    $("o-pending").querySelector(".agent-dot").hidden = ready;
+    $("o-pending-line").textContent = !pending ? ""
+      : ready ? t("onboarding.agent_pending_ready", {tool: pending.tool.name, count: pending.shown.size})
+      : t("onboarding.agent_pending", {tool: pending.tool.name});
+    $("o-pending-open").textContent = ready ? t("onboarding.agent_pending_review") : t("onboarding.agent_pending_open");
   }
 
   function say(kind, text) {
@@ -142,8 +204,10 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     dialog.querySelectorAll("[data-entry]").forEach((prompt) => { prompt.hidden = prompt.dataset.entry !== which; });
   }
 
+  // Reopened on the list before its read has answered, it holds nothing yet to count or confirm.
   function drawCount() {
-    const text = view === "confirm" ? t("onboarding.agent_imported", {count: rows.size}) : "";
+    const text = view === "confirm" && rows.size ? t("onboarding.agent_imported", {count: rows.size}) : "";
+    $("o-agent-confirm").hidden = view !== "confirm" || !rows.size;
     if ($("o-agent-count").textContent !== text) $("o-agent-count").textContent = text;
     $("o-agent-see").hidden = view === "confirm" || !rows.size;
     $("o-agent-see").textContent = t("onboarding.agent_see_imported", {count: rows.size});
@@ -156,8 +220,33 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     confirm: t("onboarding.agent_confirm_heading"),
   })[view];
   const focusView = () => $("o-agent-title").focus();
+  // The message shown, to copy.
+  const prompt = () => dialog.querySelector("[data-entry]:not([hidden])").id;
+
+  // The steps of asking the chosen tool: where to open it, which takes the one primary, and what is
+  // waited for.
+  function drawAsk() {
+    const site = chatSite(tool);
+    const link = $("o-agent-ask-site");
+    $("o-agent-ask-open").textContent = t("onboarding.agent_ask_open", {tool: tool.name});
+    $("o-agent-waiting").textContent = t("onboarding.agent_waiting", {tool: tool.name});
+    link.hidden = !site;
+    if (site) {
+      link.href = site;
+      link.textContent = t("onboarding.agent_ask_site", {tool: tool.name});
+    }
+    $("o-agent-ask-copy").classList.toggle("primary", !site);
+    $("o-agent-ask-copy").classList.toggle("secondary", Boolean(site));
+  }
 
   function turn(name, focus = true) {
+    // Reaching the message from the sources step leaves the import pending; going back to the
+    // choice of a tool gives it up.
+    if (name === "ask" && tool) {
+      drawAsk();
+      if (entry === "sources") askedOf(tool);
+    }
+    if (name === "choose" && entry === "sources" && pending) keepPending(null);
     view = name;
     for (const [each, section] of views) section.hidden = each !== name;
     $("o-agent-title").textContent = title();
@@ -324,6 +413,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (fresh.length && view !== "confirm") turn("confirm");
     else if (!rows.size && view === "confirm") turn(again());
     drawCount();
+    if (entry === "sources") noteShown(rows.keys());
   }
 
   // Where the reader asks again: the choice of a tool, on a page reloaded since.
@@ -349,6 +439,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (rows.has(name)) dropRow(name);
     if (!rows.size && view === "confirm") turn(again());
     drawCount();
+    if (entry === "sources") noteShown(rows.keys());
     poll();
   }
 
@@ -397,8 +488,34 @@ export function agentImport({post, expired, held, onSources, onShut}) {
       drawNext();
     }
     onSources(listed);
-    // The tool adds feeds alone: a newsletter's source comes of mail.
-    drawImported(listed.filter((source) => source.type === "rss" && !baseline.has(source.name)));
+    drawImported(imports(listed));
+  }
+
+  // The tool adds feeds alone: a newsletter's source comes of mail.
+  const imports = (listed) => listed.filter((source) => source.type === "rss" && !baseline.has(source.name));
+
+  // The ways' watch over a pending import while the dialog is shut, as often as the dialog's own and
+  // never behind another tab: a source of the tool's the confirm list has not shown opens the dialog,
+  // whose read turns it to that list; one it has shown never does again. A failed read is tried again
+  // in POLL_MS, and said by the dialog once it opens.
+  async function watch() {
+    if (dialog.open || !pending || !baseline || !onWays() || document.hidden || reading === listAge) return;
+    const mine = listAge;
+    reading = mine;
+    let listed;
+    try {
+      listed = await readSources(expired);
+    } catch {
+      return;
+    } finally {
+      if (reading === mine) reading = null;
+    }
+    if (mine !== listAge || dialog.open || !Array.isArray(listed)) return;
+    onSources(listed);
+    if (!pending || !onWays()) return;
+    const names = imports(listed).map((source) => source.name);
+    if (names.some((name) => !pending.shown.has(name))) location.hash = "sources/agent";
+    else noteShown(names);
   }
 
   function open() {
@@ -409,9 +526,12 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     for (const name of [...rows.keys()]) dropRow(name);
     const known = held();
     if (!baseline && known) keepBaseline(new Set(known));
-    tool = null;
+    // A pending import reopens at its message, for the tool it was sent to, or at the list of its
+    // sources once that list was shown and closed.
+    tool = entry === "sources" ? pending?.tool ?? null : null;
+    if (tool) drawConnect();
     dialog.showModal();
-    turn("choose", false);
+    turn(!tool ? "choose" : pending.shown.size ? "confirm" : "ask", false);
     $("o-agent-close").focus();
     tokenRead = loadToken();
     poll();
@@ -430,7 +550,9 @@ export function agentImport({post, expired, held, onSources, onShut}) {
     if (done) keepBaseline(null);
     if (dialog.open) dialog.close();
     if (hashEntry()) history.replaceState(null, "", location.hash.replace(/\/agent$/, ""));
-    onShut({entry: from, opener, confirmed: done});
+    // The way that opened it may have given its place to the import it left pending.
+    const back = from === "sources" && pending && !opener?.offsetParent ? $("o-pending-open") : opener;
+    onShut({entry: from, opener: back, confirmed: done});
   }
 
   async function copy(id) {
@@ -446,7 +568,11 @@ export function agentImport({post, expired, held, onSources, onShut}) {
 
   dialog.addEventListener("close", () => { if (!dialog.open) shut(); });
   $("o-agent-close").addEventListener("click", () => shut());
-  $("o-agent-back").addEventListener("click", () => turn(VIEWS[VIEWS.indexOf(view) - 1]));
+  $("o-agent-back").addEventListener("click", () => {
+    turn(VIEWS[VIEWS.indexOf(view) - 1]);
+    // Reopened at the message, the dialog has made no key yet.
+    if (view === "connect") connect();
+  });
   for (const id of ["o-agent-next", "o-agent-go-on"]) $(id).addEventListener("click", () => turn("ask"));
   $("o-agent-see").addEventListener("click", () => turn("confirm"));
   $("o-agent-more").addEventListener("click", () => turn(again()));
@@ -464,11 +590,21 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   // The link opens its page in a new tab by itself, so the copy never costs the press that opens it;
   // a link that fills the URL in copies nothing.
   $("o-agent-site").addEventListener("click", () => { if (!tool?.page) copy("o-agent-url"); });
+  // So too the tool's own site, which takes the message with it.
+  $("o-agent-ask-site").addEventListener("click", () => copy(prompt()));
   dialog.querySelectorAll("[data-copy]").forEach((button) =>
-    button.addEventListener("click", () => copy(
-      button.dataset.copy || dialog.querySelector("[data-entry]:not([hidden])").id)));
-  document.addEventListener("visibilitychange", poll);
-  addEventListener("focus", poll);
+    button.addEventListener("click", () => copy(button.dataset.copy || prompt())));
+  $("o-pending-open").addEventListener("click", () => { location.hash = "sources/agent"; });
+  $("o-pending-cancel").addEventListener("click", () => {
+    keepPending(null);
+    $("o-way-agent").focus();
+  });
+  drawPending();
+  setInterval(watch, POLL_MS);
+  for (const look of [poll, watch]) {
+    document.addEventListener("visibilitychange", look);
+    addEventListener("focus", look);
+  }
   // Restored whole by the browser's Back, the page missed what was added meanwhile.
   addEventListener("pageshow", (event) => {
     if (!event.persisted) return;
@@ -486,6 +622,7 @@ export function agentImport({post, expired, held, onSources, onShut}) {
         if (wanted) history.replaceState(null, "", hash);
       }
       if (wanted && !dialog.open) open();
+      watch();
     },
     // A source the reader added by hand is no import.
     addedByHand(name) {

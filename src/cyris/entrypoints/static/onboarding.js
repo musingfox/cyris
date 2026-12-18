@@ -2272,11 +2272,13 @@ if (AGENT) {
     location.hash = TOPICS_SCREEN;
   };
   $("o-way-self").addEventListener("click", pickMyself);
-  $("o-more-self").addEventListener("click", pickMyself);
   $("o-way-agent").addEventListener("click", () => { location.hash = IMPORT_DIALOGS[0]; });
-  for (const id of ["o-more-agent", "o-wait-agent"]) {
-    $(id).addEventListener("click", () => { location.hash = `${underDialog()}/agent`; });
-  }
+  $("o-wait-agent").addEventListener("click", () => { location.hash = `${underDialog()}/agent`; });
+  // A first issue with no source to make it from goes back to the sources step as it stands.
+  $("o-more-back").addEventListener("click", () => {
+    focusStep = true;
+    location.hash = "sources";
+  });
 }
 
 route();

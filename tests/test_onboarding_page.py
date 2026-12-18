@@ -287,6 +287,54 @@ class TestTheFrame:
         assert link[1] == "See how it works"
         assert 'id="o-wait-tour"' not in render_onboarding_page()
 
+    def test_the_hosted_first_issue_with_no_source_offers_only_back_to_sources(self) -> None:
+        """The sources step holds the two ways; the last step with no source leads back to it
+        rather than repeating them (owner, 2026-12-18)."""
+        page = render_onboarding_page(agent_import=True)
+        block = re.search(
+            r'<div class="more-sources" id="o-more" hidden>(.*?)</div>\s*</div>', page, re.S
+        )
+
+        controls = re.findall(
+            r'<button class="btn ([^"]+)" type="button" id="([^"]+)">([^<]+)<', block[1]
+        )
+        assert controls == [("primary", "o-more-back", "Back to sources")]
+        assert ENGLISH["onboarding.first_issue_no_sources"] in block[1]
+        assert 'class="way"' not in block[1]
+
+    def test_the_hosted_ask_screen_sets_the_tools_link_beside_copy_and_shows_the_wait(self) -> None:
+        """The link to the tool, which the script fills or hides, sits with Copy; the steps say to
+        keep the page open, and a line marked busy says the page waits (owner, 2026-12-18)."""
+        page = render_onboarding_page(agent_import=True)
+        ask = re.search(
+            r'<section class="agent-view" data-view="ask" hidden>(.*?)</section>', page, re.S
+        )[1]
+
+        actions = re.search(r'<div class="agent-actions">(.*?)</div>', ask, re.S)[1]
+        assert re.findall(r'id="(o-agent-ask-(?:site|copy))"', actions) == [
+            "o-agent-ask-site",
+            "o-agent-ask-copy",
+        ]
+        assert 'target="_blank" rel="noopener noreferrer" hidden' in actions
+        steps = re.findall(r"<li>\s*<p[^>]*>([^<]*)</p>", ask)
+        assert steps == [
+            "",
+            ENGLISH["onboarding.agent_ask_paste"],
+            ENGLISH["onboarding.agent_ask_keep"],
+        ]
+        assert '<p class="small agent-waiting" role="status" aria-busy="true">' in ask
+
+    def test_the_hosted_ways_hold_a_pending_import_shut_until_its_script_says(self) -> None:
+        page = render_onboarding_page(agent_import=True)
+        ways = re.search(
+            r'<div class="ways" data-screen="ways" id="o-ways">(.*?)<button class="way"', page, re.S
+        )
+
+        assert '<div class="pending-import" id="o-pending" hidden>' in ways[1]
+        controls = re.findall(r'<button class="btn ([^"]+)" type="button" id="([^"]+)"', ways[1])
+        assert controls == [("primary", "o-pending-open"), ("secondary", "o-pending-cancel")]
+        assert 'id="o-pending"' not in render_onboarding_page()
+
     def test_no_step_is_a_placeholder_any_more(self, page: str) -> None:
         assert "data-coming-next" not in page
         assert "Coming next" not in page

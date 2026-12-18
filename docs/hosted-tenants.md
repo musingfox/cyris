@@ -2034,8 +2034,20 @@ To check it in a browser, on the trial, after a deploy that built the page:
    Gemini on the web registers by a Client ID Metadata document or Dynamic Client Registration and Grok on
    the web by Dynamic Client Registration (ADR-0085). Next goes on to "Ask ChatGPT" once the sources are read.
    A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
-   (a tool with no `link` shows no Open button). When it has added the feeds, the dialog lists them
-   within a few seconds; Confirm opens First issue.
+   (a tool with no `link` shows no Open button). The Ask screen numbers three steps: open the tool
+   and start a new conversation, paste the message and send it, and keep this page open; for Claude
+   on the web its primary `Copy the message and open Claude` opens `https://claude.ai/` in a new tab
+   with the message on the clipboard, beside a secondary Copy (Claude Code, the CLIs, Grok Bot and
+   Another AI tool show Copy alone, as the primary), and a line with a breathing dot says the page
+   waits for the tool. Close the dialog there: Sources shows `You asked Claude to suggest sources.
+   Waiting for it to add them.` with Back to the import in the AI tool's place and Pick them myself
+   beside it; reload the page and it is still there; Back to the import opens the dialog at Ask
+   again. When it has added the feeds, the dialog lists them within a few seconds, and opens by
+   itself on that list if it was closed on Sources. Close it there: Sources says `Claude added 1
+   source. Review it to confirm.` with Review the sources, and the dialog stays closed however long
+   you wait, until the tool adds another; Review the sources opens the list again. Confirm opens
+   First issue, and Sources no longer shows the import. On First issue with no source the step shows one line and one button, Back to
+   sources, which opens Sources as it stands.
 9. In the browser's console, on the wizard and on each of the tour's pages (`READER_URL/tour` and
    `READER_URL/tour/settings`, at each step above), no style or fetch was refused by its policy, no
    error came from the page's own scripts, and no script was blocked other than Cloudflare's

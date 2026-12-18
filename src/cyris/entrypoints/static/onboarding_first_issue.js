@@ -110,7 +110,8 @@ export function hostedFirstIssue({expired, startRun, beforeRun, ends, show, chro
     document.querySelector(`.step[data-step="${STEP}"]`).hidden = quiet;
     $("o-wait").hidden = !quiet;
     $("o-issue-loading").hidden = state !== "loading";
-    $("o-back").hidden = false;
+    // With no source, the step's own Back to sources is its one way on.
+    $("o-back").hidden = state === "empty";
     $("o-skip").hidden = !["loading", "ready"].includes(state);
     $("o-start").hidden = state !== "ready";
     $("o-finish").hidden = true;
