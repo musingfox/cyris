@@ -103,10 +103,12 @@ image = "./Dockerfile"
 # starts no more than this (`RUN_SLOTS` in workers/app/src/run_queue.js, which
 # tests/test_hosted_config.py holds equal) and the rest wait their turn, so
 # raising it for a larger beta is this line and that constant together (ADR-0032).
-# Four for a beta of about ten tenants at spread hours (ADR-0042).
-# grade A: RUN_SLOTS's twin; raising both for a larger beta is the operator's call on money
-# (ADR-0032).
-max_instances = 4
+# Twelve for a sign-up of 50 readers: 50 due in one hour leave the last issue about 75
+# minutes late with four, and the publish time must not slip (ADR-0042 chose four).
+# grade A: RUN_SLOTS's twin; the owner opened sign-up to 50 readers on 2026-12-18, and a
+# simulation of 100 tenants due in one hour took 150-158 minutes with 4 slots and 53-54 with 12,
+# while containers are billed by active time, so more slots cost about the same (ADR-0032).
+max_instances = 12
 instance_type = "basic"
 # grade A: a deploy must not stop a tenant's run; wrangler.toml says why it is this long.
 rollout_active_grace_period = 900

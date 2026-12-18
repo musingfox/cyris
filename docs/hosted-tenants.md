@@ -721,7 +721,7 @@ scripts/hosted.sh run morning
 
 This runs `POST /hosted/tenants/<tenant>/run?period=morning` for each tenant. Each answer is
 HTTP 202 with `{"queued": ...}`, the run's row in the registry's queue, dated today in the
-tenant's zone. The registry starts the queued runs, at most `max_instances` (4) at once and one
+tenant's zone. The registry starts the queued runs, at most `max_instances` (12) at once and one
 per tenant. Each tenant's container starts with four gateways registered before `start()`: one to
 that tenant's database, one that carries its alerts to your webhook, one to its AI allowance, and
 one that adds your keys to its model and embedding calls. A start that gets no
