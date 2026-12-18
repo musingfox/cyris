@@ -393,6 +393,19 @@ describe("handleWaitlist validation, CORS, rate limit, and Turnstile", () => {
       expect(result.notify.mock.calls).toEqual([[3]]);
     });
 
+    it("logs, without the address, a fallback the full waitlist refused, the answer unchanged", async () => {
+      const log = vi.spyOn(console, "log").mockImplementation(() => {});
+      const result = await run({
+        signUp: async () => ({ open: true, full: false }),
+        signIn: async () => ({ refused: "not invited" }),
+        join: vi.fn(async () => ({ refused: "waitlist is full", code: "waitlist_full", status: 503 })),
+      });
+      expect({ status: result.status, body: result.body }).toEqual(SIGNED_UP);
+      expect(result.notify).not.toHaveBeenCalled();
+      expect(log.mock.calls).toEqual([["sign-up from the landing form fell back to a full waitlist", { reason: "waitlist_full" }]]);
+      log.mockRestore();
+    });
+
     it("answers the same and joins nothing on another refusal or an error, logging no address", async () => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       for (const answer of [{ refused: "a link was sent a moment ago" }, { error: "the sign-in mail was not sent: x" }]) {

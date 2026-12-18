@@ -278,6 +278,11 @@ async function signUpInstead(deps, entry) {
   }
   if (answer?.refused === "not invited") {
     const saved = await deps.join(entry);
+    if (saved?.refused) {
+      // The visitor was told to check their inbox and gets nothing: the operator sees how often.
+      console.log("sign-up from the landing form fell back to a full waitlist", { reason: saved.code ?? "refused" });
+      return;
+    }
     // Already in the background, so the notice is awaited here rather than handed on.
     if (saved?.created) await notifyOperator(deps, saved.count);
   } else if (answer?.refused || answer?.error) {
