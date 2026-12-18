@@ -395,8 +395,9 @@ This first lists the secrets `cyris-hosted` already has, then goes through `CYRI
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
 `CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, `CYRIS_HOSTED_GOOGLE_CLIENT_ID`,
-`CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`, `CYRIS_HOSTED_CLAUDE_CLIENT_ID` and
-`CYRIS_HOSTED_CLAUDE_CLIENT_SECRET` (Enter skips any of the last six, and
+`CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`, `CYRIS_HOSTED_CLAUDE_CLIENT_ID`,
+`CYRIS_HOSTED_CLAUDE_CLIENT_SECRET`, `CYRIS_LOGIN_TURNSTILE_SITEKEY` and
+`CYRIS_LOGIN_TURNSTILE_SECRET` (Enter skips any of the last eight, and
 `ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`) one by one, and sets each one
 you answer as a secret of `cyris-hosted` on stdin. For each it says whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
@@ -593,6 +594,32 @@ and a production app give a reader two, so keep one app for the life of the inte
 reader links again. The Worker checks the ID token's ES256 signature against the keys at the
 `jwks_uri` of `https://identity.anthropic.com/users/.well-known/openid-configuration`, which it reads
 at each sign-in; switching the app to RS256 in the Console makes every sign-in fail.
+
+### Bot check on the email sign-in form (optional)
+
+With both `CYRIS_LOGIN_TURNSTILE_SITEKEY` and `CYRIS_LOGIN_TURNSTILE_SECRET` set, the email form at
+`READER_URL/login` carries a Cloudflare Turnstile widget (action `login`), and `POST /login` mails a link
+only for a request whose token Siteverify passes for that action and for the reader host. Anyone able to
+sign up could otherwise make the Worker mail a link to any address, and a script to thousands, which
+hurts the sending domain's reputation; the per-address cap (`SIGN_IN_ADDRESS_CAP`) protects one recipient
+only. A missing, malformed or failed token, or a Siteverify error or timeout, issues no link, records no
+ask and sends no mail, and the reader is told the check failed and may try again. Without either value
+nothing changes: every sign-in page and route answers as before, with no widget and the pages' policy
+unchanged. Every page that draws the email form (`GET /login`, and the pages of the Google and Claude flows
+that draw it, such as a declined sign-in, an account no link bound, and a 405) draws the widget and adds
+`https://challenges.cloudflare.com` to that response's `script-src` and `frame-src`, and nothing else.
+The privacy policy's sentences on the sign-in pages and the cloud host say this either way.
+
+1. In the Cloudflare dashboard open **Turnstile** and add a widget (Managed mode). Its **hostnames must
+   include the reader host**, `CYRIS_STORE_HOSTED_READER_HOST` (for example `app.readcyris.com`): the Worker
+   refuses a token whose hostname is any other. This is its own widget, not the waitlist's, which covers
+   the landing page's host and has its own action.
+2. Run `scripts/hosted.sh secrets` and give it the widget's site key as `CYRIS_LOGIN_TURNSTILE_SITEKEY` and
+   its secret as `CYRIS_LOGIN_TURNSTILE_SECRET`. The site key is public, and is set with the secret, like
+   the Google client's ID, so `wrangler.hosted.toml` names none. The check is on only once both are set;
+   to turn it off, delete either
+   (`bun x wrangler secret delete CYRIS_LOGIN_TURNSTILE_SECRET --config wrangler.hosted.toml --env-file /dev/null`).
+3. Open `READER_URL/login`: the widget is in the form, and a link is mailed only after it passes.
 
 ## 4. Wait for the container application
 

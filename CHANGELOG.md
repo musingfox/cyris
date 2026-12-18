@@ -29,6 +29,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and those within `inactive_reminder_days` of it, each with its tenant and date; it mails and
   deletes no one. The privacy policy names the date it keeps and no longer says the count has not
   started.
+- On a hosted deployment with `CYRIS_LOGIN_TURNSTILE_SITEKEY` and `CYRIS_LOGIN_TURNSTILE_SECRET` set
+  (`scripts/hosted.sh secrets`), the email sign-in form carries a Cloudflare Turnstile widget, and
+  `POST /login` mails a link only for a request whose token Siteverify passes for the reader host. A
+  failed check issues no link, records no ask and sends no mail. Without either value every sign-in page
+  and route is as before. The privacy policy's sentences on the sign-in pages and the cloud host cover
+  the check.
 
 ### Changed
 

@@ -52,6 +52,12 @@
 // /login?claude=preview once, chosen tenants, or everyone. That hides the button and is no access
 // control, since Claude refuses a non-tester itself. With the client unset the paths answer 404 and nothing else changes.
 //
+// With the Worker's two Turnstile settings set (`loginTurnstile`), every response that draws the email
+// form that posts to /login draws Cloudflare's widget inside it, and its policy adds Cloudflare's host to
+// `script-src` and `frame-src`; POST /login then asks Siteverify about the form's token before
+// `signIn` is called, and a request that does not pass issues no link, writes no row and sends no mail.
+// Either setting missing, nothing here changes.
+//
 // The token travels in the link's fragment and then in a POST body, never in a URL a server or
 // a log sees, and the confirm page asks for a press: a mail scanner that opens the link spends
 // nothing. On the way through Google it waits in the flow's own cookie, never in a URL either.

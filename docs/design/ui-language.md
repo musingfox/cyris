@@ -1217,7 +1217,7 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   press is sent, and the answer then names the day. A page opened without a link says to open it
   again or ask for a new one. The site bar's one link is `Sign in`.
 - **Sign in (`/login`):** the Worker's own page, with its own small sheet and no site bar, since it loads nothing from
-  another site. One raised card (`--r-step`, `--shadow-card`, owner 2026-12-06) of the step card's ground holds the
+  another site (bar the bot check's widget, below, while it is on). One raised card (`--r-step`, `--shadow-card`, owner 2026-12-06) of the step card's ground holds the
   title, a field in the label role over a `--r-field` input, and a primary pill button lit by `--glow-primary`.
   With the Google client set, the two ways to sign in are peers (owner, 2026-12-17): the site's button (`Mail me a
   sign-in link`, `Sign in with Cyris` on the link's page) drops the primary look for the Google button's Dark colours and
@@ -1235,6 +1235,9 @@ Worker's own fonts. Each has the site bar with one link, the brand unlinked, and
   lasts 30 days), to chosen tenants on signed-in pages, or to every reader. The peer styling and each
   provider's origin in `form-action` follow the buttons a response draws, so a Claude client that is hidden, with no
   Google, leaves the page as it was, and the site's own button still takes the peer look when only Claude is drawn.
+  With the Worker's two Turnstile settings set, every response that draws the email form also draws Cloudflare's
+  widget inside it (action `login`, implicit rendering, so no inline script), 16px above the button, and its policy
+  adds `https://challenges.cloudflare.com` to `script-src` and `frame-src`; with either unset the page is as it was.
 - **Authorize (`/authorize`):** the OAuth consent page (`workers/app/src/hosted_oauth.js`, ADR-0084), the sign-in page's
   card and sheet, in the tenant's catalog since its reader is signed in. The title asks whether to connect the tool; then
   lines in the body role, each a `p`, name who publishes it, where access goes (with a line of warning when that is the

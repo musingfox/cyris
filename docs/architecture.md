@@ -604,7 +604,10 @@ No table here lists the settings; each grade's own home is the list.
   sign-in's client, `GOOGLE_SECRETS` in `workers/app/src/hosted_login.js`
   ([ADR-0103](decisions/0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md)),
   and the Claude sign-in's, `CLAUDE_SECRETS` beside it
-  ([ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)). Who is drawn the
+  ([ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)), and the email
+  sign-in form's Turnstile pair, `LOGIN_TURNSTILE_SECRETS` beside them (its site key is public, its
+  secret grade C; both set, the form draws the widget and `POST /login` verifies the token before it
+  issues a link, and either missing leaves every page as it was). Who is drawn the
   Claude button is no setting of the Worker's: it is the Flagship flag `claude-login`, whose
   audience lives in Cloudflare's dashboard (§4,
   [ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
@@ -968,7 +971,9 @@ POST /account/cancel       the end of a pending deletion, from the page that sho
                            confirm that links an account to a link's address (ADR-0103), and
                            the same under /login/claude with the Claude client set, where
                            /login/claude/stopped is the page a callback that stopped before its
-                           code was exchanged redirects to (ADR-0105); the help and legal
+                           code was exchanged redirects to (ADR-0105); with the Turnstile pair
+                           set, the email form's widget and the verification `POST /login`
+                           makes before it mails a link; the help and legal
                            pages (their site bar in the session's or `Accept-Language`'s
                            language, with Archive, Settings and Sign out for a live
                            session) and the waitlist
