@@ -1510,7 +1510,6 @@
   "settings_option.type_scale_default": {"text": "預設", "source": "Default"},
   "settings_option.type_scale_larger": {"text": "較大", "source": "Larger"},
   "settings_option.type_scale_smaller": {"text": "較小", "source": "Smaller"},
-  "sign_in.check_failed": {"text": "「確認您不是機器人」的檢查未通過，請再試一次。", "source": "The check that you are not a robot did not pass. Please try again."},
   "sign_in.invite_beta": {"text": "測試期間免費，只有我們邀請的地址可以登入。本服務仍在開發中，測試期間可能不穩定，功能也可能新增、調整或移除。", "source": "The beta is free, and only an address we have invited can sign in. The service is still being built, so during the beta it may be unstable, and features may be added, changed or removed."},
   "sign_in.invite_heading": {"text": "邀請你加入 cyris 託管服務的封閉測試版", "source": "You are invited to the cyris hosted closed beta"},
   "sign_in.invite_once": {"text": "連結 {$days} 天內有效，只能用一次。之後請到 {$login}，用收到這封信的地址索取新的連結。", "source": "The link works once, within {$days} days. After that, ask for a new one at {$login} with the address this mail was sent to."},
