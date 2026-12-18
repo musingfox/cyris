@@ -30,8 +30,10 @@ async def write_sand_lines(
 ) -> dict | None:
     """Write each sand topic's line onto its section's `summary`, in one call.
 
-    The call's spend is added to `usage`. A topic the reply leaves out, a malformed reply or a
-    failed call keeps the stand-in, and the run goes on: the stand-in is what the page showed
+    The call's spend is added to `usage`, a retry of an empty or malformed reply
+    (`complete_json`) included. A topic the reply leaves out, a reply that stays unusable (the
+    receipt's `error` names why: `UnusableReplyError` with its cause) or a failed call keeps the
+    stand-in, and the run goes on: the stand-in is what the page showed
     before this step, so falling back to it never marks the run degraded.
 
     Returns:

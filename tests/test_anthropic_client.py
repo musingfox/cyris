@@ -82,6 +82,33 @@ async def test_warns_when_truncated(caplog):
     assert "truncated" in caplog.text
 
 
+async def test_a_reply_stopped_at_max_tokens_is_marked_truncated():
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_ok([_text('{"a":')], stop_reason="max_tokens"))
+        response = await _client().complete("Hi.")
+
+    assert route.call_count == 1
+    assert (response.truncated, response.refused) == (True, False)
+
+
+async def test_a_refusal_is_marked_refused():
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_ok([], stop_reason="refusal"))
+        response = await _client().complete("Hi.")
+
+    assert route.call_count == 1
+    assert (response.truncated, response.refused) == (False, True)
+
+
+async def test_a_reply_that_ended_its_turn_is_marked_neither():
+    async with respx.mock:
+        route = respx.post(URL).mock(return_value=_ok([_text("{}")]))
+        response = await _client().complete("Hi.")
+
+    assert route.call_count == 1
+    assert (response.truncated, response.refused) == (False, False)
+
+
 async def test_warns_on_a_refusal(caplog):
     async with respx.mock:
         route = respx.post(URL).mock(return_value=_ok([], stop_reason="refusal"))

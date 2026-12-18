@@ -8,6 +8,7 @@ from fakes import FakeLLM
 
 from cyris.domain import models
 from cyris.domain.models import DigestItem, DigestSection, UsageStats
+from cyris.service_layer.ports import LLMResponse
 from cyris.service_layer.prompts import (
     OUTPUT_LANGUAGE_RULES,
     SUMMARY_OPENING_RULES,
@@ -190,6 +191,42 @@ async def test_a_malformed_reply_keeps_every_stand_in(reply: str) -> None:
 
     assert (canopy.summary, strike.summary) == (None, None)
     assert receipt is not None and receipt["written"] == 0
+    # Text that parses to no object is asked for again; a parsed reply that names no line is not.
+    asked = 3 if reply == "not json at all" else 1
+    assert usage.api_calls == asked and not usage.fell_back_to_excerpts
+
+
+async def test_a_malformed_first_reply_is_asked_for_again_and_every_topic_gets_its_line() -> None:
+    # Run 199's reply: topic "0" twice, "lines" closed early, the rest as root keys, one brace over.
+    malformed = '{"lines":{"0":"Dropped.","0":"Dropped too."},"1":"Dropped."}}'
+    reply = {"lines": {"0": CANOPY_LINE, "1": "Workers at three ports went on strike."}}
+    llm = FakeLLM([malformed, json.dumps(reply)])
+    canopy, strike = _sand(CANOPY, CANOPY_REPORTS), _sand(STRIKE, STRIKE_REPORTS)
+    usage = UsageStats(model="test-model")
+
+    receipt = await _write([canopy, strike], llm, usage)
+
+    assert (canopy.summary, strike.summary) == (
+        CANOPY_LINE,
+        "Workers at three ports went on strike.",
+    )
+    assert receipt is not None and "error" not in receipt
+    assert (receipt["written"], receipt["api_calls"]) == (2, 2)
+    assert usage.api_calls == 2 and not usage.fell_back_to_excerpts
+
+
+async def test_a_truncated_reply_is_not_asked_for_again_and_the_receipt_names_the_cause() -> None:
+    cut = LLMResponse(text='{"lines": {"0": "A concrete', input_tokens=500, output_tokens=100)
+    llm = FakeLLM(LLMResponse(**{**cut.__dict__, "truncated": True}))
+    canopy = _sand(CANOPY, CANOPY_REPORTS)
+    usage = UsageStats(model="test-model")
+
+    receipt = await _write([canopy], llm, usage)
+
+    assert len(llm.calls) == 1
+    assert canopy.summary is None
+    assert receipt is not None
+    assert receipt["error"] == "UnusableReplyError: truncated reply after 1 attempt"
     assert usage.api_calls == 1 and not usage.fell_back_to_excerpts
 
 

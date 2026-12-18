@@ -2,6 +2,25 @@
 
 import json
 import re
+from typing import Literal
+
+Cause = Literal["refused", "truncated", "empty", "malformed"]
+
+
+class UnusableReplyError(ValueError):
+    """A model reply that holds no JSON object, with the cause `complete_json` found for it.
+
+    A `ValueError`, so a caller that catches `ValueError` or `Exception` is unchanged. The message
+    holds the cause and the attempt count and never the reply, which the log carries.
+    """
+
+    def __init__(self, cause: Cause, attempts: int) -> None:
+        super().__init__(f"{cause} reply after {attempts} attempt{'s' if attempts != 1 else ''}")
+        self._cause = cause
+
+    @property
+    def cause(self) -> Cause:
+        return self._cause
 
 
 def extract_json(text: str) -> dict:
