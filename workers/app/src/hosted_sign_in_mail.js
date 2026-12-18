@@ -45,7 +45,6 @@ const TOKENS = {
 // loaded, so Geist shows only where it is installed, and a client without `system-ui` (Outlook on
 // Windows) gets Segoe UI or Arial rather than its serif default.
 const SANS = "'Geist', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
-const MONO = "'Geist Mono', ui-monospace, Menlo, Consolas, monospace";
 
 const escape = (text) =>
   String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -75,7 +74,7 @@ const styled = (tag, name, layout, body, attributes = "") =>
   `<${tag}${attributes} class="${name}" style="${[layout, LIGHT_COLOURS[name]].filter(Boolean).join(";")}">${body}</${tag}>`;
 
 // The §3 roles the mail draws, at the baseline (§6 *email*: no type scale reaches a mail).
-const LABEL = `font-family:${MONO};font-weight:500;font-size:12px;line-height:18px;text-transform:uppercase;letter-spacing:.1em`;
+const LABEL = `font-family:${SANS};font-weight:500;font-size:12px;line-height:18px`;
 const HEADING = `font-family:${SANS};font-weight:600;font-size:24px;line-height:1.3;letter-spacing:-.015em;margin:0 0 ${TOKENS["s-5"]}`;
 const BODY = `font-family:${SANS};font-weight:400;font-size:18px;line-height:1.65;margin:0 0 ${TOKENS["s-5"]}`;
 const SMALL = `font-family:${SANS};font-weight:400;font-size:14px;line-height:1.5;margin:0 0 ${TOKENS["s-5"]}`;

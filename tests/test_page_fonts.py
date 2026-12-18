@@ -176,9 +176,10 @@ def _load(url: str) -> dict:
     return json.loads(result.stdout)
 
 
-def _assert_drawn_in_geist(seen: dict, base: str) -> None:
+def _assert_drawn_in_geist(seen: dict, base: str, mono: str = "loaded") -> None:
+    """`mono` is "unloaded" on a page that draws no data text: a browser fetches no unused face."""
     faces = {family.strip("\"'"): status for family, status in seen["faces"]}
-    assert faces == {"Geist": "loaded", "Geist Mono": "loaded"}
+    assert faces == {"Geist": "loaded", "Geist Mono": mono}
     assert [url for url in seen["requested"] if not url.startswith((base, "data:", "about:"))] == []
 
 
@@ -267,4 +268,4 @@ def test_chromium_draws_the_hosted_pages_in_geist(tmp_path: Path) -> None:
 
     assert digest["origin"] == "null"
     _assert_drawn_in_geist(digest, base)
-    _assert_drawn_in_geist(account, base)
+    _assert_drawn_in_geist(account, base, mono="unloaded")

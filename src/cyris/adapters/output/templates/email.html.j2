@@ -51,9 +51,8 @@
         body, .body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
         .wrap { max-width: {{ tok['measure'] }}; margin: 0 auto; padding: {{ tok['s-8'] }} {{ tok['s-4'] }} {{ tok['s-12'] }}; font-family: {{ tok['font-sans'] }}; }
         .preheader { display: none; max-height: 0; overflow: hidden; mso-hide: all; font-size: 1px; line-height: 1px; opacity: 0; }
-        {#- The label role (ui-language.md §3), tracked tighter in Traditional Chinese. Written by value:
-            a mail client drops a rule keyed on <html lang>, as Gmail drops the html element. #}
-        .brand, .section-tag, .meta { font-family: {{ tok['font-mono'] }}; font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: {{ '.04em' if ui_lang.startswith('zh') else '.1em' }}; }
+        {#- The label role (ui-language.md §3). #}
+        .brand, .section-tag, .meta { font-family: {{ tok['font-sans'] }}; font-weight: 500; font-size: 12px; }
         .brand { margin: 0 0 {{ tok['s-5'] }}; }
         .mark { display: inline-block; width: 8px; height: 8px; border: 4px solid; border-radius: 50%; vertical-align: -4px; margin-right: {{ tok['s-3'] }}; }
         .issue-title { font-family: {{ tok['font-sans'] }}; font-weight: 500; font-size: 56px; line-height: .92; letter-spacing: -.03em; margin: 0 0 {{ tok['s-5'] }}; }
