@@ -1893,3 +1893,209 @@ describe("the registry's Claude identity rows", () => {
     });
   });
 });
+
+describe("the registry's last sign-in date", () => {
+  const sqlOf = (registry) => registry.ctx.storage.sql;
+  const dates = (registry) =>
+    Object.fromEntries(sqlOf(registry).exec("SELECT email, last_sign_in_on FROM members ORDER BY email").toArray().map((row) => [row.email, row.last_sign_in_on]));
+  const registered = () => {
+    const registry = registryObject();
+    registry.register("alpha", { now: AT });
+    registry.invite("alpha", "ana@example.com", { now: AT });
+    return registry;
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it("stamps the members a registry already has with the day the column is added, once, and no later invite", () => {
+    const sql = sqlStorage();
+    sql.exec(MAIN_REGISTRY_SCHEMA);
+    sql.exec("CREATE TABLE members (email TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, created_at TEXT NOT NULL)");
+    sql.exec("INSERT INTO tenants VALUES ('alpha', 'active', NULL, ?, ?)", STAMP, STAMP);
+    sql.exec("INSERT INTO members VALUES ('ana@example.com', 'alpha', '2026-03-01T06:00:00+00:00')");
+    sql.exec("INSERT INTO tenants VALUES ('bravo', 'active', NULL, ?, ?)", STAMP, STAMP);
+    sql.exec("INSERT INTO tenants VALUES ('charlie', 'active', NULL, ?, ?)", STAMP, STAMP);
+    sql.exec("INSERT INTO members VALUES ('bea@example.com', 'bravo', '2026-05-01T06:00:00+00:00')");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-18T09:30:00Z"));
+
+    const registry = new TenantRegistry({ storage: alarmStorage(sql) }, {});
+
+    expect(sql.exec("PRAGMA table_info(members)").toArray().map((row) => row.name)).toEqual(["email", "tenant_id", "created_at", "last_sign_in_on"]);
+    expect(dates(registry)).toEqual({ "ana@example.com": "2026-12-18", "bea@example.com": "2026-12-18" });
+
+    // A later start, on another day, changes nothing, and an invite made since has no date.
+    vi.setSystemTime(new Date("2026-12-20T09:30:00Z"));
+    expect(registry.invite("charlie", "cy@example.com", { now: new Date() }).member).toMatchObject({ email: "cy@example.com" });
+    const restarted = new TenantRegistry({ storage: alarmStorage(sql) }, {});
+    expect(dates(restarted)).toEqual({ "ana@example.com": "2026-12-18", "bea@example.com": "2026-12-18", "cy@example.com": null });
+  });
+
+  it("starts a registry made new with no date and no stamp on a later invite", () => {
+    const registry = registered();
+
+    expect(dates(registry)).toEqual({ "ana@example.com": null });
+  });
+
+  it("is set by a mailed link, in UTC", () => {
+    const registry = registered();
+    const late = new Date("2026-11-20T23:59:59Z");
+    registry.issueSignIn("ana@example.com", "h-1", { now: late });
+
+    registry.redeemSignIn("h-1", "s-1", { now: late });
+
+    expect(dates(registry)).toEqual({ "ana@example.com": "2026-11-20" });
+    registry.issueSignIn("ana@example.com", "h-2", { now: new Date("2026-11-21T00:00:00Z"), invitation: true });
+    registry.redeemSignIn("h-2", "s-2", { now: new Date("2026-11-21T00:00:01Z") });
+    expect(dates(registry)).toEqual({ "ana@example.com": "2026-11-21" });
+  });
+
+  it("is set by an invitation's first sign-in, which makes the tenant, and by no other address's", () => {
+    const registry = registryObject();
+    registry.inviteAddress("dee@example.com", { now: AT });
+    registry.inviteAddress("eve@example.com", { now: AT });
+    registry.issueSignIn("dee@example.com", "h-dee", { now: AT, invitation: true });
+
+    const made = registry.redeemSignIn("h-dee", "s-dee", { now: later(86_400_000), newId: () => "abcdefghijkl" });
+
+    expect(made).toMatchObject({ tenant: "abcdefghijkl", created: true });
+    expect(dates(registry)).toEqual({ "dee@example.com": "2026-11-19" });
+  });
+
+  it("is set by an outside account's sign-in, Google's or Claude's alike", () => {
+    const registry = registered();
+    registry.issueSignIn("ana@example.com", "h-1", { now: AT });
+    registry.redeemSignIn("h-1", "s-1", { now: AT, identity: { provider: "google", subject: "g-ana" } });
+    sqlOf(registry).exec("UPDATE members SET last_sign_in_on = '2026-01-01'");
+
+    expect(registry.identitySignIn({ provider: "google", subject: "g-ana" }, "s-g", { now: later(86_400_000) })).toMatchObject({ tenant: "alpha" });
+
+    expect(dates(registry)).toEqual({ "ana@example.com": "2026-11-19" });
+    sqlOf(registry).exec("UPDATE members SET last_sign_in_on = '2026-01-01'");
+    registry.issueSignIn("ana@example.com", "h-2", { now: later(2 * 86_400_000) });
+    registry.redeemSignIn("h-2", "s-2", { now: later(2 * 86_400_000), identity: { provider: "claude", subject: "c-ana" } });
+    expect(dates(registry)).toEqual({ "ana@example.com": "2026-11-20" });
+    sqlOf(registry).exec("UPDATE members SET last_sign_in_on = '2026-01-01'");
+    registry.identitySignIn({ provider: "claude", subject: "c-ana" }, "s-c", { now: later(3 * 86_400_000) });
+    expect(dates(registry)).toEqual({ "ana@example.com": "2026-11-21" });
+  });
+
+  it("is set by no sign-in that opens nothing, and by nothing that is not a sign-in", async () => {
+    const registry = registered();
+    registry.issueSignIn("ana@example.com", "h-1", { now: AT });
+    registry.redeemSignIn("h-1", "s-1", { now: AT });
+    const stamp = () => dates(registry);
+    sqlOf(registry).exec("UPDATE members SET last_sign_in_on = '2026-01-01'");
+    const day = later(5 * 86_400_000);
+
+    // A link asked for and not followed, a link spent twice, an account nobody bound.
+    registry.issueSignIn("ana@example.com", "h-2", { now: day });
+    expect(registry.redeemSignIn("h-unknown", "s-x", { now: day })).toBeNull();
+    expect(registry.identitySignIn({ provider: "google", subject: "nobody" }, "s-y", { now: day })).toBeNull();
+    // A session in use, a page's vote token, the MCP endpoint's token and an OAuth connection.
+    expect(registry.session("s-1", { now: day })).toMatchObject({ email: "ana@example.com" });
+    await registry.voteToken("s-1", { now: day });
+    const mcp = "a".repeat(64);
+    expect(registry.issueMcpToken("alpha", mcp, { now: day }).refused).toBeUndefined();
+    expect(registry.mcpTenant(mcp)).toMatchObject({ tenant: "alpha" });
+    registry.connectionStamp("s-1", { now: day });
+    // An account link, binding an outside account from a session, and signing out.
+    registry.issueAccountLink("alpha", "ana@example.com", "export", "h-a", { now: day });
+    registry.redeemAccountLink("h-a", "export", { now: day });
+    registry.linkIdentity("s-1", { provider: "google", subject: "g-ana" }, { now: day });
+    registry.endSession("s-1");
+
+    expect(stamp()).toEqual({ "ana@example.com": "2026-01-01" });
+  });
+
+  describe("the listing of the inactive", () => {
+    const TODAY = new Date("2026-12-18T09:00:00Z");
+    const list = (registry) => registry.inactiveMembers({ now: TODAY }).map(({ email, stage }) => [email, stage]);
+    // Members whose last sign-in is the given date, each its own tenant's.
+    function readers(entries) {
+      const registry = registryObject();
+      entries.forEach(([email, signedIn, created = "2025-01-05T06:00:00+00:00"], i) => {
+        registry.register(`t${i}`, { now: AT });
+        sqlOf(registry).exec("INSERT INTO members (email, tenant_id, created_at, last_sign_in_on) VALUES (?, ?, ?, ?)", email, `t${i}`, created, signedIn);
+      });
+      return registry;
+    }
+
+    it("reads both numbers from hosted_legal.json", () => {
+      expect([LEGAL.inactive_months, LEGAL.inactive_reminder_days]).toEqual([12, 30]);
+    });
+
+    it("lists a reader more than inactive_months out, and one within the reminder's days of it, each with tenant and date", () => {
+      const registry = readers([
+        ["over@example.com", "2025-12-17"],
+        ["due@example.com", "2025-12-18"],
+        ["soon@example.com", "2026-01-17"],
+        ["edge@example.com", "2026-01-18"],
+        ["fresh@example.com", "2026-06-01"],
+        ["today@example.com", "2026-12-18"],
+      ]);
+
+      expect(list(registry)).toEqual([
+        ["over@example.com", "overdue"],
+        ["due@example.com", "reminder"],
+        ["soon@example.com", "reminder"],
+      ]);
+      expect(registry.inactiveMembers({ now: TODAY })[0]).toEqual({
+        email: "over@example.com",
+        tenant_id: "t0",
+        last_sign_in_on: "2025-12-17",
+        counted_from: "2025-12-17",
+        due_on: "2026-12-17",
+        stage: "overdue",
+      });
+    });
+
+    it("moves a reader from none to reminder to overdue as the days pass, to the day", () => {
+      const registry = readers([["ana@example.com", "2025-12-18"]]);
+      const at = (iso) => registry.inactiveMembers({ now: new Date(`${iso}T00:00:00Z`) }).map((row) => row.stage);
+
+      expect([at("2026-11-17"), at("2026-11-18"), at("2026-12-18"), at("2026-12-19")]).toEqual([[], ["reminder"], ["reminder"], ["overdue"]]);
+    });
+
+    it("counts a member with no sign-in from its created_at", () => {
+      const registry = readers([
+        ["never@example.com", null, "2025-12-01T06:00:00+00:00"],
+        ["newer@example.com", null, "2026-11-01T06:00:00+00:00"],
+        ["nearly@example.com", null, "2025-12-25T06:00:00+00:00"],
+      ]);
+
+      expect(registry.inactiveMembers({ now: TODAY }).map(({ email, stage, last_sign_in_on, counted_from }) => [email, stage, last_sign_in_on, counted_from])).toEqual([
+        ["never@example.com", "overdue", null, "2025-12-01"],
+        ["nearly@example.com", "reminder", null, "2025-12-25"],
+      ]);
+    });
+
+    it("clamps a month the date's day does not fit and lists the oldest first", () => {
+      const registry = readers([
+        ["leap@example.com", "2024-02-29"],
+        ["old@example.com", "2025-02-01"],
+        ["end@example.com", "2025-12-31"],
+      ]);
+
+      expect(registry.inactiveMembers({ now: new Date("2026-03-01T00:00:00Z") }).map((row) => [row.email, row.due_on, row.stage])).toEqual([
+        ["leap@example.com", "2025-02-28", "overdue"],
+        ["old@example.com", "2026-02-01", "overdue"],
+      ]);
+      expect(registry.inactiveMembers({ now: new Date("2026-12-31T00:00:00Z") }).map((row) => [row.email, row.stage])).toEqual([
+        ["leap@example.com", "overdue"],
+        ["old@example.com", "overdue"],
+        ["end@example.com", "reminder"],
+      ]);
+    });
+
+    it("changes nothing in the registry", () => {
+      const registry = readers([["over@example.com", "2025-01-01"]]);
+      const held = () => JSON.stringify(["members", "sessions", "tenants", "invites"].map((table) => sqlOf(registry).exec(`SELECT * FROM ${table}`).toArray()));
+      const before = held();
+
+      registry.inactiveMembers({ now: TODAY });
+
+      expect(held()).toBe(before);
+    });
+  });
+});

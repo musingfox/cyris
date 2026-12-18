@@ -267,6 +267,18 @@ describe("binding a Claude account through a mailed link", () => {
     expect(bound.MAIL.sent.map((mail) => mail.subject)).toEqual([EN["sign_in.claude_mail_subject"]]);
   });
 
+  it("sets the member's last sign-in date at the link's sign-in and at each sign-in from /login", async () => {
+    const lastSignIn = () => registryRows("members").find((row) => row.email === "ana@example.com").last_sign_in_on;
+    expect(lastSignIn()).toBeNull();
+    await linkViaClaude(await fromLink(await link("ana@example.com")), { sub: "claude-sub-ana" });
+    expect(lastSignIn()).toBe("2026-12-17");
+
+    bound.REGISTRY.getByName(REGISTRY_NAME).ctx.storage.sql.exec("UPDATE members SET last_sign_in_on = '2026-01-01'");
+    await viaClaude(await fromLogin(), { sub: "claude-sub-ana" });
+
+    expect(lastSignIn()).toBe("2026-12-17");
+  });
+
   it("returns to the page that sent the reader to sign in, and to the consent page only while the Worker has OAuth", async () => {
     await linkViaClaude(await fromLink(await link("ana@example.com"), "/settings"), { sub: "claude-sub-ana" });
 
