@@ -1572,6 +1572,11 @@ describe("POST /api/sources: a new feed's one fetch", () => {
     ],
     ["a body past the poll's cap", answer(EMPTY_FEED, { headers: { "Content-Length": String(POLICY.poll.max_feed_bytes + 1) } }), { reason: "url_too_large", max: "5" }],
     ["no connection", () => Promise.reject(new TypeError("fetch failed")), { reason: "url_unreachable" }],
+    [
+      "a connection reset while the body is read",
+      () => new Response(new ReadableStream({ pull: (stream) => stream.error(new TypeError("connection reset")) }), { headers: { "Content-Type": "application/rss+xml" } }),
+      { reason: "url_unreachable" },
+    ],
   ])("refuses %s on the URL field, and writes nothing", async (_, served, refusal) => {
     serve({ [FEED]: served });
     const session = await signIn();

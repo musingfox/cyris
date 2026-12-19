@@ -44,7 +44,8 @@ export async function fetchHeld(url, { maxRedirects, refuse, signal }) {
 // The body as text, or an error once it passes `maxBytes`: a declared length past it is refused
 // unread, and any other body is read only until it passes.
 export async function textWithin(response, maxBytes) {
-  const tooLarge = () => new Error(`feed over ${maxBytes} bytes`);
+  // Named, so a caller tells it from a read that failed (hosted_feed_check.js).
+  const tooLarge = () => Object.assign(new Error(`feed over ${maxBytes} bytes`), { tooLarge: true });
   if (Number(response.headers.get("Content-Length")) > maxBytes) {
     await response.body?.cancel();
     throw tooLarge();

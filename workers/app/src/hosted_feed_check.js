@@ -59,7 +59,7 @@ async function read(url, held, ownHosts) {
   try {
     text = await textWithin(response, held.maxBytes);
   } catch (error) {
-    if (held.signal.aborted) throw error;
+    if (!error?.tooLarge) throw error;
     return { reason: "url_too_large", max: String(held.maxBytes / MIB) };
   }
   try {
