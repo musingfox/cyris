@@ -55,7 +55,9 @@ constant: under the 20 s the poll gives one fetch). The outcome:
 * A body that is no feed: refused as not RSS. When it is an HTML page that links a feed with
   `<link rel="alternate">` of an RSS or Atom type (`feed_check.json`), the refusal names that
   feed's address. The address is not swapped in: the reader saves it if they want it.
-* No answer by the deadline, or no connection: refused, saying so.
+* A body past the poll's 5 MiB cap: refused as too large to be a feed.
+* No answer by the deadline, or no connection: refused, saying so. The deadline aborts the fetch
+  itself, so a timed-out check spends nothing more.
 
 The settings page refuses on its URL field; `add_sources` names each failing feed with its reason
 and writes nothing; the wizard answers 422 with the reason. The words are `hosted_settings.refused_url_*`
@@ -80,7 +82,9 @@ scope; ADR-0040 and ADR-0064 carry a banner pointing here. The self-hosted and c
 * Good, because the check is the poll's own fetch and parse, so a feed that passes is one the poll
   reads, and the save opens no address the poll would not.
 * Bad, because every new feed costs one more subrequest, up to six with redirects, and up to 15 s
-  of the reader's wait; `add_sources` checks its feeds at once, up to 30.
+  of the reader's wait. `add_sources` checks its feeds six at a time (workerd's limit on open
+  connections, so none waits for a connection on its own deadline) and an address spelt twice
+  once, so a call of 30 feeds that all hang waits up to five deadlines.
 * Bad, because a site that is down for a moment is refused, and the reader must try again later.
 * Bad, because the wizard checks a pasted feed and then saves it, so that feed is fetched twice.
 * Neutral, because a site that answers a feed to the save may still refuse a later poll; the

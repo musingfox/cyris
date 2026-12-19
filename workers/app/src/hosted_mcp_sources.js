@@ -10,7 +10,7 @@
 // page fetches one (hosted_feed_check.js, ADR-0113). No workerd-only imports: vitest runs this under Node.
 
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
-import { feedRefusal } from "./hosted_feed_check.js";
+import { feedRefusals } from "./hosted_feed_check.js";
 import { tokenHash } from "./hosted_session.js";
 import { refusalText } from "./hosted_settings.js";
 import { POLICY, addressKey, catalogFeed, rssSource, urlRefusal, withCatalog } from "./hosted_settings_rules.js";
@@ -179,11 +179,13 @@ function plan(t, feeds, ownHosts) {
 }
 
 // Why the feeds of `items` that are new to the tenant and not the catalog's do not read as feeds,
-// one line for each that fails (each fetched once, all at once), or null when every one reads.
+// one line for each that fails (an address fetched once, a few at a time), or null when every one reads.
 async function unreadFeeds(t, feeds, items, { tenant, deps, ownHosts }) {
   const listed = await deps.sources.list(tenant);
   const held = new Set((listed ?? []).map((source) => addressKey(source.url)).filter(Boolean));
-  const checked = await Promise.all(items.map((item) => (item.distinct && !held.has(addressKey(item.url)) ? feedRefusal(item.url, ownHosts) : null)));
+  const fetched = items.filter((item) => item.distinct && !held.has(addressKey(item.url)));
+  const refusals = await feedRefusals(fetched.map((item) => item.url), ownHosts);
+  const checked = items.map((item) => refusals[fetched.indexOf(item)] ?? null);
   const lines = checked.flatMap((refusal, index) =>
     refusal ? [t("mcp.refused_item", { n: String(index + 1), url: flat(feeds[index].url.slice(0, MAX_ECHO)), reason: refusalText(t, refusal) })] : [],
   );

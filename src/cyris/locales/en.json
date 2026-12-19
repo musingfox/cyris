@@ -105,6 +105,7 @@
   "hosted_settings.refused_url_scheme": "A feed URL starts with http:// or https://.",
   "hosted_settings.refused_url_service": "A feed URL cannot be an address on this service or on workers.dev.",
   "hosted_settings.refused_url_timeout": "This address did not answer within {$seconds} seconds. Try again later.",
+  "hosted_settings.refused_url_too_large": "This address answered more than {$max} MB, too large to be a feed. Paste the feed's own address.",
   "hosted_settings.refused_url_unreachable": "Cyris could not reach this address or read its answer. Check it, or try again later.",
   "hosted_settings.refused_url_userinfo": "A feed URL carries no user name or password.",
   "hosted_settings.refused_whole_number": "{$label} is a whole number from {$min} to {$max}.",

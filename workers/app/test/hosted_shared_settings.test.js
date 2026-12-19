@@ -23,7 +23,7 @@ import { TenantDb } from "../src/tenant_db.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import CASES from "./shared_settings_cases.json" with { type: "json" };
 import RULE_CASES from "./hosted_settings_cases.json" with { type: "json" };
-import { ATOM_FEED, answer, fakeTimers, feedServer, hang, htmlPage, pastDeadline } from "./feed_server.js";
+import { ATOM_FEED, EMPTY_FEED, answer, fakeTimers, feedServer, hang, htmlPage, pastDeadline } from "./feed_server.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
@@ -1570,6 +1570,7 @@ describe("POST /api/sources: a new feed's one fetch", () => {
       answer(htmlPage('<link rel="stylesheet" href="/a.css"><link type="application/rss+xml" rel="alternate" href="/rss.xml?a=1&amp;b=2">'), { type: "text/html; charset=utf-8" }),
       { reason: "url_not_feed_found", feed: "https://new.example.org/rss.xml?a=1&b=2" },
     ],
+    ["a body past the poll's cap", answer(EMPTY_FEED, { headers: { "Content-Length": String(POLICY.poll.max_feed_bytes + 1) } }), { reason: "url_too_large", max: "5" }],
     ["no connection", () => Promise.reject(new TypeError("fetch failed")), { reason: "url_unreachable" }],
   ])("refuses %s on the URL field, and writes nothing", async (_, served, refusal) => {
     serve({ [FEED]: served });
@@ -1598,6 +1599,7 @@ describe("POST /api/sources: a new feed's one fetch", () => {
     const response = await pastDeadline(add(session), vi);
 
     expect(await response.json()).toEqual({ ok: false, error: refusalText(en, { reason: "url_timeout", seconds: String(CHECK_DEADLINE_MS / 1000) }), field: "url" });
+    expect(server.signals[0].aborted).toBe(true);
     expect(await sourceRows("alpha")).toEqual(before);
   });
 

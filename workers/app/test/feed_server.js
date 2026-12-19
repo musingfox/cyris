@@ -1,13 +1,14 @@
 // A stand-in for the web a hosted save's feed check reads (hosted_feed_check.js): each address of
 // `answers` gets what its function makes, and any other an empty RSS feed, which passes. `asked` is
-// every address fetched, in order.
+// every address fetched, in order, `signals` the signal each was fetched with, and `peak` the most
+// fetches that were out at once.
 export const EMPTY_FEED = '<?xml version="1.0"?><rss version="2.0"><channel><title>Empty</title></channel></rss>';
 export const ATOM_FEED = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title></feed>';
 // A page that is no feed, with the `<link>` tags given in its head.
 export const htmlPage = (links = "") => `<!doctype html><html><head><title>A page</title>${links}</head><body>Hello</body></html>`;
 
-export const answer = (body, { status = 200, type = "application/rss+xml" } = {}) => () =>
-  new Response(body, { status, headers: { "Content-Type": type } });
+export const answer = (body, { status = 200, type = "application/rss+xml", headers = {} } = {}) => () =>
+  new Response(body, { status, headers: { "Content-Type": type, ...headers } });
 // No answer, ever: only the check's own deadline ends the wait.
 export const hang = () => new Promise(() => {});
 
@@ -33,11 +34,18 @@ export async function pastDeadline(pending, vi) {
 }
 
 export function feedServer(answers = {}) {
-  const asked = [];
-  const fetch = async (input) => {
+  const server = { asked: [], signals: [], peak: 0 };
+  let out = 0;
+  server.fetch = async (input, init = {}) => {
     const url = typeof input === "string" ? input : input.url;
-    asked.push(url);
-    return (answers[url] ?? answer(EMPTY_FEED))();
+    server.asked.push(url);
+    server.signals.push(init.signal);
+    server.peak = Math.max(server.peak, ++out);
+    try {
+      return await (answers[url] ?? answer(EMPTY_FEED))();
+    } finally {
+      out--;
+    }
   };
-  return { fetch, asked };
+  return server;
 }

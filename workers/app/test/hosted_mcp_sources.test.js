@@ -6,7 +6,7 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { SETTING_UPSERT, SOURCE_UPSERT, seedTenant } from "../src/hosted_seed.js";
-import { CHECK_DEADLINE_MS } from "../src/hosted_feed_check.js";
+import { CHECK_CONCURRENCY, CHECK_DEADLINE_MS } from "../src/hosted_feed_check.js";
 import { CATALOGS, refusalText, translator } from "../src/hosted_settings.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, tokenHash } from "../src/hosted_session.js";
 import { handleMcp } from "../src/hosted_mcp.js";
@@ -906,6 +906,18 @@ describe("add_sources: a new feed's one fetch", () => {
     const said = await add(token, [{ url: FEED }, { url: "https://fine.example.org/feed" }, { url: OTHER }]);
 
     expect(said.text).toBe([refusedItem("1", FEED, { reason: "url_forbidden", status: "403" }), refusedItem("3", OTHER, { reason: "url_not_feed" })].join("\n"));
+  });
+
+  it("fetches an address spelt twice in one call once, and at most six feeds at a time", async () => {
+    const token = await issue("alpha");
+    const many = Array.from({ length: 8 }, (_, n) => ({ url: `https://many${n}.example.org/feed` }));
+
+    const said = await add(token, [{ url: FEED }, { url: "https://NEW.example.org/feed.xml/" }, ...many]);
+
+    expect(said.result.isError).toBe(false);
+    expect(server.asked.filter((url) => url.includes("new.example.org"))).toEqual([FEED]);
+    expect(server.asked).toHaveLength(9);
+    expect(server.peak).toBe(CHECK_CONCURRENCY);
   });
 
   it("refuses a feed that has not answered by the deadline, and writes nothing", async () => {

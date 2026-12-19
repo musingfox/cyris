@@ -71,6 +71,7 @@ const REFUSALS = {
   url_not_feed: (t, v) => t("hosted_settings.refused_url_not_feed", v),
   url_not_feed_found: (t, v) => t("hosted_settings.refused_url_not_feed_found", v),
   url_timeout: (t, v) => t("hosted_settings.refused_url_timeout", v),
+  url_too_large: (t, v) => t("hosted_settings.refused_url_too_large", v),
   url_unreachable: (t, v) => t("hosted_settings.refused_url_unreachable", v),
   source_cap: (t, v) => t("hosted_settings.refused_source_cap", v),
   newsletter_cap: (t, v) => t("hosted_settings.refused_newsletter_cap", v),
