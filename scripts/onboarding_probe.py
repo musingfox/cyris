@@ -4639,7 +4639,7 @@ def _label_tracking(kind: str, tag: str) -> Check:
 _CHECKS += [_label_tracking("empty", "en"), _label_tracking("zh-hant", "zh-Hant")]
 _CHECKS += [
     Check(
-        id="the-buttons-are-pills-and-the-primary-is-lit",
+        id="the-buttons-are-pills-and-none-glows",
         fixture="empty",
         path=FIRST,
         act="await loaded();",
@@ -4650,15 +4650,16 @@ _CHECKS += [
               expect(pill($("#" + id)), `#${id} is no pill: ${radius($("#" + id))}px`);
             }
             const shadow = (el) => getComputedStyle(el).boxShadow;
-            expect(shadow($("#o-next")) !== "none", "the primary button has no glow");
-            expect(shadow($("#o-skip")) === "none", "the secondary button glows");
+            for (const id of ["o-next", "o-skip"]) {
+              expect(shadow($("#" + id)) === "none", `#${id} glows: ${shadow($("#" + id))}`);
+            }
             const card = $(".step:not([hidden])");
             expect(radius(card) === 24, `the step card's radius: ${radius(card)}px`);
             expect(shadow(card) !== "none", "the step card casts no shadow");
         """,
         sabotage="""
             $("#o-next").style.borderRadius = "6px";
-            $("#o-next").style.boxShadow = "none";
+            $("#o-next").style.boxShadow = "0 0 28px -8px lime";
         """,
     ),
     Check(

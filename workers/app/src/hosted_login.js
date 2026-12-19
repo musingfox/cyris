@@ -653,7 +653,7 @@ function tellIfLinked(deps, client, added, now) {
 export const STYLE =
   ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
-  "--glow-primary:0 0 28px -8px color-mix(in srgb, var(--accent) 50%, transparent);--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
+  "--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
   "--font-sans:system-ui,-apple-system,sans-serif;--font-mono:ui-monospace,monospace}" +
   "*{margin:0;padding:0;box-sizing:border-box}" +
   "body{background:var(--bg);color:var(--text);font:16px/1.5 var(--font-sans);display:grid;place-items:center;min-height:100vh;padding:24px}" +
@@ -662,7 +662,7 @@ export const STYLE =
   "label{display:block;font-family:var(--font-sans);font-size:12px;font-weight:500;color:var(--text-dim);margin-bottom:8px}" +
   "input{width:100%;height:48px;padding:0 16px;margin-bottom:16px;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--r-field);font:inherit}" +
   "input:focus{border-color:var(--accent)}" +
-  "button{height:46px;padding:0 24px;background:var(--accent);color:var(--bg);border:1px solid var(--accent);border-radius:var(--r-tag);font:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;box-shadow:var(--glow-primary)}" +
+  "button{height:46px;padding:0 24px;background:var(--accent);color:var(--bg);border:1px solid var(--accent);border-radius:var(--r-tag);font:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer}" +
   "button.secondary{background:color-mix(in srgb, var(--surface-2) 75%, transparent);color:var(--text-dim);border-color:var(--border-strong);box-shadow:none}" +
   "button.secondary:hover{color:var(--text)}form+form,.note{margin-top:16px}" +
   "a{color:var(--accent)}.legal{margin:24px 0 0;font-size:13px}";

@@ -55,9 +55,8 @@
     .step .seg > [aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
     .agent .seg > [aria-pressed="true"] { background: var(--accent); color: var(--bg); font-weight: 600; }
     .step .btn, .step-nav .btn, .opening-nav .btn { height: 46px; padding: 0 var(--s-6); border-radius: var(--r-tag); font-family: var(--font-sans); font-size: calc(13px * var(--type-scale)); letter-spacing: 0; text-transform: none; }
-    .step .btn.primary, .step-nav .btn.primary, .opening-nav .btn.primary { font-weight: 600; box-shadow: var(--glow-primary); }
+    .step .btn.primary, .step-nav .btn.primary, .opening-nav .btn.primary { font-weight: 600; }
     .step .btn.secondary, .step-nav .btn.secondary, .opening-nav .btn.secondary { background: color-mix(in srgb, var(--surface-2) 75%, transparent); }
-    .step .btn:disabled, .step-nav .btn:disabled { box-shadow: none; }
     .step .notice, .step-nav .notice { padding: var(--s-3) var(--s-4); border-radius: var(--r-field); }
     .step-nav .notice { flex: 1 1 100%; }
     @media (max-width: 720px) {
@@ -120,8 +119,7 @@
     .wait { display: grid; align-content: center; justify-items: center; gap: var(--s-4); min-height: calc(100svh - var(--bar-h) - var(--s-12) - var(--s-20)); text-align: center; text-wrap: balance; }
     .wait-mark { position: relative; display: grid; place-items: center; width: 104px; height: 104px; margin-bottom: var(--s-2); }
     .wait-mark .brand-mark { width: 48px; height: 48px; }
-    /* The ring is cut from its gradient in a child, since a mask would cut the glow off with it. */
-    .wait-ring { position: absolute; inset: 0; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 45%, transparent)); animation: wait-turn 4s linear infinite; }
+    .wait-ring { position: absolute; inset: 0; animation: wait-turn 4s linear infinite; }
     .wait-ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(transparent 30%, var(--accent) 97%, transparent); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), var(--bg) calc(100% - 3px)); }
     @keyframes wait-turn { to { transform: rotate(1turn); } }
     .wait-inbox { display: grid; justify-items: center; gap: var(--s-2); max-width: var(--measure); margin-top: var(--s-6); }
@@ -154,7 +152,6 @@
     /* The script drops the cards in, and the sentence and Show me how, by setting opacity and
        transform. */
     .opening-card { display: grid; gap: 2px; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-elev); opacity: 0; }
-    .opening-card:first-child { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
     .opening-card-title { color: var(--text); line-height: 1.45; }
     .opening-count { display: flex; align-items: center; gap: var(--s-2); }
     .opening-stack { flex: none; width: 13px; height: 9px; margin-top: 3px; border: 1px solid var(--text-dim); box-shadow: 3px -3px 0 -1px var(--bg-elev), 3px -3px 0 0 var(--text-dim); }

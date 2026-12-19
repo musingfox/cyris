@@ -1497,7 +1497,7 @@ EXPECTED_ONBOARDING_IDS = {
     "fits-model-375",
     "fits-largest-model-375",
     "tap-model-375",
-    "the-buttons-are-pills-and-the-primary-is-lit",
+    "the-buttons-are-pills-and-none-glows",
     "the-step-card-and-two-tile-columns-hold-at-390",
     "hosted-sources-opens-on-two-equal-ways",
     "hosted-three-steps",

@@ -748,10 +748,6 @@ WIZARD_SHADOWS = frozenset(
     {
         (".step", "box-shadow: var(--shadow-card)"),
         (".agent", "box-shadow: var(--shadow-card)"),
-        (
-            ".step .btn.primary, .step-nav .btn.primary, .opening-nav .btn.primary",
-            "box-shadow: var(--glow-primary)",
-        ),
         # The opening's stacked-card edge, drawn offset and unblurred: a layered look, no glow.
         (
             ".opening-stack",
@@ -935,7 +931,6 @@ def test_the_brand_mark_is_a_flat_accent_ring(page: int) -> None:
     assert _declared(mark, "animation") == []
 
 
-PRIMARY_GLOW = (".btn.primary", "box-shadow: var(--glow-primary)")
 CARD_SHADOW = "box-shadow: var(--shadow-card)"
 
 # Spec section 1.2, decision 3 (owner, 2026-12-06): --shadow-card goes only on a surface raised over
@@ -968,7 +963,7 @@ def _shadow_exemptions(page: str) -> frozenset[tuple[str, str]]:
     raised = {(selector, CARD_SHADOW) for selector in RAISED_SURFACES[page]}
     hover = DIGEST_HOVER_GLOW if page == "digest" else frozenset()
     tour = TOUR_GLOWS if page == "tour.css" else frozenset()
-    return frozenset({PRIMARY_GLOW} | raised) | hover | tour
+    return frozenset(raised) | hover | tour
 
 
 @pytest.mark.parametrize("page", sorted(RAISED_SURFACES))

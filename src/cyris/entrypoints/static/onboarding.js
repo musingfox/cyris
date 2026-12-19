@@ -204,9 +204,6 @@ function createStage() {
   // claim: how long each of those takes to arrive, and how far above its place it starts, in px.
   // grade A: the owner-approved drop; each arrives before END_AFTER, so the end is a rested frame.
   const CARD_DROP = 0.8, CARD_RISE = 18, CLAIM_FADE = 1, CLAIM_RISE = 12, BUTTON_FADE = 0.5, BUTTON_RISE = 8;
-  // claim: a wash of the accent behind the logo lights over this long, to this strength.
-  // grade A: faint enough that the sentence stays the brightest thing on the screen.
-  const WASH_LEN = 2.4, WASH_ALPHA = 0.14;
   // grade A: the end frame drawn under reduced motion, a little past the end so the dimmed flow is settled.
   const STILL_PAST = 4;
   // grade A: the swept angle the sources fan out over once they pour in from above.
@@ -391,22 +388,10 @@ function createStage() {
     cx.drawImage(s.c, -s.w / 2, -s.h / 2, s.w, s.h);
   }
 
-  // The brand mark (favicon.svg), three petals round a dot, with a pool of light behind it.
+  // The brand mark (favicon.svg), three petals round a dot.
   const PETAL = new Path2D("M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z");
-  function drawLogo(lc, a, glow, pulse) {
+  function drawLogo(lc, a, pulse) {
     if (a <= 0.01) return;
-    const R = lc.r * 3.4, pool_ = cx.createRadialGradient(lc.x, lc.y, 0, lc.x, lc.y, R);
-    pool_.addColorStop(0, rgba(C.accent, (0.12 + 0.12 * glow + 0.22 * pulse) * a));
-    pool_.addColorStop(1, rgba(C.accent, 0));
-    cx.fillStyle = pool_;
-    cx.fillRect(lc.x - R, lc.y - R, 2 * R, 2 * R);
-    if (pulse > 0.05) {
-      cx.strokeStyle = rgba(C.accent, 0.3 * pulse * a);
-      cx.lineWidth = 1.2;
-      cx.beginPath();
-      cx.arc(lc.x, lc.y, lc.r * (1.25 + 0.3 * pulse), 0, 6.29);
-      cx.stroke();
-    }
     const s = lc.r / 54 * (0.9 + 0.1 * a) * (1 + 0.06 * pulse);
     cx.save();
     cx.translate(lc.x, lc.y);
@@ -432,9 +417,6 @@ function createStage() {
     cx.beginPath();
     cx.moveTo(lc.x, y0);
     cx.lineTo(lc.x, y1);
-    cx.strokeStyle = rgba(C.accent, 0.12);
-    cx.lineWidth = 6;
-    cx.stroke();
     cx.strokeStyle = rgba(C.accent, 0.7);
     cx.lineWidth = 1.4;
     cx.stroke();
@@ -449,22 +431,10 @@ function createStage() {
     }
   }
 
-  function drawWash(t) {
-    const lit = ease(clamp((t - T.unfold) / WASH_LEN));
-    if (lit < 0.01) return;
-    const R = Math.min(W, 900) * 0.45;
-    const wash = cx.createRadialGradient(home.x, home.y, 0, home.x, home.y, R);
-    wash.addColorStop(0, rgba(C.accent, WASH_ALPHA * lit));
-    wash.addColorStop(1, rgba(C.accent, 0));
-    cx.fillStyle = wash;
-    cx.fillRect(home.x - R, home.y - R, 2 * R, 2 * R);
-  }
-
   function draw(t) {
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
     cx.globalAlpha = 1;
     cx.clearRect(0, 0, W, H);
-    drawWash(t);
     const lc = center(t);
     const settled = ease(clamp((t - T.dim[0]) / (T.dim[1] - T.dim[0])));
     const logoA = ease(clamp(t / LOGO_IN));
@@ -482,7 +452,7 @@ function createStage() {
     }
     cx.globalAlpha = 1;
     cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawLogo(lc, logoA, settled, clamp(pulse));
+    drawLogo(lc, logoA, clamp(pulse));
   }
 
   // What the page around the canvas shows at time t: each step is shown once its time has come.
