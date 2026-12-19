@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A hosted reader's tenant is made at their first sign-in, and they onboard on the hosted Worker
 
+> Amended by [ADR-0113](0113-a-hosted-save-fetches-a-new-feed-once.md) (2026-12-19): a pasted feed is fetched once when it is checked and saved, so the consequence that a home page or a dead address is saved no longer holds.
+
 > Amended by [ADR-0076](0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md) (2026-12-08): the sources step also lets the reader's own AI tool add sources over MCP, beside picking them from the catalog.
 
 > Superseded in part by [ADR-0097](0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md) (2026-12-14): the hosted wizard's steps are basics, sources and first issue.

@@ -1894,7 +1894,7 @@ of each, `skim` or `read`, and its confirm goes on to First issue. A page left o
 `#votes`, or reloaded there, opens First issue. Picking by hand stays open until the
 tenant's first issue; First issue offers the dialog too, while the issue is made. A pick by hand is saved with the catalog's own tags
 and language, as `seed` does; a feed the reader pastes is checked by the rules the Sources tab saves
-one by, with no fetch, and named by its host. The Worker does not answer the self-hosted Votes
+one by, fetched once as that save fetches it (ADR-0113), and named by its host. The Worker does not answer the self-hosted Votes
 step's `/api/onboarding/cards` and `/api/onboarding/votes`; a vote queued on a buffered card
 before ADR-0097 is still stored from the buffer by the tenant's next run
 ([ADR-0065](decisions/0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)). First issue dates the issue as a self-hosted wizard
@@ -2225,7 +2225,8 @@ lane, and why its last poll failed when it did, under a line saying the names ar
 feeds. `add_sources` takes `feeds`, 1 to 30 objects of `url` and an optional `name`: a catalog address is
 stored as the wizard stores that pick, any other under its name or its host, made distinct from the
 names held. A feed whose address is already held, or repeated in the call, is left as it is and
-reported as held; a refusal names the feed and writes nothing. The server's instructions tell the
+reported as held; any other that is not a catalog address is fetched once first and must answer RSS
+or Atom (ADR-0113). A refusal names each feed that fails and writes nothing. The server's instructions tell the
 agent to call `list_sources` first for a recommendation or any change of sources, to suggest feeds,
 let the reader choose and add only what they agreed to, to remove only by the two calls below with
 the reader's yes between, and that the reader starts the first issue themselves.
