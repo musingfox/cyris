@@ -134,11 +134,11 @@ class TestWhatAMailClientKeeps:
         assert "&lt;script&gt;" in html
 
 
-MARKER = re.compile(r'<h2 class="section-tag"><span class="rule"></span>([^<]*)</h2>')
+MARKER = re.compile(r'<h2 class="section-tag">([^<]*)</h2>')
 
 
 def _section(html: str, label: str) -> str:
-    start = html.index(f'<span class="rule"></span>{label}</h2>')
+    start = html.index(f'<h2 class="section-tag">{label}</h2>')
     return html[start : html.index("</section>", start)]
 
 
