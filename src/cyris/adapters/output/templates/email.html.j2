@@ -5,7 +5,6 @@
         body, .body { background: {{ c['bg'] }}; color: {{ c['text'] }}; }
         .brand, .section-tag, .meta, .footer { color: {{ c['text-dim'] }}; }
         .mark { border-color: {{ c['accent'] }}; background-image: radial-gradient(circle, {{ c['accent'] }} 2px, transparent 2.5px); }
-        .rule { background: {{ c['accent'] }}; }
         .issue-title, .title, .title a, .lead-title, .lead-title a { color: {{ c['text'] }}; }
         .stats b { color: {{ c['accent'] }}; }
         .stats, .summary, .desc, .desc a, .meta a, .footer a { color: {{ c['text-dim'] }}; }
@@ -65,7 +64,6 @@
         .notice { padding: {{ tok['s-3'] }} {{ tok['s-4'] }}; border-radius: {{ tok['r-field'] }}; font-size: 14px; line-height: 1.5; margin: 0 0 {{ tok['s-12'] }}; }
         .section { margin: 0 0 {{ tok['s-12'] }}; }
         .section-tag { margin: 0 0 {{ tok['s-5'] }}; }
-        .rule { display: inline-block; width: 24px; height: 1px; vertical-align: middle; margin-right: {{ tok['s-3'] }}; }
         .lead { padding: {{ tok['s-6'] }}; border: 1px solid; border-radius: {{ tok['r-card'] }}; }
         .pill { display: inline-block; padding: 2px 10px; border: 1px solid; border-radius: {{ tok['r-tag'] }}; font-family: {{ tok['font-mono'] }}; font-size: 12px; letter-spacing: .04em; margin: 0 0 {{ tok['s-3'] }}; }
         .lead-title { font-size: 24px; font-weight: 600; line-height: 1.3; letter-spacing: -.015em; margin: 0 0 {{ tok['s-3'] }}; }
@@ -104,7 +102,7 @@
 
         {% if layers.tracking %}
         <section class="section">
-            <h2 class="section-tag"><span class="rule"></span>{{ t("layer.tracking") }}</h2>
+            <h2 class="section-tag">{{ t("layer.tracking") }}</h2>
             {% for topic in layers.tracking %}
             <article class="item" lang="">
                 <h3 class="title">{{ topic.heading }}</h3>
@@ -118,7 +116,7 @@
 
         {% if layers.pebbles %}
         <section class="section">
-            <h2 class="section-tag"><span class="rule"></span>{{ t("layer.stories") }}</h2>
+            <h2 class="section-tag">{{ t("layer.stories") }}</h2>
             {% for pebble in layers.pebbles %}{% set item = pebble.item %}
             <article class="item" lang="{{ '' if pebble.untranslated else content_lang }}">
                 <h3 class="title" lang="">{{ title_link(item) }}</h3>
@@ -130,7 +128,7 @@
 
         {% if layers.sand %}
         <section class="section">
-            <h2 class="section-tag"><span class="rule"></span>{{ t("layer.topics") }}</h2>
+            <h2 class="section-tag">{{ t("layer.topics") }}</h2>
             {% for sand in layers.sand %}
             <article class="item" lang="{{ content_lang }}">
                 <h3 class="title">{{ sand.heading }}</h3>
@@ -142,7 +140,7 @@
 
         {% if layers.mail_water %}
         <section class="section">
-            <h2 class="section-tag"><span class="rule"></span>{{ t("layer.glance") }}</h2>
+            <h2 class="section-tag">{{ t("layer.glance") }}</h2>
             {% for water in layers.mail_water %}{% set item = water.item %}
             <article class="item" lang="{{ '' if water.untranslated else content_lang }}">
                 <h3 class="title" lang="">{{ title_link(item) }}</h3>
