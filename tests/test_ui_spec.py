@@ -1450,6 +1450,7 @@ READER_STYLE_SOURCES = sorted(
         *(REPO / "src/cyris").rglob("*.j2"),
         *(REPO / "src/cyris").rglob("*.css"),
         *(REPO / "workers/app/src").glob("*.js"),
+        REPO / "website/index.html",
     ]
 )
 

@@ -65,9 +65,9 @@ h1, h2, h3, h4, p, figure { margin: 0; }
 h1, h2, h3 { line-height: 1.15; }
 code { font-family: var(--font-mono); font-size: .9em; }
 .wrap { width: min(1140px, calc(100% - 32px)); margin-inline: auto; }
-.skip { position: fixed; top: var(--s-3); left: var(--s-3); z-index: 30; padding: var(--s-2) var(--s-4); opacity: 0; pointer-events: none; background: var(--accent); color: var(--bg); font: 500 calc(12px * var(--type-scale))/1.2 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; border-radius: var(--r-tag); }
+.skip { position: fixed; top: var(--s-3); left: var(--s-3); z-index: 30; padding: var(--s-2) var(--s-4); opacity: 0; pointer-events: none; background: var(--accent); color: var(--bg); font: 500 calc(12px * var(--type-scale))/1.2 var(--font-sans); border-radius: var(--r-tag); }
 .skip:focus { opacity: 1; pointer-events: auto; }
-.nav-links a { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.nav-links a { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-sans); }
 
 /* ---------- Apple keynote frosted nav ---------- */
 nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: rgba(7,7,10,.88); backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%); border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent); }
@@ -112,7 +112,7 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .hero-inner { position: relative; z-index: 2; max-width: 920px; display: grid; justify-items: center; gap: var(--s-6); }
 .hero-mark { display: inline-flex; align-items: center; gap: var(--s-3); padding: 6px var(--s-4); border: 1px solid color-mix(in srgb, var(--border-strong) 80%, transparent); border-radius: var(--r-tag); background: color-mix(in srgb, var(--bg-elev) 75%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .hero-iris { width: 28px; height: 28px; fill: var(--iris); filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 45%, transparent)); }
-.hero-word { font: 600 calc(13px * var(--type-scale))/1 var(--font-mono); letter-spacing: .18em; text-transform: uppercase; color: var(--text); }
+.hero-word { font: 600 calc(13px * var(--type-scale))/1 var(--font-sans); color: var(--text); }
 .hero h1 { font: 600 calc(clamp(44px, 6.4vw, 84px) * var(--type-scale))/1.03 var(--font-sans); letter-spacing: -.038em; text-wrap: balance;
   background: linear-gradient(180deg, var(--text) 35%, color-mix(in srgb, var(--text) 62%, var(--accent)) 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -125,7 +125,7 @@ html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); margin-top: var(--s-2); }
 .hero-actions a span { display: inline-block; transition: transform var(--t-fast); }
 .hero-actions a:hover span { transform: translateX(3px); }
-.scroll-cue { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 2; display: inline-flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; font: 500 calc(11px * var(--type-scale))/1.2 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-dim); transition: opacity .3s ease-out, color var(--t-fast); }
+.scroll-cue { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 2; display: inline-flex; flex-direction: column; align-items: center; gap: 6px; text-decoration: none; font: 500 calc(12px * var(--type-scale))/1.2 var(--font-sans); color: var(--text-dim); transition: opacity .3s ease-out, color var(--t-fast); }
 .scroll-cue:hover { color: var(--accent); }
 .scroll-cue.away { opacity: 0; pointer-events: none; }
 .scroll-cue svg { width: 18px; height: 28px; animation: nudge 2.4s ease-in-out infinite; }
@@ -144,7 +144,7 @@ html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
   opacity: 0; transform: translateY(24px); transition: opacity .5s cubic-bezier(.2,.7,.2,1), transform .6s cubic-bezier(.2,.7,.2,1); }
 .story-chapter.past { opacity: 0; transform: translateY(-24px); }
 .story-chapter.active { opacity: 1; transform: translateY(0); pointer-events: auto; }
-.chapter-tag { font: 500 calc(12px * var(--type-scale))/1.4 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.chapter-tag { font: 500 calc(12px * var(--type-scale))/1.4 var(--font-sans); color: var(--accent); }
 .say { font: 600 calc(clamp(24px, 3.2vw, 42px) * var(--type-scale))/1.14 var(--font-sans); letter-spacing: -.028em; max-width: 17em; text-wrap: balance;
   text-shadow: 0 2px 24px color-mix(in srgb, var(--bg) 90%, transparent); }
 html[lang="zh-Hant"] .say { line-height: 1.24; letter-spacing: -.015em; }
@@ -159,7 +159,7 @@ html[lang="zh-Hant"] .say { line-height: 1.24; letter-spacing: -.015em; }
 
 /* ---------- Act 3: Ways to use it ---------- */
 section.band-section { padding: calc(var(--s-20) * 1.25) 0; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
-.section-kicker { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.section-kicker { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-sans); color: var(--accent); }
 .section-heading { margin-top: var(--s-3); max-width: 18em; font: 600 calc(clamp(30px, 3.6vw, 48px) * var(--type-scale))/1.12 var(--font-sans); letter-spacing: -.03em; text-wrap: balance; }
 html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015em; }
 .editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--s-5); margin-top: var(--s-12); list-style: none; padding: 0; }
@@ -209,7 +209,7 @@ html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015
 .waitlist-card { position: relative; z-index: 2; background: color-mix(in srgb, var(--surface) 90%, var(--bg)); display: flex; flex-direction: column; }
 .waitlist-form { padding: var(--s-8); display: grid; gap: var(--s-5); flex: 1; align-content: center; }
 .field { display: grid; gap: var(--s-2); }
-.field label { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--text-dim); }
+.field label { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-sans); color: var(--text-dim); }
 .input-wrap { display: flex; align-items: center; background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: calc(var(--r-control) * 1.5); transition: border-color var(--t-fast), background-color var(--t-fast); }
 .input-wrap:focus-within { border-color: var(--accent); background: var(--bg); }
 .input-wrap:has([aria-invalid="true"]) { border-color: var(--warn); }
@@ -226,11 +226,11 @@ html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015
 .waitlist-turnstile:empty { display: none; }
 .waitlist-actions { display: grid; gap: var(--s-3); }
 .waitlist-submit { width: 100%; height: 48px; }
-.waitlist-status { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-left: 2px solid var(--border-strong); border-radius: var(--r-control); background: var(--bg-elev); font-size: calc(14px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
+.waitlist-status { display: flex; align-items: flex-start; gap: var(--s-3); padding: var(--s-3) var(--s-4); border-radius: var(--r-control); background: var(--bg-elev); font-size: calc(14px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
 .waitlist-status svg { width: 16px; height: 16px; margin-top: 2px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.waitlist-status.success { border-left-color: var(--accent); background: var(--accent-tint); color: var(--text); }
+.waitlist-status.success { background: var(--accent-tint); color: var(--text); }
 .waitlist-status.success svg { stroke: var(--accent); }
-.waitlist-status.error { border-left-color: var(--warn); background: var(--warn-tint); color: var(--text); }
+.waitlist-status.error { background: var(--warn-tint); color: var(--text); }
 .waitlist-status.error svg { stroke: var(--warn); }
 .waitlist-legal { font-size: calc(14px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
 .waitlist-legal a { color: var(--text); }
@@ -333,7 +333,7 @@ footer a:hover { color: var(--accent); }
     <div class="hero-inner">
         <div class="hero-mark" aria-hidden="true">
             <svg class="hero-iris" viewBox="0 0 128 128" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>
-            <span class="hero-word">CYRIS</span>
+            <span class="hero-word">Cyris</span>
         </div>
         <h1 data-zh="把注意力放在&lt;em&gt;真正重要&lt;/em&gt;的事情">Put your attention on what <em>really</em> matters.</h1>
         <p class="hero-sub" data-zh="要事第一：一份摘要，來自你訂閱的 RSS 與電子報。">First things first: one digest from the feeds and newsletters you subscribe to.</p>
@@ -622,7 +622,7 @@ footer a:hover { color: var(--accent); }
     const chapters = [...document.querySelectorAll('.story-chapter')];
     const dockBtns = [...document.querySelectorAll('.dock-btn')];
     const flowDock = document.querySelector('.flow-dock');
-    const MONO_FONT = token('--font-mono');
+    const LABEL_FONT = token('--font-sans');
     // Where the story leaves the drawing: the still frame reduced motion shows.
     const END = 5.95;
     let FW = 0, FH = 0, FC = {}, box = { x: 0, y: 0, w: 1, h: 1 };
@@ -847,10 +847,10 @@ footer a:hover { color: var(--accent); }
     const pxFont = () => Math.max(10, Math.min(12, box.w * 0.012));
     function label(text, nx, ny, rgb, alpha, align = 'left') {
         if (alpha <= 0.03) return;
-        fx.font = `500 ${pxFont()}px ${MONO_FONT}`;
+        fx.font = `500 ${pxFont()}px ${LABEL_FONT}`;
         fx.textAlign = align; fx.textBaseline = 'middle';
         fx.fillStyle = rgbaStr(rgb, alpha);
-        fx.fillText(text.toUpperCase(), X(nx), Y(ny));
+        fx.fillText(text, X(nx), Y(ny));
     }
     function rect(x0, y0, x1, y1, fill, line, alpha) {
         if (alpha <= 0.01) return;
@@ -1046,8 +1046,8 @@ footer a:hover { color: var(--accent); }
             }
             // A Topics card at `t` of the way to its Glance slot: it shrinks to a row, its merge mark gives way
             // to a single line, and it swings right on the way down, clear of the Glance name.
-            fx.font = `500 ${font}px ${MONO_FONT}`;
-            const swing = Math.max(0, X(CARD.x0 + 0.015) + fx.measureText(L.glance.toUpperCase()).width + 8 - x0);
+            fx.font = `500 ${font}px ${LABEL_FONT}`;
+            const swing = Math.max(0, X(CARD.x0 + 0.015) + fx.measureText(L.glance).width + 8 - x0);
             const topic = (k, t) => {
                 const h = (TOPIC_H + (GLANCE_H - TOPIC_H) * t) * box.h, w0 = X(CARD.x1 - 0.08) - x0, w1 = X(CARD.x1 - 0.13) - x0;
                 const x = x0 + swing * Math.sin(Math.PI * t), w = w0 + (w1 - w0) * t;
@@ -1079,9 +1079,9 @@ footer a:hover { color: var(--accent); }
         // A lane's name goes above its bundle, on the straight run, ending before the lanes turn into the
         // issue. A name too long for that goes below, where nothing is in the way once the skim lane has
         // bent down, so it can start sooner.
-        fx.font = `500 ${font}px ${MONO_FONT}`;
+        fx.font = `500 ${font}px ${LABEL_FONT}`;
         for (const lane of ['read', 'follow', 'skim']) {
-            const clear = (((WATER.filter((w) => w.lane === lane).length - 1) / 2) * gap + 8 + font / 2) / box.h, w = fx.measureText(L[lane].toUpperCase()).width;
+            const clear = (((WATER.filter((w) => w.lane === lane).length - 1) / 2) * gap + 8 + font / 2) / box.h, w = fx.measureText(L[lane]).width;
             const run = CYRIS[0] + laneRun() + 2 / box.w, x = Math.max(run, Math.min(CYRIS[0] + laneRun() + 10 / box.w, LANE_END - (w + 4) / box.w));
             const below = X(x) + w > X(LANE_END) - 4;
             label(L[lane], below ? CYRIS[0] + laneBend() + 0.01 + 8 / box.w : x, LANE_Y[lane] + (below ? clear : -clear), laneRgb[lane], aLanes * ink(lLanes));
@@ -1093,9 +1093,9 @@ footer a:hover { color: var(--accent); }
         }
         // The arrow's name sits below the reader's shoulders, centred between the issue and the reader but
         // kept 6px off the issue's edge and inside the box.
-        fx.font = `500 ${font}px ${MONO_FONT}`;
+        fx.font = `500 ${font}px ${LABEL_FONT}`;
         {
-            const w = fx.measureText(L.toYou.toUpperCase()).width;
+            const w = fx.measureText(L.toYou).width;
             const cx = Math.min(Math.max(X((CARD.x1 + PERSON[0]) / 2), X(CARD.x1) + 6 + w / 2), X(1) - w / 2);
             label(L.toYou, (cx - box.x) / box.w, PERSON[1] + (pr * 2.4 + 8 + font / 2) / box.h, FC.text, aDeliver * ink(lDeliver), 'center');
         }
@@ -1117,10 +1117,10 @@ footer a:hover { color: var(--accent); }
             fx.strokeStyle = rgbaStr(FC.text, 0.9 * lVotes); fx.lineWidth = 1.6; fx.lineCap = 'round';
             fx.beginPath(); fx.moveTo(ex - s, ey - s * 0.9); fx.lineTo(ex, ey + s * 0.3); fx.lineTo(ex + s, ey - s * 0.9); fx.stroke();
         }
-        fx.font = `600 ${font}px ${MONO_FONT}`;
+        fx.font = `600 ${font}px ${LABEL_FONT}`;
         fx.textAlign = 'center'; fx.textBaseline = 'top';
         fx.fillStyle = rgbaStr(FC.text, ink(lLogo));
-        fx.fillText('CYRIS', X(CYRIS[0]), Y(CYRIS[1]) + half * 1.35 + 14);
+        fx.fillText('Cyris', X(CYRIS[0]), Y(CYRIS[1]) + half * 1.35 + 14);
     }
 
     let P = 0, T = 0, flowTime = 0, flowRaf = 0, flowLast = 0, flowVisible = false, activeStep = 0;
