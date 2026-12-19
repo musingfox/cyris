@@ -293,7 +293,7 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 .site-nav a[aria-current="page"]{color:var(--text);border-bottom-color:var(--accent)}
 .brand,.site-nav a{position:relative}
 .brand::after,.site-nav a::after{content:"";position:absolute;inset:min(0px, calc((100% - 44px) / 2))}
-.label{font-family:var(--font-mono);font-weight:500;font-size:calc(12px * var(--type-scale));text-transform:uppercase;letter-spacing:.1em;color:var(--text-dim)}
+.label{font-family:var(--font-sans);font-weight:500;font-size:calc(12px * var(--type-scale));color:var(--text-dim)}
 .page{max-width:960px;margin:0 auto;padding:var(--s-12) var(--s-4) var(--s-20)}
 .page-head{display:grid;gap:var(--s-4);margin-bottom:var(--s-12)}
 .display{font-weight:600;font-size:calc(clamp(36px, 5.2vw, 56px) * var(--type-scale));line-height:1.06;letter-spacing:-.035em;text-wrap:balance}

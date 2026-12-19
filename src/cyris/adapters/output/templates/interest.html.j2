@@ -19,11 +19,10 @@
 
         /* The tag table, in its panel: spec section 4's table row (owner, 2026-12-06). */
         .panel > table { width: 100%; border-collapse: collapse; }
-        .panel > table th { text-align: left; padding: var(--s-2) var(--s-5); font-family: var(--font-mono); font-weight: 500; font-size: calc(12px * var(--type-scale)); letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); border-bottom: 1px solid var(--border); }
+        .panel > table th { text-align: left; padding: var(--s-2) var(--s-5); font-family: var(--font-sans); font-weight: 500; font-size: calc(12px * var(--type-scale)); color: var(--text-dim); border-bottom: 1px solid var(--border); }
         .panel > table td { padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--border); font-size: calc(14px * var(--type-scale)); font-variant-numeric: tabular-nums; }
         .panel > table tr:last-child td { border-bottom: 0; }
         /* The label role's tighter tracking for Han (spec §3), as the shared .label takes it. */
-        html[lang^="zh"] .panel > table th, html[lang^="zh"] .graph-tip-data { letter-spacing: .04em; }
         @media (max-width: 720px) { .panel > table :is(th, td) { padding-inline: var(--s-3); } }
         .graph-map + .small { margin-top: var(--s-3); margin-bottom: var(--s-5); }
 
@@ -56,7 +55,7 @@
         .graph-tip { pointer-events: none; }
         .graph-tip-box { fill: var(--surface); stroke: var(--border); stroke-width: 1; }
         .graph-tip-tag { fill: var(--text); font-family: var(--font-mono); font-weight: 500; font-size: calc(10px * var(--type-scale)); letter-spacing: .06em; }
-        .graph-tip-data { fill: var(--text-dim); font-family: var(--font-mono); font-size: calc(8px * var(--type-scale)); letter-spacing: .1em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+        .graph-tip-data { fill: var(--text-dim); font-family: var(--font-mono); font-size: calc(8px * var(--type-scale)); font-variant-numeric: tabular-nums; }
     </style>
 </head>
 <body>

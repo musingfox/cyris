@@ -659,7 +659,7 @@ export const STYLE =
   "body{background:var(--bg);color:var(--text);font:16px/1.5 var(--font-sans);display:grid;place-items:center;min-height:100vh;padding:24px}" +
   "main{width:100%;max-width:440px;background:color-mix(in srgb, var(--bg-elev) 90%, var(--surface));border:1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);border-radius:var(--r-step);padding:32px;box-shadow:var(--shadow-card)}" +
   "h1{font-size:24px;font-weight:600;letter-spacing:-.025em;line-height:1.3;margin-bottom:16px}p{color:var(--text-dim);margin-bottom:16px}" +
-  "label{display:block;font-family:var(--font-mono);font-size:12px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);margin-bottom:8px}" +
+  "label{display:block;font-family:var(--font-sans);font-size:12px;font-weight:500;color:var(--text-dim);margin-bottom:8px}" +
   "input{width:100%;height:48px;padding:0 16px;margin-bottom:16px;background:var(--bg);color:var(--text);border:1px solid var(--border-strong);border-radius:var(--r-field);font:inherit}" +
   "input:focus{border-color:var(--accent)}" +
   "button{height:46px;padding:0 24px;background:var(--accent);color:var(--bg);border:1px solid var(--accent);border-radius:var(--r-tag);font:inherit;font-size:13px;font-weight:600;line-height:1;cursor:pointer;box-shadow:var(--glow-primary)}" +
