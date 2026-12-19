@@ -158,7 +158,7 @@ def test_labels_is_worded_in_the_saved_language(catalog) -> None:
         ("up", _text(catalog, "labels.up")),
     ]
     heading = re.search(r'<h1 class="display">(.*?)</h1>', html)[1]
-    assert heading == re.sub(r"\{#em\}(.*?)\{/em\}", r"<em>\1</em>", _text(catalog, "labels.title"))
+    assert heading == _text(catalog, "labels.title")
     assert _text(catalog, "labels.hint") in html
 
 
@@ -265,9 +265,7 @@ def test_onboarding_is_worded_in_the_saved_language(catalog) -> None:
     progress = _text(catalog, "onboarding.progress").replace("{$step}", "1")
     assert re.search(r'id="o-progress">([^<]*)<', html)[1] == progress.replace("{$steps}", "6")
     heading = re.search(r'<h1 class="display">(.*?)</h1>', html)[1]
-    assert heading == re.sub(
-        r"\{#em\}(.*?)\{/em\}", r"<em>\1</em>", _text(catalog, "onboarding.title")
-    )
+    assert heading == _text(catalog, "onboarding.title")
     assert _text(catalog, "settings_help.digest.topic_lifetime_days") in html
 
 

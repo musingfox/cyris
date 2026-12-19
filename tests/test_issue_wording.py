@@ -352,7 +352,7 @@ def test_the_raw_page_is_worded_in_its_issues_language(language, tmp_path) -> No
         t("vote.refused", status="%STATUS%"),
     ]:
         assert _shows(html, text), text
-    assert t("raw.heading", elements={"em": ("em", {})}) in html
+    assert t("raw.heading") in html
 
 
 def test_a_zh_hant_raw_page_says_nothing_in_english(tmp_path) -> None:
@@ -411,7 +411,7 @@ def test_the_archive_is_worded_in_the_current_setting(
         "2000",
     ]:
         assert _shows(html, text), text
-    assert t("index.heading", elements={"em": ("em", {})}) in html
+    assert t("index.heading") in html
     assert t("index.interest", elements={"link": ("a", {"href": "/interest"})}) in html
 
 
@@ -469,7 +469,7 @@ def test_the_interest_map_is_worded_in_the_current_setting(language, tmp_path) -
         t("interest.as_of", time="2026-10-17T08:00:00+00:00"),
     ]:
         assert _shows(html, text), text
-    assert t("interest.heading", elements={"em": ("em", {})}) in html
+    assert t("interest.heading") in html
 
 
 @pytest.mark.parametrize("language", LANGUAGES)

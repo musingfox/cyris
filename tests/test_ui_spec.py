@@ -1460,6 +1460,14 @@ def test_no_text_is_uppercased(path: Path) -> None:
     assert UPPERCASE.findall(path.read_text(encoding="utf-8")) == []
 
 
+# Spec section 3 (owner, 2026-12-19): a heading never singles out a word in --accent.
+def test_no_heading_marks_a_word_out() -> None:
+    catalogs = [REPO / "src/cyris/locales" / f"{tag}.json" for tag in ("en", "zh-Hant")]
+    marked = [path.name for path in catalogs if "{#em}" in path.read_text(encoding="utf-8")]
+    assert marked == []
+    assert "<em>" not in (REPO / "website/index.html").read_text(encoding="utf-8")
+
+
 @pytest.mark.parametrize("source", ["_components.css.j2", "style.css"])
 def test_the_label_role_is_geist_in_normal_case(source: str) -> None:
     rules = _button_rules(source)
