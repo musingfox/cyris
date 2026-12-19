@@ -35,9 +35,9 @@ page added later.
    archive's latest-issue card, the triage card, onboarding's step, and the tour's coach, its demo
    link's line and its next-issue explainer (§4 *coach*, *next-issue explainer*, §6 *tour*; owner,
    2026-12-13), which show only on the tour's own pages, never on an issue a run wrote. A resting reading surface casts
-   none, so a Topics card or a panel of rows is flat (owner, 2026-12-06). The shadow is a token (`_tokens.css.j2`). The one glow is the digest's hover focus (§4 *Interaction*),
-   whose accent glow and drop shadow mark the one item under the pointer and are gone when it leaves
-   (owner, 2026-11-02).
+   none, so a Topics card or a panel of rows is flat (owner, 2026-12-06). The shadow is a token (`_tokens.css.j2`). The digest's hover focus casts
+   no glow and no shadow: the item under the pointer is marked by its `--surface` background alone
+   (owner, 2026-12-19).
    The hosted wizard's waiting page has a ring of `--accent` light while an issue is made (§6
    *onboarding*; owner, 2026-12-09). The tour's pointer (§4 *tour pointer*; owner, 2026-12-13) is
    lit on purpose too: soft `--accent` light, `--glow-tour-explained` round what a step explains
@@ -108,12 +108,12 @@ removed there, not here.
   breakpoint.
 - **Allowed literal exceptions:** the colour literals are `COLOUR_EXCEPTIONS` in `tests/css_rules.py`: the
   site bar's translucent background, the primary button's dark hover
-  background and the digest hover focus's drop shadow. The other exceptions are the dots'
+  background and the landing page's card shadows. The other exceptions are the dots'
   `border-radius: 50%`, the digest hover focus's timings and release delay (`digest.html.j2`, §4
   *Hover focus*; owner, 2026-11-02 and 2026-11-12), and the site bar's brand mark
   turning 30° on hover, `.5s cubic-bezier(.2, .7, .2, 1)`, which is the landing page's (owner,
   2026-12-06). The shadow is black because it has to be darker than `--bg`, the deepest token, to
-  show under an item lifted off it, `--shadow-card`'s as much as the hover focus's; the timings are
+  show under a raised card, `--shadow-card`'s as much as the landing page's; the timings are
   the values the owner settled on for this one effect, and nothing else on the site takes them but
   the interest map's hover, which recedes the rest of the map on the same opacity timing and waits
   the same release delay to let go (owner, 2026-11-30), so they are not tokens. The interest map's
@@ -294,7 +294,7 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
 - **Transitions:** only `color`, `background-color`, `border-color` and `opacity` change, plus `filter` on
   the story image alone, over `--t-fast`,
   and `transition: all` is never written. The digest's hover focus is the one exception: it also moves
-  `filter`, `transform` and `box-shadow`, on its own timings (§2). The landing page is a second
+  `filter`, on its own timings (§2). The landing page is a second
   exception, for that page only: its hero glow drifts, its scroll cue nudges, its chapter sentences
   slide in, and on hover its logo turns and its arrows nudge (`transform`, `opacity`, `filter`), and
   its guided diagram draws on a canvas, all on their own timings, which `website/index.html` holds
@@ -317,28 +317,27 @@ Each component has exactly one stylesheet (§7). Heights in the table are fixed 
   its new one) move `transform`, `opacity` and the line's `stroke-dashoffset` by script through the
   Web Animations API, on the timings §2 names, and `static/tour.css` moves nothing; under reduced motion none of it runs
   (§4 *coach*, *tour pointer*). Transform is used only for the triage card's drag and fly-out, on raw
-  and on labels, for the digest's hover focus and topic dialog, for the tour, and on the landing page.
-- **Hover** neither moves nor scales, except in the digest's hover focus (owner, 2026-11-02) and on
-  the landing page (above). The
+  and on labels, for the digest's topic dialog, for the tour, and on the landing page.
+- **Hover** neither moves nor scales, except on the landing page (above); the digest's hover focus
+  moves nothing (owner, 2026-12-19). The
   pressed state only lowers opacity, to the button's .7 (§4). A disabled button neither hovers nor
   presses.
 - **Hover focus:** on the digest, and only under `@media (hover: hover) and (pointer: fine)`, a reader
-  pointing at a pebble, a sand card or a water row sees it come forward and the rest of its layer
-  recede (owner, 2026-11-02, settled on a throwaway copy of the 2026-11-01 evening issue over five
-  rounds). The condition is that a direct child is hovered, `.featured-grid:has(> .featured-item:hover) > .featured-item:not(:hover)`
+  pointing at a pebble, a sand card or a water row sees the rest of its layer recede (owner,
+  2026-11-02, settled on a throwaway copy of the 2026-11-01 evening issue over five rounds). The condition is that a direct child is hovered, `.featured-grid:has(> .featured-item:hover) > .featured-item:not(:hover)`
   and its sand and water twins, so a pointer in a gap blurs nothing, and letting go waits 120ms
-  (`transition-delay`) so crossing a gap never flashes the layer sharp. The other items blur, grey, dim and
-  shrink slightly; the one pointed at lifts (a water row only grows, since a lifted row would cover the
-  one above) onto a `--surface` background with a scattered `--accent` glow over a drop shadow, and no
-  `--accent` border line (owner, 2026-11-12). The values and timings live in `digest.html.j2`'s hover
+  (`transition-delay`) so crossing a gap never flashes the layer sharp. The other items blur, grey and dim
+  slightly; the one pointed at stays in place on a `--surface` background, with no glow, shadow, lift,
+  scale or `--accent` border line (owner, 2026-11-12; the glow, lift and shrink went and the blur
+  halved on 2026-12-19). The values and timings live in `digest.html.j2`'s hover
   focus block, and the interest page repeats the timings (§2). Under `prefers-reduced-motion: reduce` the
-  rest of the layer does not recede at all (owner, 2026-11-12): no blur, dimming, scale or
+  rest of the layer does not recede at all (owner, 2026-11-12): no blur, dimming or
   grayscale, because the global rule below cancels the release delay and crossing a gap would flash
   every item sharp. The item pointed at keeps its own styling. Keyboard focus has no hover focus yet;
   it keeps the ring and the story image's colour (§4 *story image*).
 - **Reduced motion:** `@media (prefers-reduced-motion: reduce)` cancels transitions, animations and smooth
-  scroll globally. The hover focus drops every transform under it, recedes nothing (see *Hover
-  focus*) and keeps the hovered item's glow, which then changes at once. The interest map skips its
+  scroll globally. The hover focus recedes nothing (see *Hover focus*), and the hovered item's
+  background changes at once. The interest map skips its
   entrance, its halos hold still, and a hover only lights the star's neighbours, rings it and opens
   its panel, at once (owner, 2026-11-30). The waiting page's ring holds still. The tour shows each
   step's end state with nothing moving: no entrance, no breath, the line drawn whole.
@@ -567,7 +566,7 @@ invoker commands (§4 *topic dialog*); the mail and Discord are not affected.
 - **Features are one article per row** at every width: `.featured-grid` is a single column and one `--r-card` panel with its own 1px `--border`, its
   lines drawn on each row's bottom edge. The rows stay hairline rows, so the layer keeps its density:
   it is not a card per article, and a row has no radius, margin or shadow of its own, except that the row
-  the hover focus lifts is a card while it is lifted (owner, 2026-12-06). Articles side by side read badly once
+  under the pointer takes `--r-card` corners on its `--surface` background (owner, 2026-12-06). Articles side by side read badly once
   they carried images (owner, 2026-10-31).
 - **Sand cards fill the column as a grid:** `.sand-grid` holds them with
   `repeat(auto-fill, minmax(min(100%, 340px), 1fr))`, an `--s-8` row and `--s-6` column gap and
@@ -577,7 +576,7 @@ invoker commands (§4 *topic dialog*); the mail and Discord are not affected.
   column wide rather than stretching it across the page. Each card keeps the prose measure inside it.
   The digest probe's
   `sand-side-by-side-1440` and `sand-stacks-360` hold it.
-- The only breakpoint is 720px, all body spacing is on the §2 scale, and the only glows are the hover focus (§1 principle 2, §4 *Interaction*), and on the tour's demo issue alone
+- The only breakpoint is 720px, all body spacing is on the §2 scale, and the only glow is, on the tour's demo issue alone,
   the tour pointer (§4 *tour pointer*, §6 *tour*).
 - **Prose stops at `--measure-wide`.** Every summary and the empty or degraded
   note is at most `--measure-wide` wide, so a line stays readable when the container is 1240px; a card
@@ -618,8 +617,8 @@ and switching does not reload.
 - A voted article shows its state in both views: the list's state text turns `accepted` for up and
   `rejected` for down. On a later visit, a vote this browser remembers changes only a row rendered
   `pending`, because each run applies the votes cast before it. Votes go through the existing promote Worker, with no new backend.
-- The drag and fly-out are the only transform motion on the site, besides labels' card and the
-  digest's hover focus (§4 *Interaction*), and are cancelled under reduced motion.
+- The drag and fly-out are the only transform motion on the site, besides labels' card (§4
+  *Interaction*), and are cancelled under reduced motion.
 
 ### labels
 
