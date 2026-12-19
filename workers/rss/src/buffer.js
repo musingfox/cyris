@@ -25,7 +25,8 @@ const request = (options = {}) => ({
 
 // `url`'s answer with each redirect followed by hand, up to `maxRedirects`, and every hop's URL,
 // the first included, held to `refuse(url)`, which answers why it may not be asked, or null.
-async function fetchHeld(url, { maxRedirects, refuse }) {
+// The hosted save's one fetch of a new feed uses it too (workers/app/src/hosted_feed_check.js).
+export async function fetchHeld(url, { maxRedirects, refuse }) {
   for (let hop = 0, at = url; ; hop++) {
     const refused = refuse(at);
     if (refused) throw new Error(`${hop ? "redirect to" : "URL"} ${at} refused: ${refused}`);
@@ -40,7 +41,7 @@ async function fetchHeld(url, { maxRedirects, refuse }) {
 
 // The body as text, or an error once it passes `maxBytes`: a declared length past it is refused
 // unread, and any other body is read only until it passes.
-async function textWithin(response, maxBytes) {
+export async function textWithin(response, maxBytes) {
   const tooLarge = () => new Error(`feed over ${maxBytes} bytes`);
   if (Number(response.headers.get("Content-Length")) > maxBytes) {
     await response.body?.cancel();

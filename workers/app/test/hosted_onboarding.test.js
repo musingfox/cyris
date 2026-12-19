@@ -11,12 +11,15 @@ import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { firstIssueKey } from "../src/first_issue_key.js";
 import { sendIssueMail } from "../src/hosted_issue_mail.js";
+import { CHECK_DEADLINE_MS } from "../src/hosted_feed_check.js";
 import { ONBOARDING_PAGE } from "../src/hosted_onboarding.js";
+import { refusalText, translator } from "../src/hosted_settings.js";
 import { returnTo } from "../src/hosted_login.js";
 import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
+import { ATOM_FEED, answer, fakeTimers, feedServer, hang, htmlPage, pastDeadline } from "./feed_server.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
 import { START_LIMIT_MS } from "../src/tenant_db.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
@@ -33,6 +36,12 @@ const AT = new Date("2026-12-02T06:00:00Z");
 
 let bound;
 let ctx;
+// The web a new feed's check reads: every address an empty feed, unless a test serves another.
+let server;
+const serve = (answers = {}) => {
+  server = feedServer(answers);
+  vi.stubGlobal("fetch", server.fetch);
+};
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -56,10 +65,7 @@ beforeEach(async () => {
     CYRIS_HOSTED_MAIL_FROM: "cyris@mail.example",
   });
   ctx = { pending: [], waitUntil: (promise) => ctx.pending.push(promise) };
-  // A feed is never fetched by the wizard's sources step: a fetch fails the test.
-  vi.stubGlobal("fetch", async (url) => {
-    throw new Error(`fetched ${url}`);
-  });
+  serve();
   vi.spyOn(console, "log").mockImplementation(() => {});
   // The type size a served issue gets, as the runtime's rewriter adds it.
   vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
@@ -259,7 +265,7 @@ describe("the wizard's sources step", () => {
     expect(retagged).toMatchObject({ status: 400, body: { field: "tags" } });
   });
 
-  it("checks a pasted feed by the Sources tab's rules, fetches nothing, and names it by its host apart from every taken name", async () => {
+  it("checks a pasted feed by the Sources tab's rules, and names it by its host apart from every taken name", async () => {
     const { session } = await newReader();
     const check = (url, taken = []) => call("/api/onboarding/feed-check", { method: "POST", session, body: { url, taken } });
 
@@ -510,9 +516,9 @@ describe("the self-hosted votes step's routes", () => {
   });
 });
 
-// Feeds that answer only once `release()` is called, and what the tenant's buffer held, by the
-// time, each time a run was queued.
-function heldFeeds(db) {
+// Feeds that answer only once `release()` is called, those of `open` hosts at once, and what the
+// tenant's buffer held, by the time, each time a run was queued.
+function heldFeeds(db, { open = [] } = {}) {
   let release;
   const gate = new Promise((resolve) => {
     release = resolve;
@@ -521,7 +527,7 @@ function heldFeeds(db) {
   vi.stubGlobal("fetch", async (url) => {
     const host = new URL(url).hostname.split(".")[0];
     fetched.push(host);
-    await gate;
+    if (!open.includes(host)) await gate;
     return new Response(rss(host, [["item", 1]]));
   });
   const registry = bound.REGISTRY.getByName(REGISTRY_NAME);
@@ -582,7 +588,8 @@ describe("the first issue's run", () => {
 
   it("polls again for a feed added while the poll it waited for was out", async () => {
     const { session, db } = await tenantWith("north");
-    const { release, fetched, stored } = heldFeeds(db);
+    // south answers at once, so its save's own check of it (ADR-0113) is not held behind the poll.
+    const { release, fetched, stored } = heldFeeds(db, { open: ["south"] });
 
     const dealt = db.pollRss();
     await settle();
@@ -594,7 +601,7 @@ describe("the first issue's run", () => {
     await Promise.all([dealt, polled]);
 
     expect(stored).toEqual([2]);
-    expect(fetched).toEqual(["north", "north", "south"]);
+    expect(fetched).toEqual(["north", "south", "north", "south"]);
   });
 
   it("is queued all the same when the poll fails, and at once for a tenant that reads newsletters alone", async () => {
@@ -867,5 +874,55 @@ describe("an operator's seeded tenant", () => {
     db.query(ISSUE, ["2026-12-01", "morning", "2026-12-01T08:05:00+00:00"]);
 
     expect((await json(await call("/api/onboarding/feeds", { session }))).body).toEqual({ awaiting: false, topics: [], feeds: [] });
+  });
+});
+
+
+// The wizard's check of a pasted feed fetches it once, as the settings page's save does, unless the
+// catalog lists it or it is already listed (hosted_feed_check.js, ADR-0113).
+describe("POST /api/onboarding/feed-check: the pasted feed's one fetch", () => {
+  const FEED = "https://blog.example.org/feed.xml";
+  const en = translator("en");
+  const check = (session, url = FEED, taken = []) => call("/api/onboarding/feed-check", { method: "POST", session, body: { url, taken } });
+
+  it("passes a feed that answers RSS or Atom, with no entry, after one fetch of it", async () => {
+    serve({ "https://atom.example.org/feed": answer(ATOM_FEED, { type: "application/atom+xml" }) });
+    const { session } = await newReader();
+
+    expect(await json(await check(session))).toEqual({ status: 200, body: { ok: true, name: "blog.example.org", url: FEED } });
+    expect((await check(session, "https://atom.example.org/feed")).status).toBe(200);
+    expect(server.asked).toEqual([FEED, "https://atom.example.org/feed"]);
+  });
+
+  it.each([
+    ["a 403", answer("blocked", { status: 403, type: "text/html" }), { reason: "url_forbidden", status: "403" }],
+    ["a 404", answer("gone", { status: 404, type: "text/html" }), { reason: "url_http_status", status: "404" }],
+    ["a page that links no feed", answer(htmlPage(), { type: "text/html" }), { reason: "url_not_feed" }],
+    ["a page that links its feed", answer(htmlPage("<LINK REL='alternate feed' TYPE='application/rss+xml' HREF='https://blog.example.org/rss'>"), { type: "application/xhtml+xml" }), { reason: "url_not_feed_found", feed: "https://blog.example.org/rss" }],
+    ["no connection", () => Promise.reject(new TypeError("fetch failed")), { reason: "url_unreachable" }],
+  ])("refuses %s, and says why", async (_, served, refusal) => {
+    serve({ [FEED]: served });
+    const { session } = await newReader();
+
+    expect(await json(await check(session))).toEqual({ status: 422, body: { ok: false, error: refusalText(en, refusal) } });
+  });
+
+  it("refuses a feed that has not answered by the deadline", async () => {
+    serve({ [FEED]: hang });
+    const { session } = await newReader();
+    fakeTimers(vi, AT);
+
+    const checked = await json(await pastDeadline(check(session), vi));
+
+    expect(checked).toEqual({ status: 422, body: { ok: false, error: refusalText(en, { reason: "url_timeout", seconds: String(CHECK_DEADLINE_MS / 1000) }) } });
+  });
+
+  it("fetches no catalog feed, and no feed already listed", async () => {
+    const { session } = await newReader();
+
+    expect((await check(session, FEED_CATALOG.feeds[0].url)).status).toBe(200);
+    expect((await check(session, FEED, [{ name: "Blog", url: FEED }])).status).toBe(409);
+
+    expect(server.asked).toEqual([]);
   });
 });

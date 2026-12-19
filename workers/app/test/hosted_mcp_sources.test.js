@@ -6,11 +6,13 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { SETTING_UPSERT, SOURCE_UPSERT, seedTenant } from "../src/hosted_seed.js";
-import { CATALOGS, translator } from "../src/hosted_settings.js";
+import { CHECK_DEADLINE_MS } from "../src/hosted_feed_check.js";
+import { CATALOGS, refusalText, translator } from "../src/hosted_settings.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, tokenHash } from "../src/hosted_session.js";
 import { handleMcp } from "../src/hosted_mcp.js";
 import { SOURCE_TOOLS } from "../src/hosted_mcp_sources.js";
 import { TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
+import { answer, fakeTimers, feedServer, hang, htmlPage, pastDeadline } from "./feed_server.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, alarmStorage, namespace, objectContext, registryNamespace } from "./sql_storage.js";
 
@@ -26,9 +28,16 @@ const t = translator("en");
 let bound;
 let ctx;
 let logged;
+// The web a new feed's check reads: every address an empty feed, unless a test serves another.
+let server;
+const serve = (answers = {}) => {
+  server = feedServer(answers);
+  vi.stubGlobal("fetch", server.fetch);
+};
 
 beforeEach(async () => {
   vi.stubGlobal("HTMLRewriter", FakeHTMLRewriter);
+  serve();
   logged = [];
   for (const level of ["log", "info", "warn", "error", "debug"]) {
     vi.spyOn(console, level).mockImplementation((...args) => logged.push(args));
@@ -71,6 +80,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   for (const key of Object.keys(env)) delete env[key];
@@ -850,5 +860,74 @@ describe("what is logged", () => {
     }
     expect(text).toContain("mcp add_sources");
     expect(text).toContain("alpha");
+  });
+});
+
+
+// A feed add_sources adds that is neither the catalog's nor one the tenant holds is fetched once
+// before anything is written, and the call refused unless it answers RSS or Atom (ADR-0113).
+describe("add_sources: a new feed's one fetch", () => {
+  const FEED = "https://new.example.org/feed.xml";
+  const OTHER = "https://other.example.org/rss";
+  const refusedItem = (n, url, refusal) => t("mcp.refused_item", { n, url, reason: refusalText(t, refusal) });
+
+  it("adds feeds that answer RSS or Atom, with no entry, after one fetch of each", async () => {
+    const token = await issue("alpha");
+
+    const said = await add(token, [{ url: FEED }, { url: OTHER }]);
+
+    expect(said.result.isError).toBe(false);
+    expect(server.asked.sort()).toEqual([FEED, OTHER].sort());
+    expect((await rows("alpha")).map((row) => row.url)).toEqual(expect.arrayContaining([FEED, OTHER]));
+  });
+
+  it.each([
+    ["a 403", answer("blocked", { status: 403, type: "text/html" }), { reason: "url_forbidden", status: "403" }],
+    ["a 404", answer("gone", { status: 404, type: "text/html" }), { reason: "url_http_status", status: "404" }],
+    ["a page that links no feed", answer(htmlPage(), { type: "text/html" }), { reason: "url_not_feed" }],
+    ["a page that links its feed", answer(htmlPage('<link rel="alternate" type="application/atom+xml" href="atom.xml">'), { type: "text/html" }), { reason: "url_not_feed_found", feed: "https://new.example.org/atom.xml" }],
+    ["no connection", () => Promise.reject(new TypeError("fetch failed")), { reason: "url_unreachable" }],
+  ])("refuses the whole call for %s, says why for that feed, and writes nothing", async (_, served, refusal) => {
+    serve({ [FEED]: served });
+    const token = await issue("alpha");
+    const before = await rows("alpha");
+
+    const said = await add(token, [{ url: OTHER }, { url: FEED }]);
+
+    expect(said.result.isError).toBe(true);
+    expect(said.text).toBe(refusedItem("2", FEED, refusal));
+    expect(await rows("alpha")).toEqual(before);
+  });
+
+  it("names every feed that fails, each with its reason", async () => {
+    serve({ [FEED]: answer("blocked", { status: 403 }), [OTHER]: answer(htmlPage(), { type: "text/html" }) });
+    const token = await issue("alpha");
+
+    const said = await add(token, [{ url: FEED }, { url: "https://fine.example.org/feed" }, { url: OTHER }]);
+
+    expect(said.text).toBe([refusedItem("1", FEED, { reason: "url_forbidden", status: "403" }), refusedItem("3", OTHER, { reason: "url_not_feed" })].join("\n"));
+  });
+
+  it("refuses a feed that has not answered by the deadline, and writes nothing", async () => {
+    serve({ [FEED]: hang });
+    const token = await issue("alpha");
+    const before = await rows("alpha");
+    fakeTimers(vi, new Date());
+
+    const said = await pastDeadline(add(token, [{ url: FEED }]), vi);
+
+    expect(said.text).toBe(refusedItem("1", FEED, { reason: "url_timeout", seconds: String(CHECK_DEADLINE_MS / 1000) }));
+    expect(await rows("alpha")).toEqual(before);
+  });
+
+  it("fetches no catalog feed, and no address the tenant holds", async () => {
+    const token = await issue("alpha");
+    const [held] = (await rows("alpha")).filter((row) => row.type === "rss");
+    await db("alpha").query(SOURCE_UPSERT, ["Own", FEED, "rss", JSON.stringify({ lane: "skim" })]);
+
+    const said = await add(token, [{ url: fresh[0].url }, { url: held.url }, { url: "https://NEW.example.org/feed.xml", name: "Again" }]);
+
+    expect(said.result.isError).toBe(false);
+    expect(server.asked).toEqual([]);
   });
 });

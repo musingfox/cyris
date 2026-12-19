@@ -9,6 +9,7 @@ import { translator } from "../src/hosted_settings.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, SESSION_TTL_MS, formToken, tokenHash } from "../src/hosted_session.js";
 import { RESUME_MAX_CHARS, oauthServer } from "../src/hosted_oauth.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
+import { EMPTY_FEED, answer as served } from "./feed_server.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
@@ -92,6 +93,8 @@ beforeEach(async () => {
     const url = String(input instanceof Request ? input.url : input);
     fetched.push(url);
     if (DOCUMENTS.has(url)) return Response.json(DOCUMENTS.get(url));
+    // A feed add_sources adds is fetched once before it is saved (ADR-0113): each answers a feed.
+    if (/^https:\/\/[a-z]+\.example\.org\/feed$/.test(url)) return served(EMPTY_FEED)();
     return new Response("not found", { status: 404 });
   });
   logged = [];
