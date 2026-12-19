@@ -303,8 +303,8 @@ def test_under_reduced_motion_the_interest_map_neither_breathes_nor_recedes() ->
     assert receding == ["@media (prefers-reduced-motion: no-preference) | .graph-map.focus .dim"]
 
 
-# Section 4 allows two transforms: the triage card's drag and fly-out, on raw and on /labels,
-# and the digest's hover focus, whose timings section 2 lists as literal exceptions.
+# Section 4 allows one transform, the triage card's drag and fly-out, on raw and on /labels; the
+# digest's hover focus moves nothing, and section 2 lists its timings as literal exceptions.
 RAW_CARD_MOTION = frozenset(
     {(".card", "transition: border-color var(--t-fast), transform var(--t-fast)")}
 )
@@ -323,8 +323,6 @@ HOVER_FOCUS_RECEDING = (
 HOVER_FOCUS_TRANSITION = (
     "transition: filter 250ms ease-out var(--hover-focus-release), "
     "opacity 250ms ease-out var(--hover-focus-release), "
-    "transform 250ms cubic-bezier(.2, .8, .2, 1.2) var(--hover-focus-release), "
-    "box-shadow 200ms ease-out, "
     "background-color var(--t-fast), border-color var(--t-fast)"
 )
 # The release delay is the other timing the hover focus writes: the receding and hovered states
@@ -337,13 +335,6 @@ DIGEST_HOVER_MOTION = frozenset(
         (f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}", HOVER_FOCUS_NO_DELAY),
     }
 )
-HOVER_FOCUS_GLOW = (
-    "box-shadow: 0 0 18px 2px color-mix(in srgb, var(--accent) 12%, transparent), "
-    "0 0 44px 6px color-mix(in srgb, var(--accent) 7%, transparent), "
-    "0 0 96px 16px color-mix(in srgb, var(--accent) 4%, transparent), "
-    "0 14px 32px -16px rgba(0,0,0,.55)"
-)
-DIGEST_HOVER_GLOW = frozenset({(f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}", HOVER_FOCUS_GLOW)})
 
 
 @pytest.mark.parametrize(
@@ -412,46 +403,35 @@ def test_the_card_exemption_covers_no_other_transition(css: str) -> None:
     assert len(off_spec_transitions(css, RAW_CARD_MOTION)) == 1
 
 
-# The digest's hover focus is the one hover that moves, besides the brand mark's turn (spec
-# section 4, Interaction).
+# No hover moves anything but the brand mark's turn: the digest's hover focus recedes the rest of
+# a layer and moves nothing (owner, 2026-12-19).
 BRAND_MARK_HOVER = ".brand:hover .brand-mark"
-HOVER_FOCUS_MOVES = {
-    f"{HOVER_FOCUS_RECEDE} | {HOVER_FOCUS_RECEDING}",
-    f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}",
-    f"{HOVER_FOCUS} | .headline-item:hover",
-}
 
 
 @pytest.mark.parametrize("page", [0, 1, 2], ids=["index", "digest", "raw"])
-def test_no_hover_moves_anything_but_the_digest_hover_focus(page: int) -> None:
+def test_no_hover_moves_anything_but_the_brand_mark(page: int) -> None:
     rules = parse_style_block(receipt_fixtures()[page])
     moved = {
         key
         for key, declarations in rules.items()
         if ":hover" in key and _declared(declarations, "transform")
     }
-    assert moved == (HOVER_FOCUS_MOVES if page == 1 else set()) | {BRAND_MARK_HOVER}
+    assert moved == {BRAND_MARK_HOVER}
 
 
-def test_the_hover_focus_recedes_the_rest_of_a_layer_and_lifts_the_item_under_the_pointer() -> None:
+def test_the_hover_focus_recedes_the_rest_of_a_layer_around_the_item_under_the_pointer() -> None:
     digest = _parsed("digest")
     assert digest[f"{HOVER_FOCUS_RECEDE} | {HOVER_FOCUS_RECEDING}"] == {
         "filter: blur(var(--hover-focus-blur)) grayscale(var(--hover-focus-grayscale))",
         "opacity: var(--hover-focus-opacity)",
-        "transform: scale(var(--hover-focus-scale))",
         "transition-delay: 0s",
     }
+    # The item under the pointer neither glows nor moves (owner, 2026-12-19).
     assert digest[f"{HOVER_FOCUS} | {HOVER_FOCUS_HOVERED}"] == {
-        "position: relative",
-        "z-index: 2",
         "border-radius: var(--r-card)",
         "transition-delay: 0s",
-        "transform: translateY(-3px) scale(1.01)",
         "background: var(--surface)",
-        HOVER_FOCUS_GLOW,
     }
-    # A headline row grows in place: lifted, it would cover the row above.
-    assert digest[f"{HOVER_FOCUS} | .headline-item:hover"] == {"transform: scale(1.015)"}
     assert digest[f"{HOVER_FOCUS} | {HOVER_FOCUS_ITEMS}"] == {HOVER_FOCUS_TRANSITION}
     # No rule blurs on a bare container hover: a pointer in a gap changes nothing.
     assert not [k for k in digest if ":hover >" in k and ":not(:hover)" in k]
@@ -465,10 +445,6 @@ def test_the_hover_focus_recedes_the_rest_of_a_layer_and_lifts_the_item_under_th
     for key, declarations in digest.items():
         if key.startswith(REDUCE):
             assert not [d for d in declarations if d.split(":")[0] in ("filter", "opacity")]
-    # Reduced motion drops every transform.
-    assert digest[f"@media (prefers-reduced-motion: reduce) | {HOVER_FOCUS_ITEMS}"] == {
-        "transform: none !important"
-    }
 
 
 @pytest.mark.parametrize(
@@ -961,17 +937,14 @@ TOUR_GLOWS = frozenset(
 
 def _shadow_exemptions(page: str) -> frozenset[tuple[str, str]]:
     raised = {(selector, CARD_SHADOW) for selector in RAISED_SURFACES[page]}
-    hover = DIGEST_HOVER_GLOW if page == "digest" else frozenset()
     tour = TOUR_GLOWS if page == "tour.css" else frozenset()
-    return frozenset(raised) | hover | tour
+    return frozenset(raised) | tour
 
 
 @pytest.mark.parametrize("page", sorted(RAISED_SURFACES))
-def test_only_a_raised_surface_the_primary_button_and_the_hover_focus_cast_a_shadow(
-    page: str,
-) -> None:
-    """Spec section 1.2: a glow or shadow is only the primary button's, a raised card's or the
-    digest's hover focus, and a raised card is one of RAISED_SURFACES."""
+def test_only_a_raised_surface_or_the_tour_pointer_casts_a_shadow(page: str) -> None:
+    """Spec section 1.2: a shadow is only a raised card's, one of RAISED_SURFACES, and a glow
+    only the tour pointer's."""
     source = _source(page)
     assert box_shadows(source, _shadow_exemptions(page)) + gradient_glows(source) == []
 
@@ -1262,13 +1235,6 @@ def test_a_selected_segmented_cell_is_neutral_outside_the_wizard(page: str) -> N
 def test_the_accent_selected_cell_is_the_wizards_alone() -> None:
     rules = parse_style_block(_source("onboarding"))
     assert "background: var(--accent)" in rules['.step .seg > [aria-pressed="true"]']
-
-
-def test_the_hover_focus_glow_passes_only_with_its_exemption() -> None:
-    css = f"{HOVER_FOCUS} {{ {HOVER_FOCUS_HOVERED} {{ {HOVER_FOCUS_GLOW} }} }}"
-    assert len(box_shadows(css)) == 1
-    assert box_shadows(css, DIGEST_HOVER_GLOW) == []
-    assert len(box_shadows(".x{box-shadow:0 0 24px var(--accent)}", DIGEST_HOVER_GLOW)) == 1
 
 
 @pytest.mark.parametrize(

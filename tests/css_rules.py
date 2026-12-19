@@ -39,7 +39,7 @@ COLOUR_EXCEPTIONS = frozenset(
     {
         "rgba(7,7,10,.88)",  # the site bar's translucent background
         "#d4ff66",  # the primary button's dark hover background
-        "rgba(0,0,0,.55)",  # the digest hover focus's drop shadow, darker than --bg
+        "rgba(0,0,0,.55)",  # the landing page's card shadows, darker than --bg
         "#131314",  # the Google button's fill (Google's branding guidelines, Dark style)
         "#8e918f",  # the Google button's 1px stroke
         "#e3e3e3",  # the Google button's text
