@@ -13,8 +13,9 @@ import { t } from "./i18n.js";
 // copies nothing and the URL is
 // offered after the steps for a dialog that did not fill it; or `link`, the tool's own site, which
 // copies the URL as it opens and is left out by a tool with no site to open, the step at `urlStep`
-// being where the reader pastes the URL. The import's ask screen opens that site's home
-// (`chatSite`), so a tool with neither has no link there either.
+// being where the reader pastes the URL. The import's ask screen opens `chat(message)`, a new chat
+// with the message filled in, or else that site's home (`chatSite`), so a tool with none of them
+// has no link there either.
 export const TOOLS = [
   {
     label: t("onboarding.agent_tool_claude_web"),
@@ -25,6 +26,10 @@ export const TOOLS = [
     url: (origin) => `${origin}/mcp`,
     page: (url) => `https://claude.ai/customize/connectors?${new URLSearchParams(
       {modal: "add-custom-connector", connectorName: "Cyris", connectorUrl: url})}`,
+    // A new chat with the message in its box, not sent: observed on claude.ai, documented only for
+    // the desktop app's claude:// scheme (https://support.claude.com/en/articles/14729294, read
+    // 2026-12-19). The message is copied as well, for a box that comes up empty.
+    chat: (message) => `https://claude.ai/new?q=${encodeURIComponent(message)}`,
     steps: [
       t("onboarding.agent_tool_claude_continue"),
       t("onboarding.agent_tool_claude_connect"),
@@ -127,9 +132,10 @@ export const TOOLS = [
   },
 ];
 
-// Where the reader opens `tool` to ask it something: the home of the site its connect link opens,
-// where a new conversation starts, or null for a tool with no site to open.
-export function chatSite(tool) {
+// Where the reader opens `tool` to ask it `message`: a new chat holding it, or the home of the site
+// its connect link opens, where a new conversation starts, or null for a tool with no site to open.
+export function chatSite(tool, message) {
+  if (tool.chat) return tool.chat(message);
   const link = tool.page ? tool.page(tool.url(location.origin)) : tool.link;
   return link ? `${new URL(link).origin}/` : null;
 }

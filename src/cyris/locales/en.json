@@ -306,6 +306,7 @@
   "onboarding.agent_ask": "Ask {$tool}",
   "onboarding.agent_ask_open": "Open {$tool} and start a new conversation.",
   "onboarding.agent_ask_paste": "Paste this message there and send it.",
+  "onboarding.agent_ask_send": "Send this message in {$tool}. If its box is empty, paste it there.",
   "onboarding.agent_ask_site": "Copy the message and open {$tool}",
   "onboarding.agent_ask_keep": "Keep this Cyris page open: the sources it adds show here for you to confirm.",
   "onboarding.agent_confirm": "Confirm",

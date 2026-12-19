@@ -226,9 +226,12 @@ export function agentImport({post, expired, held, onSources, onShut}) {
   // The steps of asking the chosen tool: where to open it, which takes the one primary, and what is
   // waited for.
   function drawAsk() {
-    const site = chatSite(tool);
+    drawPrompt();
+    const site = chatSite(tool, $(prompt()).textContent);
     const link = $("o-agent-ask-site");
     $("o-agent-ask-open").textContent = t("onboarding.agent_ask_open", {tool: tool.name});
+    $("o-agent-ask-paste").textContent = tool.chat ? t("onboarding.agent_ask_send", {tool: tool.name})
+      : t("onboarding.agent_ask_paste");
     $("o-agent-waiting").textContent = t("onboarding.agent_waiting", {tool: tool.name});
     link.hidden = !site;
     if (site) {
