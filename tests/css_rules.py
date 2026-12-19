@@ -140,7 +140,6 @@ COMPONENT_SELECTORS = frozenset(
         ".label",
         ".data",
         ".display",
-        ".display em",
         'html[lang^="zh"] .display',
         ".heading",
         'html[lang^="zh"] .heading',

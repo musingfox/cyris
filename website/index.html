@@ -113,13 +113,7 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .hero-mark { display: inline-flex; align-items: center; gap: var(--s-3); padding: 6px var(--s-4); border: 1px solid color-mix(in srgb, var(--border-strong) 80%, transparent); border-radius: var(--r-tag); background: color-mix(in srgb, var(--bg-elev) 75%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
 .hero-iris { width: 28px; height: 28px; fill: var(--iris); filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 45%, transparent)); }
 .hero-word { font: 600 calc(13px * var(--type-scale))/1 var(--font-sans); color: var(--text); }
-.hero h1 { font: 600 calc(clamp(44px, 6.4vw, 84px) * var(--type-scale))/1.03 var(--font-sans); letter-spacing: -.038em; text-wrap: balance;
-  background: linear-gradient(180deg, var(--text) 35%, color-mix(in srgb, var(--text) 62%, var(--accent)) 100%);
-  -webkit-background-clip: text; background-clip: text; color: transparent; }
-/* Emphasis in a heading stays in the heading's own face, weight and slant, and is marked by colour
-   alone: the serif italic read as a second typeface (owner, 2026-12-02). */
-.hero h1 em, .say em, .section-heading em { font: inherit; font-style: normal; letter-spacing: inherit; color: var(--accent); }
-.hero h1 em { -webkit-text-fill-color: var(--accent); }
+.hero h1 { font: 600 calc(clamp(44px, 6.4vw, 84px) * var(--type-scale))/1.03 var(--font-sans); letter-spacing: -.038em; text-wrap: balance; color: var(--text); }
 html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
 .hero-sub { max-width: 34em; color: var(--text-dim); font-size: calc(clamp(18px, 1.8vw, 22px) * var(--type-scale)); line-height: 1.5; text-wrap: balance; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); margin-top: var(--s-2); }
@@ -335,7 +329,7 @@ footer a:hover { color: var(--accent); }
             <svg class="hero-iris" viewBox="0 0 128 128" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>
             <span class="hero-word">Cyris</span>
         </div>
-        <h1 data-zh="把注意力放在&lt;em&gt;真正重要&lt;/em&gt;的事情">Put your attention on what <em>really</em> matters.</h1>
+        <h1 data-zh="把注意力放在真正重要的事情">Put your attention on what really matters.</h1>
         <p class="hero-sub" data-zh="要事第一：一份摘要，來自你訂閱的 RSS 與電子報。">First things first: one digest from the feeds and newsletters you subscribe to.</p>
         <div class="hero-actions">
             <a class="btn primary" href="#waitlist" data-zh="開始使用託管版 &lt;span aria-hidden=&quot;true&quot;&gt;→&lt;/span&gt;">Get started with hosted <span aria-hidden="true">→</span></a>
@@ -355,11 +349,11 @@ footer a:hover { color: var(--accent); }
             <div class="story-overlay">
                 <article class="story-chapter active" data-step="0">
                     <h2 class="chapter-tag" id="story-title" data-zh="運作方式 · 01 匯入">How it works · 01 In</h2>
-                    <p class="say" data-zh="你訂閱的 RSS 與電子報，&lt;em&gt;全都匯入 Cyris&lt;/em&gt;。">The feeds and newsletters you subscribe to <em>all flow into Cyris</em>.</p>
+                    <p class="say" data-zh="你訂閱的 RSS 與電子報，全都匯入 Cyris。">The feeds and newsletters you subscribe to all flow into Cyris.</p>
                 </article>
                 <article class="story-chapter" data-step="1">
                     <span class="chapter-tag" data-zh="02 · 分流">02 · Lanes</span>
-                    <p class="say" data-zh="Cyris 依&lt;em&gt;你替每個來源選的 lane&lt;/em&gt; 把文章分流。">Cyris splits the articles <em>by the lane you gave each source</em>.</p>
+                    <p class="say" data-zh="Cyris 依你替每個來源選的 lane 把文章分流。">Cyris splits the articles by the lane you gave each source.</p>
                     <dl class="fluid-pills">
                         <div class="fluid-pill"><dt>read</dt><dd data-zh="LLM 為每篇評分並整理重點。">The LLM scores and summarizes each article.</dd></div>
                         <div class="fluid-pill"><dt>follow</dt><dd data-zh="直接通過，不評分。">Passed through, never scored.</dd></div>
@@ -368,7 +362,7 @@ footer a:hover { color: var(--accent); }
                 </article>
                 <article class="story-chapter" data-step="2">
                     <span class="chapter-tag" data-zh="03 · 組成摘要">03 · One digest</span>
-                    <p class="say" data-zh="這些內容組成&lt;em&gt;一份分成三層的摘要&lt;/em&gt;。">The pieces come together as <em>one digest in three layers</em>.</p>
+                    <p class="say" data-zh="這些內容組成一份分成三層的摘要。">The pieces come together as one digest in three layers.</p>
                     <dl class="fluid-pills">
                         <div class="fluid-pill"><dt data-zh="專題">Features</dt><dd data-zh="每篇 read 或 follow 文章一列，附重點或摘錄。">A row per read or follow article, with its summary or excerpt.</dd></div>
                         <div class="fluid-pill"><dt data-zh="主題">Topics</dt><dd data-zh="同一新聞主題的兩篇以上文章，合成一張卡片。">Two or more articles on one news topic, as one card.</dd></div>
@@ -377,15 +371,15 @@ footer a:hover { color: var(--accent); }
                 </article>
                 <article class="story-chapter" data-step="3">
                     <span class="chapter-tag" data-zh="04 · 閱讀">04 · Reading</span>
-                    <p class="say" data-zh="摘要送到你手上，你&lt;em&gt;一次讀一層&lt;/em&gt;。">It is delivered to you, and you read it <em>one layer at a time</em>.</p>
+                    <p class="say" data-zh="摘要送到你手上，你一次讀一層。">It is delivered to you, and you read it one layer at a time.</p>
                 </article>
                 <article class="story-chapter" data-step="4">
                     <span class="chapter-tag" data-zh="05 · 投票">05 · Votes</span>
-                    <p class="say" data-zh="你在摘要上投下的&lt;em&gt;贊成與反對票&lt;/em&gt;，會回到 Cyris。">The <em>up and down votes</em> you cast on an issue go back to Cyris.</p>
+                    <p class="say" data-zh="你在摘要上投下的贊成與反對票，會回到 Cyris。">The up and down votes you cast on an issue go back to Cyris.</p>
                 </article>
                 <article class="story-chapter" data-step="5">
                     <span class="chapter-tag" data-zh="06 · 演進">06 · Evolves</span>
-                    <p class="say" data-zh="摘要&lt;em&gt;隨著你的投票演進&lt;/em&gt;：項目在同一層內移動，有些主題也可能移到消息。">The digest <em>evolves with your votes</em>: items move within their layer, and some topics can move down to Briefs.</p>
+                    <p class="say" data-zh="摘要隨著你的投票演進：項目在同一層內移動，有些主題也可能移到消息。">The digest evolves with your votes: items move within their layer, and some topics can move down to Briefs.</p>
                 </article>
             </div>
             <div class="flow-dock" role="navigation" aria-label="Pipeline chapters" data-zh-label="流程章節切換">
@@ -405,7 +399,7 @@ footer a:hover { color: var(--accent); }
     <span id="editions"></span>
     <div class="wrap">
         <p class="section-kicker" data-zh="使用方式">Ways to use it</p>
-        <h2 class="section-heading" id="ways-title" data-zh="&lt;em&gt;照你的方式&lt;/em&gt;使用。">Use it <em>your way</em>.</h2>
+        <h2 class="section-heading" id="ways-title" data-zh="照你的方式使用。">Use it your way.</h2>
         <ul class="editions" id="edition-list">
             <li>
                 <a class="edition" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener">
@@ -486,7 +480,7 @@ footer a:hover { color: var(--accent); }
         <div class="waitlist-stage" id="waitlist-stage">
             <div class="waitlist-glow" aria-hidden="true"></div>
             <div class="waitlist-copy">
-                <h2 class="section-heading" id="waitlist-title" data-zh="開始使用託管版 &lt;em&gt;Cyris&lt;/em&gt;。">Start reading with hosted <em>Cyris</em>.</h2>
+                <h2 class="section-heading" id="waitlist-title" data-zh="開始使用託管版 Cyris。">Start reading with hosted Cyris.</h2>
                 <p class="waitlist-lead" data-zh="輸入電子郵件。還有名額時會立刻寄登入連結給你；名額滿了就幫你加入候補名單。">Enter your email. While there are places, we'll send you a sign-in link right away; when every place is taken, you'll join the waitlist.</p>
             </div>
             <div class="waitlist-card">

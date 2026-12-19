@@ -515,7 +515,7 @@
   "index.articles": {"text": "{$count} 篇文章", "source": ".input {$count :integer}\n.match $count\none {{{$count} article}}\n* {{{$count} articles}}"},
   "index.description": {"text": "Cyris 精選的所有期數，每期從 RSS 和電子報挑出值得讀的文章，由新到舊排列。", "source": "Every issue of a Cyris digest: the articles worth reading from a set of RSS feeds and newsletters, newest first."},
   "index.empty": {"text": "還沒有任何一期精選。執行 {#code}cyris run{/code} 產生第一期。", "source": "No digests yet. Run {#code}cyris run{/code} to generate your first digest."},
-  "index.heading": {"text": "{#em}每一期{/em}", "source": "Every {#em}issue{/em}"},
+  "index.heading": {"text": "每一期", "source": "Every issue"},
   "index.interest": {"text": "到{#link}興趣地圖{/link}看你投票過的標籤。", "source": "See the {#link}Interest map{/link} of the tags you vote on."},
   "index.intro": {"text": "Cyris 從 RSS 和電子報收集文章，挑出值得讀的編成精選。", "source": "Cyris collects articles from RSS feeds and newsletters and selects the ones worth reading into a digest."},
   "index.issues": {"text": "{$count} 期", "source": ".input {$count :integer}\n.match $count\none {{{$count} issue}}\n* {{{$count} issues}}"},
@@ -529,7 +529,7 @@
   "interest.description": {"text": "你在 Cyris 投票過的文章所帶的標籤。一起出現的標籤會連成線，並標出每項沒興趣標記還剩多少時間。", "source": "The tags of the articles you voted on in Cyris, joined where they appear together, with how much of each suppression clock is left."},
   "interest.empty": {"text": "你投票過的文章都還沒有標籤。請在投票後執行 {#code}cyris run{/code}。", "source": "No voted article carries a tag yet. Run {#code}cyris run{/code} after you vote on articles."},
   "interest.failed": {"text": "無法繪製興趣地圖：{$reason}", "source": "Could not draw the interest map: {$reason}"},
-  "interest.heading": {"text": "{#em}地圖{/em}上有什麼", "source": "What the {#em}map{/em} holds"},
+  "interest.heading": {"text": "地圖上有什麼", "source": "What the map holds"},
   "interest.holds_elsewhere": {"text": "目前有生效中的沒興趣標記，但都不在這張地圖的標籤附近。", "source": "Suppressions are active, but none is near a tag on this map."},
   "interest.intro": {"text": "你投票過的文章所帶的標籤，一起出現的標籤會連成線。", "source": "The tags of the articles you voted on, joined where they appear together."},
   "interest.label": {"text": "興趣", "source": "Interest"},
@@ -594,7 +594,7 @@
     "source": "Your session has ended, so the answer was not taken. Reload the page and sign in again."
   },
   "labels.skip": {"text": "略過", "source": "Skip"},
-  "labels.title": {"text": "{#em}盲{/em}標", "source": "Label it {#em}blind{/em}"},
+  "labels.title": {"text": "盲標", "source": "Label it blind"},
   "labels.unanswered": {
     "text": "伺服器沒有回應，回答可能未記錄。請檢查網路連線後再試一次。",
     "source": "No answer from the server, so the answer may not have been taken. Check your connection, then try again."
@@ -881,8 +881,8 @@
     "source": "Where a finished issue is announced. Leave both empty for no notifications."
   },
   "onboarding.opening_claim": {
-    "text": "資訊太多、太快。我先幫你接住；什麼重要，由{#em}你{/em}決定。",
-    "source": "Too much, too fast. I’ll hold it for you; {#em}you{/em} say what matters."
+    "text": "資訊太多、太快。我先幫你接住；什麼重要，由你決定。",
+    "source": "Too much, too fast. I’ll hold it for you; you say what matters."
   },
   "onboarding.opening_glance_first": {"text": "本週更新摘要", "source": "This week’s updates"},
   "onboarding.opening_glance_second": {"text": "讀書會本月選書", "source": "Book club pick of the month"},
@@ -1012,7 +1012,7 @@
     "text": "從這個瀏覽器偵測到；按「下一步」才會儲存。",
     "source": "Detected from this browser; Next saves it."
   },
-  "onboarding.title": {"text": "設定 {#em}cyris{/em}", "source": "Set up {#em}cyris{/em}"},
+  "onboarding.title": {"text": "設定 cyris", "source": "Set up cyris"},
   "onboarding.topics": {"text": "主題", "source": "Topics"},
   "onboarding.topics_hint": {
     "text": "選擇主題來查看它們的資訊來源。一個都不選就按「下一步」，會直接前往新增自己的資訊來源。",
@@ -1067,7 +1067,7 @@
   "provider.none": {"text": "不使用（只列原文摘錄）", "source": "None — plain excerpts"},
   "raw.description": {"text": "Cyris {$issue} 精選評選過的所有文章，依來源分組。", "source": "Every article the {$issue} issue of a Cyris digest judged, grouped by source."},
   "raw.down": {"text": "少看", "source": "Down"},
-  "raw.heading": {"text": "本期{#em}評選{/em}過的文章", "source": "What this run {#em}judged{/em}"},
+  "raw.heading": {"text": "本期評選過的文章", "source": "What this run judged"},
   "raw.hint": {"text": "往左滑是少看，往右滑是多看；卡片取得焦點時，也可以按 ← 或 →。點卡片會在新分頁開啟文章。", "source": "Swipe left for down, right for up; with the card focused, ← and → do the same. Tap the card to open the article in a new tab."},
   "raw.intro": {"text": "本期評選過的所有文章，加上還待定的。精選只挑出其中一部分。", "source": "Everything the run decided on, plus what is still pending. The digest is a selection of these."},
   "raw.label": {"text": "所有文章 · {$articles} 篇 · {$sources} 個來源", "source": ".input {$articles :integer}\n.input {$sources :integer}\n.match $articles $sources\none one {{All articles · {$articles} article · {$sources} source}}\none * {{All articles · {$articles} article · {$sources} sources}}\n* one {{All articles · {$articles} articles · {$sources} source}}\n* * {{All articles · {$articles} articles · {$sources} sources}}"},
@@ -1128,7 +1128,7 @@
   "settings.feed_url": {"text": "資訊來源網址", "source": "Feed URL"},
   "settings.filter_all": {"text": "全部", "source": "All"},
   "settings.filter_label": {"text": "依類型篩選", "source": "Filter by type"},
-  "settings.heading": {"text": "cyris 如何{#em}運作{/em}", "source": "How cyris {#em}runs{/em}"},
+  "settings.heading": {"text": "cyris 如何運作", "source": "How cyris runs"},
   "settings.homepage": {"text": "首頁", "source": "Homepage"},
   "settings.hour_saved": {
     "text": "發布時間：{$morning}。{$note}",

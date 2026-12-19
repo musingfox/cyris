@@ -2226,7 +2226,7 @@ def test_the_raw_page_head_counts_articles_and_sources(tmp_path, articles, label
 def test_the_raw_page_opens_with_the_spec_page_head(tmp_path):
     raw = _issue_pages(tmp_path)["raw"]
 
-    assert '<h1 class="display">What this run <em>judged</em></h1>' in raw
+    assert '<h1 class="display">What this run judged</h1>' in raw
     assert (
         '<p class="small">Everything the run decided on, plus what is still pending.'
         " The digest is a selection of these.</p>"
@@ -2237,7 +2237,7 @@ def test_the_raw_page_opens_with_the_spec_page_head(tmp_path):
 
 ARCHIVE_PAGE_HEAD = (
     '<span class="label">Archive</span>',
-    '<h1 class="display">Every <em>issue</em></h1>',
+    '<h1 class="display">Every issue</h1>',
     '<p class="small">Cyris collects articles from RSS feeds and newsletters and selects the'
     " ones worth reading into a digest.</p>",
 )

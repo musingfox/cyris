@@ -195,7 +195,7 @@
           </li>
         </ul>
       </div>
-      <p class="heading opening-claim" id="o-claim" data-held>{{ t("onboarding.opening_claim", elements={"em": ("em", {})}) }}</p>
+      <p class="heading opening-claim" id="o-claim" data-held>{{ t("onboarding.opening_claim") }}</p>
       <div class="opening-nav">
         <button class="btn secondary" type="button" id="o-skip-intro">{{ t("onboarding.skip_intro") }}</button>
         <button class="btn primary" type="button" id="o-show" hidden>{{ t("onboarding.show_me_how") }}</button>
@@ -204,7 +204,7 @@
 
     <div class="page-head">
       <span class="label" id="o-progress">{{ t("onboarding.progress", step=1, steps=6 - hidden_steps|length) }}</span>
-      <h1 class="display">{{ t("onboarding.title", elements={"em": ("em", {})}) }}</h1>
+      <h1 class="display">{{ t("onboarding.title") }}</h1>
       <p class="small">{{ t("onboarding.intro") }}</p>
     </div>
 

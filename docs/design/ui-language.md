@@ -229,9 +229,9 @@ original baseline was judged too large, and the multiplier's three steps are for
 
 | Role | Spec | Used for |
 |---|---|---|
-| display | Geist 600, clamp(36px, 5.2vw, 56px), line height 1.06, letter spacing −0.035em (Traditional Chinese: line height 1.18, letter spacing −0.015em), `em` upright in `--accent` (owner, 2026-12-06) | Page titles (archive, raw, interest, labels, onboarding, settings) |
+| display | Geist 600, clamp(36px, 5.2vw, 56px), line height 1.06, letter spacing −0.035em (Traditional Chinese: line height 1.18, letter spacing −0.015em); no word in it is set apart (owner, 2026-12-19: one accented word reads as a generated page) | Page titles (archive, raw, interest, labels, onboarding, settings) |
 | issue title | Geist 500, clamp(56px, 8.75vw, 119px), line height .92, letter spacing −0.03em | The digest masthead title |
-| hero line | Geist 600, larger than any other text on the landing page, with tight line height and negative letter spacing; `em` keeps the face and is marked by `--accent` alone. The values are `.hero h1` in `website/index.html` | The landing page's hero `h1`, the line under the logo. It stays larger than every `h2` on the page (§4 *landing page*) (owner, 2026-12-02 for the emphasis, 2026-12-03 approving the page) |
+| hero line | Geist 600, larger than any other text on the landing page, with tight line height and negative letter spacing; no word in it is set apart (owner, 2026-12-19). The values are `.hero h1` in `website/index.html` | The landing page's hero `h1`, the line under the logo. It stays larger than every `h2` on the page (§4 *landing page*) (owner, 2026-12-02 for the emphasis, 2026-12-03 approving the page) |
 | heading | Geist 600, 24px, line height 1.3, letter spacing −0.025em (Traditional Chinese −0.01em) (owner, 2026-12-06) | Panel titles, settings category titles |
 | title | Geist 600, 18–19px, line height 1.3 | List items, source names; triage card title 26px, the archive headline card's title 22px |
 | body | Geist 400, 18px, line height 1.65, `--text-dim` | Descriptions, summaries |

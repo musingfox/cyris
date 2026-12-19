@@ -74,7 +74,7 @@ def test_the_english_page_keeps_its_copy() -> None:
 
     assert '<html lang="en">' in page
     assert '<meta name="i18n-catalog" content="/static/i18n/en.json">' in page
-    assert '<h1 class="display">How cyris <em>runs</em></h1>' in page
+    assert '<h1 class="display">How cyris runs</h1>' in page
     assert '<label class="label" for="timezone">Timezone</label>' in page
     assert "Preview what it would drop with <code>cyris vote-sim</code>.</p>" in page
     assert "<code>cyris topic-sim</code> ranks the window&#39;s titles" in page
@@ -87,7 +87,7 @@ def test_the_traditional_chinese_page_is_worded_in_chinese() -> None:
     assert '<html lang="zh-Hant">' in page
     assert '<meta name="i18n-catalog" content="/static/i18n/zh-Hant.json">' in page
     assert "<title>Cyris 設定</title>" in page
-    assert '<h1 class="display">cyris 如何<em>運作</em></h1>' in page
+    assert '<h1 class="display">cyris 如何運作</h1>' in page
     assert '<label class="label" for="timezone">時區</label>' in page
     assert "可用 <code>cyris vote-sim</code> 預覽會排除哪些" in page
     assert '<option value="0.875">較小</option><option value="1">預設</option>' in page
@@ -114,7 +114,7 @@ def test_an_element_inside_a_sentence_is_the_templates_own(tag) -> None:
 
     assert page.count("<code>cyris vote-sim</code>") == 1
     assert page.count("<code>cyris topic-sim</code>") == 1
-    assert page.count("<em>") == 1
+    assert page.count("<em>") == 0
     assert "{#" not in page
     assert "\ue000" not in page
 
