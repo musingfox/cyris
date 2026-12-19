@@ -6142,7 +6142,7 @@ READY_ONE = json.dumps(_EN("onboarding.agent_pending_ready", tool="Claude Code",
 REVIEW = json.dumps(_EN("onboarding.agent_pending_review"))
 ASK_STEPS = [
     _EN("onboarding.agent_ask_open", tool="Claude"),
-    _EN("onboarding.agent_ask_paste"),
+    _EN("onboarding.agent_ask_send", tool="Claude"),
     _EN("onboarding.agent_ask_keep"),
 ]
 
@@ -6159,7 +6159,7 @@ _CHECKS += [
             await onView("ask");
             ctx.code = [visible($("#o-agent-ask-site")),
               $("#o-agent-ask-copy").classList.contains("primary"),
-              $("#o-agent-ask-open").textContent];
+              $("#o-agent-ask-open").textContent, $("#o-agent-ask-paste").textContent];
             press("o-agent-back");
             press("o-agent-back");
             await onView("choose");
@@ -6169,13 +6169,17 @@ _CHECKS += [
         """,
         script=f"""
             const code = {json.dumps(_EN("onboarding.agent_ask_open", tool="Claude Code"))};
-            expect(same(ctx.code, [false, true, code]), `Claude Code: ${{ctx.code}}`);
+            const paste = {json.dumps(_EN("onboarding.agent_ask_paste"))};
+            expect(same(ctx.code, [false, true, code, paste]), `Claude Code: ${{ctx.code}}`);
             const steps = $$('#o-agent [data-view="ask"] .agent-steps > li')
               .map((li) => $("p", li).textContent);
             expect(same(steps, {json.dumps(ASK_STEPS)}), `${{steps}}`);
             const link = $("#o-agent-ask-site");
             const copyButton = $("#o-agent-ask-copy");
-            expect(visible(link) && link.href === "https://claude.ai/" && link.target === "_blank"
+            const chat = new URL(link.href);
+            expect(visible(link) && chat.origin + chat.pathname === "https://claude.ai/new"
+              && chat.searchParams.get("q") === $("#o-agent-prompt-first").textContent
+              && link.target === "_blank"
               && link.textContent === {json.dumps(_EN("onboarding.agent_ask_site", tool="Claude"))},
               `${{visible(link)}} ${{link.href}} ${{link.textContent}}`);
             expect(link.classList.contains("primary") && visible(copyButton)

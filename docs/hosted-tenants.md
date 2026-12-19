@@ -2036,8 +2036,10 @@ To check it in a browser, on the trial, after a deploy that built the page:
    A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
    (a tool with no `link` shows no Open button). The Ask screen numbers three steps: open the tool
    and start a new conversation, paste the message and send it, and keep this page open; for Claude
-   on the web its primary `Copy the message and open Claude` opens `https://claude.ai/` in a new tab
-   with the message on the clipboard, beside a secondary Copy (Claude Code, the CLIs, Grok Bot and
+   on the web the second step says to send the message and paste it only if the box is empty, and its
+   primary `Copy the message and open Claude` opens `https://claude.ai/new?q=<the message>`, a new
+   chat with the message in its box, unsent, in a new tab with the message on the clipboard too,
+   beside a secondary Copy (Claude Code, the CLIs, Grok Bot and
    Another AI tool show Copy alone, as the primary), and a line with a breathing dot says the page
    waits for the tool. Close the dialog there: Sources shows `You asked Claude to suggest sources.
    Waiting for it to add them.` with Back to the import in the AI tool's place and Pick them myself

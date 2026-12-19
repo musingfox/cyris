@@ -294,6 +294,7 @@
   "onboarding.agent_ask": {"text": "請 {$tool} 推薦", "source": "Ask {$tool}"},
   "onboarding.agent_ask_open": {"text": "開啟 {$tool}，開始一段新對話。", "source": "Open {$tool} and start a new conversation."},
   "onboarding.agent_ask_paste": {"text": "貼上這段訊息並送出。", "source": "Paste this message there and send it."},
+  "onboarding.agent_ask_send": {"text": "在 {$tool} 送出這段訊息。如果輸入框是空的，請貼上它。", "source": "Send this message in {$tool}. If its box is empty, paste it there."},
   "onboarding.agent_ask_site": {"text": "複製訊息並開啟 {$tool}", "source": "Copy the message and open {$tool}"},
   "onboarding.agent_ask_keep": {"text": "請讓這個 Cyris 頁面保持開啟：它加入的來源會出現在這裡，讓你確認。", "source": "Keep this Cyris page open: the sources it adds show here for you to confirm."},
   "onboarding.agent_confirm": {"text": "確認", "source": "Confirm"},

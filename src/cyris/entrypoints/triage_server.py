@@ -387,6 +387,8 @@ BROWSER_MESSAGES: tuple[str, ...] = (
     "onboarding.adding",
     "onboarding.agent_ask",
     "onboarding.agent_ask_open",
+    "onboarding.agent_ask_paste",
+    "onboarding.agent_ask_send",
     "onboarding.agent_ask_site",
     "onboarding.agent_confirm_heading",
     "onboarding.agent_connect",

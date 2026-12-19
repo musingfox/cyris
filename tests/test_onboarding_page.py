@@ -317,11 +317,8 @@ class TestTheFrame:
         ]
         assert 'target="_blank" rel="noopener noreferrer" hidden' in actions
         steps = re.findall(r"<li>\s*<p[^>]*>([^<]*)</p>", ask)
-        assert steps == [
-            "",
-            ENGLISH["onboarding.agent_ask_paste"],
-            ENGLISH["onboarding.agent_ask_keep"],
-        ]
+        assert steps == ["", "", ENGLISH["onboarding.agent_ask_keep"]]
+        assert '<p id="o-agent-ask-paste"></p>' in ask
         assert '<p class="small agent-waiting" role="status" aria-busy="true">' in ask
 
     def test_the_hosted_ways_hold_a_pending_import_shut_until_its_script_says(self) -> None:

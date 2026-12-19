@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the import dialog's `Copy the message and open Claude` opens a new chat on
+  claude.ai with the message already in its box (`https://claude.ai/new?q=…`), still unsent and still
+  copied, and the ask screen's second step says to send it, pasting it only into an empty box.
 - On a hosted deployment, the landing page's form signs a visitor up while sign-up is open and not
   full, and joins the waitlist only when there is no room (ADR-0112). `POST /waitlist` answers
   `{"ok": true, "signed_up": true}` at once whatever the address, mails a sign-in link after the
