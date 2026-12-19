@@ -288,9 +288,9 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 .brand:hover .brand-mark{transform:rotate(30deg)}
 .brand-name{font-family:var(--font-sans);font-size:calc(14px * var(--type-scale));font-weight:600;letter-spacing:-.01em;line-height:1}
 .site-nav{display:flex;gap:var(--s-5)}
-.site-nav a{font-family:var(--font-sans);font-size:calc(13px * var(--type-scale));font-weight:500;letter-spacing:0;line-height:1.5;text-transform:none;text-decoration:none;padding:var(--s-1) 0;border-bottom:1px solid transparent;transition:color var(--t-fast), border-color var(--t-fast)}
+.site-nav a{font-family:var(--font-sans);font-size:calc(13px * var(--type-scale));font-weight:500;letter-spacing:0;line-height:1.5;text-transform:none;text-decoration:none;padding:var(--s-1) 0;transition:color var(--t-fast)}
 .site-nav a:hover{color:var(--text)}
-.site-nav a[aria-current="page"]{color:var(--text);border-bottom-color:var(--accent)}
+.site-nav a[aria-current="page"]{color:var(--text);font-weight:600}
 .brand,.site-nav a{position:relative}
 .brand::after,.site-nav a::after{content:"";position:absolute;inset:min(0px, calc((100% - 44px) / 2))}
 .label{font-family:var(--font-sans);font-weight:500;font-size:calc(12px * var(--type-scale));color:var(--text-dim)}
