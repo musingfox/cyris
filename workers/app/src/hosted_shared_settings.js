@@ -78,7 +78,8 @@ import { MCP_TOKEN_API, handleMcpTokens } from "./hosted_mcp_tokens.js";
 import { VOTE_TOKEN_META } from "./hosted_pages.js";
 import { LANES } from "./hosted_seed.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, catalogFeed, checkSettings, interfaceCatalogTag, rssSource, withCatalog } from "./hosted_settings_rules.js";
+import { feedRefusal } from "./hosted_feed_check.js";
+import { POLICY, SCHEDULE_KEY, TIMEZONE_KEY, addressKey, catalogFeed, checkSettings, interfaceCatalogTag, rssSource, withCatalog } from "./hosted_settings_rules.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { NEWSLETTER, SOURCE_DECISIONS, isDecision } from "./source_review.js";
 import { DEFAULT_MAX_DIGEST_TIMES, checkSchedule, registrySchedule } from "./run_queue.js";
@@ -436,7 +437,9 @@ function lockedSourceField(body, held, listed) {
 // one of that name rewritten, with what else its config held (its tags) kept. The rules are the
 // hosted policy's (hosted_settings_rules.js `rssSource`, `urlRefusal`), and the cap, newsletters
 // counted, is enforced in TenantDb.saveSource, in the one turn that writes the row, so two saves
-// at once cannot both take the last place.
+// at once cannot both take the last place. A feed at an address the catalog and the tenant's sources
+// lack is fetched once first and refused unless it answers a feed (hosted_feed_check.js, ADR-0113),
+// so a new lane or name at an address already held fetches nothing.
 async function saveSource(t, request, db, listed, ownHosts) {
   if (listed === null) return refused(refusalText(t, { reason: "not_seeded" }), null, STATUS.not_seeded);
   const read = await bodyOf(request);
@@ -452,6 +455,11 @@ async function saveSource(t, request, db, listed, ownHosts) {
   if (made.refused) return refused(refusalText(t, made.refused), sourceFieldOf(made.refused.reason));
   // A catalog feed is saved with the catalog's tags and language under the lane the body names.
   const row = entry ? withCatalog(made.row, entry) : made.row;
+  const key = addressKey(row.url);
+  if (!entry && !listed.some((source) => addressKey(source.url) === key)) {
+    const unread = await feedRefusal(row.url, ownHosts);
+    if (unread) return refused(refusalText(t, unread), "url");
+  }
   const saved = await db.saveSource(row, POLICY.max_sources);
   if (saved.refused) {
     const refusal = { reason: saved.refused, name: made.row.name, max: String(POLICY.max_sources) };

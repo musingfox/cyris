@@ -26,7 +26,8 @@ import HEADLINES from "../../../src/cyris/onboarding_headlines.json";
 import BUILT from "./shared_settings.build.json";
 import { PUBLISHED_ISSUES, VOTE_TOKEN_META } from "./hosted_pages.js";
 import { CATALOGS, STATUS, bodyOf, refusalText, translator } from "./hosted_settings.js";
-import { POLICY, addressKey, catalogTag, distinctName, urlRefusal } from "./hosted_settings_rules.js";
+import { feedRefusal } from "./hosted_feed_check.js";
+import { POLICY, addressKey, catalogFeed, catalogTag, distinctName, urlRefusal } from "./hosted_settings_rules.js";
 import { sharedPagePolicy } from "./hosted_shared_settings.js";
 import { FORM_TOKEN_HEADER, FORM_TOKEN_META, sameOrigin, sameText } from "./hosted_session.js";
 import { RUN_PERIODS } from "./router.js";
@@ -112,8 +113,8 @@ async function feedsAnswer(t, db) {
 // `POST /api/onboarding/feed-check` in TriageServer's shape (`_handle_post_feed_check`): a feed the
 // catalog lacks, held to the rules the settings page's Sources tab saves one by
 // (hosted_settings_rules.js `urlRefusal`), and named by its host apart from every name the page
-// lists in `taken` and the tenant holds. Nothing is fetched: a hosted save fetches no feed
-// (ADR-0040), and the poll before the first issue's run is what reads it first. Writes nothing.
+// lists in `taken` and the tenant holds. A feed the catalog lacks is fetched once and refused unless
+// it answers a feed, as the settings page's save is (hosted_feed_check.js, ADR-0113). Writes nothing.
 async function checkFeed(t, request, db, ownHosts) {
   const closed = await onboardingClosed(t, db);
   if (closed) return closed;
@@ -135,6 +136,8 @@ async function checkFeed(t, request, db, ownHosts) {
   const key = addressKey(address.href);
   const same = listed.find((one) => one.url && addressKey(one.url) === key);
   if (same) return refused(t("feed_check.already_listed", { name: same.name }), 409, { name: same.name });
+  const unread = catalogFeed(address.href) ? null : await feedRefusal(address.href, ownHosts);
+  if (unread) return refused(refusalText(t, unread), 422);
   return json({ ok: true, name: distinctName(address.hostname.toLowerCase(), listed.map((one) => one.name)), url: address.href });
 }
 

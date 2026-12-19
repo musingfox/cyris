@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted tenant edits its settings and sources on a page the hosted Worker renders
 
+> Amended by [ADR-0113](0113-a-hosted-save-fetches-a-new-feed-once.md) (2026-12-19): a new feed is fetched once at the save and refused unless it answers RSS or Atom; *Sources*' "The URL is not fetched at the save" no longer holds.
+
 > **Superseded in part by [ADR-0102](0102-the-interface-has-its-own-language-setting.md):** a hosted tenant also writes `interface.language`, and its pages are worded in it while it is set, else in `digest.output_language`; where this record says the page's catalog follows the output language, read the interface language first. The rest of this record stands.
 
 > Superseded in part by [ADR-0090](0090-a-hosted-tenants-newsletter-sources-are-capped-apart-from-its-feeds.md)

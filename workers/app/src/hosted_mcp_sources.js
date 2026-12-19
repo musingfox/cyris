@@ -5,13 +5,15 @@
 // removes RSS sources and stops newsletters as the settings page does, in two calls: the first
 // changes nothing and answers a code made from the named sources as they stand, and only a second
 // call with that code removes them. The code holds no secret: it is a hash of those sources' rows,
-// so a change to any of them, or another set of names, makes a different one. No feed is fetched, as
-// no hosted save fetches one (ADR-0040). No workerd-only imports: vitest runs this under Node.
+// so a change to any of them, or another set of names, makes a different one. A feed add_sources
+// adds that is neither the catalog's nor one the tenant holds is fetched once first, as the settings
+// page fetches one (hosted_feed_check.js, ADR-0113). No workerd-only imports: vitest runs this under Node.
 
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json";
+import { feedRefusals } from "./hosted_feed_check.js";
 import { tokenHash } from "./hosted_session.js";
 import { refusalText } from "./hosted_settings.js";
-import { POLICY, catalogFeed, rssSource, urlRefusal, withCatalog } from "./hosted_settings_rules.js";
+import { POLICY, addressKey, catalogFeed, rssSource, urlRefusal, withCatalog } from "./hosted_settings_rules.js";
 import { NEWSLETTER } from "./source_review.js";
 
 export const LIST_TOOL = "list_sources";
@@ -176,6 +178,20 @@ function plan(t, feeds, ownHosts) {
   return { items };
 }
 
+// Why the feeds of `items` that are new to the tenant and not the catalog's do not read as feeds,
+// one line for each that fails (an address fetched once, a few at a time), or null when every one reads.
+async function unreadFeeds(t, feeds, items, { tenant, deps, ownHosts }) {
+  const listed = await deps.sources.list(tenant);
+  const held = new Set((listed ?? []).map((source) => addressKey(source.url)).filter(Boolean));
+  const fetched = items.filter((item) => item.distinct && !held.has(addressKey(item.url)));
+  const refusals = await feedRefusals(fetched.map((item) => item.url), ownHosts);
+  const checked = items.map((item) => refusals[fetched.indexOf(item)] ?? null);
+  const lines = checked.flatMap((refusal, index) =>
+    refusal ? [t("mcp.refused_item", { n: String(index + 1), url: flat(feeds[index].url.slice(0, MAX_ECHO)), reason: refusalText(t, refusal) })] : [],
+  );
+  return lines.length ? lines.join("\n") : null;
+}
+
 // `add_sources`: one call's feeds, all of them or none.
 async function addSources(t, args, { tenant, deps }) {
   const extra = Object.keys(args).find((key) => key !== "feeds");
@@ -184,8 +200,11 @@ async function addSources(t, args, { tenant, deps }) {
   if (!Array.isArray(feeds) || feeds.length < 1 || feeds.length > POLICY.max_sources) {
     return reply(t("mcp.refused_feeds", { max: String(POLICY.max_sources) }), true);
   }
-  const planned = plan(t, feeds, deps.sources.ownHosts());
+  const ownHosts = deps.sources.ownHosts();
+  const planned = plan(t, feeds, ownHosts);
   if (planned.error) return reply(planned.error, true);
+  const unread = await unreadFeeds(t, feeds, planned.items, { tenant, deps, ownHosts });
+  if (unread) return reply(unread, true);
   const saved = await deps.sources.add(tenant, planned.items, POLICY.max_sources);
   if (saved.refused === "source_taken") {
     if (!saved.holder) return reply(t("mcp.refused_name_clash"), true);

@@ -15,6 +15,7 @@ import worker from "../src/hosted.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { QUIET_DAYS, UNHEALTHY_FAILURE_STREAK, findings } from "../src/hosted_feed_health.js";
 import { refusalText, translator } from "../src/hosted_settings.js";
+import { CHECK_DEADLINE_MS } from "../src/hosted_feed_check.js";
 import { checkSettings } from "../src/hosted_settings_rules.js";
 import { handleSharedSettings, hostedValues, isSharedPath, sharedPagePolicy } from "../src/hosted_shared_settings.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, tokenHash } from "../src/hosted_session.js";
@@ -22,6 +23,7 @@ import { TenantDb } from "../src/tenant_db.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import CASES from "./shared_settings_cases.json" with { type: "json" };
 import RULE_CASES from "./hosted_settings_cases.json" with { type: "json" };
+import { ATOM_FEED, EMPTY_FEED, answer, fakeTimers, feedServer, hang, htmlPage, pastDeadline } from "./feed_server.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
@@ -40,10 +42,17 @@ const STATIC_DIR = new URL("../../../src/cyris/entrypoints/static/", import.meta
 
 let bound;
 let ctx;
+// The web a new feed's check reads: every address an empty feed, unless a test serves another.
+let server;
+const serve = (answers = {}) => {
+  server = feedServer(answers);
+  vi.stubGlobal("fetch", server.fetch);
+};
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-24T06:00:00Z"));
+  serve();
   const MAIL = {
     sent: [],
     async send(message) {
@@ -1530,5 +1539,85 @@ describe("the interface language on the hosted settings page", () => {
       error: refusalText(translator("zh-Hant"), { reason: "language_tag", key: INTERFACE }),
     });
     expect((await settingsOf("alpha"))[INTERFACE]).toBe("zh-Hant");
+  });
+});
+
+
+// A feed the catalog lacks, at an address the tenant holds none of, is fetched once at the save and
+// saved only if it answers RSS or Atom (hosted_feed_check.js, ADR-0113).
+describe("POST /api/sources: a new feed's one fetch", () => {
+  const FEED = "https://new.example.org/feed.xml";
+  const en = translator("en");
+  const add = (session, url = FEED, name = "New", lane = "skim") => sourceCall(session, "POST", "/api/sources", { name, url, lane });
+
+  it("saves a feed that answers RSS or Atom, with no entry, after one fetch of it", async () => {
+    serve({ "https://atom.example.org/feed": answer(ATOM_FEED, { type: "application/atom+xml" }) });
+    const session = await signIn();
+
+    expect((await add(session)).status).toBe(200);
+    expect((await add(session, "https://atom.example.org/feed", "Atom")).status).toBe(200);
+
+    expect(server.asked).toEqual([FEED, "https://atom.example.org/feed"]);
+    expect((await listed(session)).map((source) => source.name)).toEqual(expect.arrayContaining(["New", "Atom"]));
+  });
+
+  it.each([
+    ["a 403", answer("blocked", { status: 403, type: "text/html" }), { reason: "url_forbidden", status: "403" }],
+    ["a 404", answer("gone", { status: 404, type: "text/html" }), { reason: "url_http_status", status: "404" }],
+    ["a page that links no feed", answer(htmlPage(), { type: "text/html" }), { reason: "url_not_feed" }],
+    [
+      "a page that links its feed",
+      answer(htmlPage('<link rel="stylesheet" href="/a.css"><link type="application/rss+xml" rel="alternate" href="/rss.xml?a=1&amp;b=2">'), { type: "text/html; charset=utf-8" }),
+      { reason: "url_not_feed_found", feed: "https://new.example.org/rss.xml?a=1&b=2" },
+    ],
+    ["a body past the poll's cap", answer(EMPTY_FEED, { headers: { "Content-Length": String(POLICY.poll.max_feed_bytes + 1) } }), { reason: "url_too_large", max: "5" }],
+    ["no connection", () => Promise.reject(new TypeError("fetch failed")), { reason: "url_unreachable" }],
+    [
+      "a connection reset while the body is read",
+      () => new Response(new ReadableStream({ pull: (stream) => stream.error(new TypeError("connection reset")) }), { headers: { "Content-Type": "application/rss+xml" } }),
+      { reason: "url_unreachable" },
+    ],
+  ])("refuses %s on the URL field, and writes nothing", async (_, served, refusal) => {
+    serve({ [FEED]: served });
+    const session = await signIn();
+    const before = await sourceRows("alpha");
+
+    const response = await add(session);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ ok: false, error: refusalText(en, refusal), field: "url" });
+    expect(await sourceRows("alpha")).toEqual(before);
+  });
+
+  it("says a 403 is the site refusing Cyris's server, and names the status", () => {
+    const said = refusalText(en, { reason: "url_forbidden", status: "403" });
+    expect(said).toContain("403");
+    expect(said).toContain("refused Cyris's server");
+  });
+
+  it("refuses a feed that has not answered by the deadline, and writes nothing", async () => {
+    serve({ [FEED]: hang });
+    const session = await signIn();
+    const before = await sourceRows("alpha");
+    fakeTimers(vi, new Date("2026-11-24T06:00:00Z"));
+
+    const response = await pastDeadline(add(session), vi);
+
+    expect(await response.json()).toEqual({ ok: false, error: refusalText(en, { reason: "url_timeout", seconds: String(CHECK_DEADLINE_MS / 1000) }), field: "url" });
+    expect(server.signals[0].aborted).toBe(true);
+    expect(await sourceRows("alpha")).toEqual(before);
+  });
+
+  it("fetches no catalog feed, and no address the tenant holds, whatever its new lane or name", async () => {
+    const session = await signIn();
+    const { topics: _topics, ...pick } = FEED_CATALOG.feeds.at(-1);
+    expect((await sourceCall(session, "POST", "/api/sources", pick)).status).toBe(200);
+    expect(server.asked).toEqual([]);
+
+    expect((await add(session)).status).toBe(200);
+    expect((await add(session, FEED, "New", "read")).status).toBe(200);
+    expect((await add(session, "https://NEW.example.org/feed.xml", "Renamed")).status).toBe(200);
+
+    expect(server.asked).toEqual([FEED]);
   });
 });
