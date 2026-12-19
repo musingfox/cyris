@@ -64,7 +64,6 @@ COMPONENT_SELECTORS = frozenset(
         ".btn",
         ".btn.sm",
         ".btn.primary",
-        ".btn.primary:disabled",
         ".btn.primary:where(:not(:disabled)):hover",
         ".btn.secondary",
         ".btn.secondary:where(:not(:disabled)):hover",

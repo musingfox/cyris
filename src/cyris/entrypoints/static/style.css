@@ -30,7 +30,6 @@
     --r-field: 12px;
     --r-step: 24px;
     --r-step-sm: 20px;
-    --glow-primary: 0 0 28px -8px color-mix(in srgb, var(--accent) 50%, transparent);
     --glow-tour-explained: 0 0 22px 6px color-mix(in srgb, var(--accent) 14%, transparent);
     --glow-tour-control: 0 0 10px 1px color-mix(in srgb, var(--accent) 32%, transparent);
     --shadow-card: 0 24px 70px -30px rgba(0, 0, 0, .55);
@@ -51,8 +50,7 @@
 
 .btn { display: inline-flex; align-items: center; gap: var(--s-2); height: 46px; padding: 0 var(--s-6); border: 1px solid transparent; border-radius: var(--r-tag); font-family: var(--font-sans); font-size: calc(13px * var(--type-scale)); font-weight: 500; line-height: 1; letter-spacing: 0; text-transform: none; text-decoration: none; cursor: pointer; transition: color var(--t-fast), background-color var(--t-fast), border-color var(--t-fast), opacity var(--t-fast); }
 .btn.sm { height: 34px; padding: 0 var(--s-3); }
-.btn.primary { background: var(--accent); color: var(--bg); font-weight: 600; box-shadow: var(--glow-primary); }
-.btn.primary:disabled { box-shadow: none; }
+.btn.primary { background: var(--accent); color: var(--bg); font-weight: 600; }
 .btn.primary:where(:not(:disabled)):hover { background: #d4ff66; }
 .btn.secondary { background: color-mix(in srgb, var(--surface-2) 75%, transparent); border-color: var(--border-strong); color: var(--text-dim); }
 .btn.secondary:where(:not(:disabled)):hover { color: var(--text); }
