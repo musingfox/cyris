@@ -501,7 +501,6 @@ export function startTour() {
   // the next issue, the related row rising under ↑ and sinking under ↓; and under ↓, with vote
   // similarity on, a Topics card loses a very similar article and becomes a Brief. Its buttons stay at
   // its foot while its body scrolls, so a phone reaches `Back to this issue` at once.
-  const pad = (n) => String(n).padStart(2, "0");
   let beats = null;
   // Each beat `[wait, run]` after the one before; under reduced motion every beat runs at once.
   // `finish` runs the beats left at once and ends what is moving, so a press shows the end state.
@@ -541,7 +540,7 @@ export function startTour() {
     const wanted = !moved ? sorted : kase.dataset.case === "up" ? [related, ...rest] : [...rest, related];
     wanted.forEach((row, i) => {
       list.append(row);
-      $(".tour-idx", row).textContent = pad(i + 1);
+      $(".tour-idx", row).textContent = String(i + 1);
     });
     // Its line is there from the start, unseen, so showing it moves no row (tour.css).
     const was = $(".tour-was", related);
@@ -588,7 +587,7 @@ export function startTour() {
     const data = DATA.next_issue?.[way] ?? { rows: [], related: 0 };
     const similar = DATA.next_issue?.similar;
     const rows = data.rows.map((text, i) => el("li", { class: `tour-row${i === data.related ? " related" : ""}`, "data-was": i + 1 },
-      el("span", { class: "tour-idx" }, pad(i + 1)),
+      el("span", { class: "tour-idx" }, String(i + 1)),
       el("span", { class: "tour-row-text" }, text,
         i === data.related && el("span", { class: "label tour-was", "aria-hidden": "true" }, t("tour.next_was", { n: i + 1 }))),
       i === data.related && el("span", { class: "pill", "data-tour": "related" }, t("tour.next_related"))));
