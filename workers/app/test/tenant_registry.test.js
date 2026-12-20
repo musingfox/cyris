@@ -2073,6 +2073,18 @@ describe("the registry's Claude identity rows", () => {
       expect(dump.at(-1).end.left_out.identities).toBe(2);
     });
 
+    it("leaves every waitlist rate-limit row out and counts them, so the one-day promise holds in a backup", async () => {
+      const registry = bound();
+      const sql = registry.ctx.storage.sql;
+      sql.exec("INSERT INTO waitlist_attempts (ip_hash, at) VALUES (?, ?)", "hash-one-aaaa", "2026-12-20T10:00:00+00:00");
+      sql.exec("INSERT INTO waitlist_attempts (ip_hash, at) VALUES (?, ?)", "hash-two-bbbb", "2026-12-20T11:00:00+00:00");
+
+      const dump = await lines(registry);
+
+      expect(JSON.stringify(dump)).not.toContain("hash-");
+      expect(dump.at(-1).end.left_out.waitlist_attempts).toBe(2);
+    });
+
     it("carries the identities table itself, so a restore has it, empty of Claude", async () => {
       const dump = await lines(bound());
 

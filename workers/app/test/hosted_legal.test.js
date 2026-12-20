@@ -653,7 +653,7 @@ describe("changes and disputes", () => {
   it("dates the pages by hosted_legal.json, and the date moved with the feature switches' text", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-18");
+    expect(LEGAL.updated).toBe("2026-12-21");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });

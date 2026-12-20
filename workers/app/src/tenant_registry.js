@@ -400,14 +400,19 @@ export class TenantRegistry extends DurableObject {
   }
 
   // The registry's tables as one gzip dump (sqlite_dump.js), for the daily backup
-  // (hosted_backup.js), every row of them but the Claude identities (ADR-0105). No route loads one
-  // back: the registry makes its own tables as it starts. `maxBytes` lowers the size it is refused
-  // above, as a test does.
+  // (hosted_backup.js), every row of them but the Claude identities (ADR-0105) and the waitlist's
+  // rate-limit rows. No route loads one back: the registry makes its own tables as it starts.
+  // `maxBytes` lowers the size it is refused above, as a test does.
   exportDump({ maxBytes } = {}) {
-    // The identity rows of SHORT_RETENTION's providers are the one thing left out, and the dump's
-    // trailer counts them (ADR-0105).
+    // Two things are left out, and the dump's trailer counts each. The identity rows of
+    // SHORT_RETENTION's providers (ADR-0105). And every row of `waitlist_attempts`, the unsalted
+    // hash of each waitlist submitter's IP: the privacy policy keeps it one day, and a backup
+    // would keep it the 30 days the backups are.
     const marks = SHORT_RETENTION.map(() => "?").join(", ");
-    const leaveOut = { identities: { where: `provider IN (${marks})`, params: [...SHORT_RETENTION] } };
+    const leaveOut = {
+      identities: { where: `provider IN (${marks})`, params: [...SHORT_RETENTION] },
+      waitlist_attempts: { where: "1", params: [] },
+    };
     return dumpObject(this.ctx, { maxBytes, leaveOut });
   }
 
