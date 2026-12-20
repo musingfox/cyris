@@ -1,12 +1,6 @@
         body {
             font-family: var(--font-sans);
-            {# `background` is a shorthand and resets background-image, so it has to
-               come first: emitted after the longhands, it erases the 32px grid. #}
             background: var(--bg);
-            background-image:
-                linear-gradient(var(--grid) 1px, transparent 1px),
-                linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-            background-size: 32px 32px, 32px 32px;
             color: var(--text);
             font-size: calc(14px * var(--type-scale));
             line-height: {{ line_height }};

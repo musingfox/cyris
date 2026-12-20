@@ -184,19 +184,6 @@ def test_vote_buttons_are_styled_on_the_pages_that_carry_them(pages: dict[str, s
     assert not index_rules, f"index styles vote buttons it never renders: {index_rules}"
 
 
-@pytest.mark.parametrize("page", sorted(PAGE_TEMPLATES))
-def test_body_background_shorthand_precedes_its_longhand(pages: dict[str, str], page: str) -> None:
-    # `background` resets `background-image`. Emitted the other way round, the
-    # 32px grid disappears and a set-based rule comparison cannot see it.
-    properties = [
-        declaration.split(":", 1)[0].strip()
-        for declaration in parse_style_block(pages[page])["body"]
-    ]
-    assert properties.index("background") < properties.index("background-image"), (
-        f"{page}'s body emits background-image before the background shorthand"
-    )
-
-
 @pytest.fixture(scope="module")
 def shared_partials(env: Environment) -> str:
     return "".join(

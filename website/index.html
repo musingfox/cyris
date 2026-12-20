@@ -237,13 +237,10 @@ footer a:hover { color: var(--accent); }
 /* Light is its own page, not the dark one inverted (owner, 2026-12-02): paper (--bg) with cards a
    step lighter (--bg-elev) and wells a step darker (--surface), parted by hairlines rather than the
    dark page's shadows and glows (ui-language.md §1 principle 2). The dark lime carries text and
-   actions; the iris keeps #c6ff3d on its dark plate; the hero's light comes from the --grid squares
-   and a lime wash, with no pink. */
+   actions; the iris keeps #c6ff3d on its dark plate; the hero's light comes from a lime wash, with no
+   pink. */
 :root[data-theme="light"] nav { background: color-mix(in srgb, var(--bg) 86%, transparent); border-bottom-color: var(--border); }
 :root[data-theme="light"] .hero { background: radial-gradient(70% 60% at 50% 38%, var(--bg-elev), var(--bg) 78%); }
-:root[data-theme="light"] .hero::before { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 48px 48px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 48px 48px;
-  -webkit-mask-image: radial-gradient(60% 55% at 50% 42%, var(--text), transparent); mask-image: radial-gradient(60% 55% at 50% 42%, var(--text), transparent); }
 :root[data-theme="light"] .hero-aurora { background: radial-gradient(40% 32% at 50% 36%, var(--accent-tint), transparent 72%); filter: blur(28px); }
 :root[data-theme="light"] .hero-mark { background: var(--bg-elev); border-color: var(--border-strong); }
 :root[data-theme="light"] .hero-iris { filter: none; }
