@@ -447,13 +447,13 @@ describe("signing in to a hosted tenant", () => {
       expect(run.elements.address.textContent).toBe("");
     });
 
-    it("shows no button when the look-up fails on the way or at the Worker", async () => {
+    it("shows the failure words, and no button, when the look-up fails on the way or at the Worker", async () => {
       await call("/login", { method: "POST", form: { email: "ana@example.com" } });
       const token = linkToken(bound.MAIL.sent.at(-1));
 
       for (const answer of [() => Promise.reject(new TypeError("Failed to fetch")), async () => new Response("", { status: 503 })]) {
         const run = await runConfirmScript(token, answer);
-        expect([run.elements.confirm.hidden, run.elements.failed.hidden, run.elements.missing.hidden]).toEqual([true, true, true]);
+        expect([run.elements.confirm.hidden, run.elements.failed.hidden, run.elements.missing.hidden]).toEqual([true, false, true]);
       }
     });
 

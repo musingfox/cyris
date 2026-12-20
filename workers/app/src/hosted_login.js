@@ -734,8 +734,8 @@ const LOOKUP_FIELD = "lookup";
 // this site, in a look-up that spends nothing (LOOKUP_FIELD), which address the link signs in to,
 // and shows the form, every button in it, only once that address is written above them: a reader
 // given someone else's link sees whose it is before pressing (ADR-0116). A link that opens nothing
-// is told so; a look-up that fails on the way or at the Worker shows no button at all. The address
-// goes in as text (`textContent`), never as markup.
+// is told so, and so is a look-up that fails on the way or at the Worker: no button either way.
+// The address goes in as text (`textContent`), never as markup.
 const CONFIRM_SCRIPT =
   "const token = location.hash.slice(1);" +
   "history.replaceState(null, '', location.pathname);" +
@@ -744,11 +744,12 @@ const CONFIRM_SCRIPT =
   "else {" +
   "document.getElementById('token').value = token;" +
   `fetch('/login/confirm', { method: 'POST', body: new URLSearchParams({ token, ${LOOKUP_FIELD}: '1' }), referrerPolicy: 'same-origin' })` +
-  ".then((answer) => answer.ok ? answer.json().then((link) => {" +
+  ".then((answer) => answer.ok ? answer.json() : Promise.reject())" +
+  ".then((link) => {" +
   "document.getElementById('address').textContent = link.text;" +
   "show('confirm');" +
-  "}) : answer.status === 400 && show('failed'))" +
-  ".catch(() => {});" +
+  "})" +
+  ".catch(() => show('failed'));" +
   "}";
 
 

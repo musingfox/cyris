@@ -61,7 +61,8 @@ buttons, at no cost to any of the ways a link is used, and with no cookie, no pr
   script writes the address line, and under it `sign_in.confirm_yours`, which asks the reader to
   check that the address is theirs, and only then shows the form. The address goes in as
   text, never as markup. A link that opens nothing shows the existing words that it has expired or
-  been used. A look-up that fails on the way, or at the Worker with a 5xx, shows no button at all.
+  been used. A look-up that fails on the way, or at the Worker with a 5xx, shows those same words
+  and no button: they tell the reader to ask for a new link, which is a way on either way.
   A browser that runs no script sees the title and the legal links, as before, and never a button.
 * **The policy.** The confirm page's Content Security Policy adds `connect-src 'self'` for the
   look-up. No other page's policy changes, and no other page may connect anywhere.
@@ -86,8 +87,9 @@ changed; a banner at its top points here.
   address with a Unicode control or format character (Cc or Cf, such as U+202E, which turns the
   text after it around, or U+200B, which draws nothing) is not an address to `isEmail`, so no link
   is mailed to one, and the operator's invite, sign-up and the waitlist refuse it too.
-* Bad, because a browser that blocks the look-up, or a network that drops it, shows no button. The
-  reader can open the link again, or ask for a new one from `/login`.
+* Bad, because a browser that blocks the look-up, or a network that drops it, shows no button, and
+  the words that the link has expired or been used, which is not what happened. The reader can open
+  the link again, or ask for a new one from `/login` as those words say.
 
 ### Confirmation
 
@@ -97,7 +99,7 @@ connects to `'self'`, and no other sign-in page's policy has a `connect-src`. A 
 link answers its address and spends nothing, so the link still signs in once. A spent link, one
 past its time, and a token that is no link get one answer that names no address. A look-up from
 another site is refused. The page's own script is run against the Worker: it shows the buttons only
-once the address is written above them, the failure words for a spent link, and nothing for a
+once the address is written above them, the failure words for a spent link, and the same words for a
 look-up that fails. *The shape of an address* holds that `isEmail` refuses a control or format
 character and takes an address in any script, and *sign-up up to the operator's cap* that no link
 is mailed to, and no operator's invite made for, an address with one.
