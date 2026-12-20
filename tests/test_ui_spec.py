@@ -348,15 +348,15 @@ def test_every_transition_changes_colour_over_the_fast_token(page: str) -> None:
 
 # The site bar's mark turns on hover, as the landing page's does (owner, 2026-12-06, §2).
 BRAND_MARK_TURN = frozenset(
-    {(".brand-mark", "transition: transform .5s cubic-bezier(.2, .7, .2, 1)")}
+    {(".brand-mark .iris", "transition: transform .5s cubic-bezier(.2, .7, .2, 1)")}
 )
 
 
 def test_the_brand_mark_turn_is_exempt_only_on_the_brand_mark() -> None:
-    turn = ".brand-mark{transition:transform .5s cubic-bezier(.2, .7, .2, 1)}"
+    turn = ".brand-mark .iris{transition:transform .5s cubic-bezier(.2, .7, .2, 1)}"
     assert off_spec_transitions(turn, BRAND_MARK_TURN) == []
     assert len(off_spec_transitions(turn)) == 1
-    assert len(off_spec_transitions(turn.replace(".brand-mark", ".x"), BRAND_MARK_TURN)) == 1
+    assert len(off_spec_transitions(turn.replace(".brand-mark .iris", ".x"), BRAND_MARK_TURN)) == 1
     assert len(off_spec_transitions(turn.replace(".5s", "2s"), BRAND_MARK_TURN)) == 1
 
 
@@ -405,7 +405,7 @@ def test_the_card_exemption_covers_no_other_transition(css: str) -> None:
 
 # No hover moves anything but the brand mark's turn: the digest's hover focus recedes the rest of
 # a layer and moves nothing (owner, 2026-12-19).
-BRAND_MARK_HOVER = ".brand:hover .brand-mark"
+BRAND_MARK_HOVER = ".brand:hover .brand-mark .iris"
 
 
 @pytest.mark.parametrize("page", [0, 1, 2], ids=["index", "digest", "raw"])
@@ -2212,7 +2212,7 @@ def test_the_websites_dark_tokens_are_the_page_tokens() -> None:
     # tour's alone (§1 principle 2): the landing page draws no tour.
     tour_only = {"glow-tour-explained", "glow-tour-control"}
     expected = {k: v for k, v in page.items() if k not in tour_only}
-    expected |= {"iris": "#bfe47a", "iris-plate": "#07070a"}
+    expected |= {"iris": "#bfe47a", "iris-plate": "#11111a", "iris-rim": "#2a2a40"}
     website = _website_tokens(":root")
     assert website.pop("font-serif").startswith("'instrumentserif'")
     assert website == expected

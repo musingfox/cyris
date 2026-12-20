@@ -169,13 +169,17 @@ removed there, not here.
   `Link your Claude account` in Settings, in English in the Traditional Chinese catalog too, since the
   page lists no translation. On the sign-in pages it is the card's width, 12px under the other buttons.
   A new colour exception is added to `COLOUR_EXCEPTIONS`; any other is written into this bullet.
-- **`--iris: #bfe47a` is the logo mark's colour, and the landing page alone declares it.** The landing
-  page declares it in its `:root` with `--iris-plate: #07070a` (§2 *Light palette*), and light replaces
-  neither, so the mark is the same colour in both themes. They stay out of the token set because the
-  app's pages are dark only, where `--accent` is the same `#bfe47a`: the site bar's ring mark, the
-  landing page's inline SVG without its plate, is drawn in `--accent` (owner, 2026-12-06). Elsewhere
-  `--accent` is not the mark's colour, because the light `--accent` is a dark lime (owner,
-  2026-11-06).
+- **The logo is one mark on one plate, in every theme (owner, 2026-12-20).** This is the brand's
+  colour guide:
+  - The mark is the brand lime `#bfe47a`. It is `--iris` on the landing page, which alone declares it,
+    and `--accent` on the app's dark-only pages, where the two are the same colour.
+  - It sits on a rounded square plate, `rx` 28 of 128, filled `#11111a` and ringed 4 of 128 in
+    `#2a2a40` (`--surface` and `--border-strong` in the app, `--iris-plate` and `--iris-rim` on the
+    landing page). The petals fill .72 of the plate. `website/assets/favicon.svg` is the reference.
+  - The plate is why one mark serves dark and light alike; light no longer swaps anything.
+  - The smallest size is the site bar's 20px. On hover only the petals turn, never the plate.
+  - Never recolour the mark to a theme's accent, and never give it a glow, a gradient or another plate.
+  - `#c6ff3d`, the lime before 2026-12-20, stays only in the launch film.
 - **Text reaches 4.5:1 on every background.** Every text colour passes 4.5:1 against `--bg`,
   `--bg-elev`, `--surface` and `--surface-2`, so `--text-dim` is the dimmest text there is: labels,
   footers and the rejected state all use it. `--text-faint` is not a text colour; it is for non-text
@@ -202,10 +206,6 @@ theme, and the mail (§6 *email*) by default. The palette's values are the `ligh
 - **`--accent-hover` is light only.** It is the primary button's hover background, darker than
   `--accent` so the `--bg` label still passes 4.5:1. The dark hover is not a token; it is the colour
   exception for the primary button's hover background in `COLOUR_EXCEPTIONS`.
-- **The logo sits on a plate in light.** `--iris` is 1.08:1 on the light `--bg`, so in light theme the
-  landing page's iris, in the site bar, the hero and the guided diagram, sits on the same dark rounded plate as
-  `website/assets/favicon.svg`: `--iris-plate`, `rx` 24 of the mark's 128. Dark theme has no plate
-  (owner, 2026-11-06).
 - `tests/test_email_digest.py` computes the
   ratios; `tests/test_ui_spec.py` holds the landing page's copy to the palette file.
 

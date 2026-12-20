@@ -1898,10 +1898,12 @@ def test_every_page_opens_with_the_site_bar(tmp_path, page):
 _RING = '<path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/>'
 BRAND_MARK = (
     '<svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false">'
+    + '<rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/>'
+    + '<g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris">'
     + _RING
     + _RING.replace("<path ", '<path transform="rotate(120 64 64)" ')
     + _RING.replace("<path ", '<path transform="rotate(240 64 64)" ')
-    + '<circle cx="64" cy="64" r="12"/></svg>'
+    + '<circle cx="64" cy="64" r="12"/></g></g></svg>'
 )
 
 # The partial's output when no page names itself current, line for line.
