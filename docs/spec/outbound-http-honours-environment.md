@@ -3,7 +3,7 @@ id: outbound-http-honours-environment
 status: accepted
 scope:
   - "src/cyris/**/*.py"
-verify: check:! grep -rnE "trust_env|verify=|proxy=|proxies=|mounts=|HTTPTransport|aiohttp\.ClientSession|import requests|urllib\.request|http\.client" src/cyris
+verify: check:! grep -rnE "trust_env|verify=|proxy=|proxies=|mounts=|HTTPTransport|aiohttp\.ClientSession|import requests|urllib\.request|http\.client" --include="*.py" src/cyris | grep -v "^src/cyris/adapters/fetch/feed_check\.py:"
 related: [e2e-egress-fails-closed, e2e-asserts-what-the-fakes-received]
 source: e2e-fake-edges
 adr: null
@@ -21,6 +21,12 @@ passes `trust_env`, `verify`, a proxy or a custom transport.
 Out of scope: servers. `aiohttp` serves `/settings` and is not a client. Test code under
 `tests/` may build any client it likes. An adapter that needs a client this rule forbids
 needs a decision first, because the end-to-end suite stops seeing that edge.
+
+One adapter has that decision: `src/cyris/adapters/fetch/feed_check.py`, the wizard's check of a
+pasted feed, connects itself to the address it resolved, and takes a proxy only where the
+process's environment names one
+([ADR-0117](../decisions/0117-the-feed-check-goes-through-the-environments-proxy.md)). The verify
+command leaves that file out and no other; `scripts/check.sh` runs it.
 
 A violation is silent. An adapter that turns `trust_env` off, or a new edge written with
 `requests` or an `aiohttp` client session, goes straight to the real host and never
