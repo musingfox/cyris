@@ -136,7 +136,7 @@ def test_the_head_is_the_shared_page_head() -> None:
 
     assert '<link rel="icon" href="favicon.svg" type="image/svg+xml">' in html
     assert '<meta name="description" content=' in html
-    assert '<meta name="color-scheme" content="dark">' in html
+    assert '<meta name="color-scheme" content="light dark">' in html
     assert html.startswith('<!DOCTYPE html>\n<html lang="en">')
 
 

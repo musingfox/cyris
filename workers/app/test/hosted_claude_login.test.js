@@ -1265,7 +1265,7 @@ describe("the sign-in pages with Claude", () => {
     });
   });
 
-  // Claude's buttons page: its HTML, its CSS and its logo, the Dark variant, one of its phrases, and
+  // Claude's buttons page: its HTML, its CSS and its logo, the Dark variant (the light one under the light palettes), one of its phrases, and
   // only its size changed.
   it("draws the button as the buttons page gives it, Dark, with one of its phrases, and loads nothing from another origin", async () => {
     const allowed = ["Sign in with Claude", "Sign up with Claude", "Continue with Claude", "Log in with Claude", "Link your Claude account", "Link your Claude identity"];
@@ -1289,6 +1289,11 @@ describe("the sign-in pages with Claude", () => {
       const html = await response.text();
       expect(html, path).toContain(".claude-button-dark {");
       expect(html, path).toContain(".claude-button:focus-visible {");
+      // The light palettes put the light button's values back on the dark-marked button.
+      const light = "--claude-button-fill: #FFFFFF; --claude-button-fill-hover: #F5F4ED; --claude-button-text: #141413; --claude-button-border: #87867F; }";
+      expect(html, path).toContain(`:root[data-theme="light-1"] .claude-button-dark, :root[data-theme="light-2"] .claude-button-dark { ${light}`);
+      expect(html, path).toContain(`@media (prefers-color-scheme: light) { :root:not([data-theme]) .claude-button-dark { ${light} }`);
+      expect(html, path).toContain(".claude-button-dark { --claude-button-fill: #141413; --claude-button-fill-hover: #262624; --claude-button-text: #FAF9F5; --claude-button-border: #73726C; }");
       expect(html, path).not.toMatch(/(?:src|href)=["']https?:/);
       expect(html, path).not.toMatch(/url\(/);
       expect(policyOf(response), path).not.toMatch(/font-src|img-src/);

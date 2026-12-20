@@ -16,6 +16,7 @@ from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 from css_rules import (
     COLOUR_EXCEPTIONS,
     COMPONENT_SELECTORS,
+    PALETTE_RULES,
     REPO,
     box_shadows,
     canonical_colour,
@@ -35,7 +36,7 @@ from css_rules import (
 )
 
 import cyris.entrypoints
-from cyris.adapters.output.email_digest import LIGHT_PALETTE, render_digest_email, tokens
+from cyris.adapters.output.email_digest import PALETTES, render_digest_email, tokens
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
 from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
@@ -899,12 +900,19 @@ def _declared(rules: set[str] | list[str], prop: str) -> list[str]:
 
 
 @pytest.mark.parametrize("page", [0, 1, 2], ids=["index", "digest", "raw"])
-def test_the_brand_mark_is_a_flat_accent_ring(page: int) -> None:
+def test_the_brand_mark_is_the_brand_lime_on_its_plate(page: int) -> None:
     rules = parse_style_block(receipt_fixtures()[page])
     mark = rules[".brand-mark"]
-    assert _declared(mark, "fill") == ["var(--accent)"]
+    assert _declared(mark, "fill") == ["var(--iris)"]
+    assert _declared(rules[".brand-mark .plate"], "fill") == ["var(--iris-plate)"]
+    assert _declared(rules[".brand-mark .plate"], "stroke") == ["var(--iris-rim)"]
     assert _declared(mark, "box-shadow") == []
     assert _declared(mark, "animation") == []
+
+
+def test_no_palette_recolours_the_brand_mark() -> None:
+    assert {name: tokens()[name] for name in BRAND} == BRAND
+    assert all(BRAND.keys().isdisjoint(palette) for palette in PALETTES.values())
 
 
 CARD_SHADOW = "box-shadow: var(--shadow-card)"
@@ -2173,14 +2181,70 @@ def _contrast(a: str, b: str) -> float:
     return (high + 0.05) / (low + 0.05)
 
 
-@pytest.mark.parametrize("ground", GROUNDS)
-def test_the_dimmest_text_colour_reads_on_every_background(ground: str) -> None:
-    assert _contrast(tokens()["text-dim"], tokens()[ground]) >= 4.5
+def _over(tint: str, ground: str) -> str:
+    """An ``rgba()`` tint laid over an opaque hex ground, as the hex a reader sees."""
+    *rgb, alpha = (float(v) for v in re.findall(r"[\d.]+", tint))
+    base = [int(ground.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)]
+    blended = (round(c * alpha + b * (1 - alpha)) for c, b in zip(rgb, base, strict=True))
+    return "#" + "".join(f"{c:02x}" for c in blended)
+
+
+BRAND = {"iris": "#bfe47a", "iris-plate": "#11111a", "iris-rim": "#2a2a40"}
+
+
+def test_the_page_tokens_are_the_first_dark_palette() -> None:
+    colours = {k: v for k, v in tokens().items() if v.startswith(("#", "rgba(")) and k not in BRAND}
+    assert colours == PALETTES["dark-1"]
+
+
+@pytest.mark.parametrize("palette", PALETTES)
+def test_every_palette_names_the_same_colours(palette: str) -> None:
+    assert list(PALETTES[palette]) == list(PALETTES["dark-1"])
 
 
 @pytest.mark.parametrize("ground", GROUNDS)
-def test_the_faint_mark_shows_on_every_background(ground: str) -> None:
-    assert _contrast(tokens()["text-faint"], tokens()[ground]) >= 3
+@pytest.mark.parametrize("ink", ["text", "text-dim", "accent", "warn"])
+@pytest.mark.parametrize("palette", PALETTES)
+def test_every_text_colour_reads_on_every_background(palette: str, ink: str, ground: str) -> None:
+    colours = PALETTES[palette]
+    assert _contrast(colours[ink], colours[ground]) >= 4.5
+
+
+@pytest.mark.parametrize("ground", GROUNDS)
+@pytest.mark.parametrize("palette", PALETTES)
+def test_the_faint_mark_shows_on_every_background(palette: str, ground: str) -> None:
+    colours = PALETTES[palette]
+    assert _contrast(colours["text-faint"], colours[ground]) >= 3
+
+
+@pytest.mark.parametrize("fill", ["accent", "accent-hover"])
+@pytest.mark.parametrize("palette", PALETTES)
+def test_the_primary_buttons_label_reads_on_its_fill(palette: str, fill: str) -> None:
+    colours = PALETTES[palette]
+    assert _contrast(colours["bg"], colours[fill]) >= 4.5
+
+
+# A feature's score pill sits on the page, the lead's on its card.
+@pytest.mark.parametrize("ground", ["bg", "surface"])
+@pytest.mark.parametrize("palette", PALETTES)
+def test_the_score_pill_reads_on_its_tint(palette: str, ground: str) -> None:
+    colours = PALETTES[palette]
+    assert _contrast(colours["accent"], _over(colours["accent-tint"], colours[ground])) >= 4.5
+
+
+# Settings, labels and onboarding link style.css, so its palettes are theirs.
+@pytest.mark.parametrize("source", ["index", "digest", "raw", "interest", "style.css"])
+def test_every_page_declares_the_four_palettes_and_follows_the_system(source: str) -> None:
+    text = _source(source)
+    rules = parse_style_block(text if "<style" in text else f"<style>{text}</style>")
+    for palette, key in PALETTE_RULES:
+        declared = dict((part.strip() for part in d.split(":", 1)) for d in rules[key])
+        scheme = "light" if palette.startswith("light") else "dark"
+        colours = {
+            n[2:]: canonical_colour(v) for n, v in declared.items() if n[2:] in PALETTES[palette]
+        }
+        assert declared["color-scheme"] == scheme, key
+        assert colours == {n: canonical_colour(v) for n, v in PALETTES[palette].items()}, key
 
 
 def _faint_text(source: str) -> list[str]:
@@ -2207,19 +2271,18 @@ def _website_tokens(selector: str) -> dict[str, str]:
 
 def test_the_websites_dark_tokens_are_the_page_tokens() -> None:
     page = {k: canonical_colour(v) for k, v in tokens().items()}
-    # The logo mark's two tokens are the landing page's alone (ui-language.md §2), and so is
-    # its serif stack: the app pages no longer have one. The tour pointer's two glows are the
-    # tour's alone (§1 principle 2): the landing page draws no tour.
-    tour_only = {"glow-tour-explained", "glow-tour-control"}
-    expected = {k: v for k, v in page.items() if k not in tour_only}
-    expected |= {"iris": "#bfe47a", "iris-plate": "#11111a", "iris-rim": "#2a2a40"}
+    # The serif stack is the landing page's alone: the app pages no longer have one. The tour
+    # pointer's two glows are the tour's alone (§1 principle 2): the landing page draws no tour.
+    # The landing page writes its dark primary hover as a literal (WEBSITE_DARK_LITERALS).
+    app_only = {"glow-tour-explained", "glow-tour-control", "accent-hover"}
+    expected = {k: v for k, v in page.items() if k not in app_only}
     website = _website_tokens(":root")
     assert website.pop("font-serif").startswith("'instrumentserif'")
     assert website == expected
 
 
 def test_the_websites_light_tokens_are_the_one_light_palette() -> None:
-    light = {k: canonical_colour(v) for k, v in LIGHT_PALETTE.items()}
+    light = {k: canonical_colour(v) for k, v in PALETTES["light-1"].items()}
 
     assert _website_tokens(':root[data-theme="light"]') == light
 
@@ -2231,16 +2294,21 @@ def test_the_websites_theme_colour_follows_each_palettes_background() -> None:
 
     assert {"initial": initial, "light": light, "dark": dark} == {
         "initial": tokens()["bg"],
-        "light": LIGHT_PALETTE["bg"],
+        "light": PALETTES["light-1"]["bg"],
         "dark": tokens()["bg"],
     }
+
+
+# The landing page still writes two dark-1 colours as literals that the app now takes from tokens:
+# its primary hover (dark-1's `--accent-hover`) and its bar's ground (`--bg` at 88%).
+WEBSITE_DARK_LITERALS = {PALETTES["dark-1"]["accent-hover"], "rgba(7,7,10,.88)"}
 
 
 def test_the_website_writes_no_colour_outside_its_palettes_and_the_spec_exceptions() -> None:
     light = re.compile(r':root\[data-theme="light"\]\s*\{[^}]*\}')
     outside = light.sub("", WEBSITE.read_text(), count=1)
 
-    assert set(colour_literals(outside)) <= COLOUR_EXCEPTIONS
+    assert set(colour_literals(outside)) <= COLOUR_EXCEPTIONS | WEBSITE_DARK_LITERALS
 
 
 def test_the_websites_light_primary_label_reads_on_hover() -> None:
@@ -2623,7 +2691,7 @@ def test_an_unavailable_choice_dims_everything_but_its_state() -> None:
 # Every installation renders these files, so an example in them must suit any reader's
 # deployment: RFC 2606 domains for addresses, and no date from one deployment's history.
 # `static/vendor/` and `static/fonts/` are third-party files as built, with their notes; no example.
-# `static/google-g.png` is Google's image, not text.
+# `static/google-g.png` and `static/google-g-light.png` are Google's images, not text.
 PRODUCT_FILES = sorted(
     path
     for path in Path(cyris.__file__).parent.rglob("*")
@@ -2694,9 +2762,9 @@ def test_every_page_describes_itself(page: str) -> None:
 
 
 @pytest.mark.parametrize("page", PAGES)
-def test_every_page_asks_for_dark_native_controls(page: str) -> None:
+def test_every_page_asks_for_native_controls_in_either_scheme(page: str) -> None:
     assert re.findall(r'<meta name="color-scheme"[^>]*>', _head(_source(page))) == [
-        '<meta name="color-scheme" content="dark">'
+        '<meta name="color-scheme" content="light dark">'
     ]
 
 
@@ -2704,8 +2772,9 @@ def test_the_published_favicon_is_the_websites() -> None:
     assert FAVICON.read_bytes() == (REPO / "website" / "assets" / "favicon.svg").read_bytes()
 
 
-def test_the_interest_graph_text_and_fills_reach_their_contrast() -> None:
-    colours = tokens()
+@pytest.mark.parametrize("palette", PALETTES)
+def test_the_interest_graph_text_and_fills_reach_their_contrast(palette: str) -> None:
+    colours = PALETTES[palette]
     for ground in ("bg", "bg-elev"):
         for name in ("accent", "text-dim", "text-faint"):
             assert _contrast(colours[name], colours[ground]) >= 3

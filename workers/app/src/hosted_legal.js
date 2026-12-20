@@ -30,6 +30,7 @@
 // Terms, and no Sign in; a reader with none gets Help, Privacy, Terms, Feedback and Sign in.
 // Every string is a key of src/cyris/locales/en.json with its zh-Hant entry (ADR-0027).
 
+import PALETTES from "../../../src/cyris/adapters/output/palettes.json";
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
 import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
 import { feedbackHref, feedbackWhen, pageAddress } from "./hosted_feedback.js";
@@ -269,23 +270,38 @@ const PAGES = {
   },
 };
 
+// docs/design/ui-language.md §2's four palettes, each cut to the colour tokens `names` a sheet uses, as
+// _tokens.css.j2 declares them: dark-1 on `:root`, each other on its `<html data-theme>`, and light-1
+// where the system asks for light and the reader chose none.
+export const paletteRules = (names) => {
+  const block = (palette, scheme) =>
+    `color-scheme:${scheme};` + names.map((name) => `--${name}:${PALETTES[palette][name]}`).join(";");
+  return (
+    `:root{${block("dark-1", "dark")}}` +
+    `:root[data-theme="dark-2"]{${block("dark-2", "dark")}}` +
+    `:root[data-theme="light-1"]{${block("light-1", "light")}}` +
+    `:root[data-theme="light-2"]{${block("light-2", "light")}}` +
+    `@media (prefers-color-scheme: light){:root:not([data-theme]){${block("light-1", "light")}}}`
+  );
+};
+
 // The tokens of docs/design/ui-language.md §2 the page uses, as _tokens.css.j2 has them
-// (tests/test_hosted_settings_policy.py), and its components as _components.css.j2 draws them: the
+// (tests/test_hosted_settings_policy.py), its colours from the palettes above, and its components as _components.css.j2 draws them: the
 // site bar, the label, display, heading, body and small roles, the notice and the section marker
 // (§6 *document*). No web font: the page loads nothing from another site.
 const STYLE = `
-:root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border:#1f1f2e;--border-strong:#2a2a40;
---text:#ebebf2;--text-dim:#8a8aa0;--accent:#bfe47a;--accent-tint:rgba(191, 228, 122, 0.07);
+:root{--iris:#bfe47a;--iris-plate:#11111a;--iris-rim:#2a2a40;
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-12:48px;--s-16:64px;--s-20:80px;
 --font-sans:'Geist', system-ui, -apple-system, sans-serif;--font-mono:'Geist Mono', ui-monospace, monospace;
 --type-scale:1;--r-tag:999px;--r-field:12px;--t-fast:150ms ease-out;--bar-h:60px;--measure:640px}
+${paletteRules(["bg", "bg-elev", "surface-2", "border", "border-strong", "text", "text-dim", "accent", "accent-tint"])}
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
-.site-bar{position:sticky;top:0;z-index:10;height:var(--bar-h);background:rgba(7, 7, 10, .88);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border-bottom:1px solid color-mix(in srgb, var(--border-strong) 55%, transparent)}
+.site-bar{position:sticky;top:0;z-index:10;height:var(--bar-h);background:color-mix(in srgb, var(--bg) 88%, transparent);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border-bottom:1px solid color-mix(in srgb, var(--border-strong) 55%, transparent)}
 .site-bar-inner{height:100%;max-width:960px;margin:0 auto;padding:0 var(--s-4);display:flex;align-items:center;justify-content:space-between;gap:var(--s-4)}
 .brand{display:flex;align-items:center;gap:var(--s-3);text-decoration:none;color:var(--text)}
-.brand-mark{width:20px;height:20px;flex:0 0 auto;fill:var(--accent)}
-.brand-mark .plate{fill:var(--surface);stroke:var(--border-strong)}
+.brand-mark{width:20px;height:20px;flex:0 0 auto;fill:var(--iris)}
+.brand-mark .plate{fill:var(--iris-plate);stroke:var(--iris-rim)}
 .brand-mark .iris{transform-box:fill-box;transform-origin:center;transition:transform .5s cubic-bezier(.2, .7, .2, 1)}
 .brand:hover .brand-mark .iris{transform:rotate(30deg)}
 .brand-name{font-family:var(--font-sans);font-size:calc(14px * var(--type-scale));font-weight:600;letter-spacing:-.01em;line-height:1}
@@ -374,7 +390,7 @@ function render(path, { chromeTag, signedIn, email, address, when }) {
   return (
     `<!doctype html><html lang="${chromeTag}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<meta name="color-scheme" content="dark">' +
+    '<meta name="color-scheme" content="light dark">' +
     `<meta name="description" content="${escape(page.description(chrome))}">` +
     `<title>${escape(`${page.title(original)} · ${page.title(translation)}`)}</title><style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +

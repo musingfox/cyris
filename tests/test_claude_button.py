@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 import pytest
-from css_rules import colour_literals
+from css_rules import colour_literals, declarations_under
 
 import cyris.entrypoints
 
@@ -140,6 +140,48 @@ def test_the_stylesheet_is_the_buttons_pages_css_with_a_font_size_that_follows_t
     }
     assert _rule(".claude-button path") == {"fill": "#D97757", "stroke": "none"}
     assert ".claude-button:focus-visible" in _rules()
+
+
+LIGHT_VARIANT = {
+    "--claude-button-fill": "#FFFFFF",
+    "--claude-button-fill-hover": "#F5F4ED",
+    "--claude-button-text": "#141413",
+    "--claude-button-border": "#87867F",
+}
+DARK_VARIANT = {
+    "--claude-button-fill": "#141413",
+    "--claude-button-fill-hover": "#262624",
+    "--claude-button-text": "#FAF9F5",
+    "--claude-button-border": "#73726C",
+}
+
+
+@pytest.mark.parametrize(
+    ("theme", "scheme", "variant"),
+    [
+        ("dark-1", "dark", DARK_VARIANT),
+        ("dark-2", "dark", DARK_VARIANT),
+        ("dark-1", "light", DARK_VARIANT),
+        ("dark-2", "light", DARK_VARIANT),
+        (None, "dark", DARK_VARIANT),
+        ("light-1", "dark", LIGHT_VARIANT),
+        ("light-2", "dark", LIGHT_VARIANT),
+        ("light-1", "light", LIGHT_VARIANT),
+        ("light-2", "light", LIGHT_VARIANT),
+        (None, "light", LIGHT_VARIANT),
+    ],
+)
+def test_a_dark_marked_button_draws_the_variant_of_its_palettes_shade(
+    theme, scheme, variant
+) -> None:
+    css = CSS.read_text("utf-8")
+    # `.claude-button-dark` overrides `.claude-button`, so a button carrying both draws the later.
+    drawn = {
+        **declarations_under(css, ".claude-button", theme, scheme),
+        **declarations_under(css, ".claude-button-dark", theme, scheme),
+    }
+
+    assert {name: drawn[name] for name in variant} == variant
 
 
 def test_the_buttons_rules_use_no_token_of_the_sites_and_no_origin() -> None:

@@ -159,7 +159,7 @@ html.tour-room .tour-cue { right: var(--tour-side); }
 .tour-window-head { color: var(--text); }
 .tour-window-pair { display: grid; gap: var(--s-1); justify-self: stretch; }
 .tour-connector { flex-wrap: nowrap; padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-field); background: var(--bg-elev); }
-.tour-window .brand-mark { flex: none; width: 18px; height: 18px; fill: var(--accent); }
+.tour-window .brand-mark { flex: none; width: 18px; height: 18px; fill: var(--iris); }
 .tour-connector-name { flex: 1; min-width: 0; display: grid; gap: var(--s-1); color: var(--text); }
 .tour-connector-name .small { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .tour-window-brand { display: flex; align-items: center; gap: var(--s-2); color: var(--text); }

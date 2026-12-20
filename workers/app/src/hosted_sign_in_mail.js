@@ -6,14 +6,14 @@
 // https://developers.cloudflare.com/email-service/api/send-emails/workers-api/).
 // No workerd-only imports: vitest runs this under Node.
 //
-// The HTML follows docs/design/ui-language.md §6 *email*: light by default from the §2 light palette,
+// The HTML follows docs/design/ui-language.md §6 *email*: light by default from the §2 palette light-1,
 // the §2 dark tokens under `prefers-color-scheme: dark`, one column at `--measure` with no breakpoint.
 // Its layout is in inline styles alone; the one <style> only recolours, so a client that drops it shows
 // the light mail whole. It loads nothing: no image, font, script or stylesheet, and its only links are
 // on the reader host. Every string is a key of src/cyris/locales/en.json with its zh-Hant entry
 // (ADR-0027); the caller picks the catalog.
 
-import LIGHT from "../../../src/cyris/adapters/output/email_palette.json";
+import PALETTES from "../../../src/cyris/adapters/output/palettes.json";
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { INVITE_TTL_MS, SIGN_IN_TTL_MS } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
@@ -61,7 +61,7 @@ const colours = (c) => ({
   "m-notice": `background-color:${c["accent-tint"]};color:${c.text}`,
   "m-rule": `border-top-color:${c.border}`,
 });
-const LIGHT_COLOURS = colours(LIGHT.light);
+const LIGHT_COLOURS = colours(PALETTES["light-1"]);
 const DARK_STYLE =
   "@media (prefers-color-scheme: dark){" +
   Object.entries(colours(TOKENS))

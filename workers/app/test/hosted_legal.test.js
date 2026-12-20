@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
 import ZH_HANT from "../../../src/cyris/locales/zh-Hant.json" with { type: "json" };
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
+import PALETTES from "../../../src/cyris/adapters/output/palettes.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
@@ -48,6 +49,35 @@ const fragments = (message) =>
 
 // One language's block of a page: its <article lang>.
 const block = (html, tag) => new RegExp(`<article class="doc" id="${tag}" lang="${tag}">(.*?)</article>`, "s").exec(html)?.[1];
+
+// docs/design/ui-language.md §2: dark-1 on :root, each other palette on its data-theme, and light-1
+// where the system asks for light and the reader chose none.
+const PALETTE_RULES = [
+  ["dark-1", ":root"],
+  ["dark-2", ':root[data-theme="dark-2"]'],
+  ["light-1", ':root[data-theme="light-1"]'],
+  ["light-2", ':root[data-theme="light-2"]'],
+  ["light-1", "@media (prefers-color-scheme: light){:root:not([data-theme])"],
+];
+
+describe("the Worker's own sheets", () => {
+  it.each(["/privacy", "/login"])("give %s every palette, each with every colour its rules use", async (path) => {
+    const style = /<style>(.*?)<\/style>/s.exec(await (await call(path)).text())[1];
+    const used = [...new Set([...style.matchAll(/var\(--([\w-]+)\)/g)].map((m) => m[1]))].filter((name) => name in PALETTES["dark-1"]);
+    expect(used.length).toBeGreaterThan(0);
+
+    for (const [palette, selector] of PALETTE_RULES) {
+      const body = style.split(`${selector}{`).slice(1).map((rest) => rest.split("}")[0]).join(";");
+      const declared = Object.fromEntries(body.split(";").map((d) => [d.slice(0, d.indexOf(":")), d.slice(d.indexOf(":") + 1)]));
+      const scheme = palette.startsWith("light") ? "light" : "dark";
+      expect({ selector, scheme: declared["color-scheme"], ...Object.fromEntries(used.map((n) => [n, declared[`--${n}`]])) }).toEqual({
+        selector,
+        scheme,
+        ...Object.fromEntries(used.map((n) => [n, PALETTES[palette][n]])),
+      });
+    }
+  });
+});
 
 describe("the privacy policy and terms", () => {
   it.each(Object.keys(PAGES))("answer GET %s with HTML to a request with no session", async (path) => {

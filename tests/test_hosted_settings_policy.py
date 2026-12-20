@@ -29,6 +29,8 @@ CASES = json.loads((ROOT / "workers/app/test/hosted_settings_cases.json").read_t
 POLICY = hosted_policy()
 WORKER = ROOT / "workers/app/src"
 TOKENS = ROOT / "src/cyris/adapters/output/templates/_tokens.css.j2"
+# Its `:root`: the shared tokens and dark-1's colours, which the other palettes follow.
+ROOT_TOKENS = TOKENS.read_text("utf-8").split("}", 1)[0]
 
 
 def _runs_on(key: str, value: object) -> bool:
@@ -146,7 +148,7 @@ def test_the_seed_names_the_policys_model() -> None:
 # The Worker's own page, its tokens in one `const STYLE`: the legal pages. The settings page is
 # settings.html.j2's, styled by the /static/style.css every edition serves.
 def test_the_legal_pages_tokens_are_the_specs() -> None:
-    declared = dict(re.findall(r"(--[\w-]+):\s*([^;}\n]+?)\s*;", TOKENS.read_text("utf-8")))
+    declared = dict(re.findall(r"(--[\w-]+):\s*([^;}\n]+?)\s*;", ROOT_TOKENS))
     source = (WORKER / "hosted_legal.js").read_text("utf-8")
     root = source.split("const STYLE = `", 1)[1].split("}", 1)[0]
     used = {name: value.strip() for name, value in re.findall(r"(--[\w-]+):([^;}]+)", root)}
@@ -158,7 +160,7 @@ def test_the_legal_pages_tokens_are_the_specs() -> None:
 # The sign-in page's own sheet: the same tokens, in the system faces (the Google button's Google
 # Sans is its own, google-button.css), and the raised card of §6 account (owner, 2026-12-06).
 def test_the_sign_in_pages_tokens_are_the_specs() -> None:
-    declared = dict(re.findall(r"(--[\w-]+):\s*([^;}\n]+?)\s*;", TOKENS.read_text("utf-8")))
+    declared = dict(re.findall(r"(--[\w-]+):\s*([^;}\n]+?)\s*;", ROOT_TOKENS))
     source = (WORKER / "hosted_login.js").read_text("utf-8")
     sheet = source.split("const STYLE =", 1)[1].split(";\n", 1)[0]
     root = sheet.split("}", 1)[0]
@@ -188,9 +190,9 @@ def test_the_consent_page_declares_no_token_of_its_own() -> None:
 
 
 # The sign-in mail's dark colours and shared spacing, in one `const TOKENS`; its light colours are
-# email_palette.json's, which it imports.
+# palettes.json's light-1, which it imports.
 def test_the_sign_in_mails_tokens_are_the_specs() -> None:
-    declared = dict(re.findall(r"--([\w-]+):\s*([^;}\n]+?)\s*;", TOKENS.read_text("utf-8")))
+    declared = dict(re.findall(r"--([\w-]+):\s*([^;}\n]+?)\s*;", ROOT_TOKENS))
     source = (WORKER / "hosted_sign_in_mail.js").read_text("utf-8")
     block = source.split("const TOKENS = {", 1)[1].split("};", 1)[0]
     used = dict(re.findall(r'"?([\w-]+)"?:\s*"([^"]+)"', block))
