@@ -94,6 +94,19 @@ page added later.
    it; the step that writes that fallback marks the item, so the page and the mail tag those items by
    what wrote them, not by their section. A value that is not a BCP 47 tag, such as a plain language
    name an older config still holds, also renders as `lang=""`, never as a wrong tag.
+8. **Ornaments a generated page reaches for are left out (owner, 2026-12-19 and 2026-12-20).** Each was
+   on these pages and was removed after the owner saw it beside the page without it:
+   - an accent underline under the current page's link: it is `--text` at weight 600 instead (§4 *site bar*);
+   - an accent line before a section marker or a landing page kicker: the label role alone marks a section;
+   - a glow, a lift or a scale on hover: the digest's hover focus recedes the rest of a layer and moves
+     nothing (principle 2), and only the brand mark's petals turn;
+   - a grid behind a page: `--grid` is the interest chart's gridline, a mark of data;
+   - an index padded with zeros (`001`): a Briefs row shows its plain position;
+   - a logo recoloured per theme, or given a glow or another plate (§2, the logo's colour guide).
+
+   These stay, by the owner's choice: the landing page's card hover light and waitlist cursor light,
+   the raw page's link underline on hover, Tracking's `▸` before a heading, and the footer's `//`.
+   `tests/test_ui_spec.py` holds the removed ones out.
 
 ## 2. Token
 
