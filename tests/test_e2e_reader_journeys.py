@@ -1,0 +1,93 @@
+"""Reader journeys: what a reader does and sees, written in tests/e2e/features/*.feature.
+
+Each step reaches cyris only through `e2e.editions`, which runs the edition the `edition`
+fixture names behind the proxy and its fakes. A Then holds what the reader can see. What the
+fakes received is checked after every journey, in the scenario's own test body, as
+docs/spec/e2e-asserts-what-the-fakes-received.md requires of every end-to-end test.
+"""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from e2e import editions
+from pytest_bdd import given, parsers, scenario, then, when
+
+pytestmark = pytest.mark.e2e
+
+FEATURES = "e2e/features"
+# Hours before the start, each inside the run's 24-hour window.
+NEW_ARTICLE_AGES = (1, 2, 3)
+
+
+@pytest.fixture
+def edition() -> editions.Edition:
+    return editions.EDITIONS["local"]
+
+
+@pytest.fixture
+def limits() -> dict[str, timedelta]:
+    return editions.LIMITS
+
+
+@pytest.fixture
+def feed() -> editions.Feed:
+    now = datetime.now(UTC)
+    return editions.Feed(
+        name="E2E Journey Feed",
+        url="https://feeds.e2e.test/rss",
+        items=tuple(
+            {
+                "title": f"Journey article {hours}h",
+                "url": f"https://news.e2e.test/posts/journey-{hours}",
+                "content": f"The article from {hours} hours ago, short enough to be a teaser.",
+                "published_at": (now - timedelta(hours=hours)).isoformat(),
+            }
+            for hours in NEW_ARTICLE_AGES
+        ),
+    )
+
+
+@pytest.fixture
+def reader(edition, feed, tmp_path):
+    with edition.new_reader(tmp_path, web=[feed]) as reader:
+        yield reader
+
+
+@scenario(
+    f"{FEATURES}/first_issue.feature",
+    "A reader with no sources gets a first issue from the feed they add",
+)
+def test_first_issue(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@given("a reader with no sources")
+def _(reader) -> None:
+    assert reader.sources() == []
+
+
+@when("they add a feed with new articles")
+def _(reader, feed) -> None:
+    # Next milestone: a typed-in feed passes the feed check, which refuses the fakes' hosts.
+    reader.add_feed(feed)
+
+
+@when("they start the first issue")
+def _(reader) -> None:
+    reader.start_first_issue()
+
+
+@then(
+    parsers.re(r"within <(?P<limit>[^>]+)> their first issue is ready"),
+    target_fixture="first_issue",
+)
+def _(reader, limits, limit) -> editions.FirstIssue:
+    issue = reader.first_issue_within(limits[limit])
+    assert issue.ready, issue.diagnostics
+    return issue
+
+
+@then("it shows the feed's new articles")
+def _(first_issue, feed) -> None:
+    for item in feed.items:
+        assert item["title"] in first_issue.page, first_issue.diagnostics
