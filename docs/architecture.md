@@ -942,7 +942,7 @@ site's, and every other path is one of the Worker's routes or the 404:
                            account (ADR-0105); /settings
                            sends a tenant with no source to /onboarding; the fonts,
                            /static/fonts/*.woff2, and the Google button's G,
-                           /static/google-g.png, need no session
+                           /static/google-g{,-light}.png, need no session
 /onboarding · /api/onboarding/* · POST /run?period=&date=
                            the shared onboarding wizard, without notify and model, its JSON, and
                            its start of the first issue, queued in the registry (ADR-0064)

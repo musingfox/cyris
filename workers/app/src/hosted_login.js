@@ -73,7 +73,7 @@ import EN from "../../../src/cyris/locales/en.json";
 import { MessageFormat } from "../../../src/cyris/entrypoints/static/vendor/messageformat.js";
 import LEGAL from "./hosted_legal.json";
 import BUILT from "./shared_settings.build.json";
-import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
+import { HELP_PATH, PRIVACY_PATH, TERMS_PATH, paletteRules } from "./hosted_legal.js";
 import { PRIVATE_HEADERS, isSitePath } from "./hosted_pages.js";
 import { ONBOARDING_PAGE } from "./hosted_onboarding.js";
 import { SHARED_PAGE } from "./hosted_shared_settings.js";
@@ -646,15 +646,17 @@ function tellIfLinked(deps, client, added, now) {
   );
 }
 
-// The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them. They draw
+// The tokens of docs/design/ui-language.md §2 this page uses, as _tokens.css.j2 has them, its colours
+// from each palette (hosted_legal.js `paletteRules`). They draw
 // in the system faces; the one web font is Google Sans, in the Google button alone (GOOGLE_STYLE),
 // which the page's policy takes from this site like everything else it loads. The OAuth consent page
 // (hosted_oauth.js) is the same card.
 export const STYLE =
-  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#bfe47a;" +
+  ":root{--iris:#bfe47a;--iris-plate:#11111a;--iris-rim:#2a2a40;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
   "--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
   "--font-sans:system-ui,-apple-system,sans-serif;--font-mono:ui-monospace,monospace}" +
+  paletteRules(["bg", "bg-elev", "surface", "surface-2", "border-strong", "text", "text-dim", "accent"]) +
   "*{margin:0;padding:0;box-sizing:border-box}" +
   "body{background:var(--bg);color:var(--text);font:16px/1.5 var(--font-sans);display:grid;place-items:center;min-height:100vh;padding:24px}" +
   "main{width:100%;max-width:440px;background:color-mix(in srgb, var(--bg-elev) 90%, var(--surface));border:1px solid color-mix(in srgb, var(--border-strong) 75%, transparent);border-radius:var(--r-step);padding:32px;box-shadow:var(--shadow-card)}" +
@@ -694,22 +696,26 @@ const CLAUDE_MARK =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">' +
   '<path fill="#D97757" d="M11.376 24L10.776 23.544L10.44 22.8L10.776 21.312L11.16 19.392L11.472 17.856L11.76 15.96 L11.928 15.336L11.904 15.288L11.784 15.312L10.344 17.28L8.16 20.232L6.432 22.056 L6.024 22.224L5.304 21.864L5.376 21.192L5.784 20.616L8.16 17.568L9.6 15.672L10.536 14.592 L10.512 14.448H10.464L4.128 18.576L3 18.72L2.496 18.264L2.568 17.52L2.808 17.28L4.704 15.96 L9.432 13.32L9.504 13.08L9.432 12.96H9.192L8.4 12.912L5.712 12.84L3.384 12.744L1.104 12.624 L0.528 12.504L0 11.784L0.048 11.424L0.528 11.112L1.224 11.16L2.736 11.28L5.016 11.424 L6.672 11.52L9.12 11.784H9.504L9.552 11.616L9.432 11.52L9.336 11.424L6.96 9.84L4.416 8.16 L3.072 7.176L2.352 6.672L1.992 6.216L1.848 5.208L2.496 4.488L3.384 4.56L3.6 4.608 L4.488 5.304L6.384 6.768L8.88 8.616L9.24 8.904L9.408 8.808V8.736L9.24 8.472L7.896 6.024 L6.456 3.528L5.808 2.496L5.64 1.872C5.576 1.656 5.544 1.416 5.544 1.152L6.288 0.144001 L6.696 0L7.704 0.144001L8.112 0.504001L8.736 1.92L9.72 4.152L11.28 7.176L11.736 8.088 L11.976 8.904L12.072 9.168H12.24V9.024L12.36 7.296L12.6 5.208L12.84 2.52L12.912 1.752 L13.296 0.840001L14.04 0.360001L14.616 0.624001L15.096 1.32L15.024 1.752L14.76 3.6 L14.184 6.504L13.824 8.472H14.04L14.28 8.208L15.264 6.912L16.92 4.848L17.64 4.032 L18.504 3.12L19.056 2.688H20.088L20.832 3.816L20.496 4.992L19.44 6.336L18.552 7.464 L17.28 9.168L16.512 10.536L16.584 10.632H16.752L19.608 10.008L21.168 9.744L22.992 9.432 L23.832 9.816L23.928 10.2L23.592 11.016L21.624 11.496L19.32 11.952L15.888 12.768 L15.84 12.792L15.888 12.864L17.424 13.008L18.096 13.056H19.728L22.752 13.272L23.544 13.8 L24 14.424L23.928 14.928L22.704 15.528L21.072 15.144L17.232 14.232L15.936 13.92H15.744 V14.016L16.848 15.096L18.84 16.896L21.36 19.224L21.48 19.8L21.168 20.28L20.832 20.232 L18.624 18.552L17.76 17.808L15.84 16.2H15.72V16.368L16.152 17.016L18.504 20.544 L18.624 21.624L18.456 21.96L17.832 22.176L17.184 22.056L15.792 20.136L14.376 17.952 L13.224 16.008L13.104 16.104L12.408 23.352L12.096 23.712L11.376 24Z"/>' +
   "</svg>";
-// The Claude button, dark (these pages are dark only), in a form's submit button; `attributes` is the
+// The Claude button, dark under the dark palettes and light under the light ones (claude-button.css),
+// in a form's submit button; `attributes` is the
 // rest of its tag. The label is one of the phrases the buttons page allows (ADR-0105).
 const claudeButton = (attributes = "") =>
   `<button type="submit" ${attributes}class="claude-button claude-button-dark">${CLAUDE_MARK}${escape(t("sign_in.claude"))}</button>`;
 
 // With a provider's button drawn, the ways to sign in are peers (owner, 2026-12-17): this site's
 // button takes the Google button's colours, outline and 40px height, all as wide as the card
-// (ui-language.md §6). Claude's button keeps its own design and takes only the card's width.
+// (ui-language.md §6): its Dark style, and its Light one under the light palettes as
+// google-button.css selects them. Claude's button keeps its own design and takes only the card's width.
 const PEER_STYLE =
   "form+form.peers{margin-top:12px}" +
   "button.peer{display:flex;align-items:center;justify-content:center;gap:10px;position:relative;width:100%;height:40px;background:#131314;color:#e3e3e3;border-color:#8e918f;border-radius:8px;font-size:14px;font-weight:500;box-shadow:none}" +
+  ":root[data-theme=\"light-1\"] button.peer,:root[data-theme=\"light-2\"] button.peer{background:#ffffff;color:#1f1f1f;border-color:#747775}" +
+  "@media (prefers-color-scheme: light){:root:not([data-theme]) button.peer{background:#ffffff;color:#1f1f1f;border-color:#747775}}" +
   "button.peer::after{content:'';position:absolute;inset:-2px 0}button.peer:active{opacity:.7}" +
   ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}" +
   ".peers .claude-button{display:flex;width:100%}.peers .peer+.claude-button,.peers .google-button+.claude-button{margin-top:12px}" +
   // Cyris's ring mark before its words, as each provider's logo is before theirs, at the same size.
-  ".peer-mark{flex:none;width:20px;height:20px;fill:var(--accent)}.peer-mark .plate{fill:var(--surface);stroke:var(--border-strong)}";
+  ".peer-mark{flex:none;width:20px;height:20px;fill:var(--iris)}.peer-mark .plate{fill:var(--iris-plate);stroke:var(--iris-rim)}";
 
 // The shapes of the site bar's mark (_brand_mark.html.j2), which tests/test_ui_spec.py holds them to.
 const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg>';
@@ -766,6 +772,7 @@ async function page(title, body, { status = 200, script = "", cookie = [], shown
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
     '<meta name="referrer" content="same-origin">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<meta name="color-scheme" content="light dark">' +
     `<title>${escape(title)}</title><style>${drawn(CLAUDE) ? STYLE.replace(GENERIC_BUTTON_RULE, SKIPPING_CLAUDE_RULE) : STYLE}${drawn(GOOGLE) ? GOOGLE_STYLE : ""}${drawn(CLAUDE) ? CLAUDE_STYLE : ""}${shown.length ? PEER_STYLE : ""}${turnstile ? TURNSTILE_STYLE : ""}</style></head>` +
     `<body><main><h1>${escape(title)}</h1>${body}${legalLinks()}</main>${script && `<script>${script}</script>`}</body></html>`;
   const headers = new Headers({

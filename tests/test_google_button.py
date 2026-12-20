@@ -15,7 +15,7 @@ import struct
 from pathlib import Path
 
 import pytest
-from css_rules import colour_literals
+from css_rules import colour_literals, declarations_under
 
 import cyris.entrypoints
 
@@ -94,6 +94,57 @@ def test_the_button_is_the_guidelines_dark_style_at_40px() -> None:
     # 12px before the G and 12px after the text, each with the 1px stroke inside; 10px after the G.
     assert button["padding"] == "0 11px"
     assert button["gap"] == "10px"
+
+
+# Each palette a reader can see: their `data-theme` (None when they chose none) and the system's
+# colour scheme.
+DARK = [(theme, scheme) for theme in ("dark-1", "dark-2") for scheme in ("dark", "light")] + [
+    (None, "dark")
+]
+LIGHT = [(theme, scheme) for theme in ("light-1", "light-2") for scheme in ("dark", "light")] + [
+    (None, "light")
+]
+
+
+@pytest.mark.parametrize(("theme", "scheme"), DARK)
+def test_the_dark_palettes_keep_the_guidelines_dark_style_and_its_g(theme, scheme) -> None:
+    css = CSS.read_text("utf-8")
+    button = declarations_under(css, ".google-button", theme, scheme)
+    mark = declarations_under(css, ".google-button::before", theme, scheme)
+
+    assert (button["background"], button["color"], button["border"]) == (
+        "#131314",
+        "#e3e3e3",
+        "1px solid #8e918f",
+    )
+    assert "border-color" not in button
+    assert "background-image" not in mark
+    assert mark["background"].startswith("url(/static/google-g.png)")
+
+
+@pytest.mark.parametrize(("theme", "scheme"), LIGHT)
+def test_the_light_palettes_take_the_guidelines_light_style_and_its_g(theme, scheme) -> None:
+    css = CSS.read_text("utf-8")
+    button = declarations_under(css, ".google-button", theme, scheme)
+    mark = declarations_under(css, ".google-button::before", theme, scheme)
+
+    # The guidelines' Light row: fill #FFFFFF, a 1px #747775 stroke inside, #1F1F1F text.
+    assert (button["background"], button["color"], button["border-color"]) == (
+        "#ffffff",
+        "#1f1f1f",
+        "#747775",
+    )
+    assert mark["background-image"] == "url(/static/google-g-light.png)"
+
+
+def test_each_g_is_its_own_buttons_crop_at_the_same_size() -> None:
+    sizes = {
+        name: struct.unpack(">II", (STATIC / name).read_bytes()[16:24])
+        for name in ("google-g.png", "google-g-light.png")
+    }
+
+    assert sizes["google-g.png"] == sizes["google-g-light.png"]
+    assert (STATIC / "google-g.png").read_bytes() != (STATIC / "google-g-light.png").read_bytes()
 
 
 def test_the_g_is_googles_own_png_at_twice_its_size_or_more_and_not_resized_unevenly() -> None:

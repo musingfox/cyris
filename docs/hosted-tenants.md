@@ -1318,7 +1318,7 @@ Only with the Claude client set (section 3), in a browser signed in to a Claude 
 of the app's test users, with the flag `claude-login` on for `preview` true alone:
 
 1. Open `READER_URL/login`: no Claude button. Open `READER_URL/login?claude=preview`: Continue with
-   Claude is drawn, in Claude's own dark button with its logo, under the mail button (and under
+   Claude is drawn, in Claude's own button with its logo, dark or light as the system's shade is, under the mail button (and under
    Continue with Google, if Google is set), each the card's width. Open `READER_URL/login` again:
    the button stays.
 2. Ask for a link as alpha's reader and open it: the page shows Sign in, Continue with Claude and the

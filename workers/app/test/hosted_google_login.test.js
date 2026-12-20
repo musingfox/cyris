@@ -978,7 +978,7 @@ describe("the sign-in pages with Google", () => {
       expect(policy, path).toContain("img-src 'self';");
       expect(policy.replace("form-action 'self' https://accounts.google.com;", ""), path).not.toMatch(/google|gstatic/i);
     }
-    for (const [path, type] of [["/static/google-g.png", "image/png"], ["/static/fonts/GoogleSans-Medium-Latin.woff2", "font/woff2"]]) {
+    for (const [path, type] of [["/static/google-g.png", "image/png"], ["/static/google-g-light.png", "image/png"], ["/static/fonts/GoogleSans-Medium-Latin.woff2", "font/woff2"]]) {
       const served = await call(path);
       expect(served.status, path).toBe(200);
       expect(served.headers.get("Content-Type"), path).toBe(type);
@@ -992,6 +992,24 @@ describe("the sign-in pages with Google", () => {
       expect(html, path).toMatch(new RegExp(`<button type="submit" class="peer"><svg class="peer-mark"[^>]*>.*?</svg>${EN[key]}</button>`));
       expect(html, path).toMatch(/button\.peer\{[^}]*width:100%;height:40px;background:#131314/);
       expect(html, path).toMatch(/button\.peer\{display:flex;align-items:center;justify-content:center;gap:10px;[^}]*border-radius:8px/);
+    }
+  });
+
+  // The guidelines' Light style (fill #FFFFFF, a 1px #747775 stroke, #1F1F1F text) under the light
+  // palettes, as paletteRules selects them; the dark ones keep the Dark style the rules above hold.
+  it("draw the Google button and its peer in the guidelines' Light style under the light palettes", async () => {
+    const light = "{background:#ffffff;color:#1f1f1f;border-color:#747775}";
+    for (const path of ["/login", "/login/confirm"]) {
+      const html = await (await call(path)).text();
+      expect(html, path).toContain(`:root[data-theme="light-1"] button.peer,:root[data-theme="light-2"] button.peer${light}`);
+      expect(html, path).toContain(`@media (prefers-color-scheme: light){:root:not([data-theme]) button.peer${light}}`);
+      expect(html, path).toContain(':root[data-theme="light-1"] .google-button, :root[data-theme="light-2"] .google-button { background: #ffffff; color: #1f1f1f; border-color: #747775; }');
+      expect(html, path).toContain("@media (prefers-color-scheme: light) { :root:not([data-theme]) .google-button { background: #ffffff; color: #1f1f1f; border-color: #747775; }");
+      expect(html, path).toContain(':root[data-theme="light-1"] .google-button::before, :root[data-theme="light-2"] .google-button::before { background-image: url(/static/google-g-light.png); }');
+      expect(html, path).toContain(":root:not([data-theme]) .google-button::before { background-image: url(/static/google-g-light.png); }");
+      // The Light values are in those four rules alone, so the dark palettes keep the Dark style.
+      expect(html.split("background: #ffffff").length - 1, path).toBe(2);
+      expect(html.split("background:#ffffff").length - 1, path).toBe(2);
     }
   });
 

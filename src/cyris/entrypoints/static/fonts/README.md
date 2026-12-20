@@ -39,6 +39,11 @@ characters are outside the subset and draw in the system faces; its `Google` dra
 The G, `../google-g.png`, is not a font: it is Google's official artwork, the 80×80 crop at (40, 40) of
 `Android + Web/PNG @4x/Dark/Theme=Dark, Show text=No, Shape=Square, Platform=Android+Web@4x.png` in
 <https://developers.google.com/static/identity/images/signin-assets.zip>, unaltered (SHA-256 of the
-crop `2ff3c1882456b0e5bc4d7802e186babe0be4067d46bc04d1c88b80b1f57b99f9`). The bundle's SVG draws
+crop `2ff3c1882456b0e5bc4d7802e186babe0be4067d46bc04d1c88b80b1f57b99f9`). The light palettes' G,
+`../google-g-light.png`, is the same 80×80 crop at (40, 40) of
+`Android + Web/PNG @4x/Light/Theme=Light, Show text=No, Shape=Square, Platform=Android+Web@4x.png` in the
+same bundle, unaltered (SHA-256 of the crop
+`3d408fa6f2cdba8c29ee582b76cb2a1f91b31387da09b4472092480aa6de53fa`). Each crop keeps its button's own fill
+around the G, the Dark one's `#131314` and the Light one's `#ffffff`, so each style takes its own. The bundle's SVG draws
 the G with `foreignObject` conic gradients that Safari and Firefox do not all render, so the raster is
 used.

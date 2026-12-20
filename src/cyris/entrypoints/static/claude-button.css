@@ -2,8 +2,10 @@
    (https://platform.claude.com/docs/en/manage-claude/oauth-apps/buttons) and not in this site's tokens:
    its font, its colours and its logo's size next to its words stay as the page lists them, and the
    only things it lets a site change are its size and whether it is the light or the dark button.
-   These pages are dark only, so every button carries `claude-button-dark` beside `claude-button`
-   (its fill #141413, its text #FAF9F5, its 1px border #73726C, #262624 on hover). The rules below are
+   Every button carries `claude-button-dark` beside `claude-button` (its fill #141413, its text
+   #FAF9F5, its 1px border #73726C, #262624 on hover), and the light palettes (light-1, light-2, and a
+   reader who chose none while the system asks for light) put the light button's values back, the last
+   rules below, so each palette shows the button of its own shade. The rules below are
    the page's "Button CSS" as it is, with one change, its `font-size` line: the page's 0.875rem is
    multiplied by the reader's text size, as the Google button's 14px is (--type-scale, which a page
    that sets none, /login, reads as 1). Its logo is inline in each button, so no page loads anything
@@ -65,4 +67,19 @@
 .claude-button path {
   fill: #D97757;
   stroke: none;
+}
+:root[data-theme="light-1"] .claude-button-dark,
+:root[data-theme="light-2"] .claude-button-dark {
+  --claude-button-fill: #FFFFFF;
+  --claude-button-fill-hover: #F5F4ED;
+  --claude-button-text: #141413;
+  --claude-button-border: #87867F;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .claude-button-dark {
+    --claude-button-fill: #FFFFFF;
+    --claude-button-fill-hover: #F5F4ED;
+    --claude-button-text: #141413;
+    --claude-button-border: #87867F;
+  }
 }

@@ -339,7 +339,7 @@ export async function dashboardPage({ month, tenants, invites, waitlist, users: 
   styleHash ??= sha256Base64(STYLE);
   const html =
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">' +
     `<title>${TEXT.title}</title><style>${STYLE}</style></head><body><main class="page">` +
     `<div class="page-head"><h1 class="display">${TEXT.heading}</h1>` +
     `<p class="small">${TEXT.intro.replace("{month}", escape(month))}</p></div>` +

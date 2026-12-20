@@ -2,10 +2,12 @@
    (https://developers.google.com/identity/branding-guidelines) and not to this site's tokens: the
    rules say its colours, its Google Sans Medium 14/20 face, its 40px height, and its padding of 12px
    before the G, 10px after it and 12px after the text. docs/design/ui-language.md §4 records the
-   exception. The pages are dark only, so this is the guidelines' Dark style: #131314 fill, a 1px
-   #8e918f stroke inside the box, #e3e3e3 text. The G is Google's own artwork from its asset bundle,
-   cropped from the Dark button's PNG at 4x (static/fonts/README.md says how), never redrawn or
-   recoloured. `/login` carries these rules inline (hosted_login.js) and this file is what it takes
+   exception. The dark palettes take the guidelines' Dark style: #131314 fill, a 1px
+   #8e918f stroke inside the box, #e3e3e3 text; the light palettes (light-1, light-2, and a reader
+   who chose none while the system asks for light) take its Light style: #ffffff fill, a 1px #747775
+   stroke, #1f1f1f text. The G is Google's own artwork from its asset bundle, cropped from the Dark or
+   the Light button's PNG at 4x with that button's fill around it (static/fonts/README.md says how),
+   never redrawn or recoloured. `/login` carries these rules inline (hosted_login.js) and this file is what it takes
    them from. */
 @font-face {
     font-family: 'Google Sans';
@@ -48,3 +50,20 @@
 /* The pressed state of ui-language.md §4, as every other button's. */
 .google-button:where(:not(:disabled)):active { opacity: .7; }
 .google-button:disabled { cursor: default; opacity: .4; }
+/* The Light style, under the light palettes as _tokens.css.j2 selects them. */
+:root[data-theme="light-1"] .google-button,
+:root[data-theme="light-2"] .google-button {
+    background: #ffffff;
+    color: #1f1f1f;
+    border-color: #747775;
+}
+:root[data-theme="light-1"] .google-button::before,
+:root[data-theme="light-2"] .google-button::before { background-image: url(/static/google-g-light.png); }
+@media (prefers-color-scheme: light) {
+    :root:not([data-theme]) .google-button {
+        background: #ffffff;
+        color: #1f1f1f;
+        border-color: #747775;
+    }
+    :root:not([data-theme]) .google-button::before { background-image: url(/static/google-g-light.png); }
+}

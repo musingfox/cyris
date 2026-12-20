@@ -37,15 +37,16 @@ REPO = Path(__file__).resolve().parents[1]
 # of docs/design/ui-language.md points here; a new one is added here, with its reason.
 COLOUR_EXCEPTIONS = frozenset(
     {
-        "rgba(7,7,10,.88)",  # the site bar's translucent background
-        "#caed8b",  # the primary button's dark hover background
         "rgba(0,0,0,.55)",  # the landing page's card shadows, darker than --bg
         "#131314",  # the Google button's fill (Google's branding guidelines, Dark style)
         "#8e918f",  # the Google button's 1px stroke
         "#e3e3e3",  # the Google button's text
+        # The Google button's Light style, which the light palettes take (the guidelines' row).
+        "#747775",  # its 1px stroke
+        "#1f1f1f",  # its text
         # The Claude button, as Anthropic's buttons page gives it (static/claude-button.css): both
         # variants' colours, which the page lists and a site may not change, and the logo's.
-        "#ffffff",  # the light button's fill
+        "#ffffff",  # the light button's fill, and the Google button's Light fill
         "#f5f4ed",  # the light button's fill on hover
         "#141413",  # the dark button's fill, and the light button's text
         "#87867f",  # the light button's border
@@ -54,6 +55,17 @@ COLOUR_EXCEPTIONS = frozenset(
         "#73726c",  # the dark button's border
         "#d97757",  # the logo
     }
+)
+
+# Where each palette of docs/design/ui-language.md §2 is declared, keyed as parse_style_block keys
+# them: dark-1 on `:root`, each other on its `data-theme`, and light-1 again for a reader who chose
+# none while the system asks for light. `adapters/output/palettes.json` holds the values.
+PALETTE_RULES = (
+    ("dark-1", ":root"),
+    ("dark-2", ':root[data-theme="dark-2"]'),
+    ("light-1", ':root[data-theme="light-1"]'),
+    ("light-2", ':root[data-theme="light-2"]'),
+    ("light-1", "@media (prefers-color-scheme: light) | :root:not([data-theme])"),
 )
 
 # The section 4 components `_components.css.j2` defines, keyed as parse_style_block
@@ -334,20 +346,51 @@ _COLOUR = re.compile(
 )
 
 
+# A page's palette as the stylesheets select it: the reader's `data-theme` (None when they chose
+# none) and the system's colour scheme.
+LIGHT_SCHEME = "@media (prefers-color-scheme: light)"
+_PALETTE_SCOPE = re.compile(
+    r'(?::root(?:\[data-theme="([\w-]+)"\]|(:not\(\[data-theme\]\)))?\s+)?(.+)'
+)
+
+
+def declarations_under(
+    css_source: str, selector: str, theme: str | None, scheme: str
+) -> dict[str, str]:
+    """What `selector`'s rules declare for a reader with `theme` under the system's `scheme`.
+
+    A rule counts when it names `selector` bare, scoped to that `data-theme`, or scoped to no
+    `data-theme` under the light-scheme media query while the system is light. Later rules win, as
+    the scoped ones would by their higher specificity.
+    """
+    drawn: dict[str, str] = {}
+    for key, declarations in _rules(css_source).items():
+        media, _, selectors = key.rpartition(" | ")
+        if media and not (media == LIGHT_SCHEME and scheme == "light"):
+            continue
+        for item in split_selector_list(selectors):
+            scope, unset, target = _PALETTE_SCOPE.fullmatch(item.strip()).groups()
+            if target != selector or (scope and scope != theme) or (unset and theme is not None):
+                continue
+            drawn.update(d.split(": ", 1) for d in declarations)
+    return drawn
+
+
 def canonical_colour(literal: str) -> str:
     """Lowercase, drop whitespace, and write ``0.5`` as ``.5``."""
     return re.sub(r"(?<![\d.])0\.", ".", _WHITESPACE.sub("", literal.lower()))
 
 
 def colour_literals(css_source: str) -> list[str]:
-    """Return every colour literal outside ``:root`` that ``COLOUR_EXCEPTIONS`` lacks.
+    """Return every colour literal outside the palette rules that ``COLOUR_EXCEPTIONS`` lacks.
 
     Declaration values are scanned in canonical form, so ``rgba(198, 255, 61,
     0.45)`` and ``rgba(198,255,61,.45)`` are one literal.
     """
+    palettes = {key for _, key in PALETTE_RULES}
     found = []
     for key, declarations in _rules(css_source).items():
-        if key == ":root":
+        if key in palettes:
             continue
         for declaration in declarations:
             for literal in _COLOUR.findall(declaration.split(":", 1)[1]):

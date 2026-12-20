@@ -26,15 +26,15 @@ from cyris.adapters.output.html_digest import (
 from cyris.domain.layers import layer_by_lane
 from cyris.domain.models import DigestContent
 
-PALETTE_FILE = Path(__file__).parent / "email_palette.json"
-LIGHT_PALETTE: dict[str, str] = json.loads(PALETTE_FILE.read_text(encoding="utf-8"))["light"]
+PALETTE_FILE = Path(__file__).parent / "palettes.json"
+PALETTES: dict[str, dict[str, str]] = json.loads(PALETTE_FILE.read_text(encoding="utf-8"))
 
 
 @functools.cache
 def tokens() -> dict[str, str]:
-    """The page's design tokens by name, read from the one file that defines them."""
-    source = (TEMPLATES / "_tokens.css.j2").read_text(encoding="utf-8")
-    return dict(re.findall(r"--([\w-]+):\s*([^;]+);", source))
+    """The page's design tokens by name, from `:root` in the one file that defines them."""
+    root = (TEMPLATES / "_tokens.css.j2").read_text(encoding="utf-8").split("}", 1)[0]
+    return dict(re.findall(r"--([\w-]+):\s*([^;]+);", root))
 
 
 def _site_of(digest_url: str) -> str:
@@ -96,6 +96,6 @@ def render_digest_email(
         degraded=degraded,
         show_llm_info=show_llm_info,
         tok=dark,
-        light={**dark, **{name: Markup(value) for name, value in LIGHT_PALETTE.items()}},
+        light={**dark, **{name: Markup(value) for name, value in PALETTES["light-1"].items()}},
         dark=dark,
     )

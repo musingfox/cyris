@@ -372,7 +372,7 @@ export async function accountPolicy() {
 async function accountPage({ tag, t, title, body, nav, script = false, status = 200, headers = {} }) {
   const html =
     `<!DOCTYPE html><html lang="${tag}"><head><meta charset="UTF-8">` +
-    '<meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="dark">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light dark">' +
     '<meta name="referrer" content="same-origin">' +
     `<title>${escape(title)}</title><meta name="description" content="${escape(t("account.intro"))}">` +
     `<style>${STYLE}</style></head><body>` +

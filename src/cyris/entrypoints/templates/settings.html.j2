@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light dark">
   <meta name="i18n-catalog" content="{{ i18n_catalog }}">
   <title>{{ t("settings.page_title") }}</title>
   <meta name="description" content="{{ t("settings.page_description") }}">
@@ -610,7 +610,7 @@
             </div>
             {#- The same for Claude (ADR-0105), under the Worker's Claude client, and only where the Flagship
                 flag `claude-login` is on for the request (ADR-0109; `claude-state` answers 404 otherwise). The button is Claude's own, in its
-                Dark variant (claude-button.css, whose HTML and logo the buttons page gives), so its
+                Dark variant under the dark palettes and its light one under the light (claude-button.css, whose HTML and logo the buttons page gives), so its
                 text is one of the phrases that page allows. `claude-state` names the address the link
                 is for and says that pressing the button links it. -#}
             <div class="field" id="claude-field" hidden>

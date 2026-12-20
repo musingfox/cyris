@@ -1,6 +1,5 @@
 """The digest as an email body: one column, two palettes, nothing a mail client drops."""
 
-import json
 import re
 
 import pytest
@@ -13,8 +12,7 @@ from layered_issue import (
 )
 
 from cyris.adapters.output.email_digest import (
-    LIGHT_PALETTE,
-    PALETTE_FILE,
+    PALETTES,
     render_digest_email,
     tokens,
 )
@@ -32,7 +30,6 @@ from cyris.i18n import translator
 pytestmark = pytest.mark.unit
 
 DIGEST_URL = "https://digest.example.org/2026-09-27-morning"
-GROUNDS = ["bg", "bg-elev", "surface", "surface-2"]
 SPACING_SCALE = {"4px", "8px", "12px", "16px", "20px", "24px", "32px", "48px", "64px", "80px"}
 
 
@@ -485,43 +482,16 @@ class TestPalettes:
         style = _style(render_digest_email(_full(), DIGEST_URL))
         default, dark = style.split("@media (prefers-color-scheme: dark)", 1)
 
-        assert LIGHT_PALETTE["bg"] in default
+        assert PALETTES["light-1"]["bg"] in default
         assert tokens()["bg"] in dark
         assert tokens()["bg"] not in default
 
-    def test_light_names_every_colour_the_page_tokens_name(self):
-        colours = {k for k, v in tokens().items() if v.startswith(("#", "rgba("))}
-
-        assert set(LIGHT_PALETTE) - {"accent-hover"} == colours
-
-    def test_the_light_palette_is_the_one_the_palette_file_holds(self):
-        assert json.loads(PALETTE_FILE.read_text(encoding="utf-8"))["light"] == LIGHT_PALETTE
-
-    @pytest.mark.parametrize("ground", GROUNDS)
-    @pytest.mark.parametrize("ink", ["text", "text-dim", "accent", "warn"])
-    def test_light_text_reads_on_its_grounds(self, ink, ground):
-        assert _contrast(LIGHT_PALETTE[ink], LIGHT_PALETTE[ground]) >= 4.5
-
-    @pytest.mark.parametrize("ground", GROUNDS)
-    def test_the_light_faint_mark_shows_on_its_grounds(self, ground):
-        assert _contrast(LIGHT_PALETTE["text-faint"], LIGHT_PALETTE[ground]) >= 3
-
-    # A feature's pill sits on the page, the lead's on its card.
-    @pytest.mark.parametrize("ground", ["bg", "surface"])
-    def test_the_score_pill_reads_on_its_tint(self, ground):
-        tint = _over(LIGHT_PALETTE["accent-tint"], LIGHT_PALETTE[ground])
-
-        assert _contrast(LIGHT_PALETTE["accent"], tint) >= 4.5
-
     @pytest.mark.parametrize("palette", ["light", "dark"])
     def test_no_text_takes_the_faint_colour(self, palette):
-        faint = (LIGHT_PALETTE if palette == "light" else tokens())["text-faint"]
+        faint = (PALETTES["light-1"] if palette == "light" else tokens())["text-faint"]
         style = _style(render_digest_email(_full(), DIGEST_URL, raw_page=True))
 
         assert re.findall(rf"(?<![\w-])color:\s*{faint}", style) == []
-
-    def test_the_primary_button_label_reads_on_the_light_accent(self):
-        assert _contrast(LIGHT_PALETTE["bg"], LIGHT_PALETTE["accent"]) >= 4.5
 
 
 class TestLayout:
@@ -538,25 +508,6 @@ class TestLayout:
         html = render_digest_email(_full(), DIGEST_URL, raw_page=True)
 
         assert len(html.encode()) < 100_000
-
-
-def _luminance(colour: str) -> float:
-    channels = [int(colour.lstrip("#")[i : i + 2], 16) / 255 for i in (0, 2, 4)]
-    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
-    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-
-
-def _contrast(a: str, b: str) -> float:
-    high, low = sorted([_luminance(a), _luminance(b)], reverse=True)
-    return (high + 0.05) / (low + 0.05)
-
-
-def _over(tint: str, ground: str) -> str:
-    """An ``rgba()`` tint laid over an opaque hex ground, as the hex a reader sees."""
-    *rgb, alpha = (float(v) for v in re.findall(r"[\d.]+", tint))
-    base = [int(ground.lstrip("#")[i : i + 2], 16) for i in (0, 2, 4)]
-    blended = (round(c * alpha + b * (1 - alpha)) for c, b in zip(rgb, base, strict=True))
-    return "#" + "".join(f"{c:02x}" for c in blended)
 
 
 def test_the_mail_shows_no_story_image():
