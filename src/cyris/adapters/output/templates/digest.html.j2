@@ -325,8 +325,9 @@
             font-family: var(--font-mono);
             font-size: calc(14px * var(--type-scale));
             color: var(--accent-dim);
-            min-width: 36px;
-            letter-spacing: 0.05em;
+            min-width: 2ch;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
         }
 
         .headline-item .text { flex: 1; color: var(--text); }
@@ -728,7 +729,7 @@
                 <div class="headlines-compact" lang="{{ content_lang }}">
                     {% for water in layers.water %}{% set item = water.item %}
                     <div class="headline-item" id="headline-{{ loop.index }}"{% if water.untranslated %} lang=""{% endif %}>
-                        <span class="idx">{{ "%03d" | format(loop.index) }}</span>
+                        <span class="idx">{{ loop.index }}</span>
                         <div class="text">{{ title_link(item) }}{% if item.summary %}<p class="summary">{{ item.summary }}</p>{% endif %}{{ tag_pills(water.tags) }}</div>
                         {{ promote_btn(item, water.story_id) }}
                     </div>
