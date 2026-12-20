@@ -2731,3 +2731,54 @@ def test_an_unheld_node_keeps_its_polarity_and_a_hold_brightens_it(polarity: str
     ]
 
     assert 0 < _mix_share_at(fill, 0) < _mix_share_at(fill, 1) == 100
+
+
+# Section 1 principle 8: ornaments the owner removed because they read as a generated page
+# (2026-12-19, 2026-12-20). The hover focus's glow and lift and the logo's glow are held by
+# test_no_hover_moves_anything_but_the_brand_mark, test_only_a_raised_surface_or_the_tour_pointer_
+# casts_a_shadow and test_the_brand_mark_is_a_flat_accent_ring.
+REMOVED_ORNAMENT_SOURCES = [*GUARDED, "website"]
+
+
+def _rules_in(source: str) -> dict:
+    text = WEBSITE.read_text() if source == "website" else _source(source)
+    return parse_style_block(text if "<style" in text else f"<style>{text}</style>")
+
+
+@pytest.mark.parametrize("source", REMOVED_ORNAMENT_SOURCES)
+def test_the_current_page_link_changes_only_its_colour_and_weight(source: str) -> None:
+    current = {
+        key: declarations
+        for key, declarations in _rules_in(source).items()
+        if '.site-nav a[aria-current="page"]' in key or ".nav-links" in key
+    }
+    assert [key for key in current if "::after" in key or "::before" in key] == []
+    lines = ("border-bottom", "text-decoration", "box-shadow")
+    drawn = {
+        key: sorted(
+            x for x in declarations if x.split(":")[0] in lines and not x.endswith(": none")
+        )
+        for key, declarations in current.items()
+    }
+    assert {key: found for key, found in drawn.items() if found} == {}
+
+
+@pytest.mark.parametrize("source", REMOVED_ORNAMENT_SOURCES)
+def test_no_section_marker_has_a_line_before_it(source: str) -> None:
+    markers = (".section-tag", ".chapter-tag", ".section-kicker")
+    keys = _rules_in(source)
+    assert [k for k in keys if any(m in k for m in markers) and "::before" in k] == []
+
+
+@pytest.mark.parametrize("source", REMOVED_ORNAMENT_SOURCES)
+def test_no_page_draws_a_grid_behind_it(source: str) -> None:
+    rules = _rules_in(source)
+    assert [d for d in rules.get("body", []) if d.startswith("background-image")] == []
+    # --grid is the interest chart's gridline colour, a mark of data and nothing else.
+    gridded = {k for k, d in rules.items() if any("var(--grid)" in x for x in d)}
+    assert gridded <= {".graph-gridline"}
+
+
+def test_the_briefs_rows_number_themselves_without_padding() -> None:
+    digest = receipt_fixtures()[1]
+    assert re.findall(r'<span class="idx">([^<]*)</span>', digest)[:2] == ["1", "2"]
