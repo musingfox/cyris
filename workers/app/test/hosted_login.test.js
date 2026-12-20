@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
+import { runInNewContext } from "node:vm";
 import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type: "json" };
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
@@ -205,6 +206,48 @@ async function signIn(email) {
   return { asked, mail, token, confirmed, session: cookieOf(confirmed) };
 }
 
+// The confirm page's look-up of the link `token`, which names its address and spends nothing.
+const lookUp = (token, headers = {}) => call("/login/confirm", { method: "POST", form: { token, lookup: "1" }, headers });
+const addressLine = (address) => EN["sign_in.confirm_address"].replace("{$address}", address);
+
+// The script a sign-in page carries in its body, after the head's theme script.
+const confirmScriptOf = (html) => [...html.slice(html.indexOf("<body>")).matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+const sha256Base64 = async (text) =>
+  btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
+
+// Opens /login/confirm with `token` in its fragment and runs its script against stand-ins for the
+// page's elements, each as hidden as its tag draws it. Its one request goes to the Worker as a
+// same-origin fetch would, or to `answer` when given. Answers the elements as the script left them
+// and as they were before its request was answered, the requests, and what it put in the history.
+async function runConfirmScript(token, answer) {
+  const html = await (await call("/login/confirm")).text();
+  const elements = {};
+  for (const [tag, id] of html.matchAll(/<[a-z]+\b[^>]*\bid="([^"]+)"[^>]*>/g)) {
+    elements[id] = { hidden: /\shidden(?=[\s>])/.test(tag), value: "", textContent: "" };
+  }
+  const requests = [];
+  const pending = [];
+  const replaced = [];
+  const fetch = (url, init) => {
+    const form = Object.fromEntries(new URLSearchParams(init.body));
+    requests.push({ url, method: init.method, form });
+    const answered = answer ? answer() : call(url, { method: init.method, form });
+    pending.push(answered.catch(() => {}));
+    return answered;
+  };
+  runInNewContext(confirmScriptOf(html), {
+    location: { hash: token ? `#${token}` : "", pathname: "/login/confirm" },
+    history: { replaceState: (...args) => replaced.push(...args) },
+    document: { getElementById: (id) => elements[id] ?? null },
+    fetch,
+    URLSearchParams,
+  });
+  const before = structuredClone(elements);
+  await Promise.all(pending);
+  for (let tick = 0; tick < 5; tick++) await new Promise((resolve) => setTimeout(resolve, 0));
+  return { before, elements, requests, replaced };
+}
+
 const rows = (table) => bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray();
 
 describe("signing in to a hosted tenant", () => {
@@ -298,13 +341,128 @@ describe("signing in to a hosted tenant", () => {
     const html = await opened.text();
 
     expect(opened.status).toBe(200);
-    expect(html).toContain('<form id="confirm" method="post" action="/login/confirm" hidden>');
+    // Every button is in the form, which is drawn hidden: the script shows it once it has the address.
+    expect(html).toContain('<form id="confirm" method="post" action="/login/confirm" hidden><p id="address"></p>');
+    expect(html.indexOf('id="address"')).toBeLessThan(html.indexOf("<button"));
+    expect(html.slice(html.indexOf("<body>")).match(/<button/g)).toHaveLength(1);
     expect(html).toContain("history.replaceState(null, '', location.pathname)");
     expect(opened.headers.get("Referrer-Policy")).toBe("no-referrer");
     expect(opened.headers.get("Cache-Control")).toBe("no-store");
-    // The one script is allowed by its hash; nothing else may run there.
-    expect(opened.headers.get("Content-Security-Policy")).toMatch(/script-src 'sha256-[A-Za-z0-9+/]+=*'/);
+    // The one script is allowed by its hash; nothing else may run there, and it may reach this
+    // origin alone, for the link's address.
+    const policy = opened.headers.get("Content-Security-Policy");
+    expect(policy).toContain(`'sha256-${await sha256Base64(confirmScriptOf(html))}'`);
+    expect(policy.split("; ")).toContain("connect-src 'self'");
     expect(rows("sessions")).toEqual([]);
+  });
+
+  it("names the link's address to the page and spends nothing, so the link still signs in once", async () => {
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    const token = linkToken(bound.MAIL.sent.at(-1));
+
+    const looked = await lookUp(token);
+
+    expect(looked.status).toBe(200);
+    expect(looked.headers.get("Content-Type")).toBe("application/json");
+    expect(looked.headers.get("Cache-Control")).toBe("no-store");
+    expect(looked.headers.get("Set-Cookie")).toBeNull();
+    expect(await looked.json()).toEqual({ text: addressLine("ana@example.com") });
+    expect(rows("sessions")).toEqual([]);
+    expect(rows("invites").map((row) => row.used_at)).toEqual([null]);
+    const confirmed = await call("/login/confirm", { method: "POST", form: { token } });
+    expect(confirmed.status).toBe(303);
+    expect(cookieOf(confirmed)).toBeTruthy();
+    expect((await call("/login/confirm", { method: "POST", form: { token } })).status).toBe(400);
+  });
+
+  it("names no address for a link that is spent, past its time or not a link, and answers each the same", async () => {
+    const { token: spent } = await signIn("ana@example.com");
+    await call("/login", { method: "POST", form: { email: "bea@example.com" } });
+    const late = linkToken(bound.MAIL.sent.at(-1));
+    vi.setSystemTime(new Date(AT.getTime() + SIGN_IN_TTL_MS + 1000));
+
+    const answers = [];
+    for (const token of [spent, late, "not-a-link", ""]) {
+      const looked = await lookUp(token);
+      answers.push([looked.status, looked.headers.get("Set-Cookie"), await looked.text()]);
+    }
+
+    expect(new Set(answers.map(JSON.stringify)).size).toBe(1);
+    const [[status, cookie, body]] = answers;
+    expect([status, cookie]).toEqual([400, null]);
+    expect(body).not.toContain("example.com");
+    expect(rows("sessions")).toHaveLength(1);
+  });
+
+  it("refuses a look-up posted from another site", async () => {
+    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+    const token = linkToken(bound.MAIL.sent.at(-1));
+
+    for (const headers of [{ Origin: "https://evil.example" }, { Origin: "null" }, { "Sec-Fetch-Site": "cross-site" }]) {
+      const looked = await lookUp(token, headers);
+      expect(looked.status).toBe(403);
+      expect(await looked.text()).not.toContain("ana@example.com");
+    }
+  });
+
+  it("lets no other sign-in page connect anywhere", async () => {
+    const pages = {
+      "/login": await call("/login"),
+      "/logout": await call("/logout"),
+      "a failed link": await call("/login/confirm", { method: "POST", form: { token: "not-a-link" } }),
+      "/login/confirm by PUT": await call("/login/confirm", { method: "PUT" }),
+    };
+
+    for (const [name, served] of Object.entries(pages)) {
+      expect(served.headers.get("Content-Security-Policy"), name).not.toContain("connect-src");
+    }
+  });
+
+  // The page's own script, run against the page's elements, with its one request answered by the Worker.
+  describe("the confirm page's script", () => {
+    it("shows the buttons only once it has written the link's address above them", async () => {
+      await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+      const token = linkToken(bound.MAIL.sent.at(-1));
+
+      const run = await runConfirmScript(token);
+
+      expect(run.before.confirm.hidden).toBe(true);
+      expect(run.requests).toEqual([{ url: "/login/confirm", method: "POST", form: { token, lookup: "1" } }]);
+      expect(run.elements.address.textContent).toBe(addressLine("ana@example.com"));
+      expect(run.elements.confirm.hidden).toBe(false);
+      expect(run.elements.token.value).toBe(token);
+      expect([run.elements.missing.hidden, run.elements.failed.hidden]).toEqual([true, true]);
+      expect(run.replaced).toEqual([null, "", "/login/confirm"]);
+      expect(rows("sessions")).toEqual([]);
+    });
+
+    it("says the link failed, and shows no button, for a spent link", async () => {
+      const { token } = await signIn("ana@example.com");
+
+      const run = await runConfirmScript(token);
+
+      expect(run.elements.failed.hidden).toBe(false);
+      expect([run.elements.confirm.hidden, run.elements.missing.hidden]).toEqual([true, true]);
+      expect(run.elements.address.textContent).toBe("");
+    });
+
+    it("shows no button when the look-up fails on the way or at the Worker", async () => {
+      await call("/login", { method: "POST", form: { email: "ana@example.com" } });
+      const token = linkToken(bound.MAIL.sent.at(-1));
+
+      for (const answer of [() => Promise.reject(new TypeError("Failed to fetch")), async () => new Response("", { status: 503 })]) {
+        const run = await runConfirmScript(token, answer);
+        expect([run.elements.confirm.hidden, run.elements.failed.hidden, run.elements.missing.hidden]).toEqual([true, true, true]);
+      }
+    });
+
+    it("asks nothing and says so for a page opened with no link", async () => {
+      const run = await runConfirmScript("");
+
+      expect(run.requests).toEqual([]);
+      expect(run.elements.missing.hidden).toBe(false);
+      expect(run.elements.confirm.hidden).toBe(true);
+    });
   });
 
   it("refuses a link opened a second time", async () => {

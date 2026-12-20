@@ -1396,12 +1396,15 @@ Then check each of these, and keep the result:
    Look in its spam folder too. Its subject is `Your invitation to the cyris hosted beta`,
    and the mail shows a Sign in button, in the inbox's light or dark look, with the same words as
    its plain-text part. Its link is `READER_URL/login/confirm#<token>`; the token after
-   `#` never reaches the Worker.
-2. Opening the link shows a Sign in button (`Sign in with Cyris` with Google sign-in on). Pressing it lands on `READER_URL/`, a URL with no
+   `#` never reaches the Worker in a URL.
+2. Opening the link shows, above a Sign in button (`Sign in with Cyris` with Google sign-in on), the
+   line `This link signs you in to the digest of <the invited address>.` and the words to check
+   that it is your address; no button shows before that line (ADR-0116). Opening it does not
+   spend it. Pressing Sign in lands on `READER_URL/`, a URL with no
    token and no tenant, and shows alpha's latest issue: the page's `cyris-issue` receipt names the
    issue `scripts/hosted.sh check` passed for alpha.
-3. Opening the mail's link a second time and pressing Sign in says the link has expired or has
-   already been used. A link a reader asked for expires after 15 minutes in any case, the invitation's after 3 days.
+3. Opening the mail's link a second time says the link has expired or has already been used, and
+   shows no Sign in button. A link a reader asked for expires after 15 minutes in any case, the invitation's after 3 days.
 4. In the same browser, `READER_URL/t/alpha/`, `READER_URL/t/bravo/` and `READER_URL/index.html`
    answer `{"error":"not found"}`: no URL names a tenant, and the files' own names are no URL.
    Click every link of alpha's pages that stays on the site, and check that each opens alpha's own
