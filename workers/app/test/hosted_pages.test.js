@@ -105,9 +105,23 @@ const injectStyle = (response, html) => {
   return new Response(body, response);
 };
 
+// As hosted_site.js's HTMLRewriter does it: the theme on <html>.
+const markTheme = (response, theme) => {
+  const body =
+    response.body &&
+    new ReadableStream({
+      async start(controller) {
+        const text = await response.text();
+        controller.enqueue(new TextEncoder().encode(text.replace(/<html\b/i, `<html data-theme-saved="${theme}"`)));
+        controller.close();
+      },
+    });
+  return new Response(body, response);
+};
+
 // The hosted Worker as hosted.js wires it, over two seeded tenants: alpha has an older and a
 // newer issue, bravo one issue saved after both of alpha's.
-async function hosted({ scales = {}, waiting = ["charlie"] } = {}) {
+async function hosted({ scales = {}, themes = {}, waiting = ["charlie"] } = {}) {
   const TENANT_DB = namespace();
   for (const tenant of ["alpha", "bravo"]) await seed(TENANT_DB, tenant);
   const alpha = TENANT_DB.getByName("alpha");
@@ -132,7 +146,7 @@ async function hosted({ scales = {}, waiting = ["charlie"] } = {}) {
         tenant,
         rest,
         db: TENANT_DB.getByName(tenant),
-        deps: { typeScale: { current: async () => scales[tenant] ?? 1 }, injectStyle },
+        deps: { typeScale: { current: async () => scales[tenant] ?? 1 }, theme: { current: async () => themes[tenant] ?? "system" }, injectStyle, markTheme },
       });
     },
   };
@@ -429,7 +443,7 @@ describe("the hosted Worker's page wiring", () => {
 describe("a page's reading record", () => {
   // A signed-in reader's page: the router's own wiring passes `voteToken`, and a test of the page
   // alone passes one by hand. `db` wraps alpha's object, its writes of `reading_views` thrown.
-  async function served({ failing, path = "/", method = "GET", voteToken = async () => "token-1" } = {}) {
+  async function served({ failing, path = "/", method = "GET", voteToken = async () => "token-1", theme = "system" } = {}) {
     const TENANT_DB = namespace();
     await seed(TENANT_DB, "alpha");
     const alpha = TENANT_DB.getByName("alpha");
@@ -445,7 +459,7 @@ describe("a page's reading record", () => {
       tenant: "alpha",
       rest: path,
       db,
-      deps: { typeScale: { current: async () => 1 }, injectStyle, now: () => new Date("2026-11-19T07:00:00Z") },
+      deps: { typeScale: { current: async () => 1 }, theme: { current: async () => theme }, injectStyle, markTheme, now: () => new Date("2026-11-19T07:00:00Z") },
       voteToken,
     });
     return { response, text: await response.text(), views: async () => (await alpha.query("SELECT * FROM reading_views", [])).rows };
@@ -475,6 +489,15 @@ describe("a page's reading record", () => {
     }
   });
 
+  it("marks a signed-in reader's page with their saved theme, and a page with no vote token with none", async () => {
+    // The page is sandboxed to an opaque origin, where the head script can keep no cache (ADR-0114).
+    const signedIn = await served({ theme: "light-2" });
+    const anonymous = await served({ theme: "light-2", voteToken: null });
+
+    expect(signedIn.text).toContain('<!doctype html><html data-theme-saved="light-2"><head>');
+    expect(anonymous.text).not.toContain("data-theme-saved");
+  });
+
   it("is not written for a HEAD, a page with no vote token, the archive or a raw page", async () => {
     for (const options of [{ method: "HEAD" }, { voteToken: null }, { path: "/issues" }, { path: "/20261118-1-raw" }]) {
       const { response, text, views } = await served(options);
@@ -495,7 +518,7 @@ describe("a page's reading record", () => {
       tenant: "alpha",
       rest: "/20261118-1",
       db: alpha,
-      deps: { typeScale: { current: async () => 1 }, injectStyle },
+      deps: { typeScale: { current: async () => 1 }, theme: { current: async () => "system" }, injectStyle, markTheme },
       voteToken: async () => "token-1",
     });
 

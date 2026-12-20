@@ -57,6 +57,9 @@ function d1Rest() {
   return { fetchImpl, calls };
 }
 
+// A reader who saved no theme (theme.js answers "system" for none).
+const SYSTEM_THEME = { current: async () => "system", forget() {} };
+
 function appWorker() {
   const rest = d1Rest();
   const deps = {
@@ -64,6 +67,7 @@ function appWorker() {
     fetchImpl: () => Promise.reject(new Error("a decision reached the promote Worker")),
     container: () => Promise.reject(new Error("a decision woke the container")),
     sources: createD1Sources({ env: ENV, fetchImpl: rest.fetchImpl }),
+    theme: SYSTEM_THEME,
   };
   const send = (method, body) => {
     const headers = new Headers({ "Cf-Access-Jwt-Assertion": jwt });
@@ -142,7 +146,7 @@ describe("the app Worker's door and a cross-site form", () => {
 
 describe("the app Worker's door with no D1 to read", () => {
   it("probes with no reviews, and refuses a decision it cannot write", async () => {
-    const deps = { accessKeys: ACCESS_KEYS, fetchImpl: () => Promise.reject(new Error("no")), sources: null };
+    const deps = { accessKeys: ACCESS_KEYS, fetchImpl: () => Promise.reject(new Error("no")), sources: null, theme: SYSTEM_THEME };
     const send = (init) =>
       handleRequest(
         new Request("https://cyris-app.x.workers.dev/api/vote", { ...init, headers: { "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/json" } }),
@@ -150,7 +154,7 @@ describe("the app Worker's door with no D1 to read", () => {
         deps,
       );
 
-    expect(await (await send({ method: "GET" })).json()).toEqual({ authorized: true });
+    expect(await (await send({ method: "GET" })).json()).toEqual({ authorized: true, theme: "system" });
     const refused = await send({ method: "POST", body: JSON.stringify({ source: "new@letter.example", decision: "keep" }) });
     expect([refused.status, await refused.json()]).toEqual([503, { error: "no source store" }]);
   });
@@ -160,9 +164,9 @@ describe("the app Worker's door with no D1 to read", () => {
     const resp = await handleRequest(
       new Request("https://cyris-app.x.workers.dev/api/vote", { headers: { "Cf-Access-Jwt-Assertion": jwt } }),
       ENV,
-      { accessKeys: ACCESS_KEYS, sources },
+      { accessKeys: ACCESS_KEYS, sources, theme: SYSTEM_THEME },
     );
 
-    expect(await resp.json()).toEqual({ authorized: true });
+    expect(await resp.json()).toEqual({ authorized: true, theme: "system" });
   });
 });

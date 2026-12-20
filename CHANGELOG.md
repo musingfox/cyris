@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- A reader picks the colours of every page in Settings › Interface › Theme: System, which follows
+  the device, or one of the four palettes, each shown as a swatch and its name (ADR-0114). The choice
+  is the optional setting `interface.theme`, kept with the other settings on every edition, so it
+  follows the reader to each device they sign in on; each page applies it from the browser's cache
+  before it is drawn, and `GET /api/vote` now answers `theme` to refresh that cache.
+
 - On a hosted deployment, the import dialog's `Copy the message and open Claude` opens a new chat on
   claude.ai with the message already in its box (`https://claude.ai/new?q=…`), still unsent and still
   copied, and the ask screen's second step says to send it, pasting it only into an empty box.

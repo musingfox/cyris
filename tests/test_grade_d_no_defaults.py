@@ -68,6 +68,7 @@ def test_the_optional_exceptions_are_the_default_mode_the_addresses_the_window_a
         "general.ingest_window_days": 8,
         "notify.own_addresses": "",
         "interface.language": "",
+        "interface.theme": "system",
     }
 
 

@@ -42,6 +42,8 @@ function kv() {
 function deps(queue) {
   return {
     accessKeys: ACCESS_KEYS,
+    // A reader who saved no theme (theme.js answers "system" for none).
+    theme: { current: async () => "system", forget() {} },
     fetchImpl: (url, init) =>
       promote.fetch(new Request(url, init), { PROMOTE_VOTE_TOKEN, PROMOTE_SYNC_TOKEN: "promote-sync-tok", PROMOTIONS: queue }),
   };

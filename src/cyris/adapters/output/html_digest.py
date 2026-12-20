@@ -1,6 +1,7 @@
 """HTML digest output writer for newspaper-style rendering."""
 
 import functools
+import json
 import logging
 import re
 from collections import Counter
@@ -67,6 +68,11 @@ FAVICON = Path(__file__).parent / "favicon.svg"
 FONTS = Path(__file__).parents[2] / "entrypoints" / "static" / "fonts"
 FONT_FILES = (FONTS / "Geist-Variable.woff2", FONTS / "GeistMono-Variable.woff2")
 TEMPLATES = Path(__file__).parent / "templates"
+# ui-language.md §2's palettes: every page's head script names them (_theme_script.html.j2), and the
+# settings page draws each one's swatch from its colours.
+PALETTES: dict[str, dict[str, str]] = json.loads(
+    (Path(__file__).parent / "palettes.json").read_text(encoding="utf-8")
+)
 
 
 def _hostname(url: str) -> str:
@@ -132,6 +138,7 @@ def _environment(tag: str, search_path: tuple[Path, ...]) -> Environment:
     env.globals["ui_lang"] = tag
     # A page rendered with `links` of its own links its site by those instead (`SiteLinks`).
     env.globals["links"] = SITE_LINKS
+    env.globals["palettes"] = PALETTES
     return env
 
 
@@ -142,6 +149,12 @@ def environment(language: str, *search_path: Path) -> Environment:
     this module's templates, which is how the container pages reach the site bar partial.
     """
     return _environment(resolve(language), search_path)
+
+
+def theme_script() -> str:
+    """Every page's head script, `<script>…</script>`: the one each template includes, for a page
+    the hosted Worker writes itself (scripts/build_shared_settings.py, ADR-0114); no words."""
+    return environment("en").get_template("_theme_script.html.j2").render().strip()
 
 
 @dataclass(frozen=True)

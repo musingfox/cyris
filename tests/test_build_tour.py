@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from cyris.adapters.output.html_digest import environment
+from cyris.adapters.output.html_digest import environment, theme_script
 from cyris.entrypoints import tour_pages
 from cyris.entrypoints.tour_pages import (
     DATA_ID,
@@ -90,9 +90,10 @@ def test_every_catalog_has_a_demo_digest_page(tour) -> None:
 
 def test_the_stand_in_runs_before_any_script_of_the_page(tour) -> None:
     """The page's capability probe asks `/api/vote` as it is parsed: the stand-in must be in place
-    before, and only a classic script in the head is."""
+    before, and only a classic script in the head is. The head script that sets the theme
+    (ADR-0114) asks no route, so it may run first."""
     for page in tour["pages"].values():
-        html = page["html"]
+        html = page["html"].replace(theme_script(), "", 1)
         stub = html.index(f'<script src="{STUB}"></script>')
         assert stub < html.index("</head>")
         assert stub < html.index("<script>")
@@ -304,9 +305,10 @@ def test_the_demo_settings_page_is_the_built_page_but_its_entry(shared, tour) ->
 
 def test_the_stand_in_runs_before_any_script_of_the_demo_settings_page(tour) -> None:
     """The settings page's capability probe asks `/api/vote` as it is parsed: the stand-in is a
-    classic script in the head, ahead of every other script, then the page's one module entry."""
+    classic script in the head, ahead of every other script but the theme's, which asks no route
+    (ADR-0114), then the page's one module entry."""
     for page in tour["settings_pages"].values():
-        html = page["html"]
+        html = page["html"].replace(theme_script(), "", 1)
         scripts = [m.start() for m in re.finditer(r"<script\b", html)]
         stub = html.index(f'<script src="{STUB}"></script>')
         assert stub == scripts[0] < html.index("</head>")

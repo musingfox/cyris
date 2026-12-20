@@ -9,6 +9,7 @@ import { Lifecycle } from "./container.js";
 import { handleRequest } from "./router.js";
 import { planTick, readTimeZone } from "./schedule.js";
 import { createD1Sources } from "./d1_sources.js";
+import { createTheme } from "./theme.js";
 import { createTypeScale } from "./type_scale.js";
 
 // Every secret the pipeline reads from the environment. The provider is a
@@ -170,6 +171,7 @@ export class CyrisContainer extends DurableObject {
 
 // Module scope, so one reader per isolate: its memo is what bounds the REST calls.
 const typeScale = createTypeScale({ env, fetchImpl: (input, init) => fetch(input, init) });
+const theme = createTheme({ env, fetchImpl: (input, init) => fetch(input, init) });
 
 const injectStyle = (response, html) =>
   new HTMLRewriter()
@@ -205,6 +207,7 @@ export default {
       fetchImpl: (input, init) => fetch(input, init),
       accessKeys: accessKeys(env.CYRIS_ACCESS_TEAM_DOMAIN),
       typeScale,
+      theme,
       injectStyle,
       sources: createD1Sources({ env, fetchImpl: (input, init) => fetch(input, init) }),
     });

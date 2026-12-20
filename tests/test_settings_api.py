@@ -676,6 +676,32 @@ class TestPlainValues:
         assert body["field"] == "digest.type_scale"
         assert settings.calls == []
 
+    async def test_a_theme_is_stored_and_reaches_the_pages_at_once(self, settings):
+        client = await _client(settings)
+
+        res = await client.post(
+            "/api/settings/values", json={"values": {"interface.theme": "light-2"}}
+        )
+        body = await res.json()
+        await client.close()
+
+        assert res.status == 200
+        assert body["values"] == {"interface.theme": "light-2"}
+        assert body["note"] == "Pages show it within a minute."
+        assert settings.calls == [{"interface.theme": "light-2"}]
+
+    @pytest.mark.parametrize("theme", ["blue", 5, ""])
+    async def test_a_theme_no_palette_has_is_refused(self, settings, theme):
+        client = await _client(settings)
+
+        res = await client.post("/api/settings/values", json={"values": {"interface.theme": theme}})
+        body = await res.json()
+        await client.close()
+
+        assert res.status == 400
+        assert body["field"] == "interface.theme"
+        assert settings.calls == []
+
     @pytest.mark.parametrize(
         ("values", "note"),
         [

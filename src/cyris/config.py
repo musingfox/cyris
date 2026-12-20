@@ -295,10 +295,24 @@ class DigestConfig(BaseModel):
     topic_lifetime_days: int = Field(ge=1, le=365)
 
 
+# The palettes every page can draw in, by name, in palettes.json's order (ui-language.md §2
+# *Palettes*), and the themes a reader picks from: one of them, or "system", which follows the
+# browser's light or dark.
+PALETTES: tuple[str, ...] = tuple(
+    json.loads(
+        (files("cyris") / "adapters" / "output" / "palettes.json").read_text(encoding="utf-8")
+    )
+)
+THEMES: tuple[str, ...] = ("system", *PALETTES)
+
+
 class InterfaceConfig(BaseModel):
     # BCP 47 tag of the interface's language, matched like `digest.output_language`; "" ⇒ not
     # set, and the interface follows the output language (ADR-0102). Not NonBlank, unlike it.
     language: str = ""
+    # The palette every page draws in for this reader, read by the pages rather than a run
+    # (ADR-0114).
+    theme: Literal[THEMES] = "system"
 
 
 class AgentVaultConfig(BaseModel):

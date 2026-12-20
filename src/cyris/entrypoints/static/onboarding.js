@@ -2043,6 +2043,8 @@ function render(state) {
   const values = state.values;
   VALUES = values;
   REGISTRY = state.fields;
+  // The reader's saved theme, kept for the next page this browser opens (_theme_script.html.j2).
+  cyrisTheme(values["interface.theme"] ?? "system");
   fillLanguages($("o-output-language"), state.languages, values["digest.output_language"]);
   openOn($("o-output-language"), values["digest.output_language"]);
   fillTimezones($("o-timezone"), values["general.timezone"]);

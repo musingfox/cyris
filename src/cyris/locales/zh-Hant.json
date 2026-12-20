@@ -499,6 +499,7 @@
   "hosted_settings.refused_source_name": {"text": "來源名稱是 1 到 80 個字元，不能有控制字元。", "source": "A source name is 1 to 80 characters, with no control characters."},
   "hosted_settings.refused_source_taken": {"text": "{$name} 已經是電子報來源。", "source": "{$name} is already a newsletter source."},
   "hosted_settings.refused_text": {"text": "{$label}必須是文字。", "source": "{$label} is text."},
+  "hosted_settings.refused_theme": {"text": "{$label}只能是跟隨系統，或設定頁列出的主題之一。", "source": "{$label} is System or one of the themes Settings lists."},
   "hosted_settings.refused_time_zone": {"text": "{$zone} 不是時區名稱，例如 Asia/Taipei。", "source": "{$zone} is not a time zone name, such as Asia/Taipei."},
   "hosted_settings.refused_too_large": {"text": "這個請求超過設定儲存的大小上限。", "source": "The request is larger than a settings save can be."},
   "hosted_settings.refused_type_scale": {"text": "{$label}只能是較小、預設或較大。", "source": "{$label} is Smaller, Default or Larger."},
@@ -1118,7 +1119,7 @@
     "text": "每期何時發布、包含什麼內容，以及文字顯示多大。",
     "source": "When issues are published, what each one holds, and how large its text reads."
   },
-  "settings.interface_intro": {"text": "此部署自身頁面所使用的語言。", "source": "How this deployment's own pages are worded."},
+  "settings.interface_intro": {"text": "此部署自身頁面所使用的語言與配色。", "source": "How this deployment's own pages are worded, and their colours."},
   "settings.cross_origin": {
     "text": "這次儲存被拒絕：它不是從這個設定頁送出的。請重新載入頁面後再儲存。",
     "source": "This save was refused: it did not come from this settings page. Reload the page and save again."
@@ -1424,6 +1425,7 @@
   "settings_field.general.ingest_window_days": {"text": "入庫範圍（天）", "source": "Ingest window (days)"},
   "settings_field.general.timezone": {"text": "時區", "source": "Timezone"},
   "settings_field.interface.language": {"text": "介面語言", "source": "Interface language"},
+  "settings_field.interface.theme": {"text": "主題", "source": "Theme"},
   "settings_field.llm_provider.model": {"text": "模型", "source": "Model"},
   "settings_field.llm_provider.provider": {"text": "供應商", "source": "Provider"},
   "settings_field.llm_provider.reasoning_effort": {"text": "推理強度", "source": "Reasoning effort"},
@@ -1486,6 +1488,7 @@
   },
   "settings_help.general.timezone": {"text": "發布時間採用的時區。", "source": "The clock the publish hours are read in."},
   "settings_help.interface.language": {"text": "設定、標籤與新手引導頁面、封存頁和執行通知所使用的語言。每一期維持它撰寫時的語言。", "source": "The language of the settings, labels and onboarding pages, the archive and run alerts. Issues keep the language they were written in."},
+  "settings_help.interface.theme": {"text": "你在每台登入的裝置上開啟的每一頁所用的配色。「跟隨系統」依裝置的淺色或深色設定。", "source": "The colours of every page you open, on each device you sign in on. System follows the device's light or dark setting."},
   "settings_help.notify.email_from": {
     "text": "通知信會從這個地址寄出。必須是你在 Cloudflare Email Routing 設定的網域上的地址，例如 digest@ 加上你的網域。",
     "source": "The notification is sent from this address. It must be on the domain you set up in Cloudflare Email Routing, for example digest@ followed by your domain."
@@ -1579,6 +1582,11 @@
   "site.text_load_failed": {"text": "這個頁面的文字載入失敗。請重新整理頁面再試一次。", "source": "This page could not load its text. Refresh the page to try again."},
   "source_type.newsletter": {"text": "電子報", "source": "Newsletter"},
   "source_type.rss": {"text": "RSS", "source": "RSS"},
+  "theme.dark-1": {"text": "萊姆夜", "source": "Lime night"},
+  "theme.dark-2": {"text": "琥珀炭", "source": "Amber char"},
+  "theme.light-1": {"text": "橄欖紙", "source": "Olive paper"},
+  "theme.light-2": {"text": "深青霧", "source": "Teal mist"},
+  "theme.system": {"text": "跟隨系統", "source": "System"},
   "tour.back": {"text": "返回", "source": "Back"},
   "tour.badge": {"text": "示範", "source": "Demo"},
   "tour.ch1_away": {"text": "先回到主題。", "source": "Go back to Topics first."},

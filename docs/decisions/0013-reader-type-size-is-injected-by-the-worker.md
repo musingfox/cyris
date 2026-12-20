@@ -6,6 +6,11 @@ decision-makers: ""
 
 # The reader's type size is injected by the Worker, and it is the only live reader preference
 
+> Superseded in part by [ADR-0114](0114-the-reader-picks-a-theme-kept-with-the-settings-and-cached-per-browser.md)
+> (2026-12-20). A reader now picks a theme too, kept with the settings and applied by each page's
+> head script, so the type size is no longer the only live reader preference and the bullet "A
+> theme override was not opened" no longer holds. The type size's injection below still stands.
+
 ## Context and Problem Statement
 
 A reader wanted to adjust the type size of the digest. Published issues are static files on

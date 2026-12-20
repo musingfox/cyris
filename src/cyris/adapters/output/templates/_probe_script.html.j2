@@ -15,6 +15,8 @@
     //   ends their session. The hosted Worker answers a request carrying the page's vote token
     //   (its <meta name="cyris-vote-token">, which it puts in every page it serves a session, its
     //   settings page too) and refuses one without.
+    // - an authorized answer may carry `theme`, the reader's saved `interface.theme` (ADR-0114),
+    //   which the page applies and this browser keeps (_theme_script.html.j2)
     // - any answer that opens the vote buttons may carry `reviews`, the review each newsletter
     //   source holds (ADR-0050); the signed-in event hands the whole answer on.
     // - anything else (the Worker's 403, a non-ok status such as a 404 on a host with no
@@ -32,6 +34,8 @@
             if (!resp.ok) return;
             const data = await resp.json();
             if (data.authorized !== true) return;
+            // A signed-in reader's saved theme, which this browser keeps for its next page.
+            if (typeof data.theme === "string") cyrisTheme(data.theme);
             // Authorized: show the Settings link and the Archive link, and point the brand at the archive
             document.querySelectorAll('.settings-link').forEach((s) => s.style.display = 'inline');
             document.querySelectorAll('.archive-link').forEach((a) => a.hidden = false);

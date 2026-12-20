@@ -9,6 +9,7 @@ import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
+import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import { CLAUDE_PREVIEW_COOKIE, CLAUDE_PREVIEW_TTL_MS, GOOGLE_FLOW_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
@@ -107,15 +108,16 @@ describe("the privacy policy and terms", () => {
     expect(page.headers.get("Cache-Control")).toBe("no-store");
   });
 
-  it.each(Object.keys(PAGES))("serve %s under a policy that runs no script and allows only its own style", async (path) => {
+  it.each(Object.keys(PAGES))("serve %s under a policy that runs no script but the theme's and allows only its own style", async (path) => {
     const response = await call(path);
-    const html = await response.text();
+    const html = (await response.text()).replace(BUILT.theme_script.html, "");
     const policy = response.headers.get("Content-Security-Policy");
     const style = /<style>(.*?)<\/style>/s.exec(html)[1];
     const hash = createHash("sha256").update(style).digest("base64");
 
     expect(policy.split("; ")).toEqual([
       "default-src 'none'",
+      `script-src '${BUILT.theme_script.hash}'`,
       `style-src 'sha256-${hash}'`,
       "form-action 'none'",
       "base-uri 'none'",

@@ -20,7 +20,7 @@ from fakes import SqliteD1
 from multidict import CIMultiDict
 
 from cyris.adapters.output import html_digest
-from cyris.adapters.output.html_digest import HtmlDigestWriter
+from cyris.adapters.output.html_digest import HtmlDigestWriter, theme_script
 from cyris.adapters.store.d1_store import D1ArticleStore
 from cyris.domain.models import (
     ArticleState,
@@ -41,7 +41,7 @@ ISSUE = f"{DATE}-{PERIOD}"
 RAW = f"{ISSUE}-raw"
 TYPE_SCALE_KEY = "digest.type_scale"
 # The Worker's answer, `workers/app/src/router.js` `handleVote`: no `votes` field.
-WORKER_ANSWER = {"authorized": True}
+WORKER_ANSWER = {"authorized": True, "theme": "system"}
 
 
 def _write_archive(html_dir: Path) -> None:
@@ -293,7 +293,7 @@ class TestEveryExistingRouteKeepsWinning:
         assert favicon.content_type == "image/svg+xml"
         assert isinstance(asset, web.FileResponse)
         assert "git_sha" in json.loads(build.text)
-        assert json.loads(vote.text) == {"authorized": True, "votes": False}
+        assert json.loads(vote.text) == {"authorized": True, "votes": False, "theme": "system"}
 
     async def test_a_page_beside_them_is_still_served(self, shadowing):
         assert (await _get(shadowing, f"/{ISSUE}")).status == 200
@@ -366,7 +366,24 @@ class TestTheVoteProbeAnswer:
 
         assert response.status == 200
         assert response.content_type == "application/json"
-        assert json.loads(response.text) == WORKER_ANSWER
+        # HEAD reads no body, so both answer it without the theme.
+        assert json.loads(response.text) == (
+            WORKER_ANSWER if method == "GET" else {"authorized": True}
+        )
+
+    @pytest.mark.parametrize(
+        ("stored", "answered"), [("light-2", "light-2"), ("blue", "system"), (None, "system")]
+    )
+    async def test_the_answer_carries_the_saved_theme_or_system(self, stored, answered):
+        """The page's head script caches what the probe answers (ADR-0114)."""
+        values = {} if stored is None else {"interface.theme": stored}
+        local = TriageServer(
+            article_store=D1ArticleStore(SqliteD1()), store_is_local=True, values=values
+        )
+
+        for server in (local, _server(None, **values)):
+            answer = json.loads((await _get(server, "/api/vote")).text)
+            assert answer["theme"] == answered
 
     @pytest.mark.parametrize("method", ["GET", "HEAD"])
     async def test_a_server_with_no_store_answers_authorized_without_votes(self, method):
@@ -374,7 +391,7 @@ class TestTheVoteProbeAnswer:
 
         assert response.status == 200
         assert response.content_type == "application/json"
-        assert json.loads(response.text) == {"authorized": True, "votes": False}
+        assert json.loads(response.text) == {"authorized": True, "votes": False, "theme": "system"}
 
     async def test_a_server_with_no_store_routes_no_vote(self):
         response = await _get(_server(None), "/api/vote", method="POST")
@@ -407,6 +424,9 @@ const els = {
 };
 globalThis.document = { querySelectorAll: (selector) => els[selector] ?? [] };
 globalThis.location = { pathname: '/settings', search: '' };
+// The page's head script (_theme_script.html.j2), which the probe hands the saved theme.
+const themes = [];
+globalThis.cyrisTheme = (theme) => themes.push(theme);
 globalThis.fetch = async () => ({
   type: 'basic', status: %(status)d, ok: %(ok)s, json: async () => (%(answer)s),
 });
@@ -418,6 +438,7 @@ setTimeout(() => console.log(JSON.stringify({
   archive: els['.archive-link'][0].hidden === false,
   brand: els['[data-gated-href]'][0].href === 'index.html',
   signout: els['.signout-link'][0].hidden === false,
+  theme: themes.length > 0,
 })), 50);
 """
 
@@ -443,6 +464,71 @@ def _probe_opens(tmp_path: Path, answer: object, status: int = 200) -> dict[str,
     return json.loads(done.stdout)
 
 
+HEAD_THEME_DRIVER = """
+const stored = %(stored)s;
+const cache = new Map(stored === null ? [] : [["cyris-theme", stored]]);
+globalThis.localStorage = %(storage)s;
+const dataset = %(dataset)s;
+globalThis.window = globalThis;
+globalThis.document = { documentElement: { dataset } };
+%(script)s
+const cached = cache.get("cyris-theme") ?? null;
+console.log(JSON.stringify({ theme: dataset.theme ?? null, cached }));
+"""
+WORKING_STORAGE = "{ getItem: (k) => cache.get(k) ?? null, setItem: (k, v) => cache.set(k, v) }"
+# A sandboxed page's opaque origin, where reading localStorage throws (hosted tenant pages).
+SANDBOXED_STORAGE = (
+    "{ getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('x'); } }"
+)
+
+
+def _head_theme(
+    tmp_path: Path, stored: str | None, saved: str | None = None, storage: str = WORKING_STORAGE
+) -> dict[str, str | None]:
+    """What the head script leaves on <html>, and in the cache, before any style is read."""
+    script = theme_script().removeprefix("<script>").removesuffix("</script>")
+    driver = tmp_path / "theme.js"
+    driver.write_text(
+        HEAD_THEME_DRIVER
+        % {
+            "stored": json.dumps(stored),
+            "storage": storage,
+            "dataset": json.dumps({} if saved is None else {"themeSaved": saved}),
+            "script": script,
+        },
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [_runtime(), str(driver)], cwd=tmp_path, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+class TestTheHeadTheme:
+    """`_theme_script.html.j2`, which every page runs in its head before its styles (ADR-0114)."""
+
+    @pytest.mark.parametrize("theme", ["dark-1", "dark-2", "light-1", "light-2"])
+    def test_the_cached_theme_is_set_on_the_root(self, tmp_path, theme):
+        assert _head_theme(tmp_path, theme) == {"theme": theme, "cached": theme}
+
+    @pytest.mark.parametrize("stored", [None, "system", "blue", '"><img>'])
+    def test_system_or_a_value_no_palette_has_sets_nothing(self, tmp_path, stored):
+        assert _head_theme(tmp_path, stored)["theme"] is None
+
+    def test_the_value_the_server_marks_wins_and_is_cached(self, tmp_path):
+        assert _head_theme(tmp_path, "light-1", saved="dark-2") == {
+            "theme": "dark-2",
+            "cached": "dark-2",
+        }
+
+    def test_a_sandboxed_page_with_no_storage_takes_the_marked_value(self, tmp_path):
+        assert _head_theme(tmp_path, None, saved="light-2", storage=SANDBOXED_STORAGE) == {
+            "theme": "light-2",
+            "cached": None,
+        }
+
+
 class TestTheProbeSplit:
     async def test_the_local_answer_opens_the_vote_buttons_and_the_gated_controls(self, tmp_path):
         """The Interest link and the raw page's views are `.gated`, so they open with the votes."""
@@ -455,6 +541,7 @@ class TestTheProbeSplit:
             "archive": True,
             "brand": True,
             "signout": False,
+            "theme": True,
         }
 
     async def test_a_storeless_answer_opens_settings_and_archive_and_leaves_votes_closed(
@@ -469,6 +556,7 @@ class TestTheProbeSplit:
             "archive": True,
             "brand": True,
             "signout": False,
+            "theme": True,
         }
 
     def test_the_workers_answer_still_opens_everything(self, tmp_path):
@@ -480,6 +568,7 @@ class TestTheProbeSplit:
             "archive": True,
             "brand": True,
             "signout": False,
+            "theme": True,
         }
 
     def test_the_hosted_answer_opens_the_whole_page_and_sign_out(self, tmp_path):
@@ -498,6 +587,7 @@ class TestTheProbeSplit:
             "archive": True,
             "brand": True,
             "signout": True,
+            "theme": False,
         }
 
     def test_the_workers_answer_is_still_exactly_authorized_true(self):

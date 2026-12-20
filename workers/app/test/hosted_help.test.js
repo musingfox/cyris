@@ -10,6 +10,7 @@ import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
+import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
@@ -60,13 +61,14 @@ describe("/help", () => {
     expect((await call("/help", { host: "ops.cyris.example" })).status).toBe(404);
   });
 
-  it("runs no script and allows only its own style, as the legal pages", async () => {
+  it("runs no script but the theme's and allows only its own style, as the legal pages", async () => {
     const response = await call("/help");
-    const html = await response.text();
+    const html = (await response.text()).replace(BUILT.theme_script.html, "");
     const style = /<style>(.*?)<\/style>/s.exec(html)[1];
 
     expect(response.headers.get("Content-Security-Policy").split("; ")).toEqual([
       "default-src 'none'",
+      `script-src '${BUILT.theme_script.hash}'`,
       `style-src 'sha256-${createHash("sha256").update(style).digest("base64")}'`,
       "form-action 'none'",
       "base-uri 'none'",

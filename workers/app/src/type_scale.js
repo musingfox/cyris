@@ -21,13 +21,23 @@ export const typeScaleStyle = (scale) => `<style>html:root{--type-scale:${scale}
 
 const SQL = "SELECT value FROM settings WHERE key = ?";
 
-export function createTypeScale({
+export const createTypeScale = (options) =>
+  createSettingRead({ ...options, key: KEY, valid: (value) => TYPE_SCALES.includes(value), fallback: FALLBACK, what: "type size" });
+
+// One setting a page view reads, as the type size is read: the row of `key`, its value when
+// `valid` takes it, else `fallback`; `what` names it in a warning. theme.js reads the reader's
+// theme this way (ADR-0114).
+export function createSettingRead({
   env,
   fetchImpl,
   now = Date.now,
   ttlMs = 60000,
   timeoutMs = 1000,
   read: readRows,
+  key,
+  valid,
+  fallback,
+  what,
 }) {
   // The stored row over REST, or null when there is none to read.
   async function restRow() {
@@ -38,12 +48,12 @@ export function createTypeScale({
     const response = await fetchImpl(`${ACCOUNTS_API}/${account}/d1/database/${database}/query`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ sql: SQL, params: [KEY] }),
+      body: JSON.stringify({ sql: SQL, params: [key] }),
       signal: AbortSignal.timeout(timeoutMs),
     });
     // The status only: an error body or message may echo the request.
     if (!response.ok) {
-      console.warn("type size read failed:", response.status);
+      console.warn(`${what} read failed:`, response.status);
       return null;
     }
     const data = await response.json();
@@ -52,13 +62,13 @@ export function createTypeScale({
 
   async function read() {
     try {
-      const row = readRows ? (await readRows(SQL, [KEY], "type size"))?.[0] : await restRow();
-      if (!row) return FALLBACK;
+      const row = readRows ? (await readRows(SQL, [key], what))?.[0] : await restRow();
+      if (!row) return fallback;
       const value = JSON.parse(row.value);
-      return TYPE_SCALES.includes(value) ? value : FALLBACK;
+      return valid(value) ? value : fallback;
     } catch {
-      console.warn("type size read failed");
-      return FALLBACK;
+      console.warn(`${what} read failed`);
+      return fallback;
     }
   }
 

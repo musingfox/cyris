@@ -2,8 +2,12 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { env } from "cloudflare:workers";
 import EN from "../../../src/cyris/locales/en.json" with { type: "json" };
 import worker from "../src/hosted.js";
+import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
+
+// The head script every page carries (ADR-0114), as a pattern: its hash holds "+" and "/".
+const THEME_HASH = BUILT.theme_script.hash.replace(/[+/]/g, "\\$&");
 
 // The bot check in front of the email sign-in form (Cloudflare Turnstile): hosted.js over the real
 // registry, Siteverify faked at the one fetch the Worker makes to it. Any other URL throws.
@@ -104,7 +108,7 @@ describe("with the check off", () => {
       expect(html).not.toContain("cf-turnstile");
       expect(html).not.toContain("challenges.cloudflare.com");
       expect(policy(response)).not.toContain("challenges.cloudflare.com");
-      expect(directive(response, "script-src")).toMatch(/^script-src 'sha256-[^']+'$/);
+      expect(directive(response, "script-src")).toMatch(new RegExp(`^script-src '${THEME_HASH}' 'sha256-[^']+'$`));
       expect(directive(response, "frame-src")).toBeUndefined();
     }
     const sent = await askFor();
@@ -127,7 +131,7 @@ describe("with the check on", () => {
     expect(html).toContain(`<script src="${CHALLENGES}/turnstile/v0/api.js" async defer></script>`);
     const form = html.slice(html.indexOf('<form method="post" action="/login"'), html.indexOf("</form>"));
     expect(form).toContain(widget);
-    expect(directive(response, "script-src")).toMatch(new RegExp(`^script-src 'sha256-[^']+' ${CHALLENGES}$`));
+    expect(directive(response, "script-src")).toMatch(new RegExp(`^script-src '${THEME_HASH}' 'sha256-[^']+' ${CHALLENGES}$`));
     expect(directive(response, "frame-src")).toBe(`frame-src ${CHALLENGES}`);
     expect(directive(response, "default-src")).toBe("default-src 'none'");
   });

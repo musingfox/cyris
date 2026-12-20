@@ -38,7 +38,7 @@ from css_rules import (
 import cyris.entrypoints
 from cyris.adapters.output.email_digest import PALETTES, render_digest_email, tokens
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
-from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter
+from cyris.adapters.output.html_digest import FAVICON, HtmlDigestWriter, theme_script
 from cyris.domain.interest_graph import InterestEdge, InterestGraph, InterestNode
 from cyris.domain.models import DigestContent
 from cyris.entrypoints.triage_server import (
@@ -2644,7 +2644,7 @@ async def test_the_local_server_authorizes_votes() -> None:
     app.freeze()
     request = make_mocked_request("GET", "/api/vote", headers={"Host": "127.0.0.1"}, app=app)
     probe = await app._handle(request)
-    assert json.loads(probe.text) == {"authorized": True}
+    assert json.loads(probe.text) == {"authorized": True, "theme": "system"}
 
 
 @pytest.mark.parametrize(
@@ -2851,3 +2851,29 @@ def test_no_page_draws_a_grid_behind_it(source: str) -> None:
 def test_the_briefs_rows_number_themselves_without_padding() -> None:
     digest = receipt_fixtures()[1]
     assert re.findall(r'<span class="idx">([^<]*)</span>', digest)[:2] == ["1", "2"]
+
+
+# Every page a reader opens, which sets the reader's theme before it is first drawn (ADR-0114).
+THEMED_PAGES = ["index", "digest", "raw", "settings", "labels", "onboarding", "interest"]
+_FIRST_STYLE = re.compile(r'<style\b|<link rel="stylesheet"')
+
+
+@pytest.mark.parametrize("page", THEMED_PAGES)
+def test_each_page_sets_the_theme_in_its_head_before_any_style(page: str) -> None:
+    html = _source(page)
+    script = html.index(theme_script())
+
+    assert html.count(theme_script()) == 1
+    assert script < _FIRST_STYLE.search(html).start()
+    assert script < html.index("</head>")
+
+
+def test_the_settings_page_offers_system_and_each_palette_with_its_swatch() -> None:
+    html = _source("settings")
+    group = re.search(
+        r'<div class="choices" id="themes" role="radiogroup"[^>]*>(.*?)</div>', html, re.S
+    )[1]
+
+    radios = re.findall(r'<input type="radio" name="theme" value="([\w-]+)">', group)
+    swatches = re.findall(r'<span class="swatch" data-palette="([\w-]+)"></span>', group)
+    assert radios == swatches == ["system", *PALETTES]

@@ -766,7 +766,7 @@ describe("the day's cap on a tenant's page readings", () => {
       tenant: "alpha",
       rest: "/",
       db,
-      deps: { typeScale: { current: async () => 1 }, injectStyle: (response) => response },
+      deps: { typeScale: { current: async () => 1 }, theme: { current: async () => "system" }, injectStyle: (response) => response, markTheme: (response) => response },
       voteToken: async () => "token-1",
     });
 

@@ -159,6 +159,7 @@ _VALUES = {
     "digest.filter_snippet_length": 500,
     "digest.output_language": "ja",
     "interface.language": "",
+    "interface.theme": "system",
     "digest.style_prompt": "",
     "digest.type_scale": 1,
     "digest.rank_by_preference": False,

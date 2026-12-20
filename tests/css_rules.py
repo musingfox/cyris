@@ -17,7 +17,7 @@ from pathlib import Path
 
 from jinja2 import Environment, nodes
 
-from cyris.adapters.output.html_digest import HtmlDigestWriter
+from cyris.adapters.output.html_digest import PALETTES, HtmlDigestWriter
 from cyris.domain.models import (
     ArticleState,
     DigestContent,
@@ -66,6 +66,14 @@ PALETTE_RULES = (
     ("light-1", ':root[data-theme="light-1"]'),
     ("light-2", ':root[data-theme="light-2"]'),
     ("light-1", "@media (prefers-color-scheme: light) | :root:not([data-theme])"),
+)
+
+# The settings page's Theme swatches, keyed as parse_style_block keys them: each draws its palette's
+# own `bg` and `accent` whatever palette the page is in, and System dark-1's and light-1's beside
+# each other, so they write those palettes.json values and no other colour.
+SWATCH_RULES = frozenset(f'.swatch[data-palette="{name}"]' for name in ("system", *PALETTES))
+_SWATCH_COLOURS = frozenset(
+    colours[token].lower() for colours in PALETTES.values() for token in ("bg", "accent")
 )
 
 # The section 4 components `_components.css.j2` defines, keyed as parse_style_block
@@ -382,7 +390,8 @@ def canonical_colour(literal: str) -> str:
 
 
 def colour_literals(css_source: str) -> list[str]:
-    """Return every colour literal outside the palette rules that ``COLOUR_EXCEPTIONS`` lacks.
+    """Return every colour literal outside the palette rules that ``COLOUR_EXCEPTIONS`` lacks; a
+    Theme swatch's rule may also write the palettes' own ``bg`` and ``accent``.
 
     Declaration values are scanned in canonical form, so ``rgba(198, 255, 61,
     0.45)`` and ``rgba(198,255,61,.45)`` are one literal.
@@ -392,9 +401,10 @@ def colour_literals(css_source: str) -> list[str]:
     for key, declarations in _rules(css_source).items():
         if key in palettes:
             continue
+        allowed = COLOUR_EXCEPTIONS | (_SWATCH_COLOURS if key in SWATCH_RULES else frozenset())
         for declaration in declarations:
             for literal in _COLOUR.findall(declaration.split(":", 1)[1]):
-                if (colour := canonical_colour(literal)) not in COLOUR_EXCEPTIONS:
+                if (colour := canonical_colour(literal)) not in allowed:
                     found.append(colour)
     return found
 

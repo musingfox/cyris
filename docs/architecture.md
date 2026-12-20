@@ -558,7 +558,7 @@ What each of these choices costs to host is `docs/hosting-and-cost.md`.
 | **A · Baked defaults** | code | a release | nobody at runtime |
 | **B · Deployment identity** | `cyris.toml`; the environment (`CYRIS_<TABLE>_<KEY>`) fills a key the file leaves absent or empty | an env change or a redeploy | the deploy flow |
 | **C · Secrets** | environment / `.env` / Worker secrets | an env change | the operator, once |
-| **D · Runtime-mutable** | **D1 `settings`**, or the same table in a `sqlite` install's file | a write, effective next run (the type size: within a minute) | the reader, in the UI |
+| **D · Runtime-mutable** | **D1 `settings`**, or the same table in a `sqlite` install's file | a write, effective next run (the type size and the theme: within a minute) | the reader, in the UI |
 
 ### Where each grade is listed
 <!-- covers: src/cyris/config.py, workers/app/src/index.js, workers/app/src/router.js, src/cyris/settings_fields.json, .env.example, src/cyris/diagnostics/config_show.py, src/cyris/diagnostics/doctor.py -->
@@ -748,9 +748,13 @@ each backend has exactly one home, with nothing overlaid:
   hosted Worker answers the same contract over a tenant's own object
   ([ADR-0043](decisions/0043-one-settings-page-an-edition-locks-a-key.md)).
 
-One key is also read outside a run: the app Worker reads `digest.type_scale` to size every page it
-serves, and there a missing or invalid row, or any failed read, means 1 rather than an error — a
-page view is not a run and must never fail on a setting.
+Two keys are also read outside a run, and there a missing or invalid row, or any failed read, means
+the default rather than an error — a page view is not a run and must never fail on a setting. The
+app Worker reads `digest.type_scale` to size every page it serves (1 by default). `interface.theme`,
+the reader's palette ([ADR-0114](decisions/0114-the-reader-picks-a-theme-kept-with-the-settings-and-cached-per-browser.md)),
+is answered by `GET /api/vote` (`TriageServer` locally, `workers/app/src/theme.js` on the app
+Worker) and by `GET /api/settings`, and marked on a hosted tenant's page as `data-theme-saved`
+(`workers/app/src/hosted_site.js`); "system" by default.
 
 `cyris sources push` replaces the `sources` table with the file, except the reader's decisions: a
 row that holds a newsletter source's review stays
@@ -1066,7 +1070,8 @@ routes are `entrypoints/triage_server.py`'s, and the first issue's key is `first
 attaches the promote Worker's vote bearer server-side, so no page carries it
 ([ADR-0072](decisions/0072-a-published-promote-token-is-rotated.md)). How the reader's
 type size reaches every page:
-[ADR-0013](decisions/0013-reader-type-size-is-injected-by-the-worker.md).
+[ADR-0013](decisions/0013-reader-type-size-is-injected-by-the-worker.md); how the reader's theme does:
+[ADR-0114](decisions/0114-the-reader-picks-a-theme-kept-with-the-settings-and-cached-per-browser.md).
 
 **The marketing website is a second Pages project, outside the pipeline.** `website/` is published
 to `cyris-site` by hand and shares nothing with the digest project, because either publisher would

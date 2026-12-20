@@ -21,6 +21,7 @@ function makeDeps({
   fetchThrow = false,
   fetchHeaders = {},
   scale = 1,
+  savedTheme = "system",
   containerResponse = () => new Response("container", { status: 200 }),
   timeZone = "Asia/Taipei",
   now = new Date("2026-10-20T02:30:00Z"),
@@ -58,6 +59,16 @@ function makeDeps({
     });
   };
   fetchImpl.calls = [];
+
+  const theme = {
+    forgets: 0,
+    async current() {
+      return savedTheme;
+    },
+    forget() {
+      theme.forgets += 1;
+    },
+  };
 
   const typeScale = {
     reads: 0,
@@ -102,6 +113,7 @@ function makeDeps({
     probeGemini,
     fetchImpl,
     typeScale,
+    theme,
     injectStyle,
   };
 }
@@ -567,7 +579,13 @@ describe("VoteProbeReflectsJwtOffAccessHost", () => {
     const jwt = await accessJwt();
     const resp = await handleRequest(request("GET", "/api/vote", { jwt }), env(), makeDeps());
     expect(resp.status).toBe(200);
-    expect(await resp.json()).toEqual({ authorized: true });
+    expect(await resp.json()).toEqual({ authorized: true, theme: "system" });
+  });
+
+  it("GET /api/vote answers the reader's saved theme, which the page's head script caches", async () => {
+    const jwt = await accessJwt();
+    const resp = await handleRequest(request("GET", "/api/vote", { jwt }), env(), makeDeps({ savedTheme: "light-2" }));
+    expect(await resp.json()).toEqual({ authorized: true, theme: "light-2" });
   });
 
   it("HEAD /api/vote with no JWT is 403", async () => {
@@ -820,6 +838,24 @@ describe("ScaledHtmlDropsValidators", () => {
     const upstream = upstreamRequest(deps);
     expect([...upstream.headers].filter(([, value]) => value.includes("tok-SECRET"))).toEqual([]);
     expect(upstream.headers.get("Authorization")).toBeNull();
+  });
+});
+
+describe("SettingsSaveForgetsTheTheme", () => {
+  it("forgets the theme when a values save lands, so the next probe answers the new one", async () => {
+    const deps = makeDeps({ containerResponse: containerAnswering("application/json") });
+
+    await handleRequest(request("POST", "/api/settings/values", { jwt: await accessJwt(), body: { values: {} } }), env(), deps);
+
+    expect(deps.theme.forgets).toBe(1);
+  });
+
+  it("keeps it when the save is refused", async () => {
+    const deps = makeDeps({ containerResponse: containerAnswering("application/json", 400) });
+
+    await handleRequest(request("POST", "/api/settings/values", { jwt: await accessJwt(), body: { values: {} } }), env(), deps);
+
+    expect(deps.theme.forgets).toBe(0);
   });
 });
 
@@ -1529,7 +1565,7 @@ describe("AccessGate", () => {
 
     const probe = await handleRequest(request("GET", "/api/vote", { jwt }), env(), deps);
     expect(probe.status).toBe(200);
-    expect(await probe.json()).toEqual({ authorized: true });
+    expect(await probe.json()).toEqual({ authorized: true, theme: "system" });
 
     const put = await handleRequest(request("PUT", "/api/vote", { jwt }), env(), deps);
     expect(put.status).toBe(405);

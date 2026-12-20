@@ -263,7 +263,7 @@ class TestWhoMayVote:
         probe = await _send(server, "GET")
 
         assert response.status == 405
-        assert json.loads(probe.text) == {"authorized": True, "votes": False}
+        assert json.loads(probe.text) == {"authorized": True, "votes": False, "theme": "system"}
         assert _row(path, STORED)["triaged_at"] is None
 
     async def test_a_server_on_d1_answers_that_it_takes_no_vote(self, db):
@@ -277,14 +277,18 @@ class TestWhoMayVote:
         probe = await _send(server, "GET")
 
         assert response.status == 405
-        assert json.loads(probe.text) == {"authorized": True, "votes": False}
+        assert json.loads(probe.text) == {"authorized": True, "votes": False, "theme": "system"}
         assert _row(path, STORED)["triaged_at"] is None
 
     async def test_a_server_with_no_store_answers_that_it_takes_no_vote(self):
         server = TriageServer(store_is_local=True)
 
         assert (await _vote(server, STORED, "up")).status == 405
-        assert json.loads((await _send(server, "GET")).text) == {"authorized": True, "votes": False}
+        assert json.loads((await _send(server, "GET")).text) == {
+            "authorized": True,
+            "votes": False,
+            "theme": "system",
+        }
 
     async def test_a_failed_write_answers_500_naming_it(self, db):
         client, path = db

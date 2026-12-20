@@ -217,7 +217,12 @@ const { serveTenantPage } = await import("./src/hosted_pages.js");
 const { SESSION_COOKIE } = await import("./src/hosted_session.js");
 const row = { path: process.env.PAGE_PATH, body: await Bun.file(process.env.PAGE_FILE).text() };
 const db = { query: async () => ({ rows: [row] }) };
-const site = { typeScale: { current: async () => 1 }, injectStyle: (response) => response };
+const site = {
+  typeScale: { current: async () => 1 },
+  theme: { current: async () => "system" },
+  injectStyle: (response) => response,
+  markTheme: (response) => response,
+};
 const deps = {
   session: async () => ({ tenant_id: "alpha", status: "active", email: "ana@example.com" }),
   voteToken: async () => "vote-token",

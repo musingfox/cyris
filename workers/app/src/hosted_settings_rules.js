@@ -13,6 +13,7 @@ import FIELDS from "../../../src/cyris/settings_fields.json";
 import POLICY from "./hosted_settings_policy.json";
 import { LANES, SCHEDULE_KEY, TIMEZONE_KEY } from "./hosted_seed.js";
 import { HOSTED_TIMES, digestHours } from "./schedule.js";
+import { THEMES } from "./theme.js";
 
 // The sources a tenant reads from: every row but a stopped one (ADR-0050).
 export const COUNTED_SOURCES =
@@ -68,6 +69,8 @@ const RULES = new Map([
   ["digest.style_prompt", text],
   ["digest.type_scale", typeScale],
   ["interface.language", interfaceLanguage],
+  // `InterfaceConfig.theme` in config.py: "system" or a palette's name (ADR-0114).
+  ["interface.theme", (value) => (THEMES.includes(value) ? null : { reason: "theme" })],
   ["digest.max_articles_per_digest", whole(1, POLICY.max_articles_per_digest)],
   ["general.digest_window_hours", whole(1, 168)],
   ["digest.rank_by_preference", onOff],

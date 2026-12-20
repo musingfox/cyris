@@ -15,7 +15,8 @@
   "general.ingest_window_days": 8,
   "llm_provider.reasoning_effort": "default",
   "notify.own_addresses": "",
-  "interface.language": ""
+  "interface.language": "",
+  "interface.theme": "system"
  },
  "gmail_mail": {
   "sender": "forwarding-noreply@google.com",
