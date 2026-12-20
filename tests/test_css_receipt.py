@@ -87,10 +87,13 @@ def test_a_value_spanning_lines_normalizes_to_single_spaces():
 
 def test_the_real_digest_multi_line_values_normalize_to_single_spaces():
     _, digest_html, _ = receipt_fixtures()
-    declarations = parse_style_block(digest_html)["body"]
-    background = next(d for d in declarations if d.startswith("background-image:"))
-    assert "\n" not in background
-    assert "  " not in background
+    rules = parse_style_block(digest_html)
+    items = (
+        "@media (hover: hover) and (pointer: fine) | .featured-item, .news-cluster, .headline-item"
+    )
+    transition = next(d for d in rules[items] if d.startswith("transition:"))
+    assert "\n" not in transition
+    assert "  " not in transition
 
 
 def test_a_semicolon_inside_parentheses_does_not_split_a_declaration():
@@ -346,7 +349,7 @@ def test_a_real_snapshot_pair_compares_clean_and_catches_a_planted_change(tmp_pa
 
     rules_path = tmp_path / "after" / "rules.json"
     rules = json.loads(rules_path.read_text())
-    rules["digest"]["body"] = [d for d in rules["digest"]["body"] if "background-size" not in d]
+    rules["digest"]["body"] = [d for d in rules["digest"]["body"] if "font-family" not in d]
     rules_path.write_text(json.dumps(rules), encoding="utf-8")
     assert compare(tmp_path / "before", tmp_path / "after", None) == 1
 

@@ -38,7 +38,7 @@ REPO = Path(__file__).resolve().parents[1]
 COLOUR_EXCEPTIONS = frozenset(
     {
         "rgba(7,7,10,.88)",  # the site bar's translucent background
-        "#d4ff66",  # the primary button's dark hover background
+        "#caed8b",  # the primary button's dark hover background
         "rgba(0,0,0,.55)",  # the landing page's card shadows, darker than --bg
         "#131314",  # the Google button's fill (Google's branding guidelines, Dark style)
         "#8e918f",  # the Google button's 1px stroke
@@ -147,7 +147,9 @@ COMPONENT_SELECTORS = frozenset(
         ".site-bar-inner",
         ".brand",
         ".brand-mark",
-        ".brand:hover .brand-mark",
+        ".brand-mark .plate",
+        ".brand-mark .iris",
+        ".brand:hover .brand-mark .iris",
         ".brand-name",
         ".site-nav",
         ".site-nav a",

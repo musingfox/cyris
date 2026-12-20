@@ -13,12 +13,12 @@
     --text: #ebebf2;
     --text-dim: #8a8aa0;
     --text-faint: #62627a;
-    --accent: #c6ff3d;
-    --accent-dim: #8aa829;
+    --accent: #bfe47a;
+    --accent-dim: #8ca560;
     --warn: #ff5b8a;
-    --accent-tint: rgba(198, 255, 61, 0.07);
+    --accent-tint: rgba(191, 228, 122, 0.07);
     --warn-tint: rgba(255, 91, 138, 0.12);
-    --grid: rgba(198, 255, 61, 0.035);
+    --grid: rgba(191, 228, 122, 0.035);
     --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px;
     --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px; --s-20: 80px;
     --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
@@ -51,7 +51,7 @@
 .btn { display: inline-flex; align-items: center; gap: var(--s-2); height: 46px; padding: 0 var(--s-6); border: 1px solid transparent; border-radius: var(--r-tag); font-family: var(--font-sans); font-size: calc(13px * var(--type-scale)); font-weight: 500; line-height: 1; letter-spacing: 0; text-transform: none; text-decoration: none; cursor: pointer; transition: color var(--t-fast), background-color var(--t-fast), border-color var(--t-fast), opacity var(--t-fast); }
 .btn.sm { height: 34px; padding: 0 var(--s-3); }
 .btn.primary { background: var(--accent); color: var(--bg); font-weight: 600; }
-.btn.primary:where(:not(:disabled)):hover { background: #d4ff66; }
+.btn.primary:where(:not(:disabled)):hover { background: #caed8b; }
 .btn.secondary { background: color-mix(in srgb, var(--surface-2) 75%, transparent); border-color: var(--border-strong); color: var(--text-dim); }
 .btn.secondary:where(:not(:disabled)):hover { color: var(--text); }
 .btn.danger { background: transparent; border-color: var(--warn); color: var(--warn); }
@@ -138,8 +138,10 @@ html[lang^="zh"] .heading { letter-spacing: -.01em; }
 .site-bar { position: sticky; top: 0; z-index: 10; height: var(--bar-h); background: rgba(7, 7, 10, .88); backdrop-filter: blur(24px) saturate(180%); -webkit-backdrop-filter: blur(24px) saturate(180%); border-bottom: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent); }
 .site-bar-inner { height: 100%; max-width: 1240px; margin: 0 auto; padding: 0 var(--s-4); display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
 .brand { display: flex; align-items: center; gap: var(--s-3); text-decoration: none; }
-.brand-mark { width: 20px; height: 20px; flex: 0 0 auto; fill: var(--accent); transition: transform .5s cubic-bezier(.2, .7, .2, 1); }
-.brand:hover .brand-mark { transform: rotate(30deg); }
+.brand-mark { width: 20px; height: 20px; flex: 0 0 auto; fill: var(--accent); }
+.brand-mark .plate { fill: var(--surface); stroke: var(--border-strong); }
+.brand-mark .iris { transform-box: fill-box; transform-origin: center; transition: transform .5s cubic-bezier(.2, .7, .2, 1); }
+.brand:hover .brand-mark .iris { transform: rotate(30deg); }
 .brand-name { font-family: var(--font-sans); font-size: calc(14px * var(--type-scale)); font-weight: 600; letter-spacing: -.01em; line-height: 1; }
 .site-nav { display: flex; gap: var(--s-5); }
 .site-nav a { font-family: var(--font-sans); font-size: calc(13px * var(--type-scale)); font-weight: 500; letter-spacing: 0; line-height: 1.5; text-transform: none; text-decoration: none; padding: var(--s-1) 0; transition: color var(--t-fast); }
@@ -170,14 +172,5 @@ body {
   font-family: var(--font-sans);
   font-feature-settings: "ss01", "ss02", "cv11";
   background: var(--bg);
-  /* The digest's grid. This surface dropped `background-attachment: fixed`
-     first — iOS Safari treats it inconsistently on a touch surface — and the
-     digest templates followed on 2026-08-30 for the reason that generalises:
-     a fixed-attachment gradient cannot be composited, so every scroll frame
-     repaints the whole viewport. The two now agree. */
-  background-image:
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 32px 32px, 32px 32px;
   color: var(--text);
 }

@@ -26,9 +26,9 @@
     --bg: #07070a; --bg-elev: #0d0d12; --surface: #11111a; --surface-2: #161622;
     --border: #1f1f2e; --border-strong: #2a2a40;
     --text: #ebebf2; --text-dim: #8a8aa0; --text-faint: #62627a;
-    --accent: #c6ff3d; --accent-dim: #8aa829; --warn: #ff5b8a;
-    --accent-tint: rgba(198,255,61,.07); --warn-tint: rgba(255,91,138,.12);
-    --grid: rgba(198,255,61,.035);
+    --accent: #bfe47a; --accent-dim: #8ca560; --warn: #ff5b8a;
+    --accent-tint: rgba(191,228,122,.07); --warn-tint: rgba(255,91,138,.12);
+    --grid: rgba(191,228,122,.035);
     --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px;
     --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px; --s-20: 80px;
     --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
@@ -40,7 +40,7 @@
     --t-fast: 150ms ease-out;
     --t-opening-overload: 1.5s; --t-opening-calm: 2.4s;
     --bar-h: 60px; --measure: 640px; --measure-wide: 760px;
-    --iris: #c6ff3d; --iris-plate: #07070a;
+    --iris: #bfe47a; --iris-plate: #11111a; --iris-rim: #2a2a40;
 }
 :root[data-theme="light"] {
     color-scheme: light;
@@ -50,9 +50,8 @@
     --accent: #436600; --accent-dim: #5f7c20; --accent-hover: #365400; --accent-tint: rgba(67,102,0,.08);
     --warn: #b52d59; --warn-tint: rgba(181,45,89,.1); --grid: rgba(67,102,0,.06);
 }
-/* The iris is 1.08:1 on the light --bg, so in light it sits on favicon.svg's plate. */
-.plate { display: none; fill: var(--iris-plate); }
-:root[data-theme="light"] .plate { display: block; }
+/* The mark keeps its plate in both themes, so one mark reads on every background (ui-language.md §2). */
+.plate { fill: var(--iris-plate); stroke: var(--iris-rim); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { scroll-padding-top: var(--bar-h); scroll-behavior: smooth; }
@@ -74,8 +73,9 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .nav-inner, .nav-links, .brand { display: flex; align-items: center; }
 .nav-inner { height: 100%; justify-content: space-between; gap: var(--s-4); }
 .brand { gap: var(--s-3); text-decoration: none; font: 600 calc(14px * var(--type-scale))/1 var(--font-sans); letter-spacing: -.01em; }
-.brand-mark { width: 20px; height: 20px; display: block; flex: 0 0 auto; fill: var(--iris); transition: transform .5s cubic-bezier(.2,.7,.2,1); }
-.brand:hover .brand-mark { transform: rotate(30deg); }
+.brand-mark { width: 20px; height: 20px; display: block; flex: 0 0 auto; fill: var(--iris); }
+.brand-mark .iris { transform-box: fill-box; transform-origin: center; transition: transform .5s cubic-bezier(.2,.7,.2,1); }
+.brand:hover .brand-mark .iris { transform: rotate(30deg); }
 .nav-links { gap: var(--s-5); }
 .nav-links a { position: relative; padding: var(--s-1) 0; color: var(--text-dim); text-decoration: none; font-family: var(--font-sans); font-size: calc(13px * var(--type-scale)); font-weight: 500; letter-spacing: 0; text-transform: none; transition: color var(--t-fast); }
 .nav-links a:hover, .nav-links a.current { color: var(--text); }
@@ -88,7 +88,7 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .theme-toggle .icon-moon, .theme-toggle[data-theme="light"] .icon-sun { display: none; }
 .theme-toggle[data-theme="light"] .icon-moon { display: block; }
 .nav-links .nav-app { display: inline-flex; align-items: center; height: 42px; padding: 0 var(--s-5); border: 1px solid var(--accent); border-radius: var(--r-tag); background: var(--accent); color: var(--bg); font-weight: 600; white-space: nowrap; }
-.nav-links .nav-app:hover { background: #d4ff66; color: var(--bg); }
+.nav-links .nav-app:hover { background: #caed8b; color: var(--bg); }
 :root[data-theme="light"] .nav-links .nav-app:hover { background: var(--accent-hover); }
 .language-toggle:hover, .theme-toggle:hover, .icon-link:hover { color: var(--text); border-color: var(--accent); }
 .btn:where(:not(:disabled)):active, .language-toggle:active, .theme-toggle:active, .icon-link:active, .dock-btn:active { opacity: .7; }
@@ -107,7 +107,7 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 }
 .hero-inner { position: relative; z-index: 2; max-width: 920px; display: grid; justify-items: center; gap: var(--s-6); }
 .hero-mark { display: inline-flex; align-items: center; gap: var(--s-3); padding: 6px var(--s-4); border: 1px solid color-mix(in srgb, var(--border-strong) 80%, transparent); border-radius: var(--r-tag); background: color-mix(in srgb, var(--bg-elev) 75%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
-.hero-iris { width: 28px; height: 28px; fill: var(--iris); filter: drop-shadow(0 0 14px color-mix(in srgb, var(--accent) 45%, transparent)); }
+.hero-iris { width: 28px; height: 28px; fill: var(--iris); }
 .hero-word { font: 600 calc(13px * var(--type-scale))/1 var(--font-sans); color: var(--text); }
 .hero h1 { font: 600 calc(clamp(44px, 6.4vw, 84px) * var(--type-scale))/1.03 var(--font-sans); letter-spacing: -.038em; text-wrap: balance; color: var(--text); }
 html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
@@ -178,7 +178,7 @@ html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015
 .editions-foot .btn span { display: inline-block; width: 1em; text-align: center; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); text-decoration: none; font: 500 calc(13px * var(--type-scale))/1 var(--font-sans); height: 46px; padding: 0 var(--s-6); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
-.btn.primary:hover { background: #d4ff66; }
+.btn.primary:hover { background: #caed8b; }
 .btn.secondary { background: color-mix(in srgb, var(--surface-2) 75%, transparent); border-color: var(--border-strong); color: var(--text-dim); }
 .btn.secondary:where(:not(:disabled)):hover { color: var(--text); }
 .btn:disabled { opacity: .4; cursor: default; box-shadow: none; }
@@ -237,16 +237,12 @@ footer a:hover { color: var(--accent); }
 /* Light is its own page, not the dark one inverted (owner, 2026-12-02): paper (--bg) with cards a
    step lighter (--bg-elev) and wells a step darker (--surface), parted by hairlines rather than the
    dark page's shadows and glows (ui-language.md §1 principle 2). The dark lime carries text and
-   actions; the iris keeps #c6ff3d on its dark plate; the hero's light comes from the --grid squares
-   and a lime wash, with no pink. */
+   actions; the iris keeps #bfe47a on its plate; the hero's light comes from a lime wash, with no
+   pink. */
 :root[data-theme="light"] nav { background: color-mix(in srgb, var(--bg) 86%, transparent); border-bottom-color: var(--border); }
 :root[data-theme="light"] .hero { background: radial-gradient(70% 60% at 50% 38%, var(--bg-elev), var(--bg) 78%); }
-:root[data-theme="light"] .hero::before { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 48px 48px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 48px 48px;
-  -webkit-mask-image: radial-gradient(60% 55% at 50% 42%, var(--text), transparent); mask-image: radial-gradient(60% 55% at 50% 42%, var(--text), transparent); }
 :root[data-theme="light"] .hero-aurora { background: radial-gradient(40% 32% at 50% 36%, var(--accent-tint), transparent 72%); filter: blur(28px); }
 :root[data-theme="light"] .hero-mark { background: var(--bg-elev); border-color: var(--border-strong); }
-:root[data-theme="light"] .hero-iris { filter: none; }
 :root[data-theme="light"] .hero h1 { background: none; color: var(--text); }
 :root[data-theme="light"] .say { text-shadow: none; }
 :root[data-theme="light"] .story-stage { background: radial-gradient(75% 65% at 50% 50%, var(--bg-elev), var(--bg)); }
@@ -302,7 +298,7 @@ footer a:hover { color: var(--accent); }
 <a class="skip" href="#main" data-zh="跳至內容">Skip to content</a>
 <nav aria-label="Main navigation" data-zh-label="主選單">
     <div class="wrap nav-inner">
-        <a class="brand" href="#top" aria-label="Cyris home" data-zh-label="Cyris 首頁"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span>Cyris</span></a>
+        <a class="brand" href="#top" aria-label="Cyris home" data-zh-label="Cyris 首頁"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span>Cyris</span></a>
         <div class="nav-links">
             <a href="#story" data-zh="運作方式">How it works</a>
             <a href="#ways" data-zh="使用方式">Ways to use it</a>
@@ -321,7 +317,7 @@ footer a:hover { color: var(--accent); }
     <div class="hero-aurora" aria-hidden="true"></div>
     <div class="hero-inner">
         <div class="hero-mark" aria-hidden="true">
-            <svg class="hero-iris" viewBox="0 0 128 128" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>
+            <svg class="hero-iris" viewBox="0 0 128 128" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg>
             <span class="hero-word">Cyris</span>
         </div>
         <h1 data-zh="把注意力放在真正重要的事情">Put your attention on what really matters.</h1>
@@ -500,7 +496,7 @@ footer a:hover { color: var(--accent); }
 </section>
 </main>
 
-<div class="wrap"><footer><span class="footer-brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" width="128" height="128" rx="24"/><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span data-zh="Cyris · 開放原始碼，可自行託管">Cyris · Open source, self-hosted</span></span><span class="footer-links"><a href="#story" data-zh="運作方式">How it works</a><a href="#ways" data-zh="使用方式">Ways to use it</a><a href="#waitlist" data-zh="開始使用">Get started</a><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></span></footer></div>
+<div class="wrap"><footer><span class="footer-brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span data-zh="Cyris · 開放原始碼，可自行託管">Cyris · Open source, self-hosted</span></span><span class="footer-links"><a href="#story" data-zh="運作方式">How it works</a><a href="#ways" data-zh="使用方式">Ways to use it</a><a href="#waitlist" data-zh="開始使用">Get started</a><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></span></footer></div>
 
 <script>
 (() => {
@@ -513,7 +509,7 @@ footer a:hover { color: var(--accent); }
         const clean = hex.replace('#', '');
         const full = clean.length === 3 ? [...clean].map((c) => c + c).join('') : clean;
         const n = parseInt(full, 16);
-        return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [198, 255, 61];
+        return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [191, 228, 122];
     };
     const rgbaStr = (rgb, alpha) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(alpha).toFixed(3)})`;
 
@@ -616,7 +612,7 @@ footer a:hover { color: var(--accent); }
     const END = 5.95;
     let FW = 0, FH = 0, FC = {}, box = { x: 0, y: 0, w: 1, h: 1 };
     const readColours = () => {
-        FC = { accent: hexRgb(token('--accent')), warn: hexRgb(token('--warn')), text: hexRgb(token('--text')), dim: hexRgb(token('--text-dim')), faint: hexRgb(token('--text-faint')), line: hexRgb(token('--border-strong')), card: hexRgb(token('--bg-elev')), iris: hexRgb(token('--iris')), plate: hexRgb(token('--iris-plate')), light: root.dataset.theme === 'light' };
+        FC = { accent: hexRgb(token('--accent')), warn: hexRgb(token('--warn')), text: hexRgb(token('--text')), dim: hexRgb(token('--text-dim')), faint: hexRgb(token('--text-faint')), line: hexRgb(token('--border-strong')), card: hexRgb(token('--bg-elev')), iris: hexRgb(token('--iris')), plate: hexRgb(token('--iris-plate')), rim: hexRgb(token('--iris-rim')), light: root.dataset.theme === 'light' };
     };
     // The drawing's box: under the tallest sentence and above the dock while the stage is pinned, the
     // whole canvas when the canvas follows the sentences (reduced motion).
@@ -848,7 +844,7 @@ footer a:hover { color: var(--accent); }
         if (line) { fx.strokeStyle = rgbaStr(line, alpha); fx.lineWidth = 1; fx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
     }
     const IRIS_PETAL = new Path2D('M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z');
-    // The mark is #c6ff3d in both themes; in light it sits on favicon.svg's dark plate (ui-language.md §2).
+    // The mark is #bfe47a on favicon.svg's plate in both themes, the petals at .72 of it (ui-language.md §2).
     // `adapt` is how far the votes have changed it: its centre opens and a ring of accent settles round
     // it, and stays. `beat` is a vote arriving now: the glow swells and the ring pushes out, then eases back.
     function iris(spin, glow, adapt, beat, arrival) {
@@ -859,7 +855,7 @@ footer a:hover { color: var(--accent); }
         pool.addColorStop(1, rgbaStr(FC.accent, 0));
         fx.fillStyle = pool;
         fx.beginPath(); fx.arc(cx, cy, r * 2.6, 0, Math.PI * 2); fx.fill();
-        const half = FC.light ? r * 64 / 54 : r;
+        const half = r * 64 / 54;
         // `open` leaves a gap at the bottom of a ring, where the mark's name is.
         const ring = (radius, alpha, width, open = 0) => {
             if (alpha <= 0.01) return;
@@ -869,16 +865,17 @@ footer a:hover { color: var(--accent); }
         // The first votes to arrive send one wave out from the mark, open where it passes the name.
         if (arrival > 0 && arrival < 1) ring(half * (1.2 + 1.4 * arrival), 0.8 * (1 - arrival), 2, Math.PI * 0.25);
         ring(half * (1.22 + 0.18 * beat), 0.6 * adapt + 0.3 * beat, 1.5 + beat);
-        if (FC.light) {
-            const c = half * 24 / 64;
+        {
+            const c = half * 28 / 64;
             fx.fillStyle = rgbaStr(FC.plate, 1);
             fx.beginPath();
             fx.moveTo(cx - half + c, cy - half);
             fx.arcTo(cx + half, cy - half, cx + half, cy + half, c); fx.arcTo(cx + half, cy + half, cx - half, cy + half, c);
             fx.arcTo(cx - half, cy + half, cx - half, cy - half, c); fx.arcTo(cx - half, cy - half, cx + half, cy - half, c);
             fx.closePath(); fx.fill();
+            fx.strokeStyle = rgbaStr(FC.rim, 1); fx.lineWidth = half * 4 / 64; fx.stroke();
         }
-        const s = (r / 54) * (1 + 0.05 * beat);
+        const s = (r / 54) * 0.72 * (1 + 0.05 * beat);
         fx.save();
         fx.translate(cx, cy); fx.rotate(spin); fx.scale(s, s); fx.translate(-64, -64);
         fx.fillStyle = rgbaStr(FC.iris, 1);

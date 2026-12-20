@@ -651,7 +651,7 @@ function tellIfLinked(deps, client, added, now) {
 // which the page's policy takes from this site like everything else it loads. The OAuth consent page
 // (hosted_oauth.js) is the same card.
 export const STYLE =
-  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
+  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#bfe47a;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
   "--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
   "--font-sans:system-ui,-apple-system,sans-serif;--font-mono:ui-monospace,monospace}" +
@@ -709,10 +709,10 @@ const PEER_STYLE =
   ".peers .google-button{display:flex;width:100%;justify-content:center}.peers .peer+.google-button{margin-top:12px}" +
   ".peers .claude-button{display:flex;width:100%}.peers .peer+.claude-button,.peers .google-button+.claude-button{margin-top:12px}" +
   // Cyris's ring mark before its words, as each provider's logo is before theirs, at the same size.
-  ".peer-mark{flex:none;width:20px;height:20px;fill:var(--accent)}";
+  ".peer-mark{flex:none;width:20px;height:20px;fill:var(--accent)}.peer-mark .plate{fill:var(--surface);stroke:var(--border-strong)}";
 
 // The shapes of the site bar's mark (_brand_mark.html.j2), which tests/test_ui_spec.py holds them to.
-const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg>';
+const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg>';
 
 // Moves the link's token from the fragment into the form, then drops the fragment from the
 // address bar and the history, so a later visit or a shared screen does not carry it.

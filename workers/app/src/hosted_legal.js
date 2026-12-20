@@ -275,7 +275,7 @@ const PAGES = {
 // (§6 *document*). No web font: the page loads nothing from another site.
 const STYLE = `
 :root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border:#1f1f2e;--border-strong:#2a2a40;
---text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;--accent-tint:rgba(198, 255, 61, 0.07);
+--text:#ebebf2;--text-dim:#8a8aa0;--accent:#bfe47a;--accent-tint:rgba(191, 228, 122, 0.07);
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-12:48px;--s-16:64px;--s-20:80px;
 --font-sans:'Geist', system-ui, -apple-system, sans-serif;--font-mono:'Geist Mono', ui-monospace, monospace;
 --type-scale:1;--r-tag:999px;--r-field:12px;--t-fast:150ms ease-out;--bar-h:60px;--measure:640px}
@@ -284,8 +284,10 @@ body{background:var(--bg);color:var(--text);font-family:var(--font-sans)}
 .site-bar{position:sticky;top:0;z-index:10;height:var(--bar-h);background:rgba(7, 7, 10, .88);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);border-bottom:1px solid color-mix(in srgb, var(--border-strong) 55%, transparent)}
 .site-bar-inner{height:100%;max-width:960px;margin:0 auto;padding:0 var(--s-4);display:flex;align-items:center;justify-content:space-between;gap:var(--s-4)}
 .brand{display:flex;align-items:center;gap:var(--s-3);text-decoration:none;color:var(--text)}
-.brand-mark{width:20px;height:20px;flex:0 0 auto;fill:var(--accent);transition:transform .5s cubic-bezier(.2, .7, .2, 1)}
-.brand:hover .brand-mark{transform:rotate(30deg)}
+.brand-mark{width:20px;height:20px;flex:0 0 auto;fill:var(--accent)}
+.brand-mark .plate{fill:var(--surface);stroke:var(--border-strong)}
+.brand-mark .iris{transform-box:fill-box;transform-origin:center;transition:transform .5s cubic-bezier(.2, .7, .2, 1)}
+.brand:hover .brand-mark .iris{transform:rotate(30deg)}
 .brand-name{font-family:var(--font-sans);font-size:calc(14px * var(--type-scale));font-weight:600;letter-spacing:-.01em;line-height:1}
 .site-nav{display:flex;gap:var(--s-5)}
 .site-nav a{font-family:var(--font-sans);font-size:calc(13px * var(--type-scale));font-weight:500;letter-spacing:0;line-height:1.5;text-transform:none;text-decoration:none;padding:var(--s-1) 0;transition:color var(--t-fast)}
@@ -376,7 +378,7 @@ function render(path, { chromeTag, signedIn, email, address, when }) {
     `<meta name="description" content="${escape(page.description(chrome))}">` +
     `<title>${escape(`${page.title(original)} · ${page.title(translation)}`)}</title><style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +
-    `<a class="brand" href="${signedIn ? ARCHIVE_PAGE : "/login"}"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></svg><span class="brand-name">Cyris</span></a>` +
+    `<a class="brand" href="${signedIn ? ARCHIVE_PAGE : "/login"}"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span class="brand-name">Cyris</span></a>` +
     `<nav class="site-nav" aria-label="${escape(words.nav)}">` +
     nav(HELP_PATH, words.help) +
     nav(PRIVACY_PATH, words.privacy) +
