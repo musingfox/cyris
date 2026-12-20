@@ -33,7 +33,8 @@ def limits() -> dict[str, timedelta]:
 def feed() -> editions.Feed:
     now = datetime.now(UTC)
     return editions.Feed(
-        name="E2E Journey Feed",
+        # The fakes' channel title, which the feed check names a feed by.
+        name="e2e feed",
         url="https://feeds.e2e.test/rss",
         items=tuple(
             {
@@ -61,6 +62,20 @@ def test_first_issue(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
+    """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
+    nothing is saved, and the check every journey ends on fails
+    (docs/spec/e2e-egress-fails-closed.md)."""
+    with edition.new_reader(tmp_path, web=[]) as reader:
+        with pytest.raises(AssertionError, match="/api/onboarding/feed-check"):
+            reader.add_feed(feed)
+        assert reader.sources() == []
+        with pytest.raises(
+            AssertionError, match=r"requests no fake claims: \['GET feeds\.e2e\.test/rss"
+        ):
+            reader.assert_what_the_fakes_received()
+
+
 @given("a reader with no sources")
 def _(reader) -> None:
     assert reader.sources() == []
@@ -68,7 +83,6 @@ def _(reader) -> None:
 
 @when("they add a feed with new articles")
 def _(reader, feed) -> None:
-    # Next milestone: a typed-in feed passes the feed check, which refuses the fakes' hosts.
     reader.add_feed(feed)
 
 
