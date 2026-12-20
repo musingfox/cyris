@@ -6,9 +6,8 @@ its demo settings page, the settings page the same script builds with the tour a
 `tour_pages.render_tour_settings` and the answers `TriageServer` makes for its routes; the hashes of
 each page's inline blocks; the invented Gmail mail the Worker reads with its `mailView`
 (ADR-0098); the invented address the Worker replaces with the reader's own (ADR-0100); and the
-tour's `/static/` files the settings build does not hold. The file is
-committed, and held here to what the script builds now. What the Worker does with it is
-`workers/app/test/hosted_tour.test.js`'s.
+tour's `/static/` files the settings build does not hold. Git does not hold the file (ADR-0115);
+what the Worker does with it is `workers/app/test/hosted_tour.test.js`'s.
 """
 
 import base64
@@ -72,20 +71,6 @@ def _island(html: str, element: str = DATA_ID) -> dict:
 
 def _hash(text: str) -> str:
     return "sha256-" + base64.b64encode(hashlib.sha256(text.encode()).digest()).decode()
-
-
-def test_the_committed_tour_build_is_what_the_build_makes(tmp_path) -> None:
-    """The Worker and vitest import the committed file, never a fresh build, so a template,
-    `static/`, catalog or demo issue change committed without it reaches neither."""
-    out = tmp_path / "built.json"
-
-    assert build_script.main(["--out", str(out)]) == 0
-    fresh = tmp_path / build_script.TOUR_OUT.name
-    assert build_script.TOUR_OUT == ROOT / "workers/app/src/tour.build.json"
-    assert fresh.read_text("utf-8") == build_script.TOUR_OUT.read_text("utf-8"), (
-        f"{build_script.TOUR_OUT.relative_to(ROOT)} is stale: run "
-        "`uv run python scripts/build_shared_settings.py` and commit the files it writes"
-    )
 
 
 def test_every_catalog_has_a_demo_digest_page(tour) -> None:

@@ -4,9 +4,8 @@
 `/static/` files the page loads and the two parts of `GET /api/settings` only the Python side
 answers. Each is held here to what a bare TriageServer serves for the same path, so the hosted
 page is the local page, byte for byte, but for its links to the reader site (`ReaderSiteLinks`,
-ADR-0029) and its Inbox, AI tools and Account categories (ADR-0062, ADR-0067, ADR-0061). The
-built file is
-committed, and held here to what the script builds now. What the Worker does with the file is
+ADR-0029) and its Inbox, AI tools and Account categories (ADR-0062, ADR-0067, ADR-0061). Git does
+not hold the built file (ADR-0115); what the Worker does with it is
 `workers/app/test/hosted_shared_settings.test.js`'s.
 """
 
@@ -345,29 +344,27 @@ def test_no_file_outside_static_is_built() -> None:
         build_script._static("/static/../triage_server.py")
 
 
-def test_the_build_writes_the_module_the_worker_imports(tmp_path) -> None:
-    out = tmp_path / "built.json"
+# A module of the build, as the Worker's sources and its tests import it.
+BUILD_IMPORT = re.compile(r'\bfrom "(?:\./|\.\./src/)([\w.]+\.build\.json)"')
+
+
+def test_the_build_writes_each_module_the_worker_and_its_tests_import(tmp_path) -> None:
+    """Git does not hold the build (ADR-0115), so a module the Worker imports and the build does
+    not write fails here, not at a deploy."""
+    out = tmp_path / build_script.OUT.name
 
     assert build_script.main(["--out", str(out)]) == 0
+    sources = [
+        *(ROOT / "workers/app/src").rglob("*.js"),
+        *(ROOT / "workers/app/test").rglob("*.js"),
+    ]
+    imported = {name for js in sources for name in BUILD_IMPORT.findall(js.read_text("utf-8"))}
+    written = {path.name for path in tmp_path.iterdir()}
+    outs = (build_script.OUT, build_script.FONTS_OUT, build_script.TOUR_OUT)
+    assert imported == written == {path.name for path in outs}
+    assert {path.parent for path in outs} == {ROOT / "workers/app/src"}
     assert json.loads(out.read_text("utf-8"))["pages"].keys() == set(catalogs())
-    assert build_script.OUT == ROOT / "workers/app/src/shared_settings.build.json"
     assert STATIC_DIR.is_dir()
-
-
-def test_the_committed_build_is_what_the_script_builds_now(tmp_path) -> None:
-    """The Worker, vitest and every other test import the committed file, never a fresh build, so
-    a template, `static/` or catalog change committed without it reaches none of them."""
-    out = tmp_path / "built.json"
-
-    assert build_script.main(["--out", str(out)]) == 0
-    for fresh, committed in (
-        (out, build_script.OUT),
-        (tmp_path / build_script.FONTS_OUT.name, build_script.FONTS_OUT),
-    ):
-        assert fresh.read_text("utf-8") == committed.read_text("utf-8"), (
-            f"{committed.relative_to(ROOT)} is stale: run "
-            "`uv run python scripts/build_shared_settings.py` and commit the files it writes"
-        )
 
 
 def test_run_as_a_command_it_answers_with_argparses_usage() -> None:

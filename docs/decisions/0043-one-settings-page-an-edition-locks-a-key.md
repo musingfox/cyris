@@ -6,6 +6,11 @@ decision-makers: ""
 
 # One settings page for every edition; an edition locks a key
 
+> **Superseded in part by [ADR-0115](0115-the-hosted-workers-build-modules-are-built-not-committed.md)
+> (2026-12-20):** `shared_settings.build.json` is no longer committed. `scripts/check.sh` builds it
+> before every run that reads it, so *The build*'s "which is committed" and the committed-file check
+> no longer hold. The rest of this record stands.
+
 > Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the hosted page has a seventh category, Account, which no other edition's page has.
 
 > Amended by [ADR-0047](0047-a-route-refuses-a-change-to-a-locked-key.md) (2026-11-24). A write

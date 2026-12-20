@@ -32,10 +32,6 @@ _ALLOWED: tuple[tuple[str, str], ...] = (
         "workers/app/test/hosted_tick_alerts.test.js",
         "seeds the pre-rename column so one migration step fails",
     ),
-    (
-        "workers/app/src/shared_fonts.build.json",
-        "base64 of the font files; no word is written there",
-    ),
     ("tests/test_no_tier_vocabulary.py", "this guard; its patterns are the words it looks for"),
 )
 

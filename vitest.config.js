@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
@@ -10,6 +11,14 @@ const sqlAsText = {
     if (id.endsWith(".sql")) return { code: `export default ${JSON.stringify(code)};`, map: null };
   },
 };
+
+// The hosted Worker imports these, and git does not hold them (ADR-0115): name the command that
+// builds them rather than fail on an unresolved import.
+for (const name of ["shared_settings", "shared_fonts", "tour"]) {
+  if (!existsSync(new URL(`workers/app/src/${name}.build.json`, import.meta.url))) {
+    throw new Error(`workers/app/src/${name}.build.json is missing: run scripts/check.sh build first`);
+  }
+}
 
 export default defineConfig({
   plugins: [sqlAsText],

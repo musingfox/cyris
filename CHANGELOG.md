@@ -49,6 +49,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **For contributors:** git no longer holds `workers/app/src/shared_settings.build.json`,
+  `shared_fonts.build.json` and `tour.build.json`. `scripts/check.sh`, `just test` and the
+  release's hosted deploy build them first; before running vitest, pytest or a probe any other way,
+  run `scripts/check.sh build` (ADR-0115).
 - In the hosted wizard's import from an AI tool, the Ask screen numbers its steps (open the tool and
   start a new conversation, paste the message, keep this page open), sets a link that opens the
   tool's site with the message copied beside Copy, and shows that it waits. Closed at that screen,

@@ -4,10 +4,11 @@
 The hosted Worker runs no Python, so the pages `TriageServer` renders per request from
 `settings.html.j2` and `onboarding.html.j2` are rendered here, at build time, once per UI
 catalog, and written with every `/static/` file they load into one JSON module the Worker imports:
-`workers/app/src/shared_settings.build.json`. The file is committed, so a deploy, a vitest run and
-a pytest run each read the same one in any order, and a deploy needs no Python;
-`tests/test_build_shared_settings.py` fails when it differs from what this builds, so a change to
-the template, a script under `static/` or a catalog is committed with the file rebuilt from it.
+`workers/app/src/shared_settings.build.json`. Git does not hold the three files this writes: the
+templates, `static/` and the catalogs are their one source, and `scripts/check.sh build` runs this
+before anything reads them, which the gate, `just test`, the release's hosted deploy and
+`scripts/hosted.sh deploy` do (ADR-0115). A vitest or pytest run started by hand reads whatever
+the last build left.
 
 What the file holds, so the Worker serves the page exactly as the local edition does:
 
@@ -26,8 +27,8 @@ What the file holds, so the Worker serves the page exactly as the local edition 
   them.
 * `workers/app/src/shared_fonts.build.json`: each font, and the Google button's G, that a loaded
   stylesheet names, as `files` holds a file but with its body in base64 and `"encoding": "base64"`,
-  in a file of its own because the two faces' base64 would take the first one past the size a
-  commit may hold.
+  in a file of its own, split off while the build was committed and the two faces' base64 would
+  have taken the first one past the size a commit may hold (ADR-0115).
 * `sent_as_shown` and `languages`: the two parts of `GET /api/settings` that only the Python side
   can answer, as `TriageServer` answers them; and `key_env`, the variables each provider's key is
   read from, which the Worker checks against the keys its operator set to answer `configured`.
@@ -39,7 +40,7 @@ What the file holds, so the Worker serves the page exactly as the local edition 
   `mailView` as it serves the settings page (ADR-0098); `inbox_placeholder`, the invented address
   the mail names, which the Worker replaces with the reader's own (ADR-0100); and the `/static/`
   files the demo pages load that the settings page and the wizard do not, as `files` holds a file.
-  A file of its own, so the tour does not take the first one past the size a commit may hold.
+  A file of its own, split off for the same reason as the fonts' file.
 
 Usage: `uv run python scripts/build_shared_settings.py [--out PATH]`.
 """
@@ -86,8 +87,9 @@ TYPES = {
 # A font file, or the Google button's G (google-button.css), is binary, so the build holds it as
 # base64 and says so; the Worker decodes it.
 BINARY = {".woff2", ".png"}
-# A font does not go into OUT: the base64 of the two faces would take that file past what a commit
-# may hold (the pre-commit hook's 614,400 bytes), so the Worker imports them from this file.
+# A font does not go into OUT: the base64 of the two faces took that file past what a commit may
+# hold (the pre-commit hook's 614,400 bytes) while the build was committed (ADR-0115), so the Worker
+# imports them from this file.
 FONTS_OUT = ROOT / "workers/app/src/shared_fonts.build.json"
 # The tour's demo pages and the files only they load, beside OUT for the same reason (ADR-0093).
 TOUR_OUT = ROOT / "workers/app/src/tour.build.json"
