@@ -2212,7 +2212,7 @@ def test_the_websites_dark_tokens_are_the_page_tokens() -> None:
     # tour's alone (§1 principle 2): the landing page draws no tour.
     tour_only = {"glow-tour-explained", "glow-tour-control"}
     expected = {k: v for k, v in page.items() if k not in tour_only}
-    expected |= {"iris": "#c6ff3d", "iris-plate": "#07070a"}
+    expected |= {"iris": "#bfe47a", "iris-plate": "#07070a"}
     website = _website_tokens(":root")
     assert website.pop("font-serif").startswith("'instrumentserif'")
     assert website == expected

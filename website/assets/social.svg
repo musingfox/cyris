@@ -2,7 +2,7 @@
   <title id="title">Cyris: Put your attention on what really matters.</title>
   <desc id="desc">The Cyris iris and name above the tagline, on a dark background.</desc>
   <rect width="1200" height="630" fill="#07070a"/>
-  <g transform="translate(356 186) scale(.9375)" fill="#c6ff3d">
+  <g transform="translate(356 186) scale(.9375)" fill="#bfe47a">
     <path transform="rotate(0 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/>
     <path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/>
     <path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/>

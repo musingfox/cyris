@@ -169,10 +169,10 @@ removed there, not here.
   `Link your Claude account` in Settings, in English in the Traditional Chinese catalog too, since the
   page lists no translation. On the sign-in pages it is the card's width, 12px under the other buttons.
   A new colour exception is added to `COLOUR_EXCEPTIONS`; any other is written into this bullet.
-- **`--iris: #c6ff3d` is the logo mark's colour, and the landing page alone declares it.** The landing
+- **`--iris: #bfe47a` is the logo mark's colour, and the landing page alone declares it.** The landing
   page declares it in its `:root` with `--iris-plate: #07070a` (§2 *Light palette*), and light replaces
   neither, so the mark is the same colour in both themes. They stay out of the token set because the
-  app's pages are dark only, where `--accent` is the same `#c6ff3d`: the site bar's ring mark, the
+  app's pages are dark only, where `--accent` is the same `#bfe47a`: the site bar's ring mark, the
   landing page's inline SVG without its plate, is drawn in `--accent` (owner, 2026-12-06). Elsewhere
   `--accent` is not the mark's colour, because the light `--accent` is a dark lime (owner,
   2026-11-06).
@@ -196,7 +196,7 @@ theme, and the mail (§6 *email*) by default. The palette's values are the `ligh
 
 - **The same contrast rule holds.** `--text`, `--text-dim`, `--accent` and `--warn` pass 4.5:1 against
   the four backgrounds, and `--text-faint` passes 3:1 as a mark.
-- **The accent is darker in light.** `#c6ff3d` cannot carry text on a light ground, so the light
+- **The accent is darker in light.** `#bfe47a` cannot carry text on a light ground, so the light
   `--accent` is a dark lime. As text it also passes 4.5:1 on `--accent-tint` laid over `--bg` and
   `--surface`, where the score pill sits, and the primary button's `--bg` label passes 4.5:1 on it.
 - **`--accent-hover` is light only.** It is the primary button's hover background, darker than

@@ -991,7 +991,7 @@ _CHECKS: list[Check] = [
             sabotage=f"""dropRule(".card.lean-{vote}");""",
         )
         for vote, dx, colour in (
-            ("up", 60, "rgb(198, 255, 61)"),
+            ("up", 60, "rgb(191, 228, 122)"),
             ("down", -60, "rgb(255, 91, 138)"),
         )
     ),

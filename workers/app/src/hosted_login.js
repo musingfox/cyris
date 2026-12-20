@@ -651,7 +651,7 @@ function tellIfLinked(deps, client, added, now) {
 // which the page's policy takes from this site like everything else it loads. The OAuth consent page
 // (hosted_oauth.js) is the same card.
 export const STYLE =
-  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;" +
+  ":root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border-strong:#2a2a40;--text:#ebebf2;--text-dim:#8a8aa0;--accent:#bfe47a;" +
   "--r-tag:999px;--r-field:12px;--r-step:24px;" +
   "--shadow-card:0 24px 70px -30px rgba(0, 0, 0, .55);" +
   "--font-sans:system-ui,-apple-system,sans-serif;--font-mono:ui-monospace,monospace}" +

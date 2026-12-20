@@ -275,7 +275,7 @@ const PAGES = {
 // (§6 *document*). No web font: the page loads nothing from another site.
 const STYLE = `
 :root{--bg:#07070a;--bg-elev:#0d0d12;--surface:#11111a;--surface-2:#161622;--border:#1f1f2e;--border-strong:#2a2a40;
---text:#ebebf2;--text-dim:#8a8aa0;--accent:#c6ff3d;--accent-tint:rgba(198, 255, 61, 0.07);
+--text:#ebebf2;--text-dim:#8a8aa0;--accent:#bfe47a;--accent-tint:rgba(191, 228, 122, 0.07);
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-12:48px;--s-16:64px;--s-20:80px;
 --font-sans:'Geist', system-ui, -apple-system, sans-serif;--font-mono:'Geist Mono', ui-monospace, monospace;
 --type-scale:1;--r-tag:999px;--r-field:12px;--t-fast:150ms ease-out;--bar-h:60px;--measure:640px}

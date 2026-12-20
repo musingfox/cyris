@@ -26,9 +26,9 @@
     --bg: #07070a; --bg-elev: #0d0d12; --surface: #11111a; --surface-2: #161622;
     --border: #1f1f2e; --border-strong: #2a2a40;
     --text: #ebebf2; --text-dim: #8a8aa0; --text-faint: #62627a;
-    --accent: #c6ff3d; --accent-dim: #8aa829; --warn: #ff5b8a;
-    --accent-tint: rgba(198,255,61,.07); --warn-tint: rgba(255,91,138,.12);
-    --grid: rgba(198,255,61,.035);
+    --accent: #bfe47a; --accent-dim: #8ca560; --warn: #ff5b8a;
+    --accent-tint: rgba(191,228,122,.07); --warn-tint: rgba(255,91,138,.12);
+    --grid: rgba(191,228,122,.035);
     --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px;
     --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px; --s-20: 80px;
     --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
@@ -40,7 +40,7 @@
     --t-fast: 150ms ease-out;
     --t-opening-overload: 1.5s; --t-opening-calm: 2.4s;
     --bar-h: 60px; --measure: 640px; --measure-wide: 760px;
-    --iris: #c6ff3d; --iris-plate: #07070a;
+    --iris: #bfe47a; --iris-plate: #07070a;
 }
 :root[data-theme="light"] {
     color-scheme: light;
@@ -88,7 +88,7 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .theme-toggle .icon-moon, .theme-toggle[data-theme="light"] .icon-sun { display: none; }
 .theme-toggle[data-theme="light"] .icon-moon { display: block; }
 .nav-links .nav-app { display: inline-flex; align-items: center; height: 42px; padding: 0 var(--s-5); border: 1px solid var(--accent); border-radius: var(--r-tag); background: var(--accent); color: var(--bg); font-weight: 600; white-space: nowrap; }
-.nav-links .nav-app:hover { background: #d4ff66; color: var(--bg); }
+.nav-links .nav-app:hover { background: #caed8b; color: var(--bg); }
 :root[data-theme="light"] .nav-links .nav-app:hover { background: var(--accent-hover); }
 .language-toggle:hover, .theme-toggle:hover, .icon-link:hover { color: var(--text); border-color: var(--accent); }
 .btn:where(:not(:disabled)):active, .language-toggle:active, .theme-toggle:active, .icon-link:active, .dock-btn:active { opacity: .7; }
@@ -178,7 +178,7 @@ html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015
 .editions-foot .btn span { display: inline-block; width: 1em; text-align: center; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); text-decoration: none; font: 500 calc(13px * var(--type-scale))/1 var(--font-sans); height: 46px; padding: 0 var(--s-6); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
-.btn.primary:hover { background: #d4ff66; }
+.btn.primary:hover { background: #caed8b; }
 .btn.secondary { background: color-mix(in srgb, var(--surface-2) 75%, transparent); border-color: var(--border-strong); color: var(--text-dim); }
 .btn.secondary:where(:not(:disabled)):hover { color: var(--text); }
 .btn:disabled { opacity: .4; cursor: default; box-shadow: none; }
@@ -237,7 +237,7 @@ footer a:hover { color: var(--accent); }
 /* Light is its own page, not the dark one inverted (owner, 2026-12-02): paper (--bg) with cards a
    step lighter (--bg-elev) and wells a step darker (--surface), parted by hairlines rather than the
    dark page's shadows and glows (ui-language.md §1 principle 2). The dark lime carries text and
-   actions; the iris keeps #c6ff3d on its dark plate; the hero's light comes from a lime wash, with no
+   actions; the iris keeps #bfe47a on its dark plate; the hero's light comes from a lime wash, with no
    pink. */
 :root[data-theme="light"] nav { background: color-mix(in srgb, var(--bg) 86%, transparent); border-bottom-color: var(--border); }
 :root[data-theme="light"] .hero { background: radial-gradient(70% 60% at 50% 38%, var(--bg-elev), var(--bg) 78%); }
@@ -510,7 +510,7 @@ footer a:hover { color: var(--accent); }
         const clean = hex.replace('#', '');
         const full = clean.length === 3 ? [...clean].map((c) => c + c).join('') : clean;
         const n = parseInt(full, 16);
-        return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [198, 255, 61];
+        return Number.isFinite(n) ? [(n >> 16) & 255, (n >> 8) & 255, n & 255] : [191, 228, 122];
     };
     const rgbaStr = (rgb, alpha) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(alpha).toFixed(3)})`;
 
@@ -845,7 +845,7 @@ footer a:hover { color: var(--accent); }
         if (line) { fx.strokeStyle = rgbaStr(line, alpha); fx.lineWidth = 1; fx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1); }
     }
     const IRIS_PETAL = new Path2D('M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z');
-    // The mark is #c6ff3d in both themes; in light it sits on favicon.svg's dark plate (ui-language.md §2).
+    // The mark is #bfe47a in both themes; in light it sits on favicon.svg's dark plate (ui-language.md §2).
     // `adapt` is how far the votes have changed it: its centre opens and a ring of accent settles round
     // it, and stays. `beat` is a vote arriving now: the glow swells and the ring pushes out, then eases back.
     function iris(spin, glow, adapt, beat, arrival) {

@@ -1849,7 +1849,7 @@ _CHECKS: list[Check] = [
             const pixel = (x, y) => pen.getImageData(Math.round((x - frame.left) * k),
               Math.round((y - frame.top) * k), 1, 1).data;
             const [r, g, b, a] = pixel(slot.left + slot.width / 2, slot.top + slot.height / 2);
-            const accent = [198, 255, 61];
+            const accent = [191, 228, 122];
             expect(a > 240 && [r, g, b].every((v, i) => Math.abs(v - accent[i]) < 8),
               `the logo's centre is ${[r, g, b, a]}`);
             const deck = $("#o-deck").getBoundingClientRect();
