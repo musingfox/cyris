@@ -11,7 +11,11 @@
 //   POST /login            mails a link if the address is on the list, or may sign up now; one
 //                          answer either way
 //   GET  /login/confirm[?next=P]
-//                          the page the link opens: it moves the token from the fragment into a form
+//                          the page the link opens: it moves the token from the fragment into a form,
+//                          and shows its buttons only below the address the link signs in to
+//   POST /login/confirm with lookup=1
+//                          that page's look-up: answers the line naming the link's address, as
+//                          JSON, and spends nothing (ADR-0116)
 //   POST /login/confirm    spends the link, sets the session cookie, and sends the reader to P, the
 //                          page that sent them to sign in, or to /, the latest issue of the tenant
 //                          the session names (ADR-0029); a self sign-up's link opened once sign-up
@@ -66,7 +70,8 @@
 //
 // The token travels in the link's fragment and then in a POST body, never in a URL a server or
 // a log sees, and the confirm page asks for a press: a mail scanner that opens the link spends
-// nothing. On the way through Google it waits in the flow's own cookie, never in a URL either.
+// nothing. The page names the link's address above that press, so a reader handed someone else's link
+// can tell it is not theirs (ADR-0116). On the way through Google it waits in the flow's own cookie, never in a URL either.
 // Every string a reader sees is a key of src/cyris/locales/en.json (ADR-0027).
 
 import EN from "../../../src/cyris/locales/en.json";
@@ -720,13 +725,33 @@ const PEER_STYLE =
 // The shapes of the site bar's mark (_brand_mark.html.j2), which tests/test_ui_spec.py holds them to.
 const PEER_MARK = '<svg class="peer-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg>';
 
+// The field that makes a POST to /login/confirm a look-up: it answers the link's address, and
+// neither spends the link nor opens anything.
+const LOOKUP_FIELD = "lookup";
+
 // Moves the link's token from the fragment into the form, then drops the fragment from the
-// address bar and the history, so a later visit or a shared screen does not carry it.
+// address bar and the history, so a later visit or a shared screen does not carry it. It then asks
+// this site, in a look-up that spends nothing (LOOKUP_FIELD), which address the link signs in to,
+// and shows the form, every button in it, only once that address is written above them: a reader
+// given someone else's link sees whose it is before pressing (ADR-0116). A link that opens nothing
+// is told so, and so is a look-up that fails on the way or at the Worker: no button either way.
+// The address goes in as text (`textContent`), never as markup.
 const CONFIRM_SCRIPT =
   "const token = location.hash.slice(1);" +
   "history.replaceState(null, '', location.pathname);" +
+  "const show = (id) => { document.getElementById(id).hidden = false; };" +
+  "if (!token) show('missing');" +
+  "else {" +
   "document.getElementById('token').value = token;" +
-  "document.getElementById(token ? 'confirm' : 'missing').hidden = false;";
+  `fetch('/login/confirm', { method: 'POST', body: new URLSearchParams({ token, ${LOOKUP_FIELD}: '1' }), referrerPolicy: 'same-origin' })` +
+  ".then((answer) => answer.ok ? answer.json() : Promise.reject())" +
+  ".then((link) => {" +
+  "document.getElementById('address').textContent = link.text;" +
+  "show('confirm');" +
+  "})" +
+  ".catch(() => show('failed'));" +
+  "}";
+
 
 const sha256Base64 = async (text) =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
@@ -740,8 +765,9 @@ let confirmHash;
 // logo is inline, and no page loads anything from either provider's origin.
 // `shown`: the clients whose buttons the page draws. `turnstile`: whether it draws the email form with
 // the bot check's widget, which loads its script and frames its challenge from Cloudflare's host, and
-// nothing else of it.
-async function pagePolicy({ shown = [], turnstile = false } = {}) {
+// nothing else of it. `connect`: whether the page's script asks this site for anything, which the
+// confirm page alone does (its look-up, CONFIRM_SCRIPT); no other page may connect anywhere.
+async function pagePolicy({ shown = [], turnstile = false, connect = false } = {}) {
   confirmHash ??= sha256Base64(CONFIRM_SCRIPT);
   const google = shown.some((client) => client.name === GOOGLE);
   return [
@@ -749,6 +775,7 @@ async function pagePolicy({ shown = [], turnstile = false } = {}) {
     `script-src '${BUILT.theme_script.hash}' 'sha256-${await confirmHash}'${turnstile ? ` ${TURNSTILE_ORIGIN}` : ""}`,
     ...(turnstile ? [`frame-src ${TURNSTILE_ORIGIN}`] : []),
     "style-src 'unsafe-inline'",
+    ...(connect ? ["connect-src 'self'"] : []),
     ...(google ? ["font-src 'self'", "img-src 'self'"] : []),
     ["form-action 'self'", ...shown.map((client) => PROVIDERS[client.name].origin)].join(" "),
     "base-uri 'none'",
@@ -767,7 +794,7 @@ const legalLinks = () =>
 // a form with `Origin: null` (Fetch, "append a request `Origin` header") and crossSite refuses it.
 // `same-origin` sends this origin to this site and still no referrer anywhere else; a form has no
 // `referrerpolicy` attribute, so the page declares it for itself.
-async function page(title, body, { status = 200, script = "", cookie = [], shown = [], turnstile = null } = {}) {
+async function page(title, body, { status = 200, script = "", cookie = [], shown = [], turnstile = null, connect = false } = {}) {
   const drawn = (name) => shown.some((client) => client.name === name);
   const html =
     `<!doctype html><html lang="${LANGUAGE}"><head><meta charset="utf-8">` +
@@ -780,7 +807,7 @@ async function page(title, body, { status = 200, script = "", cookie = [], shown
   const headers = new Headers({
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
-    "Content-Security-Policy": await pagePolicy({ shown, turnstile: turnstile !== null }),
+    "Content-Security-Policy": await pagePolicy({ shown, turnstile: turnstile !== null, connect }),
     ...PRIVATE_HEADERS,
   });
   for (const each of [cookie].flat()) if (each) headers.append("Set-Cookie", each);
@@ -936,6 +963,17 @@ const waitsPage = (client, cookie) =>
 const CLAUDE_STOPPED_PATH = "/login/claude/stopped";
 const stoppedAt = (reason) => `${CLAUDE_STOPPED_PATH}${reason === "incomplete" ? "?reason=incomplete" : ""}`;
 
+// The confirm page's look-up (LOOKUP_FIELD): the line that names the address the link `token` signs in
+// to, while it would still open a session, read by `signInLink`, which spends and writes nothing. Only
+// a request that holds the link is told the address; any other, spent, past its time or no link at
+// all, gets one answer that names nothing. A request from another site never reaches it (crossSite).
+async function lookUp(deps, token) {
+  const link = isToken(token) ? await deps.signInLink(await tokenHash(token)) : null;
+  const headers = { "Content-Type": "application/json", "Cache-Control": "no-store", ...PRIVATE_HEADERS };
+  if (!link) return new Response(JSON.stringify({ error: "no sign-in link that would open" }), { status: 400, headers });
+  return new Response(JSON.stringify({ text: t("sign_in.confirm_address", { address: link.email }) }), { headers });
+}
+
 const refused = () =>
   new Response(JSON.stringify({ error: "a sign-in form is sent from this site" }), {
     status: 403,
@@ -954,7 +992,8 @@ async function formOf(request) {
 // Answers a request on one of LOGIN_PATHS, or null, the fixed 404, for a provider's path while the
 // Worker has no client for it. `deps`: `signIn(email)` (createSignIn's), `waitUntil`,
 // `redeem(codeHash, sessionHash, {identity})` (the registry's `redeemSignIn`),
-// `identitySignIn(identity, sessionHash)` and `signInLink(codeHash, {identity})` (the registry's),
+// `identitySignIn(identity, sessionHash)` and `signInLink(codeHash, {identity})` (the registry's,
+// which the confirm page's look-up also reads),
 // `endSession(sessionHash)`, `linkIdentity(sessionHash, identity)` (the registry's), `tellLinked`
 // (`createLinkedMail`'s), `authorize`,
 // whether the Worker has OAuth, so a sign-in may return to the consent page, `google`,
@@ -1036,19 +1075,24 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
       const notes =
         (google ? `<p class="note">${escape(t("sign_in.google_bind"))}</p>` : "") +
         (withClaude ? `<p class="note">${escape(t("sign_in.claude_bind"))}</p>` : "");
+      // Drawn hidden, every button with it: the script writes the link's address above the buttons
+      // and only then shows them, or shows `failed` for a link that opens nothing (ADR-0116).
       const body =
-        `<form id="confirm" method="post" action="/login/confirm"${shown.length ? ' class="peers"' : ""} hidden><input id="token" name="token" type="hidden">` +
+        `<form id="confirm" method="post" action="/login/confirm"${shown.length ? ' class="peers"' : ""} hidden><p id="address"></p>` +
+        `<p>${escape(t("sign_in.confirm_yours"))}</p><input id="token" name="token" type="hidden">` +
         nextField(next) +
         `<button type="submit"${shown.length ? ' class="peer"' : ""}>${shown.length ? PEER_MARK : ""}${escape(shown.length ? t("sign_in.confirm_peer") : t("sign_in.confirm"))}</button>` +
         withGoogle +
         withClaude +
         notes +
         `<p>${escape(t("sign_in.agree"))}</p></form>` +
-        `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>`;
-      return page(t("sign_in.confirm_title"), body, { script: CONFIRM_SCRIPT, shown });
+        `<div id="missing" hidden><p>${escape(t("sign_in.confirm_missing"))}</p>${askAgain()}</div>` +
+        `<div id="failed" hidden><p>${escape(t("sign_in.failed"))}</p>${askAgain()}</div>`;
+      return page(t("sign_in.confirm_title"), body, { script: CONFIRM_SCRIPT, shown, connect: true });
     }
     const form = await formOf(request);
     const token = form.get("token");
+    if (form.has(LOOKUP_FIELD)) return lookUp(deps, token);
     const back = returnTo(form.get("next"), url.origin, pages);
     // A link that would open nothing fails here, before the reader is sent through a provider for it.
     // Whether the button was drawn is no part of it: the choice is the form's field.

@@ -834,6 +834,8 @@
   "sign_in.check_failed": "The check that you are not a robot did not pass. Please try again.",
   "sign_in.confirm": "Sign in",
   "sign_in.confirm_peer": "Sign in with Cyris",
+  "sign_in.confirm_address": "This link signs you in to the digest of {$address}.",
+  "sign_in.confirm_yours": "Check that this is your email address before you sign in.",
   "sign_in.confirm_missing": "This page was opened without a sign-in link. Open it from the link in your sign-in mail.",
   "sign_in.confirm_title": "Finish signing in",
   "sign_in.email_label": "Email address",

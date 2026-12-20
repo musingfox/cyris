@@ -1312,6 +1312,26 @@ describe("the sign-in pages with Claude", () => {
     expect(html).not.toMatch(/\.claude-button\s*\{[^}]*(?:border-radius:var|--r-tag|glow)/);
   });
 
+  // The link's page shows its buttons only once its script has written the link's address above them
+  // (ADR-0116): every one of them, the providers' too, is in the form it draws hidden.
+  it("draws every button of the link's page, Google's and Claude's too, inside its hidden form", async () => {
+    env.CYRIS_HOSTED_GOOGLE_CLIENT_ID = "google-client";
+    env.CYRIS_HOSTED_GOOGLE_CLIENT_SECRET = "google-secret";
+    const html = await (await shownTo("/login/confirm")).text();
+    const body = html.slice(html.indexOf("<body>"));
+    const opened = body.indexOf('<form id="confirm" method="post" action="/login/confirm" class="peers" hidden>');
+    const closed = body.indexOf("</form>", opened);
+
+    expect(opened).toBeGreaterThan(-1);
+    expect(body.match(/<form\b/g)).toHaveLength(1);
+    expect(body.slice(0, opened)).not.toContain("<button");
+    expect(body.slice(closed)).not.toContain("<button");
+    const inside = body.slice(opened, closed);
+    expect(inside.indexOf('id="address"')).toBeLessThan(inside.indexOf("<button"));
+    expect(inside.match(/<button\b/g)).toHaveLength(3);
+    for (const drawn of ['class="peer"', 'value="google"', 'value="claude"']) expect(inside, drawn).toContain(drawn);
+  });
+
   it("stacks the buttons, Google's then Claude's, each the card's width and 12px apart, with this site's as their peer", async () => {
     env.CYRIS_HOSTED_GOOGLE_CLIENT_ID = "google-client";
     env.CYRIS_HOSTED_GOOGLE_CLIENT_SECRET = "google-secret";
