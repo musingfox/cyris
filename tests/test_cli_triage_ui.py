@@ -193,6 +193,7 @@ def test_an_empty_d1_starts_the_page_with_only_the_optional_defaults(
         "general.ingest_window_days": 8,
         "notify.own_addresses": "",
         "interface.language": "",
+        "interface.theme": "system",
     }
     assert kwargs["settings"] is not None
     assert kwargs["feed_health"].read() == {}
@@ -349,7 +350,10 @@ def test_a_sqlite_server_takes_the_pages_votes(config: tuple[Path, Path], monkey
         )
 
     # With the review each source holds, none on a new file (ADR-0050).
-    assert _vote_answers(config, monkeypatch) == ({"authorized": True, "reviews": {}}, 200)
+    assert _vote_answers(config, monkeypatch) == (
+        {"authorized": True, "theme": "system", "reviews": {}},
+        200,
+    )
 
 
 def test_a_d1_server_leaves_the_votes_to_the_clouds_queue(
@@ -360,7 +364,10 @@ def test_a_d1_server_leaves_the_votes_to_the_clouds_queue(
     monkeypatch.delenv("CYRIS_BEHIND_APP_WORKER", raising=False)
     seed_d1_settings(d1)
 
-    assert _vote_answers(config, monkeypatch) == ({"authorized": True, "votes": False}, 405)
+    assert _vote_answers(config, monkeypatch) == (
+        {"authorized": True, "votes": False, "theme": "system"},
+        405,
+    )
 
 
 def _post_run_status(

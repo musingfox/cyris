@@ -212,6 +212,7 @@ _PROBE_VALUES = {
     # The page is worded in the stored language (ADR-0027); the checks read English copy.
     "digest.output_language": "en",
     "interface.language": "",
+    "interface.theme": "system",
     "digest.style_prompt": "x",
     "digest.type_scale": 1,
     "digest.rank_by_preference": False,

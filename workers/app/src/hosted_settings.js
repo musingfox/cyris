@@ -58,6 +58,7 @@ const REFUSALS = {
   source_name: (t, v) => t("hosted_settings.refused_source_name", v),
   lane: (t, v) => t("hosted_settings.refused_lane", v),
   language_tag: (t, v) => t("hosted_settings.refused_language_tag", v),
+  theme: (t, v) => t("hosted_settings.refused_theme", v),
   url_invalid: (t, v) => t("hosted_settings.refused_url_invalid", v),
   url_length: (t, v) => t("hosted_settings.refused_url_length", v),
   url_scheme: (t, v) => t("hosted_settings.refused_url_scheme", v),

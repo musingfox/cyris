@@ -7,6 +7,7 @@ import { env } from "cloudflare:workers";
 import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import worker from "../src/hosted.js";
 import TEXT from "../src/hosted_dashboard.json";
+import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import { MISSES_SHOWN, ON_TIME_TOLERANCE_MINUTES } from "../src/ops_overview.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTS, originFor } from "./hosts.js";
@@ -189,19 +190,19 @@ describe("the operator's dashboard", () => {
 
     const html = await (await ask()).text();
 
-    expect(html).not.toContain("<script");
+    expect(html.replace(BUILT.theme_script.html, "")).not.toContain("<script");
     expect(html).toContain("&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;");
     expect(html).toContain("o&#39;brien&amp;co@example.com");
   });
 
-  it("is a page no cache keeps and that may run no script", async () => {
+  it("is a page no cache keeps and that may run no script but the theme's", async () => {
     const response = await ask();
 
     expect(response.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     const policy = response.headers.get("Content-Security-Policy");
     expect(policy).toContain("default-src 'none'");
-    expect(policy).not.toContain("script-src");
+    expect(policy).toContain(`script-src '${BUILT.theme_script.hash}';`);
     // The one style block, allowed by its hash.
     const [, style] = /<style>([\s\S]*)<\/style>/.exec(await response.text());
     const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(style))).toString("base64");
@@ -479,11 +480,11 @@ describe("the operator's dashboard series", () => {
     const response = await ask();
     const html = await response.text();
 
-    expect(html).not.toMatch(/<script|\sstyle=/);
+    expect(html.replace(BUILT.theme_script.html, "")).not.toMatch(/<script|\sstyle=/);
     const [, style] = /<style>([\s\S]*)<\/style>/.exec(html);
     const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(style))).toString("base64");
     expect(response.headers.get("Content-Security-Policy")).toBe(
-      `default-src 'none'; style-src 'sha256-${hash}'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
+      `default-src 'none'; script-src '${BUILT.theme_script.hash}'; style-src 'sha256-${hash}'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
     );
   });
 });
@@ -597,11 +598,11 @@ describe("the operator's dashboard traffic", () => {
     const html = await response.text();
 
     expect(charts(html)).toHaveLength(5);
-    expect(html).not.toMatch(/<script|\sstyle=/);
+    expect(html.replace(BUILT.theme_script.html, "")).not.toMatch(/<script|\sstyle=/);
     const [, style] = /<style>([\s\S]*)<\/style>/.exec(html);
     const hash = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(style))).toString("base64");
     expect(response.headers.get("Content-Security-Policy")).toBe(
-      `default-src 'none'; style-src 'sha256-${hash}'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
+      `default-src 'none'; script-src '${BUILT.theme_script.hash}'; style-src 'sha256-${hash}'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`,
     );
   });
 
@@ -909,6 +910,6 @@ describe("the operator's dashboard publishing row", () => {
 
     const html = await (await ask()).text();
 
-    expect(html).not.toMatch(/<script|\sstyle=/);
+    expect(html.replace(BUILT.theme_script.html, "")).not.toMatch(/<script|\sstyle=/);
   });
 });

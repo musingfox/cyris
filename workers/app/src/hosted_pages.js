@@ -278,9 +278,11 @@ const json = (body, status = 200) =>
 
 // Answers a request for one page of a tenant's site. `rest` is the reader URL's path (`storedPath`),
 // the caller has checked the sign-in and taken the tenant from it, and `db` is that tenant's
-// object alone, so no path here can reach another tenant's pages. `deps`: typeScale (type_scale.js, this tenant's own)
-// and injectStyle, as router.js takes them. `voteToken`, from a reader's session, is a function
-// answering the token this page's votes carry (hosted_vote.js), or null; with it, an HTML page
+// object alone, so no path here can reach another tenant's pages. `deps`: typeScale
+// (type_scale.js, this tenant's own) and injectStyle, as router.js takes them, and theme (theme.js,
+// this tenant's own) and markTheme, which names it on the page a reader is served (ADR-0114): the
+// page is sandboxed, so it keeps no theme of its own. `voteToken`, from a reader's session, is a
+// function answering the token this page's votes carry (hosted_vote.js), or null; with it, an HTML page
 // is served with the token in a <meta> and a policy that lets it post its votes and its reading report. The operator's
 // copy of a page is read with none. A signed-in reader's GET of an issue page, the latest or one by
 // its URL, also writes the row of that reading (`recordOpen`) and carries its id in a <meta>, unless
@@ -326,6 +328,7 @@ export async function serveTenantPage(request, { tenant, rest, db, deps, voteTok
   const page = new Response(request.method === "HEAD" ? null : row.body, { status: 200, headers });
   const sizedPage = await sized(page, await deps.typeScale.current(), deps);
   if (!token) return sizedPage;
+  const themed = deps.markTheme(sizedPage, await deps.theme.current());
   const viewMeta = view ? `<meta name="${VIEW_META}" content="${view}">` : "";
-  return deps.injectStyle(sizedPage, `<meta name="${VOTE_TOKEN_META}" content="${token}">${viewMeta}`);
+  return deps.injectStyle(themed, `<meta name="${VOTE_TOKEN_META}" content="${token}">${viewMeta}`);
 }

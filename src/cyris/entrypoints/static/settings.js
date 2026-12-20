@@ -222,6 +222,18 @@ function detectTimezone(form) {
 // A zone the reader picked is no longer the detected one.
 $("timezone").addEventListener("change", () => { $("timezone-detected").hidden = true; });
 
+// Theme's radios hold the pick, and #theme the value the Interface form saves. A pick shows on this
+// page at once; only a save keeps it, for every page (cyrisTheme, _theme_script.html.j2).
+const THEMES = [...document.querySelectorAll('input[name="theme"]')];
+function showTheme(theme) {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
+THEMES.forEach((radio) => radio.addEventListener("change", () => {
+  $("theme").value = radio.value;
+  showTheme(radio.value);
+}));
+
 function render() {
   const values = state.values;
   FIELDS = state.fields;
@@ -283,6 +295,11 @@ function render() {
     else if (key in state.starting) $(id).value = String(state.starting[key]);
     else $(id).prepend(new Option(t("settings.not_set"), "", true, true));
   }
+  // A theme that is not one of the radios, or none, is the system's, as on every page.
+  const theme = THEMES.find((radio) => radio.value === values["interface.theme"]) ?? THEMES[0];
+  theme.checked = true;
+  $("theme").value = theme.value;
+  cyrisTheme(theme.value);
   if (values["notify.discord_webhook_url"]) {
     $("discord-webhook").value = values["notify.discord_webhook_url"];
   }
@@ -626,6 +643,10 @@ const plainValue = (input) => {
   return input.id === "style-prompt" ? input.value : input.value.trim();
 };
 
+// A theme by the name its choice shows, never its stored identifier.
+const themeName = (theme) =>
+  THEMES.find((radio) => radio.value === theme)?.closest("label").querySelector(".name").textContent ?? theme;
+
 const shownValue = (value) => {
   if (value === "") return t("settings.value_empty");
   const text = String(value);
@@ -664,8 +685,11 @@ async function savePlain(form, stored) {
     // The Worker sizes the next page it serves; this one follows at once.
     const scale = data.values["digest.type_scale"];
     if (scale != null) document.documentElement.style.setProperty("--type-scale", String(scale));
+    // This browser keeps the saved theme for the next page it opens.
+    const theme = data.values["interface.theme"];
+    if (theme != null) cyrisTheme(theme);
     const parts = ids.map((id) => t("settings.saved_value",
-      {label: FIELDS[PLAIN[id]].label, value: shownValue(data.values[PLAIN[id]])}));
+      {label: FIELDS[PLAIN[id]].label, value: id === "theme" ? themeName(theme) : shownValue(data.values[PLAIN[id]])}));
     // The server words the page in the language just saved (ADR-0102); a page worded in
     // another reloads, as onboarding does.
     const relanguage = data.ui_lang != null && data.ui_lang !== document.documentElement.lang;

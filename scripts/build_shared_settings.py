@@ -29,6 +29,8 @@ What the file holds, so the Worker serves the page exactly as the local edition 
   stylesheet names, as `files` holds a file but with its body in base64 and `"encoding": "base64"`,
   in a file of its own, split off while the build was committed and the two faces' base64 would
   have taken the first one past the size a commit may hold (ADR-0115).
+* `theme_script`: every page's head script, which sets the reader's theme before it paints, and
+  its hash, for the pages the Worker writes itself (ADR-0114).
 * `sent_as_shown` and `languages`: the two parts of `GET /api/settings` that only the Python side
   can answer, as `TriageServer` answers them; and `key_env`, the variables each provider's key is
   read from, which the Worker checks against the keys its operator set to answer `configured`.
@@ -56,6 +58,7 @@ from collections.abc import Collection, Mapping
 from pathlib import Path, PurePosixPath
 
 from cyris.adapters.output.hosted_pages import READER_SITE_LINKS
+from cyris.adapters.output.html_digest import theme_script
 from cyris.entrypoints.tour_pages import (
     gmail_mail,
     inbox_placeholder,
@@ -181,6 +184,14 @@ def _page(html: str) -> dict:
     return {"html": html, **hashes}
 
 
+def _theme_script() -> dict[str, str]:
+    """The head script every page carries, and its hash, for the pages the Worker writes itself
+    (the account, document, sign-in and operator pages), which allow it by that hash (ADR-0114)."""
+    html = theme_script()
+    [script] = INLINE["script_hashes"].findall(html)
+    return {"html": html, "hash": _hash(script)}
+
+
 def build() -> dict:
     pages: dict[str, dict] = {}
     onboarding: dict[str, dict] = {}
@@ -214,6 +225,7 @@ def build() -> dict:
         "sent_as_shown": sent_as_shown(),
         "languages": [{"tag": tag, "name": name} for tag, name in _language_names().items()],
         "key_env": key_env(),
+        "theme_script": _theme_script(),
     }
 
 

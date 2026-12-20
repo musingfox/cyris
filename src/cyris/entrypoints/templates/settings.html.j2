@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="light dark">
+  {% include "_theme_script.html.j2" %}
   <meta name="i18n-catalog" content="{{ i18n_catalog }}">
   <title>{{ t("settings.page_title") }}</title>
   <meta name="description" content="{{ t("settings.page_description") }}">
@@ -27,6 +28,14 @@
     .settings-nav a:hover { color: var(--text); background: color-mix(in srgb, var(--surface) 70%, transparent); }
     .settings-nav a[aria-current="page"] { color: var(--text); background: var(--surface-2); border-color: var(--border-strong); }
     .dirty-dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; visibility: hidden; }
+    /* Theme's choice list: each row shows its palette's ground with its accent as a dot, in the
+       palette's own colours (palettes.json), whatever the page draws in now; System shows the two it
+       follows, dark-1 and light-1, side by side (ui-language.md §2 *Palettes*). */
+    .swatch { flex: 0 0 auto; width: var(--s-4); height: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-control); background: linear-gradient(to bottom right, var(--swatch-bg) 50%, var(--swatch-accent) 50%); }
+    {%- for name, colours in palettes.items() %}
+    .swatch[data-palette="{{ name }}"] { --swatch-bg: {{ colours.bg }}; --swatch-accent: {{ colours.accent }}; }
+    {%- endfor %}
+    .swatch[data-palette="system"] { --swatch-bg: {{ palettes["dark-1"].bg }}; --swatch-accent: {{ palettes["light-1"].bg }}; }
     .settings-nav a.dirty .dirty-dot { visibility: visible; }
     .nav-dots { display: flex; gap: var(--s-1); }
     .missing-dot { width: 6px; height: 6px; background: var(--warn); border-radius: 50%; visibility: hidden; }
@@ -257,6 +266,18 @@
               <label class="label" for="interface-language">{{ t("settings_field.interface.language") }}</label>
               <p class="small">{{ t("settings_help.interface.language") }}</p>
               <select class="select" id="interface-language" data-blank="{{ t("settings_option.interface_same_as_output") }}"></select>
+            </div>
+            <div class="field">
+              <span class="label" id="theme-label">{{ t("settings_field.interface.theme") }}</span>
+              <p class="small">{{ t("settings_help.interface.theme") }}</p>
+              {#- The radios are what the reader picks; #theme holds the pick as the one value the
+                  form saves. #}
+              <input type="hidden" id="theme">
+              <div class="choices" id="themes" role="radiogroup" aria-labelledby="theme-label">
+                {%- for theme in ["system"] + palettes | list %}
+                <label class="choice"><input type="radio" name="theme" value="{{ theme }}"><span class="swatch" data-palette="{{ theme }}"></span><span class="name">{{ t("theme." ~ theme) }}</span></label>
+                {%- endfor %}
+              </div>
             </div>
             <div class="actions-line">
               <button class="btn primary" type="submit" id="save-interface" disabled>{{ t("settings.save") }}</button>

@@ -31,6 +31,7 @@
 // Every string is a key of src/cyris/locales/en.json with its zh-Hant entry (ADR-0027).
 
 import PALETTES from "../../../src/cyris/adapters/output/palettes.json";
+import BUILT from "./shared_settings.build.json";
 import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
 import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
 import { feedbackHref, feedbackWhen, pageAddress } from "./hosted_feedback.js";
@@ -343,12 +344,13 @@ const sha256Base64 = async (text) =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
 let styleHash;
 
-// Stricter than the sign-in pages' policy: no script at all, and the one style block by its hash.
-// Nothing may load, post or frame it.
+// Stricter than the sign-in pages' policy: no script but the head script every page carries
+// (ADR-0114), and the one style block, each by its hash. Nothing may load, post or frame it.
 export async function legalPolicy() {
   styleHash ??= sha256Base64(STYLE);
   return [
     "default-src 'none'",
+    `script-src '${BUILT.theme_script.hash}'`,
     `style-src 'sha256-${await styleHash}'`,
     "form-action 'none'",
     "base-uri 'none'",
@@ -391,6 +393,7 @@ function render(path, { chromeTag, signedIn, email, address, when }) {
     `<!doctype html><html lang="${chromeTag}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="color-scheme" content="light dark">' +
+    BUILT.theme_script.html +
     `<meta name="description" content="${escape(page.description(chrome))}">` +
     `<title>${escape(`${page.title(original)} · ${page.title(translation)}`)}</title><style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +

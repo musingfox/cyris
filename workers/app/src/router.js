@@ -256,9 +256,10 @@ export function sized(response, scale, deps) {
 async function handleVote(request, env, deps) {
   if (request.method === "HEAD") return json({ authorized: true }, 200);
   if (request.method === "GET") {
-    // The review each source holds, so a page corrects the marks it was rendered with.
+    // The review each source holds, so a page corrects the marks it was rendered with, and the
+    // reader's saved theme, which the page applies and keeps for the next (ADR-0114).
     const reviews = deps.sources ? await deps.sources.reviews() : null;
-    return json({ authorized: true, ...(reviews ? { reviews } : {}) }, 200);
+    return json({ authorized: true, theme: await deps.theme.current(), ...(reviews ? { reviews } : {}) }, 200);
   }
   if (request.method !== "POST") {
     return json({ error: "method not allowed" }, 405);
@@ -405,9 +406,10 @@ export async function handleRequest(request, env, deps) {
   toContainer.delete(READER_EMAIL_HEADER);
   if (readerEmail) toContainer.set(READER_EMAIL_HEADER, readerEmail);
   const response = await deps.container(new Request(request, { headers: toContainer }));
-  // The reader who saved a new size sees it on the next page, not a minute later.
+  // The reader who saved a new size or theme sees it on the next page, not a minute later.
   if (request.method === "POST" && url.pathname === "/api/settings/values" && response.ok) {
     deps.typeScale.forget();
+    deps.theme.forget();
   }
   if (!isHtml(response)) return response;
   return sized(response, await deps.typeScale.current(), deps);

@@ -70,7 +70,8 @@ const page = (tenant, slug) =>
 // A page served to a session carries its vote token in a <meta> (hosted_vote.test.js); the page
 // itself is what a test compares.
 // So does the reading record's id, <meta name="cyris-view"> (hosted_vote.test.js).
-const withoutVoteToken = (html) => html.replace(/<meta name="cyris-(?:vote-token|view)" content="[^"]+">/g, "");
+const withoutSessionMarks = (html) =>
+  html.replace(/<meta name="cyris-(?:vote-token|view)" content="[^"]+">/g, "").replace(/ data-theme-saved="[^"]+"/, "");
 
 const UPSERT =
   "INSERT INTO hosted_pages (path, body, content_type, updated_at) VALUES (?, ?, ?, ?) " +
@@ -230,7 +231,7 @@ describe("signing in to a hosted tenant", () => {
     expect(confirmed.headers.get("Location")).toBe("/");
     expect(rows("sessions").map((row) => [row.email, row.tenant_id])).toEqual([["ana@example.com", "alpha"]]);
     const latest = await call("/", { session: cookieOf(confirmed) });
-    expect(withoutVoteToken(await latest.text())).toBe(page("alpha", "2026-11-20-morning"));
+    expect(withoutSessionMarks(await latest.text())).toBe(page("alpha", "2026-11-20-morning"));
   });
 
   it("opens the link into the reader's own latest digest, through a URL with no token", async () => {
@@ -241,7 +242,7 @@ describe("signing in to a hosted tenant", () => {
     expect(confirmed.headers.get("Location")).not.toContain(token);
     const latest = await call("/", { session });
     expect(latest.status).toBe(200);
-    expect(withoutVoteToken(await latest.text())).toBe(page("alpha", "2026-11-20-morning"));
+    expect(withoutSessionMarks(await latest.text())).toBe(page("alpha", "2026-11-20-morning"));
     expect((await call("/20261119-2", { session })).status).toBe(200);
     expect((await call("/20261120-1-raw", { session })).status).toBe(200);
   });
@@ -999,9 +1000,9 @@ describe("a tenant session and the URLs of the reader site", () => {
     const { session: bea } = await signIn("bea@example.com");
     const { session: ana } = await signIn("ana@example.com");
 
-    expect(withoutVoteToken(await (await call("/", { session: bea })).text())).toBe(page("bravo", "2026-11-20-morning"));
-    expect(withoutVoteToken(await (await call("/20261120-1", { session: bea })).text())).toBe(page("bravo", "2026-11-20-morning"));
-    expect(withoutVoteToken(await (await call("/20261120-1", { session: ana })).text())).toBe(page("alpha", "2026-11-20-morning"));
+    expect(withoutSessionMarks(await (await call("/", { session: bea })).text())).toBe(page("bravo", "2026-11-20-morning"));
+    expect(withoutSessionMarks(await (await call("/20261120-1", { session: bea })).text())).toBe(page("bravo", "2026-11-20-morning"));
+    expect(withoutSessionMarks(await (await call("/20261120-1", { session: ana })).text())).toBe(page("alpha", "2026-11-20-morning"));
     // alpha's older issue is alpha's alone.
     expect((await call("/20261119-2", { session: ana })).status).toBe(200);
     expect((await call("/20261119-2", { session: bea })).status).toBe(404);
@@ -1261,7 +1262,7 @@ describe("a tenant's interest map, once it is back on", () => {
 
     expect(map.status).toBe(200);
     const text = await map.text();
-    expect(withoutVoteToken(text)).toBe(interestPage("alpha"));
+    expect(withoutSessionMarks(text)).toBe(interestPage("alpha"));
     // It carries the session's vote token, so its probe shows the site bar a signed-in reader gets.
     expect(text).toMatch(/<meta name="cyris-vote-token" content="[^"]+">/);
     for (const name of ["Content-Type", "Content-Security-Policy", "Cache-Control", "X-Robots-Tag", "X-Content-Type-Options", "Referrer-Policy"]) {

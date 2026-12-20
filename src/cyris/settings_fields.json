@@ -128,6 +128,15 @@
     "optional": true,
     "select": true
   },
+  "interface.theme": {
+    "tab": "interface",
+    "controls": [
+      "theme"
+    ],
+    "route": "plain",
+    "optional": true,
+    "live": true
+  },
   "general.digest_window_hours": {
     "tab": "pipeline",
     "controls": [

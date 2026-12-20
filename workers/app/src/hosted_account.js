@@ -349,14 +349,14 @@ const sha256Base64 = async (text) =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
 let hashes;
 
-// Each account page's policy: its one style block and, on the link page, its one script, by their
-// hashes; the fonts, fetches and form posts to this origin alone.
+// Each account page's policy: its one style block, the head script every page carries (ADR-0114)
+// and, on the link page, its one script, by their hashes; the fonts, fetches and form posts to this origin alone.
 export async function accountPolicy() {
   hashes ??= Promise.all([sha256Base64(STYLE), sha256Base64(LINK_SCRIPT)]);
   const [style, script] = await hashes;
   return [
     "default-src 'none'",
-    `script-src 'sha256-${script}'`,
+    `script-src '${BUILT.theme_script.hash}' 'sha256-${script}'`,
     `style-src 'sha256-${style}'`,
     "font-src 'self'",
     "connect-src 'self'",
@@ -373,6 +373,7 @@ async function accountPage({ tag, t, title, body, nav, script = false, status = 
   const html =
     `<!DOCTYPE html><html lang="${tag}"><head><meta charset="UTF-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="color-scheme" content="light dark">' +
+    BUILT.theme_script.html +
     '<meta name="referrer" content="same-origin">' +
     `<title>${escape(title)}</title><meta name="description" content="${escape(t("account.intro"))}">` +
     `<style>${STYLE}</style></head><body>` +

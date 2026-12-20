@@ -732,7 +732,8 @@ const sha256Base64 = async (text) =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
 let confirmHash;
 
-// The one script any sign-in page runs is CONFIRM_SCRIPT, allowed by its hash. A page with a form
+// The scripts a sign-in page runs are the head script every page carries (ADR-0114) and
+// CONFIRM_SCRIPT, each allowed by its hash. A page with a form
 // that leads to a provider also lets a form reach that provider's origin, for each provider whose
 // button the page draws and no other: a browser holds the redirect after a form's POST to
 // form-action too. It loads the Google button's font and G from this site alone (`'self'`), Claude's
@@ -745,7 +746,7 @@ async function pagePolicy({ shown = [], turnstile = false } = {}) {
   const google = shown.some((client) => client.name === GOOGLE);
   return [
     "default-src 'none'",
-    `script-src 'sha256-${await confirmHash}'${turnstile ? ` ${TURNSTILE_ORIGIN}` : ""}`,
+    `script-src '${BUILT.theme_script.hash}' 'sha256-${await confirmHash}'${turnstile ? ` ${TURNSTILE_ORIGIN}` : ""}`,
     ...(turnstile ? [`frame-src ${TURNSTILE_ORIGIN}`] : []),
     "style-src 'unsafe-inline'",
     ...(google ? ["font-src 'self'", "img-src 'self'"] : []),
@@ -773,6 +774,7 @@ async function page(title, body, { status = 200, script = "", cookie = [], shown
     '<meta name="referrer" content="same-origin">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<meta name="color-scheme" content="light dark">' +
+    BUILT.theme_script.html +
     `<title>${escape(title)}</title><style>${drawn(CLAUDE) ? STYLE.replace(GENERIC_BUTTON_RULE, SKIPPING_CLAUDE_RULE) : STYLE}${drawn(GOOGLE) ? GOOGLE_STYLE : ""}${drawn(CLAUDE) ? CLAUDE_STYLE : ""}${shown.length ? PEER_STYLE : ""}${turnstile ? TURNSTILE_STYLE : ""}</style></head>` +
     `<body><main><h1>${escape(title)}</h1>${body}${legalLinks()}</main>${script && `<script>${script}</script>`}</body></html>`;
   const headers = new Headers({

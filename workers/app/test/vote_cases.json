@@ -240,7 +240,7 @@
       "method": "GET",
       "body": null,
       "status": 200,
-      "answer": { "authorized": true },
+      "answer": { "authorized": true, "theme": "system" },
       "verdict": null
     },
     {

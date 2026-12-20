@@ -30,7 +30,7 @@ from messageformat2.datamodel import (
 
 import cyris
 from cyris.adapters.fetch.feed_check import FeedRefusal
-from cyris.config import SETTINGS_FIELDS
+from cyris.config import SETTINGS_FIELDS, THEMES
 from cyris.domain.interest_graph import InterestNode
 from cyris.domain.models import ArticleState, Lane, SourceType
 from cyris.entrypoints.tour_pages import render_tour_digest, render_tour_settings
@@ -67,6 +67,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
     "onboarding_topic.": tuple(topic["id"] for topic in load_onboarding_topics()),
     "settings_field.": tuple(SETTINGS_FIELDS),
     "source_type.": get_args(SourceType),
+    "theme.": THEMES,
 }
 # A family's keys, for the checks that a call is read for the keys it names.
 LANE_KEYS = {f"lane.{lane}" for lane in Lane}

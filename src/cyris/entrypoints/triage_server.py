@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from cyris.adapters.output import html_digest
 from cyris.adapters.store.feed_health import QUIET_DAYS, FeedHealth
-from cyris.config import SETTINGS_FIELDS, STARTING_VALUES, DigestConfig
+from cyris.config import SETTINGS_FIELDS, STARTING_VALUES, THEMES, DigestConfig
 from cyris.diagnostics.doctor import probe_discord, probe_embedder
 from cyris.domain.models import (
     NEWSLETTER_SOURCE_TYPE,
@@ -92,6 +92,7 @@ WEBHOOK_KEY = "notify.discord_webhook_url"
 EMBEDDER_KEYS = ("vote_similarity.provider", "vote_similarity.model")
 OUTPUT_LANGUAGE_KEY = "digest.output_language"
 INTERFACE_LANGUAGE_KEY = "interface.language"
+THEME_KEY = "interface.theme"
 # The steps `DigestConfig.type_scale` allows; the app Worker's own list is `type_scale.js`'s.
 TYPE_SCALES = tuple(get_args(DigestConfig.model_fields["type_scale"].annotation))
 NEUTRAL_TYPE_SCALE = 1
@@ -2329,6 +2330,12 @@ class TriageServer:
     async def _handle_favicon(self, request: web.Request) -> web.Response:
         return web.Response(body=html_digest.FAVICON.read_bytes(), content_type="image/svg+xml")
 
+    def _theme(self) -> str:
+        """The reader's saved theme, as the pages' probe carries it; "system" for none or a value
+        that names no theme, as a page's own script reads one."""
+        value = self._values.get(THEME_KEY)
+        return value if isinstance(value, str) and value in THEMES else "system"
+
     async def _handle_vote_probe(self, request: web.Request) -> web.Response:
         """The pages' capability probe on a server with no local SQLite store to vote into.
 
@@ -2337,7 +2344,7 @@ class TriageServer:
         that store's votes. A local `cyris triage-ui` takes votes (`_handle_vote`),
         and the app Worker answers this path itself; both answer without that field.
         """
-        return web.json_response({"authorized": True, "votes": False})
+        return web.json_response({"authorized": True, "votes": False, "theme": self._theme()})
 
     async def _handle_vote(self, request: web.Request) -> web.Response:
         """A digest or raw page's vote, answered as the cloud edition answers it, applied at once.
@@ -2363,7 +2370,11 @@ class TriageServer:
         if request.method == "GET":
             reviews = self._source_reviews()
             return web.json_response(
-                {"authorized": True, **({"reviews": reviews} if reviews is not None else {})}
+                {
+                    "authorized": True,
+                    "theme": self._theme(),
+                    **({"reviews": reviews} if reviews is not None else {}),
+                }
             )
         if request.method != "POST":
             return web.json_response({"error": "method not allowed"}, status=405)

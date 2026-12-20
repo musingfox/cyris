@@ -1,0 +1,19 @@
+{#- The reader's theme, set before the page paints (ui-language.md §2 *Palettes*, ADR-0114). A
+    server that read the reader's saved theme for this page names it on <html data-theme-saved>, and
+    this browser keeps it; otherwise the page takes the one this browser kept last. A sandboxed page
+    keeps nothing, and a value that names no palette is the system's. `cyrisTheme(saved)` is how
+    an answer that arrives later, the probe's or /api/settings', applies the saved one. -#}
+<script>(() => {
+  const root = document.documentElement;
+  const palettes = {{ palettes | list | tojson }};
+  window.cyrisTheme = (saved) => {
+    let theme = saved;
+    try {
+      if (saved == null) theme = localStorage.getItem("cyris-theme");
+      else localStorage.setItem("cyris-theme", saved);
+    } catch {}
+    if (palettes.includes(theme)) root.dataset.theme = theme;
+    else delete root.dataset.theme;
+  };
+  cyrisTheme(root.dataset.themeSaved);
+})();</script>

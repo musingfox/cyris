@@ -6,6 +6,7 @@
     "general.timezone": "UTC",
     "digest.output_language": "en",
     "interface.language": "",
+    "interface.theme": "system",
     "notify.discord_webhook_url": "",
     "notify.email_to": "",
     "notify.email_from": "",
