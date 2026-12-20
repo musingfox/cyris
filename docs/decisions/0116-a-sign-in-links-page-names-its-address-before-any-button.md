@@ -82,7 +82,10 @@ changed; a banner at its top points here.
 * Bad, because the defence is the reader's attention. A reader who presses Sign in without reading
   the line is signed in to the asker's digest as before.
 * Bad, because an address that looks like the reader's own (a letter swapped, a look-alike domain)
-  may pass a quick glance.
+  may pass a quick glance. A disguise made of characters that are not letters is handled: an
+  address with a Unicode control or format character (Cc or Cf, such as U+202E, which turns the
+  text after it around, or U+200B, which draws nothing) is not an address to `isEmail`, so no link
+  is mailed to one, and the operator's invite, sign-up and the waitlist refuse it too.
 * Bad, because a browser that blocks the look-up, or a network that drops it, shows no button. The
   reader can open the link again, or ask for a new one from `/login`.
 
@@ -95,7 +98,9 @@ link answers its address and spends nothing, so the link still signs in once. A 
 past its time, and a token that is no link get one answer that names no address. A look-up from
 another site is refused. The page's own script is run against the Worker: it shows the buttons only
 once the address is written above them, the failure words for a spent link, and nothing for a
-look-up that fails.
+look-up that fails. *The shape of an address* holds that `isEmail` refuses a control or format
+character and takes an address in any script, and *sign-up up to the operator's cap* that no link
+is mailed to, and no operator's invite made for, an address with one.
 
 ## Pros and Cons of the Options
 

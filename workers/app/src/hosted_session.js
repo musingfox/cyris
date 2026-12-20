@@ -143,9 +143,12 @@ export const clearedSessionCookie = () => `${SESSION_COOKIE}=; Max-Age=0; ${ATTR
 export const normalEmail = (raw) => (typeof raw === "string" ? raw.trim().toLowerCase() : "");
 
 // The shape of an address, and RFC 5321's 254 characters: enough to refuse a typo, not a check
-// that the mailbox exists.
+// that the mailbox exists. No control or format character either (Unicode's Cc and Cf, U+202E and
+// U+200B among them): the link's page writes the address out (ADR-0116), and one that draws nothing
+// or turns the text after it around could make an address read there as another.
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const isEmail = (email) => email.length <= 254 && EMAIL.test(email);
+const INVISIBLE = /[\p{Cc}\p{Cf}]/u;
+export const isEmail = (email) => email.length <= 254 && EMAIL.test(email) && !INVISIBLE.test(email);
 
 // Whether a browser sent this request from this origin's own page: an `Origin` that is this one,
 // and nothing that says another site sent it. Stricter than `!crossSite`, which lets a request

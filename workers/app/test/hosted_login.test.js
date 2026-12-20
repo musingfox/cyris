@@ -26,6 +26,7 @@ import {
   SIGN_IN_TENANT_DAILY_CAP,
   INVITE_TTL_MS,
   SIGN_IN_TTL_MS,
+  isEmail,
   tokenHash,
 } from "../src/hosted_session.js";
 import { TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
@@ -532,6 +533,15 @@ describe("signing in to a hosted tenant", () => {
 });
 
 // The operator's invitation of a reader with no tenant yet, whose first sign-in makes it (ADR-0064).
+describe("the shape of an address", () => {
+  it("refuses one with a control or format character, and takes one in any script", () => {
+    for (const refused of ["ana\u202E@example.com", "a\u200Bna@example.com", "ana@exa\u2066mple.com", "ana\u0000@example.com", "ana\u0085@example.com"]) {
+      expect(isEmail(refused), JSON.stringify(refused)).toBe(false);
+    }
+    for (const taken of ["ana@example.com", "josé@exämple.com", "使用者@例子.公司"]) expect(isEmail(taken), taken).toBe(true);
+  });
+});
+
 describe("an address the operator invites with no tenant", () => {
   const SEEDED = ["alpha", "bravo", "charlie"];
   const registered = async () => (await tenantRegistry(env).tenants()).map((row) => row.id);
@@ -688,6 +698,25 @@ describe("sign-up up to the operator's cap", () => {
     }
     expect(mailsTo("ana@example.com")).toHaveLength(2);
     expect(await madeTenants()).toEqual([]);
+  });
+
+  // The link's page writes out the address (ADR-0116): a character that draws nothing, or turns the
+  // text after it around, could make one address read as another there.
+  it("mails no link to an address with a control or format character, and still mails a non-ASCII one", async () => {
+    await setCap(10);
+    const reversed = "ana\u202Emoc.rekcatta@example.com";
+    const hidden = "a\u200Bna@example.com";
+
+    for (const disguised of [reversed, hidden]) {
+      const asked = await ask(disguised);
+      expect(await asked.text()).toBe(await (await ask("charlie@example.com")).text());
+      expect(mailsTo(disguised)).toEqual([]);
+      const invited = await call("/hosted/invite", { method: "POST", operator: true, body: { email: disguised } });
+      expect(invited.status).toBe(400);
+    }
+    expect(rows("invites").filter((row) => [reversed, hidden].includes(row.email))).toEqual([]);
+    await ask("josé@exämple.com");
+    expect(mailsTo("josé@exämple.com")).toHaveLength(1);
   });
 
   it("below the cap, mails an address on no list a link marked a self sign-up, puts it on no list, and its first sign-in makes its tenant", async () => {
