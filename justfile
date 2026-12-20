@@ -20,6 +20,7 @@ lint:
 fix:
     scripts/check.sh fix
 
-# Pytest with any arguments, e.g. just test -m "unit and not guard"
+# Build the hosted Worker's modules, then pytest with any arguments, e.g. just test -m "unit and not guard"
 test *args:
+    scripts/check.sh build
     uv run --locked pytest "$@"

@@ -6,6 +6,11 @@ decision-makers: "the owner"
 
 # The tour's demo issue is drawn at build time by the real renderers and served by the hosted Worker, apart from the reader's data
 
+> **Superseded in part by [ADR-0115](0115-the-hosted-workers-build-modules-are-built-not-committed.md)
+> (2026-12-20):** `tour.build.json` is no longer committed and is built before every run that reads
+> it, so the size a commit may hold, the "third committed file" and the committed file's test no
+> longer apply. The rest of this record stands.
+
 > **Superseded in part by [ADR-0102](0102-the-interface-has-its-own-language-setting.md):** the tour's demo pages are served in the catalog the tenant's `interface.language` reaches, else its `digest.output_language`. The rest of this record stands.
 
 > Superseded in part by [ADR-0096](0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)

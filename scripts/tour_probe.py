@@ -23,12 +23,12 @@ whole tour, that every step opens by its own address with no error from the page
 of any step is cut at 390px, the tour walks from welcome to the end card by keys alone with focus
 always shown, nothing of it moves under reduced motion, and each page's first screen transfers
 within `FIRST_SCREEN_GZIP_BUDGET`. This serves
-the committed `workers/app/src/tour.build.json` pages, with the policy and the Feedback link the
-hosted Worker gives them and, on the settings page, an invented reader's own newsletter address in
-place of the demo's and the Gmail mail naming it as the Worker's own `mailView` reads it (run under
-Node), or, in each catalog's `:not-ready` fixture, the build's page for a reader with no address
-(ADR-0100); and the `/static/` files of the committed builds, in-process, and keeps every request
-it serves as a receipt.
+the built `workers/app/src/tour.build.json` pages (`scripts/check.sh build` first), with the
+policy and the Feedback link the hosted Worker gives them and, on the settings page, an invented
+reader's own newsletter address in place of the demo's and the Gmail mail naming it as the Worker's
+own `mailView` reads it (run under Node), or, in each catalog's `:not-ready` fixture, the build's
+page for a reader with no address (ADR-0100); and the `/static/` files of the builds, in-process,
+and keeps every request it serves as a receipt.
 
 Every check carries a sabotage that breaks the thing it reads. `--self-test` runs each check clean,
 where it must pass, and sabotaged, where it must fail, so a check that cannot fail is reported

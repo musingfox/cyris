@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The gate. With no argument it runs all of it, which is what CI, the release, the hosted deploy and
-# `just check` run. `deps`, `lint` and `fix` run one part, for the justfile and pre-commit.
+# `just check` run. `deps`, `build`, `lint` and `fix` run one part, for the justfile and pre-commit.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ruff_paths=(src/ tests/ scripts/)
@@ -13,6 +13,12 @@ deps() {
   uv sync --locked --dev
 }
 
+# The hosted Worker's settings, fonts and tour modules, which vitest, pytest and wrangler read and
+# git does not hold (ADR-0115).
+build() {
+  uv run --locked python scripts/build_shared_settings.py
+}
+
 lint() {
   uv run --locked ruff check "${ruff_paths[@]}"
   uv run --locked ruff format --check "${ruff_paths[@]}"
@@ -20,6 +26,7 @@ lint() {
 
 case "${1:-gate}" in
   deps) deps ;;
+  build) build ;;
   lint) lint ;;
   fix)
     uv run --locked ruff check --fix "${ruff_paths[@]}"
@@ -27,6 +34,7 @@ case "${1:-gate}" in
     ;;
   gate)
     deps
+    build
     lint
     # -rs names every skipped test: outside CI a missing tool skips, and a bare count hides which.
     # grade A: 10 workers ran no faster than 4 on a 10-core machine (93s against 91s) and peaked
@@ -45,7 +53,7 @@ case "${1:-gate}" in
     uv run --locked python scripts/docs_path_reminder.py || true
     ;;
   *)
-    echo "usage: scripts/check.sh [deps|lint|fix]" >&2
+    echo "usage: scripts/check.sh [deps|build|lint|fix]" >&2
     exit 2
     ;;
 esac

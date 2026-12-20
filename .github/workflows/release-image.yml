@@ -346,6 +346,12 @@ jobs:
           bun install --frozen-lockfile
           (cd workers/rss && bun install --frozen-lockfile)
           (cd workers/newsletter && bun install --frozen-lockfile)
+      # The Worker imports the settings, fonts and tour modules, which git does not hold (ADR-0115).
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: true
+      - id: build
+        run: scripts/check.sh build
       - id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_HOSTED_TOKEN }}

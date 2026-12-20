@@ -91,6 +91,12 @@ wrangler.hosted.deploy.toml
 # workers/rss/ and workers/newsletter/); they carry an account id, a registry path and a database id.
 wrangler.trial-*.toml
 
+# Built by scripts/build_shared_settings.py from the templates, static files and catalogs, which
+# are their one source; scripts/check.sh builds them before anything reads them (ADR-0115).
+workers/app/src/shared_settings.build.json
+workers/app/src/shared_fonts.build.json
+workers/app/src/tour.build.json
+
 # Rendered per Preview deploy at the repo root; carries the commit it builds,
 # which a tracked file would name wrongly from the next commit on.
 wrangler.preview-*.toml

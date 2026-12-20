@@ -51,6 +51,12 @@ suite fails without `uvx`; it does not skip.
 
 The gate runs pytest in parallel; `just test` runs it in one process.
 
+Git does not hold the hosted Worker's three `workers/app/src/*.build.json` modules
+([ADR-0115](docs/decisions/0115-the-hosted-workers-build-modules-are-built-not-committed.md)).
+The gate and `just test` build them first. Before you run pytest or vitest any other way, or
+a probe under `scripts/`, run `scripts/check.sh build`, and again after you change a template, a
+file under `static/` or a catalog.
+
 While you work, run a subset:
 
 ```sh
