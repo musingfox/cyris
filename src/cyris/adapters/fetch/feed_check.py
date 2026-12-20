@@ -324,14 +324,16 @@ def _proxy_mounts() -> dict[str, httpx.AsyncBaseTransport | None]:
     check off the strict transport unasked (ADR-0117).
     """
     found = urllib.request.getproxies_environment()
+    proxies = {scheme: found[scheme] for scheme in ("http", "https", "all") if found.get(scheme)}
+    if not proxies:
+        return {}
     # The CA the environment names, as any httpx client trusts; through a proxy that
     # intercepts TLS, as the end-to-end suite's does, no other CA would do.
     verify = httpx.create_ssl_context(trust_env=True)
     mounts: dict[str, httpx.AsyncBaseTransport | None] = {}
-    for scheme in ("http", "https", "all"):
-        if proxy := found.get(scheme):
-            proxy = proxy if "://" in proxy else f"http://{proxy}"
-            mounts[f"{scheme}://"] = httpx.AsyncHTTPTransport(proxy=proxy, verify=verify)
+    for scheme, proxy in proxies.items():
+        proxy = proxy if "://" in proxy else f"http://{proxy}"
+        mounts[f"{scheme}://"] = httpx.AsyncHTTPTransport(proxy=proxy, verify=verify)
     for host in (h.strip() for h in found.get("no", "").split(",")):
         if host == "*":
             return {}
@@ -371,11 +373,31 @@ class GuardedHttp:
     def __init__(self, resolve: Resolver = resolve_host) -> None:
         self._resolve = resolve
         self._strict = _PublicOnlyTransport(resolve)
-        self._client = httpx.AsyncClient(
+        # Why every check fails, when the environment names proxy settings httpx cannot use.
+        self._unusable_proxy: str | None = None
+        try:
+            self._client = self._new_client(_proxy_mounts())
+        # A SOCKS proxy without socksio, an unknown scheme, a NO_PROXY entry httpx cannot
+        # read, a CA file that is missing. The server built this at start and must still
+        # start; the check fails rather than go around the proxy the environment names.
+        except (ImportError, ValueError, OSError, httpx.InvalidURL) as e:
+            self._client = self._new_client({})
+            self._unusable_proxy = "the proxy settings this server runs with cannot be used"
+            # The exception's own text can quote a proxy URL and its password.
+            detail = str(e) if isinstance(e, ImportError) else type(e).__name__
+            logger.warning(
+                "Feed check: the proxy settings in the environment (HTTP_PROXY, HTTPS_PROXY, "
+                "ALL_PROXY, NO_PROXY, SSL_CERT_FILE, SSL_CERT_DIR) cannot be used (%s); "
+                "every feed check fails until they are fixed",
+                detail,
+            )
+
+    def _new_client(self, mounts: dict[str, httpx.AsyncBaseTransport | None]) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
             transport=self._strict,
             # Mounted by hand: httpx reads no proxy from the environment for a client given
             # its own transport, and would read the operating system's settings if it did.
-            mounts=_proxy_mounts(),
+            mounts=mounts,
             trust_env=False,
             timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
             follow_redirects=False,
@@ -384,6 +406,8 @@ class GuardedHttp:
         )
 
     async def get(self, url: str) -> httpx.Response:
+        if self._unusable_proxy is not None:
+            raise FeedCheckError("unreachable", url=url, reason=self._unusable_proxy)
         for _ in range(MAX_REDIRECTS + 1):
             url = _without_trailing_dot(url)
             await self._admit(url)

@@ -9,6 +9,7 @@ reaches the network. What a browser does with the answer is
 import asyncio
 import gzip
 import json
+import logging
 import signal
 import threading
 import urllib.request
@@ -691,6 +692,46 @@ class TestThroughTheEnvironmentsProxy:
             "http://127.1/feed",
         )
         assert proxy.asked == [f"GET {FEED} HTTP/1.1"]
+
+    @pytest.mark.parametrize(
+        "environment",
+        [
+            {"ALL_PROXY": "socks5://{proxy}"},
+            {"HTTP_PROXY": "ftp://{proxy}"},
+            {"HTTP_PROXY": "http://{proxy}", "NO_PROXY": "fd00::/8"},
+            {"HTTP_PROXY": "http://{proxy}", "SSL_CERT_FILE": "/nonexistent/ca.pem"},
+        ],
+        ids=["socks", "ftp", "no-proxy-ipv6-cidr", "missing-ca"],
+    )
+    async def test_proxy_settings_httpx_cannot_use_fail_the_check_not_the_server(
+        self, proxy, monkeypatch, caplog, environment
+    ) -> None:
+        """Built without raising, as the triage server builds it at start; then each check is
+        refused before anything is sent, and the log says why without the proxy's address."""
+        address = proxy.url.removeprefix("http://")
+        for name, value in environment.items():
+            monkeypatch.setenv(name, value.format(proxy=address))
+
+        with caplog.at_level(logging.WARNING, logger=feed_check.__name__):
+            checker = FeedChecker(GuardedHttp(resolve=_never))
+            with pytest.raises(FeedCheckError) as caught:
+                await checker.check(FEED)
+
+        assert caught.value.code == "unreachable"
+        assert proxy.asked == []
+        logged = " ".join(record.getMessage() for record in caplog.records)
+        assert "proxy settings" in logged and address not in logged
+
+    async def test_a_ca_file_the_environment_names_is_read_only_for_a_proxy(
+        self, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/ca.pem")
+        async with respx.mock:
+            feed = respx.get(FEED).mock(return_value=httpx.Response(200, content=RSS, headers=XML))
+
+            checked = await FeedChecker(GuardedHttp(resolve=_public)).check(FEED)
+
+        assert checked.url == FEED and feed.call_count == 1
 
     async def test_an_https_address_is_a_tunnel_the_proxy_opens_by_name(
         self, proxy, monkeypatch

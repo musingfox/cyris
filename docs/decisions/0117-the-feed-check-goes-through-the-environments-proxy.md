@@ -83,6 +83,10 @@ Chosen option: A. The spec gives way for this one file, by this record; the defe
   Its unit tests are the only thing that holds it.
 * Bad, because the client now has two paths, and the choice between them leans on how httpx matches
   a proxy to an address.
+* Bad, because proxy settings httpx cannot use (a SOCKS proxy without its package, an unknown
+  scheme, a `NO_PROXY` entry it cannot read, a missing CA file) fail every feed check as
+  unreachable, with a warning in the log. The server still starts, and no check goes around the
+  proxy the environment names.
 
 ### Confirmation
 
