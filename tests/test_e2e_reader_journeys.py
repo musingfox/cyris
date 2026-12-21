@@ -12,6 +12,8 @@ import pytest
 from e2e import editions
 from pytest_bdd import given, parsers, scenario, then, when
 
+from cyris.i18n import translator
+
 pytestmark = pytest.mark.e2e
 
 FEATURES = "e2e/features"
@@ -49,8 +51,18 @@ def feed() -> editions.Feed:
 
 
 @pytest.fixture
-def reader(edition, feed, tmp_path):
-    with edition.new_reader(tmp_path, web=[feed]) as reader:
+def page() -> editions.Page:
+    """A publisher's home page that links no feed."""
+    return editions.Page(
+        url="https://www.e2e.test/",
+        html="<!doctype html><html><head><title>A publisher</title></head>"
+        "<body><p>Posts, and no feed.</p></body></html>",
+    )
+
+
+@pytest.fixture
+def reader(edition, feed, page, tmp_path):
+    with edition.new_reader(tmp_path, web=[feed, page]) as reader:
         yield reader
 
 
@@ -59,6 +71,14 @@ def reader(edition, feed, tmp_path):
     "A reader with no sources gets a first issue from the feed they add",
 )
 def test_first_issue(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@scenario(
+    f"{FEATURES}/adding_a_feed.feature",
+    "A page with no feed is refused and not saved",
+)
+def test_a_page_with_no_feed(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
@@ -86,6 +106,11 @@ def _(reader, feed) -> None:
     reader.add_feed(feed)
 
 
+@when("they add the address of a page that links no feed", target_fixture="told")
+def _(reader, page) -> str:
+    return reader.add_address(page.url)
+
+
 @when("they start the first issue")
 def _(reader) -> None:
     reader.start_first_issue()
@@ -105,3 +130,14 @@ def _(reader, limits, limit) -> editions.FirstIssue:
 def _(first_issue, feed) -> None:
     for item in feed.items:
         assert item["title"] in first_issue.page, first_issue.diagnostics
+
+
+@then("they are told the page links no feed")
+def _(told, page) -> None:
+    t = translator(editions.UI_LANGUAGE)
+    assert told == t("feed_check.no_feed_link", url=page.url)
+
+
+@then("they still have no sources")
+def _(reader) -> None:
+    assert reader.sources() == []

@@ -29,6 +29,8 @@ The APIs mirrored here, by route name:
   on the hosts the test configured, as `workers/*/src/index.js` answers.
 - `article_page`: a feed article's own page, on the hosts of the scenario's RSS rows.
   Every page is gone (404), so a run keeps each article's feed text.
+- `web_page`: a publisher's web page that is not a feed, on the hosts of the scenario's
+  web pages, answering the HTML the test wrote for it.
 
 Every route refuses a missing or wrong credential, as its service does: the script
 names the one header and value each route requires, and Discord's webhook path.
@@ -207,6 +209,7 @@ class Fakes:
             ("promote_ack", "POST", "promote_host", r"/ack", self.promote_ack),
             ("article_page", "GET", "article_hosts", r"/.*", self.article_page),
             ("feed_xml", "GET", "feed_hosts", r"/.*", self.feed),
+            ("web_page", "GET", "web_page_hosts", r"/.*", self.web_page),
         ]
 
     def _claim(self, request):
@@ -440,6 +443,13 @@ class Fakes:
         if items is None:
             return 404, b"not found", "text/plain"
         return 200, _rss(items).encode(), "application/rss+xml"
+
+    def web_page(self, request, entry):
+        """The scenario's page at this address, as HTML; any other path is gone."""
+        html = self.script.get("web_pages", {}).get(f"https://{request.pretty_host}{entry['path']}")
+        if html is None:
+            return 404, b"not found", "text/plain"
+        return 200, html.encode(), "text/html; charset=utf-8"
 
     def newsletters(self, request, entry):
         return _json(200, [_worker_item(Path(p)) for p in self.script["newsletters"]])

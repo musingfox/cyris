@@ -109,6 +109,8 @@ class Scenario:
     # Publishers' own feeds, polled directly: feed URL -> its items, each a title, url,
     # content and ISO `published_at`. An item's URL is an article page as well.
     feeds: dict[str, list[dict]] = field(default_factory=dict)
+    # Publishers' web pages that are not feeds: page URL -> its HTML.
+    web_pages: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -296,8 +298,12 @@ def _write_script(run_dir: Path, scenario: Scenario) -> Path:
                         }
                     ),
                     "feed_hosts": sorted({urlsplit(url).hostname for url in scenario.feeds}),
+                    "web_page_hosts": sorted(
+                        {urlsplit(url).hostname for url in scenario.web_pages}
+                    ),
                 },
                 "feeds": scenario.feeds,
+                "web_pages": scenario.web_pages,
                 "pages_project": PAGES_PROJECT,
                 "pages_upload_jwt": PAGES_UPLOAD_JWT,
                 "worker_domains": WORKER_DOMAINS,

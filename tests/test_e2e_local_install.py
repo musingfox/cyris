@@ -89,6 +89,7 @@ EXPECTED_ROUTES = {
     "article_page": len(IN_WINDOW),
     # The cards, the votes' read-back and the run each poll the feed once.
     "feed_xml": 3,
+    "web_page": 0,
 }
 
 
