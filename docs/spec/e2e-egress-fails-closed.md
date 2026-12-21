@@ -18,6 +18,12 @@ from the developer's shell or CI. It holds the proxy variables pointing at the l
 proxy, `SSL_CERT_FILE` naming a bundle that contains only the test CA, and fake
 credentials. Its `cyris.toml` and `.env` sit together in a temporary directory, because
 cyris reads the `.env` beside its config file, so the repo's real `.env` is never loaded.
+A Worker edition's run is a Node process holding the Worker under wrangler's test
+harness, its environment built the same way: the proxy variables, which wrangler applies
+to every fetch the Worker and its Durable Objects make (loopback addresses aside, which it
+never proxies), `SSL_CERT_FILE` with Node told to read it, and fake secrets handed to the
+harness. Its Wrangler config is copied into the temporary directory, so no `.env` beside
+the repo's config is loaded.
 The proxy hands each request to the fake that claims its host and path, answers every
 other request with an error, and records it. After the run, the test asserts that this
 record is empty.

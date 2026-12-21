@@ -90,6 +90,7 @@ EXPECTED_ROUTES = {
     # The cards, the votes' read-back and the run each poll the feed once.
     "feed_xml": 3,
     "web_page": 0,
+    "access_certs": 0,
 }
 
 

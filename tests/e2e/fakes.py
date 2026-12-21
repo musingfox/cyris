@@ -31,6 +31,9 @@ The APIs mirrored here, by route name:
   Every page is gone (404), so a run keeps each article's feed text.
 - `web_page`: a publisher's web page that is not a feed, on the hosts of the scenario's
   web pages, answering the HTML the test wrote for it.
+- `access_certs`: a Cloudflare Access team's signing keys, on the team host the test
+  configured. The fake is the team: it holds one RSA key, made when the proxy starts, and
+  writes the token Access would give the operator it signed in, for the test to send.
 
 Every route refuses a missing or wrong credential, as its service does: the script
 names the one header and value each route requires, and Discord's webhook path.
@@ -45,12 +48,15 @@ import hashlib
 import json
 import re
 import sqlite3
+import time
 from datetime import UTC, datetime
 from email import message_from_bytes, policy
 from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from mitmproxy import ctx, http
 
 CF = "api.cloudflare.com"
@@ -90,6 +96,10 @@ NEWSLETTER_VALUE_HEADERS = {
     "x-campaignid", "x-campaign", "feedback-id", "content-type", "x-mailer",
 }  # fmt: skip
 
+# The id the Access fake names its one key by, in its certs and in each token's header.
+ACCESS_KID = "e2e-access"
+ACCESS_TOKEN_SECONDS = 3600
+
 # The JSON key each system prompt asks the model to answer under is what tells the
 # four prompt kinds apart (service_layer/prompts.py), not the prose around it.
 PROMPT_KINDS = (
@@ -123,6 +133,7 @@ class Fakes:
         self.assets = {}  # Pages asset hash -> (bytes, content type)
         self.deployed = {}  # path -> hash, from the last deployment
         self.pending_reads = 0
+        self.access_key = None
         self.routes = self._routes()
 
     def load(self, loader):
@@ -136,6 +147,9 @@ class Fakes:
         self.db = sqlite3.connect(self.script["d1_sqlite"], check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.pending_reads = self.script.get("pages_pending_reads", 0)
+        access = self.script["access"]
+        self.access_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        Path(access["token_out"]).write_text(self._access_token(access), encoding="utf-8")
 
     def running(self):
         names = [name for name, *_ in self.routes]
@@ -210,6 +224,7 @@ class Fakes:
             ("article_page", "GET", "article_hosts", r"/.*", self.article_page),
             ("feed_xml", "GET", "feed_hosts", r"/.*", self.feed),
             ("web_page", "GET", "web_page_hosts", r"/.*", self.web_page),
+            ("access_certs", "GET", "access_host", r"/cdn-cgi/access/certs", self.access_certs),
         ]
 
     def _claim(self, request):
@@ -476,6 +491,37 @@ class Fakes:
             }
         )
 
+    # ---- Cloudflare Access -------------------------------------------------
+
+    def _access_token(self, access):
+        """The RS256 JWT Access signs for the operator: the claims the Worker checks
+        (router.js `accessRefusal`), an hour long."""
+        now = int(time.time())
+        header = {"alg": "RS256", "kid": ACCESS_KID, "typ": "JWT"}
+        claims = {
+            "iss": f"https://{self.script['hosts']['access_host']}",
+            "aud": [access["aud"]],
+            "email": access["email"],
+            "sub": access["email"],
+            "iat": now,
+            "exp": now + ACCESS_TOKEN_SECONDS,
+        }
+        signing = f"{_b64url(json.dumps(header).encode())}.{_b64url(json.dumps(claims).encode())}"
+        signature = self.access_key.sign(signing.encode(), padding.PKCS1v15(), hashes.SHA256())
+        return f"{signing}.{_b64url(signature)}"
+
+    def access_certs(self, request, entry):
+        numbers = self.access_key.public_key().public_numbers()
+        key = {
+            "kty": "RSA",
+            "kid": ACCESS_KID,
+            "alg": "RS256",
+            "use": "sig",
+            "n": _b64url(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")),
+            "e": _b64url(numbers.e.to_bytes((numbers.e.bit_length() + 7) // 8, "big")),
+        }
+        return _json(200, {"keys": [key]})
+
     # ---- Gemini ------------------------------------------------------------
 
     def gemini_embed(self, request, entry):
@@ -540,6 +586,10 @@ def _rss(items):
         '<?xml version="1.0" encoding="UTF-8"?>'
         f'<rss version="2.0"><channel><title>e2e feed</title>{entries}</channel></rss>'
     )
+
+
+def _b64url(data):
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
 def _vector(text):

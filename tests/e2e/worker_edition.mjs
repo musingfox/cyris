@@ -1,0 +1,86 @@
+// One Worker edition under wrangler's test harness (`createTestHarness`), for the reader journeys.
+//
+//   node tests/e2e/worker_edition.mjs <spec.json>
+//
+// The spec names the Wrangler config, the Worker's test-only secrets, and the file to write once
+// the Worker answers, with two addresses on 127.0.0.1:
+//   url    the front door: each request goes to the Worker as https://<its Host header><its path>,
+//          as Cloudflare's edge hands it on, so the Worker sees its own hosts over plain HTTP.
+//   store  the test's own door into a Durable Object's storage, which the harness opens
+//          (`getDurableObjectStorage`): POST {binding, name, sql} answers the rows.
+// The harness hands every fetch() the Worker and its Durable Objects make to Node's fetch, which
+// wrangler sends through the proxy the environment the test builds names. The Worker's
+// console lines are printed as they come, one JSON object each.
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { createTestHarness } from "wrangler";
+
+const spec = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const server = createTestHarness({ workers: [{ configPath: spec.config, secrets: spec.secrets }] });
+await server.listen();
+
+const flushLogs = () => {
+  for (const log of server.getLogs()) console.log(JSON.stringify(log));
+  server.clearLogs();
+};
+// grade A: often enough that a failed step's log already holds the line it needs.
+const logs = setInterval(flushLogs, 200);
+
+const bodyOf = async (incoming) => {
+  const chunks = [];
+  for await (const chunk of incoming) chunks.push(chunk);
+  return chunks.length ? Buffer.concat(chunks) : undefined;
+};
+
+const answering = (handle) => async (incoming, outgoing) => {
+  try {
+    await handle(incoming, outgoing);
+  } catch (error) {
+    console.error(error);
+    outgoing.writeHead(500).end(String(error?.stack ?? error));
+  }
+};
+
+const front = createServer(
+  answering(async (incoming, outgoing) => {
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(incoming.headers)) {
+      if (name !== "host" && name !== "connection") headers.set(name, [value].flat().join(", "));
+    }
+    const response = await server.fetch(`https://${incoming.headers.host}${incoming.url}`, {
+      method: incoming.method,
+      headers,
+      body: await bodyOf(incoming),
+      redirect: "manual",
+    });
+    const out = Object.fromEntries([...response.headers].filter(([name]) => name !== "set-cookie"));
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) out["set-cookie"] = cookies;
+    outgoing.writeHead(response.status, out).end(Buffer.from(await response.arrayBuffer()));
+  }),
+);
+
+const store = createServer(
+  answering(async (incoming, outgoing) => {
+    const { binding, name, sql } = JSON.parse(String(await bodyOf(incoming)));
+    const storage = await server.getWorker().getDurableObjectStorage(binding, { name });
+    const rows = await storage.exec(sql);
+    outgoing.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(rows));
+  }),
+);
+
+const listening = (door) => new Promise((resolve) => door.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${door.address().port}`)));
+// Renamed into place, so the test never reads it half written.
+writeFileSync(`${spec.ready}.part`, JSON.stringify({ url: await listening(front), store: await listening(store) }));
+renameSync(`${spec.ready}.part`, spec.ready);
+
+const stop = async () => {
+  clearInterval(logs);
+  front.close();
+  store.close();
+  flushLogs();
+  await server.close();
+  process.exit(0);
+};
+process.on("SIGTERM", stop);
+process.on("SIGINT", stop);
