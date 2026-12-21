@@ -6,6 +6,8 @@ decision-makers: owner
 
 # One release workflow picks what a commit reaches
 
+> Superseded in part by [ADR-0119](0119-the-hosted-worker-deploys-only-from-the-release-workflow.md) (2026-12-21): `scripts/hosted.sh deploy` is gone, each deploying job reads the head again after approval, and the hosted deploy asks production what it runs.
+
 ## Context and Problem Statement
 
 After [ADR-0094](0094-a-release-is-dispatched-by-hand.md) a person dispatches the release, but it
