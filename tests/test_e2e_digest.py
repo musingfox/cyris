@@ -339,6 +339,7 @@ EXPECTED_ROUTES = {
     "gemini_generate": 5,
     # Vote similarity is off, and no feed is polled directly: the rss Worker buffers them.
     "gemini_embed": 0,
+    "aig_messages": 0,
     "workers_ai_clef": 0,
     "rss_articles": 1,
     "newsletter_list": 1,

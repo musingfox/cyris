@@ -23,6 +23,8 @@ The APIs mirrored here, by route name:
   finds in the system prompt, from rules the test scripts (see `_llm_answer`).
 - `gemini_embed`: Gemini's batchEmbedContents, one fixed vector per text (`_vector`),
   so a title embeds the same on every call.
+- `aig_messages`: Anthropic's Messages API behind a Cloudflare AI Gateway, which a hosted
+  Worker calls for its runs. It answers as `gemini_generate` does, by the prompt kind.
 - `feed_xml`: a publisher's own RSS 2.0 feed, on the hosts of the scenario's feeds,
   which a local install polls directly when no rss Worker is configured.
 - `rss_articles`, `newsletter_*`, `promote_*`: the three Workers cyris pulls from,
@@ -63,6 +65,7 @@ CF = "api.cloudflare.com"
 CF_ACCOUNT = r"/client/v4/accounts/[^/]+"
 PAGES_PROJECT = CF_ACCOUNT + r"/pages/projects/[^/]+"
 GEMINI = "generativelanguage.googleapis.com"
+AI_GATEWAY = "gateway.ai.cloudflare.com"
 
 # D1's own limits (adapters/store/d1.py, tests/fakes.py): five compound SELECT
 # terms pass and a sixth is refused, measured against the live database.
@@ -208,6 +211,13 @@ class Fakes:
                 GEMINI,
                 r"/v1beta/models/[^/:]+:batchEmbedContents",
                 self.gemini_embed,
+            ),
+            (
+                "aig_messages",
+                "POST",
+                AI_GATEWAY,
+                r"/v1/[^/]+/[^/]+/anthropic/v1/messages",
+                self.aig_messages,
             ),
             (
                 "workers_ai_clef",
@@ -530,6 +540,32 @@ class Fakes:
         entry["embed"] = texts
         return _json(200, {"embeddings": [{"values": _vector(t)} for t in texts]})
 
+    def aig_messages(self, request, entry):
+        """A Messages call: the system prompt names its kind, the one user turn its articles."""
+        body = json.loads(request.get_text())
+        system = _text(body.get("system") or "")
+        prompt = _text(body["messages"][0]["content"])
+        kind = next((k for k, key in PROMPT_KINDS if key in system), None)
+        articles = _prompt_articles(prompt, sourced=kind != "scoring")
+        entry["llm"] = {"kind": kind, "articles": articles}
+        if kind is None:
+            error = {"type": "invalid_request_error", "message": "e2e: unknown prompt kind"}
+            return _json(400, {"type": "error", "error": error})
+        answer = _llm_answer(kind, prompt, articles, self.script["llm"])
+        return _json(
+            200,
+            {
+                "id": f"msg_e2e_{entry['seq']}",
+                "type": "message",
+                "role": "assistant",
+                "model": body["model"],
+                "content": [{"type": "text", "text": json.dumps(answer, ensure_ascii=False)}],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": {"input_tokens": 1000, "output_tokens": 200},
+            },
+        )
+
     def gemini(self, request, entry):
         body = json.loads(request.get_text())
         system = body.get("system_instruction", {}).get("parts", [{}])[0].get("text", "")
@@ -568,6 +604,13 @@ class Fakes:
                 },
             },
         )
+
+
+def _text(content):
+    """A Messages content field's text: the string, or its text blocks joined."""
+    if isinstance(content, str):
+        return content
+    return "".join(block["text"] for block in content if block.get("type") == "text")
 
 
 def _rss(items):

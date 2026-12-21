@@ -23,7 +23,15 @@ harness, its environment built the same way: the proxy variables, which wrangler
 to every fetch the Worker and its Durable Objects make (loopback addresses aside, which it
 never proxies), `SSL_CERT_FILE` with Node told to read it, and fake secrets handed to the
 harness. Its Wrangler config is copied into the temporary directory, so no `.env` beside
-the repo's config is loaded.
+the repo's config is loaded. A container the Worker starts holds no proxy and no address
+of the fakes, so it must have no internet of its own: the test turns on the flag that
+starts the hosted run container closed (ADR-0118), and whatever the run reaches it asks of
+the Worker, whose fetch is proxied. A request the container sends past the Worker is
+refused by the runtime and shows in no record, so the receipts catch it only by what it
+leaves undone. One exception to reaching only the fakes: building the image and pulling
+the runtime's sidecar reach the real registries, since they make the environment rather
+than run cyris; the Docker CLI wrangler runs gets the engine's address and where its
+plugins are, no login and no proxy.
 The proxy hands each request to the fake that claims its host and path, answers every
 other request with an error, and records it. After the run, the test asserts that this
 record is empty.

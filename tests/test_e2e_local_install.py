@@ -79,6 +79,7 @@ EXPECTED_ROUTES = {
     "gemini_generate": 0,
     # The vote-similarity save's probe, then the run's seeds and its candidates.
     "gemini_embed": 3,
+    "aig_messages": 0,
     "workers_ai_clef": 0,
     "rss_articles": 0,
     "newsletter_list": 0,

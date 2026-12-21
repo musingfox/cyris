@@ -2,8 +2,8 @@
 
 The steps in `tests/test_e2e_reader_journeys.py` reach an edition only through an `Edition`
 and the `Reader` it opens, so running a journey on another edition swaps this layer alone.
-The local install is built, and so is the hosted edition short of its first issue. The
-Cloudflare edition is a stub that fails when used.
+The local install and the hosted edition are built. The Cloudflare edition is a stub that
+fails when used.
 
 A reader acts here as their browser does, over HTTP, and every request cyris makes is
 answered by the fakes behind the proxy (docs/spec/e2e-egress-fails-closed.md).
@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Protocol
+from urllib.parse import urlsplit
 
 import httpx
 from e2e import harness
@@ -134,6 +135,7 @@ LOCAL_ROUTES = {
     # similarity on. No vote was cast, so the run's vote similarity stops before it embeds
     # (service_layer/vote_similarity.py).
     "gemini_embed": 0,
+    "aig_messages": 0,
     "workers_ai_clef": 0,
     "rss_articles": 0,
     "newsletter_list": 0,
@@ -382,9 +384,18 @@ HOSTED_SECRETS = {
     "CYRIS_ACCESS_AUD": harness.ACCESS_AUD,
     "CYRIS_HOSTED_OPERATORS": harness.OPERATOR,
     "CYRIS_HOSTED_MAIL_FROM": MAIL_FROM,
+    # A run's model calls, which the Worker sends through the operator's AI Gateway
+    # (CYRIS_HOSTED_AI_GATEWAY_ID, a var), and its embeddings, on the operator's Workers AI.
+    "CLOUDFLARE_ACCOUNT_ID": harness.ACCOUNT_ID,
+    "CLOUDFLARE_AIG_TOKEN": harness.AIG_TOKEN,
+    "CLOUDFLARE_EMBEDDING_API_TOKEN": harness.WORKERS_AI_TOKEN,
 }
 # workers/app/src/hosted_session.js
 SESSION_COOKIE = "__Host-reader_session"
+# workers/app/src/hosted_flags.js `RUN_NO_INTERNET_FLAG`
+RUN_NO_INTERNET = "run-no-internet"
+# workers/app/src/hosted_onboarding.js
+FIRST_ISSUE = "/api/onboarding/first-issue"
 # workers/app/src/tenant_db.js: the one registry object's name.
 REGISTRY_NAME = "cyris:registry"
 FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
@@ -407,6 +418,10 @@ HOSTED_START = {
 # Every route the fakes serve, none of which a hosted reader reaches unless `_expected_routes`
 # sets it.
 HOSTED_ROUTES = dict.fromkeys(LOCAL_ROUTES, 0)
+# The model every tenant's run calls (workers/app/src/hosted_settings_policy.json).
+HOSTED_MODEL = json.loads(
+    (harness.REPO / "workers/app/src/hosted_settings_policy.json").read_text(encoding="utf-8")
+)["model"]
 
 
 @dataclass(frozen=True)
@@ -421,10 +436,11 @@ class Mail:
 class HostedEdition:
     """The hosted Worker, `cyris-hosted` (wrangler.hosted.toml), on wrangler's test harness:
     workerd with its Durable Objects, KV, R2 and mail as the local runtime has them. The reader
-    is one the operator invited, signed in through the mailed link.
-
-    Stubbed in this milestone: the run container, which never starts, so a first issue fails
-    when asked for."""
+    is one the operator invited, signed in through the mailed link. Its run container is the
+    image built from the repo, on Docker, and starts with no internet of its own: the operator
+    turns the flag for that on for the reader's tenant (ADR-0118), so all a run reaches goes
+    through the Worker, and through the proxy. Every hosted journey runs in this one
+    environment, its image built whether or not the journey starts a run."""
 
     @contextmanager
     def new_reader(self, run_dir: Path, web: list[Feed | Page]) -> Iterator[HostedReader]:
@@ -442,18 +458,31 @@ class HostedReader:
             sources=[],
             rss_rows=[],
             newsletters=[],
-            llm={},
+            llm=_model_answers([feed for feed in web if isinstance(feed, Feed)]),
             feeds={feed.url: list(feed.items) for feed in web if isinstance(feed, Feed)},
             web_pages={page.url: page.html for page in web if isinstance(page, Page)},
         )
         proxy_url, ca_file = stack.enter_context(harness.fakes(run_dir, scenario))
         doors = stack.enter_context(
-            harness.worker_edition(run_dir, HOSTED_CONFIG, HOSTED_SECRETS, proxy_url, ca_file)
+            harness.worker_edition(
+                run_dir,
+                HOSTED_CONFIG,
+                HOSTED_SECRETS,
+                proxy_url,
+                ca_file,
+                containers=True,
+                flagship=True,
+            )
         )
-        self._base, self._store = doors["url"], doors["store"]
+        self._base, self._store, self._flags = doors["url"], doors["store"], doors["flags"]
         self._client = stack.enter_context(harness.local_client())
+        self._added: list[Feed] = []
+        self._checked: list[dict] = []
+        self._issue: dict | None = None
+        self._started_at: float | None = None
         self._mail = self._invited()
         self._session = self._signed_in()
+        self._tenant = self._closed_runs()
         self._form = self._onboarding()
         self._answer_the_basics()
 
@@ -542,6 +571,16 @@ class HostedReader:
         assert session, confirmed.headers
         return f"{SESSION_COOKIE}={session}"
 
+    def _closed_runs(self) -> str:
+        """The operator turns the flag that closes a run's container on for the new reader's
+        tenant (ADR-0118), as a dashboard rule naming the tenant does. Answers the tenant."""
+        tenants = self._rows("REGISTRY", REGISTRY_NAME, "SELECT id FROM tenants")
+        assert len(tenants) == 1, tenants
+        tenant = tenants[0]["id"]
+        answer = self._client.post(self._flags, json={"key": RUN_NO_INTERNET, "tenantId": tenant})
+        assert answer.status_code == 200, (answer.text, self._log())
+        return tenant
+
     def _onboarding(self) -> str:
         """Where the link sends a new reader: the wizard, by the redirects the Worker answers.
         Answers the form token its page carries."""
@@ -567,8 +606,22 @@ class HostedReader:
         answer = self._ok(self._request("GET", "/api/sources", headers={"Cookie": self._session}))
         return [source["name"] for source in answer["sources"]]
 
+    def _get(self, path: str) -> dict:
+        return self._ok(self._request("GET", path, headers={"Cookie": self._session}))
+
     def add_feed(self, feed: Feed) -> None:
-        raise NotImplementedError(STUBBED_FIRST_ISSUE)
+        """The Sources step's own feed: its address checked, then saved under the name and
+        address the check answered, as the wizard's `addOwnFeed` and `saveSources` send them."""
+        checked = self._ok(
+            self._write("/api/onboarding/feed-check", {"url": feed.url, "taken": []})
+        )
+        self._ok(
+            self._write(
+                "/api/sources", {"name": checked["name"], "url": checked["url"], "tags": []}
+            )
+        )
+        self._added.append(feed)
+        self._checked.append(checked)
 
     def add_address(self, url: str) -> str:
         """The Sources step's own feed before Next, with nothing listed yet: the feed check, and
@@ -585,10 +638,61 @@ class HostedReader:
         return translator(UI_LANGUAGE)("hosted_settings.refused_url_not_feed")
 
     def start_first_issue(self) -> None:
-        raise NotImplementedError(STUBBED_FIRST_ISSUE)
+        """The hosted first-issue step's Start (onboarding_first_issue.js `start`): the route,
+        vote similarity on as the settings it read hold it, then the run for the route's key."""
+        issue = self._get(FIRST_ISSUE)
+        assert issue["sources"] and not issue["made"], issue
+        held = self._get("/api/settings")
+        values = held["values"]
+        if values["vote_similarity.enabled"] is not True:
+            # onboarding.js `turnOnVoteSimilarity`: each key as stored, else its starting value.
+            stored = {**held["starting"], **{k: v for k, v in values.items() if v is not None}}
+            self._ok(
+                self._write(
+                    "/api/settings/vote-similarity",
+                    {
+                        "enabled": True,
+                        "provider": stored["vote_similarity.provider"],
+                        "model": stored["vote_similarity.model"] or "",
+                        "max_seeds": stored["vote_similarity.max_seeds"],
+                    },
+                )
+            )
+        self._issue = issue
+        self._started_at = time.monotonic()
+        started = self._request(
+            "POST",
+            f"/run?period={issue['period']}&date={issue['date']}",
+            headers={
+                "Cookie": self._session,
+                "Origin": READER_ORIGIN,
+                "X-Cyris-Form-Token": self._form,
+            },
+        )
+        assert started.status_code == 202, (started.text, self._log())
 
     def first_issue_within(self, limit: timedelta) -> FirstIssue:
-        raise NotImplementedError(STUBBED_FIRST_ISSUE)
+        """The quiet page's wait: the first-issue route until the site shows an issue made by a
+        run newer than Start's, then the page the route names, as the wizard opens it."""
+        assert self._issue is not None and self._started_at is not None, "no first issue started"
+        after = (self._issue["run"] or {}).get("id", 0)
+        deadline = self._started_at + limit.total_seconds()
+        while time.monotonic() < deadline:
+            data = self._get(FIRST_ISSUE)
+            run = data["run"] if data["run"] and data["run"]["id"] > after else None
+            if data["made"] and run and run["status"] == "ok":
+                path = urlsplit(run["digest_url"] or "/").path
+                page = self._request("GET", path, headers={"Cookie": self._session})
+                ready = page.status_code == 200 and page.headers["content-type"].startswith(
+                    "text/html"
+                )
+                return FirstIssue(ready, page.text if ready else "", self._log())
+            if run and not (data["queue"] or {}).get("live"):
+                return FirstIssue(False, "", f"the run ended as {run}{self._log()}")
+            if data["start"] and data["start"]["error"]:
+                return FirstIssue(False, "", f"no run started: {data['start']}{self._log()}")
+            time.sleep(POLL_SECONDS)
+        return FirstIssue(False, "", f"no run ended within {limit}{self._log()}")
 
     def _rows(self, binding: str, name: str, sql: str) -> list[dict]:
         answer = self._client.post(self._store, json={"binding": binding, "name": name, "sql": sql})
@@ -597,26 +701,42 @@ class HostedReader:
 
     def assert_what_the_fakes_received(self) -> None:
         """What the fakes, the mail and the tenant's own object hold after what this reader
-        did: their invitation and sign-in, the basics, and the addresses refused."""
+        did: their invitation and sign-in, the basics, the feeds they added, the addresses
+        refused, and the first issue if they started it."""
+        started = [self._issue] if self._issue is not None else []
+        # Only a run reads the feeds' new articles' pages and asks the model.
+        new = [item for feed in self._added for item in feed.items] if started else []
         # The objects live as long as the runtime, so they are read before it stops.
         tenants = self._rows(
             "REGISTRY", REGISTRY_NAME, "SELECT id, digest_times, timezone FROM tenants"
         )
-        assert [(t["digest_times"], t["timezone"]) for t in tenants] == [
-            (json.dumps(self._hours), LANGUAGE["general.timezone"])
+        assert [(t["id"], t["digest_times"], t["timezone"]) for t in tenants] == [
+            (self._tenant, json.dumps(self._hours), LANGUAGE["general.timezone"])
         ], tenants
-        tenant = tenants[0]["id"]
-        stored = self._rows("TENANT_DB", tenant, "SELECT key, value FROM settings")
+        stored = self._rows("TENANT_DB", self._tenant, "SELECT key, value FROM settings")
         stored = {row["key"]: json.loads(row["value"]) for row in stored}
-        assert stored == HOSTED_START | LANGUAGE | {"general.digest_schedule": self._hours}
-        assert self._rows("TENANT_DB", tenant, "SELECT name FROM sources") == []
+        # The first-issue step turns vote similarity on.
+        on = {"vote_similarity.enabled": True} if started else {}
+        assert stored == HOSTED_START | LANGUAGE | {"general.digest_schedule": self._hours} | on
+        sources = self._rows("TENANT_DB", self._tenant, "SELECT name, url, type FROM sources")
+        assert sources == [
+            {"name": checked["name"], "url": checked["url"], "type": "rss"}
+            for checked in self._checked
+        ]
+        runs = self._rows(
+            "TENANT_DB", self._tenant, "SELECT status, period, dry_run FROM digest_runs"
+        )
+        assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in started]
+        issues = self._rows("TENANT_DB", self._tenant, "SELECT date, period FROM digests")
+        assert issues == [{"date": i["date"], "period": i["period"]} for i in started]
         # Every server stops next, so no request lands after the record is read.
         self._stack.close()
         records = harness.read_records(self._dir)
         routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
         assert_no_unclaimed(records)
         assert_route_counts(records, routes, self._expected_routes())
-        # One mail in all, the invitation: the runtime printed every one it was handed.
+        # One mail in all, the invitation: the runtime printed every one it was handed. No
+        # tenant's issue is mailed, since none is the issue mail's pilot (ADR-0081).
         assert len(SENT_MAIL.findall((self._dir / "worker.log").read_text("utf-8"))) == 1
 
         # The Access check of the operator's invite: the team's keys, once, since the Worker
@@ -627,6 +747,37 @@ class HostedReader:
         refused = by_route(records, "web_page")
         assert sorted(_asked(refused)) == sorted(("GET", url, []) for url in self._refused)
         assert all("cyris" in r["headers"]["user-agent"] for r in refused)
+        assert [(c["name"], c["url"]) for c in self._checked] == [
+            (urlsplit(feed.url).hostname, feed.url) for feed in self._added
+        ]
+        # Each feed added is read by its check, by the save, and by the poll the start makes.
+        reads = 3 if started else 2
+        assert sorted(_asked(by_route(records, "feed_xml"))) == sorted(
+            ("GET", feed.url, []) for feed in self._added for _ in range(reads)
+        )
+        # Each new article's page, once, and from the Worker: only the Node process that holds the
+        # Worker is sent through the proxy. The run's container has no proxy, and with the flag on
+        # it starts with no internet (enableInternet false, ADR-0118), its pages asked of the
+        # Worker at pages.cyris; with the flag off it would read them itself, and none would be
+        # here. `cf-worker` is the header the runtime puts on a Worker's own fetch.
+        pages = by_route(records, "article_page")
+        assert sorted(_asked(pages)) == sorted(("GET", item["url"], []) for item in new)
+        assert all("cf-worker" in r["headers"] for r in pages)
+        # The run's model calls, which the Worker sends through the operator's AI Gateway with
+        # its token: one scoring every new article, then one filter of them.
+        calls = by_route(records, "aig_messages")
+        titles = sorted(item["title"] for item in new)
+        assert [c["llm"]["kind"] for c in calls] == (["scoring", "filter"] if new else [])
+        for call in calls:
+            assert (call["method"], call["path"], call["query"]) == (
+                "POST",
+                f"/v1/{harness.ACCOUNT_ID}/{_HOSTED_VARS['CYRIS_HOSTED_AI_GATEWAY_ID']}"
+                "/anthropic/v1/messages",
+                [],
+            )
+            assert call["headers"]["cf-aig-authorization"] == f"Bearer {harness.AIG_TOKEN}"
+            assert json_body(call)["model"] == HOSTED_MODEL
+            assert sorted(title for _, _, title in call["llm"]["articles"]) == titles
 
         # The sign-in mail is no request to a fake: the local runtime's send_email binding
         # writes it to files (see SENT_MAIL), and its receipt is read from them.
@@ -641,19 +792,37 @@ class HostedReader:
         assert link and link[0] in mail.html, (mail.text, mail.html)
 
     def _expected_routes(self) -> dict[str, int]:
+        started = self._issue is not None
+        new = sum(len(feed.items) for feed in self._added) if started else 0
         return HOSTED_ROUTES | {
             "access_certs": 1,
+            # Read by the feed check, by the save, and by the poll the start makes.
+            "feed_xml": len(self._added) * (3 if started else 2),
+            "article_page": new,
+            # Scoring, then the filter.
+            "aig_messages": 2 if new else 0,
             # One read by the feed check that refused it.
             "web_page": len(self._refused),
         }
 
 
-# Why a first issue cannot be asked of the hosted edition yet: the run container is the
-# milestone's stub.
-STUBBED_FIRST_ISSUE = (
-    "the hosted edition's first issue is not built yet: its run container is a stub that never "
-    "starts"
-)
+# What the fake model scores every article: above the score threshold a new tenant starts with, so
+# no article is cut for its score.
+MODEL_SCORE = (STARTING_VALUES | _SEED["settings"])["routing.score_threshold"] + 10
+
+
+def _model_answers(feeds: list[Feed]) -> dict:
+    """The fake model's answers for a run over `feeds`, in the fakes' rules (fakes.py
+    `_llm_answer`): each article scored, and picked by the filter as a story of its own with a
+    line of its own. What it writes is no part of the journey; that the run asked it is."""
+    titles = [item["title"] for feed in feeds for item in feed.items]
+    return {
+        "rewrite_id": "{}",
+        "scores": dict.fromkeys(titles, MODEL_SCORE),
+        "filter_select": titles,
+        "filter_summaries": {title: f"{title}, in one line." for title in titles},
+        "topics": {title: {"topic_id": None, "topic_name": title, "tags": []} for title in titles},
+    }
 
 
 EDITIONS: dict[str, Edition] = {

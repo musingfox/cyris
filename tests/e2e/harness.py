@@ -54,6 +54,8 @@ ACCOUNT_ID = "e2e-account"
 DATABASE_ID = "e2e-database"
 CF_TOKEN = "e2e-cf-token"
 GEMINI_KEY = "e2e-gemini-key"
+AIG_TOKEN = "e2e-aig-token"
+WORKERS_AI_TOKEN = "e2e-workers-ai-token"
 WORKER_TOKEN = "e2e-worker-token"
 PROMOTE_SYNC_TOKEN = "e2e-promote-sync-token"
 PAGES_PROJECT = "cyris-e2e"
@@ -94,6 +96,7 @@ CREDENTIALS = {
     "email_send": _CF_AUTH,
     "gemini_generate": ("x-goog-api-key", GEMINI_KEY),
     "gemini_embed": ("x-goog-api-key", GEMINI_KEY),
+    "aig_messages": ("cf-aig-authorization", f"Bearer {AIG_TOKEN}"),
     "rss_articles": _WORKER_AUTH,
     "newsletter_list": _WORKER_AUTH,
     "newsletter_ack": _WORKER_AUTH,
@@ -494,39 +497,164 @@ REPO = Path(__file__).resolve().parents[2]
 WORKER_EDITION = Path(__file__).with_name("worker_edition.mjs")
 # A cold start bundles the Worker and starts workerd; a warm one takes about a second.
 WORKER_START_SECONDS = 60
+# With its containers, the start builds the image first: a few seconds from a warm cache, minutes
+# from a cold one.
+CONTAINER_START_SECONDS = 900
 # The two paths a Wrangler config names relative to itself, as the repo's configs spell them.
 _CONFIG_PATHS = re.compile(r'^(main|image) = "([^"]+)"$', re.MULTILINE)
 
 
-def _worker_config(run_dir: Path, config: Path) -> Path:
+# The Flagship binding wrangler.hosted.toml carries as three comment lines, which the deploy makes
+# the binding when the operator names an app (scripts/render-hosted-config.sh).
+_FLAGSHIP_COMMENTS = '# [[flagship]]\n# binding = "FLAGS"\n# app_id = "example-flagship-app-id"\n'
+# The app id the local runtime's flag store is kept under: any name, since it holds only the flags
+# the test sets (`worker_edition.mjs`'s `flags` door).
+FLAGSHIP_APP = "e2e-flags"
+
+
+def _worker_config(run_dir: Path, config: Path, *, containers: bool, flagship: bool) -> Path:
     """`config` as the edition runs it here: copied into `run_dir` with its paths made
-    absolute, and its containers off. In `run_dir`, wrangler's own files (`.wrangler/`,
-    the mail it writes) stay out of the repo, and no `.env` beside the config is loaded."""
+    absolute, its containers off unless asked for, and its Flagship binding rendered as the
+    deploy renders it when asked for. In `run_dir`, wrangler's own files (`.wrangler/`, the
+    mail it writes) stay out of the repo, and no `.env` beside the config is loaded."""
     text = _CONFIG_PATHS.sub(
         lambda m: f'{m[1]} = "{(config.parent / m[2]).resolve()}"', config.read_text("utf-8")
     )
+    if flagship:
+        assert text.count(_FLAGSHIP_COMMENTS) == 1, f"{config.name} has no Flagship block to render"
+        text = text.replace(
+            _FLAGSHIP_COMMENTS,
+            f'[[flagship]]\nbinding = "FLAGS"\napp_id = "{FLAGSHIP_APP}"\n',
+        )
+    if not containers:
+        text += "\n[dev]\nenable_containers = false\n"
     derived = run_dir / config.name
-    # Stubbed in this milestone: no journey run on a Worker edition starts a container yet.
-    derived.write_text(f"{text}\n[dev]\nenable_containers = false\n", encoding="utf-8")
+    derived.write_text(text, encoding="utf-8")
     return derived
+
+
+def _docker(run_dir: Path, home: Path) -> dict[str, str]:
+    """What the Node process needs to build and run the Worker's containers: the Docker CLI and
+    the engine the developer's own context names. Its config is a new one in `home`, naming only
+    where the CLI's plugins are (buildx, which the build needs), so no registry login of the
+    developer's comes with it. No Docker fails the test rather than skipping it."""
+    docker = shutil.which("docker")
+    assert docker, "the hosted first issue runs its container under Docker, which is not on PATH"
+    engine = subprocess.run(
+        [docker, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+        capture_output=True,
+        text=True,
+    )
+    assert engine.returncode == 0, f"no Docker context to run the container on: {engine.stderr}"
+    host = engine.stdout.strip()
+    server = subprocess.run(
+        [docker, "--host", host, "version", "--format", "{{.Server.Version}}"],
+        capture_output=True,
+        text=True,
+    )
+    assert server.returncode == 0, f"the Docker engine at {host} is not running: {server.stderr}"
+    config = home / ".docker"
+    config.mkdir(parents=True, exist_ok=True)
+    plugins = Path.home() / ".docker" / "cli-plugins"
+    (config / "config.json").write_text(
+        json.dumps({"cliPluginsExtraDirs": [str(plugins)] if plugins.is_dir() else []}),
+        encoding="utf-8",
+    )
+    # wrangler runs the CLI with its own environment, the proxy in it, and the build would send
+    # its image pulls through the proxy, which answers them as unclaimed. The image is no edge of
+    # the Worker's: the CLI wrangler runs is this one, without the proxy.
+    # Each call is written down, so the images it built are known to remove (`_remove_docker`).
+    cli = run_dir / "docker"
+    cli.write_text(
+        f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{run_dir / DOCKER_CALLS}"\n'
+        f'exec env -u HTTPS_PROXY -u HTTP_PROXY "{docker}" "$@"\n',
+        encoding="utf-8",
+    )
+    cli.chmod(0o755)
+    return {"WRANGLER_DOCKER_BIN": str(cli), "DOCKER_HOST": host}
+
+
+# What the Docker CLI wrangler ran was asked, one call a line.
+DOCKER_CALLS = "docker-calls.log"
+
+
+def _docker_cli(env: dict[str, str], *args: str) -> list[str]:
+    """The Docker CLI's answer, a word a line, on the engine `env` names."""
+    docker = [str(shutil.which("docker")), "--host", env["DOCKER_HOST"]]
+    return subprocess.run([*docker, *args], capture_output=True, text=True).stdout.split()
+
+
+def _built_images(run_dir: Path) -> list[str]:
+    """The tags of the images wrangler built for this run."""
+    calls = run_dir / DOCKER_CALLS
+    built = []
+    for call in calls.read_text("utf-8").splitlines() if calls.exists() else []:
+        args = call.split()
+        if args[:1] == ["build"] and "-t" in args:
+            built.append(args[args.index("-t") + 1])
+    return built
+
+
+def _containers(run_dir: Path, env: dict[str, str]) -> list[str]:
+    """The containers run from this run's images, and the egress sidecar of each: the local
+    runtime starts one beside each container, which takes the sidecar's network, and wrangler,
+    which removes the containers as it stops, leaves the sidecars running. Read while the
+    containers are there."""
+    containers = [
+        cid
+        for tag in _built_images(run_dir)
+        for cid in _docker_cli(env, "ps", "-aq", "--filter", f"ancestor={tag}")
+    ]
+    modes = (
+        _docker_cli(env, "inspect", "--format", "{{.HostConfig.NetworkMode}}", *containers)
+        if containers
+        else []
+    )
+    sidecars = [m.removeprefix("container:") for m in modes if m.startswith("container:")]
+    return containers + sidecars
+
+
+def _remove_docker(run_dir: Path, env: dict[str, str], containers: list[str]) -> None:
+    """What the run left on Docker once wrangler stopped: its containers and their sidecars, then
+    the images it built. Named by this run's containers and build tags alone, so a parallel
+    run's, or the developer's own `wrangler dev`'s, stay. Fails when any of it is still there."""
+    if containers:
+        _docker_cli(env, "rm", "--force", *containers)
+    tags = _built_images(run_dir)
+    for tag in tags:
+        _docker_cli(env, "rmi", tag)
+    left = [c for c in containers if _docker_cli(env, "ps", "-aq", "--filter", f"id={c}")]
+    left += [tag for tag in tags if _docker_cli(env, "images", "-q", tag)]
+    assert not left, f"the run left these on Docker: {left}"
 
 
 @contextmanager
 def worker_edition(
-    run_dir: Path, config: Path, secrets: dict[str, str], proxy_url: str, ca_file: Path
+    run_dir: Path,
+    config: Path,
+    secrets: dict[str, str],
+    proxy_url: str,
+    ca_file: Path,
+    *,
+    containers: bool = False,
+    flagship: bool = False,
 ):
     """`config`'s Worker under wrangler's test harness (`worker_edition.mjs`), in a Node
     process whose environment is built from nothing: every fetch the Worker and its Durable
-    Objects make goes through the proxy, and nothing it holds is the developer's. Yields the
-    harness's two doors, `url` and `store`. Its output is `worker.log`."""
+    Objects make goes through the proxy, and nothing it holds is the developer's. With
+    `containers`, its container images are built and run on the developer's Docker; with
+    `flagship`, it has its Flagship binding, on a local flag store that holds no flag until the
+    test sets one. Yields the harness's doors, `url`, `store` and `flags`. Its output is
+    `worker.log`."""
     node = shutil.which("node")
     assert node, "a Worker edition runs under Node, which is not on PATH"
     ready = run_dir / "worker.ready"
     spec = run_dir / "worker.json"
+    derived = _worker_config(run_dir, config, containers=containers, flagship=flagship)
     spec.write_text(
         json.dumps(
             {
-                "config": str(_worker_config(run_dir, config)),
+                "config": str(derived),
                 "secrets": secrets,
                 "ready": str(ready),
             }
@@ -537,7 +665,9 @@ def worker_edition(
     tmp = run_dir / "tmp"
     home.mkdir(exist_ok=True)
     tmp.mkdir(exist_ok=True)
+    docker = _docker(run_dir, home) if containers else {}
     env = {
+        **docker,
         "PATH": os.pathsep.join([str(Path(node).parent), "/usr/bin", "/bin"]),
         "HOME": str(home),
         "TMPDIR": str(tmp),
@@ -564,13 +694,16 @@ def worker_edition(
             start_new_session=True,
         )
         try:
-            deadline = time.monotonic() + WORKER_START_SECONDS
+            deadline = time.monotonic() + (
+                CONTAINER_START_SECONDS if containers else WORKER_START_SECONDS
+            )
             while not ready.exists():
                 assert proc.poll() is None, log_path.read_text(encoding="utf-8")
                 assert time.monotonic() < deadline, "the Worker edition did not start in time"
                 time.sleep(0.1)
             yield json.loads(ready.read_text(encoding="utf-8"))
         finally:
+            ours = _containers(run_dir, docker) if docker else []
             # The harness closes on SIGTERM, which stops workerd with it.
             with suppress(ProcessLookupError):
                 proc.terminate()
@@ -580,3 +713,5 @@ def worker_edition(
                 with suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
+            if docker:
+                _remove_docker(run_dir, docker, ours)
