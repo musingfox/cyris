@@ -3,11 +3,14 @@
 //   node tests/e2e/worker_edition.mjs <spec.json>
 //
 // The spec names the Wrangler config, the Worker's test-only secrets, and the file to write once
-// the Worker answers, with two addresses on 127.0.0.1:
+// the Worker answers, with three addresses on 127.0.0.1:
 //   url    the front door: each request goes to the Worker as https://<its Host header><its path>,
 //          as Cloudflare's edge hands it on, so the Worker sees its own hosts over plain HTTP.
 //   store  the test's own door into a Durable Object's storage, which the harness opens
 //          (`getDurableObjectStorage`): POST {binding, name, sql} answers the rows.
+//   flags  the test's own door into the local Flagship store of the binding FLAGS, through the
+//          admin API wrangler's `flagship --local` commands use: POST {key, tenantId} turns the
+//          boolean flag `key` on for that tenant alone, as the operator's dashboard rule does.
 // The harness hands every fetch() the Worker and its Durable Objects make to Node's fetch, which
 // wrangler sends through the proxy the environment the test builds names. The Worker's
 // console lines are printed as they come, one JSON object each.
@@ -69,15 +72,34 @@ const store = createServer(
   }),
 );
 
+// miniflare's name for the local Flagship binding's admin API (Miniflare#getFlagshipBindingAPI).
+const FLAGSHIP_ADMIN = "FlagshipBinding::admin_api";
+
+const flags = createServer(
+  answering(async (incoming, outgoing) => {
+    const { key, tenantId } = JSON.parse(String(await bodyOf(incoming)));
+    const env = await server.getWorker().getEnv();
+    const flag = await env.FLAGS[FLAGSHIP_ADMIN]().createFlag({
+      key,
+      enabled: true,
+      variations: { on: true, off: false },
+      default_variation: "off",
+      rules: [{ priority: 1, serve_variation: "on", conditions: [{ attribute: "tenantId", operator: "equals", value: tenantId }] }],
+    });
+    outgoing.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(flag));
+  }),
+);
+
 const listening = (door) => new Promise((resolve) => door.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${door.address().port}`)));
 // Renamed into place, so the test never reads it half written.
-writeFileSync(`${spec.ready}.part`, JSON.stringify({ url: await listening(front), store: await listening(store) }));
+writeFileSync(`${spec.ready}.part`, JSON.stringify({ url: await listening(front), store: await listening(store), flags: await listening(flags) }));
 renameSync(`${spec.ready}.part`, spec.ready);
 
 const stop = async () => {
   clearInterval(logs);
   front.close();
   store.close();
+  flags.close();
   flushLogs();
   await server.close();
   process.exit(0);

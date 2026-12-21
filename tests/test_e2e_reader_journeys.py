@@ -19,9 +19,8 @@ FEATURES = "e2e/features"
 NEW_ARTICLE_AGES = (1, 2, 3)
 
 
-# The editions each journey runs on: the hosted one runs only the journeys its stubs allow
-# (tests/e2e/editions.py).
-FIRST_ISSUE_EDITIONS = ["local"]
+# The editions each journey runs on (tests/e2e/editions.py).
+FIRST_ISSUE_EDITIONS = ["local", "hosted"]
 ADDING_A_FEED_EDITIONS = ["local", "hosted"]
 
 
