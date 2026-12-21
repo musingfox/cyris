@@ -599,11 +599,19 @@ def _containers(run_dir: Path, env: dict[str, str]) -> list[str]:
     """The containers run from this run's images, and the egress sidecar of each: the local
     runtime starts one beside each container, which takes the sidecar's network, and wrangler,
     which removes the containers as it stops, leaves the sidecars running. Read while the
-    containers are there."""
+    containers are there.
+
+    A container is this run's when it was created from one of this run's tags, read as written.
+    Each tag is this run's alone: `createTestHarness` draws a random build id for each harness, as
+    `wrangler dev` does for each session. Not `--filter ancestor=<tag>`, which matches by image
+    id, and a cached build of the same Dockerfile has the same id under every tag, so it would
+    name a parallel run's containers too."""
+    tags = set(_built_images(run_dir))
     containers = [
         cid
-        for tag in _built_images(run_dir)
-        for cid in _docker_cli(env, "ps", "-aq", "--filter", f"ancestor={tag}")
+        for row in _docker_cli(env, "ps", "-a", "--format", "{{.ID}}={{.Image}}")
+        for cid, image in [row.split("=", 1)]
+        if image in tags
     ]
     modes = (
         _docker_cli(env, "inspect", "--format", "{{.HostConfig.NetworkMode}}", *containers)
@@ -614,18 +622,18 @@ def _containers(run_dir: Path, env: dict[str, str]) -> list[str]:
     return containers + sidecars
 
 
-def _remove_docker(run_dir: Path, env: dict[str, str], containers: list[str]) -> None:
+def _remove_docker(run_dir: Path, env: dict[str, str], containers: list[str]) -> list[str]:
     """What the run left on Docker once wrangler stopped: its containers and their sidecars, then
-    the images it built. Named by this run's containers and build tags alone, so a parallel
-    run's, or the developer's own `wrangler dev`'s, stay. Fails when any of it is still there."""
+    the tags it built. Named by this run's containers and tags alone (`_containers`), so a
+    parallel run's, or the developer's own `wrangler dev`'s, stay: removing a tag whose image
+    another tag still names only untags it. Answers what of this run's is still there."""
     if containers:
         _docker_cli(env, "rm", "--force", *containers)
     tags = _built_images(run_dir)
     for tag in tags:
         _docker_cli(env, "rmi", tag)
     left = [c for c in containers if _docker_cli(env, "ps", "-aq", "--filter", f"id={c}")]
-    left += [tag for tag in tags if _docker_cli(env, "images", "-q", tag)]
-    assert not left, f"the run left these on Docker: {left}"
+    return left + [tag for tag in tags if _docker_cli(env, "images", "-q", tag)]
 
 
 @contextmanager
@@ -693,6 +701,7 @@ def worker_edition(
             # Its own group, so a stop the harness's close does not finish also takes workerd.
             start_new_session=True,
         )
+        raised: BaseException | None = None
         try:
             deadline = time.monotonic() + (
                 CONTAINER_START_SECONDS if containers else WORKER_START_SECONDS
@@ -702,6 +711,9 @@ def worker_edition(
                 assert time.monotonic() < deadline, "the Worker edition did not start in time"
                 time.sleep(0.1)
             yield json.loads(ready.read_text(encoding="utf-8"))
+        except BaseException as e:
+            raised = e
+            raise
         finally:
             ours = _containers(run_dir, docker) if docker else []
             # The harness closes on SIGTERM, which stops workerd with it.
@@ -713,5 +725,9 @@ def worker_edition(
                 with suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
-            if docker:
-                _remove_docker(run_dir, docker, ours)
+            left = _remove_docker(run_dir, docker, ours) if docker else []
+            # What was left fails the test, but never in place of the failure already raised.
+            if left and raised is not None:
+                raised.add_note(f"the run also left these on Docker: {left}")
+            elif left:
+                raise AssertionError(f"the run left these on Docker: {left}")
