@@ -6,13 +6,16 @@ venv's `cyris` on PATH, HOME and TMPDIR inside the run's directory, the proxy, a
 sit together in that directory with fake credentials, because cyris reads the
 `.env` beside its config (docs/spec/e2e-egress-fails-closed.md). `run_deployment`
 runs one `cyris run` on a Cloudflare deployment; `triage_ui` starts a local
-install's server, which the test then drives the way the reader's browser does.
+install's server, which the test then drives the way the reader's browser does;
+`worker_edition` runs a Worker edition from its Wrangler config, its fetches through the
+same proxy.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -57,11 +60,17 @@ PAGES_PROJECT = "cyris-e2e"
 PAGES_UPLOAD_JWT = "e2e-upload-jwt"
 APP_WORKER = "cyris-e2e-app"
 GIT_SHA = "e2e-build-sha"
+# The Cloudflare Access team a Worker edition checks its operator's sign-in against, the
+# application's audience, and the one operator it signs in (the fake's token).
+ACCESS_TEAM = "team.e2e.test"
+ACCESS_AUD = "e2e-access-aud"
+OPERATOR = "operator@e2e.test"
 HOSTS = {
     "pages_host": f"{PAGES_PROJECT}.pages.dev",
     "rss_host": "rss.e2e.test",
     "newsletter_host": "newsletter.e2e.test",
     "promote_host": "promote.e2e.test",
+    "access_host": ACCESS_TEAM,
 }
 WORKER_DOMAINS = ["digest.e2e.test"]
 DISCORD_WEBHOOK = "https://discord.com/api/webhooks/e2e-hook/e2e-hook-token"
@@ -315,6 +324,11 @@ def _write_script(run_dir: Path, scenario: Scenario) -> Path:
                 "credentials": CREDENTIALS,
                 "discord_path": DISCORD_WEBHOOK.removeprefix("https://discord.com"),
                 "pages_pending_reads": scenario.pages_pending_reads,
+                "access": {
+                    "aud": ACCESS_AUD,
+                    "email": OPERATOR,
+                    "token_out": str(run_dir / "access.jwt"),
+                },
             },
             ensure_ascii=False,
         ),
@@ -470,6 +484,98 @@ def triage_ui(run_dir: Path, env: dict[str, str]):
                 os.killpg(proc.pid, signal.SIGTERM)
             try:
                 proc.wait(10)
+            except subprocess.TimeoutExpired:
+                with suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+
+
+REPO = Path(__file__).resolve().parents[2]
+WORKER_EDITION = Path(__file__).with_name("worker_edition.mjs")
+# A cold start bundles the Worker and starts workerd; a warm one takes about a second.
+WORKER_START_SECONDS = 60
+# The two paths a Wrangler config names relative to itself, as the repo's configs spell them.
+_CONFIG_PATHS = re.compile(r'^(main|image) = "([^"]+)"$', re.MULTILINE)
+
+
+def _worker_config(run_dir: Path, config: Path) -> Path:
+    """`config` as the edition runs it here: copied into `run_dir` with its paths made
+    absolute, and its containers off. In `run_dir`, wrangler's own files (`.wrangler/`,
+    the mail it writes) stay out of the repo, and no `.env` beside the config is loaded."""
+    text = _CONFIG_PATHS.sub(
+        lambda m: f'{m[1]} = "{(config.parent / m[2]).resolve()}"', config.read_text("utf-8")
+    )
+    derived = run_dir / config.name
+    # Stubbed in this milestone: no journey run on a Worker edition starts a container yet.
+    derived.write_text(f"{text}\n[dev]\nenable_containers = false\n", encoding="utf-8")
+    return derived
+
+
+@contextmanager
+def worker_edition(
+    run_dir: Path, config: Path, secrets: dict[str, str], proxy_url: str, ca_file: Path
+):
+    """`config`'s Worker under wrangler's test harness (`worker_edition.mjs`), in a Node
+    process whose environment is built from nothing: every fetch the Worker and its Durable
+    Objects make goes through the proxy, and nothing it holds is the developer's. Yields the
+    harness's two doors, `url` and `store`. Its output is `worker.log`."""
+    node = shutil.which("node")
+    assert node, "a Worker edition runs under Node, which is not on PATH"
+    ready = run_dir / "worker.ready"
+    spec = run_dir / "worker.json"
+    spec.write_text(
+        json.dumps(
+            {
+                "config": str(_worker_config(run_dir, config)),
+                "secrets": secrets,
+                "ready": str(ready),
+            }
+        ),
+        encoding="utf-8",
+    )
+    home = run_dir / "home"
+    tmp = run_dir / "tmp"
+    home.mkdir(exist_ok=True)
+    tmp.mkdir(exist_ok=True)
+    env = {
+        "PATH": os.pathsep.join([str(Path(node).parent), "/usr/bin", "/bin"]),
+        "HOME": str(home),
+        "TMPDIR": str(tmp),
+        # wrangler sends Node's fetch, and with it the Worker's, through these when they are
+        # set (its EnvHttpProxyAgent), and says so in the log.
+        "HTTPS_PROXY": proxy_url,
+        "HTTP_PROXY": proxy_url,
+        # Node trusts the proxy's CA alone, as a cyris process does (cyris_env).
+        "NODE_OPTIONS": "--use-openssl-ca",
+        "SSL_CERT_FILE": str(ca_file),
+        # wrangler's own calls home, which are no edge of the Worker's.
+        "WRANGLER_SEND_METRICS": "false",
+        "CLOUDFLARE_CF_FETCH_ENABLED": "false",
+    }
+    log_path = run_dir / "worker.log"
+    with log_path.open("w") as log:
+        proc = subprocess.Popen(
+            [node, str(WORKER_EDITION), str(spec)],
+            cwd=run_dir,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            # Its own group, so a stop the harness's close does not finish also takes workerd.
+            start_new_session=True,
+        )
+        try:
+            deadline = time.monotonic() + WORKER_START_SECONDS
+            while not ready.exists():
+                assert proc.poll() is None, log_path.read_text(encoding="utf-8")
+                assert time.monotonic() < deadline, "the Worker edition did not start in time"
+                time.sleep(0.1)
+            yield json.loads(ready.read_text(encoding="utf-8"))
+        finally:
+            # The harness closes on SIGTERM, which stops workerd with it.
+            with suppress(ProcessLookupError):
+                proc.terminate()
+            try:
+                proc.wait(15)
             except subprocess.TimeoutExpired:
                 with suppress(ProcessLookupError):
                     os.killpg(proc.pid, signal.SIGKILL)

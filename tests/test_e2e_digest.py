@@ -349,6 +349,7 @@ EXPECTED_ROUTES = {
     "article_page": len(ARTICLES),
     "feed_xml": 0,
     "web_page": 0,
+    "access_certs": 0,
 }
 
 # Derived from the code paths of one first publish, in the order they run:
@@ -811,8 +812,8 @@ def test_the_raw_page_lists_the_window_and_the_index_links_both_pages(receipts) 
 def test_the_run_writes_nothing_beside_its_config(receipts) -> None:
     """D1 and Pages are the run's only stores: no agent-vault/, no html/."""
     harness_files = {
-        ".env", "cyris.toml", "d1.sqlite", "home", "mitmproxy", "proxy.log", "proxy.ready",
-        "requests.jsonl", "routes.json", "script.json", "tmp",
+        ".env", "access.jwt", "cyris.toml", "d1.sqlite", "home", "mitmproxy", "proxy.log",
+        "proxy.ready", "requests.jsonl", "routes.json", "script.json", "tmp",
     }  # fmt: skip
     assert {p.name for p in receipts.run.dir.iterdir()} == harness_files
     assert not any((receipts.run.dir / "home").iterdir())

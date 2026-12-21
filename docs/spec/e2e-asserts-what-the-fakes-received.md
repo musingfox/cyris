@@ -19,8 +19,10 @@ For each request it asserts the method, the path, the query, the credential head
 real service requires, and every body field cyris is responsible for: the Pages file
 list, hashes and per-file metadata it uploads, the Discord embeds, the mail's recipients,
 subject and both bodies, and each LLM call's model, prompt kind and the article positions
-it names. D1 is held by effect: the ordered list of statement kinds the run sent, and
-every column of every row cyris wrote, read back from the fake's sqlite file. Each scripted LLM case is paired with the receipt it must
+it names. A Worker edition's mail leaves through its `send_email` binding, which the local
+runtime writes to files instead of sending, so that mail's sender, recipient, subject and
+both bodies are asserted from those files. D1 is held by effect: the ordered list of
+statement kinds the run sent, and every column of every row cyris wrote, read back from the fake's sqlite file. Each scripted LLM case is paired with the receipt it must
 change, such as a grouped Top story reaching the uploaded page as one card per article,
 or an issue that cuts nothing it kept leaving no article `pending` in the fake D1.
 

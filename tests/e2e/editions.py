@@ -2,7 +2,8 @@
 
 The steps in `tests/test_e2e_reader_journeys.py` reach an edition only through an `Edition`
 and the `Reader` it opens, so running a journey on another edition swaps this layer alone.
-The local install is built. The Cloudflare and hosted editions are stubs that fail when used.
+The local install is built, and so is the hosted edition short of its first issue. The
+Cloudflare edition is a stub that fails when used.
 
 A reader acts here as their browser does, over HTTP, and every request cyris makes is
 answered by the fakes behind the proxy (docs/spec/e2e-egress-fails-closed.md).
@@ -14,7 +15,9 @@ calls it.
 from __future__ import annotations
 
 import json
+import re
 import time
+import tomllib
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
@@ -22,6 +25,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Protocol
 
+import httpx
 from e2e import harness
 from e2e.receipts import assert_no_unclaimed, assert_route_counts, by_route, json_body
 
@@ -69,6 +73,8 @@ class Reader(Protocol):
     def add_feed(self, feed: Feed) -> None: ...
     # The line the reader is shown after adding an address, before Next saves anything.
     def add_address(self, url: str) -> str: ...
+    # The line the edition shows for an address whose page links no feed.
+    def told_no_feed(self, url: str) -> str: ...
     def start_first_issue(self) -> None: ...
     def first_issue_within(self, limit: timedelta) -> FirstIssue: ...
     def assert_what_the_fakes_received(self) -> None: ...
@@ -137,6 +143,7 @@ LOCAL_ROUTES = {
     "article_page": 0,
     "feed_xml": 0,
     "web_page": 0,
+    "access_certs": 0,
 }
 
 
@@ -233,6 +240,10 @@ class LocalReader:
             return translator(UI_LANGUAGE)("onboarding.own_added", name=answer["name"])
         self._refused.append(url)
         return answer["error"]
+
+    def told_no_feed(self, url: str) -> str:
+        """The local check reads the page for a feed it links (feed_check.py)."""
+        return translator(UI_LANGUAGE)("feed_check.no_feed_link", url=url)
 
     def start_first_issue(self) -> None:
         """The first-issue step: its plan, vote similarity on, the plan again, Start."""
@@ -355,15 +366,298 @@ class CloudflareEditionStub:
         raise NotImplementedError("the Cloudflare edition's reader journeys are not built yet")
 
 
-class HostedEditionStub:
-    """Stub for the hosted edition, a later milestone; it fails for the same reason."""
+# The hosted edition's own config, and the two hosts it serves (its [vars], grade B).
+HOSTED_CONFIG = harness.REPO / "wrangler.hosted.toml"
+_HOSTED_VARS = tomllib.loads(HOSTED_CONFIG.read_text(encoding="utf-8"))["vars"]
+READER_HOST = _HOSTED_VARS["CYRIS_STORE_HOSTED_READER_HOST"]
+OPERATOR_HOST = _HOSTED_VARS["CYRIS_STORE_HOSTED_OPERATOR_HOST"]
+READER_ORIGIN = f"https://{READER_HOST}"
+# The reader the operator invites, and the sender of their sign-in mail.
+READER_EMAIL = "reader@e2e.test"
+MAIL_FROM = "signin@e2e.test"
+# The secrets the deploy sets (docs/hosted-tenants.md) that a sign-in and the wizard's Sources
+# step read; none names a real account.
+HOSTED_SECRETS = {
+    "CYRIS_ACCESS_TEAM_DOMAIN": harness.ACCESS_TEAM,
+    "CYRIS_ACCESS_AUD": harness.ACCESS_AUD,
+    "CYRIS_HOSTED_OPERATORS": harness.OPERATOR,
+    "CYRIS_HOSTED_MAIL_FROM": MAIL_FROM,
+}
+# workers/app/src/hosted_session.js
+SESSION_COOKIE = "__Host-reader_session"
+# workers/app/src/tenant_db.js: the one registry object's name.
+REGISTRY_NAME = "cyris:registry"
+FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
+# What wrangler prints when the Worker's send_email binding is called: the local runtime sends no
+# mail, and writes each part to a file instead (miniflare's email plugin).
+SENT_MAIL = re.compile(
+    r"send_email binding called with MessageBuilder:\nFrom: (?P<sender>.*)\nTo: (?P<to>.*)\n"
+    r"Subject: (?P<subject>.*)\n\nText: (?P<text>\S+)\nHTML: (?P<html>\S+)\n"
+)
+MAIL_SECONDS = 10
+# What a tenant its reader's first sign-in made starts with: every starting value with the
+# operator's seed over them, less the hours and zone, which onboarding sets
+# (workers/app/src/hosted_seed.js `startSettings`).
+_SEED = json.loads((harness.REPO / "workers/app/src/hosted_seed.json").read_text(encoding="utf-8"))
+HOSTED_START = {
+    key: value
+    for key, value in (STARTING_VALUES | _SEED["settings"]).items()
+    if key not in ("general.digest_schedule", "general.timezone")
+}
+# Every route the fakes serve, none of which a hosted reader reaches unless `_expected_routes`
+# sets it.
+HOSTED_ROUTES = dict.fromkeys(LOCAL_ROUTES, 0)
 
-    def new_reader(self, run_dir: Path, web: list[Feed]):
-        raise NotImplementedError("the hosted edition's reader journeys are not built yet")
+
+@dataclass(frozen=True)
+class Mail:
+    sender: str
+    to: str
+    subject: str
+    text: str
+    html: str
+
+
+class HostedEdition:
+    """The hosted Worker, `cyris-hosted` (wrangler.hosted.toml), on wrangler's test harness:
+    workerd with its Durable Objects, KV, R2 and mail as the local runtime has them. The reader
+    is one the operator invited, signed in through the mailed link.
+
+    Stubbed in this milestone: the run container, which never starts, so a first issue fails
+    when asked for."""
+
+    @contextmanager
+    def new_reader(self, run_dir: Path, web: list[Feed | Page]) -> Iterator[HostedReader]:
+        with ExitStack() as stack:
+            yield HostedReader(run_dir, web, stack)
+
+
+class HostedReader:
+    def __init__(self, run_dir: Path, web: list[Feed | Page], stack: ExitStack) -> None:
+        self._dir = run_dir
+        self._stack = stack
+        self._refused: list[str] = []
+        scenario = harness.Scenario(
+            settings={},
+            sources=[],
+            rss_rows=[],
+            newsletters=[],
+            llm={},
+            feeds={feed.url: list(feed.items) for feed in web if isinstance(feed, Feed)},
+            web_pages={page.url: page.html for page in web if isinstance(page, Page)},
+        )
+        proxy_url, ca_file = stack.enter_context(harness.fakes(run_dir, scenario))
+        doors = stack.enter_context(
+            harness.worker_edition(run_dir, HOSTED_CONFIG, HOSTED_SECRETS, proxy_url, ca_file)
+        )
+        self._base, self._store = doors["url"], doors["store"]
+        self._client = stack.enter_context(harness.local_client())
+        self._mail = self._invited()
+        self._session = self._signed_in()
+        self._form = self._onboarding()
+        self._answer_the_basics()
+
+    def _request(
+        self, method: str, path: str, *, host: str = READER_HOST, **kwargs
+    ) -> httpx.Response:
+        headers = {"Host": host, **kwargs.pop("headers", {})}
+        return self._client.request(method, f"{self._base}{path}", headers=headers, **kwargs)
+
+    def _write(self, path: str, body: object) -> httpx.Response:
+        """A write as the wizard's `post` sends it: same-origin, with the page's form token."""
+        return self._request(
+            "POST",
+            path,
+            json=body,
+            headers={
+                "Cookie": self._session,
+                "Origin": READER_ORIGIN,
+                "X-Cyris-Form-Token": self._form,
+            },
+        )
+
+    def _ok(self, response: httpx.Response) -> dict:
+        request = response.request
+        assert response.status_code == 200, (
+            request.method,
+            request.url.path,
+            response.text,
+            self._log(),
+        )
+        return response.json()
+
+    def _log(self) -> str:
+        worker = (self._dir / "worker.log").read_text(encoding="utf-8", errors="replace")
+        proxy = (self._dir / "proxy.log").read_text(encoding="utf-8", errors="replace")
+        return f"\n--- worker (tail) ---\n{worker[-6000:]}\n--- proxy (tail) ---\n{proxy[-3000:]}"
+
+    def _invited(self) -> Mail:
+        """The operator invites the reader from the operator host, signed in through Access
+        (docs/hosted-tenants.md), and the Worker mails them their first link."""
+        token = (self._dir / "access.jwt").read_text(encoding="utf-8")
+        answer = self._ok(
+            self._request(
+                "POST",
+                "/hosted/invite",
+                host=OPERATOR_HOST,
+                json={"email": READER_EMAIL},
+                headers={"Cf-Access-Jwt-Assertion": token},
+            )
+        )
+        assert answer["mail"]["sent"], answer
+        # The binding writes the mail's parts and prints where: they are read now, since the
+        # runtime deletes them when it stops.
+        deadline = time.monotonic() + MAIL_SECONDS
+        while not (sent := SENT_MAIL.search((self._dir / "worker.log").read_text("utf-8"))):
+            assert time.monotonic() < deadline, f"no sign-in mail was sent{self._log()}"
+            time.sleep(0.1)
+        return Mail(
+            sender=sent["sender"],
+            to=sent["to"],
+            subject=sent["subject"],
+            text=Path(sent["text"]).read_text(encoding="utf-8"),
+            html=Path(sent["html"]).read_text(encoding="utf-8"),
+        )
+
+    def _signed_in(self) -> str:
+        """The mail's link, opened and confirmed as its page does: the page, its look-up of the
+        address, then the press that spends the link. Answers the session cookie."""
+        link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#(\S+)", self._mail.text)
+        assert link, self._mail.text
+        token = link[1]
+        assert self._request("GET", "/login/confirm").status_code == 200, self._log()
+        self._ok(
+            self._request(
+                "POST",
+                "/login/confirm",
+                data={"token": token, "lookup": "1"},
+                headers={"Origin": READER_ORIGIN},
+            )
+        )
+        confirmed = self._request(
+            "POST", "/login/confirm", data={"token": token}, headers={"Origin": READER_ORIGIN}
+        )
+        assert confirmed.status_code == 303, (confirmed.status_code, confirmed.text, self._log())
+        session = confirmed.cookies.get(SESSION_COOKIE)
+        assert session, confirmed.headers
+        return f"{SESSION_COOKIE}={session}"
+
+    def _onboarding(self) -> str:
+        """Where the link sends a new reader: the wizard, by the redirects the Worker answers.
+        Answers the form token its page carries."""
+        path = "/"
+        while (page := self._request("GET", path, headers={"Cookie": self._session})).is_redirect:
+            path = page.headers["location"].removeprefix(READER_ORIGIN)
+        assert (page.status_code, path) == (200, "/onboarding"), (path, page.text, self._log())
+        form = FORM_TOKEN.search(page.text)
+        assert form, page.text
+        return form[1]
+
+    def _answer_the_basics(self) -> None:
+        """The wizard's one step before Sources on this edition, as its `saveBasics` sends it:
+        the language and timezone, then the hours the tenant may hold."""
+        self._limits = self._ok(
+            self._request("GET", "/api/settings", headers={"Cookie": self._session})
+        )["limits"]
+        self._hours = HOURS[: self._limits["digest_times_max"]]
+        self._ok(self._write("/api/settings/values", {"values": LANGUAGE}))
+        self._ok(self._write("/api/settings/schedule", {"times": self._hours}))
+
+    def sources(self) -> list[str]:
+        answer = self._ok(self._request("GET", "/api/sources", headers={"Cookie": self._session}))
+        return [source["name"] for source in answer["sources"]]
+
+    def add_feed(self, feed: Feed) -> None:
+        raise NotImplementedError(STUBBED_FIRST_ISSUE)
+
+    def add_address(self, url: str) -> str:
+        """The Sources step's own feed before Next, with nothing listed yet: the feed check, and
+        the line the wizard's `addOwnFeed` then shows, the check's `error` for a refusal."""
+        answer = self._write("/api/onboarding/feed-check", {"url": url, "taken": []}).json()
+        if answer["ok"]:
+            return translator(UI_LANGUAGE)("onboarding.own_added", name=answer["name"])
+        self._refused.append(url)
+        return answer["error"]
+
+    def told_no_feed(self, url: str) -> str:
+        """The hosted check fetches the address itself and refuses a body that is no feed
+        (workers/app/src/hosted_feed_check.js)."""
+        return translator(UI_LANGUAGE)("hosted_settings.refused_url_not_feed")
+
+    def start_first_issue(self) -> None:
+        raise NotImplementedError(STUBBED_FIRST_ISSUE)
+
+    def first_issue_within(self, limit: timedelta) -> FirstIssue:
+        raise NotImplementedError(STUBBED_FIRST_ISSUE)
+
+    def _rows(self, binding: str, name: str, sql: str) -> list[dict]:
+        answer = self._client.post(self._store, json={"binding": binding, "name": name, "sql": sql})
+        assert answer.status_code == 200, (answer.text, self._log())
+        return answer.json()
+
+    def assert_what_the_fakes_received(self) -> None:
+        """What the fakes, the mail and the tenant's own object hold after what this reader
+        did: their invitation and sign-in, the basics, and the addresses refused."""
+        # The objects live as long as the runtime, so they are read before it stops.
+        tenants = self._rows(
+            "REGISTRY", REGISTRY_NAME, "SELECT id, digest_times, timezone FROM tenants"
+        )
+        assert [(t["digest_times"], t["timezone"]) for t in tenants] == [
+            (json.dumps(self._hours), LANGUAGE["general.timezone"])
+        ], tenants
+        tenant = tenants[0]["id"]
+        stored = self._rows("TENANT_DB", tenant, "SELECT key, value FROM settings")
+        stored = {row["key"]: json.loads(row["value"]) for row in stored}
+        assert stored == HOSTED_START | LANGUAGE | {"general.digest_schedule": self._hours}
+        assert self._rows("TENANT_DB", tenant, "SELECT name FROM sources") == []
+        # Every server stops next, so no request lands after the record is read.
+        self._stack.close()
+        records = harness.read_records(self._dir)
+        routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
+        assert_no_unclaimed(records)
+        assert_route_counts(records, routes, self._expected_routes())
+        # One mail in all, the invitation: the runtime printed every one it was handed.
+        assert len(SENT_MAIL.findall((self._dir / "worker.log").read_text("utf-8"))) == 1
+
+        # The Access check of the operator's invite: the team's keys, once, since the Worker
+        # keeps the key set for the isolate (workers/app/src/access_keys.js).
+        assert _asked(by_route(records, "access_certs")) == [
+            ("GET", f"https://{harness.ACCESS_TEAM}/cdn-cgi/access/certs", [])
+        ]
+        refused = by_route(records, "web_page")
+        assert sorted(_asked(refused)) == sorted(("GET", url, []) for url in self._refused)
+        assert all("cyris" in r["headers"]["user-agent"] for r in refused)
+
+        # The sign-in mail is no request to a fake: the local runtime's send_email binding
+        # writes it to files (see SENT_MAIL), and its receipt is read from them.
+        mail = self._mail
+        t = translator(UI_LANGUAGE)
+        assert (mail.sender, mail.to, mail.subject) == (
+            MAIL_FROM,
+            READER_EMAIL,
+            t("sign_in.invite_subject"),
+        )
+        link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#\S+", mail.text)
+        assert link and link[0] in mail.html, (mail.text, mail.html)
+
+    def _expected_routes(self) -> dict[str, int]:
+        return HOSTED_ROUTES | {
+            "access_certs": 1,
+            # One read by the feed check that refused it.
+            "web_page": len(self._refused),
+        }
+
+
+# Why a first issue cannot be asked of the hosted edition yet: the run container is the
+# milestone's stub.
+STUBBED_FIRST_ISSUE = (
+    "the hosted edition's first issue is not built yet: its run container is a stub that never "
+    "starts"
+)
 
 
 EDITIONS: dict[str, Edition] = {
     "local": LocalInstall(),
     "cloudflare": CloudflareEditionStub(),
-    "hosted": HostedEditionStub(),
+    "hosted": HostedEdition(),
 }

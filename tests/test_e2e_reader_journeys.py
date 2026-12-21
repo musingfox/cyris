@@ -12,8 +12,6 @@ import pytest
 from e2e import editions
 from pytest_bdd import given, parsers, scenario, then, when
 
-from cyris.i18n import translator
-
 pytestmark = pytest.mark.e2e
 
 FEATURES = "e2e/features"
@@ -21,9 +19,15 @@ FEATURES = "e2e/features"
 NEW_ARTICLE_AGES = (1, 2, 3)
 
 
+# The editions each journey runs on: the hosted one runs only the journeys its stubs allow
+# (tests/e2e/editions.py).
+FIRST_ISSUE_EDITIONS = ["local"]
+ADDING_A_FEED_EDITIONS = ["local", "hosted"]
+
+
 @pytest.fixture
-def edition() -> editions.Edition:
-    return editions.EDITIONS["local"]
+def edition(request) -> editions.Edition:
+    return editions.EDITIONS[request.param]
 
 
 @pytest.fixture
@@ -66,6 +70,7 @@ def reader(edition, feed, page, tmp_path):
         yield reader
 
 
+@pytest.mark.parametrize("edition", FIRST_ISSUE_EDITIONS, indirect=True)
 @scenario(
     f"{FEATURES}/first_issue.feature",
     "A reader with no sources gets a first issue from the feed they add",
@@ -74,6 +79,7 @@ def test_first_issue(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", ADDING_A_FEED_EDITIONS, indirect=True)
 @scenario(
     f"{FEATURES}/adding_a_feed.feature",
     "A page with no feed is refused and not saved",
@@ -82,6 +88,7 @@ def test_a_page_with_no_feed(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
     nothing is saved, and the check every journey ends on fails
@@ -133,9 +140,8 @@ def _(first_issue, feed) -> None:
 
 
 @then("they are told the page links no feed")
-def _(told, page) -> None:
-    t = translator(editions.UI_LANGUAGE)
-    assert told == t("feed_check.no_feed_link", url=page.url)
+def _(reader, told, page) -> None:
+    assert told == reader.told_no_feed(page.url)
 
 
 @then("they still have no sources")
