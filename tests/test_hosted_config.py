@@ -470,6 +470,7 @@ def test_the_hosted_worker_exports_exactly_the_classes_it_binds() -> None:
         "OperatorAlertGateway",
         "SpendGateway",
         "ModelGateway",
+        "ArticlePageGateway",
     }
 
 

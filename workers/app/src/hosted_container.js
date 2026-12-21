@@ -5,6 +5,8 @@
 import { DurableObject } from "cloudflare:workers";
 import { Lifecycle, NO_INSTANCE } from "./container.js";
 import { OPS_HOST, alertOperator, workerAlert } from "./hosted_alerts.js";
+import { PAGES_HOST } from "./hosted_article_pages.js";
+import { RUN_NO_INTERNET_FLAG, flagOn } from "./hosted_flags.js";
 import { READER_HOST } from "./hosted_hosts.js";
 import { sendIssueMail } from "./hosted_issue_mail.js";
 import { MODEL_HOST, missingModelKey } from "./hosted_model.js";
@@ -39,6 +41,12 @@ export const TOLD = "told";
 // before every start, read by a restarted object that adopts the container. A stop is reported
 // with the run its start ran, so a report heard late ends that run and never a later one.
 export const RUN = "run";
+
+// What a run container started with no internet of its own is told (ADR-0118): its article pages
+// go through its page gateway, and the entrypoint's egress probe is not sent. `NO_INTERNET_ENV_VAR`
+// in src/cyris/adapters/fetch/article_page.py names the same variable; tests/test_hosted_config.py
+// holds the two together.
+export const NO_INTERNET_ENV = "CYRIS_RUN_NO_INTERNET";
 
 // Whether `a` and `b` name the same run of the queue, and the same start of it.
 const sameRun = (a, b) => Boolean(a && b && a.id === b.id && a.attempt === b.attempt);
@@ -76,9 +84,10 @@ export class TenantContainer extends DurableObject {
       // Every gateway answers only this tenant; registered before every start(). The second
       // carries the run's alerts to the operator (hosted_alerts.js), the third its AI allowance
       // and spend to the registry (hosted_spend.js), the fourth its model and embedding calls,
-      // keyed by the Worker (hosted_model.js). A new start has reported nothing yet, so the last
-      // one's record goes first.
-      intercept: async (run) => {
+      // keyed by the Worker (hosted_model.js). A start with no internet of its own adds a fifth, its
+      // article pages (hosted_article_pages.js, ADR-0118). A new start has reported nothing yet, so
+      // the last one's record goes first.
+      intercept: async (run, { enableInternet }) => {
         await ctx.storage.delete(REPORTED);
         await ctx.storage.delete(TOLD);
         if (run) await ctx.storage.put(RUN, run);
@@ -88,6 +97,7 @@ export class TenantContainer extends DurableObject {
         await ctx.container.interceptOutboundHttp(OPS_HOST, ctx.exports.OperatorAlertGateway({ props }));
         await ctx.container.interceptOutboundHttp(SPEND_HOST, ctx.exports.SpendGateway({ props }));
         await ctx.container.interceptOutboundHttp(MODEL_HOST, ctx.exports.ModelGateway({ props: await this.#modelProps() }));
+        if (!enableInternet) await ctx.container.interceptOutboundHttp(PAGES_HOST, ctx.exports.ArticlePageGateway({ props }));
       },
       startRetry: START_RETRY,
       // The run queue's slot is held until the registry hears the container stop (run_queue.js):
@@ -145,8 +155,12 @@ export class TenantContainer extends DurableObject {
       if (period) envVars.CYRIS_RUN_PERIOD = period;
       if (date) envVars.CYRIS_RUN_DATE = date;
       if (catchUp) envVars.CYRIS_RUN_CATCH_UP = "1";
+      // Asked at every start, so the flag's audience reaches the next run with no deploy (ADR-0118).
+      // flagOn never throws, and answers false whenever it cannot say true: the container as it was.
+      const closed = await flagOn(this.env, RUN_NO_INTERNET_FLAG, { tenantId: this.tenant });
+      if (closed) envVars[NO_INTERNET_ENV] = "1";
       const named = run ? { id: run.id, attempt: run.attempt } : undefined;
-      return { started: await this.lifecycle.start(envVars, named), tenant: this.tenant };
+      return { started: await this.lifecycle.start(envVars, named, { enableInternet: !closed }), tenant: this.tenant };
     } catch (error) {
       await this.#couldNotStart(error, period, date);
       throw error;
