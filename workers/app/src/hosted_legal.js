@@ -9,8 +9,9 @@
 // (`privacy.recipient_claude`, ADR-0105), as recipients of what a reader's use of each tells them.
 // No workerd-only imports: vitest runs this under Node.
 //
-//   GET /help       how to add each kind of source, votes, publish times, whom to write to, and the
-//                   feedback link (ADR-0062, hosted_feedback.js)
+//   GET /help       how to add each kind of source, votes, publish times, how to connect an AI tool to
+//                   the reader host's /mcp, whom to write to, and the feedback link (ADR-0062,
+//                   hosted_feedback.js)
 //   GET /privacy    the privacy policy
 //   GET /terms      the terms of service
 //
@@ -36,6 +37,7 @@ import LANGUAGES from "../../../src/cyris/service_layer/languages.json";
 import { AUDIT_KEPT_DAYS } from "./hosted_audit.js";
 import { feedbackHref, feedbackWhen, pageAddress } from "./hosted_feedback.js";
 import LEGAL from "./hosted_legal.json";
+import { MCP_PATH } from "./hosted_mcp.js";
 import { ARCHIVE_PAGE, PRIVATE_HEADERS } from "./hosted_pages.js";
 import {
   CLAUDE_PREVIEW_COOKIE,
@@ -219,7 +221,7 @@ function termsBody(t) {
 // publish times and the support address, and a feedback link in the block's own language, which
 // holds the member's address when the reader is signed in and leaves it for them to fill when not
 // (hosted_feedback.js).
-function helpBody(t, here) {
+function helpBody(t, here, mcp) {
   return (
     paragraph(t("help.intro")) +
     section(
@@ -239,6 +241,19 @@ function helpBody(t, here) {
     section(t("help.rss_heading"), paragraph(t("help.rss", { max: String(POLICY.max_sources) }))) +
     section(t("help.votes_heading"), paragraph(t("help.votes"))) +
     section(t("help.schedule_heading"), paragraph(t("help.schedule"))) +
+    section(
+      t("help.ai_heading"),
+      paragraph(t("help.ai_intro")) +
+        paragraph(t("help.ai_add", { url: mcp })) +
+        paragraph(t("help.ai_tools")) +
+        list([
+          t("help.ai_tool_get_digest"),
+          t("help.ai_tool_search_articles"),
+          t("help.ai_tool_list_sources"),
+          t("help.ai_tool_add_sources"),
+          t("help.ai_tool_remove_sources"),
+        ]),
+    ) +
     section(t("help.contact_heading"), paragraph(t("help.contact", { support: LEGAL.contacts.support }))) +
     section(
       t("help.feedback_heading"),
@@ -375,8 +390,8 @@ const headLines = (t) => ({ updated: t("legal.updated", { date: LEGAL.updated })
 
 // `chromeTag`, the catalog the chrome is worded from, `signedIn`, whether the request had a live session,
 // the member's `email` for the Feedback mail ("" for a reader with no session), `address`, the page's own,
-// and `when`, the time it was served for the Feedback mail.
-function render(path, { chromeTag, signedIn, email, address, when }) {
+// `when`, the time it was served for the Feedback mail, and `mcp`, the address of this host's MCP server.
+function render(path, { chromeTag, signedIn, email, address, when, mcp }) {
   const page = PAGES[path];
   const chrome = translator(chromeTag);
   const words = labels(chrome);
@@ -388,7 +403,7 @@ function render(path, { chromeTag, signedIn, email, address, when }) {
   const version = (tag, t) =>
     `<article class="doc" id="${tag}" lang="${tag}">` +
     `<p class="label section-marker" lang="${TRANSLATION}">${escape(LANGUAGES[tag])}</p>` +
-    `<h2 class="heading">${escape(page.title(t))}</h2>${page.body(t, here)}</article>`;
+    `<h2 class="heading">${escape(page.title(t))}</h2>${page.body(t, here, mcp)}</article>`;
   return (
     `<!doctype html><html lang="${chromeTag}"><head><meta charset="utf-8">` +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
@@ -448,7 +463,7 @@ export async function handleLegal(request, reader = null, now = () => new Date()
   }
   const chromeTag = reader?.tag ?? acceptedCatalogTag(request.headers.get("Accept-Language"), Object.keys(CATALOGS));
   const when = feedbackWhen(chromeTag, now(), reader?.timeZone);
-  const page = render(path, { chromeTag, signedIn: reader !== null, email: reader?.email ?? "", address: pageAddress(request.url), when });
+  const page = render(path, { chromeTag, signedIn: reader !== null, email: reader?.email ?? "", address: pageAddress(request.url), when, mcp: `${new URL(request.url).origin}${MCP_PATH}` });
   return new Response(request.method === "HEAD" ? null : page, {
     status: 200,
     headers: {
