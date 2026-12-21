@@ -5,8 +5,8 @@
 # Its own file, not an environment of wrangler.toml: wrangler.toml stays exactly
 # what a release deploys to production (ADR-0094), and a second environment
 # there would make every production deploy warn that none was named. This file
-# is deployed by the release workflow's approved `hosted` job or by hand
-# (docs/hosted-tenants.md, ADR-0095), never as it is: it is a template whose owner values, the
+# is deployed only by the release workflow's approved `hosted` job
+# (docs/hosted-tenants.md, ADR-0119), never as it is: it is a template whose owner values, the
 # operator host, the issue mail's pilot tenant and the two buckets, are placeholders under
 # example.com, and each deploy renders wrangler.hosted.deploy.toml from it (ADR-0087). It shares no name,
 # class, binding, container application or migration with wrangler.toml, which
@@ -181,8 +181,8 @@ bucket_name = "example-hosted-reading"
 # The feature flags (workers/app/src/hosted_flags.js, ADR-0109): Cloudflare Flagship's binding, the
 # only way the Worker reads a flag, and the app id is an owner value (ADR-0087). The three lines
 # below stay comments here: scripts/render-hosted-config.sh makes them the binding when
-# CYRIS_HOSTED_FLAGSHIP_APP_ID is set (a line of .env.hosted, a secret of the release's production
-# environment), and leaves them comments when it is not. Then the deploy has no binding, succeeds,
+# CYRIS_HOSTED_FLAGSHIP_APP_ID is set (a secret of the release's production environment), and
+# leaves them comments when it is not. Then the deploy has no binding, succeeds,
 # and every flag is off. Created by hand in the dashboard, never provisioned by the deploy
 # (docs/hosted-tenants.md, "Feature flags").
 # [[flagship]]

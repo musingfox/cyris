@@ -316,6 +316,7 @@ const hosted = {
       }),
       setBudget: (tenant, usd) => registry().setBudget(tenant, usd),
       spend: (month) => registry().spend({ month }),
+      tenantCount: async () => (await registry().signUp()).tenants,
       query: (tenant, request) => answerQuery(tenantDb(env, tenant), request),
       queueRun: (tenant, issue) => tenantRegistry(env).queueRun(tenant, issue),
       poll: (tenant) => pollTenant(tenant),

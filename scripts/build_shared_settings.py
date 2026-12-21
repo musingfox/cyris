@@ -6,8 +6,8 @@ The hosted Worker runs no Python, so the pages `TriageServer` renders per reques
 catalog, and written with every `/static/` file they load into one JSON module the Worker imports:
 `workers/app/src/shared_settings.build.json`. Git does not hold the three files this writes: the
 templates, `static/` and the catalogs are their one source, and `scripts/check.sh build` runs this
-before anything reads them, which the gate, `just test`, the release's hosted deploy and
-`scripts/hosted.sh deploy` do (ADR-0115). A vitest or pytest run started by hand reads whatever
+before anything reads them, which the gate, `just test` and the release's hosted deploy do
+(ADR-0115). A vitest or pytest run started by hand reads whatever
 the last build left.
 
 What the file holds, so the Worker serves the page exactly as the local edition does:

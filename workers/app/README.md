@@ -8,7 +8,7 @@ repository: run wrangler from there.
 
 This directory also holds the hosted Worker `cyris-hosted`: `src/hosted.js` and the modules only it
 imports, such as the `hosted_*` and `tenant_*` ones. It is a separate deployment with its own config,
-`wrangler.hosted.toml`, deployed by hand with `scripts/hosted.sh`: see
+`wrangler.hosted.toml`, deployed only by the release workflow's `hosted` job: see
 [docs/hosted-tenants.md](../../docs/hosted-tenants.md). Everything below is about `cyris-app`.
 
 ## Roles

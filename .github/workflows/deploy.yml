@@ -25,8 +25,12 @@ name: Deploy the container Worker
 # longer resolves, and the resolve step says so rather than deploying something
 # older.
 #
-# Called, it takes no input, so the release cannot hand it a tag, and its github
-# context is the caller's: GITHUB_SHA is the commit that release just recorded.
+# Called, its github context is the caller's: GITHUB_SHA is the commit that release
+# just recorded. Its one input, head_only, has the job read the ref's head again once
+# the owner has approved it, and deploy nothing when the commit is no longer the head
+# (ADR-0119); the release passes it. A person's dispatch has no such input and is
+# never held to the head: naming the deploy is that person's choice, a pinned digest
+# or not. No input takes a tag, so the release cannot hand it one.
 # The secrets are declared one by one because a called workflow sees only what it
 # declares; none is required, so a missing one fails in the step that names it.
 on:
@@ -36,6 +40,12 @@ on:
         description: 'Empty: the image the release recorded for this commit. Or a sha256:… digest to pin one exact image'
         required: false
   workflow_call:
+    inputs:
+      head_only:
+        description: 'Deploy only while the commit is still the head of its ref, read once approved'
+        type: boolean
+        required: false
+        default: false
     secrets:
       CLOUDFLARE_ACCOUNT_ID:
         required: false
@@ -74,16 +84,33 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      # Every later step runs only when this answers current=true. The release's call reads
+      # the ref's head here, once the owner has approved, and a commit that is no longer the
+      # head deploys nothing and leaves the job green (scripts/release-head.sh); a dispatch by
+      # hand is never held to it.
+      - id: head
+        env:
+          HEAD_ONLY: ${{ inputs.head_only }}
+        run: |
+          if [ "$HEAD_ONLY" = true ]; then
+            scripts/release-head.sh
+          else
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "dispatched by hand: deploying without reading the head of $GITHUB_REF"
+          fi
+      - if: steps.head.outputs.current == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # `wrangler deploy` bundles the Worker, and workers/app/src/index.js imports
       # @cloudflare/containers. Without this the bundle fails on a missing module
       # — the first dispatch died exactly here, after the image had been resolved.
       - id: deps
+        if: steps.head.outputs.current == 'true'
         run: bun install --frozen-lockfile
       # `wrangler containers push` resolves the account from the API token when
       # this is empty, so a deploy would render "registry.cloudflare.com//…" and
       # fail somewhere less legible. Refuse before anything is rendered.
       - id: preflight
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
@@ -92,6 +119,7 @@ jobs:
             exit 1
           fi
       - id: registry_login
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -105,6 +133,7 @@ jobs:
       # taken only from a message naming this exact commit, so a sha7 collision
       # cannot hand over another commit's image.
       - id: resolve
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           IMAGE_TAG: ${{ inputs.image_tag }}
@@ -140,6 +169,7 @@ jobs:
       # The resolved digest, never the tag: `:release` reads the same on every deploy,
       # so wrangler would see no change to the container application and roll nothing.
       - id: derive
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           DIGEST: ${{ steps.resolve.outputs.digest }}
@@ -152,6 +182,7 @@ jobs:
       # would leave two images serving at once — which is exactly the state
       # `cyris doctor --deployment` could not describe.
       - id: deploy
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -161,6 +192,7 @@ jobs:
       # The derived file is a build artifact. Nothing here commits it, and
       # nothing should: it carries the account id the tracked config must not.
       - id: receipt
+        if: steps.head.outputs.current == 'true'
         run: |
           echo "deployed $IMAGE_NAME@${{ steps.resolve.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
       # A green deploy means the rollout started, not that the new image serves, so the
@@ -170,6 +202,7 @@ jobs:
       # is a credential, so no -v (it would echo the headers) and no -L (it would follow a
       # redirect to another host with the headers attached).
       - id: verify
+        if: steps.head.outputs.current == 'true'
         env:
           CYRIS_ACCESS_CLIENT_ID: ${{ secrets.CYRIS_ACCESS_CLIENT_ID }}
           CYRIS_ACCESS_CLIENT_SECRET: ${{ secrets.CYRIS_ACCESS_CLIENT_SECRET }}

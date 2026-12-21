@@ -39,7 +39,7 @@ To run cyris on your machine, follow
 just check
 ```
 
-It runs `scripts/check.sh`, which is also what CI, the release and the hosted deploy run.
+It runs `scripts/check.sh`, which is also what CI and the release, the hosted deploy's one path, run.
 No git hook runs it, so run it yourself before you push. The script lists its steps. Pytest also drives both Worker JavaScript
 suites and the end-to-end suite, which runs `cyris run` against fakes behind a local
 mitmproxy.

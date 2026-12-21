@@ -595,8 +595,8 @@ No table here lists the settings; each grade's own home is the list.
   mail's pilot tenant and the two R2 buckets are the owner's, so that file holds only placeholders
   for them, which `tests/test_hosted_config.py` holds
   ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)):
-  their home is the `production` environment's secrets for the release workflow and `.env.hosted`
-  for `scripts/hosted.sh`, under the same names. Each deploy renders the route and the buckets
+  their home is the `production` environment's secrets for the release workflow, under the same
+  names, and `.env.hosted` keeps only the operator host, which `scripts/hosted.sh` calls. Each deploy renders the route and the buckets
   into a gitignored `wrangler.hosted.deploy.toml` with `scripts/render-hosted-config.sh`, and
   passes the operator host and the pilot tenant with wrangler's `--var`. The Flagship app's id is
   one more, optional: the render makes the template's commented `[[flagship]]` block the `FLAGS`
@@ -902,7 +902,8 @@ Access secrets (*Where a Preview's settings live*, §5;
 **Hosted mode is a separate Worker, deployed by its own release input.** `wrangler.hosted.toml`
 deploys `cyris-hosted` (`workers/app/src/hosted.js`), its own file and not an environment of
 `wrangler.toml`; `tests/test_hosted_config.py` holds the two apart. Only the release's `hosted`
-job, dispatched with that input, or `scripts/hosted.sh deploy` by hand deploys it (ADR-0095). It is
+job, dispatched with that input, deploys it, and it then asks the operator host's `/hosted/build`
+for the commit it runs (ADR-0095, ADR-0119). It is
 a template with placeholders for the owner's values, which each deploy renders (§5, ADR-0087). Each
 tenant has a SQLite Durable Object for its tables and one for its run container (ADR-0028), and the
 operator's registry is one more (§4, ADR-0030). A reader's tenant is made at their first sign-in,

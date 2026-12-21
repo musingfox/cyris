@@ -232,11 +232,12 @@ jobs:
           git push origin "$tag"
   # Only the head of the run's ref deploys on its own. A re-run keeps the run's
   # original GITHUB_SHA, and the release queue's order is not guaranteed, so either
-  # can bring an older commit here after a newer one went live. The test is equality
-  # with the ref's head as read now, not ancestry: an older commit is always an
-  # ancestor of the head. A stale commit skips the deploy with a notice and leaves the
-  # run green. It is a job of its own because `deploy` calls a workflow and has no
-  # steps, and deploy.yml dispatched by hand (a pin by digest) must not pass through it.
+  # can bring an older commit here after a newer one went live. A stale commit skips
+  # the deploys and the publish with a notice and leaves the run green
+  # (scripts/release-head.sh). The two deploying jobs ask again once the owner has
+  # approved them, since approval can wait long enough for the answer here to go stale
+  # (ADR-0119); this one still holds the publish, which waits for no approval, and
+  # spares the owner approving a commit that is already behind.
   current:
     needs: release
     if: inputs.deploy || inputs.hosted || inputs.publish
@@ -250,33 +251,18 @@ jobs:
       # checkout leaves the job's token on `origin`, as git_tag's push and deploy.yml's
       # tag fetch already rely on, so ls-remote can read a private repository's refs.
       - uses: actions/checkout@v4
-      # The assignment is apart from the awk so a failed read fails the job: a head
-      # that cannot be read is red, not a quiet skip. An annotated tag lists its tag
-      # object under its name and the commit it points at under `<ref>^{}`; ls-remote
-      # matches a pattern against a ref's tail, so the name is compared exactly.
       - id: head
         run: |
-          refs=$(git ls-remote origin "$GITHUB_REF" "$GITHUB_REF^{}")
-          head=$(printf '%s\n' "$refs" | awk -v ref="$GITHUB_REF" '
-            $2 == ref { head = $1 }
-            $2 == ref "^{}" { peeled = $1 }
-            END { print (peeled != "" ? peeled : head) }')
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          if [ "$head" = "$GITHUB_SHA" ]; then
-            echo "current=true" >> "$GITHUB_OUTPUT"
-            echo "$GITHUB_SHA is the head of $GITHUB_REF; deploying it"
-          else
-            echo "current=false" >> "$GITHUB_OUTPUT"
-            message="not deploying $GITHUB_SHA: $GITHUB_REF is now at ${head:-nothing}. Only the head of a ref deploys after its release; dispatch deploy.yml to deploy another image."
-            echo "::notice::$message"
-            echo "$message" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          scripts/release-head.sh
   # A job of its own, not steps of `release`, so "the image cannot be made" and "the
   # image cannot go live" stay two different red jobs. `needs` holds it back unless
   # the release and the head guard succeeded; the implicit success() is why the
-  # condition names no status. No `with`: the called workflow sees this run's github
-  # context, so its resolve step reads the `image/<sha7>` that git_tag just recorded
-  # for this run's commit, never `:release` and never a newer head of main.
+  # condition names no status. The called workflow sees this run's github context, so
+  # its resolve step reads the `image/<sha7>` that git_tag just recorded for this run's
+  # commit, never `:release` and never a newer head of main. Its one input, head_only,
+  # has it read the head again once the owner approves (ADR-0119), which a deploy
+  # dispatched by hand is not held to; no input can hand it a tag.
   #
   # The guard's answer counts only from this attempt: re-running just this job would
   # otherwise reuse a `current` given when an older commit was still the head.
@@ -289,6 +275,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/deploy.yml
+    with:
+      head_only: true
     secrets:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_CONTAINERS_TOKEN: ${{ secrets.CLOUDFLARE_CONTAINERS_TOKEN }}
@@ -297,8 +285,7 @@ jobs:
       CYRIS_DEPLOYMENT_URL: ${{ secrets.CYRIS_DEPLOYMENT_URL }}
   # Its own job beside `deploy`, so one Worker failing leaves the other's result
   # readable. wrangler builds the hosted image from this checkout of the released
-  # commit, as scripts/hosted.sh does from origin/main; that script stays for a
-  # deploy CI cannot make.
+  # commit. It is the one path that deploys the hosted Worker (ADR-0119).
   hosted:
     needs: [release, current]
     if: >-
@@ -324,35 +311,52 @@ jobs:
       CYRIS_HOSTED_BACKUP_BUCKET: ${{ secrets.CYRIS_HOSTED_BACKUP_BUCKET }}
       CYRIS_HOSTED_READING_BUCKET: ${{ secrets.CYRIS_HOSTED_READING_BUCKET }}
       CYRIS_HOSTED_FLAGSHIP_APP_ID: ${{ secrets.CYRIS_HOSTED_FLAGSHIP_APP_ID }}
+    # Every step after `head` runs only while this run's commit is still the head, as read once
+    # the owner approved: a stale one deploys nothing and the job stays green.
     steps:
       - uses: actions/checkout@v4
-      # Before anything is installed: a missing secret is named here, not by wrangler later.
+      - id: head
+        run: scripts/release-head.sh
+      # Before anything is installed: a missing secret is named here, not by wrangler or the
+      # check later.
       - id: preflight
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDFLARE_HOSTED_TOKEN: ${{ secrets.CLOUDFLARE_HOSTED_TOKEN }}
+          CYRIS_HOSTED_ACCESS_CLIENT_ID: ${{ secrets.CYRIS_HOSTED_ACCESS_CLIENT_ID }}
+          CYRIS_HOSTED_ACCESS_CLIENT_SECRET: ${{ secrets.CYRIS_HOSTED_ACCESS_CLIENT_SECRET }}
         run: |
           for name in CLOUDFLARE_HOSTED_TOKEN CYRIS_STORE_HOSTED_OPERATOR_HOST \
-            CYRIS_HOSTED_BACKUP_BUCKET CYRIS_HOSTED_READING_BUCKET; do
+            CYRIS_HOSTED_BACKUP_BUCKET CYRIS_HOSTED_READING_BUCKET \
+            CYRIS_HOSTED_ACCESS_CLIENT_ID CYRIS_HOSTED_ACCESS_CLIENT_SECRET; do
             if [ -z "${!name}" ]; then
               echo "secret $name of the production environment is unset" >&2
               exit 1
             fi
           done
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - if: steps.head.outputs.current == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       # The hosted Worker imports from workers/rss and workers/newsletter too, whose
       # own dependencies the root install does not bring.
       - id: deps
+        if: steps.head.outputs.current == 'true'
         run: |
           bun install --frozen-lockfile
           (cd workers/rss && bun install --frozen-lockfile)
           (cd workers/newsletter && bun install --frozen-lockfile)
       # The Worker imports the settings, fonts and tour modules, which git does not hold (ADR-0115).
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - if: steps.head.outputs.current == 'true'
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         with:
           enable-cache: true
       - id: build
+        if: steps.head.outputs.current == 'true'
         run: scripts/check.sh build
+      # The commit goes to the Worker as CYRIS_HOSTED_GIT_SHA, which GET /hosted/build answers
+      # for the check below, and to wrangler's --message and --tag, which `wrangler deployments
+      # list` shows.
       - id: deploy
+        if: steps.head.outputs.current == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_HOSTED_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -362,8 +366,22 @@ jobs:
           if [ -n "$CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT" ]; then
             vars+=(--var "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT:$CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT")
           fi
+          vars+=(--var "CYRIS_HOSTED_GIT_SHA:$GITHUB_SHA")
           bun x wrangler deploy --config wrangler.hosted.deploy.toml --env-file /dev/null \
             "${vars[@]}" --tag "${GITHUB_SHA::12}" --message "cyris-hosted $GITHUB_SHA"
+      # A green deploy means wrangler exited zero, not that production runs it: this asks
+      # production, with no mock, and fails unless it answers as the deployed commit
+      # (scripts/verify-hosted-deploy.sh, ADR-0119). The reader host is the template's own var,
+      # no secret; the operator host is one, and neither is printed.
+      - id: verify
+        if: steps.head.outputs.current == 'true'
+        env:
+          CYRIS_HOSTED_ACCESS_CLIENT_ID: ${{ secrets.CYRIS_HOSTED_ACCESS_CLIENT_ID }}
+          CYRIS_HOSTED_ACCESS_CLIENT_SECRET: ${{ secrets.CYRIS_HOSTED_ACCESS_CLIENT_SECRET }}
+        run: |
+          reader=$(python3 -c 'import tomllib; print(tomllib.load(open("wrangler.hosted.toml", "rb"))["vars"]["CYRIS_STORE_HOSTED_READER_HOST"])')
+          HOSTED_OPERATOR_URL="https://$CYRIS_STORE_HOSTED_OPERATOR_HOST" HOSTED_READER_URL="https://$reader" \
+            scripts/verify-hosted-deploy.sh
   # The image a local install pulls, apart from the Cloudflare one: public, both
   # architectures, and one commit per version. The git tag claims the version before
   # anything is pushed and the GitHub Release marks it done, so a half-failed run can

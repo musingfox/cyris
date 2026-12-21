@@ -325,7 +325,7 @@ def test_the_hosted_job_reads_the_owners_values_as_secrets_and_deploys_the_rende
     steps = {step.get("id"): step for step in job["steps"]}
     assert list(steps).index("preflight") < list(steps).index("deps")
     preflight = steps["preflight"]["run"]
-    for required in ("CLOUDFLARE_HOSTED_TOKEN", *HOSTED_OWNER_VALUES):
+    for required in ("CLOUDFLARE_HOSTED_TOKEN", *HOSTED_OWNER_VALUES, *HOSTED_CHECK_TOKEN):
         assert (required in preflight) is (required not in HOSTED_OPTIONAL_VALUES)
     deploy = steps["deploy"]["run"]
     assert deploy.index("scripts/render-hosted-config.sh") < deploy.index("wrangler deploy")
@@ -339,6 +339,31 @@ def test_the_hosted_job_reads_the_owners_values_as_secrets_and_deploys_the_rende
     ):
         assert flag in deploy, flag
     assert "wrangler.hosted.toml" not in deploy
+
+
+# The Access service token the check after a hosted deploy signs in to the operator host with:
+# not the app Worker's CYRIS_ACCESS_CLIENT_*, which another Access application admits.
+HOSTED_CHECK_TOKEN = ("CYRIS_HOSTED_ACCESS_CLIENT_ID", "CYRIS_HOSTED_ACCESS_CLIENT_SECRET")
+
+
+def test_the_hosted_job_asks_production_for_the_commit_it_deployed() -> None:
+    """A green deploy means wrangler exited zero (ADR-0119): the job fails unless production
+    answers as the commit, and only the check and the preflight see its service token."""
+    job = _release_workflow()["jobs"]["hosted"]
+    ids = [step.get("id") for step in job["steps"]]
+    steps = {step.get("id"): step for step in job["steps"]}
+    assert ids.index("deploy") < ids.index("verify") == len(ids) - 1
+    assert '--var "CYRIS_HOSTED_GIT_SHA:$GITHUB_SHA"' in steps["deploy"]["run"]
+    verify = steps["verify"]
+    assert "scripts/verify-hosted-deploy.sh" in verify["run"]
+    assert 'HOSTED_OPERATOR_URL="https://$CYRIS_STORE_HOSTED_OPERATOR_HOST"' in verify["run"]
+    assert '["vars"]["CYRIS_STORE_HOSTED_READER_HOST"]' in verify["run"]
+    for name in HOSTED_CHECK_TOKEN:
+        assert verify["env"][name] == f"${{{{ secrets.{name} }}}}"
+    holders = [
+        step.get("id") for step in job["steps"] if "secrets.CYRIS_HOSTED_ACCESS_" in yaml.dump(step)
+    ]
+    assert holders == ["preflight", "verify"]
 
 
 def test_release_workflow_publishes_only_the_checked_head_and_only_when_ticked() -> None:
@@ -376,6 +401,9 @@ def test_release_workflow_ignores_a_head_answer_from_an_earlier_attempt() -> Non
     assert not _truthy(_github_expression(condition, _guarded(wanted, attempt="")))
 
 
+HEAD_SCRIPT = ROOT / "scripts/release-head.sh"
+
+
 def test_release_workflow_reads_the_head_of_its_ref_from_the_remote() -> None:
     job = _current_job()
     assert job["permissions"] == {"contents": "read"}
@@ -383,17 +411,36 @@ def test_release_workflow_reads_the_head_of_its_ref_from_the_remote() -> None:
     # checkout leaves the job's token on `origin`, which ls-remote then reads.
     assert steps[0]["uses"] == "actions/checkout@v4"
     [head] = [step for step in steps if step.get("id") == "head"]
-    assert 'git ls-remote origin "$GITHUB_REF"' in head["run"]
+    assert head["run"].splitlines() == [
+        'echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"',
+        "scripts/release-head.sh",
+    ]
+    assert 'git ls-remote origin "$GITHUB_REF"' in HEAD_SCRIPT.read_text(encoding="utf-8")
     assert job["outputs"] == {
         "current": "${{ steps.head.outputs.current }}",
         "attempt": "${{ steps.head.outputs.attempt }}",
     }
 
 
+def test_release_workflow_hosted_job_reads_the_head_first_once_approved() -> None:
+    """Approval can wait long enough for the `current` job's answer to go stale (ADR-0119).
+
+    The job's environment is what waits for the owner, so the head is read in the job itself,
+    right after checkout, and nothing after it runs unless it answered current=true.
+    """
+    job = _release_workflow()["jobs"]["hosted"]
+    steps = job["steps"]
+    assert job["permissions"] == {"contents": "read"}
+    assert steps[0] == {"uses": "actions/checkout@v4"}
+    assert steps[1] == {"id": "head", "run": "scripts/release-head.sh"}
+    for step in steps[2:]:
+        assert step.get("if") == "steps.head.outputs.current == 'true'", step
+
+
 def _run_head_step(
     tmp_path: Path, ls_remote: str, ref: str = "refs/heads/main", fails: bool = False
 ) -> tuple[int, str, str, str]:
-    """Run the guard's head step with `git` stubbed to answer `ls_remote`."""
+    """Run the head check, scripts/release-head.sh, with `git` stubbed to answer `ls_remote`."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     answer = tmp_path / "ls-remote"
@@ -408,7 +455,6 @@ def _run_head_step(
     output, summary = tmp_path / "output", tmp_path / "summary"
     output.touch()
     summary.touch()
-    [head] = [step for step in _current_job()["steps"] if step.get("id") == "head"]
     env = {
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
@@ -418,16 +464,14 @@ def _run_head_step(
         "GITHUB_OUTPUT": str(output),
         "GITHUB_STEP_SUMMARY": str(summary),
     }
-    result = subprocess.run(
-        ["bash", "-e", "-c", head["run"]], env=env, capture_output=True, text=True
-    )
+    result = subprocess.run(["bash", str(HEAD_SCRIPT)], env=env, capture_output=True, text=True)
     return result.returncode, output.read_text(), summary.read_text(), result.stdout
 
 
 def test_release_workflow_guard_passes_the_head_of_its_ref(tmp_path: Path) -> None:
     code, output, summary, stdout = _run_head_step(tmp_path, f"{RELEASED}\trefs/heads/main\n")
     assert code == 0
-    assert "current=true\n" in output and "attempt=3\n" in output
+    assert output == "current=true\n"
     assert "::notice::" not in stdout
 
 
@@ -472,13 +516,14 @@ def test_release_workflow_guard_fails_when_the_head_cannot_be_read(tmp_path: Pat
 
 
 def test_release_workflow_deploys_the_commit_it_released_never_a_pinned_image() -> None:
-    """No `with`: deploy.yml's resolve then reads `image/<sha7>` of the caller's commit.
+    """No tag in `with`: deploy.yml's resolve then reads `image/<sha7>` of the caller's commit.
 
     A called workflow's `github` context is the caller's, so GITHUB_SHA there is the
-    commit this release just tagged, not whatever main's head has become since.
+    commit this release just tagged, not whatever main's head has become since. Its one
+    input has it read the head again once the owner approves (ADR-0119).
     """
     job = _deploy_job()
-    assert "with" not in job
+    assert job["with"] == {"head_only": True}
     assert job["permissions"] == {"contents": "read"}
     assert job["secrets"] == {
         name: f"${{{{ secrets.{name} }}}}"

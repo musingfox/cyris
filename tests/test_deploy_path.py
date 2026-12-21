@@ -96,8 +96,9 @@ def _deploy_steps() -> dict[str, tuple[int, dict]]:
 def test_the_deploy_workflow_is_dispatchable_with_a_tag_and_callable_without_one() -> None:
     """Dispatch is how a person pins an image; the release calls it to deploy its own commit.
 
-    The call takes no input, so the release cannot hand it a tag: a called deploy always
-    resolves the `image/<sha7>` the release recorded for the caller's commit.
+    The call takes no tag, so the release cannot hand it one: a called deploy always
+    resolves the `image/<sha7>` the release recorded for the caller's commit. Its one input
+    asks it to read the head again once approved (ADR-0119).
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text())
     # PyYAML reads a bare `on:` key as the boolean True.
@@ -107,7 +108,87 @@ def test_the_deploy_workflow_is_dispatchable_with_a_tag_and_callable_without_one
     assert set(triggers) == {"workflow_dispatch", "workflow_call"}
     assert image_tag["required"] is False
     assert image_tag.get("default", "") == ""
-    assert "inputs" not in (triggers["workflow_call"] or {})
+    assert triggers["workflow_call"]["inputs"] == {
+        "head_only": {
+            "description": triggers["workflow_call"]["inputs"]["head_only"]["description"],
+            "type": "boolean",
+            "required": False,
+            "default": False,
+        }
+    }
+
+
+def _deploy_job_steps() -> list[dict]:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text())
+    return workflow["jobs"]["deploy"]["steps"]
+
+
+def test_the_deploy_job_reads_the_head_first_and_runs_nothing_more_when_stale() -> None:
+    """The job's environment is where the owner approves, so the head is read in it (ADR-0119)."""
+    steps = _deploy_job_steps()
+
+    assert steps[0] == {"uses": "actions/checkout@v4"}
+    assert steps[1]["id"] == "head"
+    assert steps[1]["env"] == {"HEAD_ONLY": "${{ inputs.head_only }}"}
+    for step in steps[2:]:
+        assert step.get("if") == "steps.head.outputs.current == 'true'", step
+
+
+def _run_deploy_head_step(tmp_path: Path, head_only: str, head: str) -> tuple[int, str, str]:
+    """deploy.yml's head step, `git` stubbed to answer `head` as the ref's head."""
+    sha = "1" * 40
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "git-calls"
+    (bin_dir / "git").write_text(
+        f'#!/bin/sh\necho "$*" >> "{calls}"\nprintf "%s\\trefs/heads/main\\n" "{head}"\n'
+    )
+    (bin_dir / "git").chmod(0o755)
+    output, summary = tmp_path / "output", tmp_path / "summary"
+    output.touch()
+    summary.touch()
+    result = subprocess.run(
+        ["bash", "-e", "-c", _deploy_job_steps()[1]["run"]],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HEAD_ONLY": head_only,
+            "GITHUB_SHA": sha,
+            "GITHUB_REF": "refs/heads/main",
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(summary),
+        },
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode, output.read_text(), calls.read_text() if calls.exists() else ""
+
+
+def test_the_releases_call_deploys_nothing_once_its_commit_is_not_the_head(
+    tmp_path: Path,
+) -> None:
+    code, output, calls = _run_deploy_head_step(tmp_path, "true", "2" * 40)
+
+    assert code == 0
+    assert output == "current=false\n"
+    assert calls.startswith("ls-remote origin refs/heads/main")
+
+
+def test_the_releases_call_deploys_the_head(tmp_path: Path) -> None:
+    code, output, _ = _run_deploy_head_step(tmp_path, "true", "1" * 40)
+
+    assert code == 0
+    assert output == "current=true\n"
+
+
+def test_a_dispatch_by_hand_is_never_held_to_the_head(tmp_path: Path) -> None:
+    """A person who dispatches deploy.yml chose what to deploy, a pinned digest or not."""
+    code, output, calls = _run_deploy_head_step(tmp_path, "", "2" * 40)
+
+    assert code == 0
+    assert output == "current=true\n"
+    assert calls == ""
 
 
 def test_the_called_deploy_declares_each_secret_its_steps_read() -> None:
