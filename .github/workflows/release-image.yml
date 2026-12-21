@@ -15,7 +15,7 @@ on:
         type: boolean
         default: false
       publish:
-        description: 'Publish the public image and a GitHub Release at the version in pyproject.toml'
+        description: 'Tag and create the GitHub Release at the version in pyproject.toml'
         type: boolean
         default: false
 
@@ -382,13 +382,13 @@ jobs:
           reader=$(python3 -c 'import tomllib; print(tomllib.load(open("wrangler.hosted.toml", "rb"))["vars"]["CYRIS_STORE_HOSTED_READER_HOST"])')
           HOSTED_OPERATOR_URL="https://$CYRIS_STORE_HOSTED_OPERATOR_HOST" HOSTED_READER_URL="https://$reader" \
             scripts/verify-hosted-deploy.sh
-  # The image a local install pulls, apart from the Cloudflare one: public, both
-  # architectures, and one commit per version. The git tag claims the version before
-  # anything is pushed and the GitHub Release marks it done, so a half-failed run can
-  # be re-run and a published version is never written again.
+  # The GitHub Release of the version in pyproject.toml, one commit per version. It
+  # pushes no image: no install pulls one (ADR-0120). The git tag claims the version
+  # and the Release marks it done, so a half-failed run can be re-run and a released
+  # version is never written again.
   publish:
     needs: [release, current]
-    # The head only, as the deploys: an old run re-run would move `:latest` back.
+    # The head only, as the deploys: an old run re-run would release an older commit.
     if: >-
       inputs.publish
       && needs.current.outputs.current == 'true'
@@ -397,7 +397,6 @@ jobs:
     environment: release
     permissions:
       contents: write
-      packages: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -424,18 +423,6 @@ jobs:
             git push origin "$tag"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - id: push
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.claim.outputs.version }}
-        run: |
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/$GITHUB_REPOSITORY"
-          docker buildx build --platform linux/amd64,linux/arm64 --build-arg GIT_SHA="$GITHUB_SHA" \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            -t "$image:$VERSION" -t "$image:latest" --push .
       - id: github_release
         env:
           GH_TOKEN: ${{ github.token }}

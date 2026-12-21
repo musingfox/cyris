@@ -26,8 +26,8 @@ gh workflow run "Release container image" --ref main
 
 The run takes three choices
 ([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)): `deploy`
-(`cyris-app`, on by default), `hosted` (`cyris-hosted`) and `publish` (the public image at
-`ghcr.io` and a GitHub Release, at the version in `pyproject.toml`). Pass each as
+(`cyris-app`, on by default), `hosted` (`cyris-hosted`) and `publish` (the git tag and GitHub
+Release of the version in `pyproject.toml`; no image, [ADR-0120](decisions/0120-a-release-publishes-no-public-image.md)). Pass each as
 `-f hosted=true`. A deploy waits until the owner approves it in the `production` environment.
 
 The deploy lands whatever the hour, a publish hour included. Two workflows do it:
