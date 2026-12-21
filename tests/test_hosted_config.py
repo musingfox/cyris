@@ -934,8 +934,9 @@ def test_the_claude_public_var_is_gone_and_the_claude_flag_replaces_it() -> None
 
 def test_the_flagship_binding_is_read_by_one_module_and_its_app_id_is_an_owner_value() -> None:
     """ADR-0109: `env.FLAGS` is touched in hosted_flags.js alone; the app id is an owner value
-    (ADR-0087) from .env.hosted or a production secret, rendered into the binding and passed to
-    no container, set as no Worker secret, and not required by the release's preflight."""
+    (ADR-0087) from a production secret, rendered into the binding by the release's hosted job
+    (ADR-0119) and passed to no container, set as no Worker secret, and not required by the
+    release's preflight."""
     for path in sorted((ROOT / "workers/app/src").glob("*.js")):
         source = path.read_text(encoding="utf-8")
         names_it = re.search(r"\bFLAGS\b", source) is not None
@@ -943,9 +944,7 @@ def test_the_flagship_binding_is_read_by_one_module_and_its_app_id_is_an_owner_v
     hosted_sh = (ROOT / "scripts/hosted.sh").read_text(encoding="utf-8")
     workflow = (ROOT / ".github/workflows/release-image.yml").read_text(encoding="utf-8")
 
-    state_keys = re.search(r"STATE_KEYS=\((.*?)\n\)", hosted_sh, re.S)[1]
-    assert "CYRIS_HOSTED_FLAGSHIP_APP_ID" in state_keys
-    assert not re.search(r"put_(secret|unless_kept) CYRIS_HOSTED_FLAGSHIP", hosted_sh)
+    assert "FLAGSHIP" not in hosted_sh
     assert "FLAGSHIP" not in _handed()
     assert "FLAGSHIP" not in _js("index.js")
     assert "CYRIS_HOSTED_FLAGSHIP_APP_ID" not in (ROOT / ".env.example").read_text(encoding="utf-8")

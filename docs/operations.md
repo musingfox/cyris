@@ -58,12 +58,16 @@ releases and deploys `main`'s head.
 
 GitHub's docs say the queue runs first-in-first-out by when each run started waiting,
 "Since the actual start time of a job or run may vary, ordering is not guaranteed." That
-no longer decides what reaches production. Before its deploy, a release checks that its
-commit is still the head of the ref (branch or tag) it ran for. If the ref has moved on, the run
+no longer decides what reaches production. A release checks that its commit is still the head of
+the ref (branch or tag) it ran for before it asks for approval, and each deploying job, `deploy`
+and `hosted`, checks again as its first step once approved (`scripts/release-head.sh`,
+[ADR-0119](decisions/0119-the-hosted-worker-deploys-only-from-the-release-workflow.md)): an
+approval given after `main` moved, even by a docs-only commit, deploys nothing. If the ref has moved on, the run
 skips its deploy with a notice naming both commits and stays green; the newer commit
 deploys from its own release, and if that release fails, neither deploys and production
 keeps what it had. Re-running an old release run skips its deploy the same way, because
-a re-run keeps the commit it first ran on.
+a re-run keeps the commit it first ran on. "Deploy the container Worker" started by hand is never
+held to the head: whoever starts it chose what to deploy.
 
 To retry a deploy that failed, re-run all jobs of the newest release run, or start
 "Deploy the container Worker" by hand. Re-running only the failed `deploy` job skips it,
@@ -80,8 +84,8 @@ On a fork they need, under Settings → Secrets and variables → Actions (or in
 `production` environments the jobs name, which GitHub creates on first use. An environment's
 secret reaches only the jobs that name it: `release` needs `CLOUDFLARE_ACCOUNT_ID` and
 `CLOUDFLARE_CONTAINERS_TOKEN`, and `production` needs those, `CYRIS_DEPLOYMENT_URL` and the two
-Access secrets, and for the `hosted` job `CLOUDFLARE_HOSTED_TOKEN` and the hosted Worker's four
-values below). Every one is a secret, the account id and the URL included: on a public
+Access secrets, and for the `hosted` job `CLOUDFLARE_HOSTED_TOKEN`, the hosted check's two
+Access secrets and the hosted Worker's values below). Every one is a secret, the account id and the URL included: on a public
 repository anyone can read a run's log, and GitHub masks secrets there but prints variables
 ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)):
 
@@ -92,6 +96,8 @@ repository anyone can read a run's log, and GitHub masks secrets there but print
 | Secret | `CYRIS_DEPLOYMENT_URL` | The app Worker's `workers.dev` URL, for the deploy's check that production serves the new image |
 | Secret | `CYRIS_ACCESS_CLIENT_ID` | The Client ID of an Access service token; the deploy's `verify` step sends it as `CF-Access-Client-Id` |
 | Secret | `CYRIS_ACCESS_CLIENT_SECRET` | The Client Secret of the same service token, sent as `CF-Access-Client-Secret` |
+| Secret | `CYRIS_HOSTED_ACCESS_CLIENT_ID` | The Client ID of a service token the hosted operator host's Access application admits and `CYRIS_HOSTED_OPERATORS` lists; the `hosted` job's `verify` step sends it to `/hosted/build` |
+| Secret | `CYRIS_HOSTED_ACCESS_CLIENT_SECRET` | The Client Secret of the same service token |
 | Secret | `CYRIS_STORE_HOSTED_OPERATOR_HOST` | The hosted Worker's operator host: its route, and the var the deploy passes with `--var` |
 | Secret | `CYRIS_HOSTED_BACKUP_BUCKET` | The R2 bucket the hosted Worker's `BACKUP` binding writes the daily backup to |
 | Secret | `CYRIS_HOSTED_READING_BUCKET` | The R2 bucket the hosted Worker's `READING` binding writes the daily copy of readings to |
@@ -99,6 +105,24 @@ repository anyone can read a run's log, and GitHub masks secrets there but print
 | Secret | `CYRIS_HOSTED_FLAGSHIP_APP_ID` | Optional: the id of the Cloudflare Flagship app the hosted Worker's feature flags are read from, rendered into its `FLAGS` binding; unset, the deploy has no binding and every flag is off ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)) |
 
 `CLOUDFLARE_CONTAINERS_TOKEN` is for CI only and never enters the container. After `wrangler deploy`, the deploy workflow waits six minutes, reads `/api/build` at `CYRIS_DEPLOYMENT_URL` with the service token and fails unless `/api/build` names the commit baked into the deployed image; it asks once more after another six minutes before giving up.
+
+The `hosted` job's `verify` step (`scripts/verify-hosted-deploy.sh`) asks the hosted Worker the
+same way: the operator host's `/hosted/build` must name the commit, with the registry reached and at
+least one tenant, and the reader host's `/login` must answer 200. It asks six times, 15 seconds
+apart, and nothing is rolled back when it fails. When it is red, read its last line, which names
+what failed:
+
+- Another commit: a deploy started after this one may have won; check
+  `cf workers deployments list --script-name cyris-hosted` from `workers/`, then release `main`'s head again.
+- 302, 401 or 403: the check's service token, not the deploy. Fix
+  `CYRIS_HOSTED_ACCESS_CLIENT_ID`/`SECRET` or add the Client ID to `CYRIS_HOSTED_OPERATORS`
+  (docs/hosted-tenants.md, step 3), then release `main`'s head again with
+  `-f hosted=true -f deploy=false`. Re-running only the failed `hosted` job skips it, as it does
+  `deploy`.
+- No tenant or the registry not reached: the deploy is live; look at the Worker's logs before
+  readers do. The owner decides whether to go back: `wrangler rollback` puts `cyris-hosted`'s
+  previous version back, its code and configuration but not its container image (*Going back*).
+- The sign-in page not 200: the reader host's route or the Worker's start failed; same as above.
 
 Both paths push to the same registry repository, named by `[[containers]] name` in
 `wrangler.toml`, so whichever deployed last is what runs.

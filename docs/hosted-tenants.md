@@ -31,8 +31,8 @@ of the operator's routes only, is
 [ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md).
 
 `cyris-hosted` is a separate Worker from `cyris-app`. Nothing here deploys or changes
-`wrangler.toml`, which a release deploys to production (ADR-0094). Unlike that deploy, which
-runs in CI, this one runs on your machine, so `scripts/hosted.sh deploy` gates itself (step 1).
+`wrangler.toml`, which a release deploys to production (ADR-0094). The same release workflow is
+the one path that deploys `cyris-hosted` too (step 1, ADR-0119).
 
 Every command runs, as pasted, from the root of a checkout of this repository. `scripts/hosted.sh` asks for each value by name:
 
@@ -40,7 +40,7 @@ Every command runs, as pasted, from the root of a checkout of this repository. `
   script reads it from the `CLOUDFLARE_ACCOUNT_ID` line of the repository's `.env`, the one line
   and no other key: `.env` holds production's `CLOUDFLARE_API_TOKEN`, which must not reach a
   hosted call, so the file is parsed and never sourced. Without that line, you type it. An
-  exported `CLOUDFLARE_ACCOUNT_ID` is ignored. Before `deploy`, `secrets` and `delete`, the script
+  exported `CLOUDFLARE_ACCOUNT_ID` is ignored. Before `secrets` and `delete`, the script
   prints the id and the account name `wrangler whoami` gives for it. It does nothing until you
   type `yes`: a wrong id would put this Worker's secrets on another account, so that stays
   a human's answer however the id was found.
@@ -74,10 +74,8 @@ gitignored and has mode 600, is the script's one state file. The Worker's two ho
 `wrangler.hosted.toml`, and `CYRIS_STORE_HOSTED_OPERATOR_HOST` (the operator's routes alone), for
 which `wrangler.hosted.toml` holds only the placeholder `operator.example.com`
 ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)).
-Write the operator host into `.env.hosted` as `CYRIS_STORE_HOSTED_OPERATOR_HOST=<host>`, with
-the two buckets of step 1, `CYRIS_HOSTED_BACKUP_BUCKET` and `CYRIS_HOSTED_READING_BUCKET`, and,
-while the issue mail is tried, `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`, and, once you have a
-Flagship app for the feature flags (section 3, *Feature flags*), `CYRIS_HOSTED_FLAGSHIP_APP_ID`. The script calls every
+Write the operator host into `.env.hosted` as `CYRIS_STORE_HOSTED_OPERATOR_HOST=<host>`. The
+deploy's own values are secrets of the release's `production` environment (step 1). The script calls every
 operator route on the operator host it reads there, and refuses a command that needs it when it is
 missing. Below, `READER_URL` is `https://` and the reader host, and `OPERATOR_URL` the same for the operator
 host. The file may hold the values the script would otherwise ask for again: only the keys
@@ -269,16 +267,24 @@ acts as, since none of them reads `.env`.
 
 ## 1. Deploy
 
-After the first setup, the release workflow can deploy it too: run "Release container image" with
-`hosted` ticked and approve the `production` environment. It needs the secret
+The release workflow is the one path that deploys `cyris-hosted`
+([ADR-0119](decisions/0119-the-hosted-worker-deploys-only-from-the-release-workflow.md)); `scripts/hosted.sh
+deploy` only names it. To deploy `main`'s head without deploying `cyris-app`:
+
+```bash
+gh workflow run "Release container image" --ref main -f hosted=true -f deploy=false
+```
+
+Then approve the `production` environment. The `hosted` job needs the secret
 `CLOUDFLARE_HOSTED_TOKEN` there
-([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)), and the values
-`.env.hosted` holds for `scripts/hosted.sh`, as secrets of the same environment under the same
-names: `CYRIS_STORE_HOSTED_OPERATOR_HOST`, `CYRIS_HOSTED_BACKUP_BUCKET`,
+([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)), the service token
+its check signs in with, `CYRIS_HOSTED_ACCESS_CLIENT_ID` and `CYRIS_HOSTED_ACCESS_CLIENT_SECRET`
+(below), and the owner's values, as secrets of the same environment:
+`CYRIS_STORE_HOSTED_OPERATOR_HOST`, `CYRIS_HOSTED_BACKUP_BUCKET`,
 `CYRIS_HOSTED_READING_BUCKET`, only while the issue mail is tried,
 `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`, and the Flagship app's id, `CYRIS_HOSTED_FLAGSHIP_APP_ID`
 (section 3, *Feature flags*; the secret is optional, and the release's preflight does not require
-it). Both deploys render `wrangler.hosted.deploy.toml` from
+it). The deploy renders `wrangler.hosted.deploy.toml` from
 `wrangler.hosted.toml` with `scripts/render-hosted-config.sh`, which refuses an empty value or a
 placeholder, and pass the operator host and the pilot tenant with wrangler's `--var`
 ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)).
@@ -288,9 +294,9 @@ feature flag off, when it is not.
 
 The Worker binds two R2 buckets (`BACKUP` and `READING` in `wrangler.hosted.toml`, whose names
 there are placeholders: the deploy fills in `CYRIS_HOSTED_BACKUP_BUCKET` and
-`CYRIS_HOSTED_READING_BUCKET` from `.env.hosted` or the `production` environment): the one its
+`CYRIS_HOSTED_READING_BUCKET` from the `production` environment): the one its
 daily backup writes to, and the one its daily copy of readings writes to (step 11.6). A deploy that
-binds a bucket the account does not have fails, and `scripts/hosted.sh deploy` creates neither.
+binds a bucket the account does not have fails, and the release creates neither.
 Create both once, on the trial account, before the first deploy (step 11 sets the backup bucket's
 lifecycle rule; the readings' bucket gets none):
 
@@ -299,25 +305,24 @@ CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create <backup
 CLOUDFLARE_ACCOUNT_ID=<trial account id> bun x wrangler r2 bucket create <reading bucket> --config wrangler.hosted.toml --env-file /dev/null
 ```
 
-```bash
-scripts/hosted.sh deploy
-```
+The release runs `scripts/check.sh` on the commit first. Once you approve, the `hosted` job:
 
-After you confirm the account, the script deploys what git holds at `origin/main` and nothing
-else, and it has no flag or variable that skips any of this. Your checkout may be on any branch,
-with edits and untracked files: `wrangler deploy` builds the container image from the directory it
-runs in, so the script never runs it in yours. In this order it:
+1. reads the ref's head again, and deploys nothing, with a notice and a green run, when the commit
+   is no longer it (`scripts/release-head.sh`): release the head instead.
+2. runs `wrangler deploy` with `--tag <first 12 of the sha> --message "cyris-hosted <full sha>"`,
+   and passes the full sha as the var `CYRIS_HOSTED_GIT_SHA`.
+3. asks production, with no mock (`scripts/verify-hosted-deploy.sh`): the operator host's
+   `GET /hosted/build` must name that sha, say the registry was reached and count at least one
+   tenant, and the reader host's `/login` must answer 200. It asks up to six times, 15 seconds
+   apart, and turns the job red when the last ask still fails. Its log holds status codes, the
+   commit and the tenant count, never a host or a credential.
 
-1. runs `git fetch origin main`, and refuses if the fetch fails.
-2. checks the fetched commit out into a detached `git worktree` in a temp directory, which it
-   removes however the deploy ends. The account is still the `CLOUDFLARE_ACCOUNT_ID` line of your
-   checkout's `.env`; nothing is copied into the worktree.
-3. runs `scripts/check.sh` there, its output on your terminal, and refuses if it exits non-zero.
-   It then refuses if the check left a tracked change or an untracked path that the repository's
-   own `.gitignore` files do not cover (it lists up to 10; `.git/info/exclude` and a global
-   excludes file do not count, since the image build copies those files), or moved HEAD.
-4. runs `wrangler deploy --config wrangler.hosted.toml --env-file /dev/null --tag <first 12 of the
-   sha> --message "cyris-hosted <full sha>"` there.
+`/hosted/build` answers `git_sha`, `registry_reached` and `tenants` (a count of tenants not
+deleted) and nothing else, behind Access and `CYRIS_HOSTED_OPERATORS` like every operator route.
+The check's service token, `CYRIS_HOSTED_ACCESS_CLIENT_ID` and `CYRIS_HOSTED_ACCESS_CLIENT_SECRET`,
+is a service token the step-2 application admits, the step-2 one or another, whose Client ID is in
+`CYRIS_HOSTED_OPERATORS` (step 3). It can then call every operator route, so it is a secret of the
+`production` environment, which only an approved job reads.
 
 `wrangler deployments list` shows the full sha as the deployment's `Message`, and the short one as
 the `Tag` of its version. The deploy attaches the Worker's two custom domains, the
@@ -337,6 +342,8 @@ until step 5 the Worker has no tenant: the hourly tick queues nothing, and every
 answers 404.
 
 Until step 3 sets the Access secrets, every operator request to the Worker is answered with 403.
+So the first deploy's check fails, as it does while the registry holds no tenant: the job is red
+until step 5 has made a tenant. Release again then, and expect it green.
 
 ## 2. Put Access in front of the operator's routes (dashboard)
 
@@ -458,7 +465,7 @@ It puts a cap on money in front of every tenant's Messages calls, beside each te
    Then set the real cap.
 6. Run `scripts/hosted.sh secrets` and give it the token.
 7. Uncomment `CYRIS_HOSTED_AI_GATEWAY_ID` in `wrangler.hosted.toml`, set the gateway's id, land it on
-   `main` and `scripts/hosted.sh deploy`.
+   `main` and release it with `hosted` ticked (step 1).
 8. Run one digest (step 7). The gateway's log shows each call with its `tenant`.
 
 A call past the cap is answered 429 and that issue is published as plain excerpts. The Worker posts one alert to the operator's webhook per tenant per hour for it (`workers/app/src/hosted_model.js`); the gateway's own message in the alert says whether its cap or the provider refused the call.
@@ -531,8 +538,7 @@ draws the Claude button to no one.
 
    Then turn the flag on if you made it in the dashboard. Everyone, once Anthropic marks the app Active, is that rule changed to
    serve on for all, or the flag's default changed to on.
-3. Write the app's id into `.env.hosted` as `CYRIS_HOSTED_FLAGSHIP_APP_ID=<app id>` for
-   `scripts/hosted.sh deploy`, and set a secret of the same name in the `production` environment of
+3. Set the app's id as the secret `CYRIS_HOSTED_FLAGSHIP_APP_ID` in the `production` environment of
    the repository for the release workflow's `hosted` job. The id is an owner value, kept out of the
    public tree like the buckets' names. It is optional: with it unset the deploy succeeds, renders
    no `[[flagship]]` binding, and every flag is off.

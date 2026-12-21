@@ -17,9 +17,9 @@ Setup, the gate and test subsets are in `CONTRIBUTING.md`. Run `scripts/check.sh
 push: `main` takes a commit only once CI's `lint-test` passed it. Merging to
 `main` deploys nothing. The app Worker deploys through a workflow that a person dispatches
 (`gh workflow run "Release container image" --ref main`, ADR 0094), after the release's own
-`scripts/check.sh` passes. The release workflow can deploy the hosted Worker too (`-f hosted=true`,
-ADR-0095); `scripts/hosted.sh deploy` stays for a deploy from your machine, which checks
-`origin/main` out into a temp worktree, runs `scripts/check.sh` there and ships only that. The
+`scripts/check.sh` passes. The same workflow is the one path that deploys the hosted Worker (`-f hosted=true`, ADR-0119):
+each deploying job reads the ref's head again once approved, and the hosted job then asks
+production for the commit it runs. `scripts/hosted.sh deploy` only names the workflow. The
 `rss`, `promote` and `newsletter` Workers and the website (`website/`, `bun run deploy:website`)
 deploy outside any workflow, with no gate. A merged change is not live until someone deploys it.
 

@@ -1,28 +1,15 @@
 #!/usr/bin/env bash
-# Deploys and drives the hosted Worker `cyris-hosted` (wrangler.hosted.toml) on the trial
-# account. docs/hosted-tenants.md says which step runs which subcommand.
+# Drives the hosted Worker `cyris-hosted` (wrangler.hosted.toml) on the trial account: its
+# secrets and its operator routes. docs/hosted-tenants.md says which step runs which subcommand.
 #
-# deploy ships only what git holds at origin/main, whatever this checkout's branch, edits or
-# untracked files. After the account is confirmed it fetches origin main (a failed fetch refuses),
-# checks that commit out into a detached worktree in a temp directory, which it removes however it
-# ends, and runs scripts/check.sh there, refusing if it fails. It then refuses if that worktree has
-# a tracked change or an untracked path the repo's .gitignore files do not cover (it lists up to
-# 10; .git/info/exclude and a global excludes file do not count, since the image build copies those
-# files), or if its HEAD moved, since check.sh may have changed either. Only then does it run
-# wrangler deploy there, with the commit's full sha in --message and its first 12 characters in
-# --tag, which `wrangler deployments list` shows. wrangler.hosted.toml is a template (ADR-0087): the
-# deploy renders wrangler.hosted.deploy.toml there with scripts/render-hosted-config.sh from
-# .env.hosted's CYRIS_STORE_HOSTED_OPERATOR_HOST, CYRIS_HOSTED_BACKUP_BUCKET and
-# CYRIS_HOSTED_READING_BUCKET, refusing before anything else when one is missing, and passes the
-# operator host, and CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT when that is set, with --var. The
-# Flagship app id, CYRIS_HOSTED_FLAGSHIP_APP_ID, is rendered as the FLAGS binding when .env.hosted
-# holds it, and without it the deploy has no binding and every feature flag is off (ADR-0109). There is no
-# flag, variable or switch that skips any of it.
+# It deploys nothing. The release workflow is the one path that deploys the hosted Worker, and
+# asks production what it runs after (ADR-0119); `deploy` names that workflow and exits 1 before
+# the script reads or writes any file.
 #
 # The account is the CLOUDFLARE_ACCOUNT_ID line of the repo's .env, parsed out alone: the file is
 # never sourced, and no other key of it, above all production's CLOUDFLARE_API_TOKEN, reaches
 # wrangler or cf. Without that line it is asked for. A wrong account would put the hosted Worker's
-# secrets on another one, so deploy, secrets and delete still print the account's name and do
+# secrets on another one, so secrets and delete still print the account's name and do
 # nothing until you type "yes".
 #
 # Every operator route is called on the operator host, CYRIS_STORE_HOSTED_OPERATOR_HOST in
@@ -39,18 +26,27 @@
 # there once, afterwards. The secrets are read without echo, shown only as their first four
 # characters, and reach wrangler and curl on stdin, never in argv, where `ps` would show them.
 set -euo pipefail
+if [[ "${1:-}" == deploy ]]; then
+  cat >&2 <<'EOF'
+scripts/hosted.sh deploys nothing: the hosted Worker deploys only from the release workflow, which
+checks the commit first and asks production what it runs after (ADR-0119). To deploy main's head:
+  gh workflow run "Release container image" --ref main -f hosted=true -f deploy=false
+then approve the production environment. docs/hosted-tenants.md, step 1, says what the run checks.
+EOF
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 
 CONFIG=wrangler.hosted.toml
 STATE=.env.hosted
-# The repo's own wrangler (package.json), so the deploy is the version the tests dry-ran.
+# The repo's own wrangler (package.json), the version the tests dry-ran.
 WRANGLER=(bun x wrangler)
-# .env holds production's secrets; wrangler must not read it into a hosted deploy.
+# .env holds production's secrets; wrangler must not read it into a hosted call.
 NO_DOTENV=(--env-file /dev/null)
 
 # Every wrangler call goes through here, whoami included: the hosted config, and never .env,
 # whose CLOUDFLARE_API_TOKEN would make one call act as another credential than the next, so
-# the account a confirmation names could differ from the one deploy acts on.
+# the account a confirmation names could differ from the one the next call acts on.
 run_wrangler() {
   "${WRANGLER[@]}" "$@" --config "$CONFIG" "${NO_DOTENV[@]}"
 }
@@ -63,9 +59,8 @@ STATE_KEYS=(
   CYRIS_ACCESS_TEAM_DOMAIN CYRIS_ACCESS_AUD CYRIS_HOSTED_OPERATORS ANTHROPIC_API_KEY
   CLOUDFLARE_EMBEDDING_API_TOKEN CYRIS_HOSTED_OPERATOR_WEBHOOK CYRIS_HOSTED_MAIL_FROM
   CLOUDFLARE_AIG_TOKEN CLOUDFLARE_ANALYTICS_TOKEN CYRIS_ACCESS_CLIENT_ID CYRIS_ACCESS_CLIENT_SECRET
-  CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT CYRIS_HOSTED_BACKUP_BUCKET
-  CYRIS_HOSTED_READING_BUCKET CYRIS_HOSTED_GOOGLE_CLIENT_ID CYRIS_HOSTED_GOOGLE_CLIENT_SECRET
-  CYRIS_HOSTED_CLAUDE_CLIENT_ID CYRIS_HOSTED_CLAUDE_CLIENT_SECRET CYRIS_HOSTED_FLAGSHIP_APP_ID
+  CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_GOOGLE_CLIENT_ID CYRIS_HOSTED_GOOGLE_CLIENT_SECRET
+  CYRIS_HOSTED_CLAUDE_CLIENT_ID CYRIS_HOSTED_CLAUDE_CLIENT_SECRET
   CYRIS_LOGIN_TURNSTILE_SITEKEY CYRIS_LOGIN_TURNSTILE_SECRET
 )
 
@@ -105,19 +100,6 @@ need_operator_host() {
     echo "no CYRIS_STORE_HOSTED_OPERATOR_HOST in $STATE; the operator routes are on that host" >&2
     exit 1
   }
-}
-
-# need_deploy_values: exits 1, naming the first one missing, unless .env.hosted holds the values a
-# deploy renders wrangler.hosted.toml's placeholders with. The pilot tenant may be missing: then no
-# tenant's readers are mailed (ADR-0081). So may the Flagship app id: then every flag is off (ADR-0109).
-need_deploy_values() {
-  local key
-  for key in CYRIS_STORE_HOSTED_OPERATOR_HOST CYRIS_HOSTED_BACKUP_BUCKET CYRIS_HOSTED_READING_BUCKET; do
-    [[ -n "$(state_get "$key")" ]] || {
-      echo "refusing to deploy: no $key in $STATE; the deploy fills wrangler.hosted.toml's placeholder with it" >&2
-      exit 1
-    }
-  done
 }
 
 # state_get KEY: the value .env.hosted holds for KEY, empty when it holds none.
@@ -536,89 +518,7 @@ finish() {
   fi
 }
 
-# require_clean_tree: exits 1, naming up to 10 paths, unless nothing in the current checkout
-# differs from HEAD, and nothing is untracked that the repo's own .gitignore files do not cover.
-# wrangler builds the container image from the checkout as it is. .git/info/exclude and a global
-# core.excludesFile are left out on purpose: they hide a file from git, not from the image, so
-# --exclude-standard would let such a file in. --others lists each file, where status names only
-# an untracked directory.
-require_clean_tree() {
-  local tracked untracked dirty count
-  tracked=$(git status --porcelain --untracked-files=no) || {
-    echo "refusing to deploy: git status failed" >&2
-    exit 1
-  }
-  untracked=$(git ls-files --others --exclude-per-directory=.gitignore) || {
-    echo "refusing to deploy: git ls-files failed" >&2
-    exit 1
-  }
-  dirty=$tracked
-  if [[ -n "$untracked" ]]; then
-    dirty=${dirty:+$dirty$'\n'}$(printf '%s\n' "$untracked" | sed 's/^/?? /')
-  fi
-  if [[ -n "$dirty" ]]; then
-    count=$(printf '%s\n' "$dirty" | wc -l | tr -d ' ')
-    echo "refusing to deploy: the working tree is not clean after scripts/check.sh ($count path(s)):" >&2
-    printf '%s\n' "$dirty" | sed -n '1,10p' | sed 's/^/  /' >&2
-    [[ "$count" -le 10 ]] || echo "  ... and $((count - 10)) more" >&2
-    echo "commit the change, or a .gitignore rule for it, to main, then deploy again" >&2
-    exit 1
-  fi
-}
-
-# remove_build_tree: the deploy's checkout goes, and git forgets it. Run on exit, so it never
-# fails: under set -e a failing command here would turn a deploy that succeeded into exit 1. It
-# leaves the checkout first: git started in a directory it has just deleted cannot run.
-remove_build_tree() {
-  cd "$checkout" || return 0
-  git worktree remove --force "$build_tree" || rm -rf "$build_tree"
-  git worktree prune || true
-}
-
 case "${1:-}" in
-  deploy)
-    need_deploy_values
-    ask_account
-    confirm_account deploy
-    git fetch origin main || { echo "refusing to deploy: git fetch origin main failed" >&2; exit 1; }
-    # FETCH_HEAD, not origin/main: it is what this fetch brought, whatever refspec the remote has.
-    sha=$(git rev-parse FETCH_HEAD)
-    # wrangler builds the container image from the checkout it runs in, so it runs in one of that
-    # commit alone, made in a temp directory and removed however the script ends. Nothing of this
-    # checkout, its branch, edits and untracked or ignored files, reaches the image. The account
-    # was read above from this checkout's .env; nothing is copied there.
-    checkout=$PWD
-    build_tree=$(mktemp -d "${TMPDIR:-/tmp}/cyris-hosted-deploy.XXXXXX")
-    trap remove_build_tree EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-    git worktree add --detach "$build_tree" "$sha" || {
-      echo "refusing to deploy: git worktree add of $sha failed" >&2
-      exit 1
-    }
-    cd "$build_tree"
-    scripts/check.sh || { echo "refusing to deploy: scripts/check.sh failed" >&2; exit 1; }
-    # check.sh installs dependencies and may rewrite files, such as a stale uv.lock. What wrangler
-    # builds from is what it leaves.
-    require_clean_tree
-    if [[ "$(git rev-parse HEAD)" != "$sha" ]]; then
-      echo "refusing to deploy: HEAD moved from $sha during scripts/check.sh" >&2
-      exit 1
-    fi
-    # The commit's own render script fills the commit's template; the file it writes is gitignored.
-    CYRIS_STORE_HOSTED_OPERATOR_HOST=$OPERATOR_HOST \
-      CYRIS_HOSTED_BACKUP_BUCKET=$(state_get CYRIS_HOSTED_BACKUP_BUCKET) \
-      CYRIS_HOSTED_READING_BUCKET=$(state_get CYRIS_HOSTED_READING_BUCKET) \
-      CYRIS_HOSTED_FLAGSHIP_APP_ID=$(state_get CYRIS_HOSTED_FLAGSHIP_APP_ID) \
-      scripts/render-hosted-config.sh >/dev/null
-    vars=(--var "CYRIS_STORE_HOSTED_OPERATOR_HOST:$OPERATOR_HOST")
-    pilot=$(state_get CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT)
-    [[ -z "$pilot" ]] || vars+=(--var "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT:$pilot")
-    # --message and --tag are wrangler's own: the message is what `wrangler deployments list` shows
-    # under the deployment, the tag under its version. Both carry the commit that was deployed.
-    "${WRANGLER[@]}" deploy --tag "${sha:0:12}" --message "cyris-hosted $sha" "${vars[@]}" \
-      --config wrangler.hosted.deploy.toml "${NO_DOTENV[@]}"
-    ;;
   secrets)
     # The Access application looked up below is the one covering the operator host.
     need_operator_host
@@ -1098,7 +998,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 deploy|secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
+    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac

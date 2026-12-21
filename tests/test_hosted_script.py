@@ -2,7 +2,7 @@
 
 The human pastes its commands and types every value it needs, so this holds what those
 commands promise: nothing reaches Cloudflare until the account is confirmed by name, the hosted
-config and never `.env` is what wrangler deploys, and every secret reaches wrangler or curl on
+config and never `.env` is what wrangler reads, and every secret reaches wrangler or curl on
 stdin, never in argv.
 """
 
@@ -12,7 +12,6 @@ import os
 import shutil
 import stat
 import subprocess
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -21,20 +20,13 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 ACCOUNT = "0123456789abcdef0123456789abcdef"
-# The operator host .env.hosted names, where every operator route is called, and the buckets the
-# deploy renders into wrangler.hosted.toml: values of the tests' own, never the deployment's
-# (ADR-0087).
+# The operator host .env.hosted names, where every operator route is called: a value of the tests'
+# own, never the deployment's (ADR-0087).
 OPERATOR_HOST = "ops.cyris.example"
 URL = f"https://{OPERATOR_HOST}"
-DEPLOY_STATE = (
-    f"CYRIS_STORE_HOSTED_OPERATOR_HOST={OPERATOR_HOST}\n"
-    "CYRIS_HOSTED_BACKUP_BUCKET=trial-backup-bucket\n"
-    "CYRIS_HOSTED_READING_BUCKET=trial-reading-bucket\n"
-)
+OPERATOR_STATE = f"CYRIS_STORE_HOSTED_OPERATOR_HOST={OPERATOR_HOST}\n"
 # The workers.dev URL an earlier deploy kept in .env.hosted, which no call goes to any more.
 STALE_URL = "https://cyris-hosted.trial.workers.dev"
-# The commit the checkout is at, and origin/main too unless a test says otherwise.
-SHA = "0123456789abcdef0123456789abcdef01234567"
 # The operator's Discord webhook: its URL is its credential.
 OPERATOR_HOOK = "https://discord.com/api/webhooks/1/operator-SECRET"
 SECRETS_TYPED = [
@@ -58,21 +50,12 @@ SECRETS_TYPED = [
 ]
 
 # Records its argv, stdin and where it ran, one JSON line per call, and answers as wrangler would.
-# A deploy also records the files of the directory it builds from, .git aside, and the sha256 of
-# the config it was given.
 BUN = """#!/usr/bin/env python3
-import hashlib, json, os, sys
+import json, os, sys
 args = sys.argv[1:]
 stdin = "" if sys.stdin.isatty() else sys.stdin.read()
 call = {"cmd": "bun", "args": args, "stdin": stdin, "cwd": os.getcwd()}
 call["env"] = {k: v for k, v in os.environ.items() if k.startswith("CLOUDFLARE")}
-if args[2:3] == ["deploy"]:
-    call["files"] = []
-    for d, dirs, fs in os.walk("."):
-        dirs[:] = [x for x in dirs if x != ".git"]
-        call["files"] += [os.path.relpath(os.path.join(d, f)) for f in fs if f != ".git"]
-    with open(args[args.index("--config") + 1], "rb") as config:
-        call["config_sha256"] = hashlib.sha256(config.read()).hexdigest()
 with open(os.environ["CALLS"], "a") as log:
     log.write(json.dumps(call) + "\\n")
 if args[2:4] == ["secret", "list"]:
@@ -84,79 +67,7 @@ if args[2:4] == ["secret", "list"]:
     print(json.dumps([{"name": n, "type": "secret_text"} for n in names]))
 elif args[2:4] == ["whoami", "--json"]:
     print(json.dumps({"accounts": [{"id": "ACCOUNT", "name": "Trial account"}]}))
-elif args[2:3] == ["deploy"]:
-    print("Deployed cyris-hosted triggers\\n  URL")
-""".replace("ACCOUNT", ACCOUNT).replace("URL", STALE_URL)
-
-# The gate's stand-ins log to gate.jsonl, not CALLS, so the tests of wrangler's calls never see
-# them. `status` shows no tracked change; GIT_UNTRACKED is the untracked paths the repo's
-# .gitignore does not cover; GIT_ORIGIN the sha of the fetched origin/main, which HEAD is too;
-# GIT_FETCH_FAILS makes the fetch fail.
-# `worktree add` copies the three files the deploy runs from this checkout, as a checkout of the
-# commit would hold them. `deploy_seen` says whether wrangler had deployed when the stub ran, which
-# is how the tests check the order.
-GIT = """#!/usr/bin/env python3
-import json, os, shutil, sys
-args = sys.argv[1:]
-cwd = os.getcwd()
-deployed = os.path.exists(os.environ["CALLS"]) and any(
-    json.loads(l)["args"][2:3] == ["deploy"] for l in open(os.environ["CALLS"])
-)
-with open(os.environ["GATE"], "a") as log:
-    log.write(json.dumps({"cmd": "git", "args": args, "cwd": cwd, "deploy_seen": deployed}) + "\\n")
-if args[:2] == ["worktree", "add"]:
-    tree = args[-2]
-    for rel in ("scripts/check.sh", "scripts/render-hosted-config.sh", "wrangler.hosted.toml"):
-        os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
-        shutil.copy2(os.path.join(cwd, rel), os.path.join(tree, rel))
-elif args[:2] == ["worktree", "remove"]:
-    shutil.rmtree(args[-1])
-elif args == ["worktree", "prune"]:
-    pass
-elif args[:1] == ["status"]:
-    pass
-elif args[:1] == ["ls-files"]:
-    sys.stdout.write(os.environ.get("GIT_UNTRACKED", ""))
-elif args[:1] == ["fetch"]:
-    if os.environ.get("GIT_FETCH_FAILS"):
-        sys.stderr.write("fatal: unable to access origin\\n")
-        sys.exit(128)
-elif args == ["rev-parse", "HEAD"]:
-    print(os.environ.get("GIT_ORIGIN", SHA))
-elif args == ["rev-parse", "FETCH_HEAD"]:
-    print(os.environ.get("GIT_ORIGIN", SHA))
-else:
-    sys.exit(2)
-""".replace("SHA", repr(SHA))
-
-# Stands in for scripts/check.sh, which the repo fixture writes where the script looks for it: the
-# real one installs dependencies and runs the suite. It records where it ran and the files there.
-# CHECK_FAILS is its exit status; CHECK_DIRTIES names a file it writes there, as a check that
-# writes a file would (a tracked one, or one left behind); CHECK_COMMITS moves HEAD.
-CHECK = """#!/usr/bin/env python3
-import json, os, subprocess, sys
-deployed = os.path.exists(os.environ["CALLS"]) and any(
-    json.loads(l)["args"][2:3] == ["deploy"] for l in open(os.environ["CALLS"])
-)
-files = []
-for d, dirs, fs in os.walk("."):
-    dirs[:] = [x for x in dirs if x != ".git"]
-    files += [os.path.relpath(os.path.join(d, f)) for f in fs if f != ".git"]
-with open(os.environ["GATE"], "a") as log:
-    log.write(json.dumps({"cmd": "check", "args": sys.argv[1:], "cwd": os.getcwd(),
-                          "files": files, "deploy_seen": deployed}) + "\\n")
-print("check: running the suite")
-if os.environ.get("CHECK_DIRTIES"):
-    with open(os.environ["CHECK_DIRTIES"], "a") as dropped:
-        dropped.write("left by the check\\n")
-if os.environ.get("CHECK_COMMITS"):
-    subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-         "commit", "-q", "--allow-empty", "-m", "chore: moved by the check"],
-        check=True,
-    )
-sys.exit(int(os.environ.get("CHECK_FAILS", "0")))
-"""
+""".replace("ACCOUNT", ACCOUNT)
 
 # Records where it ran and what it was given, and answers as `cf` would from the JSON the test
 # puts in CF_ORG (the Zero Trust organization), CF_APPS (the Access applications) and CF_TOKENS
@@ -321,12 +232,10 @@ def repo(tmp_path: Path) -> Path:
         (bin_dir / "bun", BUN),
         (bin_dir / "curl", CURL),
         (bin_dir / "cf", CF),
-        (bin_dir / "git", GIT),
-        (tmp_path / "scripts/check.sh", CHECK),
     ):
         path.write_text(body, encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IEXEC)
-    (tmp_path / ".env.hosted").write_text(DEPLOY_STATE, encoding="utf-8")
+    (tmp_path / ".env.hosted").write_text(OPERATOR_STATE, encoding="utf-8")
     return tmp_path
 
 
@@ -342,7 +251,6 @@ def _run(
         env={
             "PATH": f"{repo / 'bin'}:{os.environ['PATH']}",
             "CALLS": str(calls),
-            "GATE": str(repo / "gate.jsonl"),
             "TMPDIR": str(repo),
             "CLOUDFLARE_ACCOUNT_ID": "f" * 32,
             **env,
@@ -353,404 +261,29 @@ def _run(
     return done, [json.loads(line) for line in lines]
 
 
-def test_nothing_is_deployed_until_the_account_is_confirmed_by_name(repo: Path) -> None:
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "no"])
-
-    assert done.returncode == 1
-    assert "account name: Trial account" in done.stdout
-    assert [c["args"][2] for c in calls] == ["whoami"]
-
-
-def test_deploy_ships_the_hosted_config_without_dotenv_and_keeps_no_url(repo: Path) -> None:
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
-
-    assert done.returncode == 0, done.stderr
-    [deploy] = [c for c in calls if c["args"][2] == "deploy"]
-    assert deploy["args"] == [
-        "x",
-        "wrangler",
-        "deploy",
-        "--tag",
-        SHA[:12],
-        "--message",
-        f"cyris-hosted {SHA}",
-        "--var",
-        f"CYRIS_STORE_HOSTED_OPERATOR_HOST:{OPERATOR_HOST}",
-        "--config",
-        "wrangler.hosted.deploy.toml",
-        "--env-file",
-        "/dev/null",
-    ]
-    # Nothing of the deploy's output is kept.
-    state = repo / ".env.hosted"
-    assert state.read_text(encoding="utf-8") == DEPLOY_STATE
-    assert stat.S_IMODE(state.stat().st_mode) == 0o600
-
-
-def _rendered(template: str, flagship: str = "") -> bytes:
-    """The template as scripts/render-hosted-config.sh fills it from DEPLOY_STATE, with the
-    Flagship binding when the state names an app (ADR-0109)."""
-    for placeholder, value in (
-        ('pattern = "operator.example.com"', f'pattern = "{OPERATOR_HOST}"'),
-        ('bucket_name = "example-hosted-backup"', 'bucket_name = "trial-backup-bucket"'),
-        ('bucket_name = "example-hosted-reading"', 'bucket_name = "trial-reading-bucket"'),
-        *(
-            (
-                ("# [[flagship]]", "[[flagship]]"),
-                ('# binding = "FLAGS"', 'binding = "FLAGS"'),
-                ('# app_id = "example-flagship-app-id"', f'app_id = "{flagship}"'),
-            )
-            if flagship
-            else ()
-        ),
-    ):
-        assert template.count(placeholder) == 1
-        template = template.replace(placeholder, value)
-    return template.encode("utf-8")
-
-
-def test_deploy_passes_the_pilot_tenant_with_var_only_when_the_state_file_names_one(
-    repo: Path,
-) -> None:
-    (repo / ".env.hosted").write_text(
-        f"{DEPLOY_STATE}CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT=tenant1\n", encoding="utf-8"
+def test_deploy_names_the_release_workflow_and_does_nothing_else(repo: Path) -> None:
+    """The hosted Worker deploys only from the release workflow (ADR-0119): `deploy` says where
+    to go and exits non-zero before the script reads or writes any file or calls anything."""
+    (repo / ".env.hosted").unlink()
+    git = repo / "bin/git"
+    git.write_text(
+        '#!/bin/sh\necho "{\\"cmd\\": \\"git\\", \\"args\\": []}" >> "$CALLS"\n', encoding="utf-8"
     )
+    git.chmod(0o755)
+    before = sorted(path.relative_to(repo) for path in repo.rglob("*"))
 
     done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
 
-    assert done.returncode == 0, done.stderr
-    [deploy] = [c["args"] for c in calls if c["args"][2] == "deploy"]
-    assert [deploy[i + 1] for i, a in enumerate(deploy) if a == "--var"] == [
-        f"CYRIS_STORE_HOSTED_OPERATOR_HOST:{OPERATOR_HOST}",
-        "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT:tenant1",
-    ]
-    rendered = tomllib.loads(_rendered((ROOT / "wrangler.hosted.toml").read_text("utf-8")).decode())
-    assert "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT" not in rendered["vars"]
-
-
-def test_deploy_renders_the_flagship_binding_only_when_the_state_file_names_an_app(
-    repo: Path,
-) -> None:
-    """The app id is an owner value (ADR-0087, ADR-0109): in the rendered copy when .env.hosted
-    holds it, absent when it does not, and either way the deploy runs and passes it as no --var."""
-    template = (ROOT / "wrangler.hosted.toml").read_text("utf-8")
-
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
-    assert done.returncode == 0, done.stderr
-    [without] = [c for c in calls if c["args"][2] == "deploy"]
-    assert without["config_sha256"] == hashlib.sha256(_rendered(template)).hexdigest()
-    assert "flagship" not in tomllib.loads(_rendered(template).decode())
-
-    (repo / ".env.hosted").write_text(
-        f"{DEPLOY_STATE}CYRIS_HOSTED_FLAGSHIP_APP_ID=trial-flag-app-1\n", encoding="utf-8"
-    )
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
-    assert done.returncode == 0, done.stderr
-    with_app = [c for c in calls if c["args"][2] == "deploy"][-1]  # the calls log accumulates
-    expected = _rendered(template, "trial-flag-app-1")
-    assert with_app["config_sha256"] == hashlib.sha256(expected).hexdigest()
-    assert tomllib.loads(expected.decode())["flagship"] == [
-        {"binding": "FLAGS", "app_id": "trial-flag-app-1"}
-    ]
-    assert not any("trial-flag-app-1" in arg for arg in with_app["args"])
-
-
-def _gate(repo: Path) -> list[dict]:
-    log = repo / "gate.jsonl"
-    return (
-        [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-        if log.exists()
-        else []
-    )
-
-
-def _deployed(calls: list[dict]) -> bool:
-    return any(c["args"][2] == "deploy" for c in calls)
-
-
-def test_the_tree_check_lists_untracked_files_one_by_one_and_stops_at_ten(repo: Path) -> None:
-    untracked = "".join(f"scratch/file{i:02d}.txt\n" for i in range(13))
-
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], GIT_UNTRACKED=untracked)
-
     assert done.returncode == 1
-    assert "not clean after scripts/check.sh (13 path(s))" in done.stderr
-    assert not _deployed(calls)
-    gate = _gate(repo)
-    [check] = [g for g in gate if g["cmd"] == "check"]
-    [status_call] = [g for g in gate if g["args"][:1] == ["status"]]
-    assert "--porcelain" in status_call["args"]
-    [ls_call] = [g for g in gate if g["args"][:1] == ["ls-files"]]
-    assert "--others" in ls_call["args"]
-    # The repo's .gitignore files and no other source of excludes: see the real-git tests.
-    assert "--exclude-per-directory=.gitignore" in ls_call["args"]
-    assert "--exclude-standard" not in ls_call["args"]
-    # The tree looked at is the one the check ran in, not this checkout.
-    assert status_call["cwd"] == ls_call["cwd"] == check["cwd"] != str(repo.resolve())
-    assert "scratch/file09.txt" in done.stderr
-    assert "scratch/file10.txt" not in done.stderr
-    assert "and 3 more" in done.stderr
-
-
-def test_deploy_refuses_when_the_fetch_fails(repo: Path) -> None:
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], GIT_FETCH_FAILS="1")
-
-    assert done.returncode == 1
-    assert "git fetch origin main failed" in done.stderr
-    assert not _deployed(calls)
-    # Nothing past the fetch ran: no worktree was made, no check run.
-    assert [(g["cmd"], g["args"]) for g in _gate(repo)] == [("git", ["fetch", "origin", "main"])]
-
-
-def test_deploy_runs_the_check_first_and_does_not_deploy_when_it_fails(repo: Path) -> None:
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], CHECK_FAILS="3")
-
-    assert done.returncode == 1
-    # Its output reaches the terminal.
-    assert "check: running the suite" in done.stdout
-    assert "failed" in done.stderr
-    assert not _deployed(calls)
-    assert [g["args"][:2] for g in _gate(repo)] == [
-        ["fetch", "origin"],
-        ["rev-parse", "FETCH_HEAD"],
-        ["worktree", "add"],
-        [],
-        ["worktree", "remove"],
-        ["worktree", "prune"],
-    ]
-
-
-def test_deploy_checks_and_deploys_in_a_worktree_of_the_fetched_commit_then_removes_it(
-    repo: Path,
-) -> None:
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
-
-    assert done.returncode == 0, done.stderr
-    assert "check: running the suite" in done.stdout
-    gate = _gate(repo)
-    # The tree and HEAD are looked at once the check is done, before wrangler builds, and the
-    # worktree goes only after it has.
-    assert [(g["cmd"], g["args"][:2], g["deploy_seen"]) for g in gate] == [
-        ("git", ["fetch", "origin"], False),
-        ("git", ["rev-parse", "FETCH_HEAD"], False),
-        ("git", ["worktree", "add"], False),
-        ("check", [], False),
-        ("git", ["status", "--porcelain"], False),
-        ("git", ["ls-files", "--others"], False),
-        ("git", ["rev-parse", "HEAD"], False),
-        ("git", ["worktree", "remove"], True),
-        ("git", ["worktree", "prune"], True),
-    ]
-    add, remove = gate[2], gate[7]
-    tree = Path(add["args"][-2]).resolve()
-    assert add["args"] == ["worktree", "add", "--detach", add["args"][-2], SHA]
-    assert remove["args"] == ["worktree", "remove", "--force", add["args"][-2]]
-    # Both are git calls on this checkout; everything between runs in the worktree.
-    assert add["cwd"] == remove["cwd"] == str(repo.resolve())
-    assert tree.parent == repo.resolve()  # TMPDIR
-    assert {g["cwd"] for g in gate[3:7]} == {str(tree)}
-    [deploy] = [c for c in calls if c["args"][2] == "deploy"]
-    assert deploy["cwd"] == str(tree)
-    assert not tree.exists()
-
-
-def test_the_check_is_the_repos_own_and_no_environment_variable_swaps_or_skips_it(
-    repo: Path,
-) -> None:
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], HOSTED_CHECK="true", CHECK_FAILS="1")
-
-    assert done.returncode == 1
-    assert "check: running the suite" in done.stdout
-    assert not _deployed(calls)
-
-
-def test_the_deployment_carries_the_fetched_sha_in_its_message_and_a_tag(repo: Path) -> None:
-    sha = "fedcba9876543210fedcba9876543210fedcba98"
-
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"], GIT_ORIGIN=sha)
-
-    assert done.returncode == 0, done.stderr
-    [add] = [g["args"] for g in _gate(repo) if g["args"][:2] == ["worktree", "add"]]
-    assert add[-1] == sha
-    [deploy] = [c["args"] for c in calls if c["args"][2] == "deploy"]
-    assert deploy[deploy.index("--message") + 1] == f"cyris-hosted {sha}"
-    assert deploy[deploy.index("--tag") + 1] == sha[:12]
-
-
-def test_nothing_of_the_gate_runs_before_the_account_is_confirmed(repo: Path) -> None:
-    _run(repo, ["deploy"], [ACCOUNT, "no"])
-
-    assert _gate(repo) == []
-
-
-# What git reads from its own config would change what these tests prove.
-GIT_ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-
-
-def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-        cwd=cwd,
-        check=True,
-        capture_output=True,
-        text=True,
-        env={"PATH": os.environ["PATH"], **GIT_ISOLATED},
-    ).stdout
-
-
-def _commit_and_push(repo: Path, *paths: str) -> None:
-    _git(repo, "add", *paths)
-    _git(repo, "commit", "-q", "-m", "chore: change")
-    _git(repo, "push", "-q", "origin", "main")
-
-
-@pytest.fixture
-def real_git_repo(repo: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """`repo` as a real git checkout at origin/main, so the deploy is judged by git itself.
-
-    The stubs above replay what git prints; these tests hold what git checks out and reports for
-    an ignore rule, which a stub cannot. Only the fake `git` goes: the rest of the stubs stay.
-    """
-    (repo / "bin/git").unlink()
-    origin = tmp_path_factory.mktemp("origin")
-    _git(origin, "init", "-q", "--bare", "-b", "main")
-    (repo / ".gitignore").write_text(
-        "/bin/\n/calls.jsonl\n/gate.jsonl\n/.env.hosted\n", encoding="utf-8"
-    )
-    _git(repo, "init", "-q", "-b", "main")
-    _git(repo, "add", ".gitignore", "scripts", "wrangler.hosted.toml", "workers")
-    _git(repo, "commit", "-q", "-m", "chore: fixture")
-    _git(repo, "remote", "add", "origin", str(origin))
-    _git(repo, "push", "-q", "origin", "main")
-    return repo
-
-
-@pytest.fixture
-def build_tmp(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The TMPDIR the deploy makes its worktree in, apart from the checkout."""
-    return tmp_path_factory.mktemp("build-tmp")
-
-
-def _deploy(repo: Path, build_tmp: Path, **env: str) -> tuple[subprocess.CompletedProcess, list]:
-    return _run(repo, ["deploy"], [ACCOUNT, "yes"], TMPDIR=str(build_tmp), **GIT_ISOLATED, **env)
-
-
-def test_a_clean_real_checkout_at_origin_main_deploys(real_git_repo: Path, build_tmp: Path) -> None:
-    done, calls = _deploy(real_git_repo, build_tmp)
-
-    assert done.returncode == 0, done.stderr
-    assert _deployed(calls)
-
-
-def test_nothing_of_the_operators_checkout_but_what_origin_main_holds_reaches_the_build(
-    real_git_repo: Path, build_tmp: Path
-) -> None:
-    """A branch, a commit not pushed, a tracked edit and untracked files, one hidden only by
-    .git/info/exclude: none stops the deploy, and none is where the check and wrangler run."""
-    repo = real_git_repo
-    origin_sha = _git(repo, "rev-parse", "HEAD").strip()
-    config = repo / "wrangler.hosted.toml"
-    origin_config = hashlib.sha256(_rendered(config.read_text(encoding="utf-8"))).hexdigest()
-    _git(repo, "switch", "-q", "-c", "notes")
-    (repo / "notes-committed.txt").write_text("on a branch\n", encoding="utf-8")
-    _git(repo, "add", "notes-committed.txt")
-    _git(repo, "commit", "-q", "-m", "chore: notes")
-    with config.open("a", encoding="utf-8") as edited:
-        edited.write("# the operator's edit\n")
-    (repo / ".scratch").mkdir()
-    (repo / ".scratch/notes.md").write_text("personal\n", encoding="utf-8")
-    (repo / "leak.py").write_text("SECRET = 1\n", encoding="utf-8")
-    with (repo / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
-        exclude.write("leak.py\n")
-
-    done, calls = _deploy(repo, build_tmp)
-
-    assert done.returncode == 0, done.stderr
-    [deploy] = [c for c in calls if c["args"][2] == "deploy"]
-    [check] = [g for g in _gate(repo) if g["cmd"] == "check"]
-    assert check["cwd"] == deploy["cwd"]
-    assert Path(deploy["cwd"]).resolve().parent == build_tmp.resolve()
-    for ran in (check, deploy):
-        assert "scripts/check.sh" in ran["files"]
-        for path in (".scratch/notes.md", "notes-committed.txt", "leak.py"):
-            assert path not in ran["files"]
-    assert deploy["config_sha256"] == origin_config
-    tagged = ["--tag", origin_sha[:12], "--message", f"cyris-hosted {origin_sha}"]
-    assert deploy["args"][3:7] == tagged
-    # The checkout is as it was.
-    assert _git(repo, "branch", "--show-current").strip() == "notes"
-    assert (repo / ".scratch/notes.md").exists()
-
-
-@pytest.mark.parametrize(
-    "env",
-    [{}, {"CHECK_FAILS": "3"}, {"CHECK_DIRTIES": "check-droppings.txt"}],
-    ids=["deployed", "check-failed", "tree-dirty"],
-)
-def test_the_worktree_is_removed_however_the_deploy_ends(
-    real_git_repo: Path, build_tmp: Path, env: dict[str, str]
-) -> None:
-    done, calls = _deploy(real_git_repo, build_tmp, **env)
-
-    assert done.returncode == (0 if not env else 1), done.stderr
-    [check] = [g for g in _gate(real_git_repo) if g["cmd"] == "check"]
-    assert Path(check["cwd"]).resolve().parent == build_tmp.resolve()
-    assert list(build_tmp.iterdir()) == []
-    worktrees = _git(real_git_repo, "worktree", "list", "--porcelain")
-    assert worktrees.count("worktree ") == 1
-    assert not (real_git_repo / ".git/worktrees").exists() or not any(
-        (real_git_repo / ".git/worktrees").iterdir()
-    )
-
-
-@pytest.mark.parametrize(
-    "dropped",
-    ["check-droppings.txt", "wrangler.hosted.toml", "excluded.txt"],
-    ids=["untracked", "tracked-edit", "hidden-by-info-exclude"],
-)
-def test_a_check_that_changes_the_worktree_stops_the_deploy(
-    real_git_repo: Path, build_tmp: Path, dropped: str
-) -> None:
-    """`COPY src ./src` in the Dockerfile copies a file whatever .git/info/exclude says."""
-    with (real_git_repo / ".git/info/exclude").open("a", encoding="utf-8") as exclude:
-        exclude.write("excluded.txt\n")
-
-    done, calls = _deploy(real_git_repo, build_tmp, CHECK_DIRTIES=dropped)
-
-    assert done.returncode == 1
-    assert "not clean after scripts/check.sh" in done.stderr
-    assert dropped in done.stderr
-    assert not _deployed(calls)
-    # What the check changed was the worktree's; this checkout is as it was.
-    assert _git(real_git_repo, "status", "--porcelain", "--untracked-files=all") == ""
-
-
-def test_a_file_the_repos_own_gitignore_covers_does_not_stop_the_deploy(
-    real_git_repo: Path, build_tmp: Path
-) -> None:
-    (real_git_repo / "build").mkdir()
-    (real_git_repo / "build/.gitignore").write_text("*.o\n", encoding="utf-8")
-    _commit_and_push(real_git_repo, "build/.gitignore")
-
-    done, calls = _deploy(real_git_repo, build_tmp, CHECK_DIRTIES="build/main.o")
-
-    assert done.returncode == 0, done.stderr
-    assert _deployed(calls)
-
-
-def test_a_check_that_moves_head_stops_the_deploy(real_git_repo: Path, build_tmp: Path) -> None:
-    done, calls = _deploy(real_git_repo, build_tmp, CHECK_COMMITS="1")
-
-    assert done.returncode == 1
-    assert "HEAD moved" in done.stderr
-    assert not _deployed(calls)
+    assert 'gh workflow run "Release container image" --ref main -f hosted=true' in done.stderr
+    assert done.stdout == ""
+    assert calls == []
+    assert sorted(path.relative_to(repo) for path in repo.rglob("*")) == before
 
 
 @pytest.mark.parametrize(
     ("args", "typed", "whoami"),
     [
-        (["deploy"], [ACCOUNT, "yes"], True),
-        (["deploy"], [ACCOUNT, "no"], True),
         (
             ["secrets"],
             [
@@ -778,10 +311,10 @@ def test_every_wrangler_call_reads_the_hosted_config_and_never_dotenv(
 
     A checkout's root `.env` holds production's CLOUDFLARE_API_TOKEN; wrangler reads it unless
     told `--env-file /dev/null`, so a whoami without it would name the account that token sees
-    while deploy acted as the logged-in user.
+    while the next call acted as the logged-in user.
     """
     (repo / ".env").write_text("CLOUDFLARE_API_TOKEN=production-token\n", encoding="utf-8")
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     _, calls = _run(repo, args, typed)
 
@@ -790,22 +323,20 @@ def test_every_wrangler_call_reads_the_hosted_config_and_never_dotenv(
     assert any(a[2] == "whoami" for a in wrangler) is whoami
     for argv in wrangler:
         assert argv[:2] == ["x", "wrangler"], argv
-        # A deploy reads the copy rendered from the hosted config (ADR-0087).
-        config = "wrangler.hosted.deploy.toml" if argv[2] == "deploy" else "wrangler.hosted.toml"
-        assert argv[-4:] == ["--config", config, "--env-file", "/dev/null"], argv
+        assert argv[-4:] == ["--config", "wrangler.hosted.toml", "--env-file", "/dev/null"], argv
 
 
 def test_the_account_typed_is_the_one_wrangler_acts_on_whatever_the_environment_held(
     repo: Path,
 ) -> None:
-    done, _ = _run(repo, ["deploy"], ["not-an-id"])
+    done, _ = _run(repo, ["delete"], ["not-an-id"])
 
     assert done.returncode == 1
     assert "ACCOUNT_ID must be 32 hex characters" in done.stderr
 
 
 def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED)
 
@@ -857,7 +388,7 @@ def test_each_secret_reaches_wrangler_on_stdin_and_never_in_argv(repo: Path) -> 
 
 def test_secrets_sets_no_backup_secret(repo: Path) -> None:
     """The daily backup writes R2 through a binding (ADR-0045): it has no credential to set."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED)
 
@@ -869,7 +400,7 @@ def test_secrets_sets_no_backup_secret(repo: Path) -> None:
 
 def test_secrets_puts_neither_host_which_wrangler_hosted_toml_sets(repo: Path) -> None:
     """The reader and operator hosts are the config's vars beside its routes, never a secret."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED)
 
@@ -882,7 +413,7 @@ def test_secrets_puts_neither_host_which_wrangler_hosted_toml_sets(repo: Path) -
 def test_restore_loads_one_export_into_a_new_id_and_register_names_it_paused(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     token = ["client-id.access", "client-SECRET"]
 
     restored, restore_calls = _run(repo, ["restore", "2026-11-22", "alpha", "alpha-copy"], token)
@@ -917,12 +448,12 @@ def test_restore_loads_one_export_into_a_new_id_and_register_names_it_paused(
 def test_restore_and_register_refuse_bad_arguments_before_asking_for_anything(
     repo: Path, args: list[str]
 ) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, [])
 
     assert done.returncode == 2
-    assert "usage: " in done.stderr and "deploy|secrets" not in done.stderr
+    assert "usage: " in done.stderr and "secrets|waitlist-secrets" not in done.stderr
     assert calls == []
 
 
@@ -934,7 +465,7 @@ def _routes(calls: list[dict]) -> list[tuple[str, str]]:
 def test_delete_tenant_prints_what_goes_and_deletes_once_the_id_is_typed_again(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     last = {"date": "2026-11-30", "key": "2026-11-30/alpha.jsonl.gz", "purge_by": "2026-12-30"}
 
     done, calls = _run(
@@ -969,7 +500,7 @@ def test_delete_tenant_prints_what_goes_and_deletes_once_the_id_is_typed_again(
 
 @pytest.mark.parametrize("typed", ["", "Alpha", "bravo", "alpha-copy"])
 def test_delete_tenant_deletes_nothing_unless_the_same_id_is_typed(repo: Path, typed: str) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo, ["delete-tenant", "alpha"], ["client-id.access", "client-SECRET", typed]
@@ -981,7 +512,7 @@ def test_delete_tenant_deletes_nothing_unless_the_same_id_is_typed(repo: Path, t
 
 
 def test_delete_tenant_says_when_no_export_is_left_or_r2_could_not_be_read(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     typed = ["client-id.access", "client-SECRET", "alpha"]
 
     none, _ = _run(repo, ["delete-tenant", "alpha"], typed)
@@ -1004,12 +535,12 @@ def test_delete_tenant_refuses_a_bad_id_before_asking_for_anything(
 
     assert done.returncode == 2
     assert "usage: " in done.stderr and "delete-tenant TENANT" in done.stderr
-    assert "deploy|secrets" not in done.stderr
+    assert "secrets|waitlist-secrets" not in done.stderr
     assert calls == []
 
 
 def test_secrets_refuses_an_operator_webhook_that_is_not_https(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     typed = [
         ACCOUNT,
         "yes",
@@ -1044,32 +575,10 @@ def test_without_the_operator_host_in_the_state_file_nothing_is_asked_or_called(
     assert calls == []
 
 
-@pytest.mark.parametrize(
-    "key",
-    [
-        "CYRIS_STORE_HOSTED_OPERATOR_HOST",
-        "CYRIS_HOSTED_BACKUP_BUCKET",
-        "CYRIS_HOSTED_READING_BUCKET",
-    ],
-)
-def test_deploy_without_a_value_it_renders_refuses_before_anything_runs(
-    repo: Path, key: str
-) -> None:
-    state = "".join(line + "\n" for line in DEPLOY_STATE.splitlines() if not line.startswith(key))
-    (repo / ".env.hosted").write_text(state, encoding="utf-8")
-
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
-
-    assert done.returncode == 1
-    assert f"refusing to deploy: no {key} in .env.hosted" in done.stderr
-    assert calls == []
-    assert _gate(repo) == []
-
-
 def test_every_operator_call_goes_to_the_state_files_operator_host_never_a_kept_url(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["register"], ["id.access", "SECRET"])
 
@@ -1081,7 +590,7 @@ def test_every_operator_call_goes_to_the_state_files_operator_host_never_a_kept_
 def test_check_reads_every_tenant_and_its_page_with_the_token_on_stdin_and_judges_them(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["check"], ["client-id.access", "client-SECRET"])
 
@@ -1110,7 +619,7 @@ def test_check_leaves_no_report_or_page_behind_and_prints_each_pages_hash(
     repo: Path, failing: dict[str, str]
 ) -> None:
     """A tenant's report and page are its content: none outlives the check, pass or fail."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["check"], ["client-id.access", "client-SECRET"], **failing)
 
@@ -1126,7 +635,7 @@ def test_check_leaves_no_report_or_page_behind_and_prints_each_pages_hash(
 
 
 def test_a_token_in_the_environment_is_used_on_stdin_without_asking(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo,
@@ -1146,7 +655,7 @@ def test_a_token_in_the_environment_is_used_on_stdin_without_asking(repo: Path) 
 
 
 def test_a_run_names_a_period_the_worker_takes(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     refused, calls = _run(repo, ["run", "noon"], [])
     done, calls = _run(repo, ["run", "evening"], ["client-id.access", "client-SECRET"])
@@ -1161,7 +670,7 @@ def test_a_run_names_a_period_the_worker_takes(repo: Path) -> None:
 
 def test_a_run_the_registry_queued_is_not_a_failure(repo: Path) -> None:
     """The run route answers 202: the run waits in the registry's queue (ADR-0032)."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["run", "morning"], ["client-id.access", "client-SECRET"])
 
@@ -1171,7 +680,7 @@ def test_a_run_the_registry_queued_is_not_a_failure(repo: Path) -> None:
 
 
 def test_schedule_sets_one_tenants_schedule_encoded_with_the_token_on_stdin(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     refused, calls = _run(repo, ["schedule", "alpha", "07:00"], [])
     done, calls = _run(
@@ -1193,7 +702,7 @@ def test_schedule_sets_one_tenants_schedule_encoded_with_the_token_on_stdin(repo
 
 def test_schedule_names_two_times_only_with_the_maximum_that_allows_them(repo: Path) -> None:
     """One time a day unless the operator allows two (ADR-0042): the maximum rides beside them."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo,
@@ -1211,7 +720,7 @@ def test_schedule_names_two_times_only_with_the_maximum_that_allows_them(repo: P
 
 def test_spend_lists_every_tenants_month_and_budget_sets_one_allowance(repo: Path) -> None:
     """The operator's two AI-allowance routes (ADR-0038), signed in as every other call is."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     token = ["client-id.access", "client-SECRET"]
     # Refused first: the call log accumulates across runs in one repo.
     refused = [
@@ -1243,7 +752,7 @@ def test_spend_lists_every_tenants_month_and_budget_sets_one_allowance(repo: Pat
 
 def test_poll_polls_each_seeded_tenant_with_the_token_on_stdin(repo: Path) -> None:
     """The tick's RSS poll on request, so the operator can see a buffer fill and measure one."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["poll"], ["client-id.access", "client-SECRET"])
 
@@ -1270,7 +779,7 @@ def test_poll_polls_each_seeded_tenant_with_the_token_on_stdin(repo: Path) -> No
 def test_address_reads_rotates_or_revokes_each_tenants_newsletter_address(
     repo: Path, args: list[str], method: str, route: str
 ) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
 
@@ -1287,7 +796,7 @@ def test_address_reads_rotates_or_revokes_each_tenants_newsletter_address(
 
 
 def test_address_refuses_a_verb_it_does_not_know_before_asking_for_anything(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["address", "delete"], [])
 
@@ -1296,7 +805,7 @@ def test_address_refuses_a_verb_it_does_not_know_before_asking_for_anything(repo
 
 
 def test_newsletter_source_adds_one_tenants_source_with_its_query_encoded(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo,
@@ -1321,7 +830,7 @@ def test_newsletter_source_adds_one_tenants_source_with_its_query_encoded(repo: 
 
 
 def test_newsletter_source_needs_a_tenant_a_name_and_a_sender_before_asking(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["newsletter-source", "alpha", "The Letter"], [])
 
@@ -1331,7 +840,7 @@ def test_newsletter_source_needs_a_tenant_a_name_and_a_sender_before_asking(repo
 
 def test_register_registers_each_seeded_tenant_with_the_token_on_stdin(repo: Path) -> None:
     """The seed route seeds only a registered tenant, so the runbook registers both first."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["register"], ["client-id.access", "client-SECRET"])
 
@@ -1361,7 +870,7 @@ def test_a_tenant_that_never_answers_fails_alone_and_the_next_is_still_asked(
     repo: Path, args: list[str], route: str
 ) -> None:
     """A curl that gets no answer writes no file: the loop must not end on it, nor pass."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"], UNREACHABLE="alpha")
 
@@ -1382,7 +891,7 @@ def test_a_tenant_that_never_answers_fails_alone_and_the_next_is_still_asked(
 
 
 def test_a_tenant_with_an_issue_whose_page_answers_404_fails_the_check(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["check"], ["client-id.access", "client-SECRET"], NO_PAGE="bravo")
 
@@ -1393,7 +902,7 @@ def test_a_tenant_with_an_issue_whose_page_answers_404_fails_the_check(repo: Pat
 
 
 def test_check_still_judges_the_reports_that_came_back(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, _ = _run(repo, ["check"], ["client-id.access", "client-SECRET"], UNREACHABLE="bravo")
 
@@ -1403,7 +912,7 @@ def test_check_still_judges_the_reports_that_came_back(repo: Path) -> None:
 
 
 def _check(repo: Path, **env: str) -> tuple[subprocess.CompletedProcess, list[dict]]:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     return _run(repo, ["check"], ["client-id.access", "client-SECRET"], **env)
 
 
@@ -1523,7 +1032,7 @@ def test_invite_and_revoke_send_the_address_in_a_json_body_on_stdin(
     repo: Path, action: str
 ) -> None:
     """The address goes in the body, so it is in no URL the Worker's logs keep, and no argv."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(
         repo, [action, "alpha", 'ana"q@example.com'], ["client-id.access", "client-SECRET"]
@@ -1552,7 +1061,7 @@ def test_an_invite_with_no_tenant_sends_the_address_in_a_json_body_on_stdin(
 ) -> None:
     """A new reader is invited by address alone; their first sign-in makes their tenant
     (ADR-0064). The address goes in the body, as a tenant's invite sends it."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
 
@@ -1565,7 +1074,7 @@ def test_an_invite_with_no_tenant_sends_the_address_in_a_json_body_on_stdin(
 
 
 def test_invites_lists_the_addresses_invited_with_no_tenant(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["invites"], ["client-id.access", "client-SECRET"])
     missing = [_run(repo, args, [])[0] for args in (["invite"], ["revoke-invite"])]
@@ -1580,7 +1089,7 @@ def test_invites_lists_the_addresses_invited_with_no_tenant(repo: Path) -> None:
 
 
 def test_inactive_lists_the_readers_the_privacy_policys_months_reach_with_a_get(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["inactive"], ["client-id.access", "client-SECRET"])
 
@@ -1591,7 +1100,7 @@ def test_inactive_lists_the_readers_the_privacy_policys_months_reach_with_a_get(
 
 
 def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["members", "bravo"], ["client-id.access", "client-SECRET"])
     missing = [_run(repo, args, [])[0] for args in (["invite", "alpha"], ["revoke"], ["members"])]
@@ -1640,7 +1149,7 @@ def test_no_subcommand_leaves_an_operator_answer_in_the_temp_directory(
 ) -> None:
     """An answer names readers' addresses (invite, members, waitlist) and tenants' content: it is
     on this machine only while the script runs, whether the route answered or not."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, args, ["client-id.access", "client-SECRET"])
 
@@ -1649,7 +1158,7 @@ def test_no_subcommand_leaves_an_operator_answer_in_the_temp_directory(
 
 
 def test_a_failed_route_leaves_no_answer_behind_either(repo: Path) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     done, _ = _run(
         repo, ["members", "alpha"], ["client-id.access", "client-SECRET"], UNREACHABLE="alpha"
@@ -1662,7 +1171,7 @@ def test_a_failed_route_leaves_no_answer_behind_either(repo: Path) -> None:
 def test_audit_lists_one_tenants_records_with_a_get_and_refuses_any_other_id(
     repo: Path,
 ) -> None:
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     refused = [_run(repo, ["audit", *tenant], []) for tenant in ([], ["bravo/../alpha"], ["a?x"])]
     done, calls = _run(repo, ["audit", "bravo"], ["client-id.access", "client-SECRET"])
@@ -1685,7 +1194,7 @@ def test_mcp_token_and_revoke_post_one_tenants_route_and_refuse_any_other_id(
     """A tenant's MCP token is made by the Worker and shown once, in the answer to mcp-token, with
     the command its reader connects Claude Code with; no copy of it stays on this machine
     (ADR-0067)."""
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={URL}\n", encoding="utf-8")
 
     refused = [_run(repo, [action, *tenant], []) for tenant in ([], ["bravo/../alpha"], ["a?x"])]
     done, calls = _run(repo, [action, "alpha"], ["client-id.access", "client-SECRET"])
@@ -1729,13 +1238,12 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
             (["members"], "members TENANT"),
         )
     }
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
     checked, calls = _run(repo, ["check"], ["client-id.access", "client-SECRET"], FULL_REPORT="1")
 
     assert usage.returncode == 2
     listed = "|" + usage.stderr.split("hosted.sh ", 1)[1].strip() + "|"
     for command in (
-        "deploy",
         "secrets",
         "containers",
         "register [TENANT [STATUS]]",
@@ -1767,7 +1275,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         assert f"|{command}|" in listed, command
     for args, ((done, sent), says) in refused.items():
         assert done.returncode == 2, args
-        assert says in done.stderr and "deploy|secrets" not in done.stderr, args
+        assert says in done.stderr and "secrets|waitlist-secrets" not in done.stderr, args
         assert sent == [], args
     assert checked.returncode == 0, checked.stderr
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
@@ -1791,19 +1299,18 @@ ACCOUNT_LINES = [
 
 
 @pytest.mark.parametrize("line", ACCOUNT_LINES)
-@pytest.mark.parametrize("action", ["deploy", "delete"])
 def test_the_account_is_the_one_in_dotenv_and_is_still_confirmed_by_name(
-    repo: Path, action: str, line: str
+    repo: Path, line: str
 ) -> None:
     (repo / ".env").write_text(f"CLOUDFLARE_API_TOKEN=production-token\n{line}\n", encoding="utf-8")
 
-    done, calls = _run(repo, [action], ["yes"])
+    done, calls = _run(repo, ["delete"], ["yes"])
 
     assert done.returncode == 0, done.stderr
     assert f"account id:   {ACCOUNT}" in done.stdout
     assert "account name: Trial account" in done.stdout
     assert "ACCOUNT_ID of the trial Cloudflare account" not in done.stdout + done.stderr
-    assert [c["args"][2] for c in calls] == ["whoami", action]
+    assert [c["args"][2] for c in calls] == ["whoami", "delete"]
 
 
 def test_nothing_is_done_to_the_account_dotenv_names_until_yes(repo: Path) -> None:
@@ -1818,7 +1325,7 @@ def test_nothing_is_done_to_the_account_dotenv_names_until_yes(repo: Path) -> No
 
 def test_secrets_takes_the_account_from_dotenv_and_still_asks_for_yes(repo: Path) -> None:
     (repo / ".env").write_text(f"CLOUDFLARE_ACCOUNT_ID={ACCOUNT}\n", encoding="utf-8")
-    (repo / ".env.hosted").write_text(f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
     done, calls = _run(repo, ["secrets"], SECRETS_TYPED[1:])
 
@@ -1840,7 +1347,7 @@ def test_no_other_key_of_dotenv_reaches_wrangler_and_the_file_is_never_sourced(
         encoding="utf-8",
     )
 
-    done, calls = _run(repo, ["deploy"], ["yes"])
+    done, calls = _run(repo, ["delete"], ["yes"])
 
     assert done.returncode == 0, done.stderr
     assert not (repo / "SOURCED").exists()
@@ -1854,11 +1361,11 @@ def test_no_other_key_of_dotenv_reaches_wrangler_and_the_file_is_never_sourced(
 def test_the_account_is_asked_for_when_dotenv_has_none(repo: Path) -> None:
     (repo / ".env").write_text("CLOUDFLARE_API_TOKEN=production-token\n", encoding="utf-8")
 
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"])
+    done, calls = _run(repo, ["delete"], [ACCOUNT, "yes"])
 
     assert done.returncode == 0, done.stderr
     assert "ACCOUNT_ID of the trial Cloudflare account" not in done.stderr  # a prompt, not an error
-    assert [c["args"][2] for c in calls] == ["whoami", "deploy"]
+    assert [c["args"][2] for c in calls] == ["whoami", "delete"]
     assert all(c["env"] == {"CLOUDFLARE_ACCOUNT_ID": ACCOUNT} for c in calls)
 
 
@@ -1869,7 +1376,7 @@ def test_an_account_in_dotenv_that_is_not_32_hex_stops_before_wrangler(
     (repo / ".env").write_text(f"CLOUDFLARE_ACCOUNT_ID={bad}\n", encoding="utf-8")
 
     # An empty value is no value: the account is asked for, as without the key.
-    done, calls = _run(repo, ["deploy"], [ACCOUNT, "yes"] if not bad else [ACCOUNT])
+    done, calls = _run(repo, ["delete"], [ACCOUNT, "yes"] if not bad else [ACCOUNT])
 
     if bad:
         assert done.returncode == 1
@@ -1882,14 +1389,14 @@ def test_an_account_in_dotenv_that_is_not_32_hex_stops_before_wrangler(
 def test_the_environments_account_never_picks_the_account(repo: Path) -> None:
     (repo / ".env").write_text(f"CLOUDFLARE_ACCOUNT_ID={ACCOUNT}\n", encoding="utf-8")
 
-    done, calls = _run(repo, ["deploy"], ["yes"], CLOUDFLARE_ACCOUNT_ID="e" * 32)
+    done, calls = _run(repo, ["delete"], ["yes"], CLOUDFLARE_ACCOUNT_ID="e" * 32)
 
     assert done.returncode == 0, done.stderr
     assert all(c["env"] == {"CLOUDFLARE_ACCOUNT_ID": ACCOUNT} for c in calls)
 
 
 STATE_TOKEN = (
-    f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n"
+    f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n"
     "CYRIS_ACCESS_CLIENT_ID=state-id.access\n"
     "CYRIS_ACCESS_CLIENT_SECRET=state-SECRET\n"
 )
@@ -1937,7 +1444,7 @@ def test_a_token_in_the_environment_wins_over_the_state_files(repo: Path) -> Non
 )
 def test_half_a_token_in_the_state_file_is_not_mixed_with_one_typed(repo: Path, half: str) -> None:
     (repo / ".env.hosted").write_text(
-        f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n{half}", encoding="utf-8"
+        f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n{half}", encoding="utf-8"
     )
 
     done, calls = _run(repo, ["spend"], ["typed-id.access", "typed-SECRET"])
@@ -1948,13 +1455,15 @@ def test_half_a_token_in_the_state_file_is_not_mixed_with_one_typed(repo: Path, 
     assert "CF-Access-Client-Secret: typed-SECRET" in curl["stdin"]
 
 
-def test_deploy_leaves_the_state_file_as_it_was_but_for_its_mode(repo: Path) -> None:
+def test_a_command_leaves_the_state_file_as_it_was_but_for_its_mode(repo: Path) -> None:
     state = repo / ".env.hosted"
-    kept = f"{DEPLOY_STATE}HOSTED_URL=https://old.example\nCYRIS_ACCESS_CLIENT_ID=state-id.access\n"
+    kept = (
+        f"{OPERATOR_STATE}HOSTED_URL=https://old.example\nCYRIS_ACCESS_CLIENT_ID=state-id.access\n"
+    )
     state.write_text(kept, encoding="utf-8")
     state.chmod(0o644)
 
-    done, _ = _run(repo, ["deploy"], [ACCOUNT, "yes"])
+    done, _ = _run(repo, ["delete"], [ACCOUNT, "yes"])
 
     assert done.returncode == 0, done.stderr
     assert state.read_text(encoding="utf-8") == kept
@@ -1990,7 +1499,7 @@ def _secrets(
     """Run `secrets` with the account in `.env`, and what it put by name."""
     (repo / ".env").write_text(f"CLOUDFLARE_ACCOUNT_ID={ACCOUNT}\n", encoding="utf-8")
     (repo / ".env.hosted").write_text(
-        f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n{state}", encoding="utf-8"
+        f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n{state}", encoding="utf-8"
     )
     done, calls = _run(repo, ["secrets"], ["yes", *typed], **env)
     puts = {c["args"][4]: c["stdin"] for c in calls if c["args"][2:4] == ["secret", "put"]}
@@ -2182,7 +1691,7 @@ def test_typed_values_are_kept_in_the_state_file_when_the_owner_says_so(repo: Pa
     state = repo / ".env.hosted"
     kept = dict(line.split("=", 1) for line in state.read_text(encoding="utf-8").splitlines())
     assert kept == {
-        **dict(line.split("=", 1) for line in DEPLOY_STATE.splitlines()),
+        **dict(line.split("=", 1) for line in OPERATOR_STATE.splitlines()),
         "HOSTED_URL": STALE_URL,
         "CYRIS_ACCESS_CLIENT_ID": "state-id.access",
         **VALUES,
@@ -2202,7 +1711,7 @@ def test_typed_values_are_not_kept_unless_the_owner_says_so(repo: Path, answer: 
     assert done.returncode == 0, done.stderr
     assert (repo / ".env.hosted").read_text(
         encoding="utf-8"
-    ) == f"{DEPLOY_STATE}HOSTED_URL={STALE_URL}\n"
+    ) == f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n"
 
 
 def test_only_what_was_typed_is_offered_for_saving(repo: Path) -> None:
@@ -2462,7 +1971,7 @@ def test_service_tokens_that_cf_cannot_list_cost_only_the_client_id(repo: Path) 
 
 def _spend_token(repo: Path, state: str) -> str:
     """The curl config a `spend` sent, signed in with whatever the state file said."""
-    (repo / ".env.hosted").write_text(DEPLOY_STATE + state, encoding="utf-8")
+    (repo / ".env.hosted").write_text(OPERATOR_STATE + state, encoding="utf-8")
     done, calls = _run(repo, ["spend"], [])
     assert done.returncode == 0, done.stderr
     [curl] = [c for c in calls if c["cmd"] == "curl"]
@@ -2515,7 +2024,7 @@ def test_a_saved_value_ending_in_equals_is_put_whole_on_the_next_run(repo: Path)
 def test_a_hand_edited_value_is_read_as_a_dotenv_file_would(
     repo: Path, written: str, read: str
 ) -> None:
-    state = DEPLOY_STATE.replace("\n", "\r\n") + (
+    state = OPERATOR_STATE.replace("\n", "\r\n") + (
         f"HOSTED_URL={STALE_URL}\r\n"
         f"CYRIS_ACCESS_CLIENT_ID={written}\r\n"
         "CYRIS_ACCESS_CLIENT_SECRET=secret-value\r\n"
@@ -2582,7 +2091,8 @@ def test_the_temp_state_file_is_mode_600_before_a_secret_is_written_into_it(
     grep.chmod(grep.stat().st_mode | stat.S_IEXEC)
     state = repo / ".env.hosted"
     state.write_text(
-        f"{DEPLOY_STATE}HOSTED_URL=http://old\nANTHROPIC_API_KEY=sk-ant-SECRET\n", encoding="utf-8"
+        f"{OPERATOR_STATE}HOSTED_URL=http://old\nANTHROPIC_API_KEY=sk-ant-SECRET\n",
+        encoding="utf-8",
     )
     if stale:
         # A temp file an earlier, killed run left, which a redirect would write into at its mode.

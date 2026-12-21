@@ -3,7 +3,8 @@
 # place of its placeholders, and the Flagship binding when the owner has an app for it.
 #
 # The tracked file holds placeholders where the owner's values were, so neither the public tree nor
-# a release log carries them (ADR-0087). The deploy supplies them here, from the environment, and the
+# a release log carries them (ADR-0087). The release's hosted job, the one path that deploys the
+# hosted Worker (ADR-0119), supplies them here from its environment's secrets, and the
 # result is a build artifact: generated, used, never committed. The owner's vars are not written
 # into it: the deploy passes CYRIS_STORE_HOSTED_OPERATOR_HOST, and the issue mail's pilot tenant
 # when it is set, with wrangler's --var, which wrangler prints as "(hidden)".
