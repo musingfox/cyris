@@ -17,6 +17,9 @@ import io
 import ipaddress
 import json
 import logging
+import re
+import socket
+import urllib.request
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -178,8 +181,69 @@ async def resolve_host(host: str) -> list[str]:
     return [info[4][0] for info in infos]
 
 
+# grade A: RFC 6052's well-known NAT64 prefix, whose last 32 bits are the IPv4 address it reaches.
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+# grade A: the only IPv6 block IANA allocates as global unicast; Python's `is_global` also passes
+# reserved space outside it, which a lenient proxy may read as another address.
+_GLOBAL_UNICAST = ipaddress.ip_network("2000::/3")
+# What a host name may hold once IDNA-encoded. Anything else, a percent escape above all, is
+# a host a proxy may decode into one the check never judged.
+_NAME = re.compile(r"[a-z0-9_.-]+")
+
+
 def _is_public(address: str) -> bool:
-    return ipaddress.ip_address(address.split("%", 1)[0]).is_global
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    # An IPv6 spelling of an IPv4 address is judged by the IPv4 address it carries.
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return ip.ipv4_mapped.is_global
+        if int(ip) >> 32 == 0 or ip in _NAT64:
+            return _is_public(str(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)))
+        if ip not in _GLOBAL_UNICAST:
+            return False
+    return ip.is_global and not ip.is_multicast
+
+
+def _literal_address(host: str) -> str | None:
+    """The address `host` writes out, in any spelling a resolver reads (`127.1`,
+    `2130706433`, `0x7f.1`, octal), or None when it is a name."""
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        pass
+    try:
+        return socket.inet_ntoa(socket.inet_aton(host))
+    except (OSError, ValueError):
+        return None
+
+
+def _form_refusal(url: httpx.URL) -> FeedRefusal | None:
+    """Why `url` is refused by how it is written alone, or None.
+
+    A scheme other than http or https and an address carrying a user or password are not a
+    feed's address; an address that is not public, a host of one label and the local names
+    are not on the public web. The names are the hosted Worker's (`hosted_policy`); its
+    refusal of every address written as numbers and of ports other than 80 and 443 is not
+    taken (ADR-0117).
+    """
+    from cyris.adapters.hosted import hosted_policy
+
+    if url.scheme not in ("http", "https") or url.userinfo:
+        return "not_a_url"
+    # What goes on the wire, to the proxy or the resolver: lower case, IDNA-encoded.
+    host = url.raw_host.decode("ascii").lower().rstrip(".")
+    if (address := _literal_address(host)) is not None:
+        return None if _is_public(address) else "not_public"
+    if not _NAME.fullmatch(host):
+        return "not_a_url"
+    rules = hosted_policy()["source_url"]
+    if (
+        "." not in host
+        or host in rules["local_hosts"]
+        or host.endswith(tuple(rules["local_suffixes"]))
+    ):
+        return "not_public"
+    return None
 
 
 async def _public_addresses(host: str, resolve: Resolver, url: str) -> list[str]:
@@ -241,22 +305,99 @@ class _PublicOnlyTransport(httpx.AsyncHTTPTransport):
         )
 
 
+def _without_trailing_dot(url: str) -> str:
+    """`url` with its host's trailing dots dropped, so `NO_PROXY` matches the host it names
+    however it is written."""
+    target = httpx.URL(url)
+    if not target.host.endswith("."):
+        return url
+    return str(target.copy_with(host=target.host.rstrip(".")))
+
+
+def _proxy_mounts() -> dict[str, httpx.AsyncBaseTransport | None]:
+    """A transport for each proxy the process's environment names, and None, the client's
+    own transport, for each host `NO_PROXY` exempts.
+
+    httpx's reading of the variables (`httpx._utils.get_environment_proxies`), but from
+    `getproxies_environment`: `getproxies`, which httpx calls, falls back to the operating
+    system's settings on macOS and Windows, and a proxy app the reader runs must not move the
+    check off the strict transport unasked (ADR-0117).
+    """
+    found = urllib.request.getproxies_environment()
+    proxies = {scheme: found[scheme] for scheme in ("http", "https", "all") if found.get(scheme)}
+    if not proxies:
+        return {}
+    # The CA the environment names, as any httpx client trusts; through a proxy that
+    # intercepts TLS, as the end-to-end suite's does, no other CA would do.
+    verify = httpx.create_ssl_context(trust_env=True)
+    mounts: dict[str, httpx.AsyncBaseTransport | None] = {}
+    for scheme, proxy in proxies.items():
+        proxy = proxy if "://" in proxy else f"http://{proxy}"
+        mounts[f"{scheme}://"] = httpx.AsyncHTTPTransport(proxy=proxy, verify=verify)
+    for host in (h.strip() for h in found.get("no", "").split(",")):
+        if host == "*":
+            return {}
+        # `*.example.com`, which httpx would read as `**.example.com` and match nothing by.
+        host = host.removeprefix("*")
+        if not host:
+            continue
+        try:
+            literal = ipaddress.ip_address(host.split("/", 1)[0])
+        except ValueError:
+            literal = None
+        if "://" in host:
+            mounts[host] = None
+        elif isinstance(literal, ipaddress.IPv6Address):
+            mounts[f"all://[{host}]"] = None
+        elif literal is not None or host.lower() == "localhost":
+            mounts[f"all://{host}"] = None
+        else:
+            mounts[f"all://*{host}"] = None
+    return mounts
+
+
 class GuardedHttp:
     """GETs that reach only the public web, for an address a reader typed.
 
     The check runs inside the deployment, so an address on a private, loopback
     or link-local network would read what only the deployment can see. Every
-    hop's host must resolve to public addresses alone, checked before the
-    request for a refusal that names the address and again at the connect,
-    which uses the address it checked; redirects are followed by hand so each
-    one is checked, no proxy from the environment is used, and an answer is
-    read only up to `MAX_BYTES`.
+    hop is refused first by how its address is written (`_form_refusal`). Then it
+    takes one of two paths. Where the process's environment names a proxy for
+    it, the request goes to that proxy, which resolves the name. Everywhere else,
+    the default, its host must resolve to public addresses alone, checked before
+    the request for a refusal that names the address and again at the connect,
+    which uses the address it checked (ADR-0117). Redirects are followed by hand
+    so each one is judged again, and an answer is read only up to `MAX_BYTES`.
     """
 
     def __init__(self, resolve: Resolver = resolve_host) -> None:
         self._resolve = resolve
-        self._client = httpx.AsyncClient(
-            transport=_PublicOnlyTransport(resolve),
+        self._strict = _PublicOnlyTransport(resolve)
+        # Why every check fails, when the environment names proxy settings httpx cannot use.
+        self._unusable_proxy: str | None = None
+        try:
+            self._client = self._new_client(_proxy_mounts())
+        # A SOCKS proxy without socksio, an unknown scheme, a NO_PROXY entry httpx cannot
+        # read, a CA file that is missing. The server built this at start and must still
+        # start; the check fails rather than go around the proxy the environment names.
+        except (ImportError, ValueError, OSError, httpx.InvalidURL) as e:
+            self._client = self._new_client({})
+            self._unusable_proxy = "the proxy settings this server runs with cannot be used"
+            # The exception's own text can quote a proxy URL and its password.
+            detail = str(e) if isinstance(e, ImportError) else type(e).__name__
+            logger.warning(
+                "Feed check: the proxy settings in the environment (HTTP_PROXY, HTTPS_PROXY, "
+                "ALL_PROXY, NO_PROXY, SSL_CERT_FILE, SSL_CERT_DIR) cannot be used (%s); "
+                "every feed check fails until they are fixed",
+                detail,
+            )
+
+    def _new_client(self, mounts: dict[str, httpx.AsyncBaseTransport | None]) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            transport=self._strict,
+            # Mounted by hand: httpx reads no proxy from the environment for a client given
+            # its own transport, and would read the operating system's settings if it did.
+            mounts=mounts,
             trust_env=False,
             timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
             follow_redirects=False,
@@ -265,7 +406,10 @@ class GuardedHttp:
         )
 
     async def get(self, url: str) -> httpx.Response:
+        if self._unusable_proxy is not None:
+            raise FeedCheckError("unreachable", url=url, reason=self._unusable_proxy)
         for _ in range(MAX_REDIRECTS + 1):
+            url = _without_trailing_dot(url)
             await self._admit(url)
             response = await self._client.send(self._client.build_request("GET", url), stream=True)
             try:
@@ -295,7 +439,12 @@ class GuardedHttp:
         raise FeedCheckError("too_many_redirects", url=url)
 
     async def _admit(self, url: str) -> None:
-        await _public_addresses(urlsplit(url).hostname or "", self._resolve, url)
+        target = httpx.URL(url)
+        if (refusal := _form_refusal(target)) is not None:
+            raise FeedCheckError(refusal, url=url)
+        # The client's own choice of transport, so the path judged is the path taken.
+        if self._client._transport_for_url(target) is self._strict:
+            await _public_addresses(target.raw_host.decode("ascii"), self._resolve, url)
 
     async def close(self) -> None:
         await self._client.aclose()

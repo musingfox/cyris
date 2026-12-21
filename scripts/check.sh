@@ -36,6 +36,11 @@ case "${1:-gate}" in
     deps
     build
     lint
+    # The one spec whose verify command the gate runs, read from the spec so the two cannot drift:
+    # an adapter that builds its own transport fails here instead of going unseen (ADR-0117).
+    outbound=$(sed -n 's/^verify: check://p' docs/spec/outbound-http-honours-environment.md)
+    [[ -n $outbound ]]
+    bash -c "$outbound"
     # -rs names every skipped test: outside CI a missing tool skips, and a bare count hides which.
     # grade A: 10 workers ran no faster than 4 on a 10-core machine (93s against 91s) and peaked
     # near 7 GB against 5 GB.

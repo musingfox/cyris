@@ -9,8 +9,10 @@ reaches the network. What a browser does with the answer is
 import asyncio
 import gzip
 import json
+import logging
 import signal
 import threading
+import urllib.request
 from pathlib import Path
 
 import httpcore
@@ -24,6 +26,7 @@ from cyris.adapters.fetch import feed_check
 from cyris.adapters.fetch.feed_check import (
     MAX_BYTES,
     MAX_REDIRECTS,
+    CheckedFeed,
     FeedChecker,
     FeedCheckError,
     GuardedHttp,
@@ -75,6 +78,15 @@ class Request:
 
     async def json(self):
         return self._body
+
+
+@pytest.fixture(autouse=True)
+def _no_proxy_in_the_environment(monkeypatch) -> None:
+    """The strict transport unless a test names a proxy, whatever the shell running the suite
+    sets."""
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
 
 
 # Every test host resolves here, as a public address would; no test asks real DNS.
@@ -572,6 +584,279 @@ class TestOnlyPublicAddresses:
 
         assert await backend.connect_tcp("slow.test", 443) == "stream"
         assert asked == ["2606:2800:220:1:248:1893:25c8:1946", PUBLIC]
+
+
+class FakeProxy:
+    """A forward proxy on loopback: it records each request line and answers from `answers`,
+    by the target the line names, and 404 to anything else."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, tuple[int, dict[str, str], bytes]] = {}
+        self.asked: list[str] = []
+        self.url = ""
+
+    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = await reader.readuntil(b"\r\n\r\n")
+        line = head.split(b"\r\n", 1)[0].decode()
+        self.asked.append(line)
+        status, headers, body = self.answers.get(line.split(" ")[1], (404, {}, b""))
+        fields = {**headers, "Content-Length": str(len(body)), "Connection": "close"}
+        writer.write(
+            f"HTTP/1.1 {status} X\r\n".encode()
+            + "".join(f"{k}: {v}\r\n" for k, v in fields.items()).encode()
+            + b"\r\n"
+            + body
+        )
+        await writer.drain()
+        writer.close()
+
+
+@pytest.fixture
+async def proxy():
+    fake = FakeProxy()
+    server = await asyncio.start_server(fake.serve, "127.0.0.1", 0)
+    fake.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+    yield fake
+    server.close()
+    await server.wait_closed()
+
+
+async def _never(host: str) -> list[str]:
+    raise AssertionError(f"{host} was resolved here")
+
+
+def _resolving(*answers: list[str]):
+    """A resolver that gives `answers` in turn and keeps every host it was asked."""
+    asked: list[str] = []
+    left = iter(answers)
+
+    async def resolve(host: str) -> list[str]:
+        asked.append(host)
+        return next(left)
+
+    return resolve, asked
+
+
+FEED = "http://feeds.example.test/rss"
+
+
+class TestThroughTheEnvironmentsProxy:
+    """Where the process's environment names a proxy, the check asks it and resolves nothing;
+    the written-form test holds on both paths, and everything the proxy does not take is
+    held to the strict transport (ADR-0117)."""
+
+    @pytest.mark.parametrize(
+        "url",
+        [FEED, "http://93.184.216.34:8080/feed.xml", "http://1572395042/feed.xml"],
+    )
+    async def test_a_feed_is_asked_of_the_proxy_and_its_name_is_not_resolved_here(
+        self, proxy, monkeypatch, url
+    ) -> None:
+        monkeypatch.setenv("HTTP_PROXY", proxy.url)
+        proxy.answers[url] = (200, XML, RSS)
+
+        checked = await FeedChecker(GuardedHttp(resolve=_never)).check(url)
+
+        assert checked == CheckedFeed(name="Slow Reads", url=url)
+        assert proxy.asked == [f"GET {url} HTTP/1.1"]
+
+    @pytest.mark.parametrize(
+        ("variable", "scheme"),
+        [("HTTP_PROXY", True), ("http_proxy", True), ("ALL_PROXY", True), ("HTTP_PROXY", False)],
+        ids=["upper", "lower", "all", "no-scheme"],
+    )
+    async def test_each_way_the_environment_names_a_proxy_is_read(
+        self, proxy, monkeypatch, variable, scheme
+    ) -> None:
+        monkeypatch.setenv(variable, proxy.url if scheme else proxy.url.removeprefix("http://"))
+        proxy.answers[FEED] = (200, XML, RSS)
+
+        await FeedChecker(GuardedHttp(resolve=_never)).check(FEED)
+
+        assert proxy.asked == [f"GET {FEED} HTTP/1.1"]
+
+    async def test_a_feed_a_page_links_through_the_proxy_is_judged_again(
+        self, proxy, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("HTTP_PROXY", proxy.url)
+        page = (
+            '<html><head><link rel="alternate" type="application/rss+xml" href="http://127.1/feed">'
+        )
+        proxy.answers[FEED] = (200, HTML, page.encode())
+
+        with pytest.raises(FeedCheckError) as caught:
+            await FeedChecker(GuardedHttp(resolve=_never)).check(FEED)
+
+        assert (caught.value.code, caught.value.fields["url"]) == (
+            "not_public",
+            "http://127.1/feed",
+        )
+        assert proxy.asked == [f"GET {FEED} HTTP/1.1"]
+
+    @pytest.mark.parametrize(
+        "environment",
+        [
+            {"ALL_PROXY": "socks5://{proxy}"},
+            {"HTTP_PROXY": "ftp://{proxy}"},
+            {"HTTP_PROXY": "http://{proxy}", "NO_PROXY": "fd00::/8"},
+            {"HTTP_PROXY": "http://{proxy}", "SSL_CERT_FILE": "/nonexistent/ca.pem"},
+        ],
+        ids=["socks", "ftp", "no-proxy-ipv6-cidr", "missing-ca"],
+    )
+    async def test_proxy_settings_httpx_cannot_use_fail_the_check_not_the_server(
+        self, proxy, monkeypatch, caplog, environment
+    ) -> None:
+        """Built without raising, as the triage server builds it at start; then each check is
+        refused before anything is sent, and the log says why without the proxy's address."""
+        address = proxy.url.removeprefix("http://")
+        for name, value in environment.items():
+            monkeypatch.setenv(name, value.format(proxy=address))
+
+        with caplog.at_level(logging.WARNING, logger=feed_check.__name__):
+            checker = FeedChecker(GuardedHttp(resolve=_never))
+            with pytest.raises(FeedCheckError) as caught:
+                await checker.check(FEED)
+
+        assert caught.value.code == "unreachable"
+        assert proxy.asked == []
+        logged = " ".join(record.getMessage() for record in caplog.records)
+        assert "proxy settings" in logged and address not in logged
+
+    async def test_a_ca_file_the_environment_names_is_read_only_for_a_proxy(
+        self, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("SSL_CERT_FILE", "/nonexistent/ca.pem")
+        async with respx.mock:
+            feed = respx.get(FEED).mock(return_value=httpx.Response(200, content=RSS, headers=XML))
+
+            checked = await FeedChecker(GuardedHttp(resolve=_public)).check(FEED)
+
+        assert checked.url == FEED and feed.call_count == 1
+
+    async def test_an_https_address_is_a_tunnel_the_proxy_opens_by_name(
+        self, proxy, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("HTTPS_PROXY", proxy.url)
+
+        with pytest.raises(FeedCheckError) as caught:
+            await FeedChecker(GuardedHttp(resolve=_never)).check("https://feeds.example.test/rss")
+
+        assert caught.value.code == "unreachable"
+        assert proxy.asked == ["CONNECT feeds.example.test:443 HTTP/1.1"]
+
+    @pytest.mark.parametrize("proxied", [True, False], ids=["proxy", "strict"])
+    @pytest.mark.parametrize(
+        ("url", "code"),
+        [
+            ("http://localhost/feed", "not_public"),
+            ("http://LOCALHOST./feed", "not_public"),
+            ("http://admin.localhost/feed", "not_public"),
+            ("http://printer.local/feed", "not_public"),
+            ("http://metadata.google.internal/feed", "not_public"),
+            ("http://1.0.0.127.in-addr.arpa/feed", "not_public"),
+            ("http://intranet/feed", "not_public"),
+            ("http://127.0.0.1:8766/settings", "not_public"),
+            ("http://127.1/feed", "not_public"),
+            ("http://2130706433/feed", "not_public"),
+            ("http://0x7f.1/feed", "not_public"),
+            ("http://0x7f000001/feed", "not_public"),
+            ("http://0/feed", "not_public"),
+            ("http://10.0.0.5/feed", "not_public"),
+            ("http://169.254.169.254/latest/meta-data/", "not_public"),
+            ("http://[::1]/feed", "not_public"),
+            ("http://[::ffff:127.0.0.1]/feed", "not_public"),
+            ("http://[::127.0.0.1]/feed", "not_public"),
+            ("http://[64:ff9b::a00:5]/feed", "not_public"),
+            ("http://[fe80::1%25en0]/feed", "not_public"),
+            ("http://[fec0::1]/feed", "not_public"),
+            ("http://[0:1:2::]/feed", "not_public"),
+            ("http://224.0.0.1/feed", "not_public"),
+            ("http://user:secret@feeds.example.test/rss", "not_a_url"),
+            ("http://%31%32%37.0.0.1/feed", "not_a_url"),
+            ("http://0x7f.1%2e/feed", "not_a_url"),
+            ("http://foo.local%68ost/feed", "not_a_url"),
+        ],
+    )
+    async def test_a_written_form_off_the_public_web_is_refused_before_anything_is_sent(
+        self, proxy, monkeypatch, url, code, proxied
+    ) -> None:
+        if proxied:
+            monkeypatch.setenv("HTTP_PROXY", proxy.url)
+
+        with pytest.raises(FeedCheckError) as caught:
+            await FeedChecker(GuardedHttp(resolve=_never)).check(url)
+
+        assert caught.value.code == code
+        assert proxy.asked == []
+
+    async def test_a_redirect_through_the_proxy_is_judged_again(self, proxy, monkeypatch) -> None:
+        monkeypatch.setenv("HTTP_PROXY", proxy.url)
+        proxy.answers[FEED] = (302, {"Location": "http://0x7f.1/admin"}, b"")
+
+        with pytest.raises(FeedCheckError) as caught:
+            await FeedChecker(GuardedHttp(resolve=_never)).check(FEED)
+
+        assert (caught.value.code, caught.value.fields["url"]) == (
+            "not_public",
+            "http://0x7f.1/admin",
+        )
+        assert proxy.asked == [f"GET {FEED} HTTP/1.1"]
+
+    @pytest.mark.parametrize(
+        ("exempt", "url"),
+        [
+            ("feeds.example.test", FEED),
+            (".example.test", FEED),
+            ("*.example.test", FEED),
+            ("*", FEED),
+            ("example.test", "http://feeds.example.test./rss"),
+        ],
+    )
+    async def test_a_host_no_proxy_names_takes_the_strict_transport(
+        self, proxy, monkeypatch, exempt, url
+    ) -> None:
+        """The name answers public to the check and private to the connect: only the
+        strict transport's own connect refuses it."""
+        monkeypatch.setenv("HTTP_PROXY", proxy.url)
+        monkeypatch.setenv("NO_PROXY", exempt)
+        resolve, asked = _resolving([PUBLIC], ["127.0.0.1"])
+
+        with pytest.raises(FeedCheckError) as caught:
+            await FeedChecker(GuardedHttp(resolve=resolve)).check(url)
+
+        assert caught.value.code == "not_public"
+        assert asked == ["feeds.example.test", "feeds.example.test"]
+        assert proxy.asked == []
+
+    async def test_a_redirect_to_a_scheme_with_no_proxy_takes_the_strict_transport(
+        self, proxy, monkeypatch
+    ) -> None:
+        monkeypatch.setenv("HTTP_PROXY", proxy.url)
+        proxy.answers[FEED] = (301, {"Location": "https://feeds.example.test/rss"}, b"")
+        resolve, asked = _resolving(["127.0.0.1"])
+
+        with pytest.raises(FeedCheckError) as caught:
+            await FeedChecker(GuardedHttp(resolve=resolve)).check(FEED)
+
+        assert caught.value.code == "not_public"
+        assert asked == ["feeds.example.test"]
+        assert proxy.asked == [f"GET {FEED} HTTP/1.1"]
+
+    async def test_the_operating_systems_proxy_settings_change_nothing(
+        self, proxy, monkeypatch
+    ) -> None:
+        """`getproxies` is where urllib, and httpx through it, read the system's settings."""
+        system = {"http": proxy.url, "https": proxy.url}
+        monkeypatch.setattr(urllib.request, "getproxies", lambda: system)
+        monkeypatch.setattr(httpx._utils, "getproxies", lambda: system)
+        resolve, asked = _resolving(["192.168.1.10"])
+
+        with pytest.raises(FeedCheckError) as caught:
+            await FeedChecker(GuardedHttp(resolve=resolve)).check(FEED)
+
+        assert caught.value.code == "not_public"
+        assert asked == ["feeds.example.test"]
+        assert proxy.asked == []
 
 
 class TestAFeedAlreadyListed:

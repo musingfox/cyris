@@ -137,6 +137,8 @@ class LocalReader:
         self._dir = run_dir
         self._stack = stack
         self._added: list[Feed] = []
+        # What the feed check answered for each feed added, in order.
+        self._checked: list[dict] = []
         self._issue: dict | None = None
         self._started_at: float | None = None
         harness.write_local_install(run_dir)
@@ -190,9 +192,14 @@ class LocalReader:
         return [source["name"] for source in self._ok("GET", "/api/sources")["sources"]]
 
     def add_feed(self, feed: Feed) -> None:
-        # Saved as the Sources step's catalog pick saves it, with no feed check.
-        self._ok("POST", "/api/sources", {"name": feed.name, "url": feed.url, "lane": "skim"})
+        """The Sources step's own feed: its address checked, then saved under the name and
+        address the check answered, as the wizard's `addOwnFeed` and `saveSources` send them."""
+        checked = self._ok("POST", "/api/onboarding/feed-check", {"url": feed.url, "taken": []})
+        self._ok(
+            "POST", "/api/sources", {"name": checked["name"], "url": checked["url"], "tags": []}
+        )
         self._added.append(feed)
+        self._checked.append(checked)
 
     def start_first_issue(self) -> None:
         """The first-issue step: its plan, vote similarity on, the plan again, Start."""
@@ -232,10 +239,18 @@ class LocalReader:
         assert_route_counts(records, routes, self._expected_routes())
         new = [item for feed in self._added for item in feed.items]
 
+        # The check asks for its answer uncompressed (feed_check.GuardedHttp); the run does not.
         reads = by_route(records, "feed_xml")
-        assert sorted(
-            (r["method"], f"https://{r['host']}{r['path']}", r["query"]) for r in reads
-        ) == sorted(("GET", feed.url, []) for feed in self._added)
+        checks = [r for r in reads if r["headers"].get("accept-encoding") == "identity"]
+        polls = [r for r in reads if r not in checks]
+        for asked in (checks, polls):
+            assert sorted(
+                (r["method"], f"https://{r['host']}{r['path']}", r["query"]) for r in asked
+            ) == sorted(("GET", feed.url, []) for feed in self._added)
+        assert max(r["seq"] for r in checks) < min(r["seq"] for r in polls)
+        assert [(c["name"], c["url"]) for c in self._checked] == [
+            (feed.name, feed.url) for feed in self._added
+        ]
         pages = by_route(records, "article_page")
         assert sorted(
             (r["method"], f"https://{r['host']}{r['path']}", r["query"]) for r in pages
@@ -255,7 +270,7 @@ class LocalReader:
         assert stored == {key: SETTINGS[key] for key in REQUIRED_KEYS}
         sources = self._rows("SELECT name, url, type, config FROM sources")
         assert [(s["name"], s["url"], s["type"]) for s in sources] == [
-            (feed.name, feed.url, "rss") for feed in self._added
+            (checked["name"], checked["url"], "rss") for checked in self._checked
         ]
         assert all(json.loads(s["config"])["lane"] == "skim" for s in sources)
         issue = self._issue
@@ -270,7 +285,8 @@ class LocalReader:
 
     def _expected_routes(self) -> dict[str, int]:
         return LOCAL_FIRST_ISSUE_ROUTES | {
-            "feed_xml": len(self._added),
+            # One read by the feed check, one by the run.
+            "feed_xml": 2 * len(self._added),
             "article_page": sum(len(feed.items) for feed in self._added),
         }
 
