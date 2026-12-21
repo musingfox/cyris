@@ -62,6 +62,7 @@ import { tenantRegistry } from "./tenant_registry.js";
 import { ACTIVE, DELETED, PENDING_DELETION } from "./tenant_status.js";
 
 export { OperatorAlertGateway } from "./hosted_alerts.js";
+export { ArticlePageGateway } from "./hosted_article_pages.js";
 export { TenantContainer } from "./hosted_container.js";
 export { ModelGateway } from "./hosted_model.js";
 export { SpendGateway } from "./hosted_spend.js";

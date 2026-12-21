@@ -12,14 +12,19 @@
 // binding methods), which the catch below covers.
 //
 // `context` is what the dashboard's rules match against, and it holds only what a caller passes
-// here: the tenant id, when the request is signed in, and `preview`, whether the browser holds the
-// preview cookie. Never an address, a subject or an IP: a rule naming one would keep reader data in
+// here: the tenant id, when the request is signed in or a tenant's run starts, and `preview`, whether
+// the browser holds the preview cookie. Never an address, a subject or an IP: a rule naming one would keep reader data in
 // Cloudflare's dashboard, outside the tenant's deletion and backup (ADR-0109). A failure is logged
 // by its error's name alone, never its message or the context, which an error might echo.
 
 // grade A: the key of the first flag, the one the Flagship dashboard holds it under; a key the
 // dashboard does not hold evaluates false (ADR-0109).
 export const CLAUDE_LOGIN_FLAG = "claude-login";
+
+// grade A: the key of the flag that starts a tenant's run container with no internet of its own, its
+// article pages read through the Worker (ADR-0118). Asked per tenant as each run starts; a key the
+// dashboard does not hold evaluates false, which is the container as it was.
+export const RUN_NO_INTERNET_FLAG = "run-no-internet";
 
 // grade A: how long a page waits for Flagship before it is drawn without the button. An evaluation
 // is one call inside Cloudflare's network and answers in a few milliseconds; a half second is far past

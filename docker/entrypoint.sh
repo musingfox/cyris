@@ -51,8 +51,11 @@ case "${CYRIS_ROLE:-cron}" in
     # when the probe returns, before `cyris run` starts.
     # LLM providers refuse by egress location, and placement can move between
     # runs, so each run logs where it left from. Never fatal. A hosted tenant's
-    # line carries its tenant as a field, so the line stays JSON.
-    python - <<'PY' || true
+    # line carries its tenant as a field, so the line stays JSON. A hosted run
+    # the Worker started with no internet of its own sends none: its model calls
+    # leave from the Worker, and it could reach no address (ADR-0118).
+    if [ -z "${CYRIS_RUN_NO_INTERNET:-}" ]; then
+      python - <<'PY' || true
 import json
 import os
 from urllib.request import urlopen
@@ -65,6 +68,7 @@ try:
 except Exception as e:
     print(json.dumps({"event": "egress_probe", **tenant, "error": str(e)[:200]}))
 PY
+    fi
     # Votes sync even when the run stops (say, on incomplete settings); the
     # pass still exits with the run's failure.
     status=0

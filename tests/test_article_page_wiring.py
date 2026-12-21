@@ -94,6 +94,29 @@ async def test_a_deps_asked_for_pages_reads_them_beside_the_run_too(tmp_path: Pa
     assert "Paragraph 29" in out.content
 
 
+async def test_outside_a_hosted_tenants_run_the_no_internet_variable_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the hosted Worker sets it, on a tenant's run; elsewhere a page is read from its site."""
+    monkeypatch.setenv("CYRIS_RUN_NO_INTERNET", "1")
+    for d1 in (False, True):
+        lengthen = bootstrap.build_deps(
+            _config(tmp_path, d1=d1), fetch_pages=True
+        ).lengthen_articles
+        async with respx.mock:
+            page = respx.get(PAGE).mock(
+                return_value=httpx.Response(
+                    200,
+                    text=f"<html><body><article><p>{BODY}</p></article></body></html>",
+                    headers={"Content-Type": "text/html"},
+                )
+            )
+            (out,) = await lengthen([_teaser()], summarize_snippet_length=1000)
+
+        assert page.call_count == 1
+        assert "Paragraph 29" in out.content
+
+
 class _DepsBuiltError(Exception):
     pass
 

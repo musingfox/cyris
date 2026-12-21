@@ -26,12 +26,14 @@ const request = (options = {}) => ({
 // `url`'s answer with each redirect followed by hand, up to `maxRedirects`, and every hop's URL,
 // the first included, held to `refuse(url)`, which answers why it may not be asked, or null.
 // The hosted save's one fetch of a new feed uses it too (workers/app/src/hosted_feed_check.js),
-// whose `signal` aborts every hop, and the body with it, at the save's deadline.
-export async function fetchHeld(url, { maxRedirects, refuse, signal }) {
+// whose `signal` aborts every hop, and the body with it, at the save's deadline, and so does a
+// hosted run's article page (workers/app/src/hosted_article_pages.js), whose `headers` replace
+// this Worker's own. A refusal's error carries the reason `refuse` gave as `refused`.
+export async function fetchHeld(url, { maxRedirects, refuse, signal, headers }) {
   for (let hop = 0, at = url; ; hop++) {
     const refused = refuse(at);
-    if (refused) throw new Error(`${hop ? "redirect to" : "URL"} ${at} refused: ${refused}`);
-    const own = request({ redirect: "manual" });
+    if (refused) throw Object.assign(new Error(`${hop ? "redirect to" : "URL"} ${at} refused: ${refused}`), { refused });
+    const own = request(headers ? { redirect: "manual", headers } : { redirect: "manual" });
     const response = await fetch(at, signal ? { ...own, signal: AbortSignal.any([own.signal, signal]) } : own);
     const location = response.headers.get("Location");
     if (response.status < 300 || response.status > 399 || !location) return response;

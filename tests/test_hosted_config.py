@@ -9,6 +9,7 @@ also be settings and sources a run can load, which only cyris can say.
 """
 
 import json
+import math
 import os
 import re
 import shutil
@@ -20,6 +21,7 @@ from urllib.parse import urlsplit
 import pytest
 import yaml
 
+from cyris.adapters.fetch import article_page
 from cyris.adapters.fetch.newsletter_worker_source import UNMATCHED_HOLD_DAYS
 from cyris.adapters.hosted import OPERATOR_ORIGIN, OPERATOR_TIMEOUT_SECONDS
 from cyris.adapters.hosted_spend import (
@@ -470,6 +472,7 @@ def test_the_hosted_worker_exports_exactly_the_classes_it_binds() -> None:
         "OperatorAlertGateway",
         "SpendGateway",
         "ModelGateway",
+        "ArticlePageGateway",
     }
 
 
@@ -531,6 +534,43 @@ def test_the_model_host_is_one_on_both_sides_and_no_other_gateways() -> None:
 
     assert urlsplit(MODEL_ORIGIN).hostname == host
     assert host not in others
+
+
+def test_the_page_host_is_one_on_both_sides_and_no_other_gateways() -> None:
+    js = _js("hosted_article_pages.js")
+    [host] = re.findall(r'^export const PAGES_HOST = "([^"]+)";', js, re.M)
+    others = {
+        urlsplit(o).hostname for o in (GATEWAY_ORIGIN, OPERATOR_ORIGIN, SPEND_ORIGIN, MODEL_ORIGIN)
+    }
+
+    assert urlsplit(article_page.PAGES_ORIGIN).hostname == host
+    assert host not in others
+    assert urlsplit(article_page.pages_gateway("alpha")).path == "/t/alpha/page"
+    assert r"^\/t\/([^/]+)\/page$" in js
+
+
+def test_the_page_gateway_reads_a_page_as_the_run_would() -> None:
+    """The Worker's cap and name are the run's, and its deadline ends before the run stops
+    waiting on the page (ADR-0118)."""
+    js = _js("hosted_article_pages.js")
+    factors = _js_const(js, "MAX_PAGE_BYTES").split("*")
+    deadline_ms = int(_js_const(js, "PAGE_DEADLINE_MS").replace("_", ""))
+
+    assert math.prod(int(f) for f in factors) == article_page.MAX_PAGE_BYTES
+    assert json.loads(_js_const(js, "PAGE_USER_AGENT")) == article_page.USER_AGENT
+    assert deadline_ms < article_page.PAGE_TIMEOUT_SECONDS * 1000
+
+
+def test_the_no_internet_variable_is_one_name_on_both_sides() -> None:
+    js = _js("hosted_container.js")
+
+    assert json.loads(_js_const(js, "NO_INTERNET_ENV")) == article_page.NO_INTERNET_ENV_VAR
+    assert (
+        json.loads(_js_const(_js("hosted_flags.js"), "RUN_NO_INTERNET_FLAG")) == "run-no-internet"
+    )
+    assert f"${{{article_page.NO_INTERNET_ENV_VAR}:-}}" in (
+        ROOT / "docker/entrypoint.sh"
+    ).read_text(encoding="utf-8")
 
 
 def test_the_run_calls_the_model_gateway_on_the_routes_the_worker_answers() -> None:

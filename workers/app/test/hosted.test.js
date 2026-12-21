@@ -4,6 +4,8 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type:
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import { ALERT_TIMEOUT_MS, OPERATOR_WEBHOOK, OPS_HOST } from "../src/hosted_alerts.js";
+import { PAGES_HOST } from "../src/hosted_article_pages.js";
+import { RUN_NO_INTERNET_FLAG } from "../src/hosted_flags.js";
 import { MODEL_HOST } from "../src/hosted_model.js";
 import { SPEND_HOST } from "../src/hosted_spend.js";
 import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv } from "../src/hosted_container.js";
@@ -106,6 +108,7 @@ async function runObject(name, bindings = EVERY_BINDING) {
       OperatorAlertGateway: ({ props }) => ({ props }),
       SpendGateway: ({ props }) => ({ props }),
       ModelGateway: ({ props }) => ({ props }),
+      ArticlePageGateway: ({ props }) => ({ props }),
     },
     waited: [],
     waitUntil(promise) {
@@ -266,6 +269,65 @@ describe("a hosted tenant's run container", () => {
       CYRIS_RUN_DATE: "2026-11-18",
     });
     for (const name of WORKER_URLS) expect(env).not.toHaveProperty(name);
+  });
+
+  it("starts with the internet and no page gateway while the flag is off, as before it existed", async () => {
+    const asked = [];
+    const FLAGS = { getBooleanValue: async (...args) => (asked.push(args), false) };
+    const { object, container, order } = await runObject("bravo", { ...EVERY_BINDING, FLAGS });
+
+    await object.startRun({ period: "morning" });
+
+    expect(asked).toEqual([[RUN_NO_INTERNET_FLAG, false, { tenantId: "bravo" }]]);
+    expect(container.starts.map(({ enableInternet }) => enableInternet)).toEqual([true]);
+    expect(order.map((step) => step.intercept)).not.toContain(PAGES_HOST);
+    expect(container.starts[0].env).not.toHaveProperty("CYRIS_RUN_NO_INTERNET");
+  });
+
+  it("starts with no internet of its own, its pages read through its own page gateway, while the flag is on for its tenant", async () => {
+    const asked = [];
+    const FLAGS = { getBooleanValue: async (key, fallback, context) => (asked.push(context), context.tenantId === "bravo") };
+    const { object, container, order } = await runObject("bravo", { ...EVERY_BINDING, FLAGS });
+
+    await object.startRun({ period: "morning" });
+
+    expect(asked).toEqual([{ tenantId: "bravo" }]);
+    expect(container.starts.map(({ enableInternet }) => enableInternet)).toEqual([false]);
+    expect(order).toEqual([
+      { intercept: DB_HOST, props: { tenant: "bravo" } },
+      { intercept: OPS_HOST, props: { tenant: "bravo" } },
+      { intercept: SPEND_HOST, props: { tenant: "bravo" } },
+      { intercept: MODEL_HOST, props: { tenant: "bravo" } },
+      { intercept: PAGES_HOST, props: { tenant: "bravo" } },
+      "start",
+    ]);
+    expect(container.starts[0].env.CYRIS_RUN_NO_INTERNET).toBe("1");
+  });
+
+  it("asks the flag again at every start, so a flag turned off reaches the next run", async () => {
+    let on = true;
+    const FLAGS = { getBooleanValue: async () => on };
+    const { object, container } = await runObject("bravo", { ...EVERY_BINDING, FLAGS });
+
+    await object.startRun({ period: "morning" });
+    container.running = false;
+    on = false;
+    await object.startRun({ period: "evening" });
+
+    expect(container.starts.map(({ enableInternet }) => enableInternet)).toEqual([false, true]);
+    expect(container.starts[1].env).not.toHaveProperty("CYRIS_RUN_NO_INTERNET");
+  });
+
+  it("starts with the internet when the flag cannot be read", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const FLAGS = { getBooleanValue: async () => { throw new Error("flagship down"); } };
+    const { object, container, order } = await runObject("bravo", { ...EVERY_BINDING, FLAGS });
+
+    await object.startRun({ period: "morning" });
+
+    expect(container.starts.map(({ enableInternet }) => enableInternet)).toEqual([true]);
+    expect(order.map((step) => step.intercept)).not.toContain(PAGES_HOST);
+    vi.restoreAllMocks();
   });
 
   it("registers its model gateway spent while its tenant's month is spent, so no call of its run is keyed", async () => {

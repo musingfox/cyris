@@ -1527,3 +1527,62 @@ async def test_a_hosted_mail_that_cannot_be_stored_fails_soft_and_a_rerun_overwr
     await keep_digest_mail(db, content, "https://a.test/two")
     [mail] = db.query("SELECT text FROM digest_mails").rows
     assert "https://a.test/two" in mail["text"]
+
+
+TEASER_PAGE = "https://a.test/posts/1"
+PAGE_GATEWAY = "http://pages.cyris/t/alpha/page"
+PAGE_HTML = (
+    "<html><body><article><p>"
+    + " ".join(f"Paragraph {i} of the article's own page goes on." for i in range(30))
+    + "</p></article></body></html>"
+)
+
+
+def _teaser_of_a() -> Article:
+    return Article(
+        id=TEASER_PAGE,
+        title="A teaser",
+        url=TEASER_PAGE,
+        content="One sentence.",
+        published_at=datetime(2026, 12, 21, tzinfo=UTC),
+        source_name="A",
+        source_lane=Lane.READ,
+    )
+
+
+async def _pages_read(deps) -> tuple[int, int, str]:
+    """How often the site and the page gateway were asked as `deps` read one teaser both ways, and
+    the text the beside-the-run reader gave it."""
+    async with respx.mock:
+        page = httpx.Response(200, text=PAGE_HTML, headers={"Content-Type": "text/html"})
+        site = respx.get(TEASER_PAGE).mock(return_value=page)
+        gateway = respx.get(PAGE_GATEWAY, params={"url": TEASER_PAGE}).mock(return_value=page)
+        await deps.lengthen_articles([_teaser_of_a()], summarize_snippet_length=1000)
+        async with deps.read_pages([_teaser_of_a()], summarize_snippet_length=1000) as pages:
+            (out,) = await pages([_teaser_of_a()])
+    return site.call_count, gateway.call_count, out.content
+
+
+async def test_a_run_started_with_no_internet_reads_its_pages_through_its_own_page_gateway(
+    hosted_cfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Worker starts it so when the tenant's flag is on (ADR-0118); the site is never asked."""
+    cfg, _ = hosted_cfg
+    monkeypatch.setenv("CYRIS_RUN_NO_INTERNET", "1")
+
+    site, gateway, text = await _pages_read(bootstrap.build_deps(cfg, fetch_pages=True))
+
+    assert (site, gateway) == (0, 2)
+    assert "Paragraph 29" in text
+
+
+async def test_a_run_started_with_the_internet_reads_its_pages_from_their_sites(
+    hosted_cfg, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg, _ = hosted_cfg
+    monkeypatch.delenv("CYRIS_RUN_NO_INTERNET", raising=False)
+
+    site, gateway, text = await _pages_read(bootstrap.build_deps(cfg, fetch_pages=True))
+
+    assert (site, gateway) == (2, 0)
+    assert "Paragraph 29" in text

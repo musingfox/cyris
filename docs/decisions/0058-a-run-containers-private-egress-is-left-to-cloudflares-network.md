@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A run container's egress to a private address is left to Cloudflare's network, with no interception
 
+> Superseded in part by [ADR-0118](0118-a-hosted-runs-container-has-no-internet-of-its-own.md) (2026-12-21): where its flag is on, a hosted run's container starts with no internet, and its article pages are fetched by the Worker.
+
 ## Context and Problem Statement
 
 A hosted run reads each teaser's page (`adapters/fetch/article_page.py`), and the address is a link

@@ -304,6 +304,47 @@ describe("a start with interception and a retry (the hosted run)", () => {
     expect(ctx.container.starts).toEqual([{ env: ENV, enableInternet: true }]);
   });
 
+  it("starts each attempt of a start with the internet that start named, and tells each interception", async () => {
+    const { ctx, order } = held(["start", "port"]);
+    const heard = [];
+    const { lifecycle } = clocked(ctx, order, async (run, options) => {
+      order.push("intercept");
+      heard.push([run, options]);
+    });
+
+    expect(await lifecycle.start(ENV, { id: 7, attempt: 1 }, { enableInternet: false })).toBe(true);
+    // Three attempts: start() refused, then the port refused, then granted.
+    expect(ctx.container.starts).toEqual([
+      { env: ENV, enableInternet: false },
+      { env: ENV, enableInternet: false },
+    ]);
+    expect(heard).toEqual(Array(3).fill([{ id: 7, attempt: 1 }, { enableInternet: false }]));
+  });
+
+  it("starts with the internet when a start names none, and the next start names its own", async () => {
+    const ctx = fakeContext();
+    const heard = [];
+    const lifecycle = new Lifecycle(ctx, 900_000, { intercept: async (run, options) => heard.push(options) });
+
+    await lifecycle.start(ENV);
+    ctx.container.running = false;
+    await lifecycle.start(ENV, undefined, { enableInternet: false });
+
+    expect(ctx.container.starts).toEqual([
+      { env: ENV, enableInternet: true },
+      { env: ENV, enableInternet: false },
+    ]);
+    expect(heard).toEqual([{ enableInternet: true }, { enableInternet: false }]);
+  });
+
+  it("takes a default the object was built with", async () => {
+    const ctx = fakeContext();
+
+    await new Lifecycle(ctx, 900_000, { enableInternet: false }).start(ENV);
+
+    expect(ctx.container.starts).toEqual([{ env: ENV, enableInternet: false }]);
+  });
+
   it("does not start a container whose interception could not be registered", async () => {
     const { ctx, order } = held();
     const { lifecycle } = clocked(ctx, order, async () => {

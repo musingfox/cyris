@@ -31,7 +31,10 @@ export class Lifecycle {
   // given, is awaited with monitor()'s error after a container that exited non-zero or was killed,
   // before `onStop` is told of that stop. `start(env, run)` may name what that start runs: `intercept`
   // hears it before the start, and both stop hooks hear it, as their second argument, with that
-  // start's stop, so a stop heard late is never taken for a later start's.
+  // start's stop, so a stop heard late is never taken for a later start's. `enableInternet` is what
+  // a start that names none starts with; `start(env, run, { enableInternet })` may name its own,
+  // which every attempt of that start, retries included, starts with and `intercept` hears as its
+  // second argument, so a start's interceptions can match the internet it has.
   constructor(
     ctx,
     inactivityTimeoutMs,
@@ -39,6 +42,7 @@ export class Lifecycle {
       deadlineMs = READY_DEADLINE_MS,
       pollMs = POLL_MS,
       intercept = null,
+      enableInternet = true,
       startRetry = null,
       onStop = null,
       logFields = {},
@@ -52,6 +56,7 @@ export class Lifecycle {
     this.deadlineMs = deadlineMs;
     this.pollMs = pollMs;
     this.intercept = intercept;
+    this.enableInternet = enableInternet;
     this.startRetry = startRetry;
     this.onStop = onStop;
     this.logFields = logFields;
@@ -99,20 +104,20 @@ export class Lifecycle {
   // start() throws on a running container, where the Container class skipped
   // it: an hourly tick landing on a manual run must not fail. Concurrent
   // callers share one start, so the second never sees a half-started one.
-  start(env, run) {
-    this.starting ??= this.#start(env, run).finally(() => {
+  start(env, run, { enableInternet = this.enableInternet } = {}) {
+    this.starting ??= this.#start(env, run, enableInternet).finally(() => {
       this.starting = null;
     });
     return this.starting;
   }
 
-  async #start(env, run) {
+  async #start(env, run, enableInternet) {
     if (this.ctx.container.running) return false;
     const began = this.now();
     for (let attempt = 0; ; attempt++) {
       try {
-        if (this.intercept) await this.intercept(run);
-        this.ctx.container.start({ env, enableInternet: true });
+        if (this.intercept) await this.intercept(run, { enableInternet });
+        this.ctx.container.start({ env, enableInternet });
         if (this.startRetry) await this.#granted();
         break;
       } catch (error) {

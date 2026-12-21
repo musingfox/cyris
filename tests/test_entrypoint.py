@@ -189,6 +189,17 @@ class TestRunRoleProbesEgress:
         assert calls == ["python", "cyris run", "cyris promote-sync"]
         assert code == 3
 
+    def test_a_run_with_no_internet_of_its_own_sends_no_probe(
+        self, tmp_path: Path, shell: str
+    ) -> None:
+        # The hosted Worker sets it on a run it starts closed (ADR-0118): its model calls leave
+        # from the Worker, so where the container would leave from decides nothing.
+        env, calls = _stubbed_env(tmp_path, "run", "exit 0", "exit 0")
+        env["CYRIS_RUN_NO_INTERNET"] = "1"
+        result = subprocess.run([shell, str(ENTRYPOINT)], env=env, cwd=tmp_path)
+        assert result.returncode == 0
+        assert _calls(calls) == ["cyris run", "cyris promote-sync"]
+
     def test_ui_role_does_not_probe(self, tmp_path: Path) -> None:
         # `exec` hands the process to the stub, so the ui role records one call.
         _, calls = _run_role(tmp_path, "ui", "exit 0")

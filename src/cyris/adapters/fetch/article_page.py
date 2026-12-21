@@ -10,6 +10,11 @@ here writes it to a store, so the next run reads the feed's text again.
 
 `lengthen_articles` reads every page before it returns. `read_pages` reads them beside the
 run, on a thread of its own, and hands each article out as the run first needs it.
+
+A hosted tenant's run whose container has no internet of its own (ADR-0118) is handed a
+`pages_gateway`: each page is then asked of the hosted Worker, which reads it under the rules a
+feed address is held to and hands back its bytes and the type the site sent. Whether that is a
+page, its encoding, its charset and its size are still judged here, as for a page read directly.
 """
 
 from __future__ import annotations
@@ -58,7 +63,29 @@ MAX_PAGE_BYTES = 5 * 1024 * 1024
 # grade A: the honest name of the fetcher; a site that refuses it leaves the feed text.
 USER_AGENT = "cyris (+https://github.com/musingfox/cyris)"
 
+# The host the hosted Worker intercepts for a tenant's article pages once its run container has no
+# internet of its own. Plain http: the request is answered inside the Workers runtime. `PAGES_HOST`
+# in workers/app/src/hosted_article_pages.js is the same name; tests/test_hosted_config.py holds
+# the two.
+# grade A: a name the run object intercepts, so it is not a setting (ADR-0118).
+PAGES_ORIGIN = "http://pages.cyris"
+
+# Not a setting: what the hosted Worker sets on a tenant's run container it starts with no
+# internet of its own, as it sets CYRIS_RUN_CATCH_UP on a catch-up's, each start for itself
+# (ADR-0118). `NO_INTERNET_ENV` in workers/app/src/hosted_container.js names the same variable;
+# tests/test_hosted_config.py holds the two.
+NO_INTERNET_ENV_VAR = "CYRIS_RUN_NO_INTERNET"
+
+# The gateway's answer to a page its rules refuse; any other answer but 200 is a page it could not
+# read (`ArticlePageGateway` in workers/app/src/hosted_article_pages.js).
+_GATEWAY_REFUSED = 422
+
 _HTML_TYPES = ("text/html", "application/xhtml+xml")
+
+
+def pages_gateway(tenant_id: str) -> str:
+    """Where a tenant's run asks for a page: its own path on the page gateway."""
+    return f"{PAGES_ORIGIN}/t/{tenant_id}/page"
 
 
 class _PageRefusedError(Exception):
@@ -130,16 +157,41 @@ async def _last_hop(client: httpx.AsyncClient, url: str) -> httpx.Response:
     raise _PageRefusedError(f"more than {client.max_redirects} redirects")
 
 
-async def _fetch(client: httpx.AsyncClient, url: str) -> str:
+async def _through_gateway(client: httpx.AsyncClient, gateway: str, url: str) -> httpx.Response:
+    """The streamed page the hosted Worker read at `url` for this run, its body not yet read.
+
+    The Worker follows the redirects, each judged by its rules, so there is none to follow here.
+    """
+    response = await client.send(
+        client.build_request("GET", gateway, params={"url": url}), stream=True
+    )
+    if response.status_code == httpx.codes.OK:
+        return response
+    try:
+        said = (await response.aread())[:200].decode("utf-8", "replace")
+    finally:
+        await response.aclose()
+    if response.status_code == _GATEWAY_REFUSED:
+        raise _PageRefusedError(f"refused by the page gateway: {said}")
+    raise _PageRefusedError(f"not read by the page gateway (HTTP {response.status_code}): {said}")
+
+
+async def _fetch(client: httpx.AsyncClient, url: str, gateway: str | None = None) -> str:
     """The body text of the page at `url`; raises when there is none to read."""
-    markup = await _download(client, url)
+    markup = await _download(client, url, gateway)
     # Off the event loop: a page can be megabytes of markup.
     return await asyncio.to_thread(page_text, markup)
 
 
-async def _download(client: httpx.AsyncClient, url: str) -> str | bytes:
-    """The markup of the page at `url`, not yet extracted; raises when there is none to read."""
-    response = await _last_hop(client, url)
+async def _download(client: httpx.AsyncClient, url: str, gateway: str | None = None) -> str | bytes:
+    """The markup of the page at `url`, not yet extracted; raises when there is none to read.
+
+    Read from `url` itself, or through `gateway`, the hosted Worker's page gateway, when given.
+    """
+    if gateway is None:
+        response = await _last_hop(client, url)
+    else:
+        response = await _through_gateway(client, gateway, url)
     try:
         if not response.is_success:
             # No retry: a 4xx will not change, and a 5xx falls back to the feed text.
@@ -198,12 +250,16 @@ def _page_client() -> httpx.AsyncClient:
 
 
 async def _lengthen_one(
-    client: httpx.AsyncClient, gate: asyncio.Semaphore, article: Article, outcomes: Counter
+    client: httpx.AsyncClient,
+    gate: asyncio.Semaphore,
+    article: Article,
+    outcomes: Counter,
+    gateway: str | None,
 ) -> Article:
     async with gate:
         try:
             async with asyncio.timeout(PAGE_TIMEOUT_SECONDS):
-                text = await _fetch(client, article.url)
+                text = await _fetch(client, article.url, gateway)
         except TimeoutError:
             reason = f"no page within {PAGE_TIMEOUT_SECONDS}s"
         except (httpx.HTTPError, httpx.InvalidURL, ValueError, _PageRefusedError) as e:
@@ -228,12 +284,14 @@ async def lengthen_articles(
     *,
     summarize_snippet_length: int,
     sources: dict[str, SourceConfig],
+    pages_gateway: str | None = None,
 ) -> list[Article]:
     """`articles` in order, each RSS teaser on its page's body where that is longer.
 
     A teaser is an article of an RSS source whose text is shorter than
     `summarize_snippet_length`, the most of it a summary prompt reads. Anything
     else, or a page that fails, is returned as it came: one page never fails the run.
+    `pages_gateway`, when given, is where every page is asked for instead of its own site.
     """
 
     short = [i for i, a in enumerate(articles) if _teaser(a, summarize_snippet_length, sources)]
@@ -244,7 +302,7 @@ async def lengthen_articles(
     outcomes: Counter = Counter()
     async with _page_client() as client:
         lengthened = await asyncio.gather(
-            *(_lengthen_one(client, gate, articles[i], outcomes) for i in short)
+            *(_lengthen_one(client, gate, articles[i], outcomes, pages_gateway) for i in short)
         )
     out = list(articles)
     for i, article in zip(short, lengthened, strict=True):
@@ -280,8 +338,11 @@ class PageWaiter:
     and is that from then on. Satisfies `ArticlePages`.
     """
 
-    def __init__(self, articles: list[Article], teasers: list[Article]) -> None:
+    def __init__(
+        self, articles: list[Article], teasers: list[Article], gateway: str | None = None
+    ) -> None:
         self.error: str | None = None
+        self._gateway = gateway
         self.gave_up = 0
         self.seconds: float | None = None
         self._started = time.monotonic()
@@ -442,7 +503,7 @@ class PageWaiter:
         async with gate:
             try:
                 async with asyncio.timeout(PAGE_TIMEOUT_SECONDS):
-                    markup = await _download(client, article.url)
+                    markup = await _download(client, article.url, self._gateway)
                 # Timed from its turn: the wait for the page before it is not this page's.
                 async with extracting, asyncio.timeout(EXTRACT_TIMEOUT_SECONDS):
                     # Off this loop. A thread timed out runs on beside the next one: it cannot
@@ -478,16 +539,19 @@ async def read_pages(
     *,
     summarize_snippet_length: int,
     sources: dict[str, SourceConfig],
+    pages_gateway: str | None = None,
 ) -> AsyncIterator[PageWaiter]:
     """Read the pages of `articles`' RSS teasers beside the run, in the order handed in.
 
     A teaser is what `lengthen_articles` reads, and the longer of the page's body and the
     feed's text is kept as there. Yields the `PageWaiter` that hands each article out on its
     text for the run. Leaving the context stops the reading at once: what it had not read
-    keeps its feed text.
+    keeps its feed text. `pages_gateway` is `lengthen_articles`'s.
     """
     waiter = PageWaiter(
-        articles, [a for a in articles if _teaser(a, summarize_snippet_length, sources)]
+        articles,
+        [a for a in articles if _teaser(a, summarize_snippet_length, sources)],
+        pages_gateway,
     )
     waiter._start()
     try:
