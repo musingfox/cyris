@@ -88,7 +88,7 @@ every cluster, and that with no preference the clusters keep the model's order.
 ## More Information
 
 * [architecture.md §3](../architecture.md) describes the order the clusters now join.
-* [cold-start-onboarding.md](../milestones/cold-start-onboarding.md) is where this came from:
+* [cold-start-onboarding.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/cold-start-onboarding.md) is where this came from:
   "投票的偏好排序延伸到新聞分群", and its "什麼會推翻這個決定" lists what would reverse it.
 * [ADR-0006](0006-embedding-thresholds-are-per-model-calibrations.md) is why the cosine behind
   the preference is only comparable within one embedding model.

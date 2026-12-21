@@ -40,4 +40,4 @@ today; one registered through the `respx_mock` fixture or a `MockRouter` variabl
 unseen. It also leaves `httpx.MockTransport` fakes out: their handlers record into lists, dicts, fixtures
 and helper classes, and no scan of those shapes is free of false positives. The audit that
 brought the 19 edge-faking files up to the rule is
-`docs/spec/audits/tests-pin-every-outgoing-request-2026-10-08.md`.
+[`docs/spec/audits/tests-pin-every-outgoing-request-2026-10-08.md`](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/spec/audits/tests-pin-every-outgoing-request-2026-10-08.md).

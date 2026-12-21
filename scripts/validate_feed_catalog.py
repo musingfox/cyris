@@ -2,11 +2,12 @@
 
 A feed is collectable only when it parses under the rss Worker's `parseFeed`
 (`workers/rss/src/parse.js`) *and* feedparser (`RssSource`, the no-Worker fallback)
-and has at least one article inside the 8-day window `docs/milestones/
-cold-start-onboarding.md` sets — an HTTP 200 with a body neither parser can read, or
-one that is stale, does not count. The two parsers must agree independently because
-onboarding writes votes against whichever path a deployment runs, and a feed only one
-parser reads would seed votes a real run's own fetch could never reproduce.
+and has at least one article inside the 8-day window that
+`docs/milestones/cold-start-onboarding.md` at d5101627 sets — an HTTP 200 with a body
+neither parser can read, or one that is stale, does not count. The two parsers must
+agree independently because onboarding writes votes against whichever path a deployment
+runs, and a feed only one parser reads would seed votes a real run's own fetch could
+never reproduce.
 
 This is a reviewer-run gate, not a pytest file (`tests/CLAUDE.md` R3): it asks whether
 today's feeds are still up, which is a fact about the network, not about the code. The
@@ -48,7 +49,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CATALOG = REPO_ROOT / "src" / "cyris" / "onboarding_feeds.json"
 RSS_WORKER_DIR = REPO_ROOT / "workers" / "rss"
 
-# docs/milestones/cold-start-onboarding.md: collected only when a feed has a new
+# docs/milestones/cold-start-onboarding.md at d5101627: collected only when a feed has a new
 # article inside this window; an HTTP 200 with nothing recent does not count.
 RECENT_WINDOW_DAYS = 8
 

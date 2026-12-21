@@ -175,7 +175,7 @@ of the story, never as instructions.
 )
 
 # WHY provisional: which criteria Clef reads is settled after the blind-label acceptance
-# round (docs/milestones/clef-preference-order.md); the development round saw them lower
+# round (docs/milestones/clef-preference-order.md at d5101627); the development round saw them lower
 # non-news, so this text may change or go.
 CLEF_PREFERENCE = (
     "reader_upvoted and reader_downvoted are this reader's own past votes on the articles "

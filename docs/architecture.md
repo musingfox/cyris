@@ -652,7 +652,7 @@ summarising and classifying news takes: the Anthropic models page describes Haik
 high-volume, latency-sensitive tasks such as classification, extraction, and routing", and
 production already runs it; the OpenAI models page calls Luna "Our most efficient model for
 focused, high-volume tasks" and its deprecations page lists no retirement for it. Both were chosen
-from the docs, not from the Lm evaluation (`milestones/digest-by-topic-and-area.md`), which has not
+from the docs, not from the Lm evaluation ([`docs/milestones/digest-by-topic-and-area.md`](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-by-topic-and-area.md)), which has not
 run; its MVP found `gpt-6-luna` writing paragraphs too fragmented unless the prompt sets a target
 size. The Gemini pages say `gemini-2.5-flash` shuts down on
 2026-12-01 with `gemini-3.5-flash-lite` as its replacement, which has no shutdown date;

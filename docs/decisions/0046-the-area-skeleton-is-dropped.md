@@ -9,7 +9,7 @@ decision-makers: "the owner"
 ## Context and Problem Statement
 
 Areas were the reader's closed set of topics, introduced by the milestone
-[digest-by-topic-and-area.md](../milestones/digest-by-topic-and-area.md) rather than by an ADR. A
+[digest-by-topic-and-area.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-by-topic-and-area.md) rather than by an ADR. A
 reader kept them on the Areas tab of `/settings`: the active names in order, the model's proposals
 with their counts against a birth threshold, and each source's area. Scoring offered the active
 names to the model, a run stamped each digest item with an area, and the mail, the plain-text mail

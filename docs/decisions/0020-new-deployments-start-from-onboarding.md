@@ -108,7 +108,7 @@ deployment taken from an empty `sources` table through onboarding to a `digest_r
 
 ## More Information
 
-* [cold-start-onboarding.md](../milestones/cold-start-onboarding.md) holds the tester's feedback,
+* [cold-start-onboarding.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/cold-start-onboarding.md) holds the tester's feedback,
   the wizard's design and the list's collection rules; its "什麼會推翻這個決定" lists what would
   reverse this, among them testers whose publishers are missing from the list.
 * [architecture.md §5](../architecture.md) grades the feed list A and describes the empty
