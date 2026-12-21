@@ -832,11 +832,19 @@ def build_deps(
     lengthen_articles = None
     read_pages = None
     if fetch_pages:
+        from cyris.adapters.fetch.article_page import NO_INTERNET_ENV_VAR, pages_gateway
         from cyris.adapters.fetch.article_page import lengthen_articles as _lengthen
         from cyris.adapters.fetch.article_page import read_pages as _read_pages
 
-        lengthen_articles = partial(_lengthen, sources=cfg.sources)
-        read_pages = partial(_read_pages, sources=cfg.sources)
+        # A tenant's run the hosted Worker started with no internet of its own reads its pages
+        # through its page gateway (ADR-0118); every other run reads them from their sites.
+        gateway = (
+            pages_gateway(cfg.app.store.tenant_id)
+            if is_tenant_run(cfg) and os.environ.get(NO_INTERNET_ENV_VAR)
+            else None
+        )
+        lengthen_articles = partial(_lengthen, sources=cfg.sources, pages_gateway=gateway)
+        read_pages = partial(_read_pages, sources=cfg.sources, pages_gateway=gateway)
 
     send_discord_alert_to, send_email_alert = build_alert_senders(cfg)
     keep_digest_mail = None

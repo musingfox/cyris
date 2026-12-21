@@ -848,3 +848,164 @@ async def test_downloaded_pages_waiting_for_extraction_are_at_most_the_concurren
     assert route.call_count == len(urls)
     assert all("Paragraph 11" in a.content for a in out)
     assert backlog <= PAGE_CONCURRENCY
+
+
+# A hosted tenant's run whose container has no internet of its own asks the hosted Worker's page
+# gateway for each page (ADR-0118); respx answers as that gateway does.
+GATEWAY = "http://pages.cyris/t/alpha/page"
+
+
+async def _lengthen_through_gateway(articles: list[Article]) -> list[Article]:
+    return await lengthen_articles(
+        articles, summarize_snippet_length=WINDOW, sources=SOURCES, pages_gateway=GATEWAY
+    )
+
+
+def _gateway_page(
+    url: str, body: bytes | None = None, content_type: str = "text/html"
+) -> httpx.Response:
+    return httpx.Response(
+        200,
+        content=_page().encode() if body is None else body,
+        headers={"Content-Type": content_type, "Content-Location": url},
+    )
+
+
+async def test_through_the_gateway_a_teaser_asks_the_gateway_and_never_the_site() -> None:
+    url = "https://pjwu.test/writing/others-standards/"
+    async with respx.mock:
+        site = respx.get(url).mock(return_value=_html())
+        gateway = respx.get(GATEWAY, params={"url": url}).mock(return_value=_gateway_page(url))
+        (out,) = await _lengthen_through_gateway([_article(url)])
+
+    assert site.call_count == 0
+    assert gateway.call_count == 1
+    assert "Paragraph 11 explains why standards" in out.content
+    assert "Site footer" not in out.content
+
+
+async def test_through_the_gateway_the_page_is_read_beside_the_run_too() -> None:
+    url = "https://pjwu.test/writing/others-standards/"
+    async with respx.mock:
+        site = respx.get(url).mock(return_value=_html())
+        gateway = respx.get(GATEWAY, params={"url": url}).mock(return_value=_gateway_page(url))
+        async with read_pages(
+            [_article(url)], summarize_snippet_length=WINDOW, sources=SOURCES, pages_gateway=GATEWAY
+        ) as pages:
+            (out,) = await pages([_article(url)])
+
+    assert site.call_count == 0
+    assert gateway.call_count == 1
+    assert "Paragraph 11 explains why standards" in out.content
+
+
+async def test_through_the_gateway_the_charset_the_site_named_is_decoded_here() -> None:
+    url = "https://pjwu.test/writing/others-standards/"
+    body = (
+        "<html><body><article><p>"
+        + "標準由他人設定，影響我們選擇的工作。" * 20
+        + "</p></article></body></html>"
+    )
+    async with respx.mock:
+        gateway = respx.get(GATEWAY, params={"url": url}).mock(
+            return_value=_gateway_page(url, body.encode("big5"), "text/html; charset=big5")
+        )
+        (out,) = await _lengthen_through_gateway([_article(url)])
+
+    assert gateway.call_count == 1
+    assert "標準由他人設定" in out.content
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        (httpx.Response(422, json={"refused": "url_host"}), "refused by the page gateway"),
+        (httpx.Response(502, json={"failed": "HTTP 404"}), "not read by the page gateway"),
+        (httpx.Response(502, json={"failed": "no page within 8s"}), "no page within 8s"),
+        (httpx.Response(403, json={"error": "tenant bravo is not this run's"}), "HTTP 403"),
+    ],
+    ids=["refused", "failed", "timed-out", "wiring"],
+)
+async def test_through_the_gateway_a_page_it_refuses_or_cannot_read_keeps_the_feed_text(
+    answer: httpx.Response, reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    url = "https://pjwu.test/writing/others-standards/"
+    async with respx.mock:
+        site = respx.get(url).mock(return_value=_html())
+        gateway = respx.get(GATEWAY, params={"url": url}).mock(return_value=answer)
+        with caplog.at_level(logging.INFO, logger=article_page.__name__):
+            (out,) = await _lengthen_through_gateway([_article(url)])
+
+    assert out.content == TEASER
+    assert site.call_count == 0
+    assert gateway.call_count == 1
+    assert reason in caplog.text
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Content-Type": "application/pdf"},
+        {},
+        {"Content-Type": "text/html", "Content-Encoding": "gzip"},
+    ],
+    ids=["pdf", "no-type", "encoded"],
+)
+async def test_through_the_gateway_a_page_is_still_judged_here(headers: dict) -> None:
+    url = "https://pjwu.test/writing/others-standards/"
+    async with respx.mock:
+        body = _page().encode()
+        if headers.get("Content-Encoding") == "gzip":
+            body = gzip.compress(body)
+        gateway = respx.get(GATEWAY, params={"url": url}).mock(
+            return_value=httpx.Response(200, content=body, headers=headers)
+        )
+        (out,) = await _lengthen_through_gateway([_article(url)])
+
+    assert gateway.call_count == 1
+    assert out.content == TEASER
+
+
+class _CutOff(httpx.AsyncByteStream):
+    """A body the gateway cuts off part-way, past its cap or its deadline."""
+
+    async def __aiter__(self):
+        yield b"<html><body><article><p>"
+        raise httpx.ReadError("the gateway cut the page off")
+
+
+async def test_through_the_gateway_a_page_cut_off_part_way_keeps_the_feed_text() -> None:
+    url = "https://pjwu.test/writing/others-standards/"
+    async with respx.mock:
+        gateway = respx.get(GATEWAY, params={"url": url}).mock(
+            return_value=httpx.Response(
+                200,
+                stream=_CutOff(),
+                headers={"Content-Type": "text/html", "Content-Location": url},
+            )
+        )
+        (out,) = await _lengthen_through_gateway([_article(url)])
+
+    assert gateway.call_count == 1
+    assert out.content == TEASER
+
+
+async def test_through_the_gateway_the_cap_still_counts_the_bytes(monkeypatch) -> None:
+    monkeypatch.setattr(article_page, "MAX_PAGE_BYTES", 1024)
+    url = "https://pjwu.test/writing/others-standards/"
+    async with respx.mock:
+        gateway = respx.get(GATEWAY, params={"url": url}).mock(return_value=_gateway_page(url))
+        (out,) = await _lengthen_through_gateway([_article(url)])
+
+    assert gateway.call_count == 1
+    assert out.content == TEASER
+
+
+async def test_through_the_gateway_an_address_never_read_is_never_asked() -> None:
+    async with respx.mock:
+        gateway = respx.get(GATEWAY).mock(return_value=_gateway_page("x"))
+        await _lengthen_through_gateway(
+            [_article("http://127.0.0.1/admin"), _article("https://pjwu.test/a#one")]
+        )
+
+    assert gateway.call_count == 0
