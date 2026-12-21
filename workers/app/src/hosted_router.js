@@ -15,6 +15,9 @@
 // No workerd-only imports: vitest runs this under Node.
 //
 // On the operator host:
+//   GET  /hosted/build                                      the commit this Worker was deployed from, whether the
+//                                                           registry answers, and how many tenants it holds, for
+//                                                           the release's check after a deploy (ADR-0119)
 //   GET  /hosted/spend[?month=YYYY-MM]                      every tenant's AI spend in a UTC month
 //   GET  /hosted/dashboard                                  a read-only page of every tenant, the pending
 //                                                           invitations, the waitlist and the Worker's traffic (hosted_dashboard.js)
@@ -122,7 +125,7 @@ import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
 import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
 import { MONTH } from "./ai_budget.js";
 import { READER_HOST } from "./hosted_hosts.js";
-import { RUN_PERIODS, accessRefusal, dayIn, refuseRunDate } from "./router.js";
+import { HOSTED_GIT_SHA, RUN_PERIODS, accessRefusal, dayIn, refuseRunDate } from "./router.js";
 import { ACTIVE, DELETED, PENDING_DELETION } from "./tenant_status.js";
 
 const ACTIONS = [
@@ -404,7 +407,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
   }
 }
 
-// `deps`: accessKeys, as router.js takes them; `recordAccess(access)`, which writes the audit
+// `deps`: accessKeys, as router.js takes them; `tenantCount()`, how many tenants the registry holds
+// that are not deleted, which throws when the registry cannot be read; `recordAccess(access)`, which writes the audit
 // log's record and answers `{recorded}` or `{refused}`, and `audit(tenant)`, its records for that
 // tenant (tenant_registry.js); and per tenant, `register(tenant, status)`,
 // which answers `{tenant}` or `{refused}`, `tenant(tenant)`, its registry row or null,
@@ -515,6 +519,22 @@ async function readerRoute(request, url, env, deps) {
   return undefined;
 }
 
+const BUILD_PATH = "/hosted/build";
+
+// `/hosted/build`'s answer, these three fields alone: the deployed commit or null, and the registry's
+// count of tenants not deleted, or that it could not be read, as just after a deploy, when the
+// registry's object restarts on the new code. That is answered, not thrown: it is what the check
+// asks about.
+async function build(env, deps) {
+  const git_sha = env[HOSTED_GIT_SHA] || null;
+  try {
+    return { git_sha, registry_reached: true, tenants: await deps.tenantCount() };
+  } catch (error) {
+    console.error("build: the registry was not reached:", String(error?.message ?? error));
+    return { git_sha, registry_reached: false, tenants: null };
+  }
+}
+
 // An operator's route on the operator host: the Access JWT, and only it, of an identity the
 // operator list names (hosted_operators.js), though Access covers the whole host. Access lets in
 // whoever its application admits; a reader put there by mistake would otherwise hold the
@@ -536,6 +556,14 @@ async function operatorRoute(request, url, env, deps) {
   const tenantAudited = auditedTenant(url);
   if (tenantAudited !== undefined && !(await recordAccess(request, url, identity, tenantAudited, deps))) {
     return json({ error: "the access could not be recorded, so it was not made" }, 503);
+  }
+
+  // What the release's check asks once a deploy is done (ADR-0119): the commit, and whether the
+  // registry answers, with a count of its tenants and nothing of any one of them. The audit log does
+  // not record it, since it reads no tenant's data (`auditedTenant`).
+  if (url.pathname === BUILD_PATH) {
+    if (request.method !== "GET") return json({ error: "build takes GET" }, 405);
+    return json(await build(env, deps));
   }
 
   // Every tenant's AI spend in one UTC month, this one unless named (ADR-0038): the one operator

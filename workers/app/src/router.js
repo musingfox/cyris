@@ -80,6 +80,12 @@ export const HOSTED_ISSUE_MAIL_FROM_NAME = "CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME";
 // `name` is the twin of (ADR-0082).
 export const HOSTED_WORKER_NAME = "CYRIS_HOSTED_WORKER_NAME";
 
+// grade B: Worker-only, the hosted Worker's (hosted_router.js); the full sha of the commit it was
+// deployed from, which the release's hosted job passes with --var and reads back at GET
+// /hosted/build once the deploy is done. A deploy without it, `wrangler dev` included, answers null
+// there (ADR-0119).
+export const HOSTED_GIT_SHA = "CYRIS_HOSTED_GIT_SHA";
+
 // grade B: Worker-only; "true" puts the archive behind the Access sign-in, unset is a public
 // archive.
 const privateArchive = (env) => String(env.CYRIS_PRIVATE_ARCHIVE) === "true";
