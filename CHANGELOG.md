@@ -173,8 +173,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   usually takes a few minutes and the page may be closed. Only to a tenant whose issues are mailed,
   it adds that an email will tell them when the issue is ready. `GET /api/onboarding/first-issue`
   answers `mail` by the mail sender's own check.
-- "Release container image" can also deploy the hosted Worker (`hosted`) and publish a public image
-  and a GitHub Release (`publish`). Both deploys wait for approval in the `production` environment
+- "Release container image" can also deploy the hosted Worker (`hosted`) and create a GitHub Release
+  (`publish`). Both deploys wait for approval in the `production` environment
   (ADR-0095).
 - Merging to `main` no longer releases or deploys. Start "Release container image" by hand to put
   `main` live, or publish an image only with `deploy` unticked (ADR-0094).
@@ -619,6 +619,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
+- The release workflow's `publish` choice no longer builds or pushes `ghcr.io/<repository>` images; it
+  tags the version in `pyproject.toml` and creates its GitHub Release (ADR-0120). No install pulled the
+  image: local installs and the Cloudflare edition build their own.
 - The Interest map is off on every edition until it is finished: `/interest` and a hosted
   tenant's `/t/<tenant>/interest` answer 404, and no archive links it. A hosted tenant's next run
   deletes the map an earlier run stored. An archive already published keeps its Interest link

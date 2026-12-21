@@ -374,7 +374,18 @@ def test_release_workflow_publishes_only_the_checked_head_and_only_when_ticked()
     assert not _truthy(_github_expression(job["if"], _guarded(ticked, current="false")))
     assert not _truthy(_github_expression(job["if"], _guarded(_dispatch(True))))
     steps = [step.get("id") for step in job["steps"] if "id" in step]
-    assert steps == ["claim", "push", "github_release"]
+    assert steps == ["claim", "github_release"]
+
+
+def test_release_workflow_publish_pushes_no_image() -> None:
+    """No install pulls a public image (ADR-0120): the publish job builds, logs in to and
+    pushes nothing, and its token cannot write packages."""
+    job = _release_workflow()["jobs"]["publish"]
+    assert "packages" not in job["permissions"]
+    for step in job["steps"]:
+        text = yaml.dump(step)
+        assert "docker" not in text
+        assert "ghcr.io" not in text
 
 
 def test_release_workflow_deploys_only_while_its_commit_is_the_head_of_its_ref() -> None:
