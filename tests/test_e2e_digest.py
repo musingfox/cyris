@@ -348,6 +348,7 @@ EXPECTED_ROUTES = {
     # Every RSS article is shorter than the summarize window, so each one's page is asked.
     "article_page": len(ARTICLES),
     "feed_xml": 0,
+    "web_page": 0,
 }
 
 # Derived from the code paths of one first publish, in the order they run:
