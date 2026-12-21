@@ -304,7 +304,11 @@ After the holds a run reads each **teaser's page** (`adapters/fetch/article_page
 only; the page's text is never stored, and scoring, which started on the feed's text, never sees
 it. A link with a `#fragment` is not read: it points into a page of many items, so the feed's text
 stays. Which addresses it refuses, and why it resolves no name:
-[ADR-0053](decisions/0053-a-teasers-page-read-does-not-resolve-names.md).
+[ADR-0053](decisions/0053-a-teasers-page-read-does-not-resolve-names.md). A hosted tenant's run that
+the Worker started with no internet of its own asks the Worker's page gateway for each page instead
+(`workers/app/src/hosted_article_pages.js`), which holds every hop to a feed address's rules and
+hands back the page's bytes; whether they are a page, and their charset, are still judged in the run
+([ADR-0118](decisions/0118-a-hosted-runs-container-has-no-internet-of-its-own.md)).
 
 **The pages are read beside the filter, and each article has one text for the run.**
 `Deps.read_pages` starts reading the pages in the filter's order (`digest_pipeline.filter_order`)
@@ -848,7 +852,8 @@ can read this stream later without changing what writes it. Every hosted tenant'
 tenant, since all of them share one stream (ADR-0035). The `run` role prints one `egress_probe`
 line before every tick because placement moves between runs: from 2026-09-08 every Gemini call
 from the Container was refused by location while the same key answered from the Worker, and this
-line is how a later run shows `[containers.constraints]` held.
+line is how a later run shows `[containers.constraints]` held. A hosted run started with no internet
+of its own prints none: its model calls leave from the Worker (ADR-0118).
 
 **Publishing is Pages direct upload over REST, and every deploy is a full snapshot**
 (`adapters/output/pages_deploy.py`, [ADR-0004](decisions/0004-publish-over-pages-rest-without-r2.md)).
@@ -1009,7 +1014,11 @@ links these URLs (`ReaderSiteLinks` in `adapters/output/hosted_pages.py`, the UR
 sides to one shape. A run container holds no credential, no model key or
 Cloudflare token among them: it reaches its own tenant's object, the operator's alert webhook, its
 spend ledger and its model and embedder only through gateways its run object binds to that tenant
-(ADR-0028, ADR-0035, ADR-0038, ADR-0055). The model gateway (`workers/app/src/hosted_model.js`)
+(ADR-0028, ADR-0035, ADR-0038, ADR-0055). Where the Flagship flag `run-no-internet` is on for its
+tenant, the run object also binds a page gateway (`workers/app/src/hosted_article_pages.js`) and
+starts the container with no internet of its own, so these gateways are all it reaches; with the flag
+off it reaches article pages and the egress probe's address directly
+([ADR-0118](decisions/0118-a-hosted-runs-container-has-no-internet-of-its-own.md)). The model gateway (`workers/app/src/hosted_model.js`)
 sends each call to Anthropic's or Cloudflare's own API with the Worker's key, for the policy's model
 alone, follows no redirect, and answers every call 402 when the tenant's month was already spent as
 the run started; a run is not started without the model's key. When the operator names an AI Gateway,

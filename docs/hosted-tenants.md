@@ -191,7 +191,11 @@ These hold whatever a step below does; the code named with each is where it is e
   answering only that tenant's path (`TenantDbGateway` in `workers/app/src/tenant_db.js`,
   `OperatorAlertGateway` in `workers/app/src/hosted_alerts.js`, `SpendGateway` in `workers/app/src/hosted_spend.js`,
   `ModelGateway` in `workers/app/src/hosted_model.js`; ADR-0028, ADR-0035, ADR-0038, ADR-0055). A
-  run that cannot read its month may spend, and is still charged.
+  run that cannot read its month may spend, and is still charged. With the flag `run-no-internet`
+  on for its tenant (*Feature flags*), the container starts with no internet of its own and reads
+  its article pages through a fifth gateway, `ArticlePageGateway` in
+  `workers/app/src/hosted_article_pages.js`, which holds every hop to a feed address's rules and
+  caps the page; with it off the container reads them, and sends the egress probe, itself (ADR-0118).
 - **The model gateway adds your key and sends a call nowhere else.** It answers a tenant's
   Messages call and its Workers AI embedding batch alone, sends each to Anthropic's or Cloudflare's
   own API with the Worker's key in headers it builds itself, for the policy's model alone, and
@@ -499,6 +503,10 @@ Some features reach some readers before others. Each is a flag in a Cloudflare F
 rules you set in the dashboard, so who sees a feature changes with no deploy
 ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
 The first, `claude-login`, decides who is drawn the Claude button and the Settings link field.
+The second, `run-no-internet`, decides whose runs start with no internet of its own, their article
+pages read by the Worker (ADR-0118); it is asked as each run starts, with `tenantId` alone, so its
+rule names tenant ids. Make it as the first, a boolean, default off, with no rule but the tenants you
+move to it; without it every run starts as before.
 Flagship's docs are <https://developers.cloudflare.com/flagship/>.
 
 **Make the app and the flag before the deploy that ships this, or the testers lose the button.**
@@ -537,7 +545,7 @@ draws the Claude button to no one.
    slower answer leaves the button hidden.
 
 What the Worker sends Flagship is `preview` (whether the browser holds the preview cookie) and, on
-a signed-in request, `tenantId`: never an address, a subject or an IP, so put none in a rule. An
+a signed-in request or as a tenant's run starts, `tenantId`: never an address, a subject or an IP, so put none in a rule. An
 email in a rule would be a store of a reader's data in the dashboard, outside a tenant's deletion
 and the registry's backup. **Where tenant rules apply:** the sign-in pages (`/login`,
 `/login/confirm`, the provider callback and the 405 pages) never have a session, and the Worker adds
@@ -824,7 +832,8 @@ Stop it with Ctrl-C. The containers' own output is in Workers Logs (Workers & Pa
 `cyris-hosted` > Logs, *label unverified*). The queue logs `run queued`, `run started`,
 `run done`, `run failed`, `run lost` and `run queued again` lines, each with the tenant, the
 period and the date. Every line a tenant's container writes starts with
-`tenant=<tenant> `, and the egress probe's JSON line has a `tenant` field. Search for
+`tenant=<tenant> `, and the egress probe's JSON line has a `tenant` field; a run started with no
+internet of its own sends no probe. Search for
 `tenant=alpha` to read one tenant's run. Each alert the Worker forwards leaves an `operator alert
 sent` line, or `operator alert not sent` with its reason, naming the tenant.
 
