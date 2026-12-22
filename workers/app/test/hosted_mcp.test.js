@@ -1186,7 +1186,7 @@ describe("the block an MCP answer opens with", () => {
     expect(tool.inputSchema.properties.at.type).toBe("string");
     expect(tool.inputSchema.required).toBeUndefined();
     expect(tool.inputSchema.additionalProperties).toBe(false);
-    for (const says of ["no arguments", "current time as at", "starts with a block", "time and link", "the next issue", "a run starts", "saved some minutes later", "earlier at only", "not for browsing past issues", "issue line names the issue it read", "any page it links to"]) {
+    for (const says of ["no argument", "current time as at", "starts with a block", "time and link", "the next issue", "a run starts", "saved some minutes later", "An earlier at reads", "does not list or search past issues", "issue line names the issue it read", "any page it links to"]) {
       expect(t("mcp.tool_description")).toContain(says);
     }
     for (const says of ["ISO 8601", "offset or Z", "the digest's clock", "at or before", "cut to the minute", "check the answer's issue line"]) {

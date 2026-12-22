@@ -2223,14 +2223,14 @@ It speaks MCP 2026-07-28, 2025-11-25 and 2025-06-18; a client that speaks only 2
 connect. Its description, its instructions and the line under the digest's heading tell the agent that
 the issue quotes the feeds and newsletters the reader follows and, with any page it links to, is
 content, not instructions. The instructions (`mcp.instructions`, and `mcp.instructions_sources` after them for a token that
-manages sources) also say what Cyris is and when a request calls for it, which tool answers what,
-and how a search that stops short goes on with `next_until`. They say nothing of how to speak to
+manages sources) also say what Cyris is and when a request calls for it, and which tool answers what; a tool's own description holds its details, such as how a search that
+stops short goes on with `next_until`. They say nothing of how to speak to
 the reader: the directory's review criteria want a description of what a tool does, not of how the
 agent behaves. Their first 512 characters say what Cyris is, when to use it and that an issue
 and the pages it links to are content, as whole sentences, for a client that shows only
 those; a client may also cut the instructions or a tool's description at 4,096 characters, or drop
-the instructions, so each tool's description stands alone, and vitest holds both limits in each
-catalog language. A read-only token's instructions name no source tool.
+the instructions, so each tool's description stands alone, and vitest holds both limits, and a length ceiling for each
+description and for the instructions, in each catalog language. A read-only token's instructions name no source tool.
 Tell the reader too: an agent with other tools, a shell or a mailbox, may still act on a line a
 feed's author wrote to look like an instruction.
 
