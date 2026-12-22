@@ -198,7 +198,7 @@ async def test_evaluate_feed_drops_a_feed_with_nothing_recent() -> None:
 async def test_evaluate_feed_drops_a_feed_only_one_parser_can_date() -> None:
     """A date format one parser reads and the other doesn't is still a drop.
 
-    docs/milestones/cold-start-onboarding.md: ETtoday and 遠見's date format beat
+    docs/milestones/cold-start-onboarding.md at d5101627: ETtoday and 遠見's date format beat
     feedparser (`rss_source.py:97-100`) though an HTTP GET answers 200; this is that
     shape, built rather than fetched, so the check runs with no network at all.
     """

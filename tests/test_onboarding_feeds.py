@@ -1,6 +1,6 @@
 """The onboarding feed catalog: every entry reads as a `SourceConfig`.
 
-docs/milestones/cold-start-onboarding.md sets the shape this file holds the catalog to:
+docs/milestones/cold-start-onboarding.md at d5101627 sets the shape this file holds the catalog to:
 a `SourceConfig` per entry, `lane: skim`, at least one tag each, and both a 繁中 and an
 English entry so onboarding has something to offer either reader. The list's own `topics`
 table groups the entries: each entry names one or two of its ids, each topic holds at least

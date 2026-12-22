@@ -293,7 +293,7 @@ rss and newsletter are used only when both the URL and `CYRIS_WORKER_TOKEN` are 
 promote with a URL but no vote token has every vote refused, and with no sync token the run's pull is refused.
 
 **rss comes after the app's first boot.** It reads its feed list from the app's D1
-`sources` table and creates only its own `articles` table. Deployed against a D1 the
+`sources` table and creates only its buffer's tables (`articles`, `feed_health`), never `sources`. Deployed against a D1 the
 app has not reached yet, every poll fails with `could not read sources from D1: … no
 such table`; with the table present but empty it logs `sources table is empty`.
 
@@ -376,7 +376,7 @@ The button clones the repository into your GitHub account and deploys it with Wo
 Builds, asking for each secret in `.env.example`. Cloudflare's button documentation
 does not mention Containers, and nobody has yet deployed this repository by button, so
 treat it as unverified; the manual steps above are the supported path. If you try it,
-upgrade to Workers Paid first, do steps 1 to 3 before pressing it, fill only the five
+upgrade to Workers Paid first, do steps 1 to 3 before pressing it, fill only the six
 required secrets, and continue from step 6. In a fork, change the URL in the button to
 your own repository.
 

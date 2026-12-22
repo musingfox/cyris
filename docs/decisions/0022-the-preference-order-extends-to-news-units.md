@@ -8,7 +8,7 @@ decision-makers: ""
 > has three layers](0023-votes-go-on-topics-and-the-digest-has-three-layers.md) (2026-10-29). The
 > vote on each unit and the unit order below are replaced by a vote on a topic. The code still
 > runs this ADR until the tickets in
-> [digest-pebble-sand-water.md](../milestones/digest-pebble-sand-water.md) replace it.
+> [digest-pebble-sand-water.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-pebble-sand-water.md) replace it.
 
 # The preference order extends to news units
 
@@ -16,7 +16,7 @@ decision-makers: ""
 
 [ADR-0019](0019-the-preference-order-extends-to-news-clusters.md) ordered the news clusters by
 their best member's preference before the issue cap, so a reader's votes could save a cluster.
-Stage L4 of [digest-by-topic-and-area.md](../milestones/digest-by-topic-and-area.md) replaces the
+Stage L4 of [digest-by-topic-and-area.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-by-topic-and-area.md) replaces the
 shape it ordered. The news lane no longer reaches the page as clusters plus one-line headline rows.
 Every cluster and every filter-kept headline becomes a *unit*. Headlines the clusterer left alone
 are grouped by title cosine (`group_by_cosine`, `domain/news_units.py`). Each area's units are

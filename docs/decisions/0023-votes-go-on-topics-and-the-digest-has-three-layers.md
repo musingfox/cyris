@@ -22,7 +22,7 @@ had to open each article to vote, and the page read as too complex
 (a planning note outside this repo).
 [ADR-0022](0022-the-preference-order-extends-to-news-units.md) put that vote on each news unit and
 ordered the units by their best member's preference inside an area skeleton
-([digest-by-topic-and-area.md](../milestones/digest-by-topic-and-area.md), L1, L3, L4).
+([digest-by-topic-and-area.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-by-topic-and-area.md), L1, L3, L4).
 
 The owner redesigned the digest on 2026-10-28 and 2026-10-29. Cyris is the reader's editor: it
 selects and explains, and does not analyse. The page does not show where an item came from;
@@ -30,7 +30,7 @@ sources are folded away until the reader cares. A reader votes on a *topic*, not
 an article, and caring about one topic (Taiwan's election) must not turn into caring about its
 kind (the Paris protests). The design, its open questions and every experiment are in planning notes
 outside this repo (the 2026-10-29 version); the
-plan is [digest-pebble-sand-water.md](../milestones/digest-pebble-sand-water.md). The repo base
+plan is [digest-pebble-sand-water.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-pebble-sand-water.md). The repo base
 for all of it is `9a7fa61b`.
 
 What has to be decided is the unit a vote lands on, how a vote turns into an order, and what
@@ -255,7 +255,7 @@ the layer rule and the order arrive with planning tickets outside this repo.
 ## More Information
 
 * Supersedes [ADR-0022](0022-the-preference-order-extends-to-news-units.md).
-* The plan and its tickets: [digest-pebble-sand-water.md](../milestones/digest-pebble-sand-water.md).
+* The plan and its tickets: [digest-pebble-sand-water.md](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-pebble-sand-water.md).
 * The design, its open questions and the folder of experiments: planning notes outside
   this repo (2026-10-29 version).
 * [ADR-0017](0017-suppression-is-a-relative-outlier-with-a-reason-and-a-clock.md) is the intake

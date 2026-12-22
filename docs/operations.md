@@ -39,8 +39,8 @@ The deploy lands whatever the hour, a publish hour included. Two workflows do it
   skips the build and push for a commit it has already published, because the image
   is not reproducible. If the registry still answers the previous `:release` after a
   minute, the run ends with a warning and records the digest anyway; nothing deploys
-  from `:release`. It runs only when started by hand (`workflow_dispatch`). When the release succeeds, its second job, `deploy`, runs
-  `deploy.yml` on the same commit. A run
+  from `:release`. It runs only when started by hand (`workflow_dispatch`). When the release succeeds and the `current` job finds its commit still
+  the head, the `deploy` job runs `deploy.yml` on the same commit. A run
   gets that job unless its `deploy` box is unticked, which publishes the image without
   deploying it. A red check stops the release, so the deploy never runs.
 - `.github/workflows/deploy.yml` ("Deploy the container Worker") deploys an image that
@@ -94,6 +94,7 @@ repository anyone can read a run's log, and GitHub masks secrets there but print
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | Your account id |
 | Secret | `CLOUDFLARE_CONTAINERS_TOKEN` | An API token with Workers Scripts → Edit plus the Containers edit permission |
 | Secret | `CYRIS_DEPLOYMENT_URL` | The app Worker's `workers.dev` URL, for the deploy's check that production serves the new image |
+| Secret | `CLOUDFLARE_HOSTED_TOKEN` | The API token the `hosted` job deploys `cyris-hosted` with |
 | Secret | `CYRIS_ACCESS_CLIENT_ID` | The Client ID of an Access service token; the deploy's `verify` step sends it as `CF-Access-Client-Id` |
 | Secret | `CYRIS_ACCESS_CLIENT_SECRET` | The Client Secret of the same service token, sent as `CF-Access-Client-Secret` |
 | Secret | `CYRIS_HOSTED_ACCESS_CLIENT_ID` | The Client ID of a service token the hosted operator host's Access application admits and `CYRIS_HOSTED_OPERATORS` lists; the `hosted` job's `verify` step sends it to `/hosted/build` |
@@ -109,14 +110,16 @@ repository anyone can read a run's log, and GitHub masks secrets there but print
 The `hosted` job's `verify` step (`scripts/verify-hosted-deploy.sh`) asks the hosted Worker the
 same way: the operator host's `/hosted/build` must name the commit, with the registry reached and at
 least one tenant, and the reader host's `/login` must answer 200. It asks six times, 15 seconds
-apart, and nothing is rolled back when it fails. When it is red, read its last line, which names
-what failed:
+apart, and nothing is rolled back when it fails. When it is red, read the indented lines under
+`production does not answer as the deployed commit`, each naming one check that failed, and the
+last `attempt` line above them, which gives `/hosted/build`'s HTTP status:
 
 - Another commit: a deploy started after this one may have won; check
   `cf workers deployments list --script-name cyris-hosted` from `workers/`, then release `main`'s head again.
 - 302, 401 or 403: the check's service token, not the deploy. Fix
   `CYRIS_HOSTED_ACCESS_CLIENT_ID`/`SECRET` or add the Client ID to `CYRIS_HOSTED_OPERATORS`
-  (docs/hosted-tenants.md, step 3), then release `main`'s head again with
+  (docs/hosted-tenants.md, step 3). A 403 can also be the Worker's own refusal: check its
+  `CYRIS_ACCESS_TEAM_DOMAIN` and `CYRIS_ACCESS_AUD`, as the step's message says. Then release `main`'s head again with
   `-f hosted=true -f deploy=false`. Re-running only the failed `hosted` job skips it, as it does
   `deploy`.
 - No tenant or the registry not reached: the deploy is live; look at the Worker's logs before

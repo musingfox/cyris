@@ -386,7 +386,8 @@ Discord and, when a recipient is set, by mail. **A lost notification does not fa
 `run_summary` records each channel's outcome. A hosted run sends no notification itself: it lays
 its issue's mail out with the same code, without the run's cost, and stores it in the tenant's own
 database, and the hosted Worker mails it to the tenant's members once the run is recorded done,
-once for each issue (ADR-0099); the container holds nothing that sends and names no recipient
+once for each issue (ADR-0099), for the issue mail's pilot tenant alone
+(`CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`; unset, no tenant is mailed); the container holds nothing that sends and names no recipient
 ([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). **An issue whose publish failed is not digested
 again**: every non-dry run first publishes each stored issue the site lacks, which is also how a
 restored hosted tenant gets back the older pages its export left out (ADR-0066). A run stores its
@@ -436,7 +437,7 @@ home nobody added.
   its pages, RSS buffer, votes, newsletter queue, reading record (`reading_views`; it lives and
   dies with the tenant, and apart from the tenant's own backup only the de-identified daily copy below leaves it,
   [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)) and issue
-  mail (`digest_mails`, which the run writes and the hosted Worker mails,
+  mail (`digest_mails`, which the run writes and the hosted Worker mails to the pilot tenant alone,
   [ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)).
 - `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
   exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
@@ -598,7 +599,8 @@ No table here lists the settings; each grade's own home is the list.
   their home is the `production` environment's secrets for the release workflow, under the same
   names, and `.env.hosted` keeps only the operator host, which `scripts/hosted.sh` calls. Each deploy renders the route and the buckets
   into a gitignored `wrangler.hosted.deploy.toml` with `scripts/render-hosted-config.sh`, and
-  passes the operator host and the pilot tenant with wrangler's `--var`. The Flagship app's id is
+  passes the operator host, the pilot tenant and the deployed commit (`CYRIS_HOSTED_GIT_SHA`, which
+  `/hosted/build` answers, ADR-0119) with wrangler's `--var`. The Flagship app's id is
   one more, optional: the render makes the template's commented `[[flagship]]` block the `FLAGS`
   binding only when it is set (ADR-0109).
 - **C**: `SECRETS` in `workers/app/src/index.js` and `.env.example`, which
@@ -652,7 +654,7 @@ summarising and classifying news takes: the Anthropic models page describes Haik
 high-volume, latency-sensitive tasks such as classification, extraction, and routing", and
 production already runs it; the OpenAI models page calls Luna "Our most efficient model for
 focused, high-volume tasks" and its deprecations page lists no retirement for it. Both were chosen
-from the docs, not from the Lm evaluation (`milestones/digest-by-topic-and-area.md`), which has not
+from the docs, not from the Lm evaluation ([`docs/milestones/digest-by-topic-and-area.md`](https://github.com/musingfox/cyris/blob/d5101627c2e2fc36c06adea8cc83c1c78ecc26c6/docs/milestones/digest-by-topic-and-area.md)), which has not
 run; its MVP found `gpt-6-luna` writing paragraphs too fragmented unless the prompt sets a target
 size. The Gemini pages say `gemini-2.5-flash` shuts down on
 2026-12-01 with `gemini-3.5-flash-lite` as its replacement, which has no shutdown date;
@@ -663,7 +665,8 @@ size. The Gemini pages say `gemini-2.5-flash` shuts down on
 not the model. It was in the catalog when measured on 2026-09-21: the gateway answered 402 for a
 missing key, where a model it lacks answers 404.
 
-**`openai` defaults to `low` reasoning effort, the other providers to none.** Every cyris call is
+**`openai` defaults to `low` reasoning effort and the `workers_ai` client is fixed at `low`; the
+other providers send none.** Every cyris call is
 extract-and-summarise rather than a problem to solve, so reasoning is overhead. On Workers AI,
 leaving it unbounded was not merely wasteful: gpt-oss-120b spent a whole output budget thinking
 and returned an empty message. `gemini`, `ai_gateway` and `anthropic` send nothing, which is what
@@ -1037,7 +1040,8 @@ own headers still gets in. Behind the app Worker the check is off, because
 `CYRIS_BEHIND_APP_WORKER` says so and only the Worker's code sets it; a deployment that sets
 nothing keeps the check. The Worker takes it over: the self-hosted app Worker refuses a write (any method
 but GET, HEAD and OPTIONS) to a protected path whose `Origin` or `Sec-Fetch-Site` names another
-site (`crossSite` in `router.js`, the helper the hosted Worker uses, ADR-0040 D5), so a request
+site (`crossSite` in `workers/app/src/cross_site.js`, which `router.js` and the hosted Worker share,
+ADR-0040 D5), so a request
 with neither, such as curl with a service token, still passes.
 
 **A local server stands in for the Worker.** Where no app Worker is in front, `cyris triage-ui`

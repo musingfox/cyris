@@ -159,7 +159,8 @@ two values are `[newsletter] worker_url` in `cyris.toml` and `CYRIS_WORKER_TOKEN
    yourself with `type: newsletter` and `email_match`. On Cloudflare the source list
    is D1: add it on `/settings` → Sources, or put it in `sources.yaml` and run
    `cyris sources push` (editing `sources.yaml` alone does nothing there). A local
-   install reads `sources.yaml` directly.
+   install adds it on `/settings` → Sources: no run reads `sources.yaml`, and
+   `cyris sources push` writes only to Cloudflare D1.
    ```yaml
    - name: "Example Newsletter"
      type: newsletter

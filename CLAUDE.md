@@ -48,7 +48,7 @@ Read `docs/architecture.md` for direction before a non-trivial change. It is a c
 
 Two more doc rules:
 
-- A doc section names the paths it covers. When a diff touches those paths, `scripts/check.sh` prints a reminder; update the section if its direction changed. The reminder never fails the gate.
+- A `docs/architecture.md` section names the paths it covers in a `covers:` comment. When a diff touches those paths, `scripts/check.sh` prints a reminder; update the section if its direction changed. The reminder never fails the gate.
 - **A decision whose reason needs recording gets an ADR** in `docs/decisions/`, in the MADR
   format `docs/decisions/0000-use-madr.md` sets out.
 

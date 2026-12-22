@@ -1709,7 +1709,7 @@ function planIssue(data, retry) {
 // Vote similarity, without which no vote changes an issue, is turned on once
 // there is a source to build from, whether or not a card was voted on: the votes
 // cast on the issues to come count only with it on. It is not the reader's
-// choice (docs/milestones/cold-start-onboarding.md), so no Skip keeps it off,
+// choice (docs/milestones/cold-start-onboarding.md at d5101627), so no Skip keeps it off,
 // and a refusal leaves Start in reach. A refused save is tried again by the
 // next visit or Start.
 let voteSimilarity = null;
