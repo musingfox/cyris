@@ -666,7 +666,7 @@
   "mcp.param_query": {"text": "要找的字詞，最多 {$max} 個字元。文章的標題、來源、它在那一期的摘要，或它所屬主題的標題或說明包含每一個字詞就算符合，不分大小寫。", "source": "The words to look for, up to {$max} characters. An article matches when every word is in its title, its source, its summary in the issue, or the heading or line of the topic it is under, in any case."},
   "mcp.param_since": {"text": "要搜尋的最早一期日期，YYYY-MM-DD。不填就從第一期開始搜尋。", "source": "The earliest issue date to search, YYYY-MM-DD. Leave it out to search from the first issue."},
   "mcp.param_until": {"text": "要搜尋的最晚一期日期，YYYY-MM-DD。不填就搜尋到最新一期。回答沒搜完時，把它的 next_until 填在這裡，並用同樣的 query 和 since，就能接著搜尋更早的期別，不會重複。", "source": "The latest issue date to search, YYYY-MM-DD. Leave it out to search to the newest issue. When an answer stops short, pass its next_until here, with the same query and since, to go on to older issues with nothing repeated."},
-  "mcp.prompt_whats_new_title": {"text": "精選有什麼新消息", "source": "What is new in my digest"},
+  "mcp.prompt_whats_new_title": {"text": "我的精選有什麼新消息", "source": "What is new in my digest"},
   "mcp.prompt_whats_new_description": {"text": "你最新一期的精選，附上每則報導為什麼重要。", "source": "Your newest issue, with why each story matters."},
   "mcp.prompt_whats_new_text": {"text": "我的 Cyris 精選有什麼新消息？請告訴我最重要的幾則報導，並說明每一則為什麼對我重要。", "source": "What is new in my Cyris digest? Tell me the stories that matter most, and for each one, why it matters to me."},
   "mcp.prompt_read_about_title": {"text": "我讀過的某個主題", "source": "What I read about a topic"},
