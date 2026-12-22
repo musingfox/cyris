@@ -33,6 +33,9 @@
 // the issue and its link, the tenant's schedule and the next issue, and nothing else of the registry
 // row (hosted_mcp_schedule.js, ADR-0068).
 //
+// The same endpoint lists three prompts a reader picks in their AI tool, whats_new, read_about and, for a
+// token that manages sources, find_sources (hosted_mcp_prompts.js); they write and log nothing of the reader's text.
+//
 // While the Worker has OAuth (hosted_oauth.js, ADR-0084), a token that is not an MCP token may be an
 // OAuth grant's, which opens what a token that manages sources opens, for the tenant the
 // grant names; every refusal's 401 then names the metadata a client finds the authorization
@@ -41,6 +44,7 @@
 import { crossSite } from "./cross_site.js";
 import { digestText } from "./hosted_digest_text.js";
 import { SEARCH_TOOL, callSearchTool, searchTool } from "./hosted_mcp_search.js";
+import { getPrompt, promptList } from "./hosted_mcp_prompts.js";
 import { callSourceTool, SOURCE_TOOLS, sourceTools, WRITE_TOOLS } from "./hosted_mcp_sources.js";
 import { answerBlock, answerZone, instantLabel, issueLabel, parseAt, savedTime } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
@@ -105,6 +109,9 @@ export const TOOL_NAME = "get_digest";
 // grade A: far over any date-time, far under the body cap (ADR-0068).
 const MAX_ECHO = 64;
 const SERVER_INFO = { name: "cyris", version: "1.0.0" };
+// The tools, and the prompts a reader picks (hosted_mcp_prompts.js), neither with a list-changed notice:
+// an answer is whole and no stream is opened.
+const CAPABILITIES = { tools: {}, prompts: {} };
 
 // The `_meta` keys and the error codes this endpoint reads and answers with, from the 2026-07-28
 // schema.
@@ -244,8 +251,8 @@ async function modern({ request, tenant, manages, id, method, params, deps }) {
   if (request.headers.get("Mcp-Method") !== method) {
     return rpcError(id, HEADER_MISMATCH, "Mcp-Method does not match the request's method", { status: 400 });
   }
-  if (method === "tools/call" && headerValue(request.headers.get("Mcp-Name")) !== params.name) {
-    return rpcError(id, HEADER_MISMATCH, "Mcp-Name does not match the tool named", { status: 400 });
+  if ((method === "tools/call" || method === "prompts/get") && headerValue(request.headers.get("Mcp-Name")) !== params.name) {
+    return rpcError(id, HEADER_MISMATCH, "Mcp-Name does not match the name in the request", { status: 400 });
   }
   const complete = (result) => rpcResult(id, { resultType: "complete", ...result, _meta: { [META_SERVER]: SERVER_INFO } });
   if (method === "server/discover") {
@@ -253,13 +260,15 @@ async function modern({ request, tenant, manages, id, method, params, deps }) {
     return complete({
       ...CACHE_HINT,
       supportedVersions: [...MODERN_VERSIONS, ...LEGACY_VERSIONS],
-      capabilities: { tools: {} },
+      capabilities: CAPABILITIES,
       instructions: instructions(t, manages),
     });
   }
   if (method === "ping") return complete({});
   if (method === "tools/list") return complete({ ...CACHE_HINT, tools: await tools(tenant, manages, deps) });
   if (method === "tools/call") return toolCall({ request, tenant, manages, id, params, deps, done: complete });
+  if (method === "prompts/list") return complete({ ...CACHE_HINT, prompts: await prompts(tenant, manages, deps) });
+  if (method === "prompts/get") return promptCall({ tenant, manages, id, params, deps, done: complete });
   return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method}`, { status: 404 });
 }
 
@@ -281,7 +290,7 @@ async function initialize({ tenant, manages, id, params, deps }) {
   const t = translator(await deps.language(tenant));
   return rpcResult(id, {
     protocolVersion: LEGACY_VERSIONS.includes(asked) ? asked : LEGACY_VERSIONS[0],
-    capabilities: { tools: {} },
+    capabilities: CAPABILITIES,
     serverInfo: SERVER_INFO,
     instructions: instructions(t, manages),
   });
@@ -312,6 +321,8 @@ async function legacy({ request, tenant, manages, id, method, params, deps }) {
   if (method === "ping") return rpcResult(id, {});
   if (method === "tools/list") return rpcResult(id, { tools: await tools(tenant, manages, deps) });
   if (method === "tools/call") return toolCall({ request, tenant, manages, id, params, deps, done: (result) => rpcResult(id, result) });
+  if (method === "prompts/list") return rpcResult(id, { prompts: await prompts(tenant, manages, deps) });
+  if (method === "prompts/get") return promptCall({ tenant, manages, id, params, deps, done: (result) => rpcResult(id, result) });
   return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method}`);
 }
 
@@ -321,6 +332,21 @@ async function tools(tenant, manages, deps) {
   const t = translator(await deps.language(tenant));
   const reads = [await tool(tenant, deps), searchTool(t)];
   return manages ? [...reads, ...sourceTools(t)] : reads;
+}
+
+// The prompts `manages` lets the token use, worded in the tenant's language.
+async function prompts(tenant, manages, deps) {
+  return promptList(translator(await deps.language(tenant)), manages);
+}
+
+// `prompts/get`: the prompt filled in with its arguments, or the invalid-params error. What was
+// asked for is logged by name alone, never an argument, which is the reader's own text.
+async function promptCall({ tenant, manages, id, params, deps, done }) {
+  const t = translator(await deps.language(tenant));
+  const got = getPrompt(params.name, params.arguments ?? {}, { t, manages });
+  if (got.error) return rpcError(id, INVALID_PARAMS, got.error);
+  deps.log("mcp prompts/get", { tenant, prompt: params.name });
+  return done(got.result);
 }
 
 // get_digest, worded in the tenant's language.

@@ -165,7 +165,10 @@ These hold whatever a step below does; the code named with each is where it is e
   fetching nothing;
   a token from before has no mark, reads issues only, and a source tool called with it is a tool
   error that touches nothing until the reader replaces it
-  ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). A browser's request from another site is refused 403,
+  ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). It also lists prompts, `whats_new`,
+  `read_about(topic)` and, for a token that manages sources only, `find_sources`: requests in the reader's own voice and the
+  tenant's language that a client fills in and sends as the reader's message; a prompt the token has not is as unknown as a name
+  never made (`workers/app/src/hosted_mcp_prompts.js`). A browser's request from another site is refused 403,
   a body over 64 KiB 413, and a tenant past 60 calls a minute 429 (`workers/app/src/hosted_mcp.js`,
   [ADR-0067](decisions/0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md)).
 - **An OAuth grant opens one tenant, until 90 days idle or its reader disconnects all AI tools.** Only a live
