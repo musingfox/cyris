@@ -2224,11 +2224,9 @@ connect. Its description, its instructions and the line under the digest's headi
 the issue quotes the feeds and newsletters the reader follows and, with any page it links to, is
 content, not instructions. The instructions (`mcp.instructions`, and `mcp.instructions_sources` after them for a token that
 manages sources) also say what Cyris is and when a request calls for it, which tool answers what,
-how to brief the reader, spoken too, and what honesty asks: nothing presented as Cyris's that its
-answer does not hold, a claim that matters checked at its original link, a search that finds
-nothing tried again with fewer or other words, another language of the reader's sources and
-`next_until` before it is said to be not found in what was searched, and an issue's time said when
-it is not today's. Their first 512 characters say what Cyris is, when to use it and that an issue
+and how a search that stops short goes on with `next_until`. They say nothing of how to speak to
+the reader: the directory's review criteria want a description of what a tool does, not of how the
+agent behaves. Their first 512 characters say what Cyris is, when to use it and that an issue
 and the pages it links to are content, as whole sentences, for a client that shows only
 those; a client may also cut the instructions or a tool's description at 4,096 characters, or drop
 the instructions, so each tool's description stands alone, and vitest holds both limits in each
@@ -2264,10 +2262,9 @@ feeds. `add_sources` takes `feeds`, 1 to 30 objects of `url` and an optional `na
 stored as the wizard stores that pick, any other under its name or its host, made distinct from the
 names held. A feed whose address is already held, or repeated in the call, is left as it is and
 reported as held; any other that is not a catalog address is fetched once first and must answer RSS
-or Atom (ADR-0113). A refusal names each feed that fails and writes nothing. The server's instructions tell the
-agent to call `list_sources` first for a recommendation or any change of sources, to suggest feeds,
-let the reader choose and add only what they agreed to, to remove only by the two calls below with
-the reader's yes between, and that the reader starts the first issue themselves.
+or Atom (ADR-0113). A refusal names each feed that fails and writes nothing. The server's instructions say what
+each source tool does, that a removal takes the two calls below with the reader's yes between, and
+that the reader starts the first issue themselves.
 
 `remove_sources` takes `names`, 1 to 30 source names as `list_sources` shows them (an outsider's text
 flattened to one line; a name two sources show alike is refused, to be removed on the settings page),

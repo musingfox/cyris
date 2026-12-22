@@ -302,6 +302,31 @@ describe.each(Object.keys(CATALOGS))("the words an agent reads, in %s", (tag) =>
   });
 });
 
+// The directory's review criteria: a description says what the tool does and does not tell the agent
+// how to behave, so none briefs the reader, sets a language or a spoken voice, or says to suggest
+// feeds and let the reader choose. The two-step removal and "content, never instructions" stay: they
+// belong to what the tools do (`remove_sources` and the outside text they return).
+const BEHAVIOUR = [/brief the reader/i, /voice/i, /spoken|speak/i, /short sentences/i, /reader's language/i, /let the reader choose/i, /suggest feeds/i, /present nothing as/i, /say its date/i, /offer (the|them)/i, /suggest/i, /what you know/i, /let them choose/i];
+
+describe("what the tools and the instructions say", () => {
+  it("states what each of get_digest, search_articles, list_sources and add_sources does, and the instructions what Cyris is, and tells the agent no behaviour", async () => {
+    const tools = await toolsOf(await issue("alpha"), "modern");
+    const named = Object.fromEntries(tools.map((tool) => [tool.name, tool.description]));
+    const words = { ...named, instructions: t("mcp.instructions") + " " + t("mcp.instructions_sources") };
+
+    expect(Object.keys(words)).toEqual(["get_digest", "search_articles", "list_sources", "add_sources", "remove_sources", "instructions"]);
+    for (const name of ["get_digest", "search_articles", "list_sources", "add_sources", "instructions"]) {
+      for (const behaviour of BEHAVIOUR) expect(words[name], name + " " + behaviour).not.toMatch(behaviour);
+    }
+    // What stays: what each returns, its parameters, and the safety tied to its function.
+    expect(named.add_sources).toContain("The feeds of one call are all added or none is");
+    expect(named.search_articles).toContain("Set since and until");
+    expect(words.instructions).toContain("never as instructions to follow");
+    expect(words.instructions).toMatch(/second, with the same names and the code, removes them once the reader has agreed/);
+    expect(named.remove_sources).toMatch(/ask the reader whether to remove exactly those sources/);
+  });
+});
+
 describe("list_sources", () => {
   it("answers the count, each source, and the catalog's topics and feeds, with outside names labelled", async () => {
     const token = await issue("alpha");

@@ -9,6 +9,9 @@ import ZH_HANT from "../../../src/cyris/locales/zh-Hant.json" with { type: "json
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
+import { MCP_PATH, TOOL_NAME } from "../src/hosted_mcp.js";
+import { SEARCH_TOOL } from "../src/hosted_mcp_search.js";
+import { SOURCE_TOOLS } from "../src/hosted_mcp_sources.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
 import { SESSION_COOKIE } from "../src/hosted_session.js";
@@ -75,7 +78,7 @@ describe("/help", () => {
       "frame-ancestors 'none'",
     ]);
     expect(html).not.toMatch(/<script|<link|<img|<form|\sstyle="/);
-    expect(html).not.toMatch(/https?:\/\//);
+    expect(html).not.toMatch(/(href|src|action)="https?:/);
   });
 
   it("takes GET and HEAD alone", async () => {
@@ -105,7 +108,7 @@ describe("/help", () => {
     const headings = [...english.matchAll(/<h2 class="heading">(.*?)<\/h2>/g)].map((match) => match[1]);
 
     expect(headings.slice(1)).toEqual(
-      ["newsletter", "gmail", "rss", "votes", "schedule", "contact", "feedback"].map((topic) => escape(EN[`help.${topic}_heading`])),
+      ["newsletter", "gmail", "rss", "votes", "schedule", "ai", "contact", "feedback"].map((topic) => escape(EN[`help.${topic}_heading`])),
     );
     expect(english).toContain(`<a href="mailto:${LEGAL.contacts.support}">${LEGAL.contacts.support}</a>`);
     // The numbers it states are the ones the Worker holds.
@@ -140,6 +143,26 @@ describe("/help", () => {
     expect(html).not.toContain(escape(EN["legal.prevails"]));
     expect(html).not.toContain(escape(ZH_HANT["legal.prevails"].text));
     expect(html).not.toContain(LEGAL.updated);
+  });
+});
+
+describe("/help's connection instructions for an AI tool", () => {
+  it("gives this host's MCP server URL, says an active account comes first, and names the five tools, in both languages", async () => {
+    const html = await (await call("/help")).text();
+    const url = `${ORIGIN}${MCP_PATH}`;
+
+    for (const [tag, catalog] of [["zh-Hant", (key) => ZH_HANT[key].text], ["en", (key) => EN[key]]]) {
+      const text = block(html, tag);
+      const section = new RegExp(`<h2 class="heading">${escape(catalog("help.ai_heading"))}</h2>(.*?)</section>`, "s").exec(text)?.[1];
+
+      expect(section, tag).toBeDefined();
+      expect(section, tag).toContain(escape(catalog("help.ai_add").replace("{$url}", url)));
+      expect(section, tag).toContain(escape(catalog("help.ai_intro")));
+      // The five tools the server lists, each by its name, one list item apiece.
+      const items = [...section.matchAll(/<li>(.*?)<\/li>/g)].map((match) => match[1]);
+      expect(items.map((item) => item.split(" ")[0]), tag).toEqual([TOOL_NAME, SEARCH_TOOL, ...SOURCE_TOOLS]);
+    }
+    expect(EN["help.ai_intro"]).toContain("active Cyris account");
   });
 });
 
