@@ -82,8 +82,8 @@ CYRIS_HOSTED_WORKER_NAME = "cyris-hosted"
 # a stand-in while the issue mail is tried on the operator's own tenant, which goes when every
 # tenant's readers are mailed. Unset, no tenant's are (ADR-0081). It is never set here: the deploy
 # passes it with --var when CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT is set, a secret of the production
-# environment in the release workflow, a line of .env.hosted for scripts/hosted.sh
-# (docs/hosted-tenants.md, "The issue mail"; ADR-0087).
+# environment in the release workflow, the one path that deploys this Worker
+# (docs/hosted-tenants.md, "The issue mail"; ADR-0087, ADR-0119).
 # CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = "example-tenant"
 # The issue mail's sender and its display name, grade B (workers/app/src/router.js): the operator's
 # address on a domain onboarded to Email Sending, the one the ISSUE_MAIL binding below allows, which

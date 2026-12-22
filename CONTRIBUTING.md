@@ -23,6 +23,8 @@ You need:
   `node:sqlite`.
 - `uvx` on `PATH`. The end-to-end suite starts mitmproxy through it, and the first run
   downloads mitmproxy, so that run needs network access.
+- Docker with a running engine. The hosted edition's reader journeys build the repo's image
+  and run its container on it.
 
 Install the dependencies and enable the git hooks:
 
@@ -41,13 +43,14 @@ just check
 
 It runs `scripts/check.sh`, which is also what CI and the release, the hosted deploy's one path, run.
 No git hook runs it, so run it yourself before you push. The script lists its steps. Pytest also drives both Worker JavaScript
-suites and the end-to-end suite, which runs `cyris run` against fakes behind a local
-mitmproxy.
+suites and the end-to-end suite, which runs cyris whole against fakes behind a local
+mitmproxy: `cyris run`, a local install, and the reader journeys on the local and hosted
+editions.
 
 Outside CI, a test whose tool is missing skips instead of failing: a Worker suite
 without its `bun install`, or an entrypoint test without `dash`. A local green run
 without them has not run those tests; the gate's summary names each skip. The end-to-end
-suite fails without `uvx`; it does not skip.
+suite fails without `uvx` or Docker; it does not skip.
 
 The gate runs pytest in parallel; `just test` runs it in one process.
 
