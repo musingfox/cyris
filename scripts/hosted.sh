@@ -9,7 +9,7 @@
 # The account is the CLOUDFLARE_ACCOUNT_ID line of the repo's .env, parsed out alone: the file is
 # never sourced, and no other key of it, above all production's CLOUDFLARE_API_TOKEN, reaches
 # wrangler or cf. Without that line it is asked for. A wrong account would put the hosted Worker's
-# secrets on another one, so secrets and delete still print the account's name and do
+# secrets on another one, so secrets, waitlist-secrets and delete still print the account's name and do
 # nothing until you type "yes".
 #
 # Every operator route is called on the operator host, CYRIS_STORE_HOSTED_OPERATOR_HOST in

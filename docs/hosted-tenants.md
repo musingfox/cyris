@@ -40,7 +40,7 @@ Every command runs, as pasted, from the root of a checkout of this repository. `
   script reads it from the `CLOUDFLARE_ACCOUNT_ID` line of the repository's `.env`, the one line
   and no other key: `.env` holds production's `CLOUDFLARE_API_TOKEN`, which must not reach a
   hosted call, so the file is parsed and never sourced. Without that line, you type it. An
-  exported `CLOUDFLARE_ACCOUNT_ID` is ignored. Before `secrets` and `delete`, the script
+  exported `CLOUDFLARE_ACCOUNT_ID` is ignored. Before `secrets`, `waitlist-secrets` and `delete`, the script
   prints the id and the account name `wrangler whoami` gives for it. It does nothing until you
   type `yes`: a wrong id would put this Worker's secrets on another account, so that stays
   a human's answer however the id was found.
@@ -53,6 +53,8 @@ Every command runs, as pasted, from the root of a checkout of this repository. `
   `claude-haiku-5-5` call. No run container is handed it, and a run is not started while it is
   unset, unless the Worker names an AI Gateway, which sends its own stored key (step 3).
   The seed fixes that model for both tenants, and the gateway refuses any other.
+- `CLOUDFLARE_EMBEDDING_API_TOKEN`: the Workers AI token of step 0, which `secrets` requires unless
+  the Worker already has it. Step 3 names the optional values it also offers.
 - `CYRIS_HOSTED_OPERATOR_WEBHOOK`: a Discord webhook URL of your own (Server Settings >
   Integrations > Webhooks, *label unverified*). A tenant's failed run is posted there with the
   tenant's id. The run posts its own failures with the raw error: it raised, it fetched nothing
@@ -92,13 +94,14 @@ These hold whatever a step below does; the code named with each is where it is e
   before the path (`hostRole` in `workers/app/src/hosted_hosts.js`, ADR-0033). The operator host
   serves `/hosted/...` alone; the reader host serves the sign-in, the reader site at its root
   (`/`, `/issues`, `/<YYYYMMDD>-<n>`, `/<YYYYMMDD>-<n>-raw`, `/favicon.svg`, `/settings`,
-  `/onboarding`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
+  `/onboarding`, `/tour`, `/tour/settings`), the settings page's and the wizard's JSON and files, the wizard's `POST /run`,
   `/api/vote`, `/api/read`, `/mcp`, the fonts, a mailed account link's `/account/...`, `/help`, `/privacy`, `/terms` and
   `/waitlist`, and, only while the Worker has its `OAUTH_KV` binding, `/authorize`, `/oauth/token`,
   `/oauth/register`, `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource[/mcp]`, and answers
   `/hosted/...` with 404. A path no route on its host matches is a 404, never an operator route, and so is every path
   on any other host. The operator host never sets a reader's cookie.
-- **The registry is the truth for tenants and schedules.** Every tenant route but `register`
+- **The registry is the truth for tenants and schedules.** Every tenant route but `register`,
+  `restore` (which fills an id the registry does not hold yet) and `audit` (read for any id)
   refuses a tenant the registry does not hold, a run starts only for an active one, and the
   hourly tick reads each tenant's schedule from the registry, never from the tenant's own
   `settings`, which its run container can rewrite (ADR-0032).
@@ -126,7 +129,7 @@ These hold whatever a step below does; the code named with each is where it is e
   [ADR-0061](decisions/0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md)).
 - **An operator route refuses a browser posting from another site**, before any tenant is looked
   up: every operator POST refuses an `Origin` that is not the Worker's, or a `Sec-Fetch-Site` of
-  `cross-site` or `same-site` (`crossSite` in `workers/app/src/hosted_session.js`). The Access
+  `cross-site` or `same-site` (`crossSite` in `workers/app/src/cross_site.js`, applied in `workers/app/src/hosted_router.js`). The Access
   cookie is `SameSite=None`, so a page anywhere could otherwise post with your sign-in and, through
   `query`, run any SQL. curl and `cyris --tenant` send neither header.
 - **A reader's page is its own session's tenant's, and no URL names a tenant.** A request with no
@@ -204,7 +207,8 @@ These hold whatever a step below does; the code named with each is where it is e
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
   server**, since a tenant's runs are this Worker's to start (ADR-0036).
 - **No access to tenant data through the operator routes goes unrecorded.** Every tenant route,
-  `/hosted/spend`, `/hosted/dashboard` and `/hosted/backup` writes one row of the registry's audit log before it acts,
+  and the routes that reach every tenant (`/hosted/spend`, `/hosted/dashboard`, `/hosted/backup`,
+  `/hosted/inactive` and the `/hosted/sign-up` routes) write one row of the registry's audit log before they act,
   naming your Access
   identity, the time, the tenant, the method and path, and for `query` the statement with its
   values replaced. A request whose row cannot be written is refused with 503 and does nothing; a
@@ -216,7 +220,6 @@ These hold whatever a step below does; the code named with each is where it is e
 
 You need:
 
-- Docker running, because wrangler builds the container image locally;
 - `bun`, `python3` (3.11 or later) and `curl`;
 - Workers Paid on the trial account, because the Worker runs containers. Email Sending to an
   address the account has not verified needs it too;
@@ -227,7 +230,9 @@ You need:
   and bounce MX records to the domain. Until a domain is onboarded, the sign-in mail reaches only
   the account's verified destination addresses, and a new account starts with a daily quota that
   Cloudflare does not publish. That quota is the one sending budget every tenant shares, so keep it
-  above ten mails a day per tenant, the most readers' asks can spend (ADR-0060). Workers Paid
+  above ten mails a day per invited tenant, the most readers' asks can spend (ADR-0060). An ask for
+  a new address while sign-up is open has no tenant, and only the sign-in form's Turnstile check
+  bounds how many such addresses one stranger asks for (ADR-0111). Workers Paid
   includes 3,000 mails a month
   ([limits](https://developers.cloudflare.com/email-service/platform/limits/),
   [pricing](https://developers.cloudflare.com/email-service/platform/pricing/));
@@ -240,16 +245,12 @@ You need:
 
 ```bash
 bun install --frozen-lockfile
-(cd workers/rss && bun install --frozen-lockfile)
-(cd workers/newsletter && bun install --frozen-lockfile)
 bun x wrangler login
 ```
 
-The second install is for the hosted Worker's RSS poll. It uses `workers/rss`'s feed parser, and
-that parser's `fast-xml-parser` is installed only under `workers/rss`. Without it the deploy
-stops with "Could not resolve fast-xml-parser". The third is for its newsletter handler, which
-parses mail with `workers/newsletter`'s `postal-mime`; without it the deploy stops with "Could
-not resolve postal-mime".
+The install is for the repository's `wrangler`, which `scripts/hosted.sh` runs with `bun x`. The
+release's `hosted` job installs `workers/rss` and `workers/newsletter` itself, for the feed and mail
+parsers the hosted Worker imports from them.
 
 Every route call below needs the Access service token's id and secret. When
 `CYRIS_ACCESS_CLIENT_ID` and `CYRIS_ACCESS_CLIENT_SECRET` are both set, the script takes them
@@ -280,6 +281,8 @@ Then approve the `production` environment. The `hosted` job needs the secret
 ([ADR-0095](decisions/0095-one-release-workflow-picks-what-a-commit-reaches.md)), the service token
 its check signs in with, `CYRIS_HOSTED_ACCESS_CLIENT_ID` and `CYRIS_HOSTED_ACCESS_CLIENT_SECRET`
 (below), and the owner's values, as secrets of the same environment:
+`CLOUDFLARE_ACCOUNT_ID`, the one `cyris-app`'s deploy uses, which names the account the hosted
+Worker lands on (the trial account of this document, so it must be that account),
 `CYRIS_STORE_HOSTED_OPERATOR_HOST`, `CYRIS_HOSTED_BACKUP_BUCKET`,
 `CYRIS_HOSTED_READING_BUCKET`, only while the issue mail is tried,
 `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`, and the Flagship app's id, `CYRIS_HOSTED_FLAGSHIP_APP_ID`
@@ -309,9 +312,13 @@ The release runs `scripts/check.sh` on the commit first. Once you approve, the `
 
 1. reads the ref's head again, and deploys nothing, with a notice and a green run, when the commit
    is no longer it (`scripts/release-head.sh`): release the head instead.
-2. runs `wrangler deploy` with `--tag <first 12 of the sha> --message "cyris-hosted <full sha>"`,
+2. refuses, naming it, an unset `CLOUDFLARE_HOSTED_TOKEN`, operator host, backup or reading
+   bucket, or `CYRIS_HOSTED_ACCESS_CLIENT_ID` or `CYRIS_HOSTED_ACCESS_CLIENT_SECRET` (the preflight).
+3. installs the dependencies and runs `scripts/check.sh build`, which builds the modules the
+   Worker imports and git does not hold ([ADR-0115](decisions/0115-the-hosted-workers-build-modules-are-built-not-committed.md)).
+4. runs `wrangler deploy` with `--tag <first 12 of the sha> --message "cyris-hosted <full sha>"`,
    and passes the full sha as the var `CYRIS_HOSTED_GIT_SHA`.
-3. asks production, with no mock (`scripts/verify-hosted-deploy.sh`): the operator host's
+5. asks production, with no mock (`scripts/verify-hosted-deploy.sh`): the operator host's
    `GET /hosted/build` must name that sha, say the registry was reached and count at least one
    tenant, and the reader host's `/login` must answer 200. It asks up to six times, 15 seconds
    apart, and turns the job red when the last ask still fails. Its log holds status codes, the
@@ -331,7 +338,8 @@ trial that ran on `workers.dev` before loses that URL at this deploy. Check in t
 both hosts are listed under the Worker's Domains & Routes *(label unverified)*.
 
 The deploy ships the Worker, its three Durable Object classes
-(`TenantContainer`, `TenantDb` and `TenantRegistry`), its `MAIL` Email Sending binding and the
+(`TenantContainer`, `TenantDb` and `TenantRegistry`), its `MAIL` and `ISSUE_MAIL` Email Sending bindings, its `FLAGS` Flagship binding when the app id is
+set, and the
 container application `cyris-hosted-tenantcontainer` and its `BACKUP` and `READING` R2 bindings,
 and its `OAUTH_KV` KV binding, which has no id in `wrangler.hosted.toml`: wrangler makes the
 namespace on the first deploy that binds it and keeps it after (check that the deploy's output
@@ -402,14 +410,15 @@ must be the Worker's `404`: the reader host serves no operator route.
 scripts/hosted.sh secrets
 ```
 
-This first lists the secrets `cyris-hosted` already has, then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
+This needs the operator host in `.env.hosted` and asks you to type `yes` for the account. It then goes through `CYRIS_ACCESS_TEAM_DOMAIN`,
 `CYRIS_ACCESS_AUD`, `CYRIS_HOSTED_OPERATORS`, `ANTHROPIC_API_KEY`,
 `CLOUDFLARE_EMBEDDING_API_TOKEN`, `CYRIS_HOSTED_OPERATOR_WEBHOOK`, `CYRIS_HOSTED_MAIL_FROM` and
 `CLOUDFLARE_AIG_TOKEN`, `CLOUDFLARE_ANALYTICS_TOKEN`, `CYRIS_HOSTED_GOOGLE_CLIENT_ID`,
 `CYRIS_HOSTED_GOOGLE_CLIENT_SECRET`, `CYRIS_HOSTED_CLAUDE_CLIENT_ID`,
 `CYRIS_HOSTED_CLAUDE_CLIENT_SECRET`, `CYRIS_LOGIN_TURNSTILE_SITEKEY` and
 `CYRIS_LOGIN_TURNSTILE_SECRET` (Enter skips any of the last eight, and
-`ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`) one by one, and sets each one
+`ANTHROPIC_API_KEY` when the Worker gets `CLOUDFLARE_AIG_TOKEN`; `wrangler.hosted.toml` names an AI
+Gateway, so a run needs `CLOUDFLARE_AIG_TOKEN` unless you comment that var out) one by one, and sets each one
 you answer as a secret of `cyris-hosted` on stdin. For each it says whether the Worker has it set. A name not yet set is offered a default, and Enter takes it: the
 value `.env.hosted` holds, or for the team domain, the AUD and the operators the script asks
 `cf` for. `cf` runs from `workers/`, where no `.env` is, with no `CLOUDFLARE_API_TOKEN`, as
@@ -435,18 +444,20 @@ with an `@` is an Access email, and any other is a service token's Client ID, wh
 into the token as `common_name`. Until it is set, every operator route answers 403 naming it, and
 a valid sign-in of an identity it does not name answers 403 too. It is not secret either. The webhook is read without echo, because its URL is its credential, and
 it must start with `https://`. The sender is not secret; it is set the same way so that
-`wrangler.hosted.toml` names no one's address. The two hosts are not set here: they are
-`wrangler.hosted.toml`'s vars, deployed with it. Every link a tenant's run gives, and every
+`wrangler.hosted.toml` names no one's address. The hosts are not set here: the reader host is a var of
+`wrangler.hosted.toml`, and the release passes the operator host with `--var` from the `production`
+environment (step 1). Every link a tenant's run gives, and every
 sign-in mail, points at the reader host. No other secret is needed. A hosted container is handed
 the reader host and its tenant's own values, its tenant id and its members' addresses, and
 nothing of the Worker's secrets (`hostedContainerEnv` in `workers/app/src/hosted_container.js`).
 It gets no model key, no Cloudflare token or account id, no D1 token, no Pages project, no Worker
 URL, not the operator host and not the webhook: the Worker's model gateway adds the keys to its
 calls ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). A run posts its alerts to the Worker, which forwards them to the webhook.
-The Worker starts no run without the reader host or `ANTHROPIC_API_KEY`; with an AI Gateway named,
-the gateway's token takes the key's place.
+The Worker starts no run without the reader host and the model's key: `CLOUDFLARE_AIG_TOKEN`
+(with `CLOUDFLARE_ACCOUNT_ID`) while an AI Gateway is named, as `wrangler.hosted.toml` does, else
+`ANTHROPIC_API_KEY`.
 
-### An AI Gateway for the model calls (optional)
+### An AI Gateway for the model calls
 
 It puts a cap on money in front of every tenant's Messages calls, beside each tenant's allowance
 ([ADR-0078](decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md)).
@@ -464,8 +475,9 @@ It puts a cap on money in front of every tenant's Messages calls, beside each te
    and the log holds no prompt or answer when the call sends `cf-aig-collect-log-payload: false`.
    Then set the real cap.
 6. Run `scripts/hosted.sh secrets` and give it the token.
-7. Uncomment `CYRIS_HOSTED_AI_GATEWAY_ID` in `wrangler.hosted.toml`, set the gateway's id, land it on
-   `main` and release it with `hosted` ticked (step 1).
+7. `wrangler.hosted.toml` already names the gateway `cyris-hosted` in `CYRIS_HOSTED_AI_GATEWAY_ID`.
+   Change it only if your gateway's id differs, land that on `main` and release it with `hosted`
+   ticked (step 1).
 8. Run one digest (step 7). The gateway's log shows each call with its `tenant`.
 
 A call past the cap is answered 429 and that issue is published as plain excerpts. The Worker posts one alert to the operator's webhook per tenant per hour for it (`workers/app/src/hosted_model.js`); the gateway's own message in the alert says whether its cap or the provider refused the call.
@@ -669,8 +681,8 @@ The seed route seeds only a registered tenant: for any other it answers 404 and 
 and so do the run and report routes. `seed` runs `POST /hosted/tenants/<tenant>/seed` for `alpha`,
 then `bravo`. Each seed writes three things into the tenant's own database:
 
-- `schema.sql`, then `hosted_schema.sql`, which adds the tenant's `hosted_pages` table and its
-  RSS buffer, `articles`;
+- `schema.sql`, then `hosted_schema.sql`, which adds the hosted tables (`hosted_pages`, the RSS buffer `articles`,
+  `newsletters`, `hosted_votes`, `reading_views` and `digest_mails`);
 - every required setting: provider `anthropic`, model `claude-haiku-5-5`, one digest a day in
   UTC, language `en`, and no notification target;
 - the RSS feeds `workers/app/src/hosted_seed.json` names for it, from the onboarding catalog. No
@@ -768,7 +780,8 @@ HTTP 202 with `{"queued": ...}`, the run's row in the registry's queue, dated to
 tenant's zone. The registry starts the queued runs, at most `max_instances` (12) at once and one
 per tenant. Each tenant's container starts with four gateways registered before `start()`: one to
 that tenant's database, one that carries its alerts to your webhook, one to its AI allowance, and
-one that adds your keys to its model and embedding calls. A start that gets no
+one that adds your keys to its model and embedding calls. A start with no internet of its own
+(the `run-no-internet` flag, ADR-0118) adds a fifth, for its article pages. A start that gets no
 container instance waits in the queue and is started again, up to `MAX_WAITING_STARTS` starts in all (`workers/app/src/run_queue.js`, ADR-0074); after that, the run
 is recorded as `failed` and posted to you once. A run of an issue that is
 already queued or running answers 409, and a tenant past its daily cap answers 429; neither
@@ -789,7 +802,8 @@ each on one line `[<tenant>] <headline>` and then its detail in a code block:
   `Digest run could not start`. This holds for a scheduled, catch-up or manual run.
 - From the Worker, a start that failed reads `Digest run could not start`, with the period, the
   date, the run's state and starts, and the error. The queue sends it once it stops trying: at
-  once for a start error such as no reader host or no `ANTHROPIC_API_KEY`, and after the
+  once for a start error such as no reader host or no model key (`CLOUDFLARE_AIG_TOKEN` or
+  `CLOUDFLARE_ACCOUNT_ID` while an AI Gateway is named, else `ANTHROPIC_API_KEY`), and after the
   thirtieth start that found no free instance, since each one before it goes back in the queue and
   sends nothing (ADR-0074).
 - From the Worker, a container that exited non-zero or was killed reads `Digest run stopped
@@ -857,10 +871,9 @@ the secret (step 3). Any other refused call is a container doing what its run do
 
 A hosted issue is mailed to its tenant's readers by the Worker, not the container
 ([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). While it is tried,
-only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names. The deploy
-passes it with `--var` only when it is set, in `.env.hosted` for `scripts/hosted.sh` or as a
-secret of the `production` environment for the release workflow, and `wrangler.hosted.toml`
-never sets it, so by default no tenant is. Name your own tenant there before the deploy that tries
+only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names. The release
+workflow passes it with `--var` only when the `production` environment's secret of that name is
+set, and `wrangler.hosted.toml` never sets it, so by default no tenant is. Name your own tenant there before the deploy that tries
 it. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
 name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars, through its own
 `ISSUE_MAIL` binding, whose `allowed_sender_addresses` names that address alone. The wizard's
@@ -1048,7 +1061,8 @@ is kept only when it is shaped as a name, a keyword or a bound parameter, and an
 `ana@example.com`, is masked; but a value written as a single word, quoted or bare, cannot be told
 from a column, so `"ana"` and `ana` stay, as the privacy policy says: write a value in single
 quotes or as a param. The list also holds the rows of `/hosted/spend`,
-`/hosted/dashboard` and `/hosted/backup`, which reach every tenant, and this read itself. A tenant the registry no longer
+`/hosted/dashboard`, `/hosted/backup`, `/hosted/inactive` and the `/hosted/sign-up` routes, which reach
+every tenant, and this read itself. A tenant the registry no longer
 holds is listed too. A restore is one row in both lists: the new id it fills (`tenant_id`) and the
 tenant whose export it reads (`from_tenant_id`).
 
@@ -1124,7 +1138,7 @@ Email Routing on an inbound domain sends every address to `cyris-hosted`, and it
 `email()` handler stores each message only in the tenant whose address it came to. A message to
 an address no tenant holds is dropped in silence: it is accepted and discarded, and the sender
 gets no bounce. So is one to a revoked address, a subaddress, one over 5 MiB, and one to a tenant
-with 200 messages waiting. No sender can tell from the answer whether an address exists. Each
+whose queue holds 200 messages, none of which a run has held yet (9.3). No sender can tell from the answer whether an address exists. Each
 tenant's run reads its own queue, ingests what a newsletter source matches, and deletes it once
 the run has stored its articles, so a run that fails before then leaves the mail queued. A
 message no source matches waits 8 days for its source to be added (9.3).
@@ -1179,7 +1193,8 @@ created before this change were given an address by a one-off run of `address ro
 scripts/hosted.sh address
 ```
 
-shows each tenant's current address, `<address>@<the inbound domain>`. For an address that leaked:
+shows alpha's and bravo's current address as `{"tenant", "address", "created_at"}`, where `address` is the
+local part of `<address>@<the inbound domain>`. For an address that leaked:
 
 ```bash
 scripts/hosted.sh address rotate
@@ -1219,7 +1234,7 @@ where you keep the service token.
    the one sent to the made-up address. Each tenant's reader sees the same message, its text,
    links and codes included, under Inbox on their settings page (step 10), and no other tenant's.
 5. Run `scripts/hosted.sh run morning` (step 7), which queues each tenant's run, and once both
-   runs are done (each report's `runs` shows it) run `scripts/hosted.sh check` again. Each
+   runs are done (each report's `digest_runs` shows it) run `scripts/hosted.sh check` again. Each
    tenant's report lists `Test Letter` under `stored_articles`, its run's fetch of the message,
    and its `newsletters` no longer lists it. Whether the issue page then shows it is the
    pipeline's own judgement of a `read` source, as for any article.
@@ -1244,8 +1259,8 @@ require a pass, so measure it once:
    enter alpha's address. Gmail sends a confirmation to it.
 3. Signed in as alpha's reader, open Inbox on `READER_URL/settings#inbox`: the confirmation from
    `forwarding-noreply@google.com` is listed with its code under *Codes in this mail*. Enter that
-   code in Gmail. (`scripts/hosted.sh check` also lists it in alpha's report, the code in its
-   subject.)
+   code in Gmail. (`scripts/hosted.sh check` skips a paused alpha, so read its report with
+   `GET /hosted/tenants/alpha/report`; the code is in the message's subject.)
 4. Create a filter for one newsletter you receive, with the action Forward it to *(label
    unverified)* alpha's address.
 5. Run `scripts/hosted.sh tail`, and wait for the next issue of that newsletter, or have its
@@ -1295,8 +1310,8 @@ for good.
 
 Only with the Google client set (section 3). In a browser signed in to a Google account:
 
-1. Ask for a link at `READER_URL/login` as alpha's reader and open it: the page shows Sign in and
-   Continue with Google. Press Continue with Google and choose the account at Google: back on the
+1. Ask for a link at `READER_URL/login` as alpha's reader and open it: the page shows Sign in with
+   Cyris and Continue with Google. Press Continue with Google and choose the account at Google: back on the
    reader host, a page names alpha's reader's address and asks Link and sign in or Don't link.
    Press Don't link: nothing is linked, and the link in the mail still signs in. Open it again,
    choose Google again, and press Link and sign in: you land on `READER_URL/`, signed in to alpha,
@@ -1336,7 +1351,7 @@ of the app's test users, with the flag `claude-login` on for `preview` true alon
    Claude is drawn, in Claude's own button with its logo, dark or light as the system's shade is, under the mail button (and under
    Continue with Google, if Google is set), each the card's width. Open `READER_URL/login` again:
    the button stays.
-2. Ask for a link as alpha's reader and open it: the page shows Sign in, Continue with Claude and the
+2. Ask for a link as alpha's reader and open it: the page shows Sign in with Cyris, Continue with Claude and the
    terms and privacy sentence. Press Continue with Claude and approve at Claude: back on the reader
    host, a page names alpha's reader's address and asks Link and sign in or Don't link. Press Link
    and sign in: you land on `READER_URL/`, signed in to alpha, and the link is spent. Alpha's
@@ -1375,7 +1390,7 @@ answering as the tenant's invite does, with a `tenant_id` of `null`.
 Both invite routes mail the invitation, which is worded apart from the link a reader asks for at
 `READER_URL/login` (`workers/app/src/hosted_sign_in_mail.js`). Its subject is `sign_in.invite_subject`
 of `src/cyris/locales/en.json`. It says it comes from the cyris hosted beta, what cyris does,
-that the beta is free and may be unstable while features change (as `terms.beta` says), then gives the Sign in button and its link, says the link works once within 3 days and
+that the beta is free and may be unstable while features change (as `terms.beta` says), then gives the `Sign in to cyris` button and its link, says the link works once within 3 days and
 that a new one is asked for at `READER_URL/login` with the same address, and ends with links to
 `/help`, `/privacy` and `/terms`. It has no line telling the reader to ignore a mail they did not
 ask for. A reader's own ask keeps the sign-in mail's words. Each mail is sent as a plain-text part
@@ -1409,7 +1424,7 @@ Then check each of these, and keep the result:
 
 1. The invitation reaches the external inbox, which is not a verified address of the account.
    Look in its spam folder too. Its subject is `Your invitation to the cyris hosted beta`,
-   and the mail shows a Sign in button, in the inbox's light or dark look, with the same words as
+   and the mail shows a `Sign in to cyris` button, in the inbox's light or dark look, with the same words as
    its plain-text part. Its link is `READER_URL/login/confirm#<token>`; the token after
    `#` never reaches the Worker in a URL.
 2. Opening the link shows, above a Sign in button (`Sign in with Cyris` with Google sign-in on), the
@@ -1455,8 +1470,8 @@ Then check each of these, and keep the result:
    problem last. On `/help`, `/privacy` and `/terms` the site bar, its Feedback link and the mail it opens
    are in the signed-in tenant's language with the reader's address filled, and the bar holds Help, Privacy,
    Terms, Archive, Settings, Feedback and Sign out, with no Sign in; in a private window with
-   no session they follow the browser's `Accept-Language` (`zh-TW` gives Traditional Chinese, any other
-   or none gives English) and leave the address blank. The pages' bilingual body is unchanged.
+   no session they follow the browser's `Accept-Language` (a tag that reaches Traditional Chinese, such as
+   `zh-TW`, `zh-Hant` or `zh-HK`, gives it, any other or none gives English) and leave the address blank. The pages' bilingual body is unchanged.
 8. `OPERATOR_URL/login`, `OPERATOR_URL/` and `OPERATOR_URL/issues` answer 404 behind the Access
    sign-in, and set no cookie: the operator host serves no reader's page.
 9. Sign out, then open an older issue's URL, `READER_URL/<YYYYMMDD>-<n>`: it goes to
@@ -1792,9 +1807,9 @@ scripts/hosted.sh delete-tenant TENANT
 ```
 
 Not `delete`, which tears down the whole Worker (step 12). It first prints what the deletion
-removes (`GET /hosted/tenants/<tenant>/deletion`): the tenant's rows in the registry's `members`,
-`invites`, `sessions`, `sign_in_asks`, `inbound_addresses` and `spend_reports`, and the tables of
-its own database with their rows. Type the tenant id again to go on; anything else stops it with
+removes (`GET /hosted/tenants/<tenant>/deletion`): the tenant's rows in each registry table
+(`deleteTenant` in `workers/app/src/tenant_registry.js` names them), and the tables of its own
+database with their rows. Type the tenant id again to go on; anything else stops it with
 nothing deleted. Then `POST /hosted/tenants/<tenant>/delete` marks the tenant `deleted` in the
 registry and deletes those rows at once, which ends its readers' sessions and revokes its
 newsletter address, and then empties its database, newsletter and vote queues included. A tenant
@@ -1804,11 +1819,11 @@ deletion cut short between the registry and the database; the next hourly tick f
 with an audit log row under `system:hourly-tick`.
 
 Deleting `alpha` or `bravo`, the tenants `workers/app/src/hosted_seed.json` names, leaves it in the
-loops of `register`, `seed`, `run`, `poll`, `address` and `check`: each still acts on every other
+loops of `register`, `seed`, `run`, `poll` and `address`: each still acts on every other
 tenant, then prints `failed for: <tenant>` and exits 1, since the deleted one is refused (`register`
 400, the others 410). After such a deletion, read that exit as expected only when the line names the
-deleted tenant alone, and read the rest of the output as usual; `check` still judges the other
-reports before it exits. Any other tenant named there failed for real.
+deleted tenant alone, and read the rest of the output as usual. `check` reads the registry's tenants, not the seed's, so
+it prints `SKIP <tenant>: deleted` for it and does not fail. Any other tenant named there failed for real.
 
 A deleted tenant stays deleted (*What the Worker refuses*), and its id is never registered again.
 The registry keeps the tenant's row, as `deleted`, its schedule with it, its `runs`, its AI spend
@@ -1871,7 +1886,8 @@ codes, Gmail's forwarding confirmation link when the mail is Gmail's verificatio
 reads it, or after `newsletter_hold_days` (8) when no run takes it, as the privacy policy says
 (`privacy.kept_newsletters`); nothing more is kept. With no address held (a tenant whose address
 was revoked, 9.2), or the domain unset, it says to write to `contacts.support`: give a revoked
-tenant an address with `scripts/hosted.sh address rotate`, which revokes any old one.
+tenant an address with `POST /hosted/tenants/<tenant>/rotate-address`, which revokes any old one
+(`scripts/hosted.sh address rotate` calls it for the seed's tenants alone).
 
 To check it on a trial tenant, after a deploy; a tenant made after it holds its address already:
 
@@ -2086,9 +2102,9 @@ reader's own tenant's settings page, a local or cloud deployment serves at `/set
 rendered into `workers/app/src/shared_settings.build.json` when step 1 deploys, with
 the keys the hosted policy keeps from a tenant locked
 ([ADR-0043](decisions/0043-one-settings-page-an-edition-locks-a-key.md)); no container starts for
-it (ADR-0040). There the reader changes the tenant's output language, interface language (the Interface category: the language of the Worker's own pages, account pages and mail, `/authorize`, the signed-in `/help`, `/privacy` and `/terms`, the tour and the MCP wording; empty means the output language; issue mail, issue content and the Discord messages keep the output language, and the sign-in and invitation pages and mail stay English, ADR-0033, ADR-0102), style, type size, articles
+it (ADR-0040). There the reader changes the tenant's output language, interface language (the Interface category: the language of the Worker's own pages, account pages and mail, `/authorize`, the signed-in `/help`, `/privacy` and `/terms`, the tour and the MCP wording; empty means the output language; issue mail, issue content and the Discord messages keep the output language, and the sign-in and invitation pages and mail stay English, ADR-0033, ADR-0102), style, theme, type size, articles
 per run (at most 400), window, vote order, follow summaries, Top story score, vote half-life, topic
-survival days, vote similarity on or off, vote seeds, the three snippet lengths, publish hour and time zone, and adds or removes RSS feeds, 30 at most; newsletter sources are capped apart, at 100 ([ADR-0090](decisions/0090-a-hosted-tenants-newsletter-sources-are-capped-apart-from-its-feeds.md)). The page offers a
+survival days, vote similarity on or off, vote seeds, the three snippet lengths, publish hour and time zone, the reader's own other addresses, and adds or removes RSS feeds, 30 at most; newsletter sources are capped apart, at 100 ([ADR-0090](decisions/0090-a-hosted-tenants-newsletter-sources-are-capped-apart-from-its-feeds.md)). The page offers a
 second publish hour only to a tenant you allowed two: for a tenant allowed one, Evening is disabled
 with `Not included in your plan.`
 ([ADR-0047](decisions/0047-a-route-refuses-a-change-to-a-locked-key.md)). The model, the
@@ -2118,11 +2134,12 @@ To check it on a trial tenant, after a deploy that built the page:
    ready` only if `ANTHROPIC_API_KEY` is set on the Worker or, with an AI Gateway named,
    `CLOUDFLARE_AIG_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are (`scripts/hosted.sh secrets`). Under
    Embedding provider, `workers_ai` is the one choice and disabled, and the embedding model is
-   empty, showing `Empty uses @cf/baai/bge-m3`, and disabled, both with `Set by the service's
+   empty, showing `@cf/baai/bge-m3`, and disabled, both with `Set by the service's
    operator.`, and no line under the model
    promises a call. `workers_ai` reads `key ready` only if `CLOUDFLARE_EMBEDDING_API_TOKEN` and
-   `CLOUDFLARE_ACCOUNT_ID` are both set on the Worker (`scripts/hosted.sh secrets`). Vote
-   similarity and its seeds are open.
+   `CLOUDFLARE_ACCOUNT_ID` are both set on the Worker (`scripts/hosted.sh secrets`). The embedding provider, the embedding model and the seeds show only
+   while Vote similarity is on, so check them after step 8. Vote similarity is open, and so are its
+   seeds once it is on.
 3. Open Digest. Morning is a select of whole hours showing alpha's publish hour; for a tenant allowed
    one, Evening is disabled with `Not included in your plan.`. Choose another morning hour and
    another output language, such as `繁體中文 (Traditional Chinese)`, and press Save: the notice
@@ -2135,11 +2152,14 @@ To check it on a trial tenant, after a deploy that built the page:
 7. Open Sources and add one feed: alpha's report as the operator lists it in its `sources`. A feed
    whose host is an IP literal (in any spelling the URL parser reads as an address), `localhost`, a
    `.localhost`, `.local`, `.internal` or `.arpa` name, either of this Worker's hosts or any
-   `workers.dev` name is refused at the save, and a feed that redirects to one fails its poll with
-   `refused` in the `feed failed` line. Nothing looks a name up in DNS, so a public name that
-   resolves to a private address is saved, and its poll fails on Cloudflare's own 530 with
-   `error code: 1016` instead
-   ([ADR-0057](decisions/0057-a-hosted-feed-url-is-held-by-its-host-and-cloudflares-egress.md)).
+   `workers.dev` name is refused at the save, and so is a feed that redirects to one, which the save's one fetch of a
+   new feed finds (`Cyris could not reach this address or read its answer.`). Nothing looks a name
+   up in DNS, so a public name that resolves to a private address reaches that fetch, which gets
+   Cloudflare's own 530 and refuses it as `This address answered HTTP 530.`
+   ([ADR-0057](decisions/0057-a-hosted-feed-url-is-held-by-its-host-and-cloudflares-egress.md),
+   [ADR-0113](decisions/0113-a-hosted-save-fetches-a-new-feed-once.md)). Only a feed already saved
+   whose target later changes fails its poll, with `refused` in the `feed failed` line or on 530
+   with `error code: 1016`.
 8. On Model, set Vote similarity to On and press Save. The notice reads `Saving…` while the save
    is out, never `Checking the embedder…`, then `Not checked here: the service's operator provides
    the embedder.` and that the next run picks it up; nothing calls Workers AI yet. Once alpha has
@@ -2275,7 +2295,7 @@ is marked Detected), Connect if shown, and
 Cyris's Allow, with the URL and a small `Copy URL` for a dialog that did not fill it, and no key
 whatever the key's state; for ChatGPT, Gemini on the web, Grok on the web and Grok Bot, which sign
 in by OAuth too, the MCP URL to paste,
-with its own Copy, and a link to the tool's site that copies the URL as it opens it, and no key; for Claude Code, Gemini CLI and Grok Build the command with the key in it; for Another AI
+with its own Copy, and, for all but Grok Bot, which has no site to open, a link to the tool's site that copies the URL as it opens it, and no key; for Claude Code, Gemini CLI and Grok Build the command with the key in it; for Another AI
 tool the MCP URL, or else the message holding the URL and the key, as two alternatives. A press on a tool that takes
 the key makes it when the digest has none, and shows it once, filled into that tool's line or
 message, so the reader copies one thing. On a phone the press brings the guide's start into view
@@ -2313,14 +2333,15 @@ the tenant, and no token. These are not in the audit log, which records your acc
 
 **Your route**, for a reader who asks you, or for support:
 
-1. Issue the token, for an `active` tenant:
+1. Issue the token (a paused tenant may be given one, which opens nothing until it is active; a
+   deleted tenant, or one whose deletion is pending, is refused):
 
    ```bash
    scripts/hosted.sh mcp-token alpha
    ```
 
    This runs `POST /hosted/tenants/alpha/mcp-token`. The answer is the one place the token is ever
-   shown: `{"tenant", "token", "created_at", "replaced", "endpoint"}`, then the line the reader
+   shown: `{"tenant", "token", "created_at", "replaced", "endpoint", "command"}`, then the line the reader
    connects Claude Code with. The registry keeps its SHA-256 alone, so a token that is lost cannot
    be read back: issue a new one. A tenant has one token, and a new one stops the old at once
    (`replaced` is 1). The audit log records the route, which holds no token.
@@ -2358,7 +2379,7 @@ the tenant, and no token. These are not in the audit log, which records your acc
    marks it Detected, which they keep; then Add; then, if the connector shows Connect, they press it,
    sign in to Cyris and press Allow at `/authorize`. A dialog that did not fill in the URL takes it
    from the page's `Copy URL`. On a Team or Enterprise plan an Owner adds it, and the Free
-   plan allows one; the page says so under the steps.
+   plan allows one *(unverified)*.
    The check: ask Claude, in a chat with the connector on (the `+` menu's Connectors), for today's
    digest, and it should answer with the issue the reader's `/` shows. The grant outlives the
    sign-in that allowed it, until 90 idle days or a *Disconnect all AI tools* (ADR-0088, ADR-0091); Claude then
@@ -2383,8 +2404,8 @@ reader invited next does not inherit it, as the reader's own *Disconnect all AI 
 tenant keeps its token and it opens nothing until the tenant is active again. One whose reader's
 deletion is pending keeps it in the same way, so a cancel opens it again. A tenant's calls are
 limited to 60 a minute per Cloudflare location by the `MCP_LIMIT` binding
-(`wrangler.hosted.toml`), which `deploy` binds as the file declares it, with nothing to create
-first. Its `namespace_id` must be one no other rate-limit binding on the account uses.
+(`wrangler.hosted.toml`), which the release workflow's hosted deploy binds as the file declares it,
+with nothing to create first. Its `namespace_id` must be one no other rate-limit binding on the account uses.
 
 **An AI tool that takes only OAuth.** ChatGPT's connector takes no fixed bearer, so it connects by
 OAuth instead and gets a grant that does what a token made now does: `get_digest`,
@@ -2507,7 +2528,7 @@ and views, with two exceptions in a tenant's export:
   poll refills it from its feeds, and what a run took from it is already in `stored_articles`.
 
 Its last line counts the rows left out, by table (`left_out`). The registry's export leaves out the
-Claude identity rows too (`identities` in its `left_out`, ADR-0105): a Claude link is in no backup,
+Claude identity rows and every row of `waitlist_attempts` too (both in its `left_out`, ADR-0105): a Claude link is in no backup,
 so a restored registry has none and each reader links Claude again; Google's are carried.
 `exported_issue_days`, and
 `backup_days` below, are keys of `workers/app/src/hosted_legal.json`, which holds the export and
@@ -2515,9 +2536,10 @@ archive retention numbers: change one there and redeploy (ADR-0066). The RSS buf
 the session and audit periods are still constants in code.
 
 Each step that fails is posted to the operator's webhook with the tenant (or
-`_registry`) in front and the step in the headline: the export or the R2 write. The next
+`_registry`) in front and the step in the headline: the tenant listing, the export or the R2 write (a missing R2 binding is
+posted once, under the name that stands for every export). The next
 tenant's export goes on. A backup whose R2 writes all succeed posts nothing. A tenant whose
-export is over 32 MiB compressed fails its export with an alert every day until the dump streams
+export is over `MAX_DUMP_BYTES`, 32 MiB less 64 KiB compressed, fails its export with an alert every day until the dump streams
 (ADR-0041). The window, the buffer left out and the content clearing slow a heavy tenant's growth but do
 not stop it; ADR-0066 estimates the limit is reached between mid-2027 and 2028, to be replaced
 by per-table sizes measured from a real export.
@@ -2597,7 +2619,7 @@ scripts/hosted.sh backup
 ```
 
 This runs today's backup at once, as the 04:00 tick would (`POST /hosted/backup`). It answers
-`{date, exports, r2, bytes, failed}`: `exports` counts every tenant and the registry, and
+`{date, exports, r2, bytes, failed}`: `exports` counts the exports made, every tenant and the registry when none failed, and
 `r2` should equal it. `failed` names each failed step, which the webhook was also told
 of. Check the R2 copy, and read it back into an ordinary SQLite file on your machine:
 
@@ -2665,14 +2687,17 @@ with them. Its export is the record of what to re-enter. Read it with `backup_to
 11.2, from `<YYYY-MM-DD>/_registry.jsonl.gz`. Then use the existing routes, from the
 `tenants`, `members` and `inbound_addresses` tables:
 
-- `register` each tenant with its status;
+- `register` each active or paused tenant with its status (`register` takes no other);
 - `schedule` each one with its `digest_times`, `timezone`, `daily_run_cap` and
   `max_digest_times`, and `budget`
   each `monthly_ai_budget_usd` that is set;
-- `invite` each member again, which mails each reader a new link; a tenant takes one, and a
+- `sign-up CAP`, if you set a sign-up cap;
+- `invite` each member again, and `invite EMAIL` for each address in `pending_members`, which mails
+  each reader a new link; a tenant takes one, and a
   second is refused (ADR-0060).
 
-What cannot be re-entered: sessions, sign-in links, MCP tokens, AI tools' connections, the vote key,
+What cannot be re-entered: sessions, sign-in links, MCP tokens, readers' Google links, the waitlist,
+the list of addresses denied sign-up, AI tools' connections, the vote key,
 spend, the audit log and the `issue_mails` rows, so an issue mailed before the loss may be mailed
 again by a rerun of it. Readers sign in again, connect their AI tools again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
 address cannot be set either, only rotated to a new one, so each newsletter's sender must be
@@ -2741,7 +2766,8 @@ DEST defaults to `~/cyris-backup`, one folder per UTC date holding that day's
 Each run prints one line: `<UTC time> <what it did>` on stdout with exit 0, or
 `<UTC time> FAILED: <why>` on stderr with exit 1. It fails on:
 
-- no `CLOUDFLARE_ACCOUNT_ID` (the age cap has already run), or a wrangler error, such as an
+- no `CLOUDFLARE_ACCOUNT_ID` or `CYRIS_HOSTED_BACKUP_BUCKET` (the age cap has already run), another
+  pull holding DEST's lock, a DEST the at-rest check refuses, or a wrangler error, such as an
   expired login: run `bun x wrangler login` again;
 - neither today's nor yesterday's `_registry` in R2. The Worker's 06:00 check has already alerted
   the webhook for today's (11);
@@ -2749,7 +2775,7 @@ Each run prints one line: `<UTC time> <what it did>` on stdout with exit 0, or
   file), or a tenant the registry lists whose export R2 lacks, because its export failed at 04:00,
   which the webhook was also told. One tenant's failed export fails the whole day: the healthy
   tenants' exports are not kept either, and there is no fallback to yesterday. A tenant over the
-  32 MiB limit fails its export every day, so the pull fails every day too and stops adding sets.
+  export limit fails its export every day, so the pull fails every day too and stops adding sets.
   The age cap then empties the folder within 30 days, so fix the export before then.
 
 A failed run keeps nothing of the newest day and deletes no set except by the age cap. Nothing posts
@@ -2912,4 +2938,6 @@ unverified*) for a leftover `cyris-hosted-tenantcontainer` application, and dele
 application from step 2. The sending domain stays onboarded to Email Sending until you remove it
 there. The backup bucket is kept: delete `<backup bucket>` in R2
 (`bun x wrangler r2 bucket delete <backup bucket> --config wrangler.hosted.toml --env-file /dev/null` once it is empty)
-yourself, when you no longer want the exports.
+yourself, when you no longer want the exports. The reading bucket, which has no lifecycle rule, and
+the `OAUTH_KV` namespace are kept too: delete `<reading bucket>` the same way, and the namespace in
+the dashboard *(label unverified)*.
