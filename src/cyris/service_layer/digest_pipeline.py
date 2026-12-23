@@ -28,7 +28,7 @@ from cyris.domain.selection import (
 )
 from cyris.domain.story_images import stamp_story_images, stamp_topic_images
 from cyris.domain.topics import TopicBook
-from cyris.service_layer.filtering import filter_articles, sections_by_topic
+from cyris.service_layer.filtering import FilterVerdict, filter_articles, sections_by_topic
 from cyris.service_layer.ports import LLMClient
 from cyris.service_layer.sand_lines import write_sand_lines
 from cyris.service_layer.schedule import Period
@@ -131,6 +131,7 @@ class DigestPipeline:
         stage_seconds: MutableMapping[str, float] | None = None,
         stage_waits: MutableMapping[str, float] | None = None,
         pages: Callable[[list[Article]], Awaitable[list[Article]]] | None = None,
+        earlier_verdicts: Mapping[str, FilterVerdict] | None = None,
     ) -> ProcessResult:
         """Process articles through lane-based pipeline.
 
@@ -164,6 +165,8 @@ class DigestPipeline:
             pages: Each article on its text for this run (`ArticlePages`), awaited where it is
                 first read: each filter batch its own, summarize the read lane, and every
                 later step the whole issue. None means `articles` already hold that text.
+            earlier_verdicts: The filter's verdicts from a pass before this run, by URL; it is
+                sent only the other articles. None sends it every article.
 
         Returns:
             ProcessResult with content and URL classification.
@@ -237,6 +240,7 @@ class DigestPipeline:
                     output_language=self.output_language,
                     style_prompt=self.style_prompt,
                     pages=filter_pages,
+                    earlier=earlier_verdicts,
                 )
             if pages is not None:
                 # The filter waited on every page, so this waits on none: from here on every
