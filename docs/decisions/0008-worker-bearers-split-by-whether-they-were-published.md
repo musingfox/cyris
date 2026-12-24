@@ -6,6 +6,11 @@ decision-makers: ""
 
 # Credentials are split by published versus secret, not by count
 
+> Superseded in part by [ADR-0072](0072-a-published-promote-token-is-rotated.md) (2026-12-07, accepted
+> 2026-12-24). A value that has been published is rotated, whatever it breaks, so `promote` no longer
+> keeps `CYRIS_PROMOTE_TOKEN`: it takes a vote bearer and a sync bearer, each opening its own routes.
+> The rest of this record stands.
+
 ## Context and Problem Statement
 
 On the morning of 2026-08-30 the container carried twelve grade-C variables. Two of them were not

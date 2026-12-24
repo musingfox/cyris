@@ -93,7 +93,7 @@ dashboard setting.
   protected path answers `403`. The owner decided this on 2026-10-23, replacing ADR-0021's
   "No Access on the Preview hostnames", which assumed the token cookie this ADR removes.
 * **Out of scope.** `CYRIS_WORKER_TOKEN` and `CYRIS_PROMOTE_TOKEN` are bearers between Workers,
-  the subject of [ADR-0008](0008-worker-bearers-split-by-published-versus-secret.md), and do not
+  the subject of [ADR-0008](0008-worker-bearers-split-by-whether-they-were-published.md), and do not
   change.
 
 The team domain and the AUD tag identify a deployment and are not secret, so they belong with
