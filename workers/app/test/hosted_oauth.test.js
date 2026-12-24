@@ -963,12 +963,17 @@ describe("a sign-in that starts at /authorize", () => {
     expect(on.filter((line) => line !== html(t("oauth.can_forwarding")))).toEqual(before);
   });
 
-  it("opens the forwarding tool to a grant's token while the flag is on for its tenant, and not while it is off", async () => {
+  it("opens the forwarding tool, and the tenant's address through it, to a grant's token while the flag is on for its tenant, and not while it is off", async () => {
     let on = true;
     env.FLAGS = { getBooleanValue: async (key, fallback, context) => key === MCP_FORWARDING_FLAG && context.tenantId === "alpha" && on };
+    env.CYRIS_HOSTED_INBOUND_DOMAIN = "in.cyris.example";
+    await tenantRegistry(env).rotateInboundAddress("alpha", { address: "a".repeat(26) });
     const { token } = await grant("ana@example.com");
 
     expect(await toolNames(token)).toContain(FORWARDING_TOOL);
+    const called = (await (await rpc("tools/call", { name: FORWARDING_TOOL, arguments: {} }, token)).json()).result;
+    expect(called.isError).toBe(false);
+    expect(called.content[0].text).toContain(t("mcp.forwarding_address", { address: `${"a".repeat(26)}@in.cyris.example` }));
     on = false;
     expect(await toolNames(token)).not.toContain(FORWARDING_TOOL);
   });

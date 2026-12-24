@@ -251,6 +251,21 @@ describe("whose address the tool answers", () => {
 });
 
 describe("what the answer holds", () => {
+  it("is to try again when the registry's address cannot be read, and the log holds the error's class alone", async () => {
+    const token = await issue("alpha");
+    vi.spyOn(tenantRegistry(env), "inboundAddress").mockImplementation(() => {
+      throw new TypeError(`registry down near ${ALPHA}@${INBOUND}`);
+    });
+
+    const answered = await call(token);
+
+    expect(answered.result.isError).toBe(true);
+    expect(answered.text).toBe(t("mcp.forwarding_unreadable"));
+    expect(logged).toContainEqual(["mcp get_forwarding_setup unreadable", { tenant: "alpha", error: "TypeError" }]);
+    expect(JSON.stringify(logged)).not.toContain(ALPHA);
+    expect(JSON.stringify(answered.body)).not.toContain(ALPHA);
+  });
+
   it("is no mail, no verification link or code, and no token, even with Gmail's verification waiting", async () => {
     const token = await issue("alpha");
     await worker.email(
