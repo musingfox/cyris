@@ -6,6 +6,10 @@ decision-makers: ""
 
 # One home per backend: `[store] backend` picks where articles, settings and sources live
 
+> The *One store, one truth* section of `docs/architecture.md`, cited under More Information, has
+> since been removed. The rule now stands in the opening of §4 *Data residency* ("Every persistent
+> datum has one home") and in *Where grade D lives* in §5 ("One home per backend").
+
 ## Context and Problem Statement
 
 Cyris has two storage backends, the `json` files and Cloudflare D1. Twice, state that could come
