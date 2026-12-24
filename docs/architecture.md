@@ -159,7 +159,7 @@ has read past its stamp. **There is no ack**, so a crashed digest reads the wind
 ([ADR-0001](decisions/0001-rss-arrives-through-an-hourly-buffer.md)). The poll's rules are
 `workers/rss/src/buffer.js`, and which links are buffered is `isWebUrl` in
 `workers/rss/src/parse.js`, which `RssSource` mirrors (`is_web_url`). Each poll also records every
-feed's outcome in `feed_health`, after the articles and never at their expense. `RssSource` (direct
+feed's outcome in `feed_health` (a body that is no feed fails its poll in both parsers), after the articles and never at their expense. `RssSource` (direct
 polling) remains the no-Worker fallback and is correct only for slow feeds.
 
 The onboarding wizard's vote cards (`bootstrap.build_onboarding_articles`) read this edge too,
