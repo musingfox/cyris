@@ -11,6 +11,10 @@ decision-makers: "the owner"
 > when the Flagship flag `claude-login` is on for the request, and the preview cookie below is that
 > flag's `preview`. Everything else here still stands.
 
+> Superseded in part by [ADR-0122](0122-the-sign-in-buttons-take-their-providers-light-or-dark-style-by-the-palette.md)
+> (2026-12-24). The button is no longer the Dark variant on every page: under the light palettes it is
+> Claude's Light variant. Everything else here still stands.
+
 ## Context and Problem Statement
 
 [ADR-0103](0103-a-hosted-reader-may-sign-in-with-google-bound-through-a-mailed-link.md) lets a hosted
