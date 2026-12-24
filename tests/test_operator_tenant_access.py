@@ -481,7 +481,10 @@ def test_cyris_tenant_without_the_service_token_is_refused_and_sends_nothing(
 
 
 # What each refused command needs on its command line to get past parsing to its body.
-REFUSED_ARGS = {"regenerate": ["2026-11-20", "morning", "--mode", "rerender"]}
+REFUSED_ARGS = {
+    "regenerate": ["2026-11-20", "morning", "--mode", "rerender"],
+    "prefilter": ["--period", "morning", "--date", "2026-11-20"],
+}
 
 
 @pytest.mark.parametrize("command", OPERATOR_REFUSED_COMMANDS)

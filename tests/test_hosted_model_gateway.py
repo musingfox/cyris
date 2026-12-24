@@ -86,6 +86,8 @@ def test_a_tenants_run_needs_no_key_in_its_environment_to_load_and_build_its_mod
     assert isinstance(deps.llm, MeteredLLM)
     # Clef's tokens are the Worker's too, so a tenant's run has no Clef to ask (ADR-0049).
     assert deps.ask_clef is None
+    # No early pass is ever taken for a tenant, so its run asks for none.
+    assert deps.early_verdicts is None
 
 
 async def test_a_tenants_run_calls_its_model_through_its_own_gateway_and_no_other_host(

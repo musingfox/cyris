@@ -250,6 +250,20 @@ CREATE TABLE IF NOT EXISTS digest_inputs (
   PRIMARY KEY (date, period)
 );
 
+-- What `cyris prefilter` had the filter answer before the issue's hour, for that issue's run to
+-- stand on. One row at most: a pass replaces whatever is here, and the run that stores the issue
+-- deletes it. `fingerprint` is what the verdicts depend on beside the articles; a run whose own
+-- differs asks again. `verdicts` is a JSON object by article URL and holds no page text.
+CREATE TABLE IF NOT EXISTS early_verdicts (
+  date        TEXT NOT NULL,
+  period      TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  verdicts    TEXT NOT NULL,
+  usage       TEXT NOT NULL,
+  saved_at    TEXT NOT NULL,
+  PRIMARY KEY (date, period)
+);
+
 -- Each polled RSS feed's last outcome, written by workers/rss on every poll so a
 -- feed that keeps failing is visible after Workers Logs' 7 days. A success resets
 -- the streak and keeps the last error as history. The Worker's `SCHEMA` creates

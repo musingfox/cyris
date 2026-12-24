@@ -345,6 +345,13 @@ offered, so a stored title cannot put a line that reads as an article into a lat
 article with no answer is a topic of its own, which a later run may continue. A topic's tags go to
 `topic_tags` and never to `article_tags`.
 
+**A run may stand on an early pass** (`service_layer/prefilter.py`). `cyris prefilter` has the
+filter judge what has arrived for a coming issue and keeps the verdicts alone, in
+`early_verdicts`. That issue's run places those articles as the batch before its first and asks
+only about the rest. It needs none of it: no pass, one it cannot read, or one taken under other
+settings leaves the run judging every article, and is not degraded. Votes, holds and scoring stay
+the run's. A person starts the pass; nothing schedules it, and a hosted tenant has none.
+
 **There is no output cap**
 ([ADR-0023](decisions/0023-votes-go-on-topics-and-the-digest-has-three-layers.md)): every article
 the run kept is in the issue and on the page, and only the intake cap above bounds an issue.

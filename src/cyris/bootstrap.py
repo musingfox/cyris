@@ -1,5 +1,6 @@
 """Composition root: wire concrete adapters into the dependency container."""
 
+import hashlib
 import json
 import os
 from collections.abc import Awaitable, Callable
@@ -33,6 +34,7 @@ from cyris.service_layer.ports import (
     LLMClient,
     TopicRepository,
 )
+from cyris.service_layer.prompts import build_filter_system_prompt
 
 
 @cache
@@ -68,6 +70,26 @@ def _gemini_effort(cfg: LLMProviderConfig, model: str) -> dict[str, str | int | 
     ):
         return {"thinking_budget": spec["budgets"][effort]}
     return {"reasoning_effort": effort}
+
+
+def filter_fingerprint(cfg: Config, model: str) -> str:
+    """What the filter's verdicts depend on beside the articles and topics it is handed.
+
+    The effort is the one sent, so a provider's default changing counts; the build stands for
+    the prompt's own words, and is empty where the image names none, as in a checkout.
+    """
+    provider, digest = cfg.app.llm_provider, cfg.app.digest
+    parts = [
+        provider.provider,
+        model,
+        provider.reasoning_effort
+        if provider.reasoning_effort != "default"
+        else _reasoning_defaults().get(provider.provider),
+        build_filter_system_prompt(digest.output_language, style_prompt=digest.style_prompt),
+        digest.filter_snippet_length,
+        os.environ.get("CYRIS_GIT_SHA", ""),
+    ]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def default_model(provider: str) -> str:
@@ -467,6 +489,10 @@ class Deps:
     digest_store: Any | None = None
     # Each publishing run's input URLs, the record a rerun rebuilds from.
     digest_input_store: Any | None = None
+    # optional: `D1EarlyVerdicts`, the filter's verdicts `cyris prefilter` took for an issue before
+    # its hour, which that issue's run stands on. None has the filter judge every article, which
+    # changes nothing.
+    early_verdicts: Any | None = None
     # The app Worker's custom domains, for the digest link when none is configured;
     # None where the Worker is unknown, as in a compose install.
     worker_domains: Callable[[], list[str]] | None = None
@@ -901,6 +927,13 @@ def build_deps(
         ask_clef = MeteredClef(ask_clef, meter) if ask_clef is not None else None
         record_spend = partial(ledger.report, meter, paused=paused)
 
+    early_verdicts = None
+    # A hosted tenant has no early pass, so its run has none to ask for.
+    if llm is not None and cfg.app.digest is not None and not hosted:
+        from cyris.adapters.store.early_verdicts import D1EarlyVerdicts
+
+        early_verdicts = D1EarlyVerdicts(d1, filter_fingerprint(cfg, llm.model))
+
     return Deps(
         cfg=cfg,
         store=store,
@@ -927,6 +960,7 @@ def build_deps(
         archive_starts=D1ArchiveMeta(d1).issue_starts,
         digest_store=D1DigestStore(d1),
         digest_input_store=D1DigestInputStore(d1),
+        early_verdicts=early_verdicts,
         worker_domains=worker_domains,
         issue_path=issue_path,
         send_discord=notify_discord,

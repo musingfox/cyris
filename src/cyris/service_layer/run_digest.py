@@ -37,6 +37,7 @@ from cyris.utils.timezone import now_in_timezone
 if TYPE_CHECKING:
     from cyris.bootstrap import Deps
     from cyris.service_layer.ports import ArticlePages
+    from cyris.service_layer.prefilter import EarlyPass
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +74,7 @@ class RunReport:
     slug: str | None = None
 
 
-def _newest(articles: list[StoredArticle], n: int) -> list[StoredArticle]:
+def newest_articles[A: (Article, StoredArticle)](articles: list[A], n: int) -> list[A]:
     """The `n` most recently published of `articles`, in their original order.
 
     Published, not first seen: every article one run saves shares a first-seen
@@ -735,8 +736,28 @@ def _ack_newsletters(deps: "Deps") -> None:
         logger.warning("Newsletter ack failed: %s", e)
 
 
+def _early_pass(deps: "Deps", date: str, period: Period, summary: dict) -> "EarlyPass | None":
+    """The early pass kept for this issue, or None. A failed read is none: the run judges all."""
+    receipt: dict = {"stored": 0, "used": 0, "skipped_reason": None}
+    summary["early_verdicts"] = receipt
+    try:
+        early = deps.early_verdicts.load(date, period)
+    except Exception as e:
+        logger.warning("Early verdicts unreadable, the filter judges every article: %s", e)
+        receipt["skipped_reason"] = "read_failed"
+        return None
+    if early is None:
+        receipt["skipped_reason"] = "none_stored"
+        return None
+    receipt["stored"] = len(early.verdicts)
+    receipt["usage"] = early.usage.model_dump()
+    if early.stale:
+        receipt["skipped_reason"] = "stale"
+    return early
+
+
 @asynccontextmanager
-async def _reading_pages(
+async def reading_pages(
     deps: "Deps", articles: list[Article], summary: dict
 ) -> AsyncIterator["ArticlePages | None"]:
     """`deps.read_pages` over `articles` in the filter's order, for the length of the block.
@@ -909,7 +930,7 @@ async def _run_digest(
         load_end = datetime.now(UTC)
         # Score unscored PENDING non-news articles
         with stage("load"):
-            pending_articles = _newest(
+            pending_articles = newest_articles(
                 store.load_by_time_range(
                     start=window_start, end=load_end, state_filter=state_filter
                 ),
@@ -1157,8 +1178,16 @@ async def _run_digest(
         summarize_follow=cfg.app.digest.summarize_follow,
     )
 
+    issue_date = options.date or now.strftime("%Y-%m-%d")
+    early = None
+    if deps.early_verdicts is not None and deps.llm is not None and not (rerun or options.force):
+        early = _early_pass(deps, issue_date, options.period, summary)
+    standing = early.standing(digest_articles) if early is not None else {}
+    if early is not None:
+        summary["early_verdicts"]["used"] = len(standing)
+
     # Leaving it stops the page reading: what it had not read keeps its feed text.
-    async with _reading_pages(deps, digest_articles, summary) as pages:
+    async with reading_pages(deps, digest_articles, summary) as pages:
         result = await digest_pipeline.process(
             digest_articles,
             cfg.sources,
@@ -1173,6 +1202,7 @@ async def _run_digest(
             stage_seconds=summary["stage_seconds"],
             stage_waits=summary["stage_waits"],
             pages=pages,
+            earlier_verdicts=standing,
         )
     content = result.content
     content.ai_paused = deps.ai_paused
@@ -1219,6 +1249,12 @@ async def _run_digest(
 
     # Add scoring usage to content
     content.usage.merge(total_usage)
+    # The run that deletes the early pass counts its spend; one cut in between has its catch-up
+    # count it again. `UsageStats` prices one model,
+    # so another model's stays in the summary alone; a batch that fell back there was asked again
+    # here, so it does not make this issue degraded.
+    if early is not None and not options.dry_run and early.usage.model == content.usage.model:
+        content.usage.merge(early.usage.model_copy(update={"fell_back_to_excerpts": False}))
     summary["llm"] = content.usage.model_dump()
     # Only this path has usage to judge; the early returns leave the key absent.
     degraded = is_degraded_run(
@@ -1296,6 +1332,14 @@ async def _run_digest(
             except Exception as e:
                 logger.error("Failed to store the digest inputs: %s", e)
                 summary["digest_inputs_error"] = str(e)
+
+        # Only once the issue is stored: a run cut before that leaves them for its catch-up.
+        if early is not None and "digest_store_error" not in summary:
+            try:
+                with stage("persist"):
+                    deps.early_verdicts.delete(issue_date, options.period)
+            except Exception as e:
+                logger.error("Failed to delete the early verdicts: %s", e)
 
         # Before the raw outputs, so they show this run's verdicts rather than a
         # store snapshot taken one step early.
