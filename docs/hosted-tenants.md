@@ -165,7 +165,13 @@ These hold whatever a step below does; the code named with each is where it is e
   fetching nothing;
   a token from before has no mark, reads issues only, and a source tool called with it is a tool
   error that touches nothing until the reader replaces it
-  ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). It also lists prompts, `whats_new`,
+  ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)). While the flag
+  `mcp-forwarding-setup` is on for the tenant (*Feature flags*), a token that manages sources also has
+  `get_forwarding_setup`, which answers the tenant's own newsletter address, as its Inbox shows it, and
+  the steps to forward newsletters to it from Gmail, Outlook and iCloud Mail; it reads no mail, so no
+  verification link or code, writes nothing and logs no address. Off, it is not listed, a call of it is
+  an unknown tool's, and the other five tools are as before
+  ([ADR-0124](decisions/0124-an-agent-gets-a-hosted-readers-newsletter-address-over-mcp.md)). It also lists prompts, `whats_new`,
   `read_about(topic)` and, for a token that manages sources only, `find_sources`: requests in the reader's own voice and the
   tenant's language that a client fills in and sends as the reader's message; a prompt the token has not is as unknown as a name
   never made (`workers/app/src/hosted_mcp_prompts.js`). A browser's request from another site is refused 403,
@@ -180,7 +186,8 @@ These hold whatever a step below does; the code named with each is where it is e
   pending deletion or deleted, it is refused with the same 401 as a bad token. Signing out, of one browser
   or of all devices, does not end it ([ADR-0091](decisions/0091-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md)). Its refresh at `/oauth/token` asks the same: a grant whose stamp is gone is refused and
   revoked, and one whose tenant is not active is refused until it is. It opens what a token that manages sources opens, `get_digest`,
-  `search_articles`, `list_sources`, `add_sources` and `remove_sources`, and it never issues, reads or replaces the MCP token. Clients
+  `search_articles`, `list_sources`, `add_sources` and `remove_sources`, and `get_forwarding_setup` while its flag is on, when the
+  consent page also says the tool can get the newsletter address; it never issues, reads or replaces the MCP token. Clients
   register by a Client ID Metadata Document, of which no copy is kept, or at `/oauth/register`,
   which keeps a record of the client alone, naming no reader, for 180 days from its last renewal; a
   registered client's name is shown as unverified. `/oauth/token`, `/oauth/register` and
@@ -553,24 +560,31 @@ does: no container is handed them.
 Some features reach some readers before others. Each is a flag in a Cloudflare Flagship app, whose
 rules you set in the dashboard, so who sees a feature changes with no deploy
 ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
-The one flag in use is `run-no-internet`, which decides whose runs start with no internet of its own,
-their article pages read by the Worker (ADR-0118); it is asked as each run starts, with `tenantId`
-alone, so its rule names tenant ids. Make it a boolean, default off, with no rule but the tenants you
-move to it; without it every run starts as before. The first flag, `claude-login`, is deleted: the
+Two flags are in use, each a boolean, default off, with no rule but the tenants you move to it, and
+each asked with `tenantId` alone, so its rule names tenant ids:
+
+- `run-no-internet` decides whose runs start with no internet of their own, their article pages read
+  by the Worker (ADR-0118). It is asked as each run starts; without it every run starts as before.
+- `mcp-forwarding-setup` decides whose AI tools get the MCP tool `get_forwarding_setup`, which gives
+  the reader's newsletter address and the steps to forward newsletters to it, and whose OAuth consent
+  page says so (ADR-0124). It is asked on `/mcp`'s tools/list and on a call of that tool, and on the
+  consent page; without it `/mcp` and the consent page are as before. Before you turn it on for
+  readers, decide whether to mail them the privacy policy's change first (*The privacy policy and
+  terms*): its sentence on AI tools already names the address. The first flag, `claude-login`, is deleted: the
 Claude button is drawn to everyone while both Claude secrets are set, and no cookie or flag is read.
 Flagship's docs are <https://developers.cloudflare.com/flagship/>.
 
 1. In the Cloudflare dashboard (Flagship, on the account that holds the Worker) create an app, and
    copy its id. The deploy never creates one: wrangler is handed an existing `app_id`, and nothing
    here relies on a deploy provisioning it.
-2. In the app create the flag `run-no-internet` as above.
+2. In the app create the flags `run-no-internet` and `mcp-forwarding-setup` as above.
 3. Set the app's id as the secret `CYRIS_HOSTED_FLAGSHIP_APP_ID` in the `production` environment of
    the repository for the release workflow's `hosted` job. The id is an owner value, kept out of the
    public tree like the buckets' names. It is optional: with it unset the deploy succeeds, renders
    no `[[flagship]]` binding, and every flag is off.
 4. Deploy. The Worker gives Flagship half a second (`FLAG_TIMEOUT_MS`): a slower answer counts as off.
 
-What the Worker sends Flagship is `tenantId`, as a tenant's run starts: never an address, a subject or an IP, so put none in a rule. An
+What the Worker sends Flagship is `tenantId`, as a tenant's run starts or its reader's AI tool or consent page asks: never an address, a subject or an IP, so put none in a rule. An
 email in a rule would be a store of a reader's data in the dashboard, outside a tenant's deletion
 and the registry's backup. A Flagship outage, an absent binding or a missing flag counts as off and
 fails no request, and the Worker logs the error's name only.
@@ -1732,6 +1746,14 @@ and Discord webhook, and the Google and Claude sign-ins, which are named as them
 wording is in the UI catalogs (`privacy.*`, `terms.*`, `legal.*`, each with its zh-Hant entry), and the
 contacts, the date, the retention periods and your deadlines are in `workers/app/src/hosted_legal.json`.
 Change its `updated` with the text.
+
+The sentence on a reader's own AI tool (`privacy.recipient_mcp`) names what that tool can get over
+`/mcp`: the issues and the sources, and, when it is allowed to, the newsletter address and the steps
+to forward to it (`get_forwarding_setup`, ADR-0124), all of which goes on to the language model the
+tool uses. The address part was added on 2026-12-25 with no mail, while the flag
+`mcp-forwarding-setup` was off for every reader, so no reader's tool got the address. Before you turn
+the flag on for readers, decide whether that change is one to mail them `notice_days` ahead, as the
+promise below says.
 
 The pages also make promises that only you keep; nothing in the code does it for you:
 

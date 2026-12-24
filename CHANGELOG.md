@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, while the Flagship flag `mcp-forwarding-setup` is on for a tenant, a
+  connection that manages sources also has the MCP tool `get_forwarding_setup`: it answers the
+  tenant's own newsletter address and the steps to forward newsletters to it from Gmail, Outlook
+  (a rule's Redirect to) and iCloud Mail, each with its service's help page, and reads no mail, so no
+  verification link or code (ADR-0124). A read-only token is refused it; with the flag off or no
+  `FLAGS` binding it is not listed and a call is an unknown tool's. While the flag is on, the OAuth
+  consent page says the tool can get the newsletter address. The privacy policy's sentence on AI
+  tools now names the newsletter address and is dated 2026-12-25.
 - On a hosted deployment, the AI tools of Settings › AI tools and of the import dialog include Codex
   and Antigravity, and Grok Build no longer takes the connection key. Each of the three shows one
   line to run in a terminal (`codex mcp add cyris --url …/mcp`, `agy mcp add cyris …/mcp`,

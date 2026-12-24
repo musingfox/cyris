@@ -7,6 +7,8 @@ decision-makers: "the owner"
 # An agent manages a hosted reader's sources over MCP
 
 > Amended by [ADR-0097](0097-the-hosted-wizard-drops-its-votes-step-and-offers-the-ai-tool-first.md) (2026-12-14): the sources step offers the AI tool first, and its confirm leads to the first issue.
+>
+> Amended by [ADR-0124](0124-an-agent-gets-a-hosted-readers-newsletter-address-over-mcp.md) (2026-12-25): behind a flag, a token that manages sources may also get the tenant's newsletter address and the steps to forward to it; still no tool reads mail.
 
 ## Context and Problem Statement
 
