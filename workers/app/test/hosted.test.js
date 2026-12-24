@@ -1249,6 +1249,7 @@ describe("the hosted Worker's two hosts", () => {
       ["POST", "/hosted/tenants/alpha/seed"],
       ["POST", "/hosted/tenants/alpha/query"],
       ["GET", "/hosted/spend"],
+      ["GET", "/hosted/issue-mails"],
       ["GET", "/hosted/dashboard"],
       ["GET", "/hosted/waitlist"],
       ["GET", "/hosted/nothing"],
@@ -1678,6 +1679,7 @@ const AUDITED = [
   ["GET", "/hosted/dashboard", null],
   ["POST", "/hosted/backup", null],
   ["GET", "/hosted/inactive", null],
+  ["GET", "/hosted/issue-mails", null],
   // The sign-up cap, which decides whether a stranger may make a tenant (ADR-0111).
   ["GET", "/hosted/sign-up", null],
   ["POST", "/hosted/sign-up?cap=50", null],
@@ -1741,6 +1743,7 @@ function auditDeps(log = []) {
     backup: effect("backup", { exports: 0 }),
     audit: effect("audit", { tenant: "alpha", accesses: [] }),
     inactiveMembers: effect("inactiveMembers", []),
+    issueMailReport: effect("issueMailReport", { tenants: [] }),
     deletion: effect("deletion", { tenant: { id: "alpha" }, rows: {}, tables: {} }),
     deleteTenant: effect("deleteTenant", { tenant: { id: "alpha", status: "deleted" }, deleted: {}, tables: {} }),
     waitlistEntries: effect("waitlistEntries", { count: 0, entries: [] }),
@@ -1900,6 +1903,18 @@ describe("the hosted Worker's audit log at the operator's door", () => {
     expect((await handleHostedRequest(await audited("GET", "/hosted/inactive"), ENV, unrecorded)).status).toBe(503);
     expect(unrecorded.calls).toEqual([]);
     logged.mockRestore();
+  });
+
+  it("answers the issue mails report to the operator alone, by GET, with no address in its answer", async () => {
+    const deps = auditDeps();
+
+    expect((await handleHostedRequest(await audited("GET", "/hosted/issue-mails", { signedIn: false }), ENV, deps)).status).toBe(403);
+    expect((await handleHostedRequest(await audited("POST", "/hosted/issue-mails"), ENV, deps)).status).toBe(405);
+    expect(deps.calls).toEqual([]);
+
+    const answered = await handleHostedRequest(await audited("GET", "/hosted/issue-mails"), ENV, deps);
+    expect(await answered.json()).toEqual({ tenants: [] });
+    expect(deps.calls).toEqual([["issueMailReport"]]);
   });
 
   it("records nothing for an operator route that reaches no tenant's data", async () => {

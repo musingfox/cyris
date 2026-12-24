@@ -28,6 +28,7 @@ import LEGAL from "./hosted_legal.json";
 import RESERVED_IDS from "./hosted_reserved_ids.json";
 import { SHORT_RETENTION } from "./hosted_identity.js";
 import { inactiveMembers, signInDate } from "./hosted_inactive.js";
+import { PERIODS } from "./schedule.js";
 import { dumpObject } from "./sqlite_dump.js";
 import {
   ACCOUNT_DELETE,
@@ -744,6 +745,26 @@ export class TenantRegistry extends DurableObject {
   // Every registered tenant's `month`, this one unless named: the operator's list.
   spend({ month, now = new Date() } = {}) {
     return { month: month ?? spendMonth(now), tenants: spendReport(this.ctx.storage.sql, month ?? spendMonth(now)) };
+  }
+
+  // Every registered tenant with its latest `issue_mails` row, null throughout for a tenant with none:
+  // the operator's report of what was mailed. "Latest" is by issue, its date and then its place in
+  // PERIODS, not by `claimed_at`, which a retry moves. Nothing of a member is read, so no address.
+  issueMailReport() {
+    const sql = this.ctx.storage.sql;
+    const latest = new Map();
+    const order = (row) => `${row.date}#${PERIODS.indexOf(row.period)}`;
+    for (const row of sql.exec("SELECT tenant_id, date, period, state, reason, attempts, claimed_at, ended_at FROM issue_mails").toArray()) {
+      const held = latest.get(row.tenant_id);
+      if (!held || order(row) > order(held)) latest.set(row.tenant_id, row);
+    }
+    const tenants = sql.exec("SELECT id, status FROM tenants ORDER BY id").toArray();
+    return {
+      tenants: tenants.map(({ id, status }) => {
+        const { date = null, period = null, state = null, reason = null, attempts = null, claimed_at = null, ended_at = null } = latest.get(id) ?? {};
+        return { tenant: id, status, date, period, state, reason, attempts, claimed_at, ended_at };
+      }),
+    };
   }
 
   // Sets a registered tenant's monthly allowance, in USD, from the next run that starts; answers

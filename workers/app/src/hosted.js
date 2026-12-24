@@ -393,6 +393,7 @@ const hosted = {
       inviteAddress: (email) => registry().inviteAddress(email),
       pendingInvites: () => registry().pendingInvites(),
       inactiveMembers: () => registry().inactiveMembers(),
+      issueMailReport: () => registry().issueMailReport(),
       revokeInvite: (email) => registry().revokeInvite(email),
       signUp: () => registry().signUp(),
       setSignUpCap: (cap) => registry().setSignUpCap(cap),

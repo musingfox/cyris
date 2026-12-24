@@ -212,7 +212,7 @@ These hold whatever a step below does; the code named with each is where it is e
   server**, since a tenant's runs are this Worker's to start (ADR-0036).
 - **No access to tenant data through the operator routes goes unrecorded.** Every tenant route,
   and the routes that reach every tenant (`/hosted/spend`, `/hosted/dashboard`, `/hosted/backup`,
-  `/hosted/inactive` and the `/hosted/sign-up` routes) write one row of the registry's audit log before they act,
+  `/hosted/inactive`, `/hosted/issue-mails` and the `/hosted/sign-up` routes) write one row of the registry's audit log before they act,
   naming your Access
   identity, the time, the tenant, the method and path, and for `query` the statement with its
   values replaced. A request whose row cannot be written is refused with 503 and does nothing; a
@@ -1058,7 +1058,7 @@ is kept only when it is shaped as a name, a keyword or a bound parameter, and an
 `ana@example.com`, is masked; but a value written as a single word, quoted or bare, cannot be told
 from a column, so `"ana"` and `ana` stay, as the privacy policy says: write a value in single
 quotes or as a param. The list also holds the rows of `/hosted/spend`,
-`/hosted/dashboard`, `/hosted/backup`, `/hosted/inactive` and the `/hosted/sign-up` routes, which reach
+`/hosted/dashboard`, `/hosted/backup`, `/hosted/inactive`, `/hosted/issue-mails` and the `/hosted/sign-up` routes, which reach
 every tenant, and this read itself. A tenant the registry no longer
 holds is listed too. A restore is one row in both lists: the new id it fills (`tenant_id`) and the
 tenant whose export it reads (`from_tenant_id`).
@@ -1101,6 +1101,21 @@ embedder is the second
 tokens are charged at the dearest rate card it has, so that tenant's allowance runs out sooner
 than its model's real price would make it; add the model's rate to `_PRICES_PER_MTOK` in
 `src/cyris/domain/models.py`.
+
+To see whether each tenant's latest issue was mailed, read the registry's `issue_mails`:
+
+```bash
+scripts/hosted.sh issue-mails
+```
+
+Each registered tenant has one entry, `tenant` and `status`, and the record of its latest issue:
+`date`, `period`, `state` (`claimed`, `sent` or `failed`), `reason`, `attempts`, `claimed_at` and
+`ended_at`, all null for a tenant that was never mailed. "Latest" is the issue's date and then its
+place in the day (morning before evening), not the time of its claim. It holds no address and is
+recorded in the audit log like `spend`. An issue not mailed for want of a sender, a mail body or a
+reader (`no_sender`, `no_mail_body`, `no_reader`) leaves no record, so the entry may not be the
+latest issue published. Why the record exists:
+[ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md).
 
 To see a spent month stop the AI, set one tenant's allowance to 0 and run both tenants:
 
