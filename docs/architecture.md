@@ -1045,7 +1045,10 @@ sends each call to Anthropic's or Cloudflare's own API with the Worker's key, fo
 alone, follows no redirect, and answers every call 402 when the tenant's month was already spent as
 the run started; a run is not started without the model's key. When the operator names an AI Gateway,
 a Messages call goes through it, with the key stored there, and its token takes the key's place
-([ADR-0078](decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md)). The operator reaches one tenant with
+([ADR-0078](decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md)). When
+the policy names Gemini, the gateway answers Gemini's `generateContent` in place of Messages and sends
+it only through that AI Gateway, whose stored key calls Google; with no gateway named no run starts
+([ADR-0123](decisions/0123-a-hosted-runs-model-can-be-switched-to-gemini-through-the-ai-gateway.md)). The operator reaches one tenant with
 `cyris --tenant <id>` (ADR-0036). What the Worker refuses, and the procedure, are
 `docs/hosted-tenants.md`.
 

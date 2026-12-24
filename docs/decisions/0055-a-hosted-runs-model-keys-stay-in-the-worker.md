@@ -7,6 +7,8 @@ decision-makers: "the owner"
 # A hosted run's model keys stay in the Worker, which adds them on an intercepted host
 
 > Superseded in part by [ADR-0078](0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md) (2026-12-09). When the operator names an AI Gateway, a Messages call goes to it with the Worker's gateway token, not to Anthropic with the Worker's key.
+>
+> Superseded in part by [ADR-0123](0123-a-hosted-runs-model-can-be-switched-to-gemini-through-the-ai-gateway.md) (2026-12-24). "Two routes, nothing else" is three, of which a policy answers two: under a Gemini policy the model route is Gemini's `generateContent`, sent only through the AI Gateway, in place of Messages.
 
 ## Context and Problem Statement
 
