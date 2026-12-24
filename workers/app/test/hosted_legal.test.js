@@ -645,10 +645,20 @@ describe("changes and disputes", () => {
     }
   });
 
-  it("dates the pages by hosted_legal.json, and the date moved with the feature switches' text", async () => {
+  it("says an AI tool may get the newsletter address and send it to its model, in both languages (ADR-0124)", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-24");
+    expect(EN["privacy.recipient_mcp"]).toMatch(/newsletter address/);
+    expect(EN["privacy.recipient_mcp"]).toMatch(/language model that tool uses/);
+    expect(ZH_HANT["privacy.recipient_mcp"].text).toContain("電子報收信地址");
+    expect(block(html, "en")).toContain("get your newsletter address");
+    expect(block(html, "zh-Hant")).toContain("取得您的電子報收信地址");
+  });
+
+  it("dates the pages by hosted_legal.json, and the date moved with the AI tools' text", async () => {
+    const html = await (await call("/privacy")).text();
+
+    expect(LEGAL.updated).toBe("2026-12-25");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });

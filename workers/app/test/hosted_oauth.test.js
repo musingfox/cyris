@@ -8,6 +8,8 @@ import { seedTenant } from "../src/hosted_seed.js";
 import { translator } from "../src/hosted_settings.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, SESSION_TTL_MS, formToken, tokenHash } from "../src/hosted_session.js";
 import { RESUME_MAX_CHARS, oauthServer } from "../src/hosted_oauth.js";
+import { MCP_FORWARDING_FLAG } from "../src/hosted_flags.js";
+import { FORWARDING_TOOL } from "../src/hosted_mcp_forwarding.js";
 import { tenantRegistry } from "../src/tenant_registry.js";
 import { EMPTY_FEED, answer as served } from "./feed_server.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
@@ -940,6 +942,40 @@ describe("a sign-in that starts at /authorize", () => {
     await db("alpha").saveSettings([["interface.language", "en"]]);
 
     expect((await consent(session, query)).html).toContain(html(t("oauth.title", { client: "Example Agent" })));
+  });
+
+  it("adds the line that the tool can get the newsletter address only while the forwarding flag is on for the reader's tenant (ADR-0124)", async () => {
+    const { session } = await signIn("ana@example.com");
+    const lines = (card) => [...card.html.matchAll(/<p>(.*?)<\/p>/gs)].map((m) => m[1]);
+    const before = lines(await consent(session, authorizeQuery((await pkce()).challenge)));
+    const asked = [];
+    let flagged = "bravo";
+    env.FLAGS = { getBooleanValue: async (key, fallback, context) => (asked.push([key, context]), key === MCP_FORWARDING_FLAG && context.tenantId === flagged) };
+
+    const off = lines(await consent(session, authorizeQuery((await pkce()).challenge)));
+    flagged = "alpha";
+    const on = lines(await consent(session, authorizeQuery((await pkce()).challenge)));
+
+    expect(before).not.toContain(html(t("oauth.can_forwarding")));
+    expect(off).toEqual(before);
+    expect(asked).toContainEqual([MCP_FORWARDING_FLAG, { tenantId: "alpha" }]);
+    expect(on.indexOf(html(t("oauth.can_forwarding")))).toBe(on.indexOf(html(t("oauth.can"))) + 1);
+    expect(on.filter((line) => line !== html(t("oauth.can_forwarding")))).toEqual(before);
+  });
+
+  it("opens the forwarding tool, and the tenant's address through it, to a grant's token while the flag is on for its tenant, and not while it is off", async () => {
+    let on = true;
+    env.FLAGS = { getBooleanValue: async (key, fallback, context) => key === MCP_FORWARDING_FLAG && context.tenantId === "alpha" && on };
+    env.CYRIS_HOSTED_INBOUND_DOMAIN = "in.cyris.example";
+    await tenantRegistry(env).rotateInboundAddress("alpha", { address: "a".repeat(26) });
+    const { token } = await grant("ana@example.com");
+
+    expect(await toolNames(token)).toContain(FORWARDING_TOOL);
+    const called = (await (await rpc("tools/call", { name: FORWARDING_TOOL, arguments: {} }, token)).json()).result;
+    expect(called.isError).toBe(false);
+    expect(called.content[0].text).toContain(t("mcp.forwarding_address", { address: `${"a".repeat(26)}@in.cyris.example` }));
+    on = false;
+    expect(await toolNames(token)).not.toContain(FORWARDING_TOOL);
   });
 
   it("keeps no request whose encoded query would pass the cookie's bound, though the query itself is under it", async () => {

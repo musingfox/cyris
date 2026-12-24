@@ -1,0 +1,26 @@
+{
+  "_comment": "The mail services whose forwarding steps the MCP tool get_forwarding_setup gives a reader's AI tool (hosted_mcp_forwarding.js, ADR-0124), in the order it gives them. The steps' words are the catalog's `mcp.forwarding_<id>_*` keys; `help` is the service's own help page the steps were written from, which the answer names, and `read` the date that page was last read for them. `also` are the other pages read that day: for Outlook, Microsoft's rules and Microsoft 365's external forwarding control (the 5.7.520 bounce), for iCloud, its rules page (the one address per rule and the 15 minutes). Read each page again before changing its steps, and set `read` to that day. No one has yet followed the steps in a real mailbox.",
+  "providers": [
+    {
+      "id": "gmail",
+      "help": "https://support.google.com/mail/answer/10957",
+      "read": "2026-12-25",
+      "also": []
+    },
+    {
+      "id": "outlook",
+      "help": "https://support.microsoft.com/en-us/outlook/mail/use-rules-to-automatically-forward-messages",
+      "read": "2026-12-25",
+      "also": [
+        "https://support.microsoft.com/office/c24f5dea-9465-4df4-ad17-a50704d66c59",
+        "https://learn.microsoft.com/en-us/defender-office-365/outbound-spam-policies-external-email-forwarding"
+      ]
+    },
+    {
+      "id": "icloud",
+      "help": "https://support.apple.com/guide/icloud/automatically-forward-email-mm6b1a3960/icloud",
+      "read": "2026-12-25",
+      "also": ["https://support.apple.com/guide/icloud/set-up-filtering-rules-mm6b1a3f8a/icloud"]
+    }
+  ]
+}

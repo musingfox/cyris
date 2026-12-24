@@ -993,7 +993,9 @@ POST /mcp                  the tenant's issues and a search of their articles, a
                            its sources, for the reader's own AI tool, by the tenant's MCP token, no
                            cookie; stateless Streamable HTTP; an issue answered leaves a
                            `reading_views` row, a search none (ADR-0067, ADR-0076, ADR-0077,
-                           ADR-0086); the same by an OAuth grant's token (ADR-0084)
+                           ADR-0086); the same by an OAuth grant's token (ADR-0084); and, while
+                           the `mcp-forwarding-setup` flag is on for the tenant, a marked token's
+                           newsletter address and forwarding steps (ADR-0124)
 /authorize · /oauth/token · POST /oauth/register · /.well-known/oauth-authorization-server
 /.well-known/oauth-protected-resource[/mcp]
                            OAuth for /mcp, only with the `OAUTH_KV` binding, else the 404: the

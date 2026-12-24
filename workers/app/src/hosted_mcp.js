@@ -33,6 +33,11 @@
 // the issue and its link, the tenant's schedule and the next issue, and nothing else of the registry
 // row (hosted_mcp_schedule.js, ADR-0068).
 //
+// While the forwarding flag is on for the tenant (hosted_flags.js, ADR-0124), a token that manages
+// sources also gets get_forwarding_setup (hosted_mcp_forwarding.js), which reads the tenant's
+// newsletter address from the registry and writes nothing; while it is off the tool is not listed and
+// a call of it is an unknown tool's.
+//
 // The same endpoint lists three prompts a reader picks in their AI tool, whats_new, read_about and, for a
 // token that manages sources, find_sources (hosted_mcp_prompts.js); they write and log nothing of the reader's text.
 //
@@ -46,6 +51,7 @@ import { digestText } from "./hosted_digest_text.js";
 import { SEARCH_TOOL, callSearchTool, searchTool } from "./hosted_mcp_search.js";
 import { getPrompt, promptList } from "./hosted_mcp_prompts.js";
 import { callSourceTool, SOURCE_TOOLS, sourceTools, WRITE_TOOLS } from "./hosted_mcp_sources.js";
+import { FORWARDING_TOOL, callForwardingTool, forwardingTool } from "./hosted_mcp_forwarding.js";
 import { answerBlock, answerZone, instantLabel, issueLabel, parseAt, savedTime } from "./hosted_mcp_schedule.js";
 import { newToken, tokenHash } from "./hosted_session.js";
 import { translator } from "./hosted_settings.js";
@@ -64,8 +70,9 @@ export const MCP_BODY_LIMIT = 64 * 1024;
 // hint 2026-07-28 requires on both. Each is worded in the tenant's language, so each is `private`:
 // a cache must not serve one token's answer to another.
 // https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching
-// grade A: the tool and its words change only with a deploy or the reader's language, and five
-// minutes is the spec's own example (ADR-0067).
+// grade A: the tools and their words change only with a deploy, the reader's language, or a flag the
+// operator switches for the tenant (ADR-0124), none of them often enough that five minutes stale
+// matters, and five minutes is the spec's own example (ADR-0067).
 export const MCP_LIST_TTL_MS = 5 * 60 * 1000;
 const CACHE_HINT = { ttlMs: MCP_LIST_TTL_MS, cacheScope: "private" };
 
@@ -145,8 +152,10 @@ const UNAUTHORIZED = (challenge = 'Bearer realm="cyris"') => answer({ error: "un
 // tenant's object's `digestIssue`, `at` in whole seconds since the epoch; `search(tenant, asked)`,
 // the tenant's object's `searchArticles`; `schedule(tenant)`, the registry's schedule the hourly tick reads,
 // `{times, timeZone}` or null (`registrySchedule`); `read(tenant, {date, period})`, optional, the
-// tenant's object's `recordMcpReading`, called once an issue is answered; and `log(what, fields)`, a log line that names
-// no token.
+// tenant's object's `recordMcpReading`, called once an issue is answered; `forwarding(tenant)`, optional,
+// whether the forwarding flag is on for the tenant (hosted_flags.js `flagOn`), and `address(tenant)`,
+// the tenant's newsletter address or null (hosted_inbox.js `inboxAddress`), which get_forwarding_setup
+// reads; and `log(what, fields)`, a log line that names no token.
 export async function handleMcp(request, deps) {
   // A request a browser sent from another site, or from a sandboxed page, which says `Origin:
   // null`: the spec's guard against a page reaching the endpoint through the reader's browser.
@@ -327,12 +336,17 @@ async function legacy({ request, tenant, manages, id, method, params, deps }) {
 }
 
 // The tools `manages` lets the token call, worded in the tenant's language: the two that read the
-// tenant's issues for every token, and the source tools for one that manages sources.
+// tenant's issues for every token, and the source tools for one that manages sources, with the
+// forwarding tool after them while its flag is on for the tenant.
 async function tools(tenant, manages, deps) {
   const t = translator(await deps.language(tenant));
   const reads = [await tool(tenant, deps), searchTool(t)];
-  return manages ? [...reads, ...sourceTools(t)] : reads;
+  if (!manages) return reads;
+  return [...reads, ...sourceTools(t), ...((await forwardingOn(tenant, deps)) ? [forwardingTool(t)] : [])];
 }
+
+// Whether the forwarding flag is on for the tenant: false with no way to ask, as for a test's deps.
+const forwardingOn = async (tenant, deps) => typeof deps.forwarding === "function" && (await deps.forwarding(tenant)) === true;
 
 // The prompts `manages` lets the token use, worded in the tenant's language.
 async function prompts(tenant, manages, deps) {
@@ -386,7 +400,9 @@ async function recordReading(tenant, issue, deps) {
 // never the token.
 async function toolCall({ request, tenant, manages, id, params, deps, done }) {
   const isSourceTool = SOURCE_TOOLS.includes(params.name);
-  if (params.name !== TOOL_NAME && params.name !== SEARCH_TOOL && !isSourceTool) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
+  // The flag is asked only for a call of its tool; off, the tool is unknown, whatever the token.
+  const isForwarding = params.name === FORWARDING_TOOL && (await forwardingOn(tenant, deps));
+  if (params.name !== TOOL_NAME && params.name !== SEARCH_TOOL && !isSourceTool && !isForwarding) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
   const args = params.arguments ?? {};
   if (args === null || typeof args !== "object" || Array.isArray(args)) return rpcError(id, INVALID_PARAMS, "arguments is an object");
   const t = translator(await deps.language(tenant));
@@ -401,6 +417,16 @@ async function toolCall({ request, tenant, manages, id, params, deps, done }) {
       const why = WRITE_TOOLS.includes(params.name) ? String(error?.name ?? "Error") : String(error?.message ?? error);
       deps.log("mcp source tool failed", { tenant, tool: params.name, error: why });
       return failed(t("mcp.sources_unreadable"));
+    }
+  }
+  if (isForwarding) {
+    if (!manages) return failed(t("mcp.forwarding_old_token"));
+    try {
+      return done(await callForwardingTool(args, { tenant, t, deps }));
+    } catch (error) {
+      // Only the error's class: a message could carry the address, which no log line holds.
+      deps.log("mcp get_forwarding_setup unreadable", { tenant, error: String(error?.name ?? "Error") });
+      return failed(t("mcp.forwarding_unreadable"));
     }
   }
   if (params.name === SEARCH_TOOL) {

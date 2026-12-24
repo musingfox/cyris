@@ -12,7 +12,7 @@
 // binding methods), which the catch below covers.
 //
 // `context` is what the dashboard's rules match against, and it holds only what a caller passes
-// here: the tenant id, when a tenant's run starts. Never an address, a subject or an IP: a rule naming one would keep reader data in
+// here: the tenant id, when a tenant's run starts or its reader's AI tool asks. Never an address, a subject or an IP: a rule naming one would keep reader data in
 // Cloudflare's dashboard, outside the tenant's deletion and backup (ADR-0109). A failure is logged
 // by its error's name alone, never its message or the context, which an error might echo.
 
@@ -20,6 +20,12 @@
 // article pages read through the Worker (ADR-0118). Asked per tenant as each run starts; a key the
 // dashboard does not hold evaluates false, which is the container as it was.
 export const RUN_NO_INTERNET_FLAG = "run-no-internet";
+
+// grade A: the key of the flag that opens the MCP tool get_forwarding_setup, which gives a reader's
+// AI tool their newsletter address and the steps to forward to it, and adds its line to the OAuth
+// consent card (ADR-0124). Asked per tenant on /mcp's tools/list and tools/call and on the consent
+// page; a key the dashboard does not hold evaluates false, which is the endpoint and the card as they were.
+export const MCP_FORWARDING_FLAG = "mcp-forwarding-setup";
 
 // grade A: how long a caller waits for Flagship before the flag counts as off. An evaluation
 // is one call inside Cloudflare's network and answers in a few milliseconds; a half second is far past
