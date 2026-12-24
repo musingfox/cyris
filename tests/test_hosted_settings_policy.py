@@ -18,6 +18,7 @@ import pytest
 from cyris.adapters.fetch import feed_check
 from cyris.adapters.hosted import POLICY_PATH, hosted_policy
 from cyris.adapters.store.source_store import source_from_row
+from cyris.bootstrap import default_models
 from cyris.config import GRADE_D_KEYS, validate_setting
 from cyris.entrypoints.triage_server import LockReason
 from cyris.i18n import LOCALES, resolve
@@ -143,6 +144,16 @@ def test_the_seed_names_the_policys_model() -> None:
             "digest.max_articles_per_digest"
         ]
     )
+
+
+# No table here says which provider serves a model, so this holds only the slip a switch invites:
+# `provider` changed and `model` left at the default of the provider it came from. The Worker
+# would forward that model to the new provider, which refuses every call, and every tenant's issue
+# falls back to excerpts.
+def test_the_policys_model_is_not_another_providers_default() -> None:
+    theirs = {model for name, model in default_models().items() if name != POLICY["provider"]}
+
+    assert POLICY["model"] not in theirs
 
 
 # The Worker's own page, its tokens in one `const STYLE`: the legal pages. The settings page is
