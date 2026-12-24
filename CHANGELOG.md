@@ -30,9 +30,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on the sign-in link's page, and `Claude sign-in` in Settings › Account to link and unlink. The
   button is Claude's own Dark button. Only the account's `sub` is kept, with the address and the time
   linked; the ID token's ES256 signature, `iss`, `aud`, `exp` and nonce are checked, and no email,
-  name or token is requested or kept. The button and the Settings field are drawn only where the
-  Cloudflare Flagship flag `claude-login` is on (ADR-0109): in the dashboard, for a browser that
-  opened `/login?claude=preview`, for chosen tenants, or for everyone once Anthropic approves the app.
+  name or token is requested or kept. The button and the Settings field are drawn to every reader
+  while both secrets are set; the Cloudflare Flagship flag `claude-login` (ADR-0109) that gated them
+  while Anthropic's review ran is deleted, with its `/login?claude=preview` cookie.
   Hosted feature flags need `CYRIS_HOSTED_FLAGSHIP_APP_ID` (a line of `.env.hosted`, a secret of the
   release's `production` environment); without it the deploy has no binding and every flag is off.
   A Claude link is deleted at once when a reader confirms the deletion of their account, which

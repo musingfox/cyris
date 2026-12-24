@@ -6,7 +6,7 @@ import worker from "../src/hosted.js";
 import { handleLogin } from "../src/hosted_login.js";
 import { sharedPagePolicy } from "../src/hosted_shared_settings.js";
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
-import { CLAUDE_PREVIEW_COOKIE, CLAUDE_PREVIEW_TTL_MS, FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, newToken, tokenHash } from "../src/hosted_session.js";
+import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken, newToken, tokenHash } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { OPERATOR_WEBHOOK, mailAlertThrottle } from "../src/hosted_alerts.js";
 import WORDING from "../src/hosted_alerts.json" with { type: "json" };
@@ -25,7 +25,6 @@ const CLIENT_SECRET = "claude-client-SECRET";
 const CALLBACK = `${ORIGIN}/login/claude/callback`;
 const FLOW_COOKIE = "__Host-claude_sign_in";
 const LINK_COOKIE = "__Host-claude_link";
-const PREVIEW = `${CLAUDE_PREVIEW_COOKIE}=1`;
 const AUTHORIZE = "https://auth.claude.com/oauth/authorize";
 const TOKEN_URL = "https://auth.claude.com/v1/oauth/token";
 const ISSUER = "https://identity.anthropic.com/users";
@@ -41,7 +40,6 @@ const ACCESS_TOKEN = "access-token-SECRET";
 let bound;
 let ctx;
 let claude;
-let flags;
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const text = (value) => b64url(new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value)));
@@ -112,24 +110,6 @@ function fakeClaude(keyPair, publicJwk) {
   return fake;
 }
 
-// Flagship's side (ADR-0109): the binding `env.FLAGS`, with `getBooleanValue(key, fallback, context)`
-// as Cloudflare documents it, answering `fallback` for a flag no rule is set for. Each flag's rule is
-// a function of the context, as the dashboard's rules are of the one the Worker sends, and `calls`
-// keeps what the Worker asked, deep-copied. The dashboard's rule for `claude-login` is the preview one.
-function fakeFlags() {
-  const fake = {
-    calls: [],
-    rules: { "claude-login": (context) => context.preview === true },
-    failure: null,
-    async getBooleanValue(key, fallback, context) {
-      fake.calls.push({ key, fallback, context: structuredClone(context) });
-      if (fake.failure) throw fake.failure;
-      return fake.rules[key] ? fake.rules[key](context) : fallback;
-    },
-  };
-  return fake;
-}
-
 // The keys are made once: generating a pair is the slow part of a test. `other` is a key Claude
 // never published.
 const keys = (async () => {
@@ -145,8 +125,7 @@ beforeEach(async () => {
   const { pair, publicJwk } = await keys;
   claude = fakeClaude(pair, publicJwk);
   vi.stubGlobal("fetch", (...args) => claude.fetch(...args));
-  flags = fakeFlags();
-  bound = { FLAGS: flags, REGISTRY: registryNamespace(), TENANT_DB: namespace(), MAIL: { sent: [], async send(message) { this.sent.push(message); } } };
+  bound = { REGISTRY: registryNamespace(), TENANT_DB: namespace(), MAIL: { sent: [], async send(message) { this.sent.push(message); } } };
   Object.assign(env, bound, {
     CYRIS_STORE_HOSTED_READER_HOST: DOMAIN,
     CYRIS_STORE_HOSTED_OPERATOR_HOST: "ops.cyris.example",
@@ -766,7 +745,7 @@ async function signedIn(email, { invitation = false } = {}) {
 
 // The settings page's request to `path` from the page served to `session`: its script's fetch, from
 // `origin`, with that session's form token, as settings.js `post` makes it. `cookies` are the
-// browser's others, a preview cookie among them.
+// browser's others.
 async function fromSettings(path, session, { method = "POST", origin = ORIGIN, form = true, cookies = [] } = {}) {
   const headers = new Headers({ "Content-Type": "application/json" });
   const held = [...(session ? [session] : []), ...cookies];
@@ -796,7 +775,7 @@ async function settingsViaClaude(started, claims, session, options = {}) {
 describe("linking and unlinking Claude from the settings page", () => {
   it("binds the account to the session's address with no confirm page, and returns to the settings page, showing the address", async () => {
     const session = await signedIn("ana@example.com");
-    expect(await claudeRow(session, { cookies: [PREVIEW] })).toEqual({ ok: true, linked: false, address: "ana@example.com" });
+    expect(await claudeRow(session)).toEqual({ ok: true, linked: false, address: "ana@example.com" });
 
     const started = await linkFromSettings(session);
     expect(cookieNamed(started, FLOW_COOKIE)).toMatch(/; Max-Age=600; Path=\/; Secure; HttpOnly; SameSite=Lax$/);
@@ -901,7 +880,7 @@ describe("linking and unlinking Claude from the settings page", () => {
     expect(registryRows("identities").map((row) => `${row.provider}:${row.subject}`).sort()).toEqual(["claude:claude-sub-bea", "google:google-sub-ana"]);
     expect((await viaClaude(await fromLogin(), { sub: "claude-sub-ana" })).status).toBe(403);
     // Unlinking ends no session.
-    expect((await fromSettings("/api/account/claude", ana, { method: "GET", cookies: [PREVIEW] })).status).toBe(200);
+    expect((await fromSettings("/api/account/claude", ana, { method: "GET" })).status).toBe(200);
   });
 
   it("refuses a link or an unlink posted from another site, without the page's form token, or with no session", async () => {
@@ -921,95 +900,27 @@ describe("linking and unlinking Claude from the settings page", () => {
       delete env[unset];
 
       for (const [path, method] of [["/api/account/claude", "GET"], ["/api/account/claude/link", "POST"], ["/api/account/claude/unlink", "POST"]]) {
-        expect((await fromSettings(path, session, { method, cookies: [PREVIEW] })).status, path).toBe(404);
+        expect((await fromSettings(path, session, { method })).status, path).toBe(404);
       }
     });
   }
 });
 
 describe("who is shown the Claude link on the settings page", () => {
-  it("answers 404 to a browser with no preview cookie while no account is linked, and 200 to one that has it", async () => {
-    const session = await signedIn("ana@example.com");
-
-    expect((await fromSettings("/api/account/claude", session, { method: "GET" })).status).toBe(404);
-    expect(await claudeRow(session, { cookies: [PREVIEW] })).toMatchObject({ ok: true, linked: false });
-    expect((await fromSettings("/api/account/claude", session, { method: "GET", cookies: [`${CLAUDE_PREVIEW_COOKIE}=0`] })).status).toBe(404);
-  });
-
-  it("answers every browser while the flag is true for everyone, and a reader with Claude linked always, flag or not", async () => {
-    const session = await signedIn("ana@example.com");
-    await settingsViaClaude(await linkFromSettings(session), { sub: "claude-sub-ana" }, session);
-
-    expect(await claudeRow(session)).toEqual({ ok: true, linked: true, address: "ana@example.com" });
-    const other = await signedIn("bea@example.com");
-    expect((await fromSettings("/api/account/claude", other, { method: "GET" })).status).toBe(404);
-    flags.rules["claude-login"] = () => true;
-    expect(await claudeRow(other)).toMatchObject({ ok: true, linked: false });
-    flags.rules["claude-login"] = () => false;
-    expect(await claudeRow(session)).toEqual({ ok: true, linked: true, address: "ana@example.com" });
-  });
-
-  it("asks the flag for the reader's tenant and preview and nothing else, and not at all for a reader with Claude linked", async () => {
+  it("answers every reader with no account linked, and a reader with Claude linked, with the row", async () => {
     const ana = await signedIn("ana@example.com");
     const bea = await signedIn("bea@example.com");
 
-    await claudeRow(ana, { cookies: [PREVIEW] });
-    await claudeRow(bea);
-
-    expect(flags.calls).toEqual([
-      { key: "claude-login", fallback: false, context: { preview: true, tenantId: "alpha" } },
-      { key: "claude-login", fallback: false, context: { preview: false, tenantId: "bravo" } },
-    ]);
+    expect(await claudeRow(bea)).toMatchObject({ ok: true, linked: false });
     await settingsViaClaude(await linkFromSettings(ana), { sub: "claude-sub-ana" }, ana);
-    flags.calls.length = 0;
-    expect(await claudeRow(ana)).toMatchObject({ linked: true });
-    expect(flags.calls).toEqual([]);
+    expect(await claudeRow(ana)).toEqual({ ok: true, linked: true, address: "ana@example.com" });
   });
 
-  it("shows the field to the tenants a dashboard rule names, and to no other, preview cookie or not", async () => {
-    flags.rules["claude-login"] = (context) => context.tenantId === "alpha";
-    const ana = await signedIn("ana@example.com");
-    const bea = await signedIn("bea@example.com");
-
-    expect(await claudeRow(ana)).toMatchObject({ ok: true, linked: false });
-    expect((await fromSettings("/api/account/claude", bea, { method: "GET", cookies: [PREVIEW] })).status).toBe(404);
-  });
-
-  it("answers 404 and breaks no request when the flag cannot be evaluated: no binding, no flag, a throw or a rejection", async () => {
-    const session = await signedIn("ana@example.com");
-    const failing = [
-      () => delete env.FLAGS,
-      () => {
-        flags.rules = {};
-      },
-      () => {
-        flags.failure = new Error("flagship is down for ana@example.com");
-      },
-      () => {
-        flags.getBooleanValue = () => Promise.reject(new TypeError("rejected"));
-      },
-    ];
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    for (const [index, fail] of failing.entries()) {
-      fail();
-      expect((await fromSettings("/api/account/claude", session, { method: "GET", cookies: [PREVIEW] })).status, String(index)).toBe(404);
-    }
-    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/ana@example\.com|alpha|flagship is down/);
-  });
-
-  it("answers the link and unlink routes to anyone who posts to them, shown the field or not: hiding is no access control", async () => {
+  it("answers the link and unlink routes to anyone who posts to them", async () => {
     const session = await signedIn("ana@example.com");
 
     expect((await linkFromSettings(session)).status).toBe(200);
     expect((await unlinkFromSettings(session)).status).toBe(200);
-  });
-
-  it("takes only a true boolean for the flag being on", async () => {
-    const session = await signedIn("ana@example.com");
-    for (const value of ["true", "1", 1, "yes", "", null, undefined, {}]) {
-      flags.rules["claude-login"] = () => value;
-      expect((await fromSettings("/api/account/claude", session, { method: "GET" })).status, String(value)).toBe(404);
-    }
   });
 });
 
@@ -1110,159 +1021,21 @@ describe("a deletion confirmed through the Worker", () => {
   });
 });
 
-// The sign-in pages (ADR-0105): the button is Claude's own, drawn only to whom it is for, and the
+// The sign-in pages (ADR-0105): the button is Claude's own, drawn to everyone while the client is set, and the
 // page's policy and peer styling follow the buttons the response draws.
 describe("the sign-in pages with Claude", () => {
   const CLAUDE_BUTTON = /<button type="submit" (?:name="provider" value="claude" )?class="claude-button claude-button-dark"><svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="#D97757" d="M11\.376 24L10\.776 23\.544[^"]*L11\.376 24Z"\/><\/svg>Continue with Claude<\/button>/;
   const policyOf = (response) => response.headers.get("Content-Security-Policy");
-  const shownTo = (path) => call(path, { cookies: [PREVIEW] });
 
-  it("draws no Claude button to a browser with no preview cookie, while the app is in testing", async () => {
+  it("draws the Claude button to every browser, on /login and beside the link's Sign in", async () => {
     for (const path of ["/login", "/login/confirm"]) {
       const response = await call(path);
-      const html = await response.text();
-      expect(html, path).not.toContain("claude-button");
-      expect(html, path).not.toContain("Continue with Claude");
-      expect(policyOf(response), path).not.toContain("auth.claude.com");
-    }
-  });
-
-  it("draws the Claude button to a browser with the preview cookie, on /login and beside the link's Sign in", async () => {
-    for (const path of ["/login", "/login/confirm"]) {
-      const response = await shownTo(path);
       const html = await response.text();
       expect(html, path).toMatch(CLAUDE_BUTTON);
       expect(policyOf(response), path).toContain("form-action 'self' https://auth.claude.com;");
     }
-    expect(await (await shownTo("/login")).text()).toContain('<form method="post" action="/login/claude" class="peers">');
-    expect(await (await shownTo("/login/confirm")).text()).toContain('name="provider" value="claude"');
-  });
-
-  it("draws it to every browser while the flag is true for everyone, and to none for a value that is not true", async () => {
-    flags.rules["claude-login"] = () => true;
-    for (const path of ["/login", "/login/confirm"]) expect(await (await call(path)).text(), path).toMatch(CLAUDE_BUTTON);
-    for (const value of ["0", "true", "yes", "", null, 1]) {
-      flags.rules["claude-login"] = () => value;
-      expect(await (await call("/login")).text(), String(value)).not.toContain("claude-button");
-    }
-  });
-
-  it("asks the flag for `preview` alone, on the pages that draw a button, and sends no tenant, address, subject or IP", async () => {
-    const headers = { "CF-Connecting-IP": "203.0.113.9" };
-    await worker.fetch(new Request(`${ORIGIN}/login`, { headers: { ...headers, Cookie: PREVIEW } }), env, ctx);
-    await call("/login");
-    await call("/login/confirm");
-    await call("/login?claude=preview");
-    // A page that draws the buttons again, the 405 a provider's start answers a GET with; a callback
-    // with no flow and a method no route takes draw none.
-    await call("/login/claude");
-    await call("/login/claude/callback", { cookies: [PREVIEW] });
-    await call("/login", { method: "PUT" });
-
-    expect(flags.calls.map((each) => each.context)).toEqual([{ preview: true }, { preview: false }, { preview: false }, { preview: true }, { preview: false }]);
-    for (const each of flags.calls) {
-      expect(each).toMatchObject({ key: "claude-login", fallback: false });
-      expect(JSON.stringify(each)).not.toMatch(/example\.com|203\.0\.113|@/);
-    }
-  });
-
-  it("ignores a rule on tenant ids: a sign-in page has no session, so it is judged by `preview` alone", async () => {
-    flags.rules["claude-login"] = (context) => context.tenantId === "alpha";
-
-    for (const path of ["/login", "/login?claude=preview", "/login/confirm"]) {
-      expect(await (await call(path, { cookies: [PREVIEW] })).text(), path).not.toContain("claude-button");
-    }
-    expect(flags.calls.every((each) => !("tenantId" in each.context))).toBe(true);
-  });
-
-  it("calls the flag once per page, and on no request that draws no button", async () => {
-    await call("/login");
-    expect(flags.calls).toHaveLength(1);
-    flags.calls.length = 0;
-
-    const session = await signedIn("ana@example.com");
-    await call("/login", { method: "POST", form: { email: "ana@example.com" } });
-    await call("/logout", { cookies: [session] });
-    await call("/logout", { method: "POST", form: {}, cookies: [session] });
-    await call("/login/confirm", { method: "POST", form: { token: "x".repeat(43) } });
-    await call("/login/claude", { method: "POST", form: {} });
-    await call("/login/claude/stopped");
-    await call("/login/google", { method: "POST", form: {} });
-    await call("/help");
-    await call("/");
-    await fromSettings("/api/account/mcp", session, { method: "GET" });
-
-    expect(flags.calls).toEqual([]);
-  });
-
-  it("fails closed: no binding, no flag, a throw, a rejection or a value that is not true draws no button and breaks no page", async () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    const failing = [
-      () => delete env.FLAGS,
-      () => {
-        flags.rules = {};
-      },
-      () => {
-        flags.failure = new Error("flagship says alpha ana@example.com");
-      },
-      () => {
-        flags.getBooleanValue = () => Promise.reject(new TypeError("rejected"));
-      },
-    ];
-    for (const [index, fail] of failing.entries()) {
-      fail();
-      for (const path of ["/login", "/login/confirm", "/login?claude=preview"]) {
-        const response = await call(path, { cookies: [PREVIEW] });
-        expect(response.status, `${index} ${path}`).toBe(200);
-        expect(await response.text(), `${index} ${path}`).not.toContain("claude-button");
-      }
-      // Google, where it is set, and the mailed link are untouched.
-      expect((await call("/login", { method: "POST", form: { email: "ana@example.com" } })).status).toBe(200);
-    }
-    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/ana@example\.com|alpha|flagship says/);
-  });
-
-  describe("/login?claude=preview", () => {
-    it("draws the button in that response and sets the cookie that draws it in later ones: Secure, HttpOnly, SameSite=Lax, 30 days", async () => {
-      const response = await call("/login?claude=preview");
-
-      expect(await response.text()).toMatch(CLAUDE_BUTTON);
-      expect(cookieNamed(response, CLAUDE_PREVIEW_COOKIE)).toBe(`${CLAUDE_PREVIEW_COOKIE}=1; Max-Age=${CLAUDE_PREVIEW_TTL_MS / 1000}; Path=/; Secure; HttpOnly; SameSite=Lax`);
-      expect(CLAUDE_PREVIEW_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000);
-      expect(cookieNamed(response, CLAUDE_PREVIEW_COOKIE)).not.toMatch(/Domain=/i);
-      expect(await (await call("/login", { cookies: [valueOf(cookieNamed(response, CLAUDE_PREVIEW_COOKIE))] })).text()).toMatch(CLAUDE_BUTTON);
-    });
-
-    it("sets the cookie whenever the client is configured, even while the flag is true for everyone, and judges the same response with preview true", async () => {
-      flags.rules["claude-login"] = () => false;
-      const response = await call("/login?claude=preview");
-      expect(cookieNamed(response, CLAUDE_PREVIEW_COOKIE)).toBeDefined();
-      expect(flags.calls.map((each) => each.context)).toEqual([{ preview: true }]);
-      expect(await response.text()).not.toContain("claude-button");
-
-      flags.rules["claude-login"] = () => true;
-      const open = await call("/login?claude=preview");
-      expect(cookieNamed(open, CLAUDE_PREVIEW_COOKIE)).toBeDefined();
-      expect(await open.text()).toMatch(CLAUDE_BUTTON);
-    });
-
-    it("sets no cookie, draws no button and asks no flag with no Claude client", async () => {
-      delete env.CYRIS_HOSTED_CLAUDE_CLIENT_ID;
-      const unset = await call("/login?claude=preview", { cookies: [PREVIEW] });
-      expect(cookieNamed(unset, CLAUDE_PREVIEW_COOKIE)).toBeUndefined();
-      expect(await unset.text()).not.toContain("claude-button");
-      expect(flags.calls).toEqual([]);
-    });
-
-    it("is read only as the one value preview, on /login alone, and by GET", async () => {
-      for (const path of ["/login?claude=1", "/login?claude=Preview", "/login/confirm?claude=preview", "/logout?claude=preview"]) {
-        const response = await call(path);
-        expect(cookieNamed(response, CLAUDE_PREVIEW_COOKIE), path).toBeUndefined();
-        expect(await response.text(), path).not.toContain("claude-button");
-      }
-      const posted = await call("/login?claude=preview", { method: "POST", form: { email: "ana@example.com" } });
-      expect(cookieNamed(posted, CLAUDE_PREVIEW_COOKIE)).toBeUndefined();
-    });
+    expect(await (await call("/login")).text()).toContain('<form method="post" action="/login/claude" class="peers">');
+    expect(await (await call("/login/confirm")).text()).toContain('name="provider" value="claude"');
   });
 
   // Claude's buttons page: its HTML, its CSS and its logo, the Dark variant (the light one under the light palettes), one of its phrases, and
@@ -1285,7 +1058,7 @@ describe("the sign-in pages with Claude", () => {
       expect(css).toContain(rule);
     }
     for (const path of ["/login", "/login/confirm"]) {
-      const response = await shownTo(path);
+      const response = await call(path);
       const html = await response.text();
       expect(html, path).toContain(".claude-button-dark {");
       expect(html, path).toContain(".claude-button:focus-visible {");
@@ -1302,12 +1075,13 @@ describe("the sign-in pages with Claude", () => {
   });
 
   it("does not let the page's own button rule restyle the Claude button", async () => {
-    const html = await (await shownTo("/login")).text();
+    const html = await (await call("/login")).text();
 
     // The generic rule skips it, at zero specificity, so every other rule of the page ranks as it did,
     // and only a page that draws the button has that rule.
     expect(html).toContain("button:where(:not(.claude-button)){height:46px;");
     expect(html).not.toContain("button{height:46px;");
+    delete env.CYRIS_HOSTED_CLAUDE_CLIENT_ID;
     expect(await (await call("/login")).text()).toContain("button{height:46px;");
     expect(html).not.toMatch(/\.claude-button\s*\{[^}]*(?:border-radius:var|--r-tag|glow)/);
   });
@@ -1317,7 +1091,7 @@ describe("the sign-in pages with Claude", () => {
   it("draws every button of the link's page, Google's and Claude's too, inside its hidden form", async () => {
     env.CYRIS_HOSTED_GOOGLE_CLIENT_ID = "google-client";
     env.CYRIS_HOSTED_GOOGLE_CLIENT_SECRET = "google-secret";
-    const html = await (await shownTo("/login/confirm")).text();
+    const html = await (await call("/login/confirm")).text();
     const body = html.slice(html.indexOf("<body>"));
     const opened = body.indexOf('<form id="confirm" method="post" action="/login/confirm" class="peers" hidden>');
     const closed = body.indexOf("</form>", opened);
@@ -1335,7 +1109,7 @@ describe("the sign-in pages with Claude", () => {
   it("stacks the buttons, Google's then Claude's, each the card's width and 12px apart, with this site's as their peer", async () => {
     env.CYRIS_HOSTED_GOOGLE_CLIENT_ID = "google-client";
     env.CYRIS_HOSTED_GOOGLE_CLIENT_SECRET = "google-secret";
-    const login = await shownTo("/login");
+    const login = await call("/login");
     const html = await login.text();
     const body = html.slice(html.indexOf("<body>"));
 
@@ -1346,14 +1120,14 @@ describe("the sign-in pages with Claude", () => {
     expect(html).toContain(".peers .peer+.claude-button,.peers .google-button+.claude-button{margin-top:12px}");
     expect(html).toContain("form+form.peers{margin-top:12px}");
     expect(policyOf(login)).toContain("form-action 'self' https://accounts.google.com https://auth.claude.com;");
-    const confirm = await (await shownTo("/login/confirm")).text();
+    const confirm = await (await call("/login/confirm")).text();
     expect(confirm.indexOf('class="google-button"', confirm.indexOf("<body>"))).toBeLessThan(confirm.indexOf('value="claude"'));
     expect(confirm).toContain(EN["sign_in.agree"]);
     expect(confirm).toContain(EN["sign_in.claude_bind"]);
   });
 
   it("gives this site's button the peer styling when only Claude is drawn, and names only Claude's origin", async () => {
-    const login = await shownTo("/login");
+    const login = await call("/login");
     const html = await login.text();
 
     expect(html).toMatch(new RegExp(`<button type="submit" class="peer"><svg class="peer-mark"[^>]*>.*?</svg>${EN["sign_in.send"]}</button>`));
@@ -1361,51 +1135,31 @@ describe("the sign-in pages with Claude", () => {
     expect(html).not.toContain('class="google-button"');
     expect(html).not.toContain("Google Sans");
     expect(policyOf(login)).toContain("form-action 'self' https://auth.claude.com;");
-    const confirm = await (await shownTo("/login/confirm")).text();
+    const confirm = await (await call("/login/confirm")).text();
     expect(confirm).toMatch(new RegExp(`<button type="submit" class="peer"><svg class="peer-mark"[^>]*>.*?</svg>${EN["sign_in.confirm_peer"]}</button>`));
-  });
-
-  it("is exactly the page it was when Claude is configured but hidden and Google is not", async () => {
-    const hidden = [];
-    for (const path of ["/login", "/login/confirm", "/logout"]) {
-      const response = await call(path);
-      hidden.push([path, await response.text(), policyOf(response)]);
-    }
-    delete env.CYRIS_HOSTED_CLAUDE_CLIENT_ID;
-    delete env.CYRIS_HOSTED_CLAUDE_CLIENT_SECRET;
-
-    for (const [path, html, policy] of hidden) {
-      const plain = await call(path);
-      expect(html, path).toBe(await plain.text());
-      expect(policy, path).toBe(policyOf(plain));
-      expect(policy, path).toContain("form-action 'self';");
-    }
-  });
-
-  it("leaves Google's pages as they are when Claude is configured but hidden, and none carries Claude's rules", async () => {
-    env.CYRIS_HOSTED_GOOGLE_CLIENT_ID = "google-client";
-    env.CYRIS_HOSTED_GOOGLE_CLIENT_SECRET = "google-secret";
-    const withClaude = [];
-    for (const path of ["/login", "/login/confirm"]) {
-      const response = await call(path);
-      withClaude.push([path, await response.text(), policyOf(response)]);
-    }
-    delete env.CYRIS_HOSTED_CLAUDE_CLIENT_ID;
-
-    for (const [path, html, policy] of withClaude) {
-      const plain = await call(path);
-      expect(html, path).toBe(await plain.text());
-      expect(policy, path).toBe(policyOf(plain));
-      expect(policy, path).toContain("form-action 'self' https://accounts.google.com;");
-    }
   });
 
   it("lets every other sign-in page post only to this site, with Claude shown", async () => {
     const refused = await viaClaude(await fromLogin(), { sub: "claude-sub-stranger" });
-    for (const response of [await call("/logout", { cookies: [PREVIEW] }), refused]) {
+    for (const response of [await call("/logout"), refused]) {
       expect(policyOf(response)).toContain("form-action 'self';");
       expect(await response.clone().text()).not.toContain("claude-button");
     }
+  });
+});
+
+describe("the Claude button with no flag", () => {
+  const CLAUDE_BUTTON_DRAWN = /class="claude-button claude-button-dark"[^>]*>.*Continue with Claude<\/button>/s;
+
+  it("is drawn to an anonymous GET /login with no FLAGS binding and no cookie, and on the settings route to a signed-in reader", async () => {
+    expect(env.FLAGS).toBeUndefined();
+
+    const page = await call("/login");
+    expect(page.status).toBe(200);
+    expect(await page.text()).toMatch(CLAUDE_BUTTON_DRAWN);
+    expect(await (await call("/login/confirm")).text()).toMatch(CLAUDE_BUTTON_DRAWN);
+    const session = await signedIn("ana@example.com");
+    expect(await claudeRow(session)).toEqual({ ok: true, linked: false, address: "ana@example.com" });
   });
 });
 
@@ -1413,10 +1167,8 @@ describe("the sign-in pages without Claude", () => {
   for (const unset of ["CYRIS_HOSTED_CLAUDE_CLIENT_ID", "CYRIS_HOSTED_CLAUDE_CLIENT_SECRET"]) {
     it(`show no Claude button and answer 404 on the four Claude paths while ${unset} is unset`, async () => {
       delete env[unset];
-      flags.rules["claude-login"] = () => true;
 
-      for (const path of ["/login", "/login/confirm"]) expect(await (await call(path, { cookies: [PREVIEW] })).text(), path).not.toContain("claude");
-      expect(flags.calls).toEqual([]);
+      for (const path of ["/login", "/login/confirm"]) expect(await (await call(path)).text(), path).not.toContain("claude");
       for (const [path, method] of [["/login/claude", "POST"], ["/login/claude/callback", "GET"], ["/login/claude/link", "POST"], ["/login/claude/stopped", "GET"]]) {
         expect((await call(path, { method, ...(method === "POST" ? { form: {} } : {}) })).status, path).toBe(404);
       }

@@ -57,10 +57,8 @@
 // settings page's row are Google's, run once for each provider (`providerStart`, `providerFlow`,
 // `pendingLink`). What differs is Claude's own: the callback's `iss`, a nonce, a client secret in a
 // JSON token request, and an ID token whose signature is checked against Claude's published keys
-// (`claudeSubject`). Its button is drawn only where the Flagship flag `claude-login` is true for the
-// request (`claudeShown`, ADR-0109): the operator's rules in the dashboard pick a browser that opened
-// /login?claude=preview once, chosen tenants, or everyone. That hides the button and is no access
-// control, since Claude refuses a non-tester itself. With the client unset the paths answer 404 and nothing else changes.
+// (`claudeSubject`). Its button is drawn to everyone while the client is set; with the client unset the
+// paths answer 404 and nothing else changes.
 //
 // With the Worker's two Turnstile settings set (`loginTurnstile`), every response that draws the email
 // form that posts to /login draws Cloudflare's widget inside it, and its policy adds Cloudflare's host to
@@ -86,10 +84,7 @@ import { CLAUDE, GOOGLE } from "./hosted_identity.js";
 import { claudeLinkedMessage, googleLinkedMessage, signInMessage } from "./hosted_sign_in_mail.js";
 import { returnPath } from "./router.js";
 import { TURNSTILE_MAX_TOKEN_CHARS, TURNSTILE_SITEVERIFY_URL, verifyTurnstile } from "./hosted_waitlist.js";
-import { CLAUDE_LOGIN_FLAG, flagOn } from "./hosted_flags.js";
 import {
-  CLAUDE_PREVIEW_COOKIE,
-  CLAUDE_PREVIEW_TTL_MS,
   GOOGLE_FLOW_TTL_MS,
   SIGN_IN_TTL_MS,
   clearedSessionCookie,
@@ -174,13 +169,12 @@ export function googleClient(env, { domain, fetch }) {
 }
 
 // What handleLogin's `claude` takes, as `googleClient` is made, with `fetch` the call to Claude's
-// discovery document, key set and token endpoint, and `flag(context)` whether the Claude flag is true
-// for a request of that context (`claudeShown`). Null unless both secrets are set, and then no page shows a Claude button
-// and the three Claude paths are the fixed 404.
+// discovery document, key set and token endpoint. Null unless both secrets are set, and then no page
+// shows a Claude button and the three Claude paths are the fixed 404.
 export function claudeClient(env, { domain, fetch }) {
   const [id, secret] = CLAUDE_SECRETS.map((name) => env[name]);
   if (!id || !secret || !domain) return null;
-  return { name: CLAUDE, id, secret, redirectUri: `https://${domain}${CLAUDE_CALLBACK_PATH}`, fetch, flag: (context) => flagOn(env, CLAUDE_LOGIN_FLAG, context) };
+  return { name: CLAUDE, id, secret, redirectUri: `https://${domain}${CLAUDE_CALLBACK_PATH}`, fetch };
 }
 
 // The sign-in form's bot check, Cloudflare Turnstile: the hosted Worker's own settings, which
@@ -847,24 +841,6 @@ const googleForm = (next = "/") =>
 // The Claude button under it, the same way (`claudeButton`).
 const claudeForm = (next = "/") => `<form method="post" action="${CLAUDE_PATH}" class="peers">${nextField(next)}${claudeButton()}</form>`;
 
-// Whether the Claude button or link field is drawn for this request: whether the flag `claude-login`
-// is true for its context, which is `preview`, whether the browser holds the cookie that
-// /login?claude=preview sets (or `previewing`, this very request opening it), and `tenantId` when
-// the request is signed in. The dashboard's rules decide who that is. This hides a button and is no
-// access control: the routes answer all the same, and Claude itself refuses a reader who is not one
-// of the app's testers (ADR-0105, ADR-0109). Asked only where a button could be drawn, and a sign-in
-// page passes no tenant, as it has no session: a rule on tenant ids reaches signed-in pages alone.
-export async function claudeShown(claude, request, { tenant = null, previewing = false } = {}) {
-  if (!claude?.flag) return false;
-  const context = { preview: previewing || cookieOf(request, CLAUDE_PREVIEW_COOKIE) === "1" };
-  if (tenant) context.tenantId = tenant;
-  return claude.flag(context);
-}
-
-// The cookie `/login?claude=preview` sets: only to say this browser may be drawn the button.
-const PREVIEW_COOKIE_ATTRIBUTES = "Path=/; Secure; HttpOnly; SameSite=Lax";
-const previewCookie = () => `${CLAUDE_PREVIEW_COOKIE}=1; Max-Age=${CLAUDE_PREVIEW_TTL_MS / 1000}; ${PREVIEW_COOKIE_ATTRIBUTES}`;
-
 // The landing page's waitlist form, on `host`, the landing page's host (router.js
 // HOSTED_LANDING_HOST), or null while the Worker names none. `waitlist` is the id website/index.html
 // gives the form's section, which tests/test_hosted_config.py holds.
@@ -1015,22 +991,17 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
   const pages = { authorize: deps.authorize === true };
   const next = returnTo(url.searchParams.get("next"), url.origin, pages);
   const method = request.method === "HEAD" ? "GET" : request.method;
-  // The preview address, opened once, sets the cookie that marks this browser as previewing, and the
-  // flag is judged for this very response as if it held it.
-  const previewing = path === "/login" && method === "GET" && claude !== null && url.searchParams.get("claude") === "preview";
-  // The clients whose buttons a page draws, asked for only by a page that draws them: the flag is
-  // evaluated at most once, and by no request that draws no button (ADR-0109).
-  let drawn = null;
-  const shownNow = () => (drawn ??= claudeShown(claude, request, { previewing }).then((on) => [google, on ? claude : null].filter(Boolean)));
+  // The clients whose buttons a page draws: each one whose secrets are set.
+  const shownNow = () => [google, claude].filter(Boolean);
   if (method !== "GET" && method !== "POST") return page(t("sign_in.title"), askForm("/", false, turnstile), { status: 405, turnstile });
   if (method === "POST" && crossSite(request)) return refused();
 
   if (provided) {
     const [, role] = provided;
-    if (role === "stopped") return method === "GET" ? stoppedPage(url) : loginPage(next, await shownNow(), { status: 405, turnstile });
+    if (role === "stopped") return method === "GET" ? stoppedPage(url) : loginPage(next, shownNow(), { status: 405, turnstile });
     // Not HEAD either at the callback: it spends the provider's one-time code, which only a
     // navigation may do.
-    if (role === "callback" ? request.method !== "GET" : method !== "POST") return loginPage(next, await shownNow(), { status: 405, turnstile });
+    if (role === "callback" ? request.method !== "GET" : method !== "POST") return loginPage(next, shownNow(), { status: 405, turnstile });
     if (role === "start") return startProvider(client, returnTo((await formOf(request)).get("next"), url.origin, pages));
     if (role === "callback") return providerCallback(request, url, deps, client, shownNow, pages, now);
     return providerLink(request, url, deps, client, pages, now);
@@ -1046,7 +1017,7 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
       } catch (error) {
         console.error("sign-up state not read; /login drawn as not full:", String(error?.message ?? error));
       }
-      return loginPage(next, await shownNow(), { turnstile, full, waitlist: deps.waitlist ?? null, ...(previewing ? { cookie: previewCookie() } : {}) });
+      return loginPage(next, shownNow(), { turnstile, full, waitlist: deps.waitlist ?? null });
     }
     // The registry is asked, and the mail sent, after the answer: the answer and its timing are
     // the same for an address on the list, one off it, and one that may sign up now or not.
@@ -1066,7 +1037,7 @@ export async function handleLogin(request, deps, { now = new Date() } = {}) {
 
   if (path === "/login/confirm") {
     if (method === "GET") {
-      const shown = await shownNow();
+      const shown = shownNow();
       // With a provider, the form's further buttons send the same token there instead of spending it.
       const withGoogle = google
         ? ` <button type="submit" name="provider" value="${GOOGLE}" class="google-button">${escape(t("sign_in.google"))}</button>`
@@ -1147,7 +1118,7 @@ async function providerCallback(request, url, deps, client, shownNow, pages, now
   if (url.searchParams.has("error")) {
     return claude
       ? redirect(stoppedAt("incomplete"), cleared)
-      : loginPage(returnTo(flow.next, url.origin, pages), await shownNow(), { cookie: cleared, turnstile: deps.turnstile ?? null });
+      : loginPage(returnTo(flow.next, url.origin, pages), shownNow(), { cookie: cleared, turnstile: deps.turnstile ?? null });
   }
   const subject = await subjectOf(client, url.searchParams.get("code") ?? "", flow, now);
   if (!subject) return failedPage(cleared);

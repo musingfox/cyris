@@ -916,9 +916,10 @@ def test_the_login_turnstile_settings_are_the_hosted_workers_own() -> None:
     assert "TURNSTILE" not in _handed()
 
 
-def test_the_claude_public_var_is_gone_and_the_claude_flag_replaces_it() -> None:
-    """ADR-0109 retires `CYRIS_HOSTED_CLAUDE_PUBLIC` (ADR-0105): no constant, template line or
-    script names it, and the Claude button is the flag `claude-login`, read by the Worker alone."""
+def test_the_claude_public_var_and_the_claude_flag_are_both_gone() -> None:
+    """ADR-0109 retired `CYRIS_HOSTED_CLAUDE_PUBLIC` (ADR-0105) for the flag `claude-login`, and
+    the flag is deleted once on for everyone: no constant, template line or script names the var,
+    and no Worker module reads the flag."""
     for rel in (
         "workers/app/src/router.js",
         "workers/app/src/hosted_login.js",
@@ -928,8 +929,9 @@ def test_the_claude_public_var_is_gone_and_the_claude_flag_replaces_it() -> None
         ".github/workflows/release-image.yml",
     ):
         assert "CLAUDE_PUBLIC" not in (ROOT / rel).read_text(encoding="utf-8"), rel
-    assert 'CLAUDE_LOGIN_FLAG = "claude-login"' in _js("hosted_flags.js")
-    assert "CLAUDE_LOGIN_FLAG" in _js("hosted_login.js")
+    for path in sorted((ROOT / "workers/app/src").glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        assert "claude-login" not in text and "CLAUDE_LOGIN_FLAG" not in text, path.name
 
 
 def test_the_flagship_binding_is_read_by_one_module_and_its_app_id_is_an_owner_value() -> None:
