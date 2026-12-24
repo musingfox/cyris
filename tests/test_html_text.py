@@ -1,8 +1,13 @@
 """Tests for `plain_text` and `page_text`, feed-entry and web-page HTML to body text."""
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from captioned_post import FIRST_SENTENCE, POST_HTML
 
+from cyris.adapters.fetch import html_text
 from cyris.adapters.fetch.html_text import page_text, plain_text
 
 pytestmark = pytest.mark.unit
@@ -107,3 +112,29 @@ def test_a_page_given_as_bytes_is_decoded_by_its_own_meta_charset():
 @pytest.mark.parametrize("teaser", ["<p>Shares of AT&T", "<p>Notes from the Q&A"])
 def test_a_teaser_ending_in_an_ampersand_word_keeps_its_text(teaser):
     assert plain_text(teaser) == teaser.removeprefix("<p>")
+
+
+def test_extraction_never_runs_in_two_threads_at_once(monkeypatch):
+    # trafilatura (lxml) aborts the process when called from several threads at once.
+    inside = 0
+    peak = 0
+    counter = threading.Lock()
+
+    def fake_extract(markup, **kwargs):
+        nonlocal inside, peak
+        with counter:
+            inside += 1
+            peak = max(peak, inside)
+        time.sleep(0.02)
+        with counter:
+            inside -= 1
+        return "body text"
+
+    monkeypatch.setattr(html_text.trafilatura, "extract", fake_extract)
+    calls = [html_text.plain_text, html_text.page_text] * 4
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda call: call("<p>a page</p>"), calls))
+
+    assert results == ["body text"] * 8
+    assert peak == 1

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+import threading
 from html.parser import HTMLParser
 
 import trafilatura
@@ -16,6 +17,9 @@ logging.getLogger("trafilatura").setLevel(logging.CRITICAL)
 # What an unterminated tag at the end of the input starts with; a bare `<` in prose
 # (`x <3`, `a < b`) does not match.
 _OPEN_TAG = re.compile(r"<[A-Za-z/!?]")
+
+# WHY: concurrent trafilatura (lxml) calls abort the whole process from native code (exit 134).
+_EXTRACT_LOCK = threading.Lock()
 
 
 class _TextCollector(HTMLParser):
@@ -83,7 +87,8 @@ def page_text(markup: str | bytes) -> str:
 
 
 def _extract(markup: str | bytes) -> str:
-    extracted = trafilatura.extract(
-        markup, favor_recall=True, include_comments=False, include_tables=True
-    )
+    with _EXTRACT_LOCK:
+        extracted = trafilatura.extract(
+            markup, favor_recall=True, include_comments=False, include_tables=True
+        )
     return extracted.strip() if extracted else ""
