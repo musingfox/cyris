@@ -12,9 +12,6 @@ export const answer = (body, { status = 200, type = "application/rss+xml", heade
 // No answer, ever: only the check's own deadline ends the wait.
 export const hang = () => new Promise(() => {});
 
-// `pending`'s outcome, with the faked clock moved on a second at a time while it waits: the check's
-// deadline is set only once the request reaches it, past real async work (a hash, a read), so the
-// clock moves after each turn of the event loop, not all at once.
 // The clock faked with its timers, so a test can move past the check's deadline; a fake clock
 // installed earlier with Date alone is replaced, since a second install keeps the first's set.
 export function fakeTimers(vi, now) {
@@ -23,11 +20,19 @@ export function fakeTimers(vi, now) {
   vi.setSystemTime(now);
 }
 
+// `pending`'s outcome, with the faked clock moved on a second at a time while it waits: the check's
+// deadline is set only once the request reaches it, past real async work (a hash on Node's thread
+// pool, a read) that a loaded machine can stretch over any number of turns of the event loop, so the
+// clock stands until a timer is set and then moves after each turn, not all at once. A deadline
+// never set ends the test at its own timeout, and this wait once the real clock is back.
 export async function pastDeadline(pending, vi) {
   let done = false;
   const settled = pending.finally(() => (done = true));
-  for (let turn = 0; !done && turn < 1000; turn++) {
-    await vi.advanceTimersByTimeAsync(1000);
+  for (let moved = 0; !done && moved < 1000 && vi.isFakeTimers(); ) {
+    if (vi.getTimerCount() > 0) {
+      await vi.advanceTimersByTimeAsync(1000);
+      moved++;
+    }
     await new Promise((resolve) => setImmediate(resolve));
   }
   return settled;
