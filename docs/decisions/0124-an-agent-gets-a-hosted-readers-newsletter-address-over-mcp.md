@@ -69,7 +69,8 @@ writes nothing.
   own address, and the answer says forwarding acts only on mail that arrives after it. The words are
   catalog keys (`mcp.forwarding_*`), in the tenant's language like every other tool's;
   `workers/app/src/hosted_forwarding.json` names each service's help page the steps were written from
-  and the day it was read, which the answer names too.
+  and the day it was read. The answer gives each service's help page address; the day stays in the
+  file.
 * **The address stays with the reader.** The tool's description says when to use it and that the
   address is only for setting up the reader's own forwarding, never to be sent to anyone else or
   posted. The server's instructions are unchanged: the tool's sentence does not fit under the length
@@ -81,6 +82,12 @@ writes nothing.
   a line saying the tool can get the newsletter address; off, the page is as it was. The flag holds the
   feature back until the steps have been walked in real mailboxes and the owner has decided whether to
   mail readers the privacy policy's change before turning it on for them.
+* **The flag is asked at each call, not at consent.** Once the flag is on for a tenant, an AI tool the
+  reader connected before, by an OAuth grant already approved or a connection key that manages
+  sources, gets the address at its next call, though the consent page that reader approved had no line
+  about it. So the decision whether to tell readers comes before turning the flag on for them. And if
+  the flag's answer times out while the consent page is drawn, the page leaves the line out, yet the
+  grant it approves still gets the address once the flag answers again.
 * **The privacy policy says so.** Its sentence on a reader's AI tool names the newsletter address
   among what the tool can get when allowed, and that it goes on to that tool's language model.
 

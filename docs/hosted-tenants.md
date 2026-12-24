@@ -568,10 +568,19 @@ each asked with `tenantId` alone, so its rule names tenant ids:
 - `mcp-forwarding-setup` decides whose AI tools get the MCP tool `get_forwarding_setup`, which gives
   the reader's newsletter address and the steps to forward newsletters to it, and whose OAuth consent
   page says so (ADR-0124). It is asked on `/mcp`'s tools/list and on a call of that tool, and on the
-  consent page; without it `/mcp` and the consent page are as before. Before you turn it on for
+  consent page; without it `/mcp` and the consent page are as before. It is asked at each call, not
+  at consent: once it is on for a tenant, an AI tool the reader connected before, by an OAuth grant
+  already approved or a connection key that manages sources, gets the address at its next call,
+  though the consent page that reader approved had no line about it. So before you turn it on for
   readers, decide whether to mail them the privacy policy's change first (*The privacy policy and
-  terms*): its sentence on AI tools already names the address. The first flag, `claude-login`, is deleted: the
-Claude button is drawn to everyone while both Claude secrets are set, and no cookie or flag is read.
+  terms*): its sentence on AI tools already names the address. If the flag's answer times out while
+  the consent page is drawn, the page leaves the line out, and the grant it approves still gets the
+  address once the flag answers again.
+
+The first flag, `claude-login`, was deleted from the Flagship app on 2026-12-25, after the code had
+stopped reading it: the Claude button is drawn to everyone while both Claude secrets are set, and no
+cookie or flag is read.
+
 Flagship's docs are <https://developers.cloudflare.com/flagship/>.
 
 1. In the Cloudflare dashboard (Flagship, on the account that holds the Worker) create an app, and

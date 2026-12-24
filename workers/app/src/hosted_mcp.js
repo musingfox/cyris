@@ -70,8 +70,9 @@ export const MCP_BODY_LIMIT = 64 * 1024;
 // hint 2026-07-28 requires on both. Each is worded in the tenant's language, so each is `private`:
 // a cache must not serve one token's answer to another.
 // https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/caching
-// grade A: the tool and its words change only with a deploy or the reader's language, and five
-// minutes is the spec's own example (ADR-0067).
+// grade A: the tools and their words change only with a deploy, the reader's language, or a flag the
+// operator switches for the tenant (ADR-0124), none of them often enough that five minutes stale
+// matters, and five minutes is the spec's own example (ADR-0067).
 export const MCP_LIST_TTL_MS = 5 * 60 * 1000;
 const CACHE_HINT = { ttlMs: MCP_LIST_TTL_MS, cacheScope: "private" };
 
