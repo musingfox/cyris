@@ -114,8 +114,8 @@ def build_llm(cfg: LLMProviderConfig, base_url: str | None = None) -> LLMClient 
     digest falls back to plain excerpts. Provider "none" chooses that mode, so it
     builds nothing even when a key is present.
 
-    `base_url`, when given, is where an Anthropic client sends its calls in place of
-    Anthropic's own API: a hosted tenant's model gateway (ADR-0055).
+    `base_url`, when given, is where an Anthropic or a Gemini client sends its calls in place
+    of its provider's own API: a hosted tenant's model gateway (ADR-0055, ADR-0123).
     """
     if cfg.provider == "none":
         return None
@@ -123,7 +123,8 @@ def build_llm(cfg: LLMProviderConfig, base_url: str | None = None) -> LLMClient 
         return None
     model = cfg.model or default_model(cfg.provider)
     if cfg.provider == "gemini":
-        return GeminiClient(cfg.api_key, model, **_gemini_effort(cfg, model))
+        root = {"root": base_url} if base_url is not None else {}
+        return GeminiClient(cfg.api_key, model, **_gemini_effort(cfg, model), **root)
     if cfg.provider == "openai":
         return OpenAIClient(cfg.api_key, model, reasoning_effort=_reasoning_effort(cfg))
     if cfg.provider == "workers_ai":
@@ -889,10 +890,12 @@ def build_deps(
         send_email = build_send_email(language)
 
     if is_tenant_run(cfg):
-        # Its calls go to its model gateway, which adds the Worker's key (ADR-0055).
-        from cyris.adapters.hosted_spend import ANTHROPIC_ROUTE, model_gateway
+        # Its calls go to its model gateway, which adds the Worker's key (ADR-0055), or under a
+        # Gemini policy sends them through the operator's AI Gateway (ADR-0123).
+        from cyris.adapters.hosted_spend import ANTHROPIC_ROUTE, GEMINI_ROUTE, model_gateway
 
-        gateway = model_gateway(cfg.app.store.tenant_id, ANTHROPIC_ROUTE)
+        route = GEMINI_ROUTE if cfg.app.llm_provider.provider == "gemini" else ANTHROPIC_ROUTE
+        gateway = model_gateway(cfg.app.store.tenant_id, route)
         llm = build_llm(cfg.app.llm_provider, base_url=gateway)
     else:
         llm = build_llm(cfg.app.llm_provider)

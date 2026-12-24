@@ -2,9 +2,11 @@
 
 The hosted Worker hands a tenant's container no model key and no Cloudflare token. The run sends
 each Messages call to `MODEL_ORIGIN/t/<tenant>/anthropic`, which the Worker intercepts, keys and
-forwards to Anthropic (ADR-0055, `workers/app/src/hosted_model.js`). Here the gateway is a respx
-route that records what the run sent it and answers as Anthropic would. The embedder's calls
-through the same gateway are `test_hosted_spend.py`'s, beside their spend.
+forwards to Anthropic (ADR-0055, `workers/app/src/hosted_model.js`), and under a Gemini policy
+each generateContent call to `MODEL_ORIGIN/t/<tenant>/google-ai-studio`, which the Worker sends on
+through the operator's AI Gateway (ADR-0123). Here the gateway is a respx route that records what
+the run sent it and answers as the provider would. The embedder's calls through the same gateway
+are `test_hosted_spend.py`'s, beside their spend.
 """
 
 import json
@@ -21,6 +23,7 @@ from test_run_digest import FakeSource
 from test_tenant_gateway import FakeGateway
 
 from cyris import bootstrap
+from cyris.adapters import hosted
 from cyris.adapters.hosted_spend import MODEL_GATEWAY_KEY, MODEL_ORIGIN, MeteredLLM
 from cyris.adapters.store.tenant_gateway import apply_hosted_schema
 from cyris.service_layer.run_digest import RunOptions, run_digest
@@ -115,3 +118,64 @@ async def test_a_tenants_run_calls_its_model_through_its_own_gateway_and_no_othe
     [charged] = ledger.reports
     assert charged["llm_calls"] == model.call_count
     assert charged["llm_usd"] > 0
+
+
+# The model a Gemini policy runs: the one the operator names with the switch, which is also
+# Gemini's default when the policy leaves `model` empty.
+GEMINI = "gemini-3.5-flash-lite"
+GEMINI_CALL = f"{MODEL_ORIGIN}/t/alpha/google-ai-studio/v1beta/models/{GEMINI}:generateContent"
+# Gemini's list price per million tokens, input and output, as domain/models.py prices it.
+GEMINI_USD_PER_MTOK = (0.30, 2.50)
+
+
+def _generated(_request: httpx.Request) -> httpx.Response:
+    """Gemini's answer to a generateContent call, which the gateway hands back as it came."""
+    return httpx.Response(
+        200,
+        json={
+            "candidates": [{"content": {"parts": [{"text": SCORES}]}, "finishReason": "STOP"}],
+            "usageMetadata": {
+                "promptTokenCount": 1_000,
+                "candidatesTokenCount": 150,
+                "thoughtsTokenCount": 50,
+            },
+        },
+    )
+
+
+@pytest.fixture(params=[GEMINI, ""], ids=["named", "default"])
+def keyless_gemini_tenant(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch):
+    """`keyless_tenant` once the operator switches the policy to Gemini (ADR-0123): its provider
+    and its model, or an empty model, which is Gemini's default."""
+    policy = {**hosted.hosted_policy(), "provider": "gemini", "model": request.param}
+    monkeypatch.setattr(hosted, "hosted_policy", lambda: policy)
+    return request.getfixturevalue("keyless_tenant")
+
+
+async def test_a_gemini_policys_run_calls_gemini_through_its_gateway_and_is_charged_gemini_rates(
+    keyless_gemini_tenant,
+) -> None:
+    cfg, ledger = keyless_gemini_tenant
+    cfg.validate_required_keys()
+    deps = replace(bootstrap.build_deps(cfg), fetch_sources=[FakeSource([_article()])])
+
+    with respx.mock:
+        model = respx.post(GEMINI_CALL).mock(side_effect=_generated)
+        anywhere = respx.route().mock(return_value=httpx.Response(500))
+        report = await run_digest(deps, RunOptions(period="morning"))
+
+    assert report.status == "ok"
+    # Never Google's own API, nor any host but the run's own model gateway.
+    assert anywhere.call_count == 0
+    assert model.call_count >= 1
+    for call in model.calls:
+        # The stand-in alone, which the gateway drops: the AI Gateway's stored key calls Gemini.
+        assert call.request.headers["x-goog-api-key"] == MODEL_GATEWAY_KEY
+        assert "authorization" not in call.request.headers
+    # Thinking is billed as output, so each call is 1,000 tokens in and 200 out.
+    input_rate, output_rate = GEMINI_USD_PER_MTOK
+    per_call = (1_000 * input_rate + 200 * output_rate) / 1_000_000
+    [charged] = ledger.reports
+    assert charged["llm_calls"] == model.call_count
+    assert charged["unpriced_tokens"] == 0
+    assert charged["llm_usd"] == pytest.approx(model.call_count * per_call)

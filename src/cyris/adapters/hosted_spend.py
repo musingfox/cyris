@@ -51,9 +51,12 @@ SPEND_ORIGIN = "http://spend.cyris"
 MODEL_ORIGIN = "http://model.cyris"
 
 # The gateway's name for each provider it reaches, the path segment after the tenant: Anthropic's
-# Messages API and Workers AI's run. tests/test_hosted_config.py holds them to the Worker's routes.
-# grade A: the Worker's own route names (ADR-0055).
+# Messages API, Gemini's generateContent under a Gemini policy, named as the AI Gateway names its
+# Google AI Studio provider (ADR-0123), and Workers AI's run. tests/test_hosted_config.py holds
+# them to the Worker's routes.
+# grade A: the Worker's own route names (ADR-0055, ADR-0123).
 ANTHROPIC_ROUTE = "anthropic"
+GEMINI_ROUTE = "google-ai-studio"
 WORKERS_AI_ROUTE = "workers-ai"
 
 # What a hosted run sends where a key would go. It holds none: the gateway drops this and sends the

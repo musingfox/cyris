@@ -298,3 +298,146 @@ describe("the model gateway's secrets", () => {
     expect(heldSecrets({ ...KEYS, CYRIS_HOSTED_AI_GATEWAY_ID: "cyris-hosted" })).not.toContain("ANTHROPIC_API_KEY");
   });
 });
+
+// The same Worker once the operator switches the policy to Gemini, which is called only through the
+// operator's AI Gateway, whose stored Google key calls it (ADR-0123). The switch changes the policy's
+// `provider` and `model` together; an empty model is Gemini's default.
+const GEMINI = PROVIDER_DEFAULTS.llm_models.gemini;
+const GEMINI_POLICY = { ...POLICY, provider: "gemini", model: GEMINI };
+const GENERATE = `google-ai-studio/v1beta/models/${GEMINI}:generateContent`;
+const GEMINI_GATEWAY_URL = `https://gateway.ai.cloudflare.com/v1/${KEYS.CLOUDFLARE_ACCOUNT_ID}/cyris-hosted/${GENERATE}`;
+const GEMINI_BODY = { contents: [{ parts: [{ text: "Score these." }] }], generationConfig: { responseMimeType: "application/json" } };
+
+// A generateContent call as `GeminiClient` in a tenant's container makes it, with headers a
+// compromised container might add beside its own.
+const generate = (tenant, { path = GENERATE, method = "POST" } = {}) =>
+  new Request(`http://${MODEL_HOST}/t/${tenant}/${path}`, {
+    method,
+    headers: { "content-type": "application/json", "x-goog-api-key": PLACEHOLDER, authorization: "Bearer stolen" },
+    body: method === "GET" ? undefined : JSON.stringify(GEMINI_BODY),
+  });
+
+// hosted_model.js, or another module that imports it, as it loads under `policy`.
+async function underPolicy(policy, module = "../src/hosted_model.js") {
+  vi.resetModules();
+  vi.doMock("../src/hosted_settings_policy.json", () => ({ default: policy }));
+  return import(module);
+}
+
+describe("the model gateway under a Gemini policy", () => {
+  let upstream;
+  let answer;
+  beforeEach(() => {
+    upstream = [];
+    answer = () => Response.json({ candidates: [] });
+    vi.stubGlobal("fetch", async (url, init) => {
+      upstream.push({ url: String(url), init, headers: new Headers(init?.headers), body: init?.body });
+      return answer();
+    });
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.doUnmock("../src/hosted_settings_policy.json");
+    vi.resetModules();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("sends a generateContent call to the AI Gateway's Google AI Studio endpoint with no Google key", async () => {
+    // The policy's model, or with none Gemini's default.
+    for (const policy of [GEMINI_POLICY, { ...GEMINI_POLICY, model: "" }]) {
+      upstream = [];
+      const { ModelGateway: Gateway } = await underPolicy(policy);
+
+      const response = await new Gateway({ props: { tenant: "alpha" } }, GATEWAY).fetch(generate("alpha"));
+
+      expect(response.status).toBe(200);
+      const [sent] = upstream;
+      expect(sent.url).toBe(GEMINI_GATEWAY_URL);
+      expect(sent.init.method).toBe("POST");
+      expect(sent.init.redirect).toBe("manual");
+      expect(Object.fromEntries(sent.headers)).toEqual({
+        "cf-aig-authorization": "Bearer cf-operator-aig-token",
+        "cf-aig-collect-log-payload": "false",
+        "cf-aig-metadata": '{"tenant":"alpha"}',
+        "content-type": "application/json",
+      });
+      expect(JSON.parse(sent.body)).toEqual(GEMINI_BODY);
+    }
+  });
+
+  it("hands the gateway's 429 back and tells the operator, as for a Messages call", async () => {
+    const WEBHOOK = "https://discord.example/api/webhooks/1/token";
+    answer = () =>
+      upstream.at(-1).url === GEMINI_GATEWAY_URL
+        ? Response.json({ success: false, error: { message: "Spending limit exceeded" } }, { status: 429 })
+        : new Response(null, { status: 204 });
+    const { ModelGateway: Gateway } = await underPolicy(GEMINI_POLICY);
+
+    const response = await new Gateway({ props: { tenant: "delta" } }, { ...GATEWAY, [OPERATOR_WEBHOOK]: WEBHOOK }).fetch(generate("delta"));
+
+    expect(response.status).toBe(429);
+    expect(upstream.filter((sent) => sent.url === WEBHOOK)).toHaveLength(1);
+  });
+
+  it("refuses another model, another method, Anthropic's route and a streaming call, calling nothing", async () => {
+    const { ModelGateway: Gateway } = await underPolicy(GEMINI_POLICY);
+    const alpha = new Gateway({ props: { tenant: "alpha" } }, GATEWAY);
+
+    for (const refused of [
+      generate("alpha", { path: "google-ai-studio/v1beta/models/gemini-3.8-flash:generateContent" }),
+      generate("alpha", { path: `google-ai-studio/v1beta/models/${GEMINI}:streamGenerateContent` }),
+      generate("alpha", { path: `google-ai-studio/v1beta/models/${GEMINI}:generateContent/extra` }),
+      generate("alpha", { method: "GET" }),
+      messages("alpha", { ...MESSAGE, model: GEMINI }),
+      messages("alpha"),
+    ]) {
+      expect((await alpha.fetch(refused)).status, refused.url).toBe(403);
+    }
+    expect(upstream).toEqual([]);
+  });
+
+  it("never calls Google directly: with no AI Gateway named it answers 503 naming the gateway's variable", async () => {
+    const { ModelGateway: Gateway } = await underPolicy(GEMINI_POLICY);
+
+    const response = await new Gateway({ props: { tenant: "alpha" } }, { ...KEYS, GEMINI_API_KEY: "gemini-key" }).fetch(generate("alpha"));
+
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toContain("CYRIS_HOSTED_AI_GATEWAY_ID");
+    expect(upstream).toEqual([]);
+  });
+
+  it("names what a run cannot start without: the gateway, then its token and account", async () => {
+    const gemini = await underPolicy(GEMINI_POLICY);
+
+    expect(gemini.missingModelKey(GATEWAY)).toEqual([]);
+    // Google's own key, were the Worker to hold one, is not what a Gemini call is sent with.
+    expect(gemini.missingModelKey({ ...KEYS, GEMINI_API_KEY: "gemini-key" })).toEqual(["CYRIS_HOSTED_AI_GATEWAY_ID", "CLOUDFLARE_AIG_TOKEN"]);
+    expect(gemini.missingModelKey({ ...GATEWAY, CLOUDFLARE_AIG_TOKEN: "" })).toEqual(["CLOUDFLARE_AIG_TOKEN"]);
+  });
+
+  it("does not start a run with no AI Gateway named, and says why", async () => {
+    const { hostedContainerEnv: containerEnv } = await underPolicy(GEMINI_POLICY, "../src/hosted_container.js");
+    const env = { ...KEYS, CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example" };
+
+    expect(() => containerEnv(env, "alpha")).toThrow(/CYRIS_HOSTED_AI_GATEWAY_ID is not set.*AI Gateway.*wrangler\.hosted\.toml/);
+    expect(containerEnv({ ...env, ...GATEWAY }, "alpha")).toMatchObject({ CYRIS_STORE_TENANT_ID: "alpha" });
+  });
+
+  it("names Gemini's key held, as the gateway stores it, only while the Worker can call the gateway", async () => {
+    const gemini = await underPolicy(GEMINI_POLICY);
+
+    expect(gemini.heldSecrets(GATEWAY)).toContain("GEMINI_API_KEY");
+    expect(gemini.heldSecrets({ ...GATEWAY, CLOUDFLARE_AIG_TOKEN: "" })).not.toContain("GEMINI_API_KEY");
+    expect(gemini.heldSecrets({ ...KEYS, GEMINI_API_KEY: "gemini-key" })).not.toContain("GEMINI_API_KEY");
+    // Under Anthropic's policy the gateway holds no Google key, so it is never named held.
+    expect(heldSecrets(GATEWAY)).not.toContain("GEMINI_API_KEY");
+  });
+
+  it("is refused under Anthropic's policy, which has no Gemini route", async () => {
+    const response = await gateway({ tenant: "alpha" }, GATEWAY).fetch(generate("alpha", { path: `google-ai-studio/v1beta/models/${MODEL}:generateContent` }));
+
+    expect(response.status).toBe(403);
+    expect(upstream).toEqual([]);
+  });
+});
