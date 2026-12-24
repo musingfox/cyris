@@ -326,9 +326,12 @@ def test_every_translation_repeats_the_current_english_as_its_source() -> None:
 CONNECT_ALLOW_STEPS = (
     "onboarding.agent_tool_claude_allow",
     "onboarding.agent_tool_chatgpt_allow",
+    "onboarding.agent_tool_codex_allow",
     "onboarding.agent_tool_gemini_web_allow",
+    "onboarding.agent_tool_antigravity_allow",
     "onboarding.agent_tool_grok_web_allow",
     "onboarding.agent_tool_grok_bot_allow",
+    "onboarding.agent_tool_grok_build_allow",
 )
 
 
