@@ -1199,6 +1199,100 @@ def _lifecycle_dry_run(tmp_path: Path, legal: dict) -> str:
     return done.stdout
 
 
+FAKE_BUN = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_BUN_LOG"
+case " $* " in
+  *" lifecycle remove "*)
+    [ -n "${FAKE_REMOVE_ERR:-}" ] && { echo "$FAKE_REMOVE_ERR" >&2; exit 1; }
+    ;;
+  *" lifecycle add "*)
+    [ -n "${FAKE_ADD_ERR:-}" ] && { echo "$FAKE_ADD_ERR" >&2; exit 1; }
+    ;;
+esac
+exit 0
+"""
+
+
+def _lifecycle_run(
+    tmp_path: Path, *args: str, **fake: str
+) -> tuple[subprocess.CompletedProcess, list[str]]:
+    """Run the lifecycle script against a fake `bun` first on PATH; return it and the calls."""
+    script = tmp_path / "scripts/r2_backup_lifecycle.sh"
+    script.parent.mkdir()
+    shutil.copy(ROOT / "scripts/r2_backup_lifecycle.sh", script)
+    (tmp_path / "workers/app/src").mkdir(parents=True)
+    (tmp_path / "workers/app/src/hosted_legal.json").write_text(json.dumps(LEGAL), "utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    bun = bin_dir / "bun"
+    bun.write_text(FAKE_BUN, "utf-8")
+    bun.chmod(0o755)
+    log = tmp_path / "bun.log"
+    done = subprocess.run(
+        ["bash", str(script), *args],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "CYRIS_HOSTED_BACKUP_BUCKET": "trial-backup-bucket",
+            "CLOUDFLARE_ACCOUNT_ID": "trial-account",
+            "FAKE_BUN_LOG": str(log),
+            **fake,
+        },
+    )
+    return done, log.read_text("utf-8").splitlines() if log.exists() else []
+
+
+def test_lifecycle_existing_rule_is_removed_then_added_with_force(tmp_path: Path) -> None:
+    done, calls = _lifecycle_run(tmp_path)
+
+    assert done.returncode == 0, done.stderr
+    assert len(calls) == 2
+    assert "lifecycle remove trial-backup-bucket --name expire-exports" in calls[0]
+    assert "lifecycle add trial-backup-bucket expire-exports" in calls[1]
+    assert "--force" in calls[1].split()
+    assert f"--expire-days {LEGAL['backup_days']}" in calls[1]
+
+
+def test_lifecycle_missing_rule_still_adds(tmp_path: Path) -> None:
+    err = (
+        "Lifecycle rule with ID 'expire-exports' not found in configuration"
+        " for 'trial-backup-bucket'"
+    )
+    done, calls = _lifecycle_run(tmp_path, FAKE_REMOVE_ERR=err)
+
+    assert done.returncode == 0, done.stderr
+    assert [c.split()[5] for c in calls] == ["remove", "add"]
+
+
+def test_lifecycle_other_remove_failure_aborts_without_add(tmp_path: Path) -> None:
+    done, calls = _lifecycle_run(tmp_path, FAKE_REMOVE_ERR="Authentication error [code: 10000]")
+
+    assert done.returncode != 0
+    assert [c.split()[5] for c in calls] == ["remove"]
+
+
+def test_lifecycle_dry_run_prints_both_commands_and_runs_neither(tmp_path: Path) -> None:
+    done, calls = _lifecycle_run(tmp_path, "--dry-run")
+
+    assert done.returncode == 0, done.stderr
+    lines = done.stdout.strip().splitlines()
+    assert len(lines) == 2
+    assert "lifecycle remove trial-backup-bucket --name expire-exports" in lines[0]
+    assert "lifecycle add trial-backup-bucket expire-exports" in lines[1]
+    assert "--force" in lines[1].split()
+    assert calls == []
+
+
+def test_lifecycle_add_failing_after_remove_says_no_rule_exists(tmp_path: Path) -> None:
+    done, calls = _lifecycle_run(tmp_path, FAKE_ADD_ERR="boom")
+
+    assert done.returncode != 0
+    assert [c.split()[5] for c in calls] == ["remove", "add"]
+    assert "rerun" in done.stderr.lower()
+    assert "not expire" in done.stderr
+
+
 def test_the_lifecycle_script_is_valid_bash() -> None:
     subprocess.run(["bash", "-n", str(ROOT / "scripts/r2_backup_lifecycle.sh")], check=True)
 
