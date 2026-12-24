@@ -140,15 +140,16 @@ function applyPlaceholder(el) {
   el.placeholder = isMissing(el) ? t("settings.not_set") : el.dataset.placeholder || "";
 }
 
-// A missing key's field, its category's notice and its dot stay until a save
-// stores it.
+// A missing required key's field, its category's notice and its dot stay until a
+// save stores it. A missing optional key (the registry's `optional`) holds nothing
+// back, so it keeps only its "Not set" placeholder.
 function markMissing() {
   const missing = new Set(state.missing);
   // A stored zone is no longer only the detected one.
   if (!missing.has("general.timezone")) $("timezone-detected").hidden = true;
   const byTab = {};
   for (const [key, field] of Object.entries(FIELDS)) {
-    const unset = missing.has(key);
+    const unset = missing.has(key) && !field.optional;
     field.controls.forEach((id) => {
       const el = $(id);
       if (unset) el.setAttribute("aria-invalid", "true");
