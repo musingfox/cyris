@@ -5,6 +5,36 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ruff_paths=(src/ tests/ scripts/)
 
+# One gate per checkout: two of them write coverage.xml and coverage/ together and fail for it. The
+# lock is a symlink, because `ln -s` creates it and records its holder in one atomic step, with no
+# flock (macOS has none). Its target is "<pid> <reason>". A holder that died without releasing
+# (kill -9) leaves a pid that no longer runs, and the next gate takes the lock over. Never queues.
+# The name is not rex-check.lock, which is another hook's lock. .gitignore lists it.
+gate_lock="$PWD/.gate.lock"
+
+acquire_gate_lock() {
+  local target="$$ gate: scripts/check.sh writes coverage.xml and coverage/" held holder
+  for _ in 1 2; do
+    if ln -s "$target" "$gate_lock" 2>/dev/null; then
+      trap release_gate_lock EXIT
+      return 0
+    fi
+    held=$(readlink "$gate_lock" 2>/dev/null || true)
+    holder=${held%% *}
+    if [[ $holder =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null; then
+      break
+    fi
+    rm -f "$gate_lock"
+  done
+  echo "another gate already runs in this checkout (pid ${holder:-unknown}: ${held#* }); lock $gate_lock" >&2
+  return 1
+}
+
+release_gate_lock() {
+  [[ $(readlink "$gate_lock" 2>/dev/null) == "$$ "* ]] && rm -f "$gate_lock"
+  return 0
+}
+
 deps() {
   bun install --frozen-lockfile
   (cd workers/rss && bun install --frozen-lockfile)
@@ -33,6 +63,12 @@ case "${1:-gate}" in
     uv run --locked ruff format "${ruff_paths[@]}"
     ;;
   gate)
+    acquire_gate_lock || exit 1
+    # CHECK_GATE_BODY replaces the steps below, for tests/test_check_gate_lock.py alone.
+    if [[ -n ${CHECK_GATE_BODY:-} ]]; then
+      bash -c "$CHECK_GATE_BODY"
+      exit
+    fi
     deps
     build
     lint

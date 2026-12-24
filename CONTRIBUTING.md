@@ -54,6 +54,13 @@ suite fails without `uvx` or Docker; it does not skip.
 
 The gate runs pytest in parallel; `just test` runs it in one process.
 
+One gate runs per checkout. It takes the lock `.gate.lock` (git-ignored) at the repo root and, when
+another gate holds it, exits non-zero at once, naming the holder's pid; it never waits. A holder
+that was killed leaves a lock whose pid no longer runs, and the next gate takes it over. Only the
+full gate locks; `deps`, `build`, `lint` and `fix` do not. Known limits: a child of a killed gate
+(pytest, vitest, node) can outlive it and still write `coverage/` while the next gate runs, and
+`just test` does not go through the gate, so it can write `coverage/` beside a running gate.
+
 Git does not hold the hosted Worker's three `workers/app/src/*.build.json` modules
 ([ADR-0115](docs/decisions/0115-the-hosted-workers-build-modules-are-built-not-committed.md)).
 The gate and `just test` build them first. Before you run pytest or vitest any other way, or
