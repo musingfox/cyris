@@ -32,6 +32,8 @@ import { alertOperator, failureAlert, mailAlertThrottle, mailFailureAlert, mailT
 import WORDING from "./hosted_alerts.json";
 import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
 import { injectFeedback } from "./hosted_feedback.js";
+import { MCP_FORWARDING_FLAG, flagOn } from "./hosted_flags.js";
+import { inboxAddress } from "./hosted_inbox.js";
 import { READER_HOST, ownHosts } from "./hosted_hosts.js";
 import { backupAll, backupHours, dailyBackup, lastExport, restoreExport } from "./hosted_backup.js";
 import { checkIssues } from "./hosted_issues.js";
@@ -232,6 +234,9 @@ const hosted = {
     // router.js grades; unset, the inbox names no address (ADR-0062). The tour's demo Inbox reads
     // the same (ADR-0100).
     const inbox = (tenant) => ({ address: () => registry().inboundAddress(tenant), domain: env[HOSTED_INBOUND_DOMAIN] });
+    // Whether the MCP forwarding tool, and its line on the consent card, are open to the tenant
+    // (ADR-0124): Flagship's answer for its id, false with no Flagship binding.
+    const forwarding = (tenant) => flagOn(env, MCP_FORWARDING_FLAG, { tenantId: tenant });
     // OAuth for /mcp, null without the OAUTH_KV binding, which leaves every route as it was
     // (ADR-0084). Whether a grant still opens its tenant is the registry's, read on every request.
     const oauth = oauthServer(env);
@@ -425,7 +430,9 @@ const hosted = {
       // and two writes: a source added or removed by a token that manages sources (ADR-0076), and the
       // reading row of an issue get_digest answers (ADR-0077). Its calls are limited per tenant by the
       // MCP_LIMIT binding (wrangler.hosted.toml), which counts per Cloudflare location; a Worker
-      // without the binding, as in a test, is not limited.
+      // without the binding, as in a test, is not limited. While the forwarding flag is on for the
+      // tenant, a token that manages sources also reads the tenant's newsletter address, as its
+      // Inbox reads it (ADR-0124).
       mcp: {
         tenantFor: (tokenHash) => registry().mcpTenant(tokenHash),
         oauth: oauthGrant,
@@ -442,6 +449,8 @@ const hosted = {
         search: (tenant, asked) => tenantDb(env, tenant).searchArticles(asked),
         read: (tenant, issue) => tenantDb(env, tenant).recordMcpReading(issue),
         schedule: async (tenant) => registrySchedule(await registry().tenant(tenant)),
+        forwarding,
+        address: (tenant) => inboxAddress(inbox(tenant)),
         log: (what, fields) => console.log(what, fields),
       },
       oauth: oauth && {
@@ -452,6 +461,7 @@ const hosted = {
         // without it, as in a test, is not limited.
         limit: async (key) => (env[OAUTH_LIMIT] ? (await env[OAUTH_LIMIT].limit({ key })).success : true),
         language: tenantInterfaceLanguage,
+        forwarding,
         log: (what, fields) => console.log(what, fields),
       },
       // The feedback link in the site bar of a page a signed-in reader gets, in the catalog the

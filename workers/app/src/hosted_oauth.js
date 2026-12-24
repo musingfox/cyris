@@ -1,8 +1,8 @@
 // OAuth for the reader host's MCP endpoint, for an AI tool that cannot send the tenant's MCP token
 // in a header (ChatGPT's connector takes only OAuth or none). It adds to the bearer and replaces
 // nothing: a grant opens what a token that manages sources opens, get_digest, search_articles,
-// list_sources, add_sources and remove_sources, and it never issues, reads or rotates the tenant's
-// MCP token. Why: docs/decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md; how long a
+// list_sources, add_sources and remove_sources, and get_forwarding_setup while its flag is on for the
+// tenant (ADR-0124), and it never issues, reads or rotates the tenant's MCP token. Why: docs/decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md; how long a
 // grant lives and what ends it: docs/decisions/0088-a-hosted-readers-ai-tool-stays-connected-until-it-idles-or-every-device-is-signed-out.md;
 // why a client may also register itself: docs/decisions/0085-a-hosted-readers-ai-tool-can-register-itself-for-oauth.md.
 // No workerd-only imports of its own: vitest runs this under Node, the library's through the stub.
@@ -226,7 +226,8 @@ function resumedQuery(request) {
 // `formToken`, the session's form token (hosted_session.js), which the consent form carries back, so
 // an answer is taken only from the session the card was shown to; `stale`, whether the request
 // brought a cookie that opened nothing; `language(tenant)`, the
-// catalog tag the tenant's interface language reaches (ADR-0102); and `log(what, fields)`, a line that names no token.
+// catalog tag the tenant's interface language reaches (ADR-0102); `forwarding(tenant)`, optional, whether
+// the forwarding flag is on for the tenant (ADR-0124); and `log(what, fields)`, a line that names no token.
 // A HEAD answers the status and headers its GET would, with no body. It goes no further than a GET's
 // checks: no lookup of the client, no consent written to KV, and no request kept or dropped from the
 // resume cookie; only a stale session cookie is cleared, as a GET clears it.
@@ -303,8 +304,10 @@ export function limitedAnswer(request) {
 }
 
 // The consent card for a request the library validated: who asks, where access goes, what it
-// opens and what it does not, and which account it opens.
-async function consentPage(request, { api, session, formToken }, t, tag) {
+// opens and what it does not, and which account it opens. While the forwarding flag is on for the
+// session's tenant, what it opens includes the newsletter address (ADR-0124); off, the card is as
+// it was.
+async function consentPage(request, { api, session, formToken, forwarding }, t, tag) {
   const asked = await api.parseAuthRequest(request);
   const described = await api.describeConsent(asked);
   const consent = await api.beginConsent(asked);
@@ -314,6 +317,7 @@ async function consentPage(request, { api, session, formToken }, t, tag) {
     t("oauth.redirect", { host: described.redirectHost }),
     described.redirectIsLoopback ? t("oauth.loopback") : null,
     t("oauth.can"),
+    typeof forwarding === "function" && (await forwarding(session.tenant_id)) === true ? t("oauth.can_forwarding") : null,
     t("oauth.cannot"),
     t("oauth.account", { email: session.email }),
     t("oauth.lasts", { days: String(GRANT_IDLE_DAYS) }),
