@@ -516,7 +516,7 @@
                   <code id="agent-setup"></code>
                   <p class="small">{{ t("onboarding.agent_setup_private") }}</p>
                 </div>
-                {#- A tool that signs in itself (OAuth, ADR-0084): no key, no line. The URL's box moves into the step that pastes it, or under the steps of a tool whose link fills it in. -#}
+                {#- A tool that signs in itself (OAuth, ADR-0084): no key. The URL's box moves into the step that pastes it, or holds the line of a tool added in a terminal in the step that runs it, or sits under the steps of a tool whose link fills it in. -#}
                 <div class="agent-stack" data-connects="oauth">
                   <a class="btn primary" id="agent-site" target="_blank" rel="noopener noreferrer"></a>
                   <ol class="agent-steps" id="agent-oauth-steps"></ol>

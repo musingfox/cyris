@@ -7,15 +7,17 @@ import { t } from "./i18n.js";
 // A "command" tool is connected by one line and disconnected by `removal`, which `removalHelp`
 // introduces: `line(endpoint, token)`, or the one the server answers with the token when it has none;
 // a "message" tool has no line, and is sent a message that asks it to connect itself, and offers
-// `url(origin)` first for a tool that signs in by itself; an "oauth" tool takes no token and no line:
-// it signs in to Cyris itself (ADR-0084), so the page shows its `steps` in order. Its one link is
+// `url(origin)` first for a tool that signs in by itself; an "oauth" tool takes no token: it signs in
+// to Cyris itself (ADR-0084), so the page shows its `steps` in order. Its one link is
 // either `page(url)`, which opens the tool's own add dialog with `url(origin)` filled in, so it
 // copies nothing and the URL is
 // offered after the steps for a dialog that did not fill it; or `link`, the tool's own site, which
 // copies the URL as it opens and is left out by a tool with no site to open, the step at `urlStep`
-// being where the reader pastes the URL. The import's ask screen opens `chat(message)`, a new chat
-// with the message filled in, or else that site's home (`chatSite`), so a tool with none of them
-// has no link there either.
+// being where the reader pastes the URL. A tool added by a line in a terminal has neither: its
+// `typed(url)` is that line, holding no token, which takes the URL's place and its Copy, the
+// primary, in the step at `urlStep` that runs it. The import's ask screen opens `chat(message)`, a
+// new chat with the message filled in, or else that site's home (`chatSite`), so a tool with none
+// of them has no link there either.
 export const TOOLS = [
   {
     label: t("onboarding.agent_tool_claude_web"),
@@ -62,6 +64,20 @@ export const TOOLS = [
     urlStep: 1,
   },
   {
+    label: t("onboarding.agent_tool_codex"),
+    name: t("onboarding.agent_tool_codex"),
+    connects: "oauth",
+    // https://developers.openai.com/codex/mcp; run 2026-12-24 with Codex 0.180.0: the line finds the
+    // server's OAuth, prints the sign-in URL and waits for its answer.
+    url: (origin) => `${origin}/mcp`,
+    typed: (url) => `codex mcp add cyris --url ${url}`,
+    steps: [
+      t("onboarding.agent_tool_codex_run"),
+      t("onboarding.agent_tool_codex_allow"),
+    ],
+    urlStep: 0,
+  },
+  {
     label: t("onboarding.agent_tool_gemini_web"),
     name: t("onboarding.agent_tool_gemini"),
     connects: "oauth",
@@ -85,6 +101,21 @@ export const TOOLS = [
       `gemini mcp add --transport http --scope user --header "Authorization: Bearer ${token}" cyris ${endpoint}`,
     removal: "gemini mcp remove cyris --scope user",
     removalHelp: t("onboarding.agent_removal_user"),
+  },
+  {
+    label: t("onboarding.agent_tool_antigravity"),
+    name: t("onboarding.agent_tool_antigravity"),
+    connects: "oauth",
+    // Run 2026-12-24 with Antigravity CLI 1.6.3: the line only adds the server, which has no sign-in
+    // command; it signs in from the server's row under /mcp in agy, then marked [Authed].
+    url: (origin) => `${origin}/mcp`,
+    typed: (url) => `agy mcp add cyris ${url}`,
+    steps: [
+      t("onboarding.agent_tool_antigravity_run"),
+      t("onboarding.agent_tool_antigravity_open"),
+      t("onboarding.agent_tool_antigravity_allow"),
+    ],
+    urlStep: 0,
   },
   {
     label: t("onboarding.agent_tool_grok_web"),
@@ -117,12 +148,17 @@ export const TOOLS = [
   {
     label: t("onboarding.agent_tool_grok_build"),
     name: t("onboarding.agent_tool_grok_build"),
-    connects: "command",
-    // https://docs.grok.com/build/cli/reference
-    line: (endpoint, token) =>
-      `grok mcp add --transport http cyris ${endpoint} --header "Authorization: Bearer ${token}"`,
-    removal: "grok mcp remove cyris",
-    removalHelp: t("onboarding.agent_removal_user"),
+    connects: "oauth",
+    // https://docs.grok.com/build/cli/reference; run 2026-12-24 with Grok Build 1.0.116: add writes
+    // the server alone, over any older cyris with its header, and login prints the sign-in URL and
+    // waits for its answer.
+    url: (origin) => `${origin}/mcp`,
+    typed: (url) => `grok mcp add cyris ${url} && grok mcp login cyris`,
+    steps: [
+      t("onboarding.agent_tool_grok_build_run"),
+      t("onboarding.agent_tool_grok_build_allow"),
+    ],
+    urlStep: 0,
   },
   {
     label: t("onboarding.agent_tool_other"),
@@ -166,7 +202,7 @@ export function toolWay(root, part) {
 
   function drawSignIn(tool) {
     const url = tool.url(location.origin);
-    part("url").textContent = url;
+    part("url").textContent = tool.typed ? tool.typed(url) : url;
     const site = part("site"), link = tool.page ? tool.page(url) : tool.link;
     site.hidden = !link;
     if (link) {
@@ -177,6 +213,9 @@ export function toolWay(root, part) {
     // Under the steps of a dialog that should have been filled in, the URL is a small fallback.
     part("url-copy").textContent = tool.page ? t("onboarding.agent_copy_url") : t("mcp_token.copy");
     part("url-copy").classList.toggle("sm", Boolean(tool.page));
+    // A line is the one thing such a tool's reader copies.
+    part("url-copy").classList.toggle("primary", Boolean(tool.typed));
+    part("url-copy").classList.toggle("secondary", !tool.typed);
     // Redrawn by every answer, and a rebuilt Copy would lose the focus it holds.
     if (stepsOf === tool) return;
     stepsOf = tool;
