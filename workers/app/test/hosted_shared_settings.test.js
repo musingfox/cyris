@@ -381,6 +381,15 @@ describe("GET /api/settings on the hosted Worker", () => {
     expect(data.writable).toBe(true);
   });
 
+  it("names the address the session signed in with, each session its own", async () => {
+    await tenantRegistry(env).invite("bravo", "bo@example.com");
+    const ana = await signIn("ana@example.com");
+    const bo = await signIn("bo@example.com");
+
+    expect((await (await call("/api/settings", { session: ana })).json()).signed_in_as).toBe("ana@example.com");
+    expect((await (await call("/api/settings", { session: bo })).json()).signed_in_as).toBe("bo@example.com");
+  });
+
   it("locks every key no tenant writes, for the operator, and opens the policy's and the schedule", async () => {
     const session = await signIn();
 

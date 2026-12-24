@@ -205,6 +205,18 @@ class TestReaderEmailOffered:
 
         assert data["reader_email"] is None
 
+    async def test_names_no_signed_in_address_off_the_hosted_edition(self, settings):
+        from cyris.entrypoints.triage_server import READER_EMAIL_HEADER
+
+        client = await _client(settings)
+
+        data = await (
+            await client.get("/api/settings", headers={READER_EMAIL_HEADER: "reader@example.com"})
+        ).json()
+        await client.close()
+
+        assert data["signed_in_as"] is None
+
     def test_the_header_is_named_alike_in_the_worker_and_the_server(self):
         from pathlib import Path
 

@@ -1,4 +1,5 @@
 {
+  "account.signed_in_as": {"text": "目前登入：{$email}", "source": "Signed in as {$email}"},
   "account.intro": {"text": "匯出你的資料、登出所有裝置，或刪除帳號。", "source": "Export your data, sign out of every device, or delete your account."},
   "account.export": {"text": "匯出資料", "source": "Export data"},
   "account.export_help": {"text": "下載你精選資料庫的複本，格式與每日備份相同。下載前會先寄一封確認信到你登入用的地址。", "source": "Download a copy of your digest's database, in the same format as the daily backup. We first mail a confirmation to the address you sign in with."},
