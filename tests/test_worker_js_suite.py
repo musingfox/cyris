@@ -4,7 +4,8 @@ There are two of them and they run on different runners: `workers/app/` and
 `workers/newsletter/` under vitest from the repo root (its config lives beside
 `wrangler.toml`, which is also at the root because the image is built from the
 whole repo), and `workers/rss/` under `node --test` from its own package.
-`promote` has no tests at all.
+The promote Worker has no runner of its own: `workers/app/test/promote_worker.test.js` covers it
+under vitest.
 
 Neither ran in CI until 2026-09-05, and the failure was silent both times: a
 suite that skips reports the same green as a suite that passes.

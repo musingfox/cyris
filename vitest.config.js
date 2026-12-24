@@ -30,9 +30,10 @@ export default defineConfig({
   test: {
     environment: "node",
     // The Worker's config lives at the repo root (see wrangler.toml), so this
-    // does too — but its tests do not. Naming them keeps the rss and promote
-    // Workers' suites, which have their own runners, out of this run. The
-    // newsletter Worker has none: the app's tests already import its record.js.
+    // does too — but its tests do not. Naming them keeps the rss Worker's suite, which has its
+    // own runner, out of this run. The promote Worker has none: its tests live in
+    // workers/app/test and match the first pattern. The newsletter Worker has none either: the
+    // app's tests already import its record.js.
     include: ["workers/app/test/**/*.test.js", "workers/newsletter/test/**/*.test.js"],
     // The OAuth provider imports `cloudflare:workers` itself; Node loads a dependency as it is, so
     // it is bundled through vite instead, where the alias above reaches its import too.
@@ -41,7 +42,7 @@ export default defineConfig({
       // Off unless asked for (`--coverage`, as tests/test_worker_js_suite.py asks): the thresholds
       // below are for the whole suite, and a run of one test file would fail them.
       provider: "v8",
-      include: ["workers/app/src/**", "workers/newsletter/src/**"],
+      include: ["workers/app/src/**", "workers/newsletter/src/**", "workers/promote/src/**"],
       // Cobertura, as coverage.xml is: diff-cover reads several XML reports at once but no mix of
       // XML and lcov.
       reporter: ["text-summary", "json-summary", "cobertura"],
