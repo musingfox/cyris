@@ -4422,26 +4422,43 @@ TOOL_KEYS = [
     ("claude_web", "claude"),
     ("claude_code", "claude_code"),
     ("chatgpt", "chatgpt"),
+    ("codex", "codex"),
     ("gemini_web", "gemini"),
     ("gemini_cli", "gemini_cli"),
+    ("antigravity", "antigravity"),
     ("grok_web", "grok"),
     ("grok_bot", "grok_bot"),
     ("grok_build", "grok_build"),
     ("other", "other_name"),
 ]
 TOOL_NAMES = [PAGE(f"onboarding.agent_tool_{name}") for _, name in TOOL_KEYS]
-CLAUDE_WEB, CLAUDE_CODE, GEMINI_CLI, ANOTHER = 0, 1, 4, 8
+CLAUDE_WEB, CLAUDE_CODE, GEMINI_CLI, ANOTHER = 0, 1, 5, 10
 # The tools that sign in by OAuth: each one's index and the site its link opens.
 SIGN_IN_TOOLS = [
     (2, "chatgpt", "https://chatgpt.com/"),
-    (3, "gemini_web", "https://gemini.google.com/"),
-    (5, "grok_web", "https://grok.com/connectors"),
-    (6, "grok_bot", None),
+    (4, "gemini_web", "https://gemini.google.com/"),
+    (7, "grok_web", "https://grok.com/connectors"),
+    (8, "grok_bot", None),
+]
+# The tools that sign in by OAuth after one line in a terminal: each one's index, the words of
+# its steps, and its line, around the MCP URL the page is on.
+LINE_TOOLS = [
+    (3, "codex", ("run", "allow"), ("codex mcp add cyris --url ", "")),
+    (6, "antigravity", ("run", "open", "allow"), ("agy mcp add cyris ", "")),
+    (9, "grok_build", ("run", "allow"), ("grok mcp add cyris ", " && grok mcp login cyris")),
 ]
 AI_WORDS = {
     "labels": [PAGE(f"onboarding.agent_tool_{label}") for label, _ in TOOL_KEYS],
     "titles": [PAGE("onboarding.agent_connect", tool=name) for name in TOOL_NAMES],
     "sites": {str(i): site for i, _, site in SIGN_IN_TOOLS},
+    "lines": {
+        str(i): {
+            "steps": [PAGE(f"onboarding.agent_tool_{key}_{step}") for step in steps],
+            "around": around,
+            "intro": PAGE("onboarding.agent_oauth_intro", tool=TOOL_NAMES[i]),
+        }
+        for i, key, steps, around in LINE_TOOLS
+    },
     "tab": PAGE("settings.tab_ai_tools"),
     "advanced": PAGE("settings.ai_tools_advanced"),
     "caution": PAGE("mcp_token.help_caution"),
@@ -4680,19 +4697,61 @@ CHECKS += [
                 key: $$("#agent-command, #agent-setup")
                   .map((el) => el.textContent).join(""),
                 ask: visible($("#agent-ask")), copy: visible($('[data-copy="agent-url"]')),
+                copyPrimary: $("#agent-url-copy").classList.contains("primary"),
               }});
             }}
         """,
         script="""
             for (const seen of ctx.seen) {
               const want = {i: seen.i, url: location.origin + "/mcp", urlStep: true,
-                site: AI.sites[seen.i], primary: true, key: "", ask: false, copy: true};
+                site: AI.sites[seen.i], primary: true, key: "", ask: false, copy: true,
+                copyPrimary: false};
               expect(same(seen, want), `${AI.labels[seen.i]}: ${JSON.stringify(seen)}`);
             }
             expect(!aiTab().textContent.includes("cyris_mcp_"), "a key is in the tab");
             expect(!visible($("#agent-ask")) && !visible($("#agent-create")), "a key is offered");
         """,
         sabotage="""$("#agent-ask").hidden = false; $("#agent-create").hidden = false;""",
+        receipt=_mcp_calls([]),
+    ),
+    Check(
+        id="ai-tools-a-tool-that-signs-in-by-a-line-copies-the-line-and-gets-no-key",
+        fixture="writable-account",
+        path="/settings#ai-tools",
+        preload=CLIPBOARD,
+        act=f"""
+            await keyRead();
+            ctx.seen = [];
+            for (const i of {json.dumps([i for i, *_ in LINE_TOOLS])}) {{
+              await pick(i);
+              await waitFor(() => $("#agent-title").textContent === AI.titles[i], AI.labels[i]);
+              const copy = $("#agent-url-copy");
+              copy.click();
+              await waitFor(() => window.__copied.length === ctx.seen.length + 1, "the copy");
+              ctx.seen.push({{
+                i, line: $("#agent-url").textContent, copied: window.__copied.at(-1),
+                steps: $$("#agent-oauth-steps > li").map((li) => li.firstChild.textContent),
+                inFirstStep: $("#agent-oauth-steps > li:first-child").contains($("#agent-url")),
+                copyPrimary: visible(copy) && copy.classList.contains("primary")
+                  && !copy.classList.contains("sm"),
+                site: visible($("#agent-site")), intro: $("#agent-intro").textContent,
+                key: $$("#agent-command, #agent-setup").map((el) => el.textContent).join(""),
+                offered: ["agent-ask", "agent-create", "agent-replace", "agent-held"]
+                  .filter((id) => visible($(`#${{id}}`))),
+              }});
+            }}
+        """,
+        script="""
+            for (const seen of ctx.seen) {
+              const {steps, around: [before, after], intro} = AI.lines[seen.i];
+              const line = before + location.origin + "/mcp" + after;
+              const want = {i: seen.i, line, copied: line, steps, inFirstStep: true,
+                copyPrimary: true, site: false, intro, key: "", offered: []};
+              expect(same(seen, want), `${AI.labels[seen.i]}: ${JSON.stringify(seen)}`);
+            }
+            expect(!aiTab().textContent.includes("cyris_mcp_"), "a key is in the tab");
+        """,
+        sabotage="""ctx.seen.forEach((seen) => { seen.line = location.origin + "/mcp"; });""",
         receipt=_mcp_calls([]),
     ),
     Check(

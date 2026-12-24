@@ -1921,10 +1921,10 @@ Its steps are Basics, Sources and First issue. Basics saves through the settings
 page's own routes: the output language into the tenant (onboarding keeps following it, not the interface language), the time zone and the hours into the
 registry, one hour unless you allowed the tenant two. Sources first asks how to
 find them, the AI tool first: the reader connects their AI tool in a dialog (Claude on the web,
-Claude Code, ChatGPT, Gemini on the web, Gemini CLI, Grok on
+Claude Code, ChatGPT, Codex, Gemini on the web, Gemini CLI, Antigravity, Grok on
 the web, Grok Bot, Grok Build, or another AI tool, which is offered the `/mcp` URL to sign in by and a
-message to connect itself with a token; Claude on the web, ChatGPT, Gemini
-on the web, Grok on the web and Grok Bot sign in by OAuth instead of a token,
+message to connect itself with a token; Claude on the web, ChatGPT, Codex, Gemini
+on the web, Antigravity, Grok on the web, Grok Bot and Grok Build sign in by OAuth instead of a token,
 [ADR-0084](decisions/0084-a-hosted-readers-ai-tool-can-connect-over-oauth.md)) and confirms what it added over MCP
 ([ADR-0076](decisions/0076-an-agent-manages-a-hosted-readers-sources-over-mcp.md)), or picks from
 the onboarding catalog's topics and then their feeds. Either way ends on the sources and the lane
@@ -2037,11 +2037,10 @@ To check it in a browser, on the trial, after a deploy that built the page:
    go back to `READER_URL/settings#ai-tools`, and that end card offers no 連接我的 AI 工具. Esc does
    what 離開導覽 does in each. `READER_URL/tour/settings` shows none of the three.
 8. As another new reader, on Sources press Discover from my AI tool, choose one, connect
-   it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Gemini on the
-   web, Gemini CLI, Grok on the web, Grok Bot, Grok Build and Another AI tool. The two CLIs' lines are
-   `gemini mcp add --transport http --scope user
-   --header "Authorization: Bearer <token>" cyris <endpoint>` and `grok mcp add --transport http
-   cyris <endpoint> --header "Authorization: Bearer <token>"`, each with its own `remove` line for
+   it and send it the message. The buttons read Claude on the web, Claude Code, ChatGPT, Codex, Gemini
+   on the web, Gemini CLI, Antigravity, Grok on the web, Grok Bot, Grok Build and Another AI tool.
+   Gemini CLI's line is `gemini mcp add --transport http --scope user
+   --header "Authorization: Bearer <token>" cyris <endpoint>`, with its own `remove` line for
    a replaced token. Another AI tool shows `READER_URL/mcp` with a Copy first, under words saying a tool that
    can add a connector by URL and sign in pastes this Cyris URL and signs in to Cyris when asked, with no key, whatever
    the state of the reader's token (none yet, held, read-only or lost) and with no press of the replace
@@ -2071,8 +2070,14 @@ To check it in a browser, on the trial, after a deploy that built the page:
    client ID left empty, sign in and press Allow) and has no link, so the view shows no Open button for it.
    Gemini on the web registers by a Client ID Metadata document or Dynamic Client Registration and Grok on
    the web by Dynamic Client Registration (ADR-0085). Next goes on to "Ask ChatGPT" once the sources are read.
-   A new OAuth tool is a new entry in `TOOLS` with the same fields, and catalog keys, not new markup
-   (a tool with no `link` shows no Open button). The Ask screen numbers three steps: open the tool
+   Codex, Antigravity and Grok Build sign in by OAuth too, once one line in a terminal has added them:
+   the view shows no Open button, makes no token and posts nothing, and its first step holds the line,
+   with no token in it, and its primary Copy: `codex mcp add cyris --url READER_URL/mcp`, which signs in
+   by itself; `agy mcp add cyris READER_URL/mcp`, then `/mcp` in agy and cyris chosen to sign in; and
+   `grok mcp add cyris READER_URL/mcp && grok mcp login cyris`, whose add replaces an older cyris with its
+   token header, so no removal is shown. The Ask screen has no link for any of the three.
+   A new OAuth tool is a new entry in `TOOLS` with the same fields, or `typed` for one added by a line,
+   and catalog keys, not new markup (a tool with no `link` shows no Open button). The Ask screen numbers three steps: open the tool
    and start a new conversation, paste the message and send it, and keep this page open; for Claude
    on the web the second step says to send the message and paste it only if the box is empty, and its
    primary `Copy the message and open Claude` opens `https://claude.ai/new?q=<the message>`, a new
@@ -2296,7 +2301,7 @@ is marked Detected), Connect if shown, and
 Cyris's Allow, with the URL and a small `Copy URL` for a dialog that did not fill it, and no key
 whatever the key's state; for ChatGPT, Gemini on the web, Grok on the web and Grok Bot, which sign
 in by OAuth too, the MCP URL to paste,
-with its own Copy, and, for all but Grok Bot, which has no site to open, a link to the tool's site that copies the URL as it opens it, and no key; for Claude Code, Gemini CLI and Grok Build the command with the key in it; for Another AI
+with its own Copy, and, for all but Grok Bot, which has no site to open, a link to the tool's site that copies the URL as it opens it, and no key; for Codex, Antigravity and Grok Build, which sign in by OAuth once a line in a terminal adds them, that line with a primary Copy and no key; for Claude Code and Gemini CLI the command with the key in it; for Another AI
 tool the MCP URL, or else the message holding the URL and the key, as two alternatives. A press on a tool that takes
 the key makes it when the digest has none, and shows it once, filled into that tool's line or
 message, so the reader copies one thing. On a phone the press brings the guide's start into view

@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the AI tools of Settings › AI tools and of the import dialog include Codex
+  and Antigravity, and Grok Build no longer takes the connection key. Each of the three shows one
+  line to run in a terminal (`codex mcp add cyris --url …/mcp`, `agy mcp add cyris …/mcp`,
+  `grok mcp add cyris …/mcp && grok mcp login cyris`) with a primary Copy, then the reader signs in
+  to Cyris in the browser; no key is made or shown. A Grok Build that holds the old keyed `cyris`
+  takes the new line over it.
 - On a hosted deployment, `scripts/hosted.sh issue-mails` (`GET /hosted/issue-mails`) lists every
   tenant with the record of its latest issue mail: its state, reason, attempts and times, and no
   address (ADR-0099). The read is written to the audit log.
