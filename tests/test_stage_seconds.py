@@ -228,8 +228,8 @@ async def test_pages_read_beside_the_run_time_their_reading_and_the_filters_wait
     [row] = db.query("SELECT summary FROM digest_runs").rows
     summary = json.loads(row["summary"])
     assert summary["stage_seconds"]["lengthen"] == 3.0
-    # The filter's one batch waited once; summarize's and the later steps' asks are not its.
-    assert summary["stage_waits"]["lengthen"] == 2.0
+    # The filter's one batch waited once and the steps after it once; summarize's ask is its own.
+    assert summary["stage_waits"]["lengthen"] == 4.0
 
 
 async def test_the_model_calls_reach_the_stored_row_and_are_made_as_without_the_timer(

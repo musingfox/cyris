@@ -8,14 +8,18 @@ import signal
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
+import httpx
 import pytest
+import respx
 from fakes import RecordingD1, SqliteD1, insert_stored, make_config
 from test_filter_topics import ReplayModel, Source, _article, _deps, _url
 from test_ingest import FakeSource, write_config
 from typer.testing import CliRunner
 
+from cyris.adapters.fetch import article_page
 from cyris.adapters.output.usage_log import append_usage_d1
 from cyris.adapters.store.d1 import D1Error
 from cyris.adapters.store.digest_inputs import D1DigestInputStore
@@ -24,7 +28,7 @@ from cyris.adapters.store.early_verdicts import D1EarlyVerdicts
 from cyris.adapters.store.runs import D1RunLog
 from cyris.adapters.store.suppressions import D1Suppressions
 from cyris.bootstrap import build_deps, filter_fingerprint
-from cyris.config import LLMProviderConfig
+from cyris.config import LLMProviderConfig, SourceConfig
 from cyris.domain.models import ArticleState, Lane, StoredArticle
 from cyris.domain.selection import digest_urls
 from cyris.domain.suppression import Suppression
@@ -192,6 +196,60 @@ async def test_the_pass_reads_article_pages_and_is_offered_the_recent_topics(tmp
     prompt = deps.llm.filter_prompts()[-1]
     assert "The whole page." in prompt
     assert f"0: {STRIKE}" in prompt
+
+
+async def test_the_run_reads_no_page_of_an_article_rejected_early(tmp_path) -> None:
+    feed = SourceConfig(name="Feed", url="https://example.com/feed")
+    deps, source, _, _ = _wired(tmp_path, ReplayModel(STORIES | {"Letter": "Club"}))
+    early = [
+        _article(1, "Strike begins", source_name="Feed"),
+        _article(2, "Noise", source_name="Feed"),
+        # Kept for their lane, whatever the filter says: an early verdict on them holds no item.
+        _article(3, "A long read", Lane.READ, source_name="Feed"),
+        _article(4, "Letter", Lane.FOLLOW, source_name="Feed"),
+    ]
+    await _early(deps, source, *early)
+    source.articles = [*early, _article(5, "Strike ends", source_name="Feed")]
+    text = " ".join(f"Sentence {n} of the whole page." for n in range(60))
+    page = httpx.Response(
+        200,
+        text=f"<html><body><article><p>{text}</p></article></body></html>",
+        headers={"Content-Type": "text/html"},
+    )
+
+    async with respx.mock:
+        route = respx.get(url__startswith="https://example.com/").mock(return_value=page)
+        await run_digest(
+            replace(deps, read_pages=partial(article_page.read_pages, sources={"Feed": feed})), RUN
+        )
+
+    assert route.call_count == 4
+    assert {str(call.request.url) for call in route.calls} == {_url(n) for n in (1, 3, 4, 5)}
+    content = deps.digest_store.load(DATE, "evening").content
+    assert digest_urls(content) == {_url(n) for n in (1, 3, 4, 5)}
+    [cluster] = content.news_clusters
+    assert all(member.summary.startswith("Sentence 0") for member in cluster.members)
+
+
+async def test_a_wait_on_a_page_after_the_filter_is_the_runs_lengthen_wait(tmp_path) -> None:
+    deps, source, summaries, _ = _wired(tmp_path)
+    await _early(deps, source, _article(1, "Strike begins"))
+
+    class SlowPages:
+        seconds = gave_up = error = None
+
+        async def __call__(self, articles):
+            await asyncio.sleep(0.2 if articles else 0)
+            return articles
+
+    @asynccontextmanager
+    async def read_pages(articles, *, summarize_snippet_length):
+        yield SlowPages()
+
+    await run_digest(replace(deps, read_pages=read_pages), RUN)
+
+    assert len(deps.llm.filter_prompts()) == 1
+    assert summaries[-1]["stage_waits"]["lengthen"] >= 0.2
 
 
 async def test_the_pass_judges_no_more_than_an_issue_takes(tmp_path) -> None:

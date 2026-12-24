@@ -317,7 +317,8 @@ page out. The pipeline asks for an article's text where it first reads it: each 
 on its own articles, summarize on the read lane, and every step after the filter on the whole issue.
 An article is settled once, by its page or by its feed text, and every reader gets that one
 version, so the issue is the one `Deps.lengthen_articles` makes by reading every page before the
-filter (`tests/test_run_digest.py`), which the run still does when `read_pages` is None. A page's
+filter (`tests/test_run_digest.py`), which the run still does when `read_pages` is None. An article
+an early pass rejected has no page read, since the issue shows nothing of it. A page's
 download has its own timeout, and its extraction runs one page at a time under another. A wait
 gives up only when no page anywhere in the run has finished for 60 seconds; every article not read
 by then keeps its feed text, and the run summary counts them as `article_pages_gave_up`.

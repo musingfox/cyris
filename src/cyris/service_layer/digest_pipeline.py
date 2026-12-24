@@ -160,8 +160,8 @@ class DigestPipeline:
                 Summarize runs beside the filter and sand_line, so these can add up to more
                 than the time `process` takes.
             stage_waits: Takes the seconds this waited for what ran beside it: summarize,
-                scoring when `article_scores` is an awaitable, and `lengthen`, the filter's
-                waits on `pages`.
+                scoring when `article_scores` is an awaitable, and `lengthen`, the
+                waits on `pages` of the filter and of the steps after it.
             pages: Each article on its text for this run (`ArticlePages`), awaited where it is
                 first read: each filter batch its own, summarize the read lane, and every
                 later step the whole issue. None means `articles` already hold that text.
@@ -243,9 +243,11 @@ class DigestPipeline:
                     earlier=earlier_verdicts,
                 )
             if pages is not None:
-                # The filter waited on every page, so this waits on none: from here on every
-                # step reads each article's text for this run.
-                articles = await pages(articles)
+                # The filter waited on the pages of what it was sent, so this waits only on those
+                # an earlier verdict stands for: from here on every step reads each article's
+                # text for this run.
+                with timed(waits, "lengthen"):
+                    articles = await pages(articles)
                 skim_lane, read_lane, follow_lane = lanes(articles)
             if isinstance(article_scores, Awaitable):
                 with timed(waits, "scoring"):

@@ -15,6 +15,7 @@ from cyris.domain.models import (
     NO_LLM_MODEL,
     Article,
     ArticleState,
+    Lane,
     StoredArticle,
     TopicSummary,
     UsageStats,
@@ -336,8 +337,8 @@ async def run_digest(deps: "Deps", options: RunOptions) -> RunReport:
         "stage_seconds": {},
         # Seconds the run waited, where it first needed them, for what ran beside it: scoring
         # (its read-back included), summarize, and the article pages (`lengthen`, the filter's
-        # waits) when they are read beside the run. That wait, not their `stage_seconds`, is
-        # what `wall_seconds` paid for them.
+        # waits and the one after it) when they are read beside the run. That wait, not their
+        # `stage_seconds`, is what `wall_seconds` paid for them.
         "stage_waits": {},
     }
     # Held here, not read back off `summary["status"]`: a SIGTERM is a
@@ -1186,8 +1187,12 @@ async def _run_digest(
     if early is not None:
         summary["early_verdicts"]["used"] = len(standing)
 
+    # The issue shows nothing of an article already rejected, so nothing waits on its page.
+    rejected = {url for url, verdict in standing.items() if verdict.item is None}
+    to_read = [a for a in digest_articles if a.source_lane != Lane.SKIM or a.url not in rejected]
+
     # Leaving it stops the page reading: what it had not read keeps its feed text.
-    async with reading_pages(deps, digest_articles, summary) as pages:
+    async with reading_pages(deps, to_read, summary) as pages:
         result = await digest_pipeline.process(
             digest_articles,
             cfg.sources,
@@ -1250,9 +1255,9 @@ async def _run_digest(
     # Add scoring usage to content
     content.usage.merge(total_usage)
     # The run that deletes the early pass counts its spend; one cut in between has its catch-up
-    # count it again. `UsageStats` prices one model,
-    # so another model's stays in the summary alone; a batch that fell back there was asked again
-    # here, so it does not make this issue degraded.
+    # count it again. `UsageStats` prices one model, so another model's stays in the summary
+    # alone; a batch that fell back there was asked again here, so it does not make this issue
+    # degraded.
     if early is not None and not options.dry_run and early.usage.model == content.usage.model:
         content.usage.merge(early.usage.model_copy(update={"fell_back_to_excerpts": False}))
     summary["llm"] = content.usage.model_dump()
