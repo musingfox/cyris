@@ -323,6 +323,27 @@ def test_every_translation_repeats_the_current_english_as_its_source() -> None:
     assert stale == {}
 
 
+CONNECT_ALLOW_STEPS = (
+    "onboarding.agent_tool_claude_allow",
+    "onboarding.agent_tool_chatgpt_allow",
+    "onboarding.agent_tool_gemini_web_allow",
+    "onboarding.agent_tool_grok_web_allow",
+    "onboarding.agent_tool_grok_bot_allow",
+)
+
+
+def test_every_connect_step_names_the_button_the_consent_page_shows() -> None:
+    wrong = {
+        (tag, key)
+        for tag, entries in _catalogs().items()
+        for texts in [_texts(tag, entries)]
+        for key in CONNECT_ALLOW_STEPS
+        if texts["oauth.allow"] not in texts[key]
+    }
+
+    assert wrong == set()
+
+
 def test_every_translation_reads_the_inputs_its_english_reads() -> None:
     english = _english()
     differ = {
