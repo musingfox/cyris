@@ -88,13 +88,14 @@ describe("the default Worker's tick", () => {
     for (const key of Object.keys(env)) delete env[key];
   });
 
-  it("tells a catch-up's run that it is one, and a digest hour's run nothing", async () => {
+  // The containers the ticks start from here on, each with the instance it was started on.
+  function tickStarts() {
     const started = [];
     Object.assign(env, {
       CLOUDFLARE_ACCOUNT_ID: "account",
       CYRIS_STORE_DATABASE_ID: "database",
       CLOUDFLARE_API_TOKEN: "token",
-      CYRIS: { getByName: () => ({ startRun: async (envVars) => started.push(envVars) }) },
+      CYRIS: { getByName: (instance) => ({ startRun: async (envVars) => started.push({ instance, ...envVars }) }) },
     });
     const settings = [
       { key: "general.digest_schedule", value: JSON.stringify(["08:00", "20:00"]) },
@@ -106,6 +107,11 @@ describe("the default Worker's tick", () => {
     });
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ["Date"] });
+    return started;
+  }
+
+  it("tells a catch-up's run that it is one, and a digest hour's run nothing", async () => {
+    const started = tickStarts();
 
     vi.setSystemTime(new Date("2026-11-18T09:00:00Z"));
     await worker.scheduled();
@@ -116,5 +122,30 @@ describe("the default Worker's tick", () => {
       ["morning", "2026-11-18", "1"],
       [undefined, undefined, undefined],
     ]);
+  });
+
+  it("starts the early pass an hour before the issue, on an instance the run does not use", async () => {
+    const started = tickStarts();
+
+    vi.setSystemTime(new Date("2026-11-18T07:00:00Z"));
+    await worker.scheduled();
+    vi.setSystemTime(new Date("2026-11-18T08:00:00Z"));
+    await worker.scheduled();
+
+    expect(started).toEqual([
+      { instance: "prefilter", CYRIS_ROLE: "prefilter", CYRIS_RUN_PERIOD: "morning", CYRIS_RUN_DATE: "2026-11-18" },
+      { instance: "run", CYRIS_ROLE: "run" },
+    ]);
+  });
+
+  it("gives an early pass the run's inactivity limit, not the ui's", async () => {
+    const limits = {};
+    for (const name of ["run", "prefilter", "ui"]) {
+      const ctx = fakeContext(name);
+      ctx.container.setInactivityTimeout = async (ms) => (limits[name] = ms);
+      await new CyrisContainer(ctx, env).startRun({});
+    }
+    expect(limits.prefilter).toBe(limits.run);
+    expect(limits.prefilter).not.toBe(limits.ui);
   });
 });
