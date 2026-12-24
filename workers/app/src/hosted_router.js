@@ -19,6 +19,8 @@
 //                                                           registry answers, and how many tenants it holds, for
 //                                                           the release's check after a deploy (ADR-0119)
 //   GET  /hosted/spend[?month=YYYY-MM]                      every tenant's AI spend in a UTC month
+//   GET  /hosted/issue-mails                               every tenant's latest issue mail record: its state, reason and
+//                                                           attempts, and no address (ADR-0099)
 //   GET  /hosted/dashboard                                  a read-only page of every tenant, the pending
 //                                                           invitations, the waitlist and the Worker's traffic (hosted_dashboard.js)
 //   POST /hosted/backup                                     today's backup, now (hosted_backup.js)
@@ -192,9 +194,9 @@ const DENIED_REMOVE_PATH = "/hosted/sign-up/denied/remove";
 
 // The operator routes that reach every tenant at once, which the audit log records under no one
 // tenant: every tenant's spend, the dashboard, the backup, which reads every tenant's database, and
-// the inactive readers, whose addresses and tenants it lists, and the sign-up cap, which decides
+// the inactive readers, whose addresses and tenants it lists, the latest issue mail of each tenant, and the sign-up cap, which decides
 // whether a stranger may make a tenant, and its deny list, which names revoked readers (ADR-0111).
-const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/dashboard", "/hosted/backup", "/hosted/inactive", SIGN_UP_PATH, DENIED_PATH, DENIED_REMOVE_PATH]);
+const EVERY_TENANT = new Set(["/hosted/spend", "/hosted/dashboard", "/hosted/backup", "/hosted/inactive", "/hosted/issue-mails", SIGN_UP_PATH, DENIED_PATH, DENIED_REMOVE_PATH]);
 
 // What a run the registry would not queue is answered with: an issue already queued or running,
 // or a tenant no longer active, is a conflict; a tenant at its daily cap is told to wait.
@@ -580,6 +582,13 @@ async function operatorRoute(request, url, env, deps) {
   if (url.pathname === "/hosted/inactive") {
     if (request.method !== "GET") return json({ error: "inactive takes GET" }, 405);
     return json(await deps.inactiveMembers());
+  }
+
+  // Each tenant's latest issue mail record, from the registry's `issue_mails` alone: it lists, mails
+  // nothing and shows no address.
+  if (url.pathname === "/hosted/issue-mails") {
+    if (request.method !== "GET") return json({ error: "issue-mails takes GET" }, 405);
+    return json(await deps.issueMailReport());
   }
 
   // The operator's overview page, from the registry and Cloudflare's analytics of this Worker: no

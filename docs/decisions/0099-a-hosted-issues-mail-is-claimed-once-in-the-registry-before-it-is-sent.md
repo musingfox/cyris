@@ -6,6 +6,10 @@ decision-makers: "the owner"
 
 # A hosted issue's mail is claimed once in the registry before it is sent
 
+> Carried out further (2026-12-24). An operator report now reads the rows: `GET /hosted/issue-mails`
+> (`scripts/hosted.sh issue-mails`) lists each tenant's latest record, so "no operator report reads
+> the rows yet" below no longer holds. A `claimed` row still cannot be told from a send in progress.
+
 ## Context and Problem Statement
 
 [ADR-0081](0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md) decided that an issue is mailed

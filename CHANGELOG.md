@@ -13,6 +13,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `grok mcp add cyris …/mcp && grok mcp login cyris`) with a primary Copy, then the reader signs in
   to Cyris in the browser; no key is made or shown. A Grok Build that holds the old keyed `cyris`
   takes the new line over it.
+- On a hosted deployment, `scripts/hosted.sh issue-mails` (`GET /hosted/issue-mails`) lists every
+  tenant with the record of its latest issue mail: its state, reason, attempts and times, and no
+  address (ADR-0099). The read is written to the audit log.
 
 - On a hosted deployment, the operator can switch every tenant's model to Gemini by setting
   `provider` to `gemini` and `model` to the Gemini model (or `""`) in

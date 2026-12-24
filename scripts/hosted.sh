@@ -920,6 +920,13 @@ print("  claude mcp add --transport http cyris %s --header \"Authorization: Bear
     make_out spend
     call spend GET "/hosted/spend${month:+?month=$month}" "$out/spend.json" || finish spend
     ;;
+  issue-mails)
+    # issue-mails: every tenant's latest issue mail record (state, reason, attempts, times), as
+    # GET /hosted/issue-mails lists them (ADR-0099). Read-only, with no address; this read is recorded.
+    ask_access
+    make_out issue-mails
+    call issue-mails GET /hosted/issue-mails "$out/issue-mails.json" || finish issue-mails
+    ;;
   budget)
     # budget TENANT USD: the tenant's monthly AI allowance, from its next run on (ADR-0038).
     tenant=${2:-} usd=${3:-}
@@ -998,7 +1005,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
+    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|issue-mails|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac
