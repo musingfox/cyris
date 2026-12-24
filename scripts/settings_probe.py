@@ -2431,6 +2431,26 @@ CHECKS: list[Check] = [
         sabotage="""$("#style-prompt").removeAttribute("aria-invalid");""",
     ),
     Check(
+        id="missing-optional-quiet",
+        fixture="writable",
+        path="/settings#notifications",
+        setup=_unset("notify.own_addresses"),
+        act="await settingsLoaded();",
+        script="""
+            // An optional key with no stored value is still listed as missing (the placeholder
+            // says so), but a next issue does not wait for it: no notice, no mark, no invalid.
+            const field = $("#own-addresses");
+            expect(field.placeholder === "Not set", `placeholder: ${field.placeholder}`);
+            expect(!field.hasAttribute("aria-invalid"), "the optional field is marked invalid");
+            expect(!visible($("#notifications-missing")), "the category notice is shown");
+            expect(!navOf("notifications").classList.contains("missing"),
+              "Notifications is marked");
+        """,
+        sabotage="""
+            $("#own-addresses").setAttribute("aria-invalid", "true");
+        """,
+    ),
+    Check(
         id="missing-clears-on-save",
         fixture="writable",
         path="/settings#digest",
