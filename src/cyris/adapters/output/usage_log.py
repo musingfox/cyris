@@ -1,7 +1,7 @@
 """Usage log writer — appends each digest run's LLM stats to the `usage_log` table."""
 
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from cyris.adapters.store.d1 import D1Queryable
 from cyris.domain.models import DigestContent
@@ -9,8 +9,9 @@ from cyris.domain.models import DigestContent
 logger = logging.getLogger(__name__)
 
 
-def usage_record(content: DigestContent) -> dict:
-    """The one record a run's usage is."""
+def usage_record(content: DigestContent, today: date | None = None) -> dict:
+    """The one record a run's usage is, priced on the UTC day `today` (default: now)."""
+    cost = content.usage.estimated_cost if today is None else content.usage.estimated_cost_on(today)
     return {
         "timestamp": datetime.now(tz=UTC).isoformat(),
         "date": content.date,
@@ -24,9 +25,7 @@ def usage_record(content: DigestContent) -> dict:
         "total_tokens": content.usage.total_tokens,
         # null, not 0, when the model has no rate card here — the two mean
         # different things to whatever reads this log back.
-        "estimated_cost_usd": (
-            round(cost, 6) if (cost := content.usage.estimated_cost) is not None else None
-        ),
+        "estimated_cost_usd": round(cost, 6) if cost is not None else None,
     }
 
 
@@ -64,12 +63,12 @@ def _usage_row(record: dict) -> tuple[list[str], list]:
     return columns, values
 
 
-def append_usage_d1(content: DigestContent, client: D1Queryable) -> None:
-    """Append the run's record to `usage_log`."""
+def append_usage_d1(content: DigestContent, client: D1Queryable, today: date | None = None) -> None:
+    """Append the run's record to `usage_log`; `today` is the UTC day it is priced on."""
     if content.usage.api_calls == 0:
         return
 
-    columns, values = _usage_row(usage_record(content))
+    columns, values = _usage_row(usage_record(content, today))
     client.query(
         f"INSERT INTO usage_log ({', '.join(columns)}) VALUES ({', '.join('?' * len(values))})",
         values,
