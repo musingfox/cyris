@@ -9,8 +9,9 @@ decision-makers: "the owner"
 > Superseded in part by
 > [ADR-0066](0066-the-hosted-export-leaves-out-what-can-be-rebuilt-and-retention-lives-in-one-file.md)
 > (2026-12-04). The second copy this record left open is decided: a daily pull to the operator's
-> own machine, not yet built. Until it runs, R2 is still the only copy. The removal of B2 and its
-> alerts still stands.
+> own machine, `scripts/pull_hosted_backup.py` (built 2026-12-05), which the operator schedules on
+> their machine (`docs/hosted-tenants.md` §11.5). Until the operator schedules it, R2 is still the
+> only copy. The removal of B2 and its alerts still stands.
 
 ## Context and Problem Statement
 

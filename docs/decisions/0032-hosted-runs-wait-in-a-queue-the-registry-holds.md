@@ -13,6 +13,11 @@ decision-makers: ""
 > schedule one hour of its own, so the schedule route is no longer a step before the tick runs it.
 > The rest of this ADR still stands.
 
+> Superseded in part by [ADR-0074](0074-a-hosted-run-waiting-for-an-instance-has-its-own-bound.md)
+> (2026-12-08). The four-start bound is split: a run never given an instance is `failed` at its
+> thirtieth start (`MAX_WAITING_STARTS`), and a run whose leases run out is `failed` when its issue
+> has lost four (`MAX_LOST_STARTS`). The rest of this record stands.
+
 ## Context and Problem Statement
 
 The hosted Worker `cyris-hosted` runs every tenant's digest from one container application,

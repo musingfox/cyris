@@ -6,6 +6,11 @@ decision-makers: ""
 
 # One SQLite Durable Object per hosted tenant
 
+> Superseded in part by [ADR-0031](0031-a-hosted-tenants-rss-is-polled-by-the-hosted-worker.md)
+> (2026-11-19). "Its RSS is polled directly at run time" no longer holds: the hosted Worker's hourly
+> tick has each active tenant's own object poll its feeds into a buffer there, and a run reads
+> that. The rest of this record stands.
+
 ## Context and Problem Statement
 
 A hosted deployment runs many readers' digests from one Worker and one container image. Each
