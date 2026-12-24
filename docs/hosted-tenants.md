@@ -524,58 +524,27 @@ does: no container is handed them.
 Some features reach some readers before others. Each is a flag in a Cloudflare Flagship app, whose
 rules you set in the dashboard, so who sees a feature changes with no deploy
 ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
-The first, `claude-login`, decides who is drawn the Claude button and the Settings link field.
-The second, `run-no-internet`, decides whose runs start with no internet of its own, their article
-pages read by the Worker (ADR-0118); it is asked as each run starts, with `tenantId` alone, so its
-rule names tenant ids. Make it as the first, a boolean, default off, with no rule but the tenants you
-move to it; without it every run starts as before.
+The one flag in use is `run-no-internet`, which decides whose runs start with no internet of its own,
+their article pages read by the Worker (ADR-0118); it is asked as each run starts, with `tenantId`
+alone, so its rule names tenant ids. Make it a boolean, default off, with no rule but the tenants you
+move to it; without it every run starts as before. The first flag, `claude-login`, is deleted: the
+Claude button is drawn to everyone while both Claude secrets are set, and no cookie or flag is read.
 Flagship's docs are <https://developers.cloudflare.com/flagship/>.
-
-**Make the app and the flag before the deploy that ships this, or the testers lose the button.**
-`CYRIS_HOSTED_CLAUDE_PUBLIC` is gone, and a Worker with no binding, or with no flag of that key,
-draws the Claude button to no one.
 
 1. In the Cloudflare dashboard (Flagship, on the account that holds the Worker) create an app, and
    copy its id. The deploy never creates one: wrangler is handed an existing `app_id`, and nothing
    here relies on a deploy provisioning it.
-2. In the app create the flag with the key `claude-login`, a boolean, default off (`false`), and
-   these rules, first match wins:
-   * a rule where the context attribute `preview` equals `true`, serving on. That is the testers:
-     the browser that has once opened `READER_URL/login?claude=preview`. Use no percentage rollout.
-   * optionally, a rule where `tenantId` equals a tenant's id, serving on, for a tenant you want
-     drawn the Settings field with no preview cookie.
-   Creating the flag from a terminal instead stores `preview` as a boolean for certain. This
-   command does both the flag and the `preview` rule, already on:
-
-   ```sh
-   cf flagship apps flags create <app id> --key claude-login --variations '{"off":false,"on":true}' --default-variation off --enabled true --rules '[{"conditions":[{"attribute":"preview","operator":"equals","value":true}],"priority":1,"serve_variation":"on"}]'
-   ```
-
-   Then turn the flag on if you made it in the dashboard. Everyone, once Anthropic marks the app Active, is that rule changed to
-   serve on for all, or the flag's default changed to on.
+2. In the app create the flag `run-no-internet` as above.
 3. Set the app's id as the secret `CYRIS_HOSTED_FLAGSHIP_APP_ID` in the `production` environment of
    the repository for the release workflow's `hosted` job. The id is an owner value, kept out of the
    public tree like the buckets' names. It is optional: with it unset the deploy succeeds, renders
    no `[[flagship]]` binding, and every flag is off.
-4. Deploy. Then check the rule: open `READER_URL/login?claude=preview` and see the button, and
-   `READER_URL/login` in another browser and see none. **Flagship's CLI reference shows a rule with a
-   boolean value (`{"attribute":"beta","operator":"equals","value":true}`), but whether the
-   dashboard's editor stores `true` as a boolean, and not the string `"true"`, is not verified, so
-   this check is what shows the `preview` rule matches.** If it does not, no flag is on, and the
-   Worker is not at fault. The Worker also gives Flagship half a second (`FLAG_TIMEOUT_MS`): a
-   slower answer leaves the button hidden.
+4. Deploy. The Worker gives Flagship half a second (`FLAG_TIMEOUT_MS`): a slower answer counts as off.
 
-What the Worker sends Flagship is `preview` (whether the browser holds the preview cookie) and, on
-a signed-in request or as a tenant's run starts, `tenantId`: never an address, a subject or an IP, so put none in a rule. An
+What the Worker sends Flagship is `tenantId`, as a tenant's run starts: never an address, a subject or an IP, so put none in a rule. An
 email in a rule would be a store of a reader's data in the dashboard, outside a tenant's deletion
-and the registry's backup. **Where tenant rules apply:** the sign-in pages (`/login`,
-`/login/confirm`, the provider callback and the 405 pages) never have a session, and the Worker adds
-no session or registry lookup to them, so there the context is `preview` alone. A rule on tenant
-ids therefore affects signed-in pages only, the Settings link field; a targeted reader opens
-`READER_URL/login?claude=preview` to be drawn the sign-in button. The Worker asks the flag only
-where a Claude button or field could be drawn, and only when the Claude client is set. A Flagship
-outage, an absent binding or a missing flag leaves the button hidden and fails no request, and the
-Worker logs the error's name only.
+and the registry's backup. A Flagship outage, an absent binding or a missing flag counts as off and
+fails no request, and the Worker logs the error's name only.
 
 ### Sign in with Claude (optional)
 
@@ -603,13 +572,9 @@ Anthropic's "Sign in with Claude" is a beta, so its endpoints and behaviour can 
    The secret is the app's only credential and also seals the confirm step's cookie, so rotating it in
    the Console voids a confirm under way and nothing else.
 3. While the app is in testing, only the Console's **Test users** (up to ten, each by the address
-   of their Claude account) can sign in, and the button is drawn by the Flagship flag `claude-login`
-   (*Feature flags*, above): with its `preview` rule, only to a browser that has once opened
-   `READER_URL/login?claude=preview` (its cookie lasts 30 days, and it is set whenever the Claude
-   client is). That hides a button and grants nothing: Claude itself refuses everyone else. Submit
-   the app for review in the Console; when Anthropic marks it **Active**, change the flag's rules in
-   the dashboard to serve on for everyone: that is the only step that draws the button to every
-   reader, and it is no deploy.
+   of their Claude account) can sign in, and the button is drawn to every reader while both secrets are set:
+   Claude itself refuses everyone else. Submit the app for review in the Console; Anthropic marks
+   it **Active** when it passes.
 4. Check it as section 10's *Signing in with Claude* says.
 
 The Worker keeps only Claude's `sub` for each account, bound to the invited address, never the
@@ -1348,36 +1313,28 @@ Only with the Google client set (section 3). In a browser signed in to a Google 
 ### Signing in with Claude
 
 Only with the Claude client set (section 3), in a browser signed in to a Claude account that is one
-of the app's test users, with the flag `claude-login` on for `preview` true alone:
+of the app's test users, until Anthropic marks the app Active:
 
-1. Open `READER_URL/login`: no Claude button. Open `READER_URL/login?claude=preview`: Continue with
+1. Open `READER_URL/login` in a browser with no cookie: Continue with
    Claude is drawn, in Claude's own button with its logo, dark or light as the system's shade is, under the mail button (and under
-   Continue with Google, if Google is set), each the card's width. Open `READER_URL/login` again:
-   the button stays.
+   Continue with Google, if Google is set), each the card's width.
 2. Ask for a link as alpha's reader and open it: the page shows Sign in with Cyris, Continue with Claude and the
    terms and privacy sentence. Press Continue with Claude and approve at Claude: back on the reader
    host, a page names alpha's reader's address and asks Link and sign in or Don't link. Press Link
    and sign in: you land on `READER_URL/`, signed in to alpha, and the link is spent. Alpha's
    reader's inbox gets a mail saying a Claude account was linked.
 3. Sign out, then press Continue with Claude at `READER_URL/login`: you are signed in to alpha with
-   no mail. In a private window with a browser that opened the preview address, a Claude account no
-   link bound is told to sign in once with a mailed link and choose Claude there, and no session is
-   set.
+   no mail. In a private window, a Claude account no link bound is told to sign in once with a
+   mailed link and choose Claude there, and no session is set.
 4. Open `READER_URL/settings#account`: `Claude sign-in` names the address and says a Claude account
    is linked, with `Unlink Claude account`; press it, and the line says none is linked, you are still
    signed in and `Link your Claude account` is there. Press it and approve: you are back on Account
-   with a notice that it is linked, and the address gets the mail. A browser the flag is off for
-   (with the rule above, one that never opened the preview address) shows no `Claude sign-in` field
-   while none is linked, and shows it, with the unlink button, while one is.
+   with a notice that it is linked, and the address gets the mail.
 5. Ask to delete the account from Account, and open the mailed link and confirm: Continue with
    Claude at `/login` now signs no one in, and a link pressed in that state cannot bind Claude. Cancel
    the deletion: Claude is still not linked until it is linked again.
-6. With the flag's rule changed to serve on for everyone, a browser with no cookie is drawn the
-   button, and with the flag turned off, no browser is, the preview cookie or not. A rule on one
-   tenant's id draws the Settings field to that tenant's reader and the sign-in button to no one
-   without the preview cookie. With no `CYRIS_HOSTED_FLAGSHIP_APP_ID` deployed, no one is drawn it.
-7. On a Worker without the Claude client, `/login?claude=preview` draws no button, sets no
-   cookie and asks Flagship nothing, and Account shows no `Claude sign-in` field.
+6. On a Worker without the Claude client, `/login` draws no button and Account shows no `Claude
+   sign-in` field.
 
 ### A new reader, invited by address alone
 

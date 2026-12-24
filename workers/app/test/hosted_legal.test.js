@@ -10,7 +10,7 @@ import worker from "../src/hosted.js";
 import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
-import { CLAUDE_PREVIEW_COOKIE, CLAUDE_PREVIEW_TTL_MS, GOOGLE_FLOW_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
+import { GOOGLE_FLOW_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
 // The hosted Worker's entry, hosted.js, over a real registry: the pages must answer before any
@@ -359,9 +359,7 @@ describe("who else receives a reader's data", () => {
   const withoutGoogle = (html) =>
     [...GOOGLE_MESSAGES, ...CLAUDE_MESSAGES]
       .flatMap((key) => [...fragments(EN[key]), ...fragments(ZH_HANT[key].text)])
-      .reduce((left, part) => left.replaceAll(part, ""), html)
-      // The cookie the preview address sets is named in the cookies sentence, and is the one name that is no message's text.
-      .replaceAll(CLAUDE_PREVIEW_COOKIE, "");
+      .reduce((left, part) => left.replaceAll(part, ""), html);
 
   it.each(Object.keys(PAGES))("names no provider, product or model on %s, in either language or its head", async (path) => {
     const html = withoutGoogle(await (await call(path)).text());
@@ -428,13 +426,10 @@ describe("who else receives a reader's data", () => {
     expect(chinese).toContain("登記庫的匯出不含已連結的 Claude 帳號。");
   });
 
-  it("names the Claude preview cookie, its attributes' owner and its lifetime as the Worker sets them", async () => {
+  it("names no Claude preview cookie: the preview address is gone, so the cookies sentence lists the session's and the two sign-in flows' alone", async () => {
     const html = await (await call("/privacy")).text();
 
-    for (const tag of ["en", "zh-Hant"]) expect(block(html, tag), tag).toContain(CLAUDE_PREVIEW_COOKIE);
-    expect(block(html, "en")).toContain(`the preview address sets ${CLAUDE_PREVIEW_COOKIE}, which only remembers that this browser may be shown the Claude button, for ${CLAUDE_PREVIEW_TTL_MS / (24 * 60 * 60 * 1000)} days`);
-    expect(block(html, "zh-Hant")).toContain(`保留 ${CLAUDE_PREVIEW_TTL_MS / (24 * 60 * 60 * 1000)} 天`);
-    expect(CLAUDE_PREVIEW_TTL_MS).toBe(30 * 24 * 60 * 60 * 1000);
+    for (const tag of ["en", "zh-Hant"]) expect(block(html, tag), tag).not.toMatch(/claude_preview|preview address|預覽網址/);
   });
 
   it("is dated, in the one file that holds the date, no earlier than the day the Claude sign-in was added", () => {
@@ -447,7 +442,7 @@ describe("who else receives a reader's data", () => {
     const minutes = GOOGLE_FLOW_TTL_MS / 60_000;
 
     expect(block(html, "en")).toContain(
-      `except while you continue with Google or Claude, and if you open the Claude preview address: continuing with either sets one cookie that carries that sign-in to the provider and back, and one that holds the provider&#39;s answer while you confirm which address to link, each lasting at most ${minutes} minutes`,
+      `except while you continue with Google or Claude: continuing with either sets one cookie that carries that sign-in to the provider and back, and one that holds the provider&#39;s answer while you confirm which address to link, each lasting at most ${minutes} minutes`,
     );
     expect(block(html, "zh-Hant")).toContain(`每個最長保留 ${minutes} 分鐘`);
   });
@@ -653,7 +648,7 @@ describe("changes and disputes", () => {
   it("dates the pages by hosted_legal.json, and the date moved with the feature switches' text", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-21");
+    expect(LEGAL.updated).toBe("2026-12-24");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });

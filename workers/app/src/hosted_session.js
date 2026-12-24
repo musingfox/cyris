@@ -59,14 +59,6 @@ export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // grade A: choosing an account takes a minute, and a link's token in the cookie should not outlive
 // the detour by much (ADR-0103, ADR-0105).
 export const GOOGLE_FLOW_TTL_MS = 10 * 60 * 1000;
-// The cookie that remembers a browser once opened /login?claude=preview, and how long it does: it is
-// the `preview` of the context the flag `claude-login` is judged with, so a dashboard rule can draw the
-// Claude button to such a browser alone (hosted_login.js `claudeShown`, ADR-0105, ADR-0109).
-// `__Host-`, as the session's is.
-// grade A: a tester opens the preview address once a month at most, and a longer memory outlives the
-// testing it is for (ADR-0105).
-export const CLAUDE_PREVIEW_COOKIE = "__Host-claude_preview";
-export const CLAUDE_PREVIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // How long a page's vote token lasts from the page view that made it, within its session's own
 // lifetime (ADR-0039). The token sits in the page, where a script injected into it could read it
 // and send it away; this bounds how long a stolen token votes from somewhere else. Twelve hours

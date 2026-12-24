@@ -40,8 +40,6 @@ import LEGAL from "./hosted_legal.json";
 import { MCP_PATH } from "./hosted_mcp.js";
 import { ARCHIVE_PAGE, PRIVATE_HEADERS } from "./hosted_pages.js";
 import {
-  CLAUDE_PREVIEW_COOKIE,
-  CLAUDE_PREVIEW_TTL_MS,
   GOOGLE_FLOW_TTL_MS,
   INVITE_TTL_MS,
   SESSION_COOKIE,
@@ -148,8 +146,6 @@ function privacyBody(t) {
           cookie: SESSION_COOKIE,
           days: sessionDays,
           minutes: String(GOOGLE_FLOW_TTL_MS / 60_000),
-          preview: CLAUDE_PREVIEW_COOKIE,
-          previewDays: String(CLAUDE_PREVIEW_TTL_MS / DAY_MS),
         }),
       ),
     ) +

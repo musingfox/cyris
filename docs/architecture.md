@@ -553,9 +553,9 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   file name and served at the reader site's URLs (§6), and a local install's are files under
   `agent-vault/html/`.
 - **Hosted feature flags**, on Cloudflare Flagship: each flag's value and the rules that choose who
-  gets it (the preview bit, tenant ids, everyone), held in the Flagship app the operator creates in
+  gets it (tenant ids, everyone), held in the Flagship app the operator creates in
   the dashboard, bound as `FLAGS` when the deploy has the app's id, and in no export or backup of
-  ours. The Worker sends it only a tenant id and whether the browser holds the preview cookie, so it
+  ours. The Worker sends it only a tenant id, so it
   holds no reader's data and a tenant's deletion leaves nothing there; only
   `workers/app/src/hosted_flags.js` reads it, and without the app every flag is off
   ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
@@ -626,9 +626,8 @@ No table here lists the settings; each grade's own home is the list.
   ([ADR-0105](decisions/0105-a-hosted-reader-may-also-sign-in-with-claude.md)), and the email
   sign-in form's Turnstile pair, `LOGIN_TURNSTILE_SECRETS` beside them (its site key is public, its
   secret grade C; both set, the form draws the widget and `POST /login` verifies the token before it
-  issues a link, and either missing leaves every page as it was). Who is drawn the
-  Claude button is no setting of the Worker's: it is the Flagship flag `claude-login`, whose
-  audience lives in Cloudflare's dashboard (§4,
+  issues a link, and either missing leaves every page as it was). The Claude button is drawn to everyone while both secrets are set; the Flagship flag that
+  once gated it is deleted (§4,
   [ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
   The Flagship app's id, `CYRIS_HOSTED_FLAGSHIP_APP_ID`, is an owner value as the buckets' names are
   (grade B, [ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)),
