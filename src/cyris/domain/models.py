@@ -186,7 +186,7 @@ _PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "gemini-3.8-flash": (0.75, 3.75),  # promotional, read 2026-09-17; 1.50/7.50 from 2027-01-01
     "gemini-3.7-flash": (0.75, 3.75),  # promotional; 1.50/7.50 from 2027-01-01
     "gemini-3.6-flash": (0.75, 3.75),  # same, and same expiry
-    "gemini-3.5-flash-lite": (0.30, 2.50),  # paid tier, read 2026-11-12
+    "gemini-3.5-flash-lite": (0.30, 2.50),  # paid tier, read 2026-11-12, again 2026-12-24
     "gemini-2.5-flash": (0.30, 2.50),
     "gpt-6-luna": (0.10, 0.50),  # prompts over 272K tokens bill at 2x input and 1.5x output
     "gpt-5.6-luna": (0.20, 1.20),

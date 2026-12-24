@@ -204,7 +204,8 @@ These hold whatever a step below does; the code named with each is where it is e
   Messages call and its Workers AI embedding batch alone, sends each to Anthropic's or Cloudflare's
   own API with the Worker's key in headers it builds itself, for the policy's model alone, and
   follows no redirect. A Messages call goes through your AI Gateway instead when you name one
-  (step 3). When the tenant's month was already spent as the run started, it answers
+  (step 3). Under a Gemini policy it answers a Gemini `generateContent` call in place of Messages,
+  and sends it only through that gateway (ADR-0123). When the tenant's month was already spent as the run started, it answers
   every call of that run 402 (ADR-0055). A run that passes its allowance part-way keeps its
   calls and finishes with its AI, as ADR-0038 lets it.
 - **`cyris --tenant <id>` refuses a command that would start a run, a tick step, a scheduler or a
@@ -458,7 +459,8 @@ URL, not the operator host and not the webhook: the Worker's model gateway adds 
 calls ([ADR-0055](decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md)). A run posts its alerts to the Worker, which forwards them to the webhook.
 The Worker starts no run without the reader host and the model's key: `CLOUDFLARE_AIG_TOKEN`
 (with `CLOUDFLARE_ACCOUNT_ID`) while an AI Gateway is named, as `wrangler.hosted.toml` does, else
-`ANTHROPIC_API_KEY`.
+`ANTHROPIC_API_KEY`. Under a Gemini policy it starts none without the AI Gateway named, too
+(*Switching the model to Gemini*, below).
 
 ### An AI Gateway for the model calls
 
@@ -488,6 +490,33 @@ With a gateway named, the Worker never sends its own `ANTHROPIC_API_KEY`, so you
 the Worker; delete its line from `.env.hosted` too, or the next `scripts/hosted.sh secrets` offers it
 again. To go back to Anthropic directly, set a valid `ANTHROPIC_API_KEY` with
 `scripts/hosted.sh secrets` first, then comment the var out and deploy.
+
+### Switching the model to Gemini
+
+Every tenant runs the policy's model, and readers do not choose it. You move every tenant to Gemini
+by hand, and back the same way; nothing switches on its own. Gemini's calls go only through the AI
+Gateway above, never to Google directly
+([ADR-0123](decisions/0123-a-hosted-runs-model-can-be-switched-to-gemini-through-the-ai-gateway.md)).
+
+1. Under the gateway's Provider Keys, add a Google AI Studio key with the alias `default`. Paste a
+   key; copying the old gateway's Gemini key in as a stored secret did not take on 2026-12-09.
+2. Check the gateway on its own, as in step 5 above, with a call to its Google AI Studio endpoint,
+   `.../google-ai-studio/v1beta/models/gemini-3.5-flash-lite:generateContent`, carrying no
+   `x-goog-api-key`: it is answered, and the log shows its cost.
+3. A new model provider is a change the readers are mailed about first (*No new category or provider
+   without notice*, under the privacy policy below).
+4. In `workers/app/src/hosted_settings_policy.json`, set `provider` to `gemini` and `model` to
+   `gemini-3.5-flash-lite`, or to `""` for Gemini's default in `src/cyris/provider_defaults.json`.
+   Change both: Google has no `claude-haiku-5-5`, so under `gemini` every call fails and every issue
+   falls back to excerpts. Land it on `main` and release it with `hosted` ticked (step 1).
+5. Run one digest (step 7). The gateway's log shows each call under Google AI Studio with its `tenant`,
+   and `scripts/hosted.sh spend` charges it at Gemini's rate card in `src/cyris/domain/models.py`
+   (`unpriced_tokens` stays 0).
+
+With `CYRIS_HOSTED_AI_GATEWAY_ID` unset, a Gemini policy starts no run, and the webhook says the
+variable is missing. A run going as the release lands may still call the old model, which the new
+Worker refuses, so release between runs. To go back, set `provider` to `anthropic` and `model` to
+`claude-haiku-5-5` and release again.
 
 ### Sign in with Google (optional)
 

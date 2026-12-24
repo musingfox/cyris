@@ -9,6 +9,10 @@
 // docs/decisions/0055-a-hosted-runs-model-keys-stay-in-the-worker.md.
 // When the operator names an AI Gateway, a Messages call goes through it instead, and the gateway's
 // stored key calls Anthropic: docs/decisions/0078-a-hosted-messages-call-can-go-through-the-operators-ai-gateway.md.
+// When the policy names Gemini, the container posts each generateContent call to
+// `http://model.cyris/t/<tenant>/google-ai-studio/v1beta/models/<model>:generateContent` instead,
+// which goes only through that gateway, whose stored key calls Google:
+// docs/decisions/0123-a-hosted-runs-model-can-be-switched-to-gemini-through-the-ai-gateway.md.
 
 import { WorkerEntrypoint } from "cloudflare:workers";
 import PROVIDER_DEFAULTS from "../../../src/cyris/provider_defaults.json";
@@ -21,9 +25,9 @@ import { HOSTED_AI_GATEWAY_ID } from "./router.js";
 // grade A: a name the run object intercepts, so it is not a setting (ADR-0055).
 export const MODEL_HOST = "model.cyris";
 
-// Where each route goes: the provider's own API, or for a Messages call the operator's AI Gateway
+// Where each route goes: the provider's own API, or for a model call the operator's AI Gateway
 // in front of it. A tenant chooses neither.
-// grade A: Anthropic's and Cloudflare's own API addresses (ADR-0055, ADR-0078).
+// grade A: Anthropic's and Cloudflare's own API addresses (ADR-0055, ADR-0078, ADR-0123).
 const ANTHROPIC_MESSAGES = "https://api.anthropic.com/v1/messages";
 const AI_GATEWAY_ROOT = "https://gateway.ai.cloudflare.com/v1";
 const WORKERS_AI_ACCOUNTS = "https://api.cloudflare.com/client/v4/accounts";
@@ -37,8 +41,11 @@ const limitAlerted = new Map();
 
 // The model and the embedder every tenant runs, as the policy pins them (ADR-0040, ADR-0049); an
 // empty model is its provider's default, as the run reads it. Null when the policy names a
-// provider this gateway has no route to: every call for it is then refused.
-const LLM_MODEL = POLICY.provider === "anthropic" ? POLICY.model || PROVIDER_DEFAULTS.llm_models.anthropic : null;
+// provider this gateway has no route to: every call for it is then refused. Only the policy's
+// provider has a route: Anthropic's Messages, or Gemini's generateContent (ADR-0123).
+const ROUTED_PROVIDERS = ["anthropic", "gemini"];
+const LLM_MODEL = ROUTED_PROVIDERS.includes(POLICY.provider) ? POLICY.model || PROVIDER_DEFAULTS.llm_models[POLICY.provider] : null;
+const GEMINI = POLICY.provider === "gemini";
 const EMBEDDING_MODEL =
   POLICY.embedding_provider === "workers_ai" ? POLICY.embedding_model || PROVIDER_DEFAULTS.embedding.workers_ai.model : null;
 
@@ -55,22 +62,43 @@ const held = (env, name) => env[name] != null && env[name] !== "";
 // call made that way would pass the gateway's spend cap.
 const messagesSecrets = (env) => (held(env, HOSTED_AI_GATEWAY_ID) ? AI_GATEWAY_SECRETS : ANTHROPIC_SECRETS);
 
+// What a Gemini call is sent with: the gateway alone, whose stored key calls Google. The Worker
+// holds no Google key and never calls Google directly (ADR-0123), so the gateway's variable comes
+// first: unset, it is what the call lacks.
+const geminiSecrets = () => [HOSTED_AI_GATEWAY_ID, ...AI_GATEWAY_SECRETS];
+const modelSecrets = (env) => (GEMINI ? geminiSecrets() : messagesSecrets(env));
+
+// The key the AI Gateway stores for the policy's provider: the settings page names it held when
+// the Worker can call the gateway. Anthropic's is stored whatever the policy; Google's only for a
+// Gemini policy, the one whose calls the gateway's Google AI Studio provider takes (ADR-0123).
+const GEMINI_STORED = ["GEMINI_API_KEY"];
+
 // The names of MODEL_SECRETS the Worker holds: the shared settings page names a provider's key
 // ready only when its are among them. Through a gateway Anthropic's key is the one it stores, so
-// its name counts as held when the Worker can call the gateway.
+// its name counts as held when the Worker can call the gateway, and under a Gemini policy so does
+// Google's.
 export function heldSecrets(env) {
   const names = MODEL_SECRETS.filter((name) => held(env, name));
   if (!held(env, HOSTED_AI_GATEWAY_ID)) return names;
   const others = names.filter((name) => !ANTHROPIC_SECRETS.includes(name));
-  return AI_GATEWAY_SECRETS.every((name) => held(env, name)) ? [...others, ...ANTHROPIC_SECRETS] : others;
+  const stored = GEMINI ? [...ANTHROPIC_SECRETS, ...GEMINI_STORED] : ANTHROPIC_SECRETS;
+  return AI_GATEWAY_SECRETS.every((name) => held(env, name)) ? [...others, ...stored] : others;
 }
 
 // The model's secrets the Worker lacks, which a run is not started without: every model call it
 // made would be refused. The embedder's are not among them; without them the run's vote
 // similarity fails and the run goes on, as it always has (ADR-0049).
-export const missingModelKey = (env) => (LLM_MODEL ? messagesSecrets(env).filter((name) => !held(env, name)) : []);
+export const missingModelKey = (env) => (LLM_MODEL ? modelSecrets(env).filter((name) => !held(env, name)) : []);
 
-const ROUTES_ANSWERED = "this gateway answers only POST /t/<tenant>/anthropic/v1/messages and POST /t/<tenant>/workers-ai/ai/run/<model>";
+// What the operator does about one name `missingModelKey` answers: the gateway's variable is a var
+// of wrangler.hosted.toml, which a Gemini policy cannot run without; the others are secrets.
+export const missingModelKeyFix = (name) =>
+  name === HOSTED_AI_GATEWAY_ID
+    ? `the policy's provider ${POLICY.provider} is called only through the AI Gateway (ADR-0123); set it in wrangler.hosted.toml's vars`
+    : "run: scripts/hosted.sh secrets";
+
+const ROUTES_ANSWERED =
+  "this gateway answers only POST /t/<tenant>/anthropic/v1/messages, POST /t/<tenant>/google-ai-studio/v1beta/models/<model>:generateContent under a Gemini policy, and POST /t/<tenant>/workers-ai/ai/run/<model>";
 
 const answer = (status, body) => Response.json(body, { status });
 
@@ -81,7 +109,10 @@ export class ModelGateway extends WorkerEntrypoint {
     const tenant = this.ctx.props?.tenant;
     if (!tenant || named !== tenant) return refused(tenant, 403, `tenant ${named} is not this run's`);
     if (this.ctx.props.spent) return refused(tenant, 402, `tenant ${tenant}'s AI allowance is spent this month`);
-    if (request.method === "POST" && provider === "anthropic" && rest === "v1/messages") return this.#anthropic(request, tenant);
+    // Each model route is answered only under its own provider's policy.
+    if (!GEMINI && request.method === "POST" && provider === "anthropic" && rest === "v1/messages") return this.#anthropic(request, tenant);
+    const generate = GEMINI && request.method === "POST" && provider === "google-ai-studio" ? /^v1beta\/models\/([^/]+):generateContent$/.exec(rest) : null;
+    if (generate) return this.#gemini(request, tenant, generate[1]);
     const run = request.method === "POST" && provider === "workers-ai" ? /^ai\/run\/(.+)$/.exec(rest) : null;
     if (run) return this.#workersAi(request, tenant, run[1]);
     return refused(tenant, 403, ROUTES_ANSWERED);
@@ -89,7 +120,7 @@ export class ModelGateway extends WorkerEntrypoint {
 
   // A Messages call, whose model is in its JSON body. Only its version header goes on with it.
   // Through the AI Gateway it carries no `x-api-key`, which is what makes the gateway use the key it
-  // stores, and tells the gateway to log whose call it was but neither the prompt nor the answer.
+  // stores.
   async #anthropic(request, tenant) {
     const body = await request.text();
     let asked;
@@ -108,12 +139,29 @@ export class ModelGateway extends WorkerEntrypoint {
       headers.set("x-api-key", this.env.ANTHROPIC_API_KEY);
       return forward(ANTHROPIC_MESSAGES, headers, body);
     }
+    return this.#throughGateway(tenant, "anthropic/v1/messages", headers, body);
+  }
+
+  // A Gemini generateContent call under a Gemini policy, whose model is in its path. Only through
+  // the AI Gateway, with no `x-goog-api-key`, so the gateway's stored key calls Google; no other
+  // header of the container's goes on with it (ADR-0123).
+  async #gemini(request, tenant, model) {
+    if (model !== LLM_MODEL) return refused(tenant, 403, `model ${model} is not the policy's ${LLM_MODEL}`);
+    const missing = this.#missing(tenant, geminiSecrets());
+    if (missing) return missing;
+    const headers = new Headers({ "content-type": "application/json" });
+    return this.#throughGateway(tenant, `google-ai-studio/v1beta/models/${LLM_MODEL}:generateContent`, headers, await request.text());
+  }
+
+  // A model call sent through the operator's AI Gateway to `path` under it, which tells the gateway
+  // to log whose call it was but neither the prompt nor the answer.
+  async #throughGateway(tenant, path, headers, body) {
     headers.set("cf-aig-authorization", `Bearer ${this.env.CLOUDFLARE_AIG_TOKEN}`);
     headers.set("cf-aig-metadata", JSON.stringify({ tenant }));
     headers.set("cf-aig-collect-log-payload", "false");
     const account = encodeURIComponent(this.env.CLOUDFLARE_ACCOUNT_ID);
     const gateway = encodeURIComponent(this.env[HOSTED_AI_GATEWAY_ID]);
-    const response = await forward(`${AI_GATEWAY_ROOT}/${account}/${gateway}/anthropic/v1/messages`, headers, body);
+    const response = await forward(`${AI_GATEWAY_ROOT}/${account}/${gateway}/${path}`, headers, body);
     if (response.status === 429) await this.#limited(tenant, response);
     return response;
   }
@@ -147,7 +195,7 @@ export class ModelGateway extends WorkerEntrypoint {
   // 503 naming the first of `names` the Worker lacks, or null when it holds them all.
   #missing(tenant, names) {
     const name = names.find((secret) => !held(this.env, secret));
-    return name ? refused(tenant, 503, `${name} is not set on the hosted Worker; run: scripts/hosted.sh secrets`) : null;
+    return name ? refused(tenant, 503, `${name} is not set on the hosted Worker; ${missingModelKeyFix(name)}`) : null;
   }
 }
 

@@ -26,6 +26,7 @@ from cyris.adapters.fetch.newsletter_worker_source import UNMATCHED_HOLD_DAYS
 from cyris.adapters.hosted import OPERATOR_ORIGIN, OPERATOR_TIMEOUT_SECONDS
 from cyris.adapters.hosted_spend import (
     ANTHROPIC_ROUTE,
+    GEMINI_ROUTE,
     MODEL_ORIGIN,
     SPEND_ORIGIN,
     WORKERS_AI_ROUTE,
@@ -593,6 +594,24 @@ def test_the_run_calls_the_model_gateway_on_the_routes_the_worker_answers() -> N
     )
     assert f'provider === "{ANTHROPIC_ROUTE}" && rest === "v1/messages"' in js
     assert f'provider === "{WORKERS_AI_ROUTE}" ? /^ai\\/run\\/(.+)$/' in js
+
+
+def test_a_gemini_policys_run_calls_the_route_the_worker_answers_for_it() -> None:
+    """The run's Gemini base, with the path `GeminiClient` adds, is the route the gateway answers
+    under a Gemini policy (hosted_model.js `ModelGateway.fetch`, ADR-0123)."""
+    js = _js("hosted_model.js")
+    gemini = urlsplit(
+        model_gateway("alpha", GEMINI_ROUTE)
+        + "/v1beta/models/gemini-3.5-flash-lite:generateContent"
+    ).path
+    [split] = re.findall(r"pathname\.match\(/(.+?)/\)", js)
+
+    assert re.fullmatch(split.replace("\\/", "/"), gemini).groups() == (
+        "alpha",
+        GEMINI_ROUTE,
+        "v1beta/models/gemini-3.5-flash-lite:generateContent",
+    )
+    assert f'provider === "{GEMINI_ROUTE}"' in js
 
 
 def test_the_operator_alert_gives_up_before_the_run_and_well_inside_the_lease() -> None:

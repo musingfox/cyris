@@ -7,7 +7,8 @@ import httpx
 
 from cyris.service_layer.ports import LLMResponse
 
-_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+_ROOT = "https://generativelanguage.googleapis.com"
+_API_VERSION = "v1beta"
 _RETRYABLE_STATUS = (429, 500, 502, 503)
 # Documented output token limit for gemini-3.x flash; thinking tokens count
 # against maxOutputTokens, so anything lower risks truncated JSON.
@@ -73,13 +74,16 @@ class GeminiClient:
         *,
         reasoning_effort: str | None = None,
         thinking_budget: int | None = None,
+        root: str = _ROOT,
     ) -> None:
+        """`root` is where the calls go in place of Google's own API: a hosted tenant's model
+        gateway, which sends them on through the operator's AI Gateway (ADR-0123)."""
         self.model = model
         self._reasoning_effort = reasoning_effort
         self._thinking_budget = thinking_budget
         self._max_retries = max_retries
         self._client = httpx.AsyncClient(
-            base_url=_BASE_URL,
+            base_url=f"{root}/{_API_VERSION}",
             headers={"x-goog-api-key": api_key},
             timeout=timeout,
         )
