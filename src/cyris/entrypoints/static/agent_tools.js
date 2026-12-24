@@ -106,8 +106,10 @@ export const TOOLS = [
     label: t("onboarding.agent_tool_antigravity"),
     name: t("onboarding.agent_tool_antigravity"),
     connects: "oauth",
-    // Run 2026-12-24 with Antigravity CLI 1.6.3: the line only adds the server, which has no sign-in
-    // command; it signs in from the server's row under /mcp in agy, then marked [Authed].
+    // https://antigravity.google/docs/mcp/?tab=cli (read 2026-12-24), and run that day with
+    // Antigravity CLI 1.6.3: the line only adds the server, which has no sign-in command; it signs in
+    // from the server's row under /mcp in agy, then marked [Authed]. The rest of that sign-in is
+    // agy's own and is not spelled out in the steps.
     url: (origin) => `${origin}/mcp`,
     typed: (url) => `agy mcp add cyris ${url}`,
     steps: [
