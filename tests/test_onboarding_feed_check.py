@@ -503,6 +503,42 @@ class TestOnlyPublicAddresses:
         assert (status, body["url"]) == (200, "https://slow.test/feed.xml")
         assert (hop.call_count, feed.call_count) == (1, 1)
 
+    @pytest.mark.parametrize("code", [300, 302, 304])
+    async def test_a_3xx_with_no_location_is_an_http_status_failure(self, code: int) -> None:
+        checker = FeedChecker(GuardedHttp(resolve=_public))
+        async with respx.mock:
+            bare = respx.get("https://slow.test/feed.xml").mock(
+                return_value=httpx.Response(code, headers=XML)
+            )
+            with pytest.raises(FeedCheckError) as caught:
+                await checker.check("https://slow.test/feed.xml")
+
+        assert (caught.value.code, caught.value.fields.get("status")) == ("http_status", str(code))
+        assert bare.call_count == 1
+
+    async def test_a_3xx_with_no_location_is_a_422_from_the_handler(self) -> None:
+        async with respx.mock:
+            respx.get("https://slow.test/feed.xml").mock(return_value=httpx.Response(304))
+
+            status, body = await _check(_server(), "https://slow.test/feed.xml")
+
+        assert status == 422
+        assert body["error"].startswith("https://slow.test/feed.xml answered HTTP 304. ")
+
+    async def test_a_300_with_a_location_is_still_followed(self) -> None:
+        async with respx.mock:
+            hop = respx.get("http://slow.test/feed.xml").mock(
+                return_value=httpx.Response(300, headers={"Location": "https://slow.test/feed.xml"})
+            )
+            feed = respx.get("https://slow.test/feed.xml").mock(
+                return_value=httpx.Response(200, content=RSS, headers=XML)
+            )
+
+            status, body = await _check(_server(), "http://slow.test/feed.xml")
+
+        assert (status, body["url"]) == (200, "https://slow.test/feed.xml")
+        assert (hop.call_count, feed.call_count) == (1, 1)
+
     async def test_endless_redirects_are_refused(self) -> None:
         async with respx.mock:
             loop = respx.get("https://slow.test/loop").mock(

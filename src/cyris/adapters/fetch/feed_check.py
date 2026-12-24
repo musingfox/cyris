@@ -413,7 +413,7 @@ class GuardedHttp:
             await self._admit(url)
             response = await self._client.send(self._client.build_request("GET", url), stream=True)
             try:
-                if response.is_redirect:
+                if response.is_redirect and "location" in response.headers:
                     url = urljoin(str(response.url), response.headers["location"])
                     continue
                 # Asked for identity; an answer encoded anyway could inflate past any cap.
@@ -521,7 +521,7 @@ class FeedChecker:
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
             reason = str(e) or type(e).__name__
             raise FeedCheckError("unreachable", url=url, reason=reason) from e
-        if response.status_code >= 400:
+        if not response.is_success:
             logger.info("Feed check: %s answered HTTP %d", url, response.status_code)
             raise FeedCheckError("http_status", url=url, status=str(response.status_code))
         return response
