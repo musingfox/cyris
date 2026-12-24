@@ -7,9 +7,12 @@ decision-makers: "the owner"
 # A hosted reader may also sign in with Claude, as a second provider beside Google
 
 > Superseded in part by [ADR-0109](0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)
-> (2026-12-17). `CYRIS_HOSTED_CLAUDE_PUBLIC` is gone: the Claude button and Settings field are drawn
-> when the Flagship flag `claude-login` is on for the request, and the preview cookie below is that
-> flag's `preview`. Everything else here still stands.
+> (2026-12-17). `CYRIS_HOSTED_CLAUDE_PUBLIC` is gone. Until 2026-12-24 the Flagship flag
+> `claude-login` decided who was drawn the Claude button and Settings field, and the preview cookie
+> below was that flag's `preview`. On 2026-12-24, with the flag on for everyone, the flag and the
+> cookie were removed as ADR-0109 prescribes: the button and the field are drawn whenever the Claude
+> client is configured, and `/login?claude=preview` and `__Host-claude_preview` no longer exist.
+> Everything else here still stands.
 
 > Superseded in part by [ADR-0122](0122-the-sign-in-buttons-take-their-providers-light-or-dark-style-by-the-palette.md)
 > (2026-12-24). The button is no longer the Dark variant on every page: under the light palettes it is
