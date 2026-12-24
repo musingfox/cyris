@@ -934,6 +934,51 @@ class TestAHostedIssueTakesNoLinkThatMayNameItsRecipient:
         )
 
 
+class TestASubstackPostLinkKeepsNoQueryOrFragment:
+    """A mailed `*.substack.com` post link names its reader in `?r=…&token=…` (invented values)."""
+
+    CLEAN = "https://alice.substack.com/p/invented-post"
+
+    @staticmethod
+    def _issue(link: str):
+        return _make_parsed(
+            from_email="alice@substack.com",
+            html_content=f'<html><body><a href="{link}">Read</a></body></html>',
+        )
+
+    @pytest.mark.parametrize("recipient_links", [True, False])
+    @pytest.mark.parametrize(
+        "tail", ["?r=abc&amp;token=FAKE-TOKEN", "?token=FAKE-TOKEN#sub=FAKE", "#comments"]
+    )
+    def test_the_chosen_link_is_the_bare_post(
+        self, source_summarize, tail: str, recipient_links: bool
+    ):
+        art = newsletter_article(
+            self._issue(self.CLEAN + tail), source_summarize, recipient_links=recipient_links
+        )
+
+        assert art is not None
+        assert art.url == self.CLEAN
+
+    def test_the_bare_substack_host_post_is_cleaned_the_same_way(self):
+        url = "https://substack.com/p/invented-post?r=abc&token=FAKE-TOKEN#x"
+
+        assert harvest_url_candidates(text_content=url) == ["https://substack.com/p/invented-post"]
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://alice.substack.com/p/invented-post/comments?r=abc",
+            "https://alice.substack.com/about?r=abc",
+            "https://alice.substack.com/@alice?r=abc#x",
+            "https://notsubstack.com/p/invented-post?r=abc#x",
+            "https://news.example/p/invented-post?r=abc#x",
+        ],
+    )
+    def test_another_path_or_host_is_left_as_it_is(self, url: str):
+        assert harvest_url_candidates(text_content=url) == [url]
+
+
 class TestAnIssuesLinkIsHttpOnly:
     def test_an_esp_host_under_another_scheme_is_no_link(self, source_summarize):
         p = _make_parsed(html_content='<a href="javascript://mailchi.mp/%0aalert(1)">View</a>')

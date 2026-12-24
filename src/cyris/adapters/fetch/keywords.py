@@ -205,3 +205,12 @@ def fits_platform_post_shape(hostname: str, path: str) -> bool:
         if host_matches(hostname, rule["host"]):
             return any(_shape_matches(shape, path) for shape in rule["shapes"])
     return True
+
+
+def is_bare_post_page(hostname: str, path: str) -> bool:
+    """A post whose query and fragment are never part of the page (`bare_post_pages`)."""
+    return any(
+        host_matches(hostname, rule["host"])
+        and any(_shape_matches(shape, path) for shape in rule["shapes"])
+        for rule in _vocabulary()["bare_post_pages"]
+    )

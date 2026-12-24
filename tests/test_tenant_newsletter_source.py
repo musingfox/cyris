@@ -125,6 +125,32 @@ async def test_a_run_pulls_its_own_queue_and_acks_what_it_processed() -> None:
     assert gateway.refused == []
 
 
+async def test_a_substack_post_link_with_a_reader_token_is_the_bare_post() -> None:
+    """A hosted issue takes no link with a query; this post's query is cut, so the link stays."""
+    post = "https://alice.substack.com/p/invented-post"
+    gateway = FakeGateway("alpha")
+    _queue(
+        gateway,
+        [
+            _issue(
+                "nl:1",
+                sender="alice@substack.com",
+                html=f'<a href="{post}?r=abc&amp;token=FAKE-TOKEN#sub=FAKE">Read</a>',
+                text="",
+            )
+        ],
+    )
+    sources = {
+        "Alice": SourceConfig(
+            name="Alice", lane=Lane.READ, tags=["tech"], email_match="from:alice@substack.com"
+        )
+    }
+
+    articles = await _source(_client("alpha", gateway)).fetch_articles(AFTER, BEFORE, sources)
+
+    assert [a.url for a in articles] == [post]
+
+
 async def test_a_preview_reads_the_queue_and_leaves_it() -> None:
     gateway = FakeGateway("alpha")
     _queue(gateway, [_issue("nl:1")])

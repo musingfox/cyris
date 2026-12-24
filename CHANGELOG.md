@@ -206,6 +206,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- A Substack post link (`*.substack.com/p/…`) chosen as an issue's article URL loses its whole
+  query and fragment, so a recipient's `?r=…&token=…` never reaches a published page. With
+  `newsletter.recipient_links` off, as it is by default, such an issue now gets the clean post link
+  in place of no link, on a self-hosted and on a hosted deployment alike. The rule is
+  `bare_post_pages` in `keywords.json`. A Substack publication on its own domain is not covered.
 - The promote Worker takes one bearer per route, compares it in constant time and sends no CORS
   header. `PROMOTE_VOTE_TOKEN`
   opens `POST /promote` and `PROMOTE_SYNC_TOKEN` opens `GET /promotions` and `POST /ack`; the
