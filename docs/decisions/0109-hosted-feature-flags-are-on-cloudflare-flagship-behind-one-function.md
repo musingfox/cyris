@@ -6,6 +6,14 @@ decision-makers: "the owner"
 
 # Hosted feature flags are on Cloudflare Flagship, behind one function that knows only a tenant id and a preview bit
 
+> Carried out in part (2026-12-24). The first flag, `claude-login`, had been on for everyone and was
+> removed with its calls, its tests and the cookie `__Host-claude_preview`, as *A flag is removed
+> once its feature is stable for everyone* below prescribes. The Claude button and Settings field are
+> drawn whenever the Claude client is configured, and `/login?claude=preview` is gone. No caller
+> passes `preview` any more: the one flag left, `run-no-internet`
+> ([ADR-0118](0118-a-hosted-runs-container-has-no-internet-of-its-own.md)), is asked with the tenant
+> id alone. `flagOn`, its failing closed and the limit on what a context may hold still stand.
+
 ## Context and Problem Statement
 
 [ADR-0105](0105-a-hosted-reader-may-also-sign-in-with-claude.md) hides the Claude sign-in's button
