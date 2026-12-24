@@ -73,4 +73,4 @@ Extracted on 2026-10-08 from these sources at commit `c353d3f`:
 * `workers/app/README.md:36-63` (*Auth*).
 
 The token that the vote buttons once carried is the subject of
-[ADR-0008](0008-worker-bearers-split-by-published-versus-secret.md).
+[ADR-0008](0008-worker-bearers-split-by-whether-they-were-published.md).

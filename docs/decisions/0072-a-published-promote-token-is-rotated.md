@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-07
 decision-makers: ""
 ---
@@ -8,7 +8,7 @@ decision-makers: ""
 
 ## Context and Problem Statement
 
-[ADR-0008](0008-worker-bearers-split-by-published-versus-secret.md) kept `CYRIS_PROMOTE_TOKEN` at
+[ADR-0008](0008-worker-bearers-split-by-whether-they-were-published.md) kept `CYRIS_PROMOTE_TOKEN` at
 its old value. Every page published before 2026-09-01 carried it in its vote buttons, so ADR-0008
 called it "not a secret", and judged that rotating it would only break those buttons. It counted
 as good that "a leak of the public `promote` value reaches nothing that can delete or read".
@@ -168,7 +168,7 @@ deploys outside every workflow, so any change to it is live only after the owner
 
 ## More Information
 
-* Supersedes [ADR-0008](0008-worker-bearers-split-by-published-versus-secret.md).
+* Supersedes [ADR-0008](0008-worker-bearers-split-by-whether-they-were-published.md).
 * The review is the 2026-12-06 security review of the Cloudflare deployment, finding H1.
 * The current list of grade-C variables is `SECRETS` in `workers/app/src/index.js` and
   `.env.example`, which `tests/test_deploy_inputs.py` holds in step.
