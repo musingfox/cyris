@@ -650,9 +650,9 @@ describe("changes and disputes", () => {
 
     expect(EN["privacy.recipient_mcp"]).toMatch(/newsletter address/);
     expect(EN["privacy.recipient_mcp"]).toMatch(/language model that tool uses/);
-    expect(ZH_HANT["privacy.recipient_mcp"].text).toContain("電子報地址");
+    expect(ZH_HANT["privacy.recipient_mcp"].text).toContain("電子報收信地址");
     expect(block(html, "en")).toContain("get your newsletter address");
-    expect(block(html, "zh-Hant")).toContain("取得您的電子報地址");
+    expect(block(html, "zh-Hant")).toContain("取得您的電子報收信地址");
   });
 
   it("dates the pages by hosted_legal.json, and the date moved with the AI tools' text", async () => {
