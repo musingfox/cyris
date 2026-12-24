@@ -332,10 +332,14 @@ describe("a hostile mail as the inbox reads it", () => {
   const row = (fields) => ({ sender: "letter@news.example", subject: "", text: "", html: "", received_at: "2026-12-02T06:00:00.000Z", ...fields });
   // As much of a part as a stored record can hold.
   const fill = (unit) => unit.repeat(Math.ceil(MAX_RECORD_BYTES / unit.length));
+  // WHY: the smallest of three reads, because a quadratic read is slow on every try while a scheduling stall on a loaded machine rarely hits all three.
   const timed = (fields) => {
-    const started = performance.now();
-    const view = mailView(row(fields));
-    return { view, ms: performance.now() - started };
+    const runs = Array.from({ length: 3 }, () => {
+      const started = performance.now();
+      const view = mailView(row(fields));
+      return { view, ms: performance.now() - started };
+    });
+    return runs.reduce((best, run) => (run.ms < best.ms ? run : best));
   };
 
   it.each([
