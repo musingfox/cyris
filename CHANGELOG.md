@@ -7,6 +7,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the operator can switch every tenant's model to Gemini by setting
+  `provider` to `gemini` and `model` to the Gemini model (or `""`) in
+  `workers/app/src/hosted_settings_policy.json` and releasing (ADR-0123). The model gateway then
+  answers `POST /t/<tenant>/google-ai-studio/v1beta/models/<model>:generateContent` in place of
+  Messages and sends it only through the AI Gateway's Google AI Studio endpoint, with the key stored
+  there; with no `CYRIS_HOSTED_AI_GATEWAY_ID` no run starts. The run is charged at Gemini's rate card.
+  The policy still names Anthropic, which routes as before.
+
 - A reader picks the colours of every page in Settings › Interface › Theme: System, which follows
   the device, or one of the four palettes, each shown as a swatch and its name (ADR-0114). The choice
   is the optional setting `interface.theme`, kept with the other settings on every edition, so it
