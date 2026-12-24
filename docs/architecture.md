@@ -317,7 +317,8 @@ page out. The pipeline asks for an article's text where it first reads it: each 
 on its own articles, summarize on the read lane, and every step after the filter on the whole issue.
 An article is settled once, by its page or by its feed text, and every reader gets that one
 version, so the issue is the one `Deps.lengthen_articles` makes by reading every page before the
-filter (`tests/test_run_digest.py`), which the run still does when `read_pages` is None. A page's
+filter (`tests/test_run_digest.py`), which the run still does when `read_pages` is None. An article
+an early pass rejected has no page read, since the issue shows nothing of it. A page's
 download has its own timeout, and its extraction runs one page at a time under another. A wait
 gives up only when no page anywhere in the run has finished for 60 seconds; every article not read
 by then keeps its feed text, and the run summary counts them as `article_pages_gave_up`.
@@ -344,6 +345,15 @@ batch, since both lost in the feasibility rounds (ADR-0023, *Known weakness*), w
 offered, so a stored title cannot put a line that reads as an article into a later prompt. An
 article with no answer is a topic of its own, which a later run may continue. A topic's tags go to
 `topic_tags` and never to `article_tags`.
+
+**A run may stand on an early pass** (`service_layer/prefilter.py`). `cyris prefilter` has the
+filter judge what has arrived for a coming issue and keeps the verdicts alone, in
+`early_verdicts`. That issue's run places those articles as the batch before its first and asks
+only about the rest. It needs none of it: no pass, one it cannot read, or one taken under other
+settings leaves the run judging every article, and is not degraded. Votes, holds and scoring stay
+the run's. The self-hosted Worker starts the pass an hour before each issue (§5); a local install's
+runs only when a person starts it, and a hosted tenant has none
+([ADR-0121](decisions/0121-an-issues-articles-are-judged-an-hour-before-it.md)).
 
 **There is no output cap**
 ([ADR-0023](decisions/0023-votes-go-on-topics-and-the-digest-has-three-layers.md)): every article
@@ -779,6 +789,12 @@ held together by `workers/app/test/schedule_cases.json`, which the vitest suite 
 container anyway: a woken container costs one idle tick, a skipped digest hour costs an issue
 ([ADR-0054](decisions/0054-the-worker-decides-the-tick-and-a-failed-read-never-starts-a-catch-up.md)).
 
+**The tick an hour before a digest hour starts an early pass** for that hour's issue
+(`cyris prefilter`, §3.2) on its own container instance, `prefilter`, so a pass still going at the
+digest hour cannot hold the `run` instance the issue starts on. A digest hour and a catch-up come
+first: the tick that starts either starts no early pass, and that issue is judged whole
+([ADR-0121](decisions/0121-an-issues-articles-are-judged-an-hour-before-it.md)).
+
 **A tick off the hour catches up a recent digest hour whose run never finished** (`planTick`,
 `CATCH_UP_HOURS`), because Cloudflare sometimes replaces the `run` container's Durable Object
 mid-run and the replacement kills it: 3 of 14 production issues in one week were lost that way.
@@ -818,6 +834,7 @@ Cloudflare
 ├── Worker: newsletter → KV
 ├── Worker: promote    → KV
 ├── Worker: app        → Container ─┬─ hourly cron  →  CYRIS_ROLE=run  (one pass, then exits)
+│                                 ├─ an hour before an issue  →  CYRIS_ROLE=prefilter  (its early pass, then exits)
 │     <your custom domain>         └─ any request  →  CYRIS_ROLE=ui   (/settings, /onboarding, /labels, /interest when on; sleeps when idle)
 │     Preview: staging → its own container application and Durable Object namespace; no cron
 ├── D1: every table in src/cyris/adapters/store/schema.sql (§4)
@@ -886,9 +903,10 @@ Worker never meets an older shape than its own
 then stops every run, naming what is missing, until the settings and a source are in the store
 (§5).
 
-**The image carries three roles, and `CYRIS_ROLE` picks one** (`docker/entrypoint.sh`): `run`
+**The image carries four roles, and `CYRIS_ROLE` picks one** (`docker/entrypoint.sh`): `run`
 makes one pass and exits, so the instance stops billing without waiting for a sleep timer, and its
-inactivity timeout is only a cap on a hung run; `ui` serves the container's pages; the default is
+inactivity timeout is only a cap on a hung run; `prefilter` makes an issue's early pass and exits
+the same way; `ui` serves the container's pages; the default is
 the scheduler loop of a `docker compose` install. **Anything that becomes PID 1 in this image must
 handle SIGTERM**, because Linux drops signals PID 1 has no handler for and the platform stops an
 instance with one SIGTERM; `tests/test_entrypoint.py` and `tests/test_cli_sigterm.py` hold it.

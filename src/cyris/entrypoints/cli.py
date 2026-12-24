@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from collections import Counter
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -48,6 +49,7 @@ DIGEST_LOCK_POLL_SECONDS = 5
 # local file, and would spend the operator's keys outside the tenant's budget.
 OPERATOR_REFUSED_COMMANDS = (
     "run",
+    "prefilter",
     "regenerate",
     "llm-compare",
     "articles score",
@@ -753,6 +755,73 @@ def promote_sync(
     typer.echo(f"Synced {synced.votes} digest vote(s).")
     if synced.topic_votes_failed:
         typer.echo(f"Their topic votes were not written: {synced.topic_votes_failed}")
+
+
+@app.command("prefilter")
+def prefilter_command(
+    period: Annotated[str, typer.Option(help="The coming issue's period: morning or evening")],
+    date: Annotated[str, typer.Option("--date", help="The coming issue's date, YYYY-MM-DD")],
+    config_path: Annotated[Path, typer.Option("--config", help="Config file path")] = Path(
+        "cyris.toml"
+    ),
+    sources_path: Annotated[Path, typer.Option("--sources", help="Sources file path")] = Path(
+        "sources.yaml"
+    ),
+    verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging")] = False,
+) -> None:
+    """Judge what has arrived for the coming issue early, so its run asks only about the rest."""
+    _refuse_as_operator("prefilter")
+    from cyris.service_layer.schedule import PERIOD_ORDER
+
+    if period not in PERIOD_ORDER:
+        _usage_error(f"--period must be one of {', '.join(PERIOD_ORDER)}, not {period!r}")
+    if not _is_issue_date(date):
+        _usage_error(f"--date must be a real YYYY-MM-DD date, not {date!r}")
+    _setup_logging(verbose)
+
+    from cyris.adapters.store.d1 import D1Error
+    from cyris.bootstrap import build_deps, build_rss_source, load_effective_config
+    from cyris.service_layer.prefilter import PrefilterReport, prefilter
+
+    try:
+        cfg = load_effective_config(config_path, sources_path)
+        cfg.validate_required_keys()
+        cfg.require_complete_settings()
+        cfg.require_sources()
+    except (FileNotFoundError, ValueError) as e:
+        logger.error("Configuration error: %s", e)
+        raise typer.Exit(1) from e
+    except D1Error as e:
+        _echo_d1_failure(e)
+        raise typer.Exit(1) from e
+
+    if cfg.awaiting_onboarding():
+        logger.info("%s", cfg.onboarding_wait())
+        return
+
+    # The feeds alone: reading the newsletter queue makes a source of an unknown sender, which is
+    # the run's to do.
+    deps = replace(
+        build_deps(cfg, on_progress=typer.echo, dry_run=True, fetch_pages=True),
+        fetch_sources=[build_rss_source(cfg)],
+    )
+
+    # As `run` does: a SIGTERM unwinds the pass, which keeps what it has.
+    async def _prefilter() -> PrefilterReport:
+        loop = asyncio.get_running_loop()
+        loop.add_signal_handler(signal.SIGTERM, asyncio.current_task().cancel)
+        try:
+            return await prefilter(deps, period, date)
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+
+    try:
+        report = asyncio.run(_prefilter())
+    except asyncio.CancelledError:
+        raise typer.Exit(128 + signal.SIGTERM) from None
+    typer.echo(
+        f"Prefilter {report.status}: {report.verdicts} verdict(s) on {report.articles} article(s)."
+    )
 
 
 @app.command("ingest")

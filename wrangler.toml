@@ -54,9 +54,10 @@ class_name = "CyrisContainer"
 # Relative to this file; its directory is the build context, so the whole repo
 # is what the image is built from.
 image = "./Dockerfile"
-# One digest run and one triage session at a time — this is a single reader's
-# deployment, and a second instance would be a second publisher.
-max_instances = 2
+# One digest run, one early pass and one triage session at a time — this is a single
+# reader's deployment, and a second `run` instance would be a second publisher. The early
+# pass publishes nothing, and has a slot of its own so it never holds the run's (ADR-0121).
+max_instances = 3
 # ponytail: 1/4 vCPU, 1 GiB. The run is IO-bound (it waits on the LLM, not on
 # the CPU), so the ceiling here is memory during scoring. Move to `standard` if
 # a run OOMs; the receipt is an exit before the digest, not a slow one.
@@ -113,7 +114,7 @@ class_name = "CyrisContainer"
 # line for a registry image and refuse unless it occurs once. A Preview builds
 # from the checkout, so this line is not theirs to swap.
 image = "Dockerfile"
-max_instances = 2
+max_instances = 3
 instance_type = "basic"
 rollout_active_grace_period = 900
 

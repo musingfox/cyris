@@ -1,7 +1,9 @@
 """The filter: batch articles through the LLM to keep headlines and assign each a topic."""
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, MutableMapping, Sequence
+
+from pydantic import BaseModel
 
 from cyris.domain.models import (
     Article,
@@ -36,6 +38,17 @@ BATCH_SIZE = 20
 MEMBER_SUMMARY_CHARS = 200
 
 
+class FilterVerdict(BaseModel):
+    """The model's answer on one article, kept so that a later pass need not ask again.
+
+    The topic is held by name, since its number is only good in the list it was offered in.
+    """
+
+    item: DigestItem | None = None
+    topic: str = ""
+    tags: list[TopicTag] = []
+
+
 async def filter_articles(
     articles: list[Article],
     llm: LLMClient | None,
@@ -47,6 +60,8 @@ async def filter_articles(
     output_language: str,
     style_prompt: str,
     pages: Callable[[list[Article]], Awaitable[list[Article]]] | None = None,
+    earlier: Mapping[str, FilterVerdict] | None = None,
+    verdicts: MutableMapping[str, FilterVerdict] | None = None,
 ) -> list[DigestItem]:
     """Send articles to the LLM, BATCH_SIZE at a time and in order, one call each.
 
@@ -64,12 +79,21 @@ async def filter_articles(
         pages: Each article on its text for this run, awaited batch by batch before the
             batch's prompt is built, so a batch waits on its own articles alone. None means
             `articles` already hold that text.
+        earlier: Verdicts an earlier pass took, by URL. They stand as the batch before the
+            first: their articles are placed and not sent, and the topics they opened are on
+            offer to every batch. One whose article is not in `articles` is ignored.
+        verdicts: Takes the model's verdict on each article it was sent, by URL. A batch that
+            fell back leaves none, so a later pass asks again.
 
     Returns:
         Noteworthy headlines as DigestItems.
     """
+    items: list[DigestItem] = []
+    if earlier:
+        items = _replay(articles, earlier, topics, article_scores)
+        articles = [a for a in articles if a.url not in earlier]
     if not articles:
-        return []
+        return items
 
     # Degraded mode: no LLM → keep the articles as plain excerpts
     if llm is None:
@@ -78,7 +102,7 @@ async def filter_articles(
             usage.fell_back_to_excerpts = True
         if pages is not None:
             articles = await pages(articles)
-        return headlines_from_articles(_judged(articles), article_scores)
+        return items + headlines_from_articles(_judged(articles), article_scores)
 
     total_batches = (len(articles) + BATCH_SIZE - 1) // BATCH_SIZE
     logger.info("Filtering %d articles through the LLM (batches: %d)", len(articles), total_batches)
@@ -93,7 +117,6 @@ async def filter_articles(
         build_filter_cache_prefix(opening_topics) if opening_topics and total_batches > 1 else None
     )
 
-    items: list[DigestItem] = []
     kept = 0
     judged = 0
     for start in range(0, len(articles), BATCH_SIZE):
@@ -130,6 +153,8 @@ async def filter_articles(
         # Placed only once the whole reply is read, so a reply that fails places nothing.
         for entry, article, fallback_name in placements:
             _place(entry, article, fallback_name, topics, len(offered))
+        if verdicts is not None:
+            verdicts.update(_verdicts(batch, selected, placements, offered))
         items.extend(selected)
         kept += len(selected)
         judged += len(_judged(batch))
@@ -137,6 +162,43 @@ async def filter_articles(
     if judged:
         logger.info("Filter passed %d / %d articles (%.1f%%)", kept, judged, kept / judged * 100)
     return items
+
+
+def _replay(
+    articles: list[Article],
+    earlier: Mapping[str, FilterVerdict],
+    topics: TopicBook,
+    article_scores: dict[str, float] | None,
+) -> list[DigestItem]:
+    """Place each article an earlier pass judged, and return the headlines it kept."""
+    items = []
+    for article in articles:
+        verdict = earlier.get(article.url)
+        if verdict is None:
+            continue
+        topics.place(article.url, position=None, name=verdict.topic, tags=verdict.tags)
+        if verdict.item is not None:
+            score = (article_scores or {}).get(article.url)
+            items.append(verdict.item.model_copy(update={"score": score}))
+    return items
+
+
+def _verdicts(
+    batch: list[Article],
+    selected: list[DigestItem],
+    placements: list[tuple[dict, Article, str]],
+    offered: Sequence[str],
+) -> dict[str, FilterVerdict]:
+    """What the reply said of each article of `batch`; one it left out was rejected."""
+    kept = {item.urls[0]: item for item in selected if item.urls}
+    found = {a.url: FilterVerdict(item=kept.get(a.url)) for a in batch}
+    for entry, article, fallback_name in placements:
+        position = echoed_position(entry.get("topic_id"), len(offered))
+        found[article.url].topic = (
+            offered[position] if position is not None else _new_topic_name(entry) or fallback_name
+        )
+        found[article.url].tags = _tags(entry.get("tags"))
+    return found
 
 
 def _judged(articles: list[Article]) -> list[Article]:
@@ -213,14 +275,17 @@ def _place(
 
     A number can only name what the prompt offered, not a topic this same reply opened.
     """
-    raw_name = entry.get("topic_name")
-    name = topic_name(raw_name) if isinstance(raw_name, str) else ""
     topics.place(
         article.url,
         position=echoed_position(entry.get("topic_id"), offered),
-        name=name or fallback_name,
+        name=_new_topic_name(entry) or fallback_name,
         tags=_tags(entry.get("tags")),
     )
+
+
+def _new_topic_name(entry: dict) -> str:
+    raw_name = entry.get("topic_name")
+    return topic_name(raw_name) if isinstance(raw_name, str) else ""
 
 
 def _tags(raw: object) -> list[TopicTag]:

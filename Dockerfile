@@ -60,6 +60,6 @@ COPY sources.example.yaml /app/sources.yaml
 ARG GIT_SHA
 ENV CYRIS_GIT_SHA=${GIT_SHA}
 
-# CYRIS_ROLE picks the role: `run` for the Workers Cron tick, `ui` for the
-# triage server, and the default `cron` for a local compose install's supercronic loop.
+# CYRIS_ROLE picks the role: `run` for the Workers Cron tick, `prefilter` for its early pass,
+# `ui` for the triage server, and the default `cron` for a local compose install's supercronic loop.
 CMD ["/app/entrypoint.sh"]

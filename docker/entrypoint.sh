@@ -1,5 +1,5 @@
 #!/bin/sh
-# One image, three roles. The Container runtime picks one with CYRIS_ROLE; a
+# One image, four roles. The Container runtime picks one with CYRIS_ROLE; a
 # local docker compose install picks none and gets the default.
 set -eu
 
@@ -89,6 +89,12 @@ PY
     fi
     step cyris promote-sync $CONF
     exit "$status"
+    ;;
+  # The app Worker's early pass, an hour before an issue: its verdicts and nothing else. `exec`
+  # makes `cyris` PID 1, which keeps on a SIGTERM what its finished batches answered.
+  prefilter)
+    export CYRIS_STORE_BACKEND=${CYRIS_STORE_BACKEND:-d1}
+    exec cyris prefilter --period "$CYRIS_RUN_PERIOD" --date "$CYRIS_RUN_DATE" $CONF
     ;;
   ui)
     export CYRIS_STORE_BACKEND=${CYRIS_STORE_BACKEND:-d1}

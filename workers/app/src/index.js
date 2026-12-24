@@ -139,6 +139,9 @@ const RUN_INACTIVITY_TIMEOUT_MS = 900_000;
 // container-hours per 60 runs.
 const UI_INACTIVITY_TIMEOUT_MS = 300_000;
 const RUN_INSTANCE = "run";
+// Its own instance: a start on a running container does nothing, so an early pass still going at
+// the digest hour would cost the issue its start if the two shared one.
+const PREFILTER_INSTANCE = "prefilter";
 
 export class CyrisContainer extends DurableObject {
   constructor(ctx, env) {
@@ -147,7 +150,7 @@ export class CyrisContainer extends DurableObject {
     // Object restart mid-run keeps the run's timeout.
     this.lifecycle = new Lifecycle(
       ctx,
-      ctx.id.name === RUN_INSTANCE ? RUN_INACTIVITY_TIMEOUT_MS : UI_INACTIVITY_TIMEOUT_MS,
+      [RUN_INSTANCE, PREFILTER_INSTANCE].includes(ctx.id.name) ? RUN_INACTIVITY_TIMEOUT_MS : UI_INACTIVITY_TIMEOUT_MS,
     );
     if (ctx.container.running) void ctx.blockConcurrencyWhile(() => this.lifecycle.adopt());
   }
@@ -197,6 +200,15 @@ async function startRun(period, date, catchUp = false) {
   return { started: "run", at: new Date().toISOString() };
 }
 
+// Judges what has arrived for the issue an hour ahead, so its run asks only about the rest.
+async function startPrefilter(period, date) {
+  await env.CYRIS.getByName(PREFILTER_INSTANCE).startRun({
+    ...containerEnv("prefilter"),
+    CYRIS_RUN_PERIOD: period,
+    CYRIS_RUN_DATE: date,
+  });
+}
+
 export default {
   async fetch(request) {
     return handleRequest(request, env, {
@@ -215,12 +227,18 @@ export default {
 
   // Hourly, and 22 of every 24 ticks are not a digest hour: asking first keeps
   // the container asleep through those instead of waking it to ask itself. The
-  // two ticks after a digest hour whose run never finished catch that issue up:
-  // only a catch-up's plan names a period.
+  // two ticks after a digest hour whose run never finished catch that issue up,
+  // and the tick before a digest hour starts its early pass: of the runs, only a
+  // catch-up's plan names a period.
   async scheduled() {
-    const plan = await planTick({ env, fetchImpl: (input, init) => fetch(input, init) });
+    const plan = await planTick({ env, fetchImpl: (input, init) => fetch(input, init), early: true });
     if (!plan) {
-      console.log("not a digest hour, nor one to catch up; the run container stays asleep");
+      console.log("not a digest hour, the hour before one, nor one to catch up; the containers stay asleep");
+      return;
+    }
+    if (plan.early) {
+      console.log("judging the coming issue's articles early", { period: plan.period, date: plan.date });
+      await startPrefilter(plan.period, plan.date);
       return;
     }
     const catchUp = Boolean(plan.period);

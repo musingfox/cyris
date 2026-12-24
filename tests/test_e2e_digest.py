@@ -402,6 +402,8 @@ EXPECTED_D1 = [
     # to be read beside the filter, before scoring's answer is handled and stored.
     "SELECT topics",
     "SELECT topic_votes",
+    # An early pass for this issue: none was taken, so the filter judges every article.
+    "SELECT early_verdicts",
     "UPDATE stored_articles SET score",
     "SELECT stored_articles",
     [

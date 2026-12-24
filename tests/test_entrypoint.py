@@ -206,6 +206,44 @@ class TestRunRoleProbesEgress:
         assert calls == ["cyris triage-ui"]
 
 
+class TestPrefilterRole:
+    """The app Worker's early pass, which the digest hour's run may stand on."""
+
+    def test_it_judges_the_named_issue_and_neither_runs_nor_syncs(
+        self, tmp_path: Path, shell: str
+    ) -> None:
+        env, calls = _stubbed_env(tmp_path, "prefilter", "exit 0", "exit 0")
+        _stub(tmp_path / "bin", "cyris", f"echo \"cyris $*\" >> '{calls}'")
+        env |= {"CYRIS_RUN_PERIOD": "morning", "CYRIS_RUN_DATE": "2026-10-19"}
+
+        subprocess.run([shell, str(ENTRYPOINT)], env=env, cwd=tmp_path, check=True)
+
+        assert _calls(calls) == [
+            "cyris prefilter --period morning --date 2026-10-19"
+            " --config /app/cyris.toml --sources /app/sources.yaml"
+        ]
+
+    def test_a_sigterm_reaches_the_pass_itself(self, tmp_path: Path, shell: str) -> None:
+        env, _ = _stubbed_env(tmp_path, "prefilter", "exit 0", "exit 0")
+        ready = tmp_path / "ready"
+        _stub(
+            tmp_path / "bin",
+            "cyris",
+            f"trap 'exit 42' TERM\ntouch '{ready}'\nwhile :; do sleep 0.05; done",
+        )
+        env |= {"CYRIS_RUN_PERIOD": "morning", "CYRIS_RUN_DATE": "2026-10-19"}
+        proc = subprocess.Popen([shell, str(ENTRYPOINT)], env=env, cwd=tmp_path)
+        try:
+            deadline = time.monotonic() + 5
+            while not ready.exists():
+                assert time.monotonic() < deadline, "the pass never started"
+                time.sleep(0.02)
+            proc.terminate()
+            assert proc.wait(timeout=5) == 42
+        finally:
+            proc.kill()
+
+
 @needs_dash
 class TestRunRoleStopsOnSigterm:
     """The platform's stop is one SIGTERM to the shell, which is PID 1 in the `run` role."""
@@ -352,6 +390,11 @@ class TestDashIsRequiredInCi:
 
 
 class TestContainerRoleDefaultsToD1Store:
+    def test_prefilter_defaults_store_to_d1(self, tmp_path: Path) -> None:
+        issue = {"CYRIS_RUN_PERIOD": "morning", "CYRIS_RUN_DATE": "2026-10-19"}
+        recorded = _recorded_env(tmp_path, role="prefilter", stub="cyris", extra_env=issue)
+        assert recorded["CYRIS_STORE_BACKEND"] == "d1"
+
     def test_run_defaults_store_to_d1(self, tmp_path: Path) -> None:
         recorded = _recorded_env(tmp_path, role="run", stub="cyris")
         assert recorded["CYRIS_STORE_BACKEND"] == "d1"

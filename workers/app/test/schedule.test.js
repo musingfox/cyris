@@ -193,6 +193,55 @@ describe("planTick", () => {
     });
   });
 
+  describe("an hour before a digest hour, when asked for the early pass", () => {
+    const TAIPEI_7AM = new Date("2026-08-26T23:00:00Z");
+    const early = (at, d1Answers = {}, options = {}) =>
+      planTick({ env: ENV, fetchImpl: tickD1(d1Answers), now: () => at, early: true, ...options });
+    const times = (...schedule) => ({ schedule: { ...SCHEDULE, "general.digest_schedule": schedule } });
+
+    it("names the coming issue, and nothing when not asked", async () => {
+      expect(await early(TAIPEI_7AM)).toEqual({ early: true, period: "morning", date: "2026-08-27" });
+      expect(await early(TAIPEI_7AM, {}, { early: false })).toBeNull();
+    });
+
+    it("dates an issue due at 00:00 by the next day", async () => {
+      // 23:00 on 2026-08-26 in Taipei.
+      const at = new Date("2026-08-26T15:00:00Z");
+      expect(await early(at, times("00:00", "12:00"))).toEqual({ early: true, period: "morning", date: "2026-08-27" });
+    });
+
+    it("lets a digest hour come first when the next one follows it", async () => {
+      expect(await early(TAIPEI_8AM, times("08:00", "09:00"))).toEqual({});
+    });
+
+    it("lets a catch-up come first, and judges early once the missed issue is done", async () => {
+      const close = times("08:00", "10:00");
+      expect(await early(TAIPEI_9AM, close)).toEqual(MORNING_CATCH_UP);
+      const runs = runsSince([run({ finished_at: "2026-08-27T00:03:15+00:00" })]);
+      expect(await early(TAIPEI_9AM, { ...close, runs })).toEqual({ early: true, period: "evening", date: "2026-08-27" });
+    });
+
+    it("still judges early when digest_runs cannot be read", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const runs = () => new Response("no", { status: 500 });
+      expect(await early(TAIPEI_9AM, { ...times("08:00", "10:00"), runs })).toEqual({
+        early: true,
+        period: "evening",
+        date: "2026-08-27",
+      });
+    });
+
+    it("answers a schedule it cannot read as a digest hour", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const fetchImpl = d1(() => new Response("no", { status: 403 }));
+      expect(await early(TAIPEI_7AM, {}, { fetchImpl })).toEqual({});
+    });
+
+    it("has nothing to judge at any other hour", async () => {
+      expect(await early(new Date("2026-08-27T05:00:00Z"))).toBeNull();
+    });
+  });
+
   // A missed catch-up costs nothing new: the issue is already lost without it.
   describe("starts nothing off the hour when digest_runs cannot be read", () => {
     const failing = {

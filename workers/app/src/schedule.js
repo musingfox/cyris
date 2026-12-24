@@ -211,6 +211,9 @@ export function settledDigestHours(now, times, timeZone, counts = SELF_HOSTED_TI
 //   CATCH_UP_HOURS old and `digest_runs` holds no ok, non-dry run of its period
 //   since it began. An error row is not done, so this retries it too. Its run is
 //   started as a catch-up, which finishes an issue a cut run saved (ADR-0089).
+// - `{ early: true, period, date }` an hour before a digest hour, only when `early` asks for
+//   it: that hour's issue, for `cyris prefilter` to judge what has arrived. A digest hour and a
+//   catch-up come first.
 // - null to leave the container asleep, which is also the answer when
 //   `digest_runs` cannot be read: a missed catch-up loses nothing the lost run
 //   had not already lost.
@@ -231,26 +234,30 @@ export async function planTick({
   schedule: given = null,
   nameDue = false,
   counts = SELF_HOSTED_TIMES,
+  early = false,
 }) {
   const at = now();
   const schedule = given ?? (await readSchedule({ read }));
   if (!schedule) return unreadable;
   let missed;
+  let ahead = null;
   try {
     const due = duePeriod(at, schedule.times, schedule.timeZone, counts);
     if (due !== null) return nameDue ? { period: due, date: wallClock(at, schedule.timeZone).date, origin: "tick" } : {};
     missed = missedDigestHour(at, schedule.times, schedule.timeZone, counts);
+    const next = early && digestHourAt(new Date(at.getTime() + HOUR_MS), schedule.times, schedule.timeZone, counts);
+    if (next) ahead = { early: true, period: next.period, date: next.date };
   } catch {
     console.warn("schedule read failed: unknown time zone");
     return unreadable;
   }
-  if (!missed) return null;
+  if (!missed) return ahead;
   const runs = await read(
     "SELECT status, dry_run FROM digest_runs WHERE period = ? AND finished_at >= ?",
     [missed.period, missed.since],
     "digest_runs",
   );
-  if (!runs) return null;
+  if (!runs) return ahead;
   const done = runs.some((row) => row.status === "ok" && Number(row.dry_run) === 0);
-  return done ? null : { period: missed.period, date: missed.date };
+  return done ? ahead : { period: missed.period, date: missed.date };
 }

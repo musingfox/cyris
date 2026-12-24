@@ -62,6 +62,7 @@ CLEARED = (
     "digests",
     "digest_runs",
     "digest_inputs",
+    "early_verdicts",
     "stories",
     "story_members",
     "topics",
