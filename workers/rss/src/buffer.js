@@ -15,6 +15,12 @@ const FETCH_TIMEOUT_MS = 20000;
 // Substack rate-limits Cloudflare's egress; 10 at once drew HTTP 429s.
 // grade A: Substack's 429 threshold, shared by the self-hosted and hosted polls.
 const CONCURRENCY = 4;
+// The largest row written to `articles`, in UTF-8 bytes over its text columns. A row over it is
+// stored without its content, or skipped when it is still over; D1 refuses a row past 2,000,000
+// bytes and with it the whole batch of 50 rows it sits in.
+// grade A: half of D1's documented 2,000,000-byte row limit, leaving room for the row's other
+// bytes and for D1's own overhead (hosted_inbound.js's MAX_RECORD_BYTES is the same figure).
+export const MAX_ROW_BYTES = 1024 * 1024;
 
 const request = (options = {}) => ({
   headers: { "User-Agent": "cyris-rss/1.0 (+https://github.com/musingfox/cyris)" },
@@ -102,6 +108,25 @@ export async function recordHealth(db, outcomes, now) {
   );
 }
 
+const rowBytes = (r) =>
+  [r.url, r.guid, r.title, r.content, r.author, r.published_at, r.source_name, r.image_url].reduce(
+    (sum, v) => sum + (typeof v === "string" ? new TextEncoder().encode(v).length : 0),
+    0
+  );
+
+// `[row]` as it can be stored: an oversized row loses its content, and is dropped (`[]`) if it
+// is still over. The warning names the feed and the article's URL, never its text.
+function fitRow(r) {
+  if (rowBytes(r) <= MAX_ROW_BYTES) return [r];
+  const trimmed = { ...r, content: "" };
+  if (rowBytes(trimmed) <= MAX_ROW_BYTES) {
+    console.warn(`entry over ${MAX_ROW_BYTES} bytes stored without content — ${r.source_name}: ${r.url}`);
+    return [trimmed];
+  }
+  console.warn(`entry over ${MAX_ROW_BYTES} bytes skipped — ${r.source_name}: ${r.url}`);
+  return [];
+}
+
 // Polls `feeds` ({name, url} each) into `db`, which answers D1's prepare/bind/run/batch, and
 // says what it found. The tables are the caller's to have created. `held` is the hosted poll's
 // (workers/app/src/tenant_buffer.js), whose feeds a tenant names: `{maxRedirects, maxBytes,
@@ -131,7 +156,7 @@ export async function pollFeeds(db, feeds, { held } = {}) {
   // entry, so an old entry inserted now would reach the next digest as new: drop
   // whatever the feed dates past the retention window before it reaches the database.
   const cutoff = new Date(Date.now() - RETENTION_DAYS * 86400_000).toISOString();
-  const fresh = rows.filter((r) => r.published_at >= cutoff);
+  const fresh = rows.filter((r) => r.published_at >= cutoff).flatMap(fitRow);
 
   // INSERT OR IGNORE: re-seeing an entry every hour must not overwrite or error.
   let written = 0;
