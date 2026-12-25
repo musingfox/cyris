@@ -501,6 +501,100 @@ class TestScoreArticlesBatch:
 # --- Store update_scores tests ---
 
 
+class TestOneBadEntry:
+    """A malformed entry costs only itself: the rest are kept and the usage is recorded."""
+
+    @staticmethod
+    def _batch() -> list[StoredArticle]:
+        return [_article(f"http://x.com/{i}") for i in range(20)]
+
+    @staticmethod
+    def _reply(bad_index: int | None, bad: object) -> str:
+        entries: list[object] = [{"id": i, "score": 50 + i} for i in range(20)]
+        if bad_index is not None:
+            entries[bad_index] = bad
+        return json.dumps({"scores": entries})
+
+    @pytest.mark.parametrize(
+        "bad",
+        [
+            {"id": 3, "score": None},
+            {"id": 3},
+            {"id": 3, "score": "high"},
+            {"id": 3, "score": True},
+            {"id": 3, "score": [1]},
+            "three: 80",
+        ],
+        ids=["null", "missing", "string", "bool", "list", "bare-string"],
+    )
+    async def test_one_bad_entry_keeps_the_other_nineteen(self, bad):
+        from cyris.service_layer.scoring import score_articles_batch
+
+        articles = self._batch()
+        llm = FakeLLM(self._reply(3, bad))
+
+        result, _, usage = await score_articles_batch(articles, llm, snippet_length=1000)
+
+        assert len(result) == 19
+        assert articles[3].url not in result
+        assert result[articles[0].url][0] == 50.0
+        assert usage.api_calls == 1
+        assert usage.input_tokens == 500
+        assert usage.output_tokens == 100
+        assert usage.fell_back_to_excerpts is True
+
+    async def test_non_finite_scores_are_skipped(self):
+        from cyris.service_layer.scoring import score_articles_batch
+
+        articles = self._batch()
+        reply = self._reply(None, None).replace('"score": 50}', '"score": NaN}')
+        reply = reply.replace('"score": 51}', '"score": Infinity}')
+
+        result, _, usage = await score_articles_batch(articles, FakeLLM(reply), snippet_length=1000)
+
+        assert len(result) == 18
+        assert usage.api_calls == 1
+        assert usage.fell_back_to_excerpts is True
+
+    async def test_every_entry_bad_scores_none_but_records_usage(self):
+        from cyris.service_layer.scoring import score_articles_batch
+
+        articles = self._batch()
+        reply = json.dumps({"scores": [{"id": i, "score": None} for i in range(20)]})
+
+        result, _, usage = await score_articles_batch(articles, FakeLLM(reply), snippet_length=1000)
+
+        assert result == {}
+        assert usage.api_calls == 1
+        assert usage.input_tokens == 500
+        assert usage.fell_back_to_excerpts is True
+
+    async def test_a_clean_batch_is_not_marked_as_fallen_back(self):
+        from cyris.service_layer.scoring import score_articles_batch
+
+        _, _, usage = await score_articles_batch(
+            self._batch(), FakeLLM(self._reply(None, None)), snippet_length=1000
+        )
+
+        assert usage.fell_back_to_excerpts is False
+
+    async def test_score_in_batches_keeps_usage_and_flag(self):
+        from cyris.service_layer.scoring import score_in_batches
+
+        persisted: list[dict] = []
+        usage = await score_in_batches(
+            self._batch(),
+            FakeLLM(self._reply(3, {"id": 3, "score": None})),
+            snippet_length=1000,
+            persist=persisted.append,
+        )
+
+        assert len(persisted[0]) == 19
+        assert usage.api_calls == 1
+        assert usage.input_tokens == 500
+        assert usage.fell_back_to_excerpts is True
+
+
 class TestUpdateScores:
     @pytest.fixture
     def store_with_articles(self) -> tuple[D1ArticleStore, list[StoredArticle]]:
