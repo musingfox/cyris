@@ -22,6 +22,7 @@ from typing import NamedTuple
 import httpx
 
 from cyris.adapters.fetch.email_parser import parse_newsletter
+from cyris.adapters.fetch.html_text import drop_non_text_elements
 from cyris.adapters.fetch.keywords import (
     forwarded_from_line_re,
     forwarded_header_line_re,
@@ -102,7 +103,8 @@ def _plain_body(item: dict) -> str:
     raw = item.get("html") or ""
     if not isinstance(raw, str):
         return ""
-    return html.unescape(_HTML_TAG.sub(" ", _HTML_BREAK.sub("\n", raw)))
+    broken = _HTML_BREAK.sub("\n", drop_non_text_elements(raw))
+    return html.unescape(_HTML_TAG.sub(" ", broken))
 
 
 def own_address_keys(*texts: str) -> frozenset[str]:
