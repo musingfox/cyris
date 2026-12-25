@@ -326,7 +326,8 @@ by then keeps its feed text, and the run summary counts them as `article_pages_g
 **Topic tracking** (`service_layer/tracking.py`) lists, in the issue's Tracking section, the
 candidate titles within each tracked topic's threshold, with no LLM call. A topic set for another
 embedding model than the run's is skipped, never judged, and its hits live only in the issue's
-`DigestContent`.
+`DigestContent`. A candidate whose vector differs in length from the commonest one is left out
+with a warning, and a topic whose description does, a second skip reason, is skipped alone.
 
 **The filter assigns the topics** (`service_layer/filtering.py`, `domain/topics.py`, ADR-0023).
 Every article the run keeps goes through the filter's batches, and each prompt numbers the topics
