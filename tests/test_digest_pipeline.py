@@ -512,6 +512,61 @@ class TestEveryReadArticleIsSummarized:
         assert result.content.attention_sections == []
 
 
+class _ReplyByTag(FakeLLM):
+    """Answers each summarize call by the tag its prompt names."""
+
+    def __init__(self, replies: dict[str, str]) -> None:
+        super().__init__()
+        self._by_tag = replies
+
+    async def complete(self, prompt, **kwargs):
+        for tag, reply in self._by_tag.items():
+            if f"'{tag}'" in prompt or f'"{tag}"' in prompt or tag in prompt:
+                self._responses = [reply]
+                break
+        return await super().complete(prompt, **kwargs)
+
+
+class TestAMalformedSummaryReplyDoesNotEndTheDigest:
+    async def test_one_tag_with_a_bad_reply_falls_back_and_the_other_is_summarized(
+        self, sample_sources
+    ):
+        good, bad = _article(1, Lane.READ, "Stratechery"), _article(2, Lane.READ, "Stratechery")
+        good.source_tags, bad.source_tags = ["goodtag"], ["badtag"]
+        llm = _ReplyByTag(
+            {
+                "goodtag": json.dumps(
+                    {
+                        "sections": [
+                            {
+                                "heading": "Fine",
+                                "summaries": {"0": "Model words."},
+                                "article_ids": [0],
+                            }
+                        ]
+                    }
+                ),
+                "badtag": json.dumps({"sections": None}),
+            }
+        )
+        pipeline = DigestPipeline(llm, **pipeline_settings())
+
+        result = await pipeline.process(
+            [good, bad],
+            sample_sources,
+            timezone=TEST_SETTINGS["general.timezone"],
+            article_scores={good.url: 1.0, bad.url: 1.0},
+        )
+
+        items = [item for s in result.content.featured_articles for item in s.items]
+        items += [item for s in result.content.thematic_summaries for item in s.items]
+        by_url = {i.urls[0]: i for i in items}
+        assert by_url[good.url].summary == "Model words."
+        assert by_url[good.url].passed_through is False
+        assert by_url[bad.url].passed_through is True
+        assert result.content.usage.fell_back_to_excerpts is True
+
+
 def _scored_topic() -> tuple[list[Article], dict[str, float], FakeLLM]:
     """Three read-lane articles on one tag, and a model that writes both summary kinds."""
     articles = [

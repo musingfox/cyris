@@ -7,7 +7,7 @@ import pytest
 from fakes import FakeLLM
 
 from cyris.domain.models import Article, Lane, UsageStats
-from cyris.service_layer.degrade import excerpt
+from cyris.service_layer.degrade import excerpt, excerpt_sections_from_articles
 from cyris.service_layer.summarize import (
     Explanation,
     _group_by_tags,
@@ -651,6 +651,52 @@ class TestOneBadPartCostsOnlyItself:
 
         assert _urls(sections) == [["https://x.test/1"], ["https://x.test/2"]]
         assert [s.summary for s in sections] == [None, "S"]
+
+    @pytest.mark.parametrize(
+        "reply",
+        [
+            {"sections": [{"summary": "S", "article_ids": [0]}]},
+            {"sections": None},
+            {"sections": ["not a section"]},
+        ],
+        ids=["no-heading", "null-sections", "string-section"],
+    )
+    async def test_a_malformed_reply_gives_the_tags_excerpts_and_marks_the_run_degraded(
+        self, reply
+    ):
+        group = [_numbered(1), _numbered(2)]
+        usage = UsageStats()
+
+        sections = await summarize_articles(
+            group,
+            FakeLLM(json.dumps(reply)),
+            usage,
+            snippet_length=100,
+            output_language="en",
+            style_prompt="",
+        )
+
+        assert sections == excerpt_sections_from_articles(group)
+        assert usage.fell_back_to_excerpts is True
+
+    async def test_a_section_that_breaks_after_a_good_one_keeps_none_of_the_tags_sections(self):
+        group = [_numbered(1), _numbered(2)]
+        reply = {
+            "sections": [
+                {"heading": "Good", "summary": "S", "article_ids": [0]},
+                {"summary": "no heading", "article_ids": [1]},
+            ]
+        }
+
+        sections = await summarize_articles(
+            group,
+            FakeLLM(json.dumps(reply)),
+            snippet_length=100,
+            output_language="en",
+            style_prompt="",
+        )
+
+        assert sections == excerpt_sections_from_articles(group)
 
     async def test_an_unreadable_id_is_skipped_and_the_section_keeps_its_other_articles(self):
         reply = {"sections": [{"heading": "H", "summary": "S", "article_ids": ["nope", 0]}]}
