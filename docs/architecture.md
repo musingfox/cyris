@@ -775,6 +775,7 @@ Worker) and by `GET /api/settings`, and marked on a hosted tenant's page as `dat
 `cyris sources push` replaces the `sources` table with the file, except the reader's decisions: a
 row that holds a newsletter source's review stays
 ([ADR-0050](decisions/0050-mail-from-an-unknown-sender-becomes-a-source-the-reader-keeps-or-stops.md)).
+A file that names two sources alike is refused before D1 is touched; the config loader still accepts it.
 
 ### The schedule and its catch-up
 <!-- covers: workers/app/src/schedule.js, src/cyris/service_layer/schedule.py, workers/app/test/schedule_cases.json, wrangler.toml -->

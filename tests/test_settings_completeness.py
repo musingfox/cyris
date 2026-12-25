@@ -188,3 +188,37 @@ def test_sources_push_with_no_file_says_so_on_one_line(tmp_path: Path) -> None:
     assert result.output.strip().splitlines() == [
         f"No sources file at {missing}. Copy sources.example.yaml to it, or pass --sources."
     ]
+
+
+def test_sources_push_refuses_a_duplicate_name_and_leaves_d1_untouched(
+    tmp_path: Path, d1: SqliteD1, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cyris.adapters.store.source_store import D1SourceStore
+
+    _one_d1_source(d1)
+    args = _paths(tmp_path)
+    (tmp_path / "sources.yaml").write_text(
+        "sources:\n"
+        '  - name: "Dup"\n    url: "https://a.test/one"\n'
+        '  - name: "Other"\n    url: "https://a.test/two"\n'
+        '  - name: "Dup"\n    url: "https://a.test/three"\n'
+    )
+    requests: list[str] = []
+    for method in ("query", "batch"):
+        real = getattr(d1, method)
+
+        def counted(*a, _real=real, _name=method, **kw):
+            requests.append(_name)
+            return _real(*a, **kw)
+
+        monkeypatch.setattr(d1, method, counted)
+
+    result = CliRunner().invoke(app, ["sources", "push", *args])
+
+    assert result.exit_code == 1
+    assert "Dup" in result.stderr
+    assert "Other" not in result.stderr
+    assert "Pushed" not in result.output
+    assert requests == []
+    monkeypatch.undo()
+    assert set(D1SourceStore(d1).list_sources()) == {"Feed"}
