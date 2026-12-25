@@ -372,8 +372,9 @@ line was written.
 A reply that will not parse raises `UnusableReplyError` from `complete_json`
 (`service_layer/ports.py`) for every step that reads JSON, and the error names the cause. An
 empty or malformed reply is asked for again, three calls at most. One the provider reports as cut
-off at the output limit or as refused is not, since the same prompt gives the same result; the
-Anthropic adapter is the one that reports either. Only after that does a step fall back.
+off at the output limit or as refused is not, since the same prompt gives the same result. Every
+adapter reports a cut-off reply (a Workers AI reply in the flat `response` shape carries no
+finish reason and reports none); only the Anthropic adapter reports a refusal. Only after that does a step fall back.
 
 **The vote order** (`[digest] rank_by_preference`) scores each item as its topic, from the topic's
 own decayed votes and its entity tags' (`domain/topic_rank.py`, `service_layer/topic_order.py`,

@@ -7,8 +7,9 @@ import pytest
 import respx
 
 from cyris.adapters.gemini_client import GeminiAPIError, GeminiClient
+from cyris.service_layer.ports import UnusableReplyError, complete_json
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 GENERATE_URL = (
     "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
@@ -294,3 +295,45 @@ async def test_a_5xx_with_an_error_body_stays_the_plain_http_error(status):
 
     assert route.call_count == 1
     assert not isinstance(raised.value, GeminiAPIError)
+
+
+def _client() -> GeminiClient:
+    return GeminiClient(api_key="k", model="gemini-2.5-flash")
+
+
+def _cut_off(finish: str) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "candidates": [
+                {"content": {"parts": [{"text": '{"a":'}], "role": "model"}, "finishReason": finish}
+            ],
+            "usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 12},
+        },
+    )
+
+
+async def test_a_reply_cut_off_at_the_output_limit_is_marked_truncated():
+    async with respx.mock:
+        respx.post(GENERATE_URL).mock(return_value=_cut_off("MAX_TOKENS"))
+        response = await _client().complete("hi")
+
+    assert response.truncated is True
+
+
+async def test_a_reply_that_stopped_normally_is_not_marked_truncated():
+    async with respx.mock:
+        respx.post(GENERATE_URL).mock(return_value=_cut_off("STOP"))
+        response = await _client().complete("hi")
+
+    assert response.truncated is False
+
+
+async def test_a_truncated_reply_is_asked_for_once_not_three_times():
+    async with respx.mock:
+        route = respx.post(GENERATE_URL).mock(return_value=_cut_off("MAX_TOKENS"))
+        with pytest.raises(UnusableReplyError) as raised:
+            await complete_json(_client(), "hi")
+
+    assert route.call_count == 1
+    assert raised.value.cause == "truncated"

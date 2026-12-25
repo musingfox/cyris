@@ -8,8 +8,9 @@ import respx
 
 from cyris.adapters.workers_ai_client import WorkersAIClient
 from cyris.domain.models import UsageStats
+from cyris.service_layer.ports import UnusableReplyError, complete_json
 
-pytestmark = pytest.mark.unit
+pytestmark = pytest.mark.integration
 
 ACCOUNT = "acct-123"
 MODEL = "@cf/openai/gpt-oss-120b"
@@ -265,3 +266,46 @@ async def test_a_plain_400_is_refused():
             await _client().complete("Hi.")
 
     assert route.call_count == 1
+
+
+def _choice(finish: str) -> httpx.Response:
+    return _envelope(
+        {
+            "choices": [{"message": {"content": '{"a":'}, "finish_reason": finish}],
+            "usage": _usage(),
+        }
+    )
+
+
+async def test_a_reply_cut_off_at_the_output_limit_is_marked_truncated():
+    async with respx.mock:
+        respx.post(RUN_URL).mock(return_value=_choice("length"))
+        response = await _client().complete("hi")
+
+    assert response.truncated is True
+
+
+async def test_a_reply_that_stopped_normally_is_not_marked_truncated():
+    async with respx.mock:
+        respx.post(RUN_URL).mock(return_value=_choice("stop"))
+        response = await _client().complete("hi")
+
+    assert response.truncated is False
+
+
+async def test_a_truncated_reply_is_asked_for_once_not_three_times():
+    async with respx.mock:
+        route = respx.post(RUN_URL).mock(return_value=_choice("length"))
+        with pytest.raises(UnusableReplyError) as raised:
+            await complete_json(_client(), "hi")
+
+    assert route.call_count == 1
+    assert raised.value.cause == "truncated"
+
+
+async def test_the_flat_response_shape_carries_no_finish_reason_so_is_not_truncated():
+    async with respx.mock:
+        respx.post(RUN_URL).mock(return_value=_envelope({"response": '{"a":', "usage": {}}))
+        response = await _client().complete("hi")
+
+    assert response.truncated is False
