@@ -284,3 +284,38 @@ test("an Atom entry with no link uses its id as written, 007 not 7", () => {
     ["https://a.test/007"]
   );
 });
+
+function guidFeed(item) {
+  return `<?xml version="1.0"?><rss version="2.0"><channel><title>F</title><item><title>t</title>${item}` +
+    `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item></channel></rss>`;
+}
+
+const guidUrls = (item) =>
+  parseFeed(guidFeed(item), "S", "https://a.test/feed").map((r) => r.url);
+
+test("an item with no link uses a guid marked isPermaLink=true as its URL", () => {
+  assert.deepEqual(guidUrls(`<guid isPermaLink="true">https://a.test/p/1</guid>`), [
+    "https://a.test/p/1",
+  ]);
+});
+
+test("an item with no link uses an unmarked http(s) guid as its URL", () => {
+  assert.deepEqual(guidUrls(`<guid>https://a.test/p/2</guid>`), ["https://a.test/p/2"]);
+});
+
+test("a guid marked isPermaLink=false is not a URL", () => {
+  assert.deepEqual(guidUrls(`<guid isPermaLink="false">https://a.test/p/3</guid>`), []);
+});
+
+test("a guid that is not an absolute http(s) URL is not used, nor resolved against the feed", () => {
+  assert.deepEqual(guidUrls(`<guid>tag:a.test,2026:4</guid>`), []);
+  assert.deepEqual(guidUrls(`<guid>/p/5</guid>`), []);
+  assert.deepEqual(guidUrls(`<guid isPermaLink="true">ftp://a.test/p/6</guid>`), []);
+});
+
+test("an item with a link keeps the link as its URL, whatever the guid", () => {
+  assert.deepEqual(
+    guidUrls(`<link>https://a.test/real</link><guid>https://a.test/other</guid>`),
+    ["https://a.test/real"]
+  );
+});

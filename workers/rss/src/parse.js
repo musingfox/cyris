@@ -60,7 +60,7 @@ function text(value) {
 }
 
 // Atom puts the URL in <link href>, RSS in <link>text</link>; Atom feeds often
-// carry several links and only rel="alternate" is the article.
+// carry several links and only rel="alternate" is the article. With no link, the id, then the guid.
 function entryLink(entry) {
   const links = asArray(entry.link);
   for (const link of links) {
@@ -72,7 +72,15 @@ function entryLink(entry) {
   for (const link of links) {
     if (typeof link === "string" && link) return link;
   }
-  return text(entry.id) || "";
+  const id = text(entry.id);
+  if (id) return id;
+  // An RSS item may carry its permalink only as <guid>. It must itself be an http(s) address,
+  // never resolved against the feed, and isPermaLink="false" says it is not an address at all.
+  const guid = entry.guid;
+  const permaLink = typeof guid === "object" && guid !== null ? guid["@_isPermaLink"] : undefined;
+  if (String(permaLink).toLowerCase() === "false") return "";
+  const value = text(guid);
+  return isWebUrl(value) ? value : "";
 }
 
 // The ISO form keeps the insert filter against the retention cutoff a string compare.
