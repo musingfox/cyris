@@ -10,13 +10,17 @@ what future digests select.
 ```
 reader clicks 👍 in a published digest
   → cyris-app POST /api/vote (attaches the vote bearer server-side)
-       → this Worker: KV promote:<sha256(url)> = {url, vote, digest_date, ts}
+       → this Worker: KV promote:<sha256(url)>:<ts>-<random> = {url, vote, digest_date, ts}
   → cyris promote-sync → GET /promotions (sync bearer) → accept/reject in the store
        → POST /ack clears the keys it consumed
 ```
 
-Keyed by the URL's hash, so a reader changing their mind overwrites rather than
-queues twice. `deep` is the vote an older published digest sends when it names
+Every vote is its own key, `promote:<sha256(url)>:<ts>-<random>`, so a reader changing their mind
+queues a second entry rather than overwriting the first: a vote cast after a sync listed the queue
+is a key that sync's ack does not name, and survives it. `GET /promotions` returns each entry with
+its `key`, in the order KV lists them; when a URL has several, the sync applies the last. The
+earlier format, `promote:<sha256(url)>` with one key per URL that a re-vote overwrote, may still
+sit in the queue after a deploy and is read the same way. `deep` is the vote an older published digest sends when it names
 none; those pages only ever meant "I read this properly".
 
 ## Endpoints
@@ -25,7 +29,7 @@ none; those pages only ever meant "I read this properly".
 |--------|------|--------|---------|
 | POST | `/promote` | `PROMOTE_VOTE_TOKEN` | Body `{url, vote, digest_date}` — `vote` is `up`, `down` or `deep` (absent means `deep`) |
 | GET  | `/promotions` | `PROMOTE_SYNC_TOKEN` | Everything queued (`cyris promote-sync` pulls this) |
-| POST | `/ack` | `PROMOTE_SYNC_TOKEN` | Body `{"urls":[...]}` — drop the keys already applied |
+| POST | `/ack` | `PROMOTE_SYNC_TOKEN` | Body `{"urls":[...],"keys":[...]}` — with `keys`, drop only those entries (a key not starting `promote:` is ignored); without (an older client), drop the legacy key and every key under each url's prefix |
 
 `url` must be a string that parses as an `http`, `https` or `newsletter:` URL (a newsletter article
 with no web link posts the synthetic `newsletter:<id>` one), and `digest_date` absent, null or a
@@ -37,7 +41,17 @@ local server answers the same words (`workers/app/test/vote_cases.json`).
 A bearer opens its own routes only, and a route answers 401 to the other. No answer carries a
 CORS header: the app Worker and the run call this Worker from servers, never from a page.
 
-## Deploy
+## Deploy and rollback
+
+The Worker and the client (in the app's container image) ship separately, and the race is fixed
+only once both are live: an older client sends `urls` only, and the Worker then deletes every
+entry under each url, a vote cast during its sync included. A newer client against an older Worker
+gets no `key` and sends `urls` only.
+
+To roll the Worker back, empty the queue first (or delete the `promote:<sha>:<ts>-<random>` keys):
+the older Worker lists the new-format keys but its ack cannot delete them, so each sync would apply
+those votes again.
+
 
 Part of the Cloudflare install; the whole order is in
 [docs/install-cloudflare.md](../../docs/install-cloudflare.md#optional-workers). It
