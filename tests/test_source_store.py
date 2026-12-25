@@ -7,9 +7,10 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from fakes import BoundParamsLimitedD1, SqliteD1
+from fakes import BoundParamsLimitedD1, D1Rest, SqliteD1
 
 from cyris.adapters.fetch.newsletter_worker_source import CloudflareNewsletterSource
+from cyris.adapters.store import d1
 from cyris.adapters.store.d1 import MAX_BOUND_PARAMS, D1Error
 from cyris.adapters.store.source_store import D1SourceStore
 from cyris.domain.models import SOURCE_DECISIONS, Lane, SourceConfig
@@ -194,6 +195,50 @@ def test_push_batches_past_the_bound_parameter_limit() -> None:
 
     assert written == count
     assert len(store.list_sources()) == count
+
+
+def test_a_refused_insert_leaves_the_old_rows_in_place() -> None:
+    db = D1Rest()
+    store = D1SourceStore(db.client())
+    store.replace_all(_sources(SourceConfig(name="Old", url="https://old.test/feed")))
+    db._conn.execute(
+        "CREATE TRIGGER refuse BEFORE INSERT ON sources WHEN NEW.name = 'Bad' "
+        "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+
+    with pytest.raises(D1Error):
+        store.replace_all(
+            _sources(
+                SourceConfig(name="Good", url="https://good.test/feed"),
+                SourceConfig(name="Bad", url="https://bad.test/feed"),
+            )
+        )
+
+    assert list(store.list_sources()) == ["Old"]
+
+
+def test_a_push_whose_answer_is_lost_succeeds_when_sent_again(monkeypatch) -> None:
+    monkeypatch.setattr(d1, "RETRY_BACKOFF_SECONDS", 0)
+    db = D1Rest()
+    handle = db.handle
+    lose_inserts = False
+
+    def handle_losing_the_first_insert_answer(request: httpx.Request) -> httpx.Response:
+        nonlocal lose_inserts
+        if lose_inserts and b"INSERT" in request.content:
+            lose_inserts = False
+            db.lose_next_answer()  # this POST commits, and its answer never arrives
+        return handle(request)
+
+    monkeypatch.setattr(db, "handle", handle_losing_the_first_insert_answer)
+    store = D1SourceStore(db.client())
+    store.replace_all(_sources(SourceConfig(name="Old", url="https://old.test/feed")))
+    lose_inserts = True
+
+    written = store.replace_all(_sources(SourceConfig(name="New", url="https://new.test/feed")))
+
+    assert written == 1
+    assert list(store.list_sources()) == ["New"]
 
 
 def _write_config(tmp_path: Path, backend: str) -> tuple[Path, Path]:
