@@ -418,3 +418,31 @@ test("xhtml and other types mix across entries of one feed", () => {
     ["plain", "x y", "h &amp; i"]
   );
 });
+
+const tzDate = (zone) =>
+  parseFeed(
+    numericFeed(
+      `<item><title>t</title><link>https://a.test/1</link>` +
+        `<pubDate>Tue, 18 Mar 2026 10:00:00 ${zone}</pubDate></item>`
+    ),
+    "S",
+    "https://a.test/feed"
+  ).map((r) => r.published_at);
+
+test("a pubDate in JST, CET, CEST or BST is read at that zone's offset", () => {
+  assert.deepEqual(tzDate("JST"), ["2026-03-18T01:00:00.000Z"]);
+  assert.deepEqual(tzDate("CET"), ["2026-03-18T09:00:00.000Z"]);
+  assert.deepEqual(tzDate("CEST"), ["2026-03-18T08:00:00.000Z"]);
+  assert.deepEqual(tzDate("BST"), ["2026-03-18T09:00:00.000Z"]);
+});
+
+test("RFC 822 zones and numeric offsets keep their result", () => {
+  assert.deepEqual(tzDate("GMT"), ["2026-03-18T10:00:00.000Z"]);
+  assert.deepEqual(tzDate("PST"), ["2026-03-18T18:00:00.000Z"]);
+  assert.deepEqual(tzDate("+0900"), ["2026-03-18T01:00:00.000Z"]);
+});
+
+test("the ambiguous IST and unknown abbreviations still drop the item", () => {
+  assert.deepEqual(tzDate("IST"), []);
+  assert.deepEqual(tzDate("XYZ"), []);
+});
