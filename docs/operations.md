@@ -134,7 +134,7 @@ Both paths push to the same registry repository, named by `[[containers]] name` 
 
 A release deploys production straight away, so it reaches the
 trial deployment ([trial-deployment.md](trial-deployment.md)) after production, not
-before it. This project's trial is `trial1`.
+before it.
 
 1. Merge to `main` and start "Release container image". Its deploy job deploys production.
 2. From the checkout that provisioned the trial, with that commit checked out, run
