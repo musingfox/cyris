@@ -564,9 +564,13 @@ def _docker(run_dir: Path, home: Path) -> dict[str, str]:
     # its image pulls through the proxy, which answers them as unclaimed. The image is no edge of
     # the Worker's: the CLI wrangler runs is this one, without the proxy.
     # Each call is written down, so the images it built are known to remove (`_remove_docker`).
+    # Each build carries this run's own label, so its image id is this run's alone: wrangler, as
+    # it stops, removes every container `ps --filter ancestor=<tag>` answers, which matches by
+    # image id, and a cached build of the same Dockerfile would share its id with a parallel run.
     cli = run_dir / "docker"
     cli.write_text(
         f'#!/bin/sh\nprintf \'%s\\n\' "$*" >> "{run_dir / DOCKER_CALLS}"\n'
+        f'[ "$1" = build ] && shift && set -- build --label "cyris-e2e-run={run_dir}" "$@"\n'
         f'exec env -u HTTPS_PROXY -u HTTP_PROXY "{docker}" "$@"\n',
         encoding="utf-8",
     )
@@ -603,9 +607,7 @@ def _containers(run_dir: Path, env: dict[str, str]) -> list[str]:
 
     A container is this run's when it was created from one of this run's tags, read as written.
     Each tag is this run's alone: `createTestHarness` draws a random build id for each harness, as
-    `wrangler dev` does for each session. Not `--filter ancestor=<tag>`, which matches by image
-    id, and a cached build of the same Dockerfile has the same id under every tag, so it would
-    name a parallel run's containers too."""
+    `wrangler dev` does for each session."""
     tags = set(_built_images(run_dir))
     containers = [
         cid
