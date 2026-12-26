@@ -163,8 +163,7 @@ to create its newsletter KV namespace. Without it, stages 8, 9, 14 and 15 skip t
 newsletter Worker and print that command, and `deploy_trial.py` and `reset_trial.py` leave it
 out too. Its stage 13 pushes the settings alone, and
 `cyris settings push` never overwrites a row, so the tester's sources and `/settings` edits
-stay as they are. `trial1` was wired by hand before then and is left as it is, with no
-migration path.
+stay as they are.
 
 ## Spend controls
 
