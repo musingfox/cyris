@@ -232,15 +232,77 @@ async def test_a_body_naming_a_local_file_is_parsed_as_text_not_opened(tmp_path)
     local.write_bytes(
         _feed(_item("From disk", "https://a.test/1", "Tue, 18 Mar 2026 10:00:00 GMT"))
     )
-    source = RssSource(_http_returning(str(local).encode()))
 
-    articles = await source.fetch_articles(
-        after=AFTER,
-        before=BEFORE,
-        sources={"F": SourceConfig(name="F", url="https://a.test/feed", lane=Lane.READ)},
+    # Read as a file, the path would be a feed and the poll a success; as text, it is no feed.
+    outcomes = await _outcomes(str(local).encode())
+
+    assert outcomes == [("F", NOT_A_FEED)]
+
+
+NOT_A_FEED = "not a readable RSS or Atom feed"
+
+
+async def _outcomes(body: bytes) -> list[tuple[str, str | None]]:
+    """The health outcome one poll of `body` records, however the poll ends."""
+    recorded: list = []
+    source = RssSource(
+        _http_returning(body), record_health=lambda outcomes, _at: recorded.extend(outcomes)
+    )
+    sources = {"F": SourceConfig(name="F", url="https://a.test/feed")}
+    try:
+        await source.fetch_articles(after=AFTER, before=BEFORE, sources=sources)
+    except RuntimeError as error:
+        assert "every feed failed" in str(error)
+    return recorded
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"<!DOCTYPE html><html><head><title>Home</title></head><body><p>Hello</p></body></html>",
+        b'{"items": [], "title": "a JSON feed is not RSS"}',
+        b"just some plain text",
+        b"",
+    ],
+    ids=["html", "json", "plain-text", "empty"],
+)
+async def test_a_body_that_is_no_feed_is_recorded_as_a_failure(body):
+    assert await _outcomes(body) == [("F", NOT_A_FEED)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [
+        _feed(),
+        _atom(),
+        (
+            b'<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"'
+            b' xmlns="http://purl.org/rss/1.0/"><channel rdf:about="https://a.test/">'
+            b"<title>Feed</title></channel></rdf:RDF>"
+        ),
+    ],
+    ids=["rss", "atom", "rdf"],
+)
+async def test_a_feed_with_no_entry_is_recorded_as_a_success(body):
+    assert await _outcomes(body) == [("F", None)]
+    assert await _read(body) == []
+
+
+@pytest.mark.asyncio
+async def test_an_rdf_with_a_nonstandard_namespace_but_entries_still_yields_articles():
+    """feedparser leaves `version` empty here, yet reads the items; they were articles before."""
+    body = (
+        b'<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+        b"<channel><title>Feed</title></channel>"
+        b"<item><title>Kept</title><link>https://a.test/1</link>"
+        b"<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item></rdf:RDF>"
     )
 
-    assert articles == []
+    articles = await _read(body)
+
+    assert [a.title for a in articles] == ["Kept"]
 
 
 @pytest.mark.asyncio
