@@ -14,6 +14,20 @@ const parser = new XMLParser({
   htmlEntities: true,
 });
 
+// Reads only an Atom entry's text constructs, and only when one is xhtml. Their nested elements
+// are kept as the raw string the feed wrote, in order; the parser above would turn them into
+// objects, losing the order of mixed content. Not used for any other type, so those keep the
+// trimmed, entity-decoded, CDATA-unwrapped text `parser` gives them.
+const ATOM_TEXT = ["title", "content", "summary"];
+const rawParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  trimValues: true,
+  parseTagValue: false,
+  htmlEntities: true,
+  stopNodes: ATOM_TEXT.map((key) => `feed.entry.${key}`),
+});
+
 // Mirror of cyris's strip_tracking_params (adapters/fetch/email_parser.py).
 // The URL is D1's primary key, so an unstripped ?utm_source= would store the
 // same article twice and mismatch what the ArticleStore already holds.
@@ -57,6 +71,34 @@ function text(value) {
   if (value === undefined || value === null) return "";
   if (typeof value === "object") return String(value["#text"] ?? "");
   return String(value);
+}
+
+// The markup inside the one <div> an xhtml construct is wrapped in.
+function xhtmlInner(raw) {
+  const match = /^\s*<(?:\w+:)?div\b[^>]*?(\/)?>([\s\S]*)<\/(?:\w+:)?div>\s*$/.exec(raw);
+  if (match) return match[1] ? "" : match[2].trim();
+  return /^\s*<(?:\w+:)?div\b[^>]*\/>\s*$/.test(raw) ? "" : raw.trim();
+}
+
+// An xhtml title is plain text: the tags go, and the entities left are decoded by the parser.
+function xhtmlText(raw) {
+  const bare = xhtmlInner(raw).replace(/<[^>]*>/g, "");
+  return text(parser.parse(`<t>${bare}</t>`).t);
+}
+
+// Replaces each xhtml title, content and summary of `entries` with its text, or its markup,
+// read from `xml` again with the nested elements kept raw. `entries` and the raw ones are the
+// same feed's, so they pair by position.
+function readXhtml(entries, xml) {
+  if (!/xhtml/i.test(xml)) return;
+  const raws = asArray(rawParser.parse(xml)?.feed?.entry);
+  entries.forEach((entry, i) => {
+    for (const key of ATOM_TEXT) {
+      if (text(entry[key]?.["@_type"]) !== "xhtml") continue;
+      const raw = text(raws[i]?.[key]);
+      entry[key] = key === "title" ? xhtmlText(raw) : xhtmlInner(raw);
+    }
+  });
 }
 
 // Atom puts the URL in <link href>, RSS in <link>text</link>; Atom feeds often
@@ -177,9 +219,15 @@ export function parseFeed(xml, sourceName, base) {
     throw unreadable();
   }
   if ([doc?.rss, doc?.feed, doc?.["rdf:RDF"]].every((root) => root === undefined)) throw unreadable();
+  const atomEntries = asArray(doc?.feed?.entry);
+  try {
+    readXhtml(atomEntries, xml);
+  } catch {
+    // The parser read the feed once already; an entry it cannot read again keeps what it had.
+  }
   const entries = [
     ...asArray(doc?.rss?.channel?.item),
-    ...asArray(doc?.feed?.entry),
+    ...atomEntries,
     ...asArray(doc?.["rdf:RDF"]?.item), // RSS 1.0
   ];
 
