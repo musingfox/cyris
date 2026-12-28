@@ -158,4 +158,8 @@ class GeminiClient:
                 "raise max_tokens if this is a reasoning model",
                 billed,
             )
-        return replace(billed, text="".join(part.get("text", "") for part in parts))
+        return replace(
+            billed,
+            text="".join(part.get("text", "") for part in parts),
+            truncated=candidate.get("finishReason") == "MAX_TOKENS",
+        )

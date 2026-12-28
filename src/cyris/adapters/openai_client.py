@@ -106,6 +106,7 @@ class OpenAIClient:
             text=text,
             input_tokens=usage.get("prompt_tokens", 0),
             output_tokens=usage.get("completion_tokens", 0),
+            truncated=choice.get("finish_reason") == "length",
         )
 
 
