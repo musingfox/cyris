@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import logging
 
-from cyris.adapters.store.d1 import D1Queryable, chunk_rows
+from cyris.adapters.store.d1 import D1Queryable, Statement, chunk_rows
 from cyris.domain.models import SourceConfig
 
 logger = logging.getLogger(__name__)
@@ -81,17 +81,19 @@ class D1SourceStore:
             name: s.model_copy(update={"review": held[name].review if name in held else None})
             for name, s in sources.items()
         } | {name: s for name, s in held.items() if name not in sources}
-        self._db.query("DELETE FROM sources")
-        if not sources:
-            return 0
-
         rows = [_columns(source) for source in sources.values()]
 
-        written = 0
+        # One batch, so a refused INSERT undoes the DELETE and a resend after a lost answer
+        # starts from the same table. WHY: atomicity holds only within one batch's size limit
+        # (`MAX_BATCH_BYTES`); a larger batch is cut into several POSTs, each its own transaction.
+        statements: list[Statement] = [("DELETE FROM sources", [])]
         for chunk in chunk_rows(rows, _PARAMS_PER_ROW):
             values = ", ".join("(?, ?, ?, ?)" for _ in chunk)
             sql = f"INSERT INTO sources (name, url, type, config) VALUES {values}"
-            written += self._db.query(sql, [v for row in chunk for v in row]).changes
+            statements.append((sql, [v for row in chunk for v in row]))
+
+        # The first result is the DELETE's; only the INSERTs count as written.
+        written = sum(result.changes for result in self._db.batch(statements)[1:])
         logger.info("Pushed %d sources to D1", written)
         return written
 
