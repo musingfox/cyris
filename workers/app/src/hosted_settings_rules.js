@@ -123,9 +123,12 @@ function matchedCatalog(language, catalogs) {
   } catch {
     return null;
   }
+  // WHY: CLDR's language matching treats yue (Cantonese) as zh, as i18n.match does; the script still has to agree.
+  // Known limit: nan, hak, wuu and lzh (-Hant) are matched to zh by the container but not here.
+  const wantedLanguage = wanted.language === "yue" ? "zh" : wanted.language;
   for (const tag of catalogs) {
     const offered = new Intl.Locale(tag).maximize();
-    if (offered.language === wanted.language && offered.script === wanted.script) return tag;
+    if (offered.language === wantedLanguage && offered.script === wanted.script) return tag;
   }
   return null;
 }
