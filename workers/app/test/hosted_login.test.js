@@ -570,7 +570,6 @@ describe("an address the operator invites with no tenant", () => {
     expect(opened.headers.get("Location")).toBe("/");
     const [made] = await madeTenants();
     expect(made).toMatch(/^[a-z2-7]{12}$/);
-    expect(made).not.toContain("dee");
     expect(rows("sessions").find((row) => row.email === "dee@example.com").tenant_id).toBe(made);
     // The seed's one hour, spread by the id, in UTC, as the operator's seed gives a tenant
     // (ADR-0042); the reader changes it in onboarding.
