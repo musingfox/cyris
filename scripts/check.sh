@@ -77,6 +77,9 @@ case "${1:-gate}" in
     outbound=$(sed -n 's/^verify: check://p' docs/spec/outbound-http-honours-environment.md)
     [[ -n $outbound ]]
     bash -c "$outbound"
+    # Two branches that each took the next ADR number differ in file name, so git reports no
+    # conflict; this names the clash against origin/main (CI fetches it) before it is merged.
+    uv run --locked python scripts/adr_number_check.py
     # -rs names every skipped test: outside CI a missing tool skips, and a bare count hides which.
     # grade A: 10 workers ran no faster than 4 on a 10-core machine (93s against 91s) and peaked
     # near 7 GB against 5 GB.
