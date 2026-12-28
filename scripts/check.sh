@@ -87,7 +87,7 @@ case "${1:-gate}" in
       --cov --cov-report=term:skip-covered --cov-report=xml
     uv run --locked python scripts/coverage_floor.py coverage.xml
     # grade A: the owner's bar for the lines a change adds or edits, Python and the Workers alike
-    # (workers/promote has no tests). Without origin/main it fails rather than pass on an empty
+    # (workers/promote is counted through workers/app/test). Without origin/main it fails rather than pass on an empty
     # diff; CI fetches it.
     uv run --locked diff-cover coverage.xml coverage/cobertura-coverage.xml \
       workers/rss/coverage/cobertura-coverage.xml \
