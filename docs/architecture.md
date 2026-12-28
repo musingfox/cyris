@@ -419,7 +419,11 @@ run, which is what turns a click into a `triaged_at` stamp; a local install appl
 it is cast ([ADR-0044](decisions/0044-a-local-install-takes-votes.md)). The promote Worker refuses a
 vote whose `url` is not an http, https or `newsletter:` URL, and a sync that still finds an entry it
 cannot read applies the rest, logs why and acknowledges that entry by its `url`
-(`sync_promotions`), so one bad entry cannot stop later votes. A vote on a grouped item
+(`sync_promotions`), so one bad entry cannot stop later votes. Each vote is its own KV key
+(`promote:<sha256(url)>:<ts>-<random>`), the list returns it as `key`, and the ack names the
+keys it consumed (`{urls, keys}`, an unreadable entry with a `url` included), so a vote cast
+while a sync ran stays queued for the next one; an older client sends `urls` only and the Worker
+then deletes everything under each url. A vote on a grouped item
 posts once for every URL in the group, so rows stamped at one instant may be one judgment.
 **`record_votes` writes each verdict and its stamp in one statement**, because a run landing
 between a verdict and its stamp would replace the verdict, and the stamp would then freeze the

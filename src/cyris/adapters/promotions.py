@@ -115,6 +115,8 @@ class PromotedArticle(BaseModel):
     vote: str = "up"
     digest_date: str | None = None
     ts: str | None = None
+    # The Worker's KV key for this vote, which an ack deletes by; an older Worker sends none.
+    key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +130,7 @@ class Unreadable:
 
     reason: str
     url: Any = None
+    key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -152,7 +155,10 @@ def _unreadable(item: Any) -> Unreadable | None:
             return None
         reason = "unpaired surrogate"
     url = item.get("url") if isinstance(item, dict) else None
-    return Unreadable(reason, url if _encodable(url) else None)
+    key = item.get("key") if isinstance(item, dict) else None
+    return Unreadable(
+        reason, url if _encodable(url) else None, key if isinstance(key, str) else None
+    )
 
 
 def pull_promotions(worker_url: str, token: str) -> Pulled:
@@ -186,15 +192,20 @@ def pull_promotions(worker_url: str, token: str) -> Pulled:
     return Pulled(promotions, unreadable)
 
 
-def ack_promotions(worker_url: str, token: str, urls: list[Any]) -> None:
+def ack_promotions(
+    worker_url: str, token: str, urls: list[Any], keys: list[str] | None = None
+) -> None:
     """Acknowledge processed promotions so the Worker deletes them.
+
+    With `keys` (the Worker listed them) only those votes go, so one cast after the list stays
+    queued; without, the Worker deletes everything under each url, as an older one does.
 
     Raises:
         httpx.HTTPError: On network failure or non-2xx response.
     """
     resp = httpx.post(
         f"{worker_url}/ack",
-        json={"urls": urls},
+        json={"urls": urls, "keys": keys} if keys else {"urls": urls},
         headers={"Authorization": f"Bearer {token}"},
         timeout=TIMEOUT_SECONDS,
     )
@@ -367,6 +378,10 @@ def sync_promotions(
         *(p.url for p in pulled.promotions),
         *(u.url for u in pulled.unreadable if u.url is not None),
     ]
+    keys = [
+        *(p.key for p in pulled.promotions if p.key),
+        *(u.key for u in pulled.unreadable if u.url is not None and u.key),
+    ]
     if acknowledged:
-        ack_promotions(worker_url, token, acknowledged)
+        ack_promotions(worker_url, token, acknowledged, keys)
     return result
