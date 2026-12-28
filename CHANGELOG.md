@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, Settings › Account opens with one small line, `Signed in as <address>`,
+  naming the address this session signed in with, so a reader with several accounts sees which one
+  this is. `GET /api/settings` carries it as `signed_in_as` (null on a local or cloud install, whose
+  page shows no such line).
 - On a hosted deployment, while the Flagship flag `mcp-forwarding-setup` is on for a tenant, a
   connection that manages sources also has the MCP tool `get_forwarding_setup`: it answers the
   tenant's own newsletter address and the steps to forward newsletters to it from Gmail, Outlook

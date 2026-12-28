@@ -218,7 +218,7 @@ export function hostedValues(stored, schedule) {
 // only the provider and embedder the run uses, ready when the operator set their keys; every
 // choice of them is locked.
 // Clef is offered by no tenant.
-function settingsAnswer(t, stored, row, secrets, locks, backupHours) {
+function settingsAnswer(t, stored, row, secrets, locks, backupHours, signedInAs) {
   const values = hostedValues(stored, registrySchedule(row));
   const absent = Object.keys(FIELDS).filter((key) => values[key] === null);
   const embedder = values["vote_similarity.provider"];
@@ -235,6 +235,9 @@ function settingsAnswer(t, stored, row, secrets, locks, backupHours) {
     clef_ready: false,
     // The hosted onboarding has no notify step, so there is no recipient to offer.
     reader_email: null,
+    // The address the session signed in with, which the page's Account block names; TriageServer
+    // answers null.
+    signed_in_as: signedInAs,
     languages: BUILT.languages,
     writable: stored !== null,
     locked: locks,
@@ -607,8 +610,8 @@ function serveStatic(request, path) {
 // answers its path 404; `google`, the session's Google row (hosted_account.js `googleState`,
 // `linkGoogle`, `unlinkGoogle`), or none while the Worker has no Google client, which answers its
 // three paths 404; `claude`, the session's Claude row, the same for the Claude client (ADR-0105);
-// and `pending`, whether the tenant's deletion is pending, which refuses
-// every path.
+// `signedInAs`, the session's address, which GET /api/settings names; and `pending`, whether the
+// tenant's deletion is pending, which refuses every path.
 export async function handleSharedSettings(
   request,
   {
@@ -627,6 +630,7 @@ export async function handleSharedSettings(
     mcpTokens = null,
     google = null,
     claude = null,
+    signedInAs = null,
     pending = false,
   },
 ) {
@@ -657,7 +661,7 @@ export async function handleSharedSettings(
   const tag = interfaceCatalogTag(stored, Object.keys(CATALOGS));
   if (path === SHARED_PAGE) return servePage(request, tag, voteToken && request.method === "GET" ? await voteToken() : null, formToken);
   const t = translator(tag);
-  if (path === SETTINGS_API) return json(settingsAnswer(t, stored, await registryRow(), secrets, locks, backupHours));
+  if (path === SETTINGS_API) return json(settingsAnswer(t, stored, await registryRow(), secrets, locks, backupHours, signedInAs));
   if (path === SOURCES_API && method === "GET") return json(sourcesAnswer(t, await db.sourceList()));
   if (path === MCP_TOKEN_API && !mcpTokens) return json({ error: "not found" }, 404);
   if (path === MCP_TOKEN_API && method === "GET") return handleMcpTokens(t, request, mcpTokens);

@@ -1235,6 +1235,7 @@
   "vote.signed_out": "Your session has ended, so the vote was not taken. Reload the page and sign in again.",
   "vote.token_expired": "This page has been open too long, so the vote was not taken. Reload the page, then vote again.",
   "vote.unanswered": "No answer from the server, so the vote may not have been taken. Check your connection, then try again.",
+  "account.signed_in_as": "Signed in as {$email}",
   "account.intro": "Export your data, sign out of every device, or delete your account.",
   "account.export": "Export data",
   "account.export_help": "Download a copy of your digest's database, in the same format as the daily backup. We first mail a confirmation to the address you sign in with.",

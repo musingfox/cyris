@@ -241,6 +241,13 @@ function render() {
   PLAIN = Object.fromEntries(keysSavedBy("plain").map((key) => [FIELDS[key].controls[0], key]));
   // A locked key is not the reader's to set, so it is never marked missing nor sent as shown.
   state.missing = state.missing.filter((key) => !isLocked(key));
+  // The hosted Account category's first line names the address this session signed in with; the
+  // address is written as text, and the line stays hidden while the answer names none.
+  const signedIn = $("account-signed-in");
+  if (signedIn) {
+    signedIn.textContent = state.signed_in_as ? t("account.signed_in_as", {email: state.signed_in_as}) : "";
+    signedIn.hidden = !state.signed_in_as;
+  }
   $("providers").innerHTML = state.providers.map((p) => `
     <label class="choice${p.configured ? "" : " unavailable"}">
       <input type="radio" name="provider" value="${esc(p.name)}"
