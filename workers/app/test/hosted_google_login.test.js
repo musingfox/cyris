@@ -565,6 +565,35 @@ describe("what the callback refuses", () => {
     await refusedWith(await viaGoogle(await fromLogin(), { sub: "sub-ana" }));
   });
 
+  it("gives up on a token endpoint that does not answer, within ten seconds", async () => {
+    const started = await fromLogin();
+    google.signIn(started.headers.get("Location"), { sub: "sub-ana" });
+    const state = new URL(started.headers.get("Location")).searchParams.get("state");
+    const seen = [];
+    vi.stubGlobal("fetch", (url, init) => {
+      seen.push(init);
+      return new Promise((_, reject) => {
+        if (init?.signal?.aborted) reject(init.signal.reason);
+        init?.signal?.addEventListener("abort", () => reject(init.signal.reason));
+      });
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const limits = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      limits.push(ms);
+      return AbortSignal.abort(new DOMException("timed out", "TimeoutError"));
+    });
+    try {
+      await refusedWith(await call(`/login/google/callback?code=c&state=${state}`, { cookies: [valueOf(cookieNamed(started, FLOW_COOKIE))] }));
+    } finally {
+      timeout.mockRestore();
+    }
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].signal).toBeInstanceOf(AbortSignal);
+    expect(limits).toEqual([10000]);
+  });
+
   it("exchanges the code with the client's secret in the body, the verifier and the same redirect URI", async () => {
     await viaGoogle(await fromLogin(), { sub: "sub-ana" });
 

@@ -224,6 +224,9 @@ const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_ORIGIN = new URL(GOOGLE_AUTH_URL).origin;
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
+// How long the token exchange with Google may take, the same ten seconds a call to Claude gets.
+// grade A: a reader waits on a blank callback page meanwhile, so a stuck endpoint is cut off, not awaited.
+const GOOGLE_TIMEOUT_MS = 10_000;
 
 // Claude's, from "How to sign users in" and "Sign-in scopes, tokens, and claims"
 // (https://platform.claude.com/docs/en/manage-claude/oauth-apps/sign-in-with-claude-flow): the
@@ -432,6 +435,7 @@ async function googleSubject(google, code, verifier, now) {
         grant_type: "authorization_code",
         code_verifier: verifier,
       }).toString(),
+      signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
     });
     if (!response.ok) {
       console.error("google sign-in: the token exchange was refused:", response.status);
