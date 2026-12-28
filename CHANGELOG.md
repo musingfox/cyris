@@ -89,6 +89,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   as a web page, as failed ("not a readable RSS or Atom feed"), as the rss Worker does, instead of
   as a success with no articles. When every source fails this way the poll reports the run's
   existing "every feed failed" error.
+- **The mail's preheader no longer opens with an empty " · ".** With no Features or Topics it
+  leads with the first tracked topic's heading, then the first Brief's title (both `lang=""`),
+  and with none of them it is only "Kept N of M".
+
 - **For contributors:** git no longer holds `workers/app/src/shared_settings.build.json`,
   `shared_fonts.build.json` and `tour.build.json`. `scripts/check.sh`, `just test` and the
   release's hosted deploy build them first; before running vitest, pytest or a probe any other way,
