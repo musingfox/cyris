@@ -146,9 +146,19 @@ function entryPublished(entry) {
   return null;
 }
 
+// The four fields a feed's own text lives in come first. Only when all are empty does it read
+// what feedparser also files as the summary: the entry's `media:description`, the one inside
+// its `media:group` (YouTube) and a podcast's `itunes:summary`. Without them a video's
+// description is lost, as the article page is never fetched for it.
 function entryContent(entry) {
-  for (const key of ["content:encoded", "content", "summary", "description"]) {
-    const value = text(entry[key]);
+  const fallbacks = [
+    entry["media:description"],
+    ...asArray(entry["media:group"]).map((group) => group?.["media:description"]),
+    entry["itunes:summary"],
+  ];
+  const values = ["content:encoded", "content", "summary", "description"].map((k) => entry[k]);
+  for (const raw of [...values, ...fallbacks.flatMap(asArray)]) {
+    const value = text(raw);
     if (value) return value;
   }
   return "";
