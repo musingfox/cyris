@@ -131,6 +131,50 @@ async def test_a_view_in_browser_link_is_the_url_when_the_reader_allows_it():
     assert await _issue_url(recipient_links=True) == RECIPIENT_LINK
 
 
+SUBSTACK_POST = "https://alice.substack.com/p/invented-post"
+SUBSTACK_TOKEN_TAIL = "?r=abc&token=FAKE-TOKEN#sub=FAKE"
+
+
+async def _substack_issue_url(**source_kw) -> str:
+    item = {
+        "id": "nl:substack",
+        "from": "alice@substack.com",
+        "subject": "Invented post",
+        "html": f'<a href="{SUBSTACK_POST}{SUBSTACK_TOKEN_TAIL}">Read</a>',
+        "text": "",
+        "date": "2026-07-13T00:00:00Z",
+    }
+    pull = respx.get(f"{WORKER}/newsletters").mock(return_value=httpx.Response(200, json=[item]))
+    ack = respx.post(f"{WORKER}/ack").mock(return_value=httpx.Response(200, json={"ok": True}))
+    sources = {
+        "Alice": SourceConfig(
+            name="Alice", lane=Lane.READ, tags=["tech"], email_match="from:alice@substack.com"
+        )
+    }
+    after, before = _now()
+    src = CloudflareNewsletterSource(WORKER, "tok", **source_kw)
+    articles = await src.fetch_articles(after, before, sources)
+    src.ack_processed()
+    assert pull.call_count == 1
+    assert ack.call_count == 1
+    return articles[0].url
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_a_substack_post_link_with_a_reader_token_is_the_bare_post_by_default():
+    assert await _substack_issue_url() == SUBSTACK_POST
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_a_substack_post_link_never_carries_its_token_when_the_reader_allows_links():
+    url = await _substack_issue_url(recipient_links=True)
+
+    assert url == SUBSTACK_POST
+    assert "FAKE-TOKEN" not in url
+
+
 def test_a_senders_address_is_read_in_any_case():
     m = _match_address("list@benedictevans.com", _source())
     assert m is not None and m.name == "Benedict Evans"
