@@ -56,7 +56,15 @@ const HIDDEN = new Set(["head", "script", "style", "template", "noscript"]);
 const LINE_END = new Set(["br", "/p", "/div", "/tr", "/li", "/h1", "/h2", "/h3", "/h4", "/h5", "/h6", "/blockquote", "/table"]);
 // A tag's name, read from inside its `<` and `>`; anything else after a `<` is text.
 const TAG_NAME = /^(\/?)([a-z][a-z0-9]{0,15})(?![a-z0-9])/;
-const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+// The names are looked up without regard to case, so a name whose upper- and lower-case forms mean
+// different characters (`&Eacute;` and `&eacute;`) is left out: it stays as written.
+const ENTITIES = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  zwnj: "", zwj: "", shy: "",
+  ndash: "\u2013", mdash: "\u2014", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d",
+  hellip: "\u2026", copy: "\u00a9", reg: "\u00ae", trade: "\u2122", bull: "\u2022", middot: "\u00b7",
+  laquo: "\u00ab", raquo: "\u00bb",
+};
 
 // No pattern here backtracks over more than a bounded run, and the HTML is scanned once with
 // indexOf: a sender's unclosed tag, comment or quote costs a single pass, never one per position.
