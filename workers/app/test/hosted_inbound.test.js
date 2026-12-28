@@ -195,6 +195,33 @@ describe("the hosted Worker's email() handler", () => {
     expect(a.id).toMatch(/^nl:[0-9a-f]{64}$/);
   });
 
+  // A Date header that is absent or cannot be read both mean the arrival time, so the mail is kept.
+  it.each([
+    ["no Date header", null],
+    ["Date: garbage", "garbage"],
+    ["a day-first Date", "24/12/2026 10:00"],
+    ["an hour past 24", "25:99:00"],
+  ])("stores a message with %s under the arrival time", async (_name, date) => {
+    const { alpha } = await addressed("alpha");
+    const to = `${alpha}@${DOMAIN}`;
+    const raw = issue(to, { date: date ?? "" })
+      .split("\r\n")
+      .filter((line) => date !== null || !line.startsWith("Date:"))
+      .join("\r\n");
+    const sent = message(to, raw);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T06:00:00Z"));
+    try {
+      await worker.email(sent);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(sent.answered).toEqual([]);
+    const [row] = rows(bound.TENANT_DB, "alpha", "SELECT id, date FROM newsletters");
+    expect(row.date).toBe("2026-12-02T06:00:00.000Z");
+  });
+
   it("lists each tenant's queued issues in its report by sender and subject, with no body", async () => {
     const { alpha, bravo } = await addressed("alpha", "bravo");
     await worker.email(message(`${alpha}@${DOMAIN}`));

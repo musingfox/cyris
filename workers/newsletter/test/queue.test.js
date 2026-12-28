@@ -1,6 +1,6 @@
 // The self-hosted newsletter Worker's queue: GET /newsletters reads every key KV lists, page by
 // page, and email() stamps when each message arrived. Run by the repo root's vitest.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import worker from "../src/index.js";
 
 const TOKEN = "queue-token";
@@ -76,5 +76,27 @@ describe("email()", () => {
     const [stored] = [...kv.store.values()].map((value) => JSON.parse(value));
     expect(stored.date).toBe("2026-11-23T06:00:00.000Z");
     expect(Date.parse(stored.received_at)).toBeGreaterThanOrEqual(before);
+  });
+
+  // A Date header that is absent or cannot be read both mean the arrival time, so the mail is kept.
+  it.each([
+    ["no Date header", null],
+    ["Date: garbage", "garbage"],
+    ["a day-first Date", "24/12/2026 10:00"],
+    ["an hour past 24", "25:99:00"],
+  ])("stores a message with %s under the arrival time", async (_name, date) => {
+    const kv = fakeKv();
+    const head = ["From: Writer <w@letters.example>", "Subject: Issue 2", ...(date === null ? [] : [`Date: ${date}`])];
+    const raw = `${head.join("\r\n")}\r\n\r\nBody\r\n`;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T06:00:00Z"));
+    try {
+      await worker.email({ raw, from: "w@letters.example", rawSize: raw.length }, { NEWSLETTERS: kv });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const [stored] = [...kv.store.values()].map((value) => JSON.parse(value));
+    expect(stored.date).toBe("2026-12-02T06:00:00.000Z");
   });
 });
