@@ -105,7 +105,7 @@ def _articles_from_feed(
             Article(
                 id=getattr(entry, "id", "") or url,
                 # A CDATA title keeps its entities as text, and the page escapes it again.
-                title=html.unescape(getattr(entry, "title", "")),
+                title=" ".join(html.unescape(getattr(entry, "title", "")).split()),
                 url=url,
                 content=plain_text(content),
                 author=getattr(entry, "author", None) or None,

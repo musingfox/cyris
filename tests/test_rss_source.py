@@ -325,6 +325,20 @@ async def test_entities_inside_a_cdata_title_are_decoded():
 
 
 @pytest.mark.asyncio
+async def test_line_breaks_and_runs_of_space_in_a_title_become_one_space():
+    """A title folded across lines in the XML must stay one line in Discord and mail."""
+    item = _item(
+        "Vid\n   wrapped&nbsp;&nbsp;title\t end",
+        "https://a.test/1",
+        "Tue, 18 Mar 2026 10:00:00 GMT",
+    )
+
+    articles = await _read(_feed(item))
+
+    assert articles[0].title == "Vid wrapped title end"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("name", list(feed_image_cases.CASES))
 async def test_an_entry_takes_the_image_its_feed_names(name):
     """The same order and rules as the Worker's parser (`tests/feed_image_cases.py`)."""
