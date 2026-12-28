@@ -518,12 +518,13 @@ class TestOnlyPublicAddresses:
 
     async def test_a_3xx_with_no_location_is_a_422_from_the_handler(self) -> None:
         async with respx.mock:
-            respx.get("https://slow.test/feed.xml").mock(return_value=httpx.Response(304))
+            route = respx.get("https://slow.test/feed.xml").mock(return_value=httpx.Response(304))
 
             status, body = await _check(_server(), "https://slow.test/feed.xml")
 
         assert status == 422
         assert body["error"].startswith("https://slow.test/feed.xml answered HTTP 304. ")
+        assert route.call_count == 1
 
     async def test_a_300_with_a_location_is_still_followed(self) -> None:
         async with respx.mock:

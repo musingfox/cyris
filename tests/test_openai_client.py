@@ -184,18 +184,20 @@ async def test_a_400_is_refused_with_its_reason():
 
 async def test_a_reply_cut_off_at_the_output_limit_is_marked_truncated():
     async with respx.mock:
-        respx.post(URL).mock(return_value=_ok(content='{"a":', finish="length"))
+        route = respx.post(URL).mock(return_value=_ok(content='{"a":', finish="length"))
         response = await _client().complete("hi")
 
     assert response.truncated is True
+    assert route.call_count == 1
 
 
 async def test_a_reply_that_stopped_normally_is_not_marked_truncated():
     async with respx.mock:
-        respx.post(URL).mock(return_value=_ok(content='{"a":', finish="stop"))
+        route = respx.post(URL).mock(return_value=_ok(content='{"a":', finish="stop"))
         response = await _client().complete("hi")
 
     assert response.truncated is False
+    assert route.call_count == 1
 
 
 async def test_a_truncated_reply_is_asked_for_once_not_three_times():

@@ -279,18 +279,20 @@ def _choice(finish: str) -> httpx.Response:
 
 async def test_a_reply_cut_off_at_the_output_limit_is_marked_truncated():
     async with respx.mock:
-        respx.post(RUN_URL).mock(return_value=_choice("length"))
+        route = respx.post(RUN_URL).mock(return_value=_choice("length"))
         response = await _client().complete("hi")
 
     assert response.truncated is True
+    assert route.call_count == 1
 
 
 async def test_a_reply_that_stopped_normally_is_not_marked_truncated():
     async with respx.mock:
-        respx.post(RUN_URL).mock(return_value=_choice("stop"))
+        route = respx.post(RUN_URL).mock(return_value=_choice("stop"))
         response = await _client().complete("hi")
 
     assert response.truncated is False
+    assert route.call_count == 1
 
 
 async def test_a_truncated_reply_is_asked_for_once_not_three_times():
@@ -305,7 +307,8 @@ async def test_a_truncated_reply_is_asked_for_once_not_three_times():
 
 async def test_the_flat_response_shape_carries_no_finish_reason_so_is_not_truncated():
     async with respx.mock:
-        respx.post(RUN_URL).mock(return_value=_envelope({"response": '{"a":', "usage": {}}))
+        route = respx.post(RUN_URL).mock(return_value=_envelope({"response": '{"a":', "usage": {}}))
         response = await _client().complete("hi")
 
     assert response.truncated is False
+    assert route.call_count == 1
