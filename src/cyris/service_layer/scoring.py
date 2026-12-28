@@ -1,6 +1,7 @@
 """Article scoring via Claude API."""
 
 import logging
+import math
 from collections.abc import Callable, Sequence
 
 from cyris.domain.language import detect_language
@@ -24,6 +25,22 @@ def _first_ids(ids: Sequence[object]) -> str:
     """The first few ids with their types visible, each clipped; ids only, never article text."""
     shown = [repr(i)[:_LOGGED_ID_WIDTH] for i in ids[:_LOGGED_IDS]]
     return "[" + ", ".join(shown) + "]"
+
+
+def _entry_id(entry: object) -> object:
+    """The id a reply entry echoes; None for an entry that is not an object."""
+    return entry.get("id") if isinstance(entry, dict) else None
+
+
+def _finite_score(raw: object) -> float | None:
+    """The score as a finite float, or None for a null, a bool, a word, NaN or infinity."""
+    if isinstance(raw, bool):
+        return None
+    try:
+        score = float(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return score if math.isfinite(score) else None
 
 
 def select_scorable(
@@ -79,12 +96,28 @@ async def score_articles_batch(
     url_to_tags: dict[str, list[str]] = {}
     entries = data.get("scores") or []
     matched = 0
+    skipped = 0
     for entry in entries:
-        position = echoed_position(entry.get("id"), len(articles))
+        if not isinstance(entry, dict):
+            skipped += 1
+            logger.warning(
+                "Skipping a reply entry that is a %s, not an object", type(entry).__name__
+            )
+            continue
+        position = echoed_position(_entry_id(entry), len(articles))
         if position is not None:
             article = articles[position]
             url = article.url
-            score = float(entry["score"])
+            score = _finite_score(entry.get("score"))
+            if score is None:
+                # One malformed entry costs only itself, never the batch or its usage.
+                skipped += 1
+                logger.warning(
+                    "Skipping the reply entry for id %s: no finite score (entry is a %s)",
+                    _first_ids([_entry_id(entry)]),
+                    type(entry).__name__,
+                )
+                continue
             language = entry.get("language") or detect_language(article.title, article.content)
             matched += 1
             result[url] = (score, language)
@@ -97,12 +130,15 @@ async def score_articles_batch(
             if tags:
                 url_to_tags[url] = tags
 
+    if skipped:
+        # An article left unscored is replaced by an excerpt, which is what the flag reads.
+        usage.fell_back_to_excerpts = True
     logger.info("Scored %d / %d articles", len(result), len(articles))
     if not result:
         # The entry count tells a reply with no scores from one whose ids match none;
         # the ids sent and received say why they matched none.
         sent = [a.original_id for a in articles]
-        received = [entry.get("id") for entry in entries[:_LOGGED_IDS]]
+        received = [_entry_id(entry) for entry in entries[:_LOGGED_IDS]]
         logger.warning(
             "Scored none of %d articles: the reply had %d entries; "
             "ids sent: %d of type %s, first five %s; ids received, first five: %s",
@@ -118,9 +154,9 @@ async def score_articles_batch(
         # above; the entry and match counts, and the ids on each side, tell them apart.
         unscored = [a.original_id for a in articles if a.url not in result]
         unmatched = [
-            entry.get("id")
+            _entry_id(entry)
             for entry in entries
-            if echoed_position(entry.get("id"), len(articles)) is None
+            if echoed_position(_entry_id(entry), len(articles)) is None
         ]
         logger.warning(
             "Scored %d of %d articles: the reply had %d entries, %d matched a sent id; "
