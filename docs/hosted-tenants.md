@@ -2603,7 +2603,12 @@ upload ([object lifecycles](https://developers.cloudflare.com/r2/buckets/object-
 CLOUDFLARE_ACCOUNT_ID=<trial account id> CYRIS_HOSTED_BACKUP_BUCKET=<backup bucket> scripts/r2_backup_lifecycle.sh
 ```
 
-`scripts/r2_backup_lifecycle.sh --dry-run` prints the wrangler command and runs nothing. The rule's
+The script can be rerun after `backup_days` changes: it removes the rule `expire-exports` (a
+wrangler "not found in configuration" is taken as "none yet"; any other failure stops it), then adds
+it with `--force`, so that no answer of "no" to the prompt leaves the bucket without a rule while
+the script exits 0. Between the remove and the add the bucket has no rule; if the add fails the
+script exits non-zero and says so, and must be rerun.
+`scripts/r2_backup_lifecycle.sh --dry-run` prints the two wrangler commands and runs neither. The rule's
 prefix is left empty, so it covers every date's folder. The flags are the
 [Wrangler R2 reference](https://developers.cloudflare.com/workers/wrangler/commands/r2/)'s; the
 command was not run when this was written, so check the rule with
