@@ -6,6 +6,9 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: "@_",
   trimValues: true,
+  // On by default: turns `1.10` into 1.1, `007` into 7 and `1e3` into 1000, which
+  // rewrites a version-number title. feedparser keeps every value as text.
+  parseTagValue: false,
   // Off by default, which leaves `&#8217;` in a title as literal text; feedparser,
   // the direct-polling path, decodes it.
   htmlEntities: true,

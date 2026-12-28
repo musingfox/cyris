@@ -227,3 +227,60 @@ test("an entry whose link does not parse costs only that entry", () => {
     );
   }
 });
+
+const numericFeed = (items) =>
+  `<?xml version="1.0"?><rss version="2.0"><channel><title>F</title>${items}</channel></rss>`;
+
+test("titles that look like numbers keep their original text", () => {
+  const titles = ["1.10", "007", "1e3"];
+  const items = titles
+    .map(
+      (t, i) =>
+        `<item><title>${t}</title><link>https://a.test/${i}</link>` +
+        `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+    )
+    .join("");
+  const rows = parseFeed(numericFeed(items), "S", "https://a.test/feed");
+  assert.deepEqual(
+    rows.map((r) => r.title),
+    titles
+  );
+});
+
+test("a CDATA title that looks like a number keeps its original text", () => {
+  const xml = numericFeed(
+    `<item><title><![CDATA[3.0]]></title><link>https://a.test/c</link>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+  );
+  assert.equal(parseFeed(xml, "S", "https://a.test/feed")[0].title, "3.0");
+});
+
+test("a numeric guid keeps its original text", () => {
+  const xml = numericFeed(
+    `<item><title>t</title><link>https://a.test/g</link><guid>0042</guid>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+  );
+  assert.equal(parseFeed(xml, "S", "https://a.test/feed")[0].guid, "0042");
+});
+
+test("an all-digit <link> is text, so it resolves against the feed URL", () => {
+  const xml = numericFeed(
+    `<item><title>t</title><link>123</link>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+  );
+  const rows = parseFeed(xml, "S", "https://a.test/feed");
+  assert.deepEqual(
+    rows.map((r) => r.url),
+    ["https://a.test/123"]
+  );
+});
+
+test("an Atom entry with no link uses its id as written, 007 not 7", () => {
+  const xml = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry>
+    <title>t</title><id>007</id><published>2026-03-18T10:00:00Z</published></entry></feed>`;
+  const rows = parseFeed(xml, "S", "https://a.test/feed");
+  assert.deepEqual(
+    rows.map((r) => r.url),
+    ["https://a.test/007"]
+  );
+});
