@@ -107,3 +107,5 @@ launch-video/
 .diagnose/
 .narrow/
 .claude/worktrees/
+# One gate per checkout: the lock scripts/check.sh takes
+.gate.lock
