@@ -324,7 +324,9 @@ PAGE_WAIT_SECONDS = 60
 # grade A: `lengthen_articles` holds a page's download and its extraction together to
 # `PAGE_TIMEOUT_SECONDS`, so any page it reads extracts in less and 15 drops none of them; a hung
 # extraction holds the slot this long, so the pages behind it wait 15s, not the 60s of
-# `PAGE_WAIT_SECONDS`.
+# `PAGE_WAIT_SECONDS`. `html_text` serialises every extraction behind one lock, so a thread
+# that is timed out but never returns keeps that lock: each page after it waits out its own 15s
+# and falls back to the feed text.
 EXTRACT_TIMEOUT_SECONDS = 15
 
 
@@ -506,8 +508,9 @@ class PageWaiter:
                     markup = await _download(client, article.url, self._gateway)
                 # Timed from its turn: the wait for the page before it is not this page's.
                 async with extracting, asyncio.timeout(EXTRACT_TIMEOUT_SECONDS):
-                    # Off this loop. A thread timed out runs on beside the next one: it cannot
-                    # be stopped, only no longer waited for.
+                    # Off this loop. A thread timed out cannot be stopped, only no longer waited
+                    # for; it keeps `html_text`'s extraction lock until it returns, so the next
+                    # page's thread queues behind it.
                     text = await asyncio.to_thread(page_text, markup)
             except TimeoutError:
                 reason = (

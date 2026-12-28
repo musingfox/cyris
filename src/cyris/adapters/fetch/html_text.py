@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+import threading
 from html.parser import HTMLParser
 
 import trafilatura
@@ -21,6 +22,9 @@ _NON_TEXT_START = re.compile(r"<(style|script|title)(?![\w-])", re.IGNORECASE)
 _NON_TEXT_END = {
     name: re.compile(rf"</{name}\s*>", re.IGNORECASE) for name in ("style", "script", "title")
 }
+
+# WHY: concurrent trafilatura (lxml) calls abort the whole process from native code (exit 134).
+_EXTRACT_LOCK = threading.Lock()
 
 
 class _TextCollector(HTMLParser):
@@ -88,9 +92,10 @@ def page_text(markup: str | bytes) -> str:
 
 
 def _extract(markup: str | bytes) -> str:
-    extracted = trafilatura.extract(
-        markup, favor_recall=True, include_comments=False, include_tables=True
-    )
+    with _EXTRACT_LOCK:
+        extracted = trafilatura.extract(
+            markup, favor_recall=True, include_comments=False, include_tables=True
+        )
     return extracted.strip() if extracted else ""
 
 
