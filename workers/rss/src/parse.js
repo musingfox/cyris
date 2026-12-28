@@ -125,12 +125,22 @@ function entryLink(entry) {
   return isWebUrl(value) ? value : "";
 }
 
+// Zone abbreviations Date cannot read, as numeric offsets. Only these four: each means one
+// zone, while IST is India, Israel and Ireland, so it and any other abbreviation stay unread.
+const ZONE_OFFSETS = { JST: "+0900", CET: "+0100", CEST: "+0200", BST: "+0100" };
+
+function parseDate(raw) {
+  const zone = /\s([A-Za-z]+)\s*$/.exec(raw)?.[1];
+  const offset = zone && ZONE_OFFSETS[zone.toUpperCase()];
+  return new Date(offset ? raw.replace(/[A-Za-z]+\s*$/, offset) : raw);
+}
+
 // The ISO form keeps the insert filter against the retention cutoff a string compare.
 function entryPublished(entry) {
   for (const key of ["pubDate", "published", "updated", "dc:date"]) {
     const raw = text(entry[key]);
     if (!raw) continue;
-    const date = new Date(raw);
+    const date = parseDate(raw);
     if (!Number.isNaN(date.getTime())) return date.toISOString();
   }
   return null;
