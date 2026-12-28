@@ -988,3 +988,54 @@ class TestAnIssuesLinkIsHttpOnly:
         assert art is not None
         assert art.url.startswith("newsletter:")
         assert art.ref_urls == []
+
+
+_STYLED_HTML = (
+    "<html><head><title>Subject line as title</title>"
+    "<style>body { color: #333; } .a { margin: 0 }</style>"
+    "<script>var tracker = 1;</script></head>"
+    "<body><p>The real story starts here.</p></body></html>"
+)
+
+
+class TestHtmlOnlyBodyHoldsNoCssOrScript:
+    def test_style_script_and_title_are_not_the_body(self, source_summarize):
+        p = _make_parsed(text_content="", html_content=_STYLED_HTML)
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert art.content.startswith("The real story starts here.")
+        for leaked in ("color", "margin", "tracker", "Subject line as title"):
+            assert leaked not in art.content
+
+    def test_long_css_does_not_fill_the_summary_window(self, source_summarize):
+        css = ".rule { color: red; }" * 90
+        p = _make_parsed(text_content="", html_content=f"<style>{css}</style><p>Actual words.</p>")
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert art.content[:1000] == "Actual words."
+
+    def test_unterminated_style_keeps_the_text(self, source_summarize):
+        p = _make_parsed(
+            text_content="", html_content="<style>p {x}</style><style><p>Body text.</p>"
+        )
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert "Body text." in art.content
+
+    def test_a_mail_with_a_text_part_is_unchanged(self, source_summarize):
+        p = _make_parsed(text_content="Plain part.", html_content=_STYLED_HTML)
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert art.content == "Plain part."
+
+    def test_many_unterminated_starts_run_in_linear_time(self):
+        import time
+
+        from cyris.adapters.fetch.html_text import drop_non_text_elements
+
+        began = time.monotonic()
+        out = drop_non_text_elements("<style " * 100_000 + "text")
+        out2 = drop_non_text_elements("<style>" * 100_000 + "text")
+        out3 = drop_non_text_elements("<style" * 100_000)
+        assert time.monotonic() - began < 1
+        assert "text" in out and "text" in out2 and out3

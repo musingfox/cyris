@@ -1048,3 +1048,45 @@ async def test_a_record_stored_without_its_html_still_makes_an_article_from_its_
     assert articles[0].url.startswith("newsletter:")
     assert text in articles[0].content
     assert pulled.call_count == 1
+
+
+def test_an_html_only_mails_body_holds_no_css_or_script():
+    from cyris.adapters.fetch.newsletter_worker_source import _plain_body
+
+    item = {
+        "text": "",
+        "html": "<title>T title</title><style>p { color: red }</style>"
+        "<script>var s = 1;</script><p>The real story.</p>",
+    }
+    body = _plain_body(item).strip()
+    assert body == "The real story."
+
+
+def test_an_html_only_forward_is_still_read_by_its_line_breaks():
+    from cyris.adapters.fetch.newsletter_worker_source import _plain_body
+
+    item = {
+        "text": "",
+        "html": "<style>p { color: red }</style><div>A note from me.</div>"
+        "<div>---------- Forwarded message ---------</div>"
+        "<div>From: W &lt;w@x.example&gt;</div><div>Subject: I</div>"
+        "<div>Date: Mon</div><div>To: me@gmail.example</div>"
+        "<p>The original letter.</p>",
+    }
+    forward = read_forward(_plain_body(item), READER)
+    assert forward is not None
+    assert forward[:2] == ("w@x.example", "The original letter.")
+    assert "color" not in forward.text
+
+
+def test_a_mail_with_a_text_part_keeps_its_text_body():
+    from cyris.adapters.fetch.newsletter_worker_source import _plain_body
+
+    item = {"text": "Plain part.", "html": "<style>p{}</style><p>Other.</p>"}
+    assert _plain_body(item) == "Plain part."
+
+
+def test_an_unterminated_style_keeps_the_mails_text():
+    from cyris.adapters.fetch.newsletter_worker_source import _plain_body
+
+    assert "Body text." in _plain_body({"text": "", "html": "<style><p>Body text.</p>"})

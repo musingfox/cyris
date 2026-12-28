@@ -49,6 +49,7 @@ from cyris.adapters.fetch.email_parser import (
     strip_tracking_params,
     unwrap_tracking_redirect,
 )
+from cyris.adapters.fetch.html_text import drop_non_text_elements
 from cyris.adapters.fetch.keywords import (
     canonical_host,
     fits_platform_post_shape,
@@ -293,9 +294,8 @@ def newsletter_article(
         view_url = None
     if view_url is not None and not recipient_links:
         view_url = None if _may_name_its_recipient(view_url) else _without_fragment(view_url)
-    raw = parsed.text_content.strip() or " ".join(
-        html.unescape(re.sub(r"<[^>]+>", " ", parsed.html_content)).split()
-    )
+    html_text = re.sub(r"<[^>]+>", " ", drop_non_text_elements(parsed.html_content))
+    raw = parsed.text_content.strip() or " ".join(html.unescape(html_text).split())
     content = raw.strip()
     if not content:
         logger.warning(
