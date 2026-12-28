@@ -1,7 +1,7 @@
 """D1-specific behaviour. The shared contract lives in test_d1_store_contract.py."""
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -295,9 +295,21 @@ def test_a_priced_model_writes_its_cost(sample_digest_content) -> None:
     sample_digest_content.usage.input_tokens = 1_000_000
     sample_digest_content.usage.output_tokens = 1_000_000
 
-    append_usage_d1(sample_digest_content, client=db)
+    append_usage_d1(sample_digest_content, client=db, today=date(2026, 12, 31))
 
     assert db.query("SELECT * FROM usage_log").rows[0]["cost_usd"] == 4.5
+
+
+def test_the_logged_cost_follows_the_day_it_is_priced_on(sample_digest_content) -> None:
+    db = SqliteD1()
+    sample_digest_content.usage.api_calls = 3
+    sample_digest_content.usage.model = "gemini-3.6-flash"
+    sample_digest_content.usage.input_tokens = 1_000_000
+    sample_digest_content.usage.output_tokens = 1_000_000
+
+    append_usage_d1(sample_digest_content, client=db, today=date(2027, 1, 1))
+
+    assert db.query("SELECT * FROM usage_log").rows[0]["cost_usd"] == 9.0
 
 
 def test_an_unpriced_model_omits_the_column_rather_than_breaking_the_insert(

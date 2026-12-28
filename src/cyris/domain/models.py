@@ -1,6 +1,6 @@
 """Core data models for Cyris digest pipeline."""
 
-from datetime import datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -183,8 +183,8 @@ _PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "claude-haiku-5-5": (0.10, 0.50),  # prompts up to 100k tokens; 0.50/2.50 above that
     "claude-sonnet-4-6": (3.00, 15.00),
     "claude-haiku-4-5": (1.00, 5.00),
-    "gemini-3.8-flash": (0.75, 3.75),  # promotional, read 2026-09-17; 1.50/7.50 from 2027-01-01
-    "gemini-3.7-flash": (0.75, 3.75),  # promotional; 1.50/7.50 from 2027-01-01
+    "gemini-3.8-flash": (0.75, 3.75),  # promotional, read 2026-09-17; repriced, see below
+    "gemini-3.7-flash": (0.75, 3.75),  # promotional; repriced, see below
     "gemini-3.6-flash": (0.75, 3.75),  # same, and same expiry
     "gemini-3.5-flash-lite": (0.30, 2.50),  # paid tier, read 2026-11-12, again 2026-12-24
     "gemini-2.5-flash": (0.30, 2.50),
@@ -192,6 +192,37 @@ _PRICES_PER_MTOK: dict[str, tuple[float, float]] = {
     "gpt-5.6-luna": (0.20, 1.20),
     "gpt-5.6-terra": (2.00, 12.00),
 }
+
+# A model whose rate changes on a date: model id -> (first UTC day of the new rate, (input, output))
+# in the unit of the table above. The three promotional Gemini rates above end on 2027-01-01 and
+# bill 1.50 input and 7.50 output from then on (the figures this table's comment held before it
+# moved here; not re-read from the vendor).
+# WHY UTC: the day is cut at 00:00 UTC, the coordinator's assumption, not a vendor-stated zone;
+# it is a one-line change in `_today_utc` if the vendor cuts over in another zone.
+# grade A: the vendor's published repricing, which the run's spend is metered at (ADR-0038).
+_PRICE_CHANGES_PER_MTOK: dict[str, tuple[date, tuple[float, float]]] = {
+    "gemini-3.8-flash": (date(2027, 1, 1), (1.50, 7.50)),
+    "gemini-3.7-flash": (date(2027, 1, 1), (1.50, 7.50)),
+    "gemini-3.6-flash": (date(2027, 1, 1), (1.50, 7.50)),
+}
+
+
+def _today_utc() -> date:
+    """Today's UTC date; a module attribute, so a test swaps it the way it swaps stage_clock."""
+    return datetime.now(UTC).date()
+
+
+def _rate(model: str, today: date) -> tuple[float, float] | None:
+    """The (input, output) rate of `model` on the UTC day `today`, or None when unpriced."""
+    # AI Gateway names a model `author/model`, and bills it at the author's rate.
+    for name in (model, model.rpartition("/")[2]):
+        price = _PRICES_PER_MTOK.get(name)
+        if price is None:
+            continue
+        change = _PRICE_CHANGES_PER_MTOK.get(name)
+        return change[1] if change and today >= change[0] else price
+    return None
+
 
 # What Anthropic bills a token of its prompt cache at, as a multiple of the model's input rate: a
 # write (the 5-minute lifetime, the only one this repo asks for) and a read. Read off the prompt
@@ -228,17 +259,19 @@ class UsageStats(BaseModel):
 
     @property
     def estimated_cost(self) -> float | None:
-        """USD for this run, or None when this model's rate card is not known here.
+        """USD for this run at today's (UTC) rates; see `estimated_cost_on`."""
+        return self.estimated_cost_on(_today_utc())
+
+    def estimated_cost_on(self, today: date) -> float | None:
+        """USD for this run at the rates in force on the UTC day `today`, or None when this
+        model's rate card is not known here.
 
         None is an answer, not a gap. The old version applied Sonnet's $3/$15 to
         whatever had run, so a Gemini digest reported four times its real cost
         and nothing in the output said which vendor the number came from. An
         unpriced model now prints no number at all rather than borrowing one.
         """
-        # AI Gateway names a model `author/model`, and bills it at the author's rate.
-        price = _PRICES_PER_MTOK.get(self.model) or _PRICES_PER_MTOK.get(
-            self.model.rpartition("/")[2]
-        )
+        price = _rate(self.model, today)
         if price is None:
             return None
         input_price, output_price = price
