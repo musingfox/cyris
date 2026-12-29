@@ -7,6 +7,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, each issue mail has a one-click unsubscribe: the `List-Unsubscribe` and
+  `List-Unsubscribe-Post` headers, so a mail provider shows its Unsubscribe button, and one line at the
+  end of the HTML and the text with the same link, in the language of the tenant's issues. The link is
+  `/unsubscribe?token=…` on the reader host: opening it changes nothing, and posting it (the provider's
+  one click, or the page's button) turns that reader's issue mail off, with no sign-in. The token is
+  an HMAC of the tenant and the address, holds no address and never expires, and the state is the
+  registry's `members.issue_mail_off_at`. A member who turned it off is not mailed, and an issue whose
+  every member is off is `skipped` with `reader_off`. Without `CYRIS_STORE_HOSTED_READER_HOST` no issue
+  is mailed (`no_reader_host`). A reader cannot turn the mail back on themselves; the operator revokes
+  the address and invites it again. `unsubscribe` is a reserved tenant id. The privacy policy's list of
+  what is kept about an account now names whether and when the issue mail was turned off, and is dated
+  2026-12-29 (ADR-0125).
 - On a hosted deployment, Settings › Account opens with one small line, `Signed in as <address>`,
   naming the address this session signed in with, so a reader with several accounts sees which one
   this is. `GET /api/settings` carries it as `signed_in_as` (null on a local or cloud install, whose

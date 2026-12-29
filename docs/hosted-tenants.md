@@ -900,7 +900,7 @@ name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars,
 waiting page promises the mail by the same check (`receivesIssueMail` in `hosted_issue_mail.js`),
 so it tells the pilot's tenant alone that an email will come. Its domain must
 be onboarded to Email Sending with Email preview off, so Cloudflare keeps no copy of a reader's
-issue. The mail has no unsubscribe line. An issue is mailed once: the registry's `issue_mails` row for its
+issue. An issue is mailed once: the registry's `issue_mails` row for its
 date and period is claimed before the first send, so a later run of it sends nothing once the mail
 was accepted for a reader or its send may be in progress or was cut off, and only an issue whose
 every send failed is mailed by a later run of it
@@ -909,10 +909,56 @@ An issue mailed before that record existed has none, so a rerun of it mails it o
 prints nothing
 about the run's LLM: no tokens, calls or cost, and no pointer to a provider or key. Each issue
 leaves one `issue mail` line in the Worker's logs with the tenant, the issue, the outcome (`sent`,
-`failed` with the error's code, or `skipped` with `no_mail_body`, `no_reader`, `no_sender` or
-`already_mailed`), the
+`failed` with the error's code, or `skipped` with `no_mail_body`, `no_reader`, `no_reader_host`,
+`no_sender`, `reader_off` or `already_mailed`), the
 milliseconds to read the stored mail and to send each message, and the mail's size in bytes. It
-names no address.
+names no address, no token and no unsubscribe URL.
+
+**The reader turns the mail off from the mail itself**
+([ADR-0125](decisions/0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)).
+Each message carries the headers `List-Unsubscribe: <https://READER_HOST/unsubscribe?token=TOKEN>` and
+`List-Unsubscribe-Post: List-Unsubscribe=One-Click`, which a mail provider turns into its Unsubscribe
+button, and one line with the same URL at the end of its HTML, before the last `</body>`, in the mail template's own
+`.wrap` and `.meta` classes so it has the mail's width, font and dim link colour, and at the end of its text, in the language of the
+tenant's issues (`digest.output_language`; the interface language does not count). `READER_HOST` is the
+Worker's `CYRIS_STORE_HOSTED_READER_HOST`: without it nothing is sent and the outcome is `skipped` with
+`no_reader_host`. The token is the tenant's id and an HMAC of the tenant and the address under the
+registry's `vote_key`; it holds no address, never expires and is stored nowhere, and it can only turn that
+reader's issue mail off. It is in the request URL, so Workers Logs keeps it, which is the exception ADR-0125
+makes to ADR-0033. The route is on the reader host alone:
+
+- `GET` and `HEAD /unsubscribe?token=…` change nothing, since a mail scanner opens links. The page says what
+  the button does and has one form that posts to the same URL.
+- `POST /unsubscribe?token=…` turns that member's mail off, with no cookie, session, `Origin` check or
+  form token, because the provider's server sends it (RFC 8058, body `List-Unsubscribe=One-Click`, which
+  is ignored). It answers 200 with a page that says the mail is off and to write to the support address
+  to turn it back on. Posting it again keeps the first time, in the registry's `members.issue_mail_off_at`.
+- A missing, malformed, unknown or revoked token gets the same status and page as a good one and writes
+  nothing, so no answer tells whether a tenant or an address exists. Any other method is a 405.
+
+A member whose mail is off is not sent to. When every member is off, the issue is `skipped` with
+`reader_off` and no `issue_mails` claim is made, so a later run of that same issue, which you start,
+would mail it to a member whose mail is on by then. Nothing else does: the Worker mails an issue only as a
+run ends, and a tenant holds one reader, so an invite is refused while it has one and the way to a reader
+with the mail on is the revoke and invite below. A tenant restored into a new id (step 11.3) carries no
+members, since they are the registry's and not in the tenant's export, so its reader is invited to the new
+id and their mail starts on again, whatever it was on the old one.
+
+Two stand-ins stay, each named in ADR-0125. Only the pilot tenant is mailed
+(`receivesIssueMail`). And a reader cannot turn the mail back on themselves: you do it by revoking
+the address and inviting it again,
+
+```bash
+scripts/hosted.sh revoke alpha reader@example.net
+scripts/hosted.sh invite alpha reader@example.net
+```
+
+which makes a new `members` row with the mail on. The revoke also ends everything the address held
+on the tenant: its sessions, its unspent sign-in links and its asks, the Google and Claude accounts
+linked to it, the tenant's MCP token and every OAuth connection of its AI tools, and it puts the address
+on the sign-up deny list, which the invite takes it off. So tell the reader to sign in again and
+connect their AI tools again. An old mail's unsubscribe link works again on the new row, since the
+token is the same for the same tenant and address.
 
 ## 8. Check that each tenant holds only its own rows
 
@@ -1136,7 +1182,7 @@ Each registered tenant has one entry, `tenant` and `status`, and the record of i
 `ended_at`, all null for a tenant that was never mailed. "Latest" is the issue's date and then its
 place in the day (morning before evening), not the time of its claim. It holds no address and is
 recorded in the audit log like `spend`. An issue not mailed for want of a sender, a mail body or a
-reader (`no_sender`, `no_mail_body`, `no_reader`) leaves no record, so the entry may not be the
+reader (`no_sender`, `no_reader_host`, `no_mail_body`, `no_reader`, `reader_off`) leaves no record, so the entry may not be the
 latest issue published. Why the record exists:
 [ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md).
 
@@ -1763,6 +1809,11 @@ tool uses. The address part was added on 2026-12-25 with no mail, while the flag
 `mcp-forwarding-setup` was off for every reader, so no reader's tool got the address. Before you turn
 the flag on for readers, decide whether that change is one to mail them `notice_days` ahead, as the
 promise below says.
+
+The sentence on what is kept about a reader's account (`privacy.kept_account`) also names whether
+and when the reader turned the issue mail off (`members.issue_mail_off_at`, ADR-0125), and the pages
+are dated 2026-12-29. The issue mail goes to the pilot tenant alone, so before you deploy this,
+decide whether the change is one to mail readers `notice_days` ahead, as the promise below says.
 
 The pages also make promises that only you keep; nothing in the code does it for you:
 

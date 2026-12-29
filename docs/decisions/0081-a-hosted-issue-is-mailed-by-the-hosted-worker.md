@@ -6,6 +6,11 @@ decision-makers: "the owner"
 
 # A hosted issue is mailed to its readers by the hosted Worker, from a mail the run lays out
 
+> Amended by [ADR-0125](0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)
+> (proposed, 2026-12-29): the first-milestone stand-in of a mail with no unsubscribe line and no
+> `List-Unsubscribe` header is replaced: each mail carries a one-click unsubscribe link, and a reader
+> who used it is not mailed. The rest still stands.
+
 > Superseded in part by [ADR-0099](0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)
 > (2026-12-15): the first-milestone stand-in of no delivery record is replaced by a claim per issue
 > in the registry. The rest still stands.
