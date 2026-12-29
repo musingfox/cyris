@@ -248,6 +248,7 @@ function helpBody(t, here, mcp) {
           t("help.ai_tool_list_sources"),
           t("help.ai_tool_add_sources"),
           t("help.ai_tool_remove_sources"),
+          t("help.ai_tool_get_forwarding_setup"),
         ]),
     ) +
     section(t("help.contact_heading"), paragraph(t("help.contact", { support: LEGAL.contacts.support }))) +
