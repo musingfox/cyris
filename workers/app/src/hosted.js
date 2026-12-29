@@ -411,6 +411,7 @@ const hosted = {
       session: (sessionHash) => registry().session(sessionHash),
       voteToken: (sessionHash) => registry().voteToken(sessionHash),
       voteSession: (token) => registry().voteSession(token),
+      unsubscribe: (token) => registry().unsubscribe(token),
       voteTokenExpired: (token) => registry().voteTokenExpired(token),
       recordVote: (tenant, vote) => tenantDb(env, tenant).recordVote(vote),
       recordRead: (tenant, read) => tenantDb(env, tenant).recordRead(read),

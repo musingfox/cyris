@@ -1370,5 +1370,12 @@
   "account_mail.backups": "After the deletion, your data can stay in the backups for up to about {$most} days.",
   "account_mail.privacy": "Privacy policy: {$url}",
   "account_mail.terms": "Terms of service: {$url}",
-  "vote.deletion_pending": "Your account is set to be deleted, so nothing here changes until you cancel the deletion. Reload the page to cancel it."
+  "vote.deletion_pending": "Your account is set to be deleted, so nothing here changes until you cancel the deletion. Reload the page to cancel it.",
+  "unsubscribe.title": "Issue mail",
+  "unsubscribe.what": "Cyris mails you each new issue. This button turns that mail off for the address it was sent to. Your digest stays on the site, and nothing else changes.",
+  "unsubscribe.button": "Turn off the issue mail",
+  "unsubscribe.done_title": "The issue mail is off",
+  "unsubscribe.done": "You will get no more issue mail. Your digest stays on the site, and nothing else changes.",
+  "unsubscribe.back_on": "To turn the issue mail back on, write to {$support}.",
+  "issue_mail.unsubscribe": "Turn off this mail"
 }

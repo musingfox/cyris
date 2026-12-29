@@ -1779,5 +1779,12 @@
   "vote.refused": {"text": "投票失敗（HTTP {$status}），請再試一次。如果持續失敗，請檢查 promote Worker。", "source": "The vote did not go through (HTTP {$status}). Try again; if it keeps failing, check the promote Worker."},
   "vote.signed_out": {"text": "登入已過期，這次投票沒有記錄。請重新載入頁面並再次登入。", "source": "Your session has ended, so the vote was not taken. Reload the page and sign in again."},
   "vote.token_expired": {"text": "這個頁面開太久了，這次投票沒有記錄。請重新載入頁面，再投一次。", "source": "This page has been open too long, so the vote was not taken. Reload the page, then vote again."},
-  "vote.unanswered": {"text": "伺服器沒有回應，投票可能沒有記錄。請檢查網路連線後再試一次。", "source": "No answer from the server, so the vote may not have been taken. Check your connection, then try again."}
+  "vote.unanswered": {"text": "伺服器沒有回應，投票可能沒有記錄。請檢查網路連線後再試一次。", "source": "No answer from the server, so the vote may not have been taken. Check your connection, then try again."},
+  "unsubscribe.title": {"text": "精選郵件", "source": "Issue mail"},
+  "unsubscribe.what": {"text": "Cyris 會把每一期新的精選寄給你。這個按鈕會替收到這封信的地址關掉這項郵件。你的精選仍然留在網站上，其他設定都不變。", "source": "Cyris mails you each new issue. This button turns that mail off for the address it was sent to. Your digest stays on the site, and nothing else changes."},
+  "unsubscribe.button": {"text": "關閉精選郵件", "source": "Turn off the issue mail"},
+  "unsubscribe.done_title": {"text": "精選郵件已關閉", "source": "The issue mail is off"},
+  "unsubscribe.done": {"text": "你不會再收到精選郵件。你的精選仍然留在網站上，其他設定都不變。", "source": "You will get no more issue mail. Your digest stays on the site, and nothing else changes."},
+  "unsubscribe.back_on": {"text": "想重新開啟精選郵件，請寫信到 {$support}。", "source": "To turn the issue mail back on, write to {$support}."},
+  "issue_mail.unsubscribe": {"text": "關閉精選郵件", "source": "Turn off this mail"}
 }

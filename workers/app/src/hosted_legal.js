@@ -301,7 +301,7 @@ export const paletteRules = (names) => {
 // (tests/test_hosted_settings_policy.py), its colours from the palettes above, and its components as _components.css.j2 draws them: the
 // site bar, the label, display, heading, body and small roles, the notice and the section marker
 // (§6 *document*). No web font: the page loads nothing from another site.
-const STYLE = `
+export const STYLE = `
 :root{--iris:#bfe47a;--iris-plate:#11111a;--iris-rim:#2a2a40;
 --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:20px;--s-6:24px;--s-8:32px;--s-12:48px;--s-16:64px;--s-20:80px;
 --font-sans:'Geist', system-ui, -apple-system, sans-serif;--font-mono:'Geist Mono', ui-monospace, monospace;
@@ -353,21 +353,26 @@ html[lang^="zh"] .heading{letter-spacing:-.01em}
 
 const sha256Base64 = async (text) =>
   btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))));
-let styleHash;
+const styleHashes = new Map();
 
 // Stricter than the sign-in pages' policy: no script but the head script every page carries
-// (ADR-0114), and the one style block, each by its hash. Nothing may load, post or frame it.
-export async function legalPolicy() {
-  styleHash ??= sha256Base64(STYLE);
+// (ADR-0114), and the one style block, each by its hash. Nothing may load, post or frame it. A page
+// of the same look with a button, the unsubscribe page, names its own sheet, `style`, and
+// `formAction` 'self', which its one form needs (hosted_unsubscribe.js, ADR-0125).
+export async function legalPolicy({ style = STYLE, formAction = "'none'" } = {}) {
+  if (!styleHashes.has(style)) styleHashes.set(style, sha256Base64(style));
   return [
     "default-src 'none'",
     `script-src '${BUILT.theme_script.hash}'`,
-    `style-src 'sha256-${await styleHash}'`,
-    "form-action 'none'",
+    `style-src 'sha256-${await styleHashes.get(style)}'`,
+    `form-action ${formAction}`,
     "base-uri 'none'",
     "frame-ancestors 'none'",
   ].join("; ");
 }
+
+// What the site bar's brand link holds, the mark and the name, which every page of this look draws the same.
+export const BRAND = `<svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span class="brand-name">Cyris</span>`;
 
 // The site bar's words and the page head's lines, by catalog.
 const labels = (t) => ({
@@ -408,7 +413,7 @@ function render(path, { chromeTag, signedIn, email, address, when, mcp }) {
     `<meta name="description" content="${escape(page.description(chrome))}">` +
     `<title>${escape(`${page.title(original)} · ${page.title(translation)}`)}</title><style>${STYLE}</style></head><body>` +
     '<header class="site-bar"><div class="site-bar-inner">' +
-    `<a class="brand" href="${signedIn ? ARCHIVE_PAGE : "/login"}"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span class="brand-name">Cyris</span></a>` +
+    `<a class="brand" href="${signedIn ? ARCHIVE_PAGE : "/login"}">${BRAND}</a>` +
     `<nav class="site-nav" aria-label="${escape(words.nav)}">` +
     nav(HELP_PATH, words.help) +
     nav(PRIVACY_PATH, words.privacy) +

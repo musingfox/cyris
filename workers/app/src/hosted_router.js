@@ -93,6 +93,10 @@
 //   GET  /help, /privacy, /terms                            the help page, privacy policy and terms, to anyone
 //                                                           (hosted_legal.js)
 //   POST /waitlist                                          join the hosted waitlist (hosted_waitlist.js)
+//   GET, HEAD /unsubscribe?token=T                          the page of a hosted issue mail's unsubscribe link, to anyone;
+//                                                           it changes nothing (hosted_unsubscribe.js, ADR-0125)
+//   POST /unsubscribe?token=T                               turns that member's issue mail off, by the token alone: no
+//                                                           cookie, Origin or form token, since the mail provider posts it
 //   POST /api/vote   {url, vote}                            a reader's vote, by a vote token (hosted_vote.js)
 //   POST /api/vote   {source, decision}                     a reader's source decision, the same way
 //   POST /api/read   {token, view, visible_ms, clicks, layers}  a page's reading report, by a vote token in the body
@@ -123,6 +127,7 @@ import { MCP_PATH, connectCommand, handleMcp, newMcpToken } from "./hosted_mcp.j
 import { OAUTH_LIMITED_PATHS, OAUTH_RESOURCE_PATHS, OAUTH_SERVER_PATHS, handleAuthorize, limitKey, limitedAnswer } from "./hosted_oauth.js";
 import { handleRead } from "./hosted_read.js";
 import { handleVote } from "./hosted_vote.js";
+import { UNSUBSCRIBE_PATH, handleUnsubscribe } from "./hosted_unsubscribe.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
 import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
 import { MONTH } from "./ai_budget.js";
@@ -457,6 +462,7 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // the page was served, and `timeZone` being the tenant's zone for it, or none,
 // `account`, what hosted_account.js's `handleAccountLink` takes and `cancel(tenant)`, the
 // registry's `cancelDeletion`,
+// `unsubscribe(token)`, the registry's `unsubscribe`, which turns off the issue mail the token names, if any,
 // `voteToken(sessionHash)`, the token that session's pages vote with, `voteSession(token)`, the
 // live session a vote token names or null, `voteTokenExpired(token)`, whether a refused token is
 // one made here, past its lifetime, for a session still live, `recordRead(tenant, {view, visible_ms, clicks, layers})`, which raises the reading a page's view id names (hosted_read.js), `recordVote(tenant, {url, vote})`, which queues the
@@ -501,6 +507,9 @@ async function readerRoute(request, url, env, deps) {
   // its tenant's language, with its member's address; a cookie that opens nothing is as none, and is
   // neither refused nor cleared.
   if (DOCUMENT_PATHS.has(url.pathname)) return documentRequest(request, deps);
+  // The unsubscribe link of a hosted issue's mail takes its token from the query and nothing else: no
+  // cookie, no Origin, no form token, since the mail provider's server posts it (ADR-0125).
+  if (url.pathname === UNSUBSCRIBE_PATH) return handleUnsubscribe(request, { off: deps.unsubscribe });
   // The waitlist endpoint accepts cross-origin signups from the marketing site after Turnstile verification.
   if (url.pathname === WAITLIST_PATH) return handleWaitlist(request, env, deps.waitlist);
   // The vote route takes a vote token, which a page served to a session carries; no Access JWT, no
