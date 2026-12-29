@@ -736,7 +736,7 @@ class HostedReader:
         assert_no_unclaimed(records)
         assert_route_counts(records, routes, self._expected_routes())
         # One mail in all, the invitation: the runtime printed every one it was handed. No
-        # tenant's issue is mailed, since none is the issue mail's pilot (ADR-0081).
+        # tenant's issue is mailed, since the flag `issue-mail` is on for none (ADR-0126).
         assert len(SENT_MAIL.findall((self._dir / "worker.log").read_text("utf-8"))) == 1
 
         # The Access check of the operator's invite: the team's keys, once, since the Worker

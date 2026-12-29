@@ -12,9 +12,10 @@
 // binding methods), which the catch below covers.
 //
 // `context` is what the dashboard's rules match against, and it holds only what a caller passes
-// here: the tenant id, when a tenant's run starts or its reader's AI tool asks. Never an address, a subject or an IP: a rule naming one would keep reader data in
-// Cloudflare's dashboard, outside the tenant's deletion and backup (ADR-0109). A failure is logged
-// by its error's name alone, never its message or the context, which an error might echo.
+// here: the tenant id, when a tenant's run starts, its reader's AI tool asks, its issue is to be mailed,
+// or the wizard's first-issue answer tells whether a mail will come. Never an address, a subject or an IP:
+// a rule naming one would keep reader data in Cloudflare's dashboard, outside the tenant's deletion and
+// backup (ADR-0109). A failure is logged by its error's name alone, never its message or the context, which an error might echo.
 
 // grade A: the key of the flag that starts a tenant's run container with no internet of its own, its
 // article pages read through the Worker (ADR-0118). Asked per tenant as each run starts; a key the
@@ -26,6 +27,12 @@ export const RUN_NO_INTERNET_FLAG = "run-no-internet";
 // consent card (ADR-0124). Asked per tenant on /mcp's tools/list and tools/call and on the consent
 // page; a key the dashboard does not hold evaluates false, which is the endpoint and the card as they were.
 export const MCP_FORWARDING_FLAG = "mcp-forwarding-setup";
+
+// grade A: the key of the flag that decides whose hosted issues are mailed (ADR-0126). Asked per tenant
+// when a done run's issue is to be mailed (hosted_issue_mail.js) and when the wizard's first-issue answer
+// tells the quiet page whether a mail will come; a key the dashboard does not hold evaluates false, which
+// mails no one, and so does a flag that could not be read.
+export const ISSUE_MAIL_FLAG = "issue-mail";
 
 // grade A: how long a caller waits for Flagship before the flag counts as off. An evaluation
 // is one call inside Cloudflare's network and answers in a few milliseconds; a half second is far past

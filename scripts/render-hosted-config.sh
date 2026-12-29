@@ -6,8 +6,8 @@
 # a release log carries them (ADR-0087). The release's hosted job, the one path that deploys the
 # hosted Worker (ADR-0119), supplies them here from its environment's secrets, and the
 # result is a build artifact: generated, used, never committed. The owner's vars are not written
-# into it: the deploy passes CYRIS_STORE_HOSTED_OPERATOR_HOST, and the issue mail's pilot tenant
-# when it is set, with wrangler's --var, which wrangler prints as "(hidden)".
+# into it: the deploy passes CYRIS_STORE_HOSTED_OPERATOR_HOST with wrangler's --var, which wrangler
+# prints as "(hidden)".
 #
 # The Flagship app id, CYRIS_HOSTED_FLAGSHIP_APP_ID, is optional (ADR-0109): set, it turns the
 # template's commented [[flagship]] block into the binding FLAGS; unset or empty, the block stays a

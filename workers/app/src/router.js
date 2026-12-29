@@ -64,11 +64,6 @@ export const HOSTED_LANDING_HOST = "CYRIS_HOSTED_LANDING_HOST";
 // which every tenant's Messages calls then go through. Unset, they go to Anthropic (ADR-0078).
 export const HOSTED_AI_GATEWAY_ID = "CYRIS_HOSTED_AI_GATEWAY_ID";
 
-// grade B: Worker-only, the hosted Worker's (hosted_issue_mail.js); a stand-in while the issue mail
-// is tried on one tenant: the only tenant whose readers are mailed its issues, and unset, no
-// tenant's are. It goes when every tenant's readers are (ADR-0081).
-export const HOSTED_ISSUE_MAIL_PILOT_TENANT = "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT";
-
 // grade B: Worker-only, the hosted Worker's (hosted_issue_mail.js); the issue mail's sender, the one
 // address its ISSUE_MAIL binding allows, and the name it shows: the operator's identity, not the
 // sign-in mail's (ADR-0081).

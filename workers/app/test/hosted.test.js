@@ -5,7 +5,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" w
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import { ALERT_TIMEOUT_MS, OPERATOR_WEBHOOK, OPS_HOST } from "../src/hosted_alerts.js";
 import { PAGES_HOST } from "../src/hosted_article_pages.js";
-import { RUN_NO_INTERNET_FLAG } from "../src/hosted_flags.js";
+import { ISSUE_MAIL_FLAG, RUN_NO_INTERNET_FLAG } from "../src/hosted_flags.js";
 import { MODEL_HOST } from "../src/hosted_model.js";
 import { SPEND_HOST } from "../src/hosted_spend.js";
 import { REPORTED, RUN, START_RETRY, TOLD, TenantContainer, hostedContainerEnv } from "../src/hosted_container.js";
@@ -15,7 +15,8 @@ import { backupHours } from "../src/hosted_backup.js";
 import { seedSchedule, seedSettings, seedTenant, spreadHour, tenantReport } from "../src/hosted_seed.js";
 import { DISPATCH_EVERY_MS, MAX_WAITING_STARTS, RUN_LEASE_MS } from "../src/run_queue.js";
 import { DB_HOST } from "../src/tenant_db.js";
-import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
+import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME } from "../src/router.js";
+import { flagBinding } from "./flag_binding.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace } from "./sql_storage.js";
@@ -214,14 +215,13 @@ describe("a hosted tenant's run container", () => {
     expect(ownHosts({ CYRIS_STORE_HOSTED_READER_HOST: "app.cyris.example" })).toEqual(["app.cyris.example"]);
   });
 
-  it("never hands a container what the Worker mails an issue with: the binding, the sender or the pilot", () => {
+  it("never hands a container what the Worker mails an issue with: the binding or the sender", () => {
     const mail = {
       MAIL: { send: async () => {} },
       ISSUE_MAIL: { send: async () => {} },
       CYRIS_HOSTED_MAIL_FROM: "signin@mail.cyris.example",
       [HOSTED_ISSUE_MAIL_FROM]: "digest@cyris.example",
       [HOSTED_ISSUE_MAIL_FROM_NAME]: "Cyris Digest",
-      [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha",
     };
     const env = hostedContainerEnv({ ...EVERY_BINDING, ...mail }, "alpha", ["reader@mail.example"]);
 
@@ -780,7 +780,7 @@ describe("a queued run's end reaches the operator once, from the run queue or th
       const states = [];
       env.TENANT_DB = namespace();
       env[HOSTED_ISSUE_MAIL_FROM] = "digest@cyris.example";
-      env[HOSTED_ISSUE_MAIL_PILOT_TENANT] = "alpha";
+      env.FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: ["alpha"] });
       // What the mail binding saw of the queue as it sent: the run already recorded as done.
       env.ISSUE_MAIL = { send: async (message) => states.push([message.to, registry.runs("alpha")[0].state]) };
       await registry.invite("alpha", "reader@mail.example");
@@ -809,7 +809,7 @@ describe("a queued run's end reaches the operator once, from the run queue or th
     const sent = [];
     env.TENANT_DB = namespace();
     env[HOSTED_ISSUE_MAIL_FROM] = "digest@cyris.example";
-    env[HOSTED_ISSUE_MAIL_PILOT_TENANT] = "alpha";
+    env.FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: ["alpha"] });
     env.ISSUE_MAIL = { send: async (message) => sent.push(message.subject) };
     await registry.invite("alpha", "reader@mail.example");
     const db = env.TENANT_DB.getByName("alpha");
