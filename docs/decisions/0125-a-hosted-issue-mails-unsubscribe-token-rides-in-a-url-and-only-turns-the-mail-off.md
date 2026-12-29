@@ -6,6 +6,12 @@ decision-makers: "the owner"
 
 # A hosted issue mail's unsubscribe token rides in a URL, and it can only turn that mail off
 
+> Amended by [ADR-0126](0126-the-issue-mails-audience-is-a-flagship-flag-and-may-reach-the-closed-beta.md)
+> (accepted, 2026-12-29): the stand-in below, "only the pilot tenant is mailed", is replaced by the
+> Flagship flag `issue-mail`, by tenant id, and the mail may reach the hosted closed beta's current
+> readers, once the privacy policy says each issue is mailed. A reader still cannot turn the mail back
+> on themselves. The rest still stands.
+
 ## Context and Problem Statement
 
 [ADR-0081](0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md) mails each hosted issue to its

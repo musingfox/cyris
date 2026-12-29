@@ -7,7 +7,7 @@
 # there would make every production deploy warn that none was named. This file
 # is deployed only by the release workflow's approved `hosted` job
 # (docs/hosted-tenants.md, ADR-0119), never as it is: it is a template whose owner values, the
-# operator host, the issue mail's pilot tenant and the two buckets, are placeholders under
+# operator host and the two buckets, are placeholders under
 # example.com, and each deploy renders wrangler.hosted.deploy.toml from it (ADR-0087). It shares no name,
 # class, binding, container application or migration with wrangler.toml, which
 # tests/test_hosted_config.py holds. It sits at the repo root for the reason
@@ -78,13 +78,6 @@ CYRIS_HOSTED_AI_GATEWAY_ID = "cyris-hosted"
 # This Worker's own script name, grade B (workers/app/src/router.js): the dashboard filters Cloudflare's
 # analytics by it for the traffic panel (ADR-0082). The same as `name` above.
 CYRIS_HOSTED_WORKER_NAME = "cyris-hosted"
-# The one tenant whose readers are mailed each issue its run makes, grade B (workers/app/src/router.js):
-# a stand-in while the issue mail is tried on the operator's own tenant, which goes when every
-# tenant's readers are mailed. Unset, no tenant's are (ADR-0081). It is never set here: the deploy
-# passes it with --var when CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT is set, a secret of the production
-# environment in the release workflow, the one path that deploys this Worker
-# (docs/hosted-tenants.md, "The issue mail"; ADR-0087, ADR-0119).
-# CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = "example-tenant"
 # The issue mail's sender and its display name, grade B (workers/app/src/router.js): the operator's
 # address on a domain onboarded to Email Sending, the one the ISSUE_MAIL binding below allows, which
 # tests/test_hosted_config.py holds equal (ADR-0081).

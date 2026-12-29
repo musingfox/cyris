@@ -384,7 +384,7 @@ const hosted = {
           tenant,
           registryRow: () => registry().tenant(tenant),
           runs: () => registry().runs(tenant),
-          mail: receivesIssueMail(env, tenant),
+          mail: () => receivesIssueMail(env, tenant),
           voteToken,
           formToken,
           pending: session?.status === PENDING_DELETION,

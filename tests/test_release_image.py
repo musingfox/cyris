@@ -303,14 +303,13 @@ def test_release_workflow_deploys_the_hosted_worker_only_when_ticked_and_current
 
 HOSTED_OWNER_VALUES = (
     "CYRIS_STORE_HOSTED_OPERATOR_HOST",
-    "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT",
     "CYRIS_HOSTED_BACKUP_BUCKET",
     "CYRIS_HOSTED_READING_BUCKET",
     "CYRIS_HOSTED_FLAGSHIP_APP_ID",
 )
-# Owner values the deploy may lack: the pilot tenant mails no one (ADR-0081), and without the
-# Flagship app id the deploy renders no binding and every flag is off (ADR-0109).
-HOSTED_OPTIONAL_VALUES = ("CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT", "CYRIS_HOSTED_FLAGSHIP_APP_ID")
+# Owner values the deploy may lack: without the Flagship app id the deploy renders no binding and
+# every flag is off, the issue mail's included (ADR-0109, ADR-0126).
+HOSTED_OPTIONAL_VALUES = ("CYRIS_HOSTED_FLAGSHIP_APP_ID",)
 
 
 def test_the_hosted_job_reads_the_owners_values_as_secrets_and_deploys_the_rendered_file() -> None:
@@ -333,7 +332,6 @@ def test_the_hosted_job_reads_the_owners_values_as_secrets_and_deploys_the_rende
         "--config wrangler.hosted.deploy.toml",
         "--env-file /dev/null",
         '--var "CYRIS_STORE_HOSTED_OPERATOR_HOST:$CYRIS_STORE_HOSTED_OPERATOR_HOST"',
-        '--var "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT:$CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT"',
         "--tag",
         "--message",
     ):

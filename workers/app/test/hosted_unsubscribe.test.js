@@ -12,7 +12,9 @@ import { READER_HOST } from "../src/hosted_hosts.js";
 import { sendIssueMail, withUnsubscribeLine } from "../src/hosted_issue_mail.js";
 import { handleUnsubscribe } from "../src/hosted_unsubscribe.js";
 import { SESSION_COOKIE } from "../src/hosted_session.js";
-import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
+import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME } from "../src/router.js";
+import { ISSUE_MAIL_FLAG } from "../src/hosted_flags.js";
+import { flagBinding } from "./flag_binding.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
@@ -75,7 +77,7 @@ beforeEach(() => {
     ISSUE_MAIL: mail,
     [HOSTED_ISSUE_MAIL_FROM]: "digest@cyris.example",
     [HOSTED_ISSUE_MAIL_FROM_NAME]: "Cyris Digest",
-    [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha",
+    FLAGS: flagBinding({ [ISSUE_MAIL_FLAG]: ["alpha"] }),
     [READER_HOST]: HOST,
     CYRIS_STORE_HOSTED_OPERATOR_HOST: OPERATOR_HOST,
   });
@@ -112,7 +114,7 @@ const unsubscribeUrl = (message) => /^<(.+)>$/.exec(message.headers["List-Unsubs
 const pathOf = (url) => url.replace(`https://${HOST}`, "");
 const tokenOf = (url) => new URL(url).searchParams.get("token");
 
-// Sends the first issue, which only the pilot's tenant gets, and answers the URL ana's copy carries.
+// Sends the first issue, which only a tenant the flag is on for gets, and answers the URL ana's copy carries.
 async function firstUrl() {
   await sendIssueMail(env, "alpha", ISSUES[0]);
   return unsubscribeUrl(mail.sent.find((message) => message.to === ANA));

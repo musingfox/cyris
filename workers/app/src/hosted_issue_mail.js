@@ -22,13 +22,16 @@
 // off (`claimed`). Only an issue whose every send failed is mailed by a later run; nothing retries
 // it by itself. An issue mailed before the record existed has none, so a rerun mails it once more.
 //
-// Stand-ins while it is tried on one tenant, each named in the ADR: only the tenant
-// HOSTED_ISSUE_MAIL_PILOT_TENANT names is mailed; and a reader cannot turn the mail back on by
-// themselves: the operator does, by revoking the address and inviting it again, which makes a new
-// members row with the mail on (docs/hosted-tenants.md).
+// Whose issues are mailed is the Flagship flag `issue-mail` for the tenant's id (ADR-0126), so the
+// operator changes it with no deploy; a flag that cannot be read, or a Worker with no binding, mails no
+// one, and nothing retries an issue it was unread for. Stand-ins that stay for the closed beta, each
+// named in ADR-0125 and ADR-0126: a reader cannot turn the mail back on by themselves: the operator
+// does, by revoking the address and inviting it again, which makes a new members row with the mail on
+// (docs/hosted-tenants.md); a failed send is not retried, and no cap or alert bounds the sends.
 
 import LEGAL from "./hosted_legal.json";
-import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "./router.js";
+import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME } from "./router.js";
+import { ISSUE_MAIL_FLAG, flagOn } from "./hosted_flags.js";
 import { READER_HOST } from "./hosted_hosts.js";
 import { UNSUBSCRIBE_PATH } from "./hosted_unsubscribe.js";
 import { CATALOGS, translator } from "./hosted_settings.js";
@@ -77,20 +80,22 @@ export function withUnsubscribeLine({ text, html }, label, url) {
 
 // Whether `tenant`'s issues are mailed: what sendIssueMail checks first, and what the wizard's
 // first-issue route tells its quiet page (hosted_onboarding.js), so the page promises a mail only
-// to a tenant that gets one. Only the pilot's tenant, while the pilot lasts.
-export const receivesIssueMail = (env, tenant) => Boolean(tenant) && env[HOSTED_ISSUE_MAIL_PILOT_TENANT] === tenant;
+// to a tenant that gets one. The answer of the flag `issue-mail` for the tenant's id, which is the
+// context's only content; false for no tenant, without asking. Like flagOn it fails closed and never
+// throws: an unread flag is not mailed (ADR-0126).
+export const receivesIssueMail = async (env, tenant) => Boolean(tenant) && (await flagOn(env, ISSUE_MAIL_FLAG, { tenantId: tenant }));
 
 // Mails `tenant`'s issue `{ date, period }`, a run the registry recorded as done, to each of its
 // members, one message an address. Answers what it logs, `{ outcome, ... }`: `sent`, `skipped`
 // with why (`no_sender`, `no_reader_host`, `no_mail_body`, `no_reader`, `reader_off`, `already_mailed`), or `failed` with each
-// send's error code. Nothing for a tenant the pilot does not name. The claim comes after the mail
+// send's error code. Nothing for a tenant the flag is not on for. The claim comes after the mail
 // and a reader are found and before the first send, so the skips before it, `reader_off` included,
 // leave no record. `reader_off` is every member having turned the mail off.
 // Never throws, and logs one line, which names the tenant and the issue and no address: an error's
 // message or code can quote one, so only a code shaped like one is kept, and `other` stands for
 // the rest.
 export async function sendIssueMail(env, tenant, { date, period }, { now = Date.now } = {}) {
-  if (!receivesIssueMail(env, tenant)) return null;
+  if (!(await receivesIssueMail(env, tenant))) return null;
   const report = (result) => {
     console.log("issue mail", { tenant, date, period, ...result });
     return result;

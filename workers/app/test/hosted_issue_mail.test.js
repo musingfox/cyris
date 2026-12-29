@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import LEGAL from "../src/hosted_legal.json" with { type: "json" };
-import { ISSUE_MAIL_SQL, sendIssueMail } from "../src/hosted_issue_mail.js";
-import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
+import { ISSUE_MAIL_SQL, receivesIssueMail, sendIssueMail } from "../src/hosted_issue_mail.js";
+import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME } from "../src/router.js";
+import { FLAG_TIMEOUT_MS, ISSUE_MAIL_FLAG } from "../src/hosted_flags.js";
 import { REGISTRY_NAME } from "../src/tenant_registry.js";
 import { READER_HOST } from "../src/hosted_hosts.js";
+import { flagBinding } from "./flag_binding.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
 const READER = "reader@reader.example";
@@ -27,7 +29,7 @@ function mailBinding(refusal = null) {
   };
 }
 
-// The hosted Worker's env for tenant `alpha`, the one the pilot names, with `readers` invited to it,
+// The hosted Worker's env for tenant `alpha`, the one the flag `issue-mail` is on for, with `readers` invited to it,
 // and its database holding the schemas and, unless `row` is null, the issue's mail.
 async function hosted({ readers = [READER], row = MAIL_ROW, mail = mailBinding() } = {}) {
   const env = {
@@ -35,7 +37,7 @@ async function hosted({ readers = [READER], row = MAIL_ROW, mail = mailBinding()
     ISSUE_MAIL: mail,
     [HOSTED_ISSUE_MAIL_FROM]: SENDER.email,
     [HOSTED_ISSUE_MAIL_FROM_NAME]: SENDER.name,
-    [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha",
+    FLAGS: flagBinding({ [ISSUE_MAIL_FLAG]: ["alpha"] }),
     [READER_HOST]: "app.cyris.example",
   };
   env.REGISTRY = registryNamespace(env);
@@ -68,7 +70,10 @@ const logged = () =>
     .map(([, fields]) => fields);
 
 describe("a hosted issue's mail, sent by the hosted Worker once its run is done", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("sends the issue's stored mail unchanged to each member, from the Worker's sender and reply address", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
@@ -129,17 +134,101 @@ describe("a hosted issue's mail, sent by the hosted Worker once its run is done"
     expect(mail.sent).toEqual([]);
   });
 
-  it("mails no tenant the pilot does not name, and reads nothing of it", async () => {
+  it("mails the tenant the flag is on for and not another, which it reads nothing of and claims nothing for", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const { env, mail } = await hosted();
+    const { env, mail, registry } = await hosted();
+    registry.register("bravo");
     const gets = env.TENANT_DB.gets.length;
 
-    expect(await sendIssueMail({ ...env, [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "bravo" }, "alpha", ISSUE)).toBeNull();
-    expect(await sendIssueMail({ ...env, [HOSTED_ISSUE_MAIL_PILOT_TENANT]: undefined }, "alpha", ISSUE)).toBeNull();
+    expect(await sendIssueMail(env, "bravo", ISSUE)).toBeNull();
 
     expect(mail.sent).toEqual([]);
     expect(env.TENANT_DB.gets.length).toBe(gets);
+    expect(registry.ctx.storage.sql.exec("SELECT * FROM issue_mails").toArray()).toEqual([]);
     expect(logged()).toEqual([]);
+    expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "sent" });
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("mails a tenant's next issue once the flag is turned on for it, with the same env and no deploy", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { env, mail, registry } = await hosted();
+    registry.register("bravo");
+    registry.ctx.storage.sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", "bea@reader.example", "bravo", "2026-12-01T00:00:00+00:00");
+    const bravo = env.TENANT_DB.getByName("bravo");
+    bravo.query(SCHEMA_SQL);
+    bravo.query(HOSTED_SCHEMA_SQL);
+    bravo.query("INSERT INTO digest_mails (date, period, subject, text, html) VALUES (?, ?, ?, ?, ?)", [ISSUE.date, ISSUE.period, "B", "t", "<p>h</p>"]);
+
+    expect(await sendIssueMail(env, "bravo", ISSUE)).toBeNull();
+    env.FLAGS.turnOn(ISSUE_MAIL_FLAG, "bravo");
+    expect(await sendIssueMail(env, "bravo", ISSUE)).toMatchObject({ outcome: "sent", sent: 1 });
+
+    expect(mail.sent.map(({ to, subject }) => [to, subject])).toEqual([["bea@reader.example", "B"]]);
+  });
+
+  describe("fails closed: an issue whose flag could not be read is not mailed, and nothing retries it", () => {
+    const rows = (registry) => registry.ctx.storage.sql.exec("SELECT * FROM issue_mails").toArray();
+    const unreadable = {
+      "no FLAGS binding": () => undefined,
+      "a flag the app does not hold": () => flagBinding({ other: ["alpha"] }),
+      "a binding that throws": () => ({ getBooleanValue: () => { throw new Error("flagship down"); } }),
+      "a binding that rejects": () => ({ getBooleanValue: () => Promise.reject(new Error("flagship down")) }),
+    };
+
+    for (const [name, binding] of Object.entries(unreadable)) {
+      it(`mails nothing, claims nothing and does not throw for ${name}`, async () => {
+        vi.spyOn(console, "log").mockImplementation(() => {});
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const { env, mail, registry } = await hosted();
+
+        const outcome = await sendIssueMail({ ...env, FLAGS: binding() }, "alpha", ISSUE);
+
+        expect(outcome).toBeNull();
+        expect(mail.sent).toEqual([]);
+        expect(rows(registry)).toEqual([]);
+        expect(logged()).toEqual([]);
+      });
+    }
+
+    it("mails nothing, claims nothing and does not throw for a binding that never answers within FLAG_TIMEOUT_MS", async () => {
+      vi.useFakeTimers();
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const { env, mail, registry } = await hosted();
+      const FLAGS = { getBooleanValue: () => new Promise(() => {}) };
+
+      const sending = sendIssueMail({ ...env, FLAGS }, "alpha", ISSUE);
+      await vi.advanceTimersByTimeAsync(FLAG_TIMEOUT_MS);
+
+      expect(await sending).toBeNull();
+      expect(mail.sent).toEqual([]);
+      expect(rows(registry)).toEqual([]);
+      expect(logged()).toEqual([]);
+    });
+  });
+
+  describe("receivesIssueMail", () => {
+    it("asks the binding for the key `issue-mail` with a context of exactly the tenant id", async () => {
+      const FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: ["alpha"] });
+
+      expect(ISSUE_MAIL_FLAG).toBe("issue-mail");
+      expect(await receivesIssueMail({ FLAGS }, "alpha")).toBe(true);
+      expect(await receivesIssueMail({ FLAGS }, "bravo")).toBe(false);
+
+      expect(FLAGS.asked).toEqual([
+        { key: "issue-mail", fallback: false, context: { tenantId: "alpha" } },
+        { key: "issue-mail", fallback: false, context: { tenantId: "bravo" } },
+      ]);
+    });
+
+    it("is false for no tenant without asking the flag", async () => {
+      const FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: ["alpha"] });
+
+      for (const tenant of [undefined, null, ""]) expect(await receivesIssueMail({ FLAGS }, tenant)).toBe(false);
+
+      expect(FLAGS.getBooleanValue).not.toHaveBeenCalled();
+    });
   });
 
   it("logs one line with the send's time and the mail's size, and no address, even from a refusal that quotes one", async () => {

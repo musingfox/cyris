@@ -128,15 +128,14 @@ def test_the_hosted_worker_is_reached_only_on_its_two_custom_domains() -> None:
 
 
 # The placeholders wrangler.hosted.toml holds where the owner's values were (ADR-0087), which
-# scripts/render-hosted-config.sh replaces at deploy. The issue mail's pilot tenant has none: it is
-# only ever passed with --var.
+# scripts/render-hosted-config.sh replaces at deploy. The issue mail's audience is a flag, not a
+# var, so it has none (ADR-0126).
 PLACEHOLDERS = {
     "operator": "operator.example.com",
     "backup": "example-hosted-backup",
     "reading": "example-hosted-reading",
 }
 OPERATOR_VAR = "CYRIS_STORE_HOSTED_OPERATOR_HOST"
-PILOT_VAR = "CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT"
 FLAGSHIP_VAR = "CYRIS_HOSTED_FLAGSHIP_APP_ID"
 
 
@@ -146,7 +145,6 @@ def assert_hosted_template(text: str) -> None:
     operator_routes = [r["pattern"] for r in config["routes"][1:]]
     assert operator_routes == [PLACEHOLDERS["operator"]], f"operator route {operator_routes}"
     assert config["vars"].get(OPERATOR_VAR) == PLACEHOLDERS["operator"], OPERATOR_VAR
-    assert PILOT_VAR not in config["vars"], PILOT_VAR
     # The Flagship app id is optional (ADR-0109): the tracked file carries no binding, only the
     # comment the render turns into one.
     assert "flagship" not in config, "flagship binding"
@@ -167,7 +165,6 @@ def test_the_hosted_file_holds_placeholders_for_the_owners_values() -> None:
     [
         ('pattern = "operator.example.com"', 'pattern = "ops.owner.test"'),
         ('OPERATOR_HOST = "operator.example.com"', 'OPERATOR_HOST = "ops.owner.test"'),
-        (f'# {PILOT_VAR} = "example-tenant"', f'{PILOT_VAR} = "tenant1"'),
         ('"example-hosted-backup"', '"owner-backup"'),
         ('"example-hosted-reading"', '"owner-reading"'),
         ('# app_id = "example-flagship-app-id"', 'app_id = "owner-flag-app"'),
@@ -975,19 +972,20 @@ def test_the_flagship_binding_is_read_by_one_module_and_its_app_id_is_an_owner_v
     assert "hosted_flags" not in _js("index.js")
 
 
-def test_the_issue_mail_pilot_is_a_grade_b_var_no_secret_or_container_carries() -> None:
-    """One name from the hosted file, where it stays commented out until the operator tries the
-    issue mail, to the Worker that mails it (ADR-0081): a stand-in no run container is told."""
-    router = _js("router.js").splitlines()
-    [at] = [i for i, line in enumerate(router) if '"CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT"' in line]
-    hosted = (ROOT / "wrangler.hosted.toml").read_text(encoding="utf-8")
-
-    assert router[at].startswith("export const HOSTED_ISSUE_MAIL_PILOT_TENANT = ")
-    assert any(line.startswith("// grade B:") for line in router[at - 4 : at])
+def test_the_issue_mails_audience_comes_from_the_flag_and_no_container_is_handed_the_mail() -> None:
+    """Whose issues are mailed is the Flagship flag `issue-mail` for the tenant's id, asked by the
+    Worker that mails it (ADR-0126): no var or secret names an audience, and no run container is
+    told anything about the issue mail."""
+    flags = _js("hosted_flags.js")
+    issue_mail = _js("hosted_issue_mail.js")
     hosted_sh = (ROOT / "scripts/hosted.sh").read_text("utf-8")
-    assert re.search(r"^# CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT = ", hosted, re.M)
-    assert "env[HOSTED_ISSUE_MAIL_PILOT_TENANT]" in _js("hosted_issue_mail.js")
-    # hosted.sh passes it to the deploy with --var (ADR-0087), never as a secret.
+
+    assert re.search(r'^export const ISSUE_MAIL_FLAG = "issue-mail";$', flags, re.M)
+    above = flags.split("export const ISSUE_MAIL_FLAG")[0].splitlines()
+    assert any(line.startswith("// grade A:") for line in above[-6:])
+    assert "flagOn(env, ISSUE_MAIL_FLAG, { tenantId: tenant })" in issue_mail
+    assert "await receivesIssueMail(env, tenant)" in issue_mail
+    # No var, secret or deploy step names a tenant to mail.
     assert not re.search(r"put_(secret|unless_kept) CYRIS_HOSTED_ISSUE_MAIL", hosted_sh)
     assert "ISSUE_MAIL" not in _handed()
 

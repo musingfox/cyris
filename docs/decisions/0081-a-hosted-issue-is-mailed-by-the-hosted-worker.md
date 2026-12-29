@@ -6,6 +6,12 @@ decision-makers: "the owner"
 
 # A hosted issue is mailed to its readers by the hosted Worker, from a mail the run lays out
 
+> Amended by [ADR-0126](0126-the-issue-mails-audience-is-a-flagship-flag-and-may-reach-the-closed-beta.md)
+> (accepted, 2026-12-29): the first-milestone stand-in of one pilot tenant, named by a var, is replaced
+> by the Flagship flag `issue-mail`, by tenant id, failing closed; and the bullet "No reader beyond
+> the owner is mailed before Cloudflare answers in writing" is relaxed, for the hosted closed beta's
+> current readers alone, once the privacy policy says each issue is mailed. The rest still stands.
+
 > Amended by [ADR-0125](0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)
 > (proposed, 2026-12-29): the first-milestone stand-in of a mail with no unsubscribe line and no
 > `List-Unsubscribe` header is replaced: each mail carries a one-click unsubscribe link, and a reader

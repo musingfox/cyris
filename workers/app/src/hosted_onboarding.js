@@ -192,7 +192,8 @@ async function tenantState(t, db, key) {
 // the reader's start whose run is not queued yet (TenantDb.startFirstIssue), or why it never was. A
 // page opened anew knows a run by the last two, since `digest_runs` gets a row only at a run's end,
 // and none from a run whose container never came up. `mail`, whether the tenant's issues are mailed
-// (receivesIssueMail), is all the quiet page goes by before it says an email will tell of the issue.
+// (receivesIssueMail, the flag `issue-mail`, ADR-0126), is all the quiet page goes by before it says an
+// email will tell of the issue. It is asked here alone, so no other onboarding request asks Flagship.
 async function firstIssue(t, db, row, runs, now, mail) {
   const held = scheduleNow(row, now);
   if (!held) return refused(t("onboarding_api.no_schedule"), 409);
@@ -225,7 +226,7 @@ async function firstIssue(t, db, row, runs, now, mail) {
     unpublished: state.unpublished,
     queue: last,
     start: start && { live: start.live, at: new Date(start.at).toISOString(), error: start.live ? null : (START_REFUSALS[start.code] ?? START_REFUSALS.late)(t) },
-    mail,
+    mail: (await mail()) === true,
   });
 }
 
@@ -272,14 +273,15 @@ async function startFirstIssue(t, request, { db, tenant, row, runs, ownHosts, no
 
 // `deps`: `path`, the wizard's page or one of its routes; `db`, the session's tenant's object
 // (TenantDb), and `tenant`, its id; `registryRow()`, its registry row, whose schedule the
-// first issue is dated by; `runs()`, the registry's runs of the tenant, newest first; `mail`,
-// whether its issues are mailed (hosted_issue_mail.js receivesIssueMail); `formToken`, the
+// first issue is dated by; `runs()`, the registry's runs of the tenant, newest first; `mail()`,
+// whether its issues are mailed (hosted_issue_mail.js receivesIssueMail), asked by the first-issue route
+// alone, and false when none is given; `formToken`, the
 // session's form token, which every write must send back; `voteToken()`, the session's vote
 // token for the page, or none; `pending`, whether the tenant's deletion is
 // pending; `ownHosts`, this Worker's host names, which no feed may name; and `now()`.
 export async function handleOnboarding(
   request,
-  { path, db, tenant, registryRow, runs, mail = false, formToken = null, voteToken = null, pending = false, ownHosts = [], now = () => new Date() },
+  { path, db, tenant, registryRow, runs, mail = async () => false, formToken = null, voteToken = null, pending = false, ownHosts = [], now = () => new Date() },
 ) {
   const method = request.method === "HEAD" ? "GET" : request.method;
   const allowed = path === ONBOARDING_PAGE ? "GET" : ROUTES[path];

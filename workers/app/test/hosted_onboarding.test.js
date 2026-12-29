@@ -12,16 +12,17 @@ import worker from "../src/hosted.js";
 import { firstIssueKey } from "../src/first_issue_key.js";
 import { sendIssueMail } from "../src/hosted_issue_mail.js";
 import { CHECK_DEADLINE_MS } from "../src/hosted_feed_check.js";
-import { ONBOARDING_PAGE } from "../src/hosted_onboarding.js";
+import { ONBOARDING_PAGE, handleOnboarding } from "../src/hosted_onboarding.js";
 import { refusalText, translator } from "../src/hosted_settings.js";
 import { returnTo } from "../src/hosted_login.js";
-import { HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
+import { ISSUE_MAIL_FLAG } from "../src/hosted_flags.js";
+import { flagBinding } from "./flag_binding.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { ATOM_FEED, answer, fakeTimers, feedServer, hang, htmlPage, pastDeadline } from "./feed_server.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
-import { START_LIMIT_MS } from "../src/tenant_db.js";
+import { START_LIMIT_MS, tenantDb as tenantDbOf } from "../src/tenant_db.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, drainAlarms, namespace, registryNamespace, tenantDb } from "./sql_storage.js";
 
 // The onboarding wizard on the hosted Worker (ADR-0064): an address the operator invited with no
@@ -363,16 +364,55 @@ describe("the wizard's first-issue step", () => {
     await tenantRegistry(env).setSchedule(tenant, { times: ["15:00"], timeZone: "Asia/Taipei" });
     const told = [];
     const sent = [];
-    for (const pilot of [tenant, "another-tenant", undefined]) {
-      if (pilot === undefined) delete env[HOSTED_ISSUE_MAIL_PILOT_TENANT];
-      else env[HOSTED_ISSUE_MAIL_PILOT_TENANT] = pilot;
+    for (const audience of [[tenant], ["another-tenant"], []]) {
+      env.FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: audience });
       told.push((await json(await call("/api/onboarding/first-issue", { session }))).body.mail);
       // With no sender bound, a mailed tenant's send is skipped and answered, and any other's is not.
       sent.push((await sendIssueMail(env, tenant, { date: "2026-12-01", period: "morning" })) !== null);
     }
+    // No binding, and a binding that cannot answer, mail no one.
+    for (const FLAGS of [undefined, { getBooleanValue: async () => { throw new Error("flagship down"); } }]) {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      env.FLAGS = FLAGS;
+      told.push((await json(await call("/api/onboarding/first-issue", { session }))).body.mail);
+      sent.push((await sendIssueMail(env, tenant, { date: "2026-12-01", period: "morning" })) !== null);
+    }
 
-    expect(told).toEqual([true, false, false]);
+    expect(told).toEqual([true, false, false, false, false]);
     expect(sent).toEqual(told);
+  });
+
+  it("answers `mail` false when the wizard is handed no function for it", async () => {
+    const { tenant } = await newReader();
+    await tenantRegistry(env).setSchedule(tenant, { times: ["15:00"], timeZone: "Asia/Taipei" });
+    const request = new Request(`${ORIGIN}/api/onboarding/first-issue`);
+
+    const answer = await handleOnboarding(request, {
+      path: "/api/onboarding/first-issue",
+      db: tenantDbOf(env, tenant),
+      tenant,
+      registryRow: () => tenantRegistry(env).tenant(tenant),
+      runs: () => tenantRegistry(env).runs(tenant),
+    });
+
+    expect(answer.status).toBe(200);
+    expect((await answer.json()).mail).toBe(false);
+  });
+
+  it("asks the flag `issue-mail` for the first-issue answer alone, and for no other onboarding request", async () => {
+    const { session, tenant } = await newReader();
+    await tenantRegistry(env).setSchedule(tenant, { times: ["15:00"], timeZone: "Asia/Taipei" });
+    env.FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: [tenant] });
+    const issueMail = () => env.FLAGS.asked.filter(({ key }) => key === ISSUE_MAIL_FLAG);
+
+    for (const path of [ONBOARDING_PAGE, "/api/onboarding/headlines", "/api/onboarding/feeds"]) {
+      expect((await call(path, { session })).status, path).toBe(200);
+    }
+    expect((await call("/api/onboarding/first-issue", { method: "POST", session })).status).toBe(405);
+    expect(issueMail()).toEqual([]);
+
+    expect((await call("/api/onboarding/first-issue", { session })).status).toBe(200);
+    expect(issueMail()).toEqual([{ key: "issue-mail", fallback: false, context: { tenantId: tenant } }]);
   });
 
   it("tells a reader of a failed run a catalog line, and logs nothing on a read (ADR-0035)", async () => {
