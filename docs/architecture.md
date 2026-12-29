@@ -159,7 +159,7 @@ has read past its stamp. **There is no ack**, so a crashed digest reads the wind
 ([ADR-0001](decisions/0001-rss-arrives-through-an-hourly-buffer.md)). The poll's rules are
 `workers/rss/src/buffer.js`, and which links are buffered is `isWebUrl` in
 `workers/rss/src/parse.js`, which `RssSource` mirrors (`is_web_url`). Each poll also records every
-feed's outcome in `feed_health`, after the articles and never at their expense. `RssSource` (direct
+feed's outcome in `feed_health` (a body that is no feed fails its poll in both parsers), after the articles and never at their expense. `RssSource` (direct
 polling) remains the no-Worker fallback and is correct only for slow feeds.
 
 The onboarding wizard's vote cards (`bootstrap.build_onboarding_articles`) read this edge too,
@@ -326,7 +326,8 @@ by then keeps its feed text, and the run summary counts them as `article_pages_g
 **Topic tracking** (`service_layer/tracking.py`) lists, in the issue's Tracking section, the
 candidate titles within each tracked topic's threshold, with no LLM call. A topic set for another
 embedding model than the run's is skipped, never judged, and its hits live only in the issue's
-`DigestContent`.
+`DigestContent`. A candidate whose vector differs in length from the commonest one is left out
+with a warning, and a topic whose description does, a second skip reason, is skipped alone.
 
 **The filter assigns the topics** (`service_layer/filtering.py`, `domain/topics.py`, ADR-0023).
 Every article the run keeps goes through the filter's batches, and each prompt numbers the topics
@@ -372,8 +373,9 @@ line was written.
 A reply that will not parse raises `UnusableReplyError` from `complete_json`
 (`service_layer/ports.py`) for every step that reads JSON, and the error names the cause. An
 empty or malformed reply is asked for again, three calls at most. One the provider reports as cut
-off at the output limit or as refused is not, since the same prompt gives the same result; the
-Anthropic adapter is the one that reports either. Only after that does a step fall back.
+off at the output limit or as refused is not, since the same prompt gives the same result. Every
+adapter reports a cut-off reply (a Workers AI reply in the flat `response` shape carries no
+finish reason and reports none); only the Anthropic adapter reports a refusal. Only after that does a step fall back.
 
 **The vote order** (`[digest] rank_by_preference`) scores each item as its topic, from the topic's
 own decayed votes and its entity tags' (`domain/topic_rank.py`, `service_layer/topic_order.py`,
@@ -417,7 +419,11 @@ run, which is what turns a click into a `triaged_at` stamp; a local install appl
 it is cast ([ADR-0044](decisions/0044-a-local-install-takes-votes.md)). The promote Worker refuses a
 vote whose `url` is not an http, https or `newsletter:` URL, and a sync that still finds an entry it
 cannot read applies the rest, logs why and acknowledges that entry by its `url`
-(`sync_promotions`), so one bad entry cannot stop later votes. A vote on a grouped item
+(`sync_promotions`), so one bad entry cannot stop later votes. Each vote is its own KV key
+(`promote:<sha256(url)>:<ts>-<random>`), the list returns it as `key`, and the ack names the
+keys it consumed (`{urls, keys}`, an unreadable entry with a `url` included), so a vote cast
+while a sync ran stays queued for the next one; an older client sends `urls` only and the Worker
+then deletes everything under each url. A vote on a grouped item
 posts once for every URL in the group, so rows stamped at one instant may be one judgment.
 **`record_votes` writes each verdict and its stamp in one statement**, because a run landing
 between a verdict and its stamp would replace the verdict, and the stamp would then freeze the
@@ -775,6 +781,7 @@ Worker) and by `GET /api/settings`, and marked on a hosted tenant's page as `dat
 `cyris sources push` replaces the `sources` table with the file, except the reader's decisions: a
 row that holds a newsletter source's review stays
 ([ADR-0050](decisions/0050-mail-from-an-unknown-sender-becomes-a-source-the-reader-keeps-or-stops.md)).
+A file that names two sources alike is refused before D1 is touched; the config loader still accepts it.
 
 ### The schedule and its catch-up
 <!-- covers: workers/app/src/schedule.js, src/cyris/service_layer/schedule.py, workers/app/test/schedule_cases.json, wrangler.toml -->

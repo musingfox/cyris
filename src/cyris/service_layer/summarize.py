@@ -42,6 +42,68 @@ def _group_by_tags(articles: list[Article]) -> dict[str, list[Article]]:
     return dict(groups)
 
 
+def _parse_sections(
+    data: dict,
+    tag: str,
+    group_articles: list[Article],
+    article_scores: dict[str, float] | None,
+    usage: UsageStats | None,
+) -> list[DigestSection]:
+    """The thematic sections in one tag's reply; raises if any section is malformed."""
+    parsed: list[DigestSection] = []
+    for section_data in data.get("sections", []):
+        # Ids are group-positional indexes; what identifies an article (source,
+        # url, ref_urls) comes from the local article, never the LLM echo. The
+        # title shown is the model's translation when it gave one.
+        raw_ids = section_data.get("article_ids") or [
+            ref.get("id") for ref in section_data.get("articles", [])
+        ]
+        own_summaries = section_data.get("summaries")
+        if not isinstance(own_summaries, dict):
+            own_summaries = {}
+        items = []
+        for raw_id in raw_ids:
+            try:
+                index = int(raw_id)
+            except (TypeError, ValueError):
+                index = -1
+            if not 0 <= index < len(group_articles):
+                logger.warning("Summarize returned unknown article id %r for tag '%s'", raw_id, tag)
+                continue
+            article = group_articles[index]
+            own = own_summaries.get(str(raw_id))
+            fell_back = not isinstance(own, str) or not own.strip()
+            if fell_back:
+                logger.warning(
+                    "Summarize wrote no summary for article id %r in tag '%s'; excerpt",
+                    raw_id,
+                    tag,
+                )
+                if usage is not None:
+                    usage.fell_back_to_excerpts = True
+                own = excerpt(article.content)
+            items.append(
+                DigestItem(
+                    title=_own_title(section_data, raw_id) or article.title,
+                    summary=own,
+                    sources=[article.source_name],
+                    urls=[article.url],
+                    score=article_scores.get(article.url) if article_scores else None,
+                    ref_urls=article.ref_urls,
+                    passed_through=fell_back,
+                )
+            )
+
+        parsed.append(
+            DigestSection(
+                heading=section_data["heading"],
+                items=items,
+                summary=section_data.get("summary") or None,
+            )
+        )
+    return parsed
+
+
 async def summarize_articles(
     articles: list[Article],
     llm: LLMClient | None,
@@ -91,67 +153,16 @@ async def summarize_articles(
                 temperature=1.0,
                 usage=usage,
             )
+            # Parsed whole before any is kept: a malformed section drops the tag's partial parse.
+            parsed = _parse_sections(data, tag, group_articles, article_scores, usage)
         except Exception:
-            logger.warning(
-                "Summarize LLM call failed for tag '%s'; excerpt fallback", tag, exc_info=True
-            )
+            logger.warning("Summarize failed for tag '%s'; excerpt fallback", tag, exc_info=True)
             if usage is not None:
                 usage.fell_back_to_excerpts = True
             sections.extend(excerpt_sections_from_articles(group_articles, article_scores))
             continue
 
-        for section_data in data.get("sections", []):
-            # Ids are group-positional indexes; what identifies an article (source,
-            # url, ref_urls) comes from the local article, never the LLM echo. The
-            # title shown is the model's translation when it gave one.
-            raw_ids = section_data.get("article_ids") or [
-                ref.get("id") for ref in section_data.get("articles", [])
-            ]
-            own_summaries = section_data.get("summaries")
-            if not isinstance(own_summaries, dict):
-                own_summaries = {}
-            items = []
-            for raw_id in raw_ids:
-                try:
-                    index = int(raw_id)
-                except (TypeError, ValueError):
-                    index = -1
-                if not 0 <= index < len(group_articles):
-                    logger.warning(
-                        "Summarize returned unknown article id %r for tag '%s'", raw_id, tag
-                    )
-                    continue
-                article = group_articles[index]
-                own = own_summaries.get(str(raw_id))
-                fell_back = not isinstance(own, str) or not own.strip()
-                if fell_back:
-                    logger.warning(
-                        "Summarize wrote no summary for article id %r in tag '%s'; excerpt",
-                        raw_id,
-                        tag,
-                    )
-                    if usage is not None:
-                        usage.fell_back_to_excerpts = True
-                    own = excerpt(article.content)
-                items.append(
-                    DigestItem(
-                        title=_own_title(section_data, raw_id) or article.title,
-                        summary=own,
-                        sources=[article.source_name],
-                        urls=[article.url],
-                        score=article_scores.get(article.url) if article_scores else None,
-                        ref_urls=article.ref_urls,
-                        passed_through=fell_back,
-                    )
-                )
-
-            sections.append(
-                DigestSection(
-                    heading=section_data["heading"],
-                    items=items,
-                    summary=section_data.get("summary") or None,
-                )
-            )
+        sections.extend(parsed)
 
     logger.info("Generated %d thematic sections", len(sections))
     return sections

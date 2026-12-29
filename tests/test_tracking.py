@@ -219,6 +219,61 @@ async def test_a_run_with_hundreds_of_titles_is_still_tracked() -> None:
     assert report.hits == {"Anthropic": 300}
 
 
+class OddLengths(TableEmbedder):
+    """TableEmbedder, except the named texts come back at another length."""
+
+    def __init__(self, odd: dict[str, list[float]]) -> None:
+        super().__init__()
+        self.odd = odd
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        self.payloads.append(list(texts))
+        return [normalize(self.odd.get(t) or self.VECTORS[t]) for t in texts]
+
+
+async def test_a_candidate_of_another_length_is_left_out_and_the_rest_still_hit(caplog) -> None:
+    embedder = OddLengths({FAR.title: [1.0, 0.0]})
+
+    report = await track_topics(embedder, MODEL, [topic()], [FAR, CLOSE, WORDY])
+
+    assert report.hits == {"Anthropic": 1}
+    assert [item.urls for item in report.sections[0].items] == [[CLOSE.url]]
+    assert report.skipped == {}
+    assert FAR.url in caplog.text
+
+
+async def test_a_topic_of_another_length_skips_only_itself() -> None:
+    lotteries = topic("Lotteries", description="Lottery draw", threshold=0.9)
+    embedder = OddLengths({"Lottery draw": [1.0, 0.0]})
+
+    report = await track_topics(embedder, MODEL, [topic(), lotteries], [CLOSE, FAR])
+
+    assert report.hits == {"Anthropic": 1}
+    assert set(report.skipped) == {"Lotteries"}
+    assert "2" in report.skipped["Lotteries"]
+    assert "3" in report.skipped["Lotteries"]
+
+
+async def test_known_vectors_of_another_length_than_the_new_ones_do_not_raise() -> None:
+    # Every candidate is known, so the one new vector (the description) is outvoted.
+    known = {a.url: [1.0, 0.0, 0.0, 0.0] for a in (CLOSE, FAR)}
+
+    report = await track_topics(TableEmbedder(), MODEL, [topic()], [CLOSE, FAR], known=known)
+
+    assert report.hits == {}
+    assert "3" in report.skipped["Anthropic"]
+    assert "4" in report.skipped["Anthropic"]
+
+
+async def test_new_vectors_outvoting_known_ones_leave_the_known_out_and_judge_the_topic() -> None:
+    known = {FAR.url: [1.0, 0.0, 0.0, 0.0]}
+
+    report = await track_topics(TableEmbedder(), MODEL, [topic()], [FAR, CLOSE, WORDY], known=known)
+
+    assert report.skipped == {}
+    assert report.hits == {"Anthropic": 1}
+
+
 # ---- the topic itself ------------------------------------------------------------
 
 

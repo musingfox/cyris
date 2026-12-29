@@ -132,6 +132,7 @@ class WorkersAIClient:
             output_tokens=usage.get("completion_tokens", 0),
             # Reported per request, which beats deriving a number from published rates.
             neurons=usage.get("neurons"),
+            truncated=finish == "length",
         )
 
 

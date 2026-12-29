@@ -83,7 +83,7 @@
     </style>
 </head>
 <body class="body">
-    <div class="preheader">{% if layers.pebbles %}<span lang="">{{ layers.pebbles[0].item.title }}</span>{% elif layers.sand %}<span lang="{{ content_lang }}">{{ layers.sand[0].heading }}</span>{% endif %} · {{ t("mail.kept_of", included=content.articles_included, received=content.articles_received) }}</div>
+    <div class="preheader">{% if layers.pebbles %}<span lang="">{{ layers.pebbles[0].item.title }}</span> · {% elif layers.sand %}<span lang="{{ content_lang }}">{{ layers.sand[0].heading }}</span> · {% elif layers.tracking %}<span lang="">{{ layers.tracking[0].heading }}</span> · {% elif layers.mail_water %}<span lang="">{{ layers.mail_water[0].item.title }}</span> · {% endif %}{{ t("mail.kept_of", included=content.articles_included, received=content.articles_received) }}</div>
     <div class="wrap">
         <p class="brand"><span class="mark"></span>Cyris</p>
         <h1 class="issue-title">{{ issue_name(content.date, content.started_at) }}</h1>

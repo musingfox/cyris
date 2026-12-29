@@ -23,8 +23,8 @@ function queue() {
     async delete(key) {
       entries.delete(key);
     },
-    async list() {
-      return { keys: [...entries.keys()].map((name) => ({ name })) };
+    async list({ prefix = "" } = {}) {
+      return { keys: [...entries.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })) };
     },
   };
 }

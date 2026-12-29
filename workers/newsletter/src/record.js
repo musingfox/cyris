@@ -92,6 +92,13 @@ async function withAttachedMessage(parsed) {
   };
 }
 
+// The Date header as a Date; the arrival time when there is none or it cannot be read, so a mail
+// with a bad Date is stored (a throw here makes the sender retry the same mail forever).
+function arrivalIfUnreadable(header) {
+  const date = header ? new Date(header) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : new Date();
+}
+
 // The message parsed: its id, the record a queue stores, and every header in the order the
 // message carries them, which only the hosted handler reads (for Cloudflare's own
 // Authentication-Results, the topmost one).
@@ -104,7 +111,7 @@ export async function newsletterRecord(message) {
     from,
     subject: parsed.subject || "",
     ...(await withAttachedMessage(parsed)),
-    date: (parsed.date ? new Date(parsed.date) : new Date()).toISOString(),
+    date: arrivalIfUnreadable(parsed.date).toISOString(),
     headers: safeHeaders(parsed.headers),
     raw_size: typeof message.rawSize === "number" ? message.rawSize : null,
   };

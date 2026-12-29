@@ -64,6 +64,12 @@ def _articles_from_feed(
     # so the shared client's User-Agent and redirect handling apply. As a stream:
     # bare bytes that name a path are opened as that local file.
     parsed = feedparser.parse(io.BytesIO(body))
+    # `get`, not `.version`: an empty body leaves no such attribute. No version and no entry
+    # is a page, JSON or text, not a feed; a feed with no entry still names its version. An
+    # RDF whose namespace feedparser does not know has no version but its entries parse, and
+    # the Worker takes any rdf:RDF root, so entries keep it a feed.
+    if not parsed.get("version") and not parsed.entries:
+        raise ValueError("not a readable RSS or Atom feed")
 
     articles = []
     for entry in parsed.entries:
@@ -99,7 +105,7 @@ def _articles_from_feed(
             Article(
                 id=getattr(entry, "id", "") or url,
                 # A CDATA title keeps its entities as text, and the page escapes it again.
-                title=html.unescape(getattr(entry, "title", "")),
+                title=" ".join(html.unescape(getattr(entry, "title", "")).split()),
                 url=url,
                 content=plain_text(content),
                 author=getattr(entry, "author", None) or None,

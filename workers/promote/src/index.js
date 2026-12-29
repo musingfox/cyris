@@ -56,15 +56,19 @@ export default {
       if (date != null && (typeof date !== "string" || LONE_SURROGATE.test(date))) {
         return json({ error: "bad digest_date" }, 400);
       }
-      // Same key per URL, so a re-vote overwrites the previous one.
-      const key = `promote:${await sha256(body.url)}`;
+      // One key per vote, so a sync's ack (by key) never deletes a re-vote cast after its list.
+      // The ts leads the suffix so KV lists a URL's votes oldest first; the random part keeps two
+      // votes in one millisecond apart.
+      const ts = new Date().toISOString();
+      const salt = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const key = `promote:${await sha256(body.url)}:${ts}-${salt}`;
       await env.PROMOTIONS.put(
         key,
         JSON.stringify({
           url: body.url,
           vote,
           digest_date: body.digest_date ?? null,
-          ts: new Date().toISOString(),
+          ts,
         })
       );
       return json({ ok: true });
@@ -73,8 +77,12 @@ export default {
     if (request.method === "GET" && pathname === "/promotions") {
       if (await refuses(env.PROMOTE_SYNC_TOKEN)) return json({ error: "unauthorized" }, 401);
       const list = await env.PROMOTIONS.list({ prefix: "promote:" });
+      // Each entry carries its key, which `/ack` deletes by; KV's listing order is kept.
       const items = await Promise.all(
-        list.keys.map(async ({ name }) => JSON.parse(await env.PROMOTIONS.get(name)))
+        list.keys.map(async ({ name }) => {
+          const item = JSON.parse(await env.PROMOTIONS.get(name));
+          return item && typeof item === "object" ? { ...item, key: name } : item;
+        })
       );
       return json(items.filter(Boolean));
     }
@@ -83,7 +91,24 @@ export default {
       if (await refuses(env.PROMOTE_SYNC_TOKEN)) return json({ error: "unauthorized" }, 401);
       const body = await request.json().catch(() => null);
       if (!Array.isArray(body?.urls)) return json({ error: "missing urls" }, 400);
-      await Promise.all(body.urls.map(async (u) => env.PROMOTIONS.delete(`promote:${await sha256(u)}`)));
+      if (body.keys != null) {
+        // A client that names the keys it consumed: only those go, so a vote cast after its list
+        // stays. Only a queue key is deleted.
+        if (!Array.isArray(body.keys)) return json({ error: "bad keys" }, 400);
+        await Promise.all(
+          body.keys.filter((k) => typeof k === "string" && k.startsWith("promote:")).map((k) => env.PROMOTIONS.delete(k))
+        );
+        return json({ ok: true });
+      }
+      // An older client names urls only: the legacy key and every key under the url's prefix go.
+      await Promise.all(
+        body.urls.map(async (u) => {
+          const prefix = `promote:${await sha256(u)}`;
+          await env.PROMOTIONS.delete(prefix);
+          const { keys } = await env.PROMOTIONS.list({ prefix: `${prefix}:` });
+          await Promise.all(keys.map(({ name }) => env.PROMOTIONS.delete(name)));
+        })
+      );
       return json({ ok: true });
     }
 

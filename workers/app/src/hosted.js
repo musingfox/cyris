@@ -368,6 +368,7 @@ const hosted = {
             timeZone: async () => (await registry().tenant(tenant))?.timezone || null,
             log: (what, fields) => console.log(what, { tenant, ...fields }),
           },
+          signedInAs: session?.email ?? null,
           pending: session?.status === PENDING_DELETION,
           db: tenantDb(env, tenant),
           registryRow: () => registry().tenant(tenant),

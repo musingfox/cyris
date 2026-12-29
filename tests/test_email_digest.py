@@ -477,6 +477,55 @@ class TestEmptyAndDegraded:
         assert (DEGRADED_NOTICE in html) is degraded
 
 
+class TestPreheaderFallback:
+    """With no Features or Topics the preheader leads with Tracking, then Briefs, then nothing."""
+
+    @staticmethod
+    def _preheader(content: DigestContent) -> str:
+        html = render_digest_email(content, DIGEST_URL)
+        inner = re.search(r'<div class="preheader">(.*?)</div>', html, re.S).group(1)
+        return re.sub(r"<[^>]+>", "", inner).strip()
+
+    @staticmethod
+    def _tracking_only(language: str) -> DigestContent:
+        return four_layer_issue().model_copy(
+            update={
+                "output_language": language,
+                "featured_articles": [],
+                "fan_sections": [],
+                "news_clusters": [],
+                "filtered_headlines": [],
+            }
+        )
+
+    @staticmethod
+    def _assert_clean(text: str) -> None:
+        assert not text.startswith("·")
+        assert "· ·" not in text
+
+    @pytest.mark.parametrize("language", ["en", "zh-Hant"])
+    def test_an_issue_of_only_briefs_leads_with_the_first_briefs_title(self, language):
+        text = self._preheader(water_only_issue(language))
+
+        self._assert_clean(text)
+        assert text.startswith("One report · ")
+
+    @pytest.mark.parametrize("language", ["en", "zh-Hant"])
+    def test_an_issue_of_only_tracking_leads_with_the_first_tracked_heading(self, language):
+        text = self._preheader(self._tracking_only(language))
+
+        self._assert_clean(text)
+        assert text.startswith("Tracked topic · ")
+
+    @pytest.mark.parametrize("language", ["en", "zh-Hant"])
+    def test_an_empty_issue_has_no_separator_in_its_preheader(self, language):
+        text = self._preheader(_issue().model_copy(update={"output_language": language}))
+
+        self._assert_clean(text)
+        assert "·" not in text
+        assert text
+
+
 class TestPalettes:
     def test_light_is_the_default_and_dark_follows_the_reader(self):
         style = _style(render_digest_email(_full(), DIGEST_URL))

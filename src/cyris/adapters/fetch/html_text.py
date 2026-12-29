@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+import threading
 from html.parser import HTMLParser
 
 import trafilatura
@@ -16,6 +17,14 @@ logging.getLogger("trafilatura").setLevel(logging.CRITICAL)
 # What an unterminated tag at the end of the input starts with; a bare `<` in prose
 # (`x <3`, `a < b`) does not match.
 _OPEN_TAG = re.compile(r"<[A-Za-z/!?]")
+
+_NON_TEXT_START = re.compile(r"<(style|script|title)(?![\w-])", re.IGNORECASE)
+_NON_TEXT_END = {
+    name: re.compile(rf"</{name}\s*>", re.IGNORECASE) for name in ("style", "script", "title")
+}
+
+# WHY: concurrent trafilatura (lxml) calls abort the whole process from native code (exit 134).
+_EXTRACT_LOCK = threading.Lock()
 
 
 class _TextCollector(HTMLParser):
@@ -83,7 +92,42 @@ def page_text(markup: str | bytes) -> str:
 
 
 def _extract(markup: str | bytes) -> str:
-    extracted = trafilatura.extract(
-        markup, favor_recall=True, include_comments=False, include_tables=True
-    )
+    with _EXTRACT_LOCK:
+        extracted = trafilatura.extract(
+            markup, favor_recall=True, include_comments=False, include_tables=True
+        )
     return extracted.strip() if extracted else ""
+
+
+def drop_non_text_elements(markup: str) -> str:
+    """`markup` without its `<style>`, `<script>` and `<title>` elements, content included.
+
+    For an email's HTML, whose tags a regex strips: those elements' content is CSS, script
+    or the subject line, not words, and an HTML-only issue's first characters would be CSS.
+    Only a paired element goes. A start tag with no end tag (a truncated or malformed mail)
+    loses just the tag itself and its content stays, so a mail with other text is never
+    emptied. One pass over the input: a search that failed once fails for every later start,
+    so it is not repeated, and unterminated starts cannot make the scan quadratic.
+    """
+    out: list[str] = []
+    pos = 0
+    no_end: set[str] = set()
+    while match := _NON_TEXT_START.search(markup, pos):
+        name = match.group(1).lower()
+        start = match.start()
+        tag_end = markup.find(">", match.end())
+        if tag_end < 0:
+            # No `>` after this start: none after a later one either, and the rest is kept.
+            break
+        out.append(markup[pos:start])
+        out.append(" ")
+        pos = tag_end + 1
+        if markup[tag_end - 1] == "/" or name in no_end:
+            continue
+        end = _NON_TEXT_END[name].search(markup, pos)
+        if end is None:
+            no_end.add(name)
+            continue
+        pos = end.end()
+    out.append(markup[pos:])
+    return "".join(out)

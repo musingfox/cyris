@@ -5,11 +5,23 @@ model, so a Gemini digest printed roughly four times its real cost with nothing
 in the output naming the vendor the rate came from.
 """
 
+from datetime import date
+
 import pytest
 
+from cyris.domain import models
 from cyris.domain.models import DigestContent, UsageStats
 
 pytestmark = pytest.mark.unit
+
+BEFORE = date(2026, 12, 31)
+AFTER = date(2027, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def _before_the_gemini_repricing(monkeypatch):
+    """The rest of this file asserts today's Gemini rate, so it runs on a day before the change."""
+    monkeypatch.setattr(models, "_today_utc", lambda: BEFORE)
 
 
 def _usage(model: str, input_tokens: int = 1_000_000, output_tokens: int = 1_000_000):
@@ -255,3 +267,33 @@ async def test_a_responses_cache_tokens_reach_the_run_total_and_its_usage_record
     assert record["input_tokens"] == 1_000_000
     assert record["estimated_cost_usd"] == pytest.approx(1.00 * (0.3 + 0.2 * 1.25 + 0.5 * 0.1))
     assert (usage.cache_write_tokens, usage.cache_read_tokens) == (200_000, 500_000)
+
+
+@pytest.mark.parametrize("model", ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash"])
+def test_the_promotional_gemini_rate_ends_on_2027_01_01_utc(model):
+    """1.50 in and 7.50 out from the first UTC day of 2027; the day before is 0.75 / 3.75."""
+    assert _usage(model).estimated_cost_on(BEFORE) == 0.75 + 3.75
+    assert _usage(model).estimated_cost_on(AFTER) == 1.50 + 7.50
+
+
+def test_the_default_gateway_model_costs_4_5_then_9_0():
+    usage = _usage("google/gemini-3.8-flash")
+    assert usage.estimated_cost_on(BEFORE) == 4.5
+    assert usage.estimated_cost_on(AFTER) == 9.0
+
+
+def test_the_property_follows_the_replaceable_today(monkeypatch):
+    monkeypatch.setattr(models, "_today_utc", lambda: AFTER)
+    assert _usage("gemini-3.8-flash").estimated_cost == 9.0
+
+
+@pytest.mark.parametrize(
+    "model", ["gemini-3.5-flash-lite", "gemini-2.5-flash", "claude-haiku-5-5", "gpt-6-luna"]
+)
+def test_a_model_outside_the_change_table_ignores_the_date(model):
+    usage = _usage(model)
+    assert usage.estimated_cost_on(BEFORE) == usage.estimated_cost_on(AFTER)
+
+
+def test_an_unpriced_model_stays_unpriced_after_the_change():
+    assert _usage("mistral-large-3").estimated_cost_on(AFTER) is None

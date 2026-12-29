@@ -8,7 +8,8 @@ An issue's 原文 link is chosen structurally, by `select_primary_content_url`:
 - Normalize the candidates (`harvest_url_candidates`), dropping the `tracking_params` and
   moving a platform's path-named copy of a post to the publication's subdomain
   (`publication_paths`): a Substack publication on its own domain has no other copy on the
-  sender's mail domain.
+  sender's mail domain. A post on a host `bare_post_pages` names (Substack's `/p/…`) loses its
+  query and fragment: the query of a mailed post link is the recipient's token.
 - Keep content URLs on the sender's own host: the source's `homepage` host exactly, or a
   `host_aliases` alias of it, else the From address's domain and its subdomains. Never the most
   frequent host.
@@ -48,9 +49,11 @@ from cyris.adapters.fetch.email_parser import (
     strip_tracking_params,
     unwrap_tracking_redirect,
 )
+from cyris.adapters.fetch.html_text import drop_non_text_elements
 from cyris.adapters.fetch.keywords import (
     canonical_host,
     fits_platform_post_shape,
+    is_bare_post_page,
     is_view_url_host,
     publication_page,
     view_in_browser_re,
@@ -107,14 +110,18 @@ def _on_publication_host(url: str) -> str:
     """The same page on the publication's own subdomain (`publication_paths` in keywords.json).
 
     The copy's query and fragment are the platform app's, an action or the reader's token, so the
-    page keeps neither: its variants are then one bare page, and no token rides along.
+    page keeps neither: its variants are then one bare page, and no token rides along. A post on a
+    host `bare_post_pages` names (a Substack publication's `/p/…`) keeps neither either, whichever
+    host it was linked on.
     """
     try:
         parts = urlsplit(url)
         page = publication_page((parts.hostname or "").lower(), parts.path)
+        if page is None:
+            if is_bare_post_page((parts.hostname or "").lower(), parts.path):
+                return urlunsplit(parts._replace(query="", fragment=""))
+            return url
     except ValueError:
-        return url
-    if page is None:
         return url
     host, path = page
     return urlunsplit((parts.scheme, host, path, "", ""))
@@ -287,9 +294,8 @@ def newsletter_article(
         view_url = None
     if view_url is not None and not recipient_links:
         view_url = None if _may_name_its_recipient(view_url) else _without_fragment(view_url)
-    raw = parsed.text_content.strip() or " ".join(
-        html.unescape(re.sub(r"<[^>]+>", " ", parsed.html_content)).split()
-    )
+    html_text = re.sub(r"<[^>]+>", " ", drop_non_text_elements(parsed.html_content))
+    raw = parsed.text_content.strip() or " ".join(html.unescape(html_text).split())
     content = raw.strip()
     if not content:
         logger.warning(

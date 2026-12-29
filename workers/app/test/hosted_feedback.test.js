@@ -333,6 +333,7 @@ describe("the feedback link on /help, /privacy and /terms", () => {
   it.each([
     ["zh-TW", "zh-Hant"],
     ["zh-HK,en;q=0.5", "zh-Hant"],
+    ["yue-Hant-HK,yue;q=0.9,en;q=0.8", "zh-Hant"],
     ["zh-CN, zh-TW;q=0.5", "zh-Hant"],
     ["en", "en"],
     ["en-GB,en;q=0.8", "en"],

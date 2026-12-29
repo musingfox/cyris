@@ -26,7 +26,11 @@ const served = async (path, inbox) => (await handleTour(new Request(`https://app
 const MAIL = mailView(TOUR.gmail_mail);
 const CATALOG = JSON.parse(FILES["/static/i18n/en.json"].body);
 const word = (key) => CATALOG[key].text;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Sleeps, then waits two animation frames, so a frame the loaded machine ran late has still updated the glow.
+const sleep = async (ms) => {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+  for (let i = 0; i < 2; i += 1) await new Promise((resolve) => window.requestAnimationFrame(resolve));
+};
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 
@@ -49,6 +53,13 @@ window.matchMedia = (query) => ({
 });
 window.scrollBy = () => {};
 window.scrollTo = () => {};
+// Test only: TOUR_FRAME_MS delays every animation frame by that many milliseconds, to reproduce a loaded
+// machine whose frames come late. Unset, the frames are jsdom's own.
+const FRAME_MS = Number(process.env.TOUR_FRAME_MS);
+if (FRAME_MS > 0) {
+  const frame = window.requestAnimationFrame.bind(window);
+  window.requestAnimationFrame = (callback) => frame((time) => { setTimeout(() => callback(time + FRAME_MS), FRAME_MS); });
+}
 
 // The stand-in layout: an element is drawn unless it or an ancestor is hidden, shut in a closed
 // dialog or set not to display. The site bar is the window's top, the dock its foot, the coach a

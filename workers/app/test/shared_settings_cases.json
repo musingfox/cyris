@@ -11,6 +11,7 @@
     "providers",
     "reader_email",
     "sent_as_shown",
+    "signed_in_as",
     "starting",
     "values",
     "writable"

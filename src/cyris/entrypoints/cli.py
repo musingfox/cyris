@@ -2280,8 +2280,6 @@ def sources_push(
             err=True,
         )
         raise typer.Exit(code=1)
-    cfg, store = _source_store(config_path, sources_path)
-
     # A D1 deployment's config holds the table's sources, so read the file directly
     # or a push would just write D1's current contents back to itself.
     import yaml as _yaml
@@ -2289,8 +2287,21 @@ def sources_push(
     from cyris.config import SourcesConfig
 
     raw = _yaml.safe_load(sources_path.read_text(encoding="utf-8")) or {}
-    from_file = {s.name: s for s in SourcesConfig.model_validate(raw).sources}
+    file_sources = SourcesConfig.model_validate(raw).sources
+    # Checked before _source_store, which already applies the schema to D1: a refused
+    # push touches nothing. Only a push refuses; the config loader still accepts the file.
+    seen: set[str] = set()
+    duplicates = sorted({s.name for s in file_sources if s.name in seen or seen.add(s.name)})
+    if duplicates:
+        typer.echo(
+            f"Duplicate source names in {sources_path}: {', '.join(duplicates)}. "
+            "Rename or remove one of each; nothing was pushed.",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    from_file = {s.name: s for s in file_sources}
 
+    cfg, store = _source_store(config_path, sources_path)
     before = set(store.list_sources())
     written = store.replace_all(from_file)
     after = store.list_sources()

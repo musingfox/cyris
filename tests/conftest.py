@@ -1,5 +1,6 @@
 """Shared test fixtures for Cyris."""
 
+import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -28,6 +29,28 @@ def _clear_b_grade_env(monkeypatch, tmp_path_factory):
     # which is this repo. A test about the default path deletes this variable first.
     scratch = tmp_path_factory.mktemp("store") / "cyris.sqlite3"
     monkeypatch.setenv("CYRIS_STORE_SQLITE_PATH", str(scratch))
+
+
+@pytest.fixture(autouse=True)
+def _close_sqlite_connections(monkeypatch: pytest.MonkeyPatch):
+    """Close every sqlite connection a test opened once the test is over.
+
+    `SqliteD1`, `LocalD1Client` and a test's own `sqlite3.connect` all look the function up
+    when they are called, so one wrapper sees them all. A connection nobody closes is a
+    ResourceWarning (`unclosed database`) when it is collected, hundreds of lines per run.
+    """
+    connect = sqlite3.connect
+    opened: list[sqlite3.Connection] = []
+
+    def tracking_connect(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", tracking_connect)
+    yield
+    for conn in opened:
+        conn.close()
 
 
 @pytest.fixture

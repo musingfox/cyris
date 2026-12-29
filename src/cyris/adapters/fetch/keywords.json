@@ -73,6 +73,8 @@
     { "host": "patreon.com", "shapes": ["/posts/*", "/*/posts/*"] },
     { "host": "substack.com", "shapes": ["/p/*"] }
   ],
+  "_comment_bare_post_pages": "A post URL that is the same page without its query or fragment, whoever the mail was sent to: on Substack the query of a mailed post link is the recipient's (`?r=…&token=…`, a sign-in) and the fragment is the app's, so the link keeps neither. Same shape as platform_post_paths: `host` covers subdomains, each shape is matched segment by segment, `*` standing for exactly one segment. A Substack publication on its own domain is not covered.",
+  "bare_post_pages": [{ "host": "substack.com", "shapes": ["/p/*"] }],
   "reject_path_suffixes": [
     ".avif",
     ".bmp",

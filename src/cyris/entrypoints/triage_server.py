@@ -275,6 +275,7 @@ SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "account.google_none",
     "account.google_unlinking",
     "account.sending",
+    "account.signed_in_as",
     "account.signing_out",
     "inbox.copied",
     "inbox.copy_failed",
@@ -1191,6 +1192,9 @@ class TriageServer:
                 # The signed-in reader's email on the cloud edition, which the onboarding
                 # notify step offers as the recipient while none is stored; null elsewhere.
                 "reader_email": request.headers.get(READER_EMAIL_HEADER) or None,
+                # The address a hosted session signed in with, which the page's Account block
+                # names; null on every other edition.
+                "signed_in_as": None,
                 # Each key this edition locks, and why: the page disables its controls and
                 # shows the reason (ADR-0043).
                 "locked": {key: {"reason": reason} for key, reason in self._locked.items()},

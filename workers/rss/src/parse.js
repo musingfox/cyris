@@ -6,9 +6,26 @@ const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: "@_",
   trimValues: true,
+  // On by default: turns `1.10` into 1.1, `007` into 7 and `1e3` into 1000, which
+  // rewrites a version-number title. feedparser keeps every value as text.
+  parseTagValue: false,
   // Off by default, which leaves `&#8217;` in a title as literal text; feedparser,
   // the direct-polling path, decodes it.
   htmlEntities: true,
+});
+
+// Reads only an Atom entry's text constructs, and only when one is xhtml. Their nested elements
+// are kept as the raw string the feed wrote, in order; the parser above would turn them into
+// objects, losing the order of mixed content. Not used for any other type, so those keep the
+// trimmed, entity-decoded, CDATA-unwrapped text `parser` gives them.
+const ATOM_TEXT = ["title", "content", "summary"];
+const rawParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  trimValues: true,
+  parseTagValue: false,
+  htmlEntities: true,
+  stopNodes: ATOM_TEXT.map((key) => `feed.entry.${key}`),
 });
 
 // Mirror of cyris's strip_tracking_params (adapters/fetch/email_parser.py).
@@ -56,8 +73,36 @@ function text(value) {
   return String(value);
 }
 
+// The markup inside the one <div> an xhtml construct is wrapped in.
+function xhtmlInner(raw) {
+  const match = /^\s*<(?:\w+:)?div\b[^>]*?(\/)?>([\s\S]*)<\/(?:\w+:)?div>\s*$/.exec(raw);
+  if (match) return match[1] ? "" : match[2].trim();
+  return /^\s*<(?:\w+:)?div\b[^>]*\/>\s*$/.test(raw) ? "" : raw.trim();
+}
+
+// An xhtml title is plain text: the tags go, and the entities left are decoded by the parser.
+function xhtmlText(raw) {
+  const bare = xhtmlInner(raw).replace(/<[^>]*>/g, "");
+  return text(parser.parse(`<t>${bare}</t>`).t);
+}
+
+// Replaces each xhtml title, content and summary of `entries` with its text, or its markup,
+// read from `xml` again with the nested elements kept raw. `entries` and the raw ones are the
+// same feed's, so they pair by position.
+function readXhtml(entries, xml) {
+  if (!/xhtml/i.test(xml)) return;
+  const raws = asArray(rawParser.parse(xml)?.feed?.entry);
+  entries.forEach((entry, i) => {
+    for (const key of ATOM_TEXT) {
+      if (text(entry[key]?.["@_type"]) !== "xhtml") continue;
+      const raw = text(raws[i]?.[key]);
+      entry[key] = key === "title" ? xhtmlText(raw) : xhtmlInner(raw);
+    }
+  });
+}
+
 // Atom puts the URL in <link href>, RSS in <link>text</link>; Atom feeds often
-// carry several links and only rel="alternate" is the article.
+// carry several links and only rel="alternate" is the article. With no link, the id, then the guid.
 function entryLink(entry) {
   const links = asArray(entry.link);
   for (const link of links) {
@@ -69,7 +114,25 @@ function entryLink(entry) {
   for (const link of links) {
     if (typeof link === "string" && link) return link;
   }
-  return text(entry.id) || "";
+  const id = text(entry.id);
+  if (id) return id;
+  // An RSS item may carry its permalink only as <guid>. It must itself be an http(s) address,
+  // never resolved against the feed, and isPermaLink="false" says it is not an address at all.
+  const guid = entry.guid;
+  const permaLink = typeof guid === "object" && guid !== null ? guid["@_isPermaLink"] : undefined;
+  if (String(permaLink).toLowerCase() === "false") return "";
+  const value = text(guid);
+  return isWebUrl(value) ? value : "";
+}
+
+// Zone abbreviations Date cannot read, as numeric offsets. Only these four: each means one
+// zone, while IST is India, Israel and Ireland, so it and any other abbreviation stay unread.
+const ZONE_OFFSETS = { JST: "+0900", CET: "+0100", CEST: "+0200", BST: "+0100" };
+
+function parseDate(raw) {
+  const zone = /\s([A-Za-z]+)\s*$/.exec(raw)?.[1];
+  const offset = zone && ZONE_OFFSETS[zone.toUpperCase()];
+  return new Date(offset ? raw.replace(/[A-Za-z]+\s*$/, offset) : raw);
 }
 
 // The ISO form keeps the insert filter against the retention cutoff a string compare.
@@ -77,15 +140,25 @@ function entryPublished(entry) {
   for (const key of ["pubDate", "published", "updated", "dc:date"]) {
     const raw = text(entry[key]);
     if (!raw) continue;
-    const date = new Date(raw);
+    const date = parseDate(raw);
     if (!Number.isNaN(date.getTime())) return date.toISOString();
   }
   return null;
 }
 
+// The four fields a feed's own text lives in come first. Only when all are empty does it read
+// what feedparser also files as the summary: the entry's `media:description`, the one inside
+// its `media:group` (YouTube) and a podcast's `itunes:summary`. Without them a video's
+// description is lost, as the article page is never fetched for it.
 function entryContent(entry) {
-  for (const key of ["content:encoded", "content", "summary", "description"]) {
-    const value = text(entry[key]);
+  const fallbacks = [
+    entry["media:description"],
+    ...asArray(entry["media:group"]).map((group) => group?.["media:description"]),
+    entry["itunes:summary"],
+  ];
+  const values = ["content:encoded", "content", "summary", "description"].map((k) => entry[k]);
+  for (const raw of [...values, ...fallbacks.flatMap(asArray)]) {
+    const value = text(raw);
     if (value) return value;
   }
   return "";
@@ -166,9 +239,15 @@ export function parseFeed(xml, sourceName, base) {
     throw unreadable();
   }
   if ([doc?.rss, doc?.feed, doc?.["rdf:RDF"]].every((root) => root === undefined)) throw unreadable();
+  const atomEntries = asArray(doc?.feed?.entry);
+  try {
+    readXhtml(atomEntries, xml);
+  } catch {
+    // The parser read the feed once already; an entry it cannot read again keeps what it had.
+  }
   const entries = [
     ...asArray(doc?.rss?.channel?.item),
-    ...asArray(doc?.feed?.entry),
+    ...atomEntries,
     ...asArray(doc?.["rdf:RDF"]?.item), // RSS 1.0
   ];
 

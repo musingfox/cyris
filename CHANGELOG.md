@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, Settings › Account opens with one small line, `Signed in as <address>`,
+  naming the address this session signed in with, so a reader with several accounts sees which one
+  this is. `GET /api/settings` carries it as `signed_in_as` (null on a local or cloud install, whose
+  page shows no such line).
 - On a hosted deployment, while the Flagship flag `mcp-forwarding-setup` is on for a tenant, a
   connection that manages sources also has the MCP tool `get_forwarding_setup`: it answers the
   tenant's own newsletter address and the steps to forward newsletters to it from Gmail, Outlook
@@ -80,6 +84,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the check.
 
 ### Changed
+
+- A local install's feed poll records a source whose URL answers something that is not a feed, such
+  as a web page, as failed ("not a readable RSS or Atom feed"), as the rss Worker does, instead of
+  as a success with no articles. When every source fails this way the poll reports the run's
+  existing "every feed failed" error.
+- **The mail's preheader no longer opens with an empty " · ".** With no Features or Topics it
+  leads with the first tracked topic's heading, then the first Brief's title (both `lang=""`),
+  and with none of them it is only "Kept N of M".
 
 - **For contributors:** git no longer holds `workers/app/src/shared_settings.build.json`,
   `shared_fonts.build.json` and `tour.build.json`. `scripts/check.sh`, `just test` and the
@@ -214,6 +226,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Security
 
+- A Substack post link (`*.substack.com/p/…`) chosen as an issue's article URL loses its whole
+  query and fragment, so a recipient's `?r=…&token=…` never reaches a published page. With
+  `newsletter.recipient_links` off, as it is by default, such an issue now gets the clean post link
+  in place of no link, on a self-hosted and on a hosted deployment alike. The rule is
+  `bare_post_pages` in `keywords.json`. A Substack publication on its own domain is not covered.
 - The promote Worker takes one bearer per route, compares it in constant time and sends no CORS
   header. `PROMOTE_VOTE_TOKEN`
   opens `POST /promote` and `PROMOTE_SYNC_TOKEN` opens `GET /promotions` and `POST /ack`; the

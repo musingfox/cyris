@@ -11,10 +11,13 @@ import logging
 from dataclasses import dataclass, field
 
 from cyris.domain.models import DigestItem, DigestSection, StoredArticle, TrackedTopic
+from cyris.domain.similarity import commonest_length
 from cyris.domain.tracking import hits
 from cyris.service_layer.ports import Embedder
 
 logger = logging.getLogger(__name__)
+
+_NAMED_MISMATCHES = 5  # grade A: enough URLs in one log line to find the source
 
 
 @dataclass
@@ -86,9 +89,29 @@ async def track_topics(
     by_title = dict(zip(titles, vectors[len(active) :], strict=True))
     by_url = {a.url: known.get(a.url) or by_title[a.title] for a in candidates}
     articles = {a.url: a for a in candidates}
+
+    # One embedder answered these, so they should share a length; one that does not cannot
+    # be compared (`cosine` refuses it). The commonest length counts candidates first, so
+    # a tie goes to them. Empty vectors are never hits and do not vote.
+    length = commonest_length([v for v in [*by_url.values(), *seeds] if v])
+    odd = {url: len(v) for url, v in by_url.items() if v and len(v) != length}
+    if odd:
+        by_url = {url: v for url, v in by_url.items() if url not in odd}
+        logger.warning(
+            "Topic tracking left out %d candidate(s) not of length %d: %s%s",
+            len(odd),
+            length,
+            ", ".join(list(odd)[:_NAMED_MISMATCHES]),
+            ", ..." if len(odd) > _NAMED_MISMATCHES else "",
+        )
     for topic, seed in zip(active, seeds, strict=True):
         if not seed:
             report.skipped[topic.name] = "its description embedded to no vector"
+            continue
+        if len(seed) != length:
+            report.skipped[topic.name] = (
+                f"its description embedded to {len(seed)} numbers; the run's vectors have {length}"
+            )
             continue
         found = hits(seed, by_url, topic.threshold)
         report.hits[topic.name] = len(found)

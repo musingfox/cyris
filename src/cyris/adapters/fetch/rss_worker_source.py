@@ -78,7 +78,7 @@ def articles_from_rows(rows: list[dict], sources: dict[str, SourceConfig]) -> li
                     id=row.get("guid") or row["url"],
                     # The Worker's parser, like feedparser, leaves a CDATA title's
                     # entities as text, and the page would escape them again.
-                    title=html.unescape(row.get("title", "")),
+                    title=" ".join(html.unescape(row.get("title", "")).split()),
                     url=row["url"],
                     content=plain_text(row.get("content", "")),
                     author=row.get("author") or None,

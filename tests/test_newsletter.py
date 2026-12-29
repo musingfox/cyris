@@ -934,6 +934,51 @@ class TestAHostedIssueTakesNoLinkThatMayNameItsRecipient:
         )
 
 
+class TestASubstackPostLinkKeepsNoQueryOrFragment:
+    """A mailed `*.substack.com` post link names its reader in `?r=…&token=…` (invented values)."""
+
+    CLEAN = "https://alice.substack.com/p/invented-post"
+
+    @staticmethod
+    def _issue(link: str):
+        return _make_parsed(
+            from_email="alice@substack.com",
+            html_content=f'<html><body><a href="{link}">Read</a></body></html>',
+        )
+
+    @pytest.mark.parametrize("recipient_links", [True, False])
+    @pytest.mark.parametrize(
+        "tail", ["?r=abc&amp;token=FAKE-TOKEN", "?token=FAKE-TOKEN#sub=FAKE", "#comments"]
+    )
+    def test_the_chosen_link_is_the_bare_post(
+        self, source_summarize, tail: str, recipient_links: bool
+    ):
+        art = newsletter_article(
+            self._issue(self.CLEAN + tail), source_summarize, recipient_links=recipient_links
+        )
+
+        assert art is not None
+        assert art.url == self.CLEAN
+
+    def test_the_bare_substack_host_post_is_cleaned_the_same_way(self):
+        url = "https://substack.com/p/invented-post?r=abc&token=FAKE-TOKEN#x"
+
+        assert harvest_url_candidates(text_content=url) == ["https://substack.com/p/invented-post"]
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://alice.substack.com/p/invented-post/comments?r=abc",
+            "https://alice.substack.com/about?r=abc",
+            "https://alice.substack.com/@alice?r=abc#x",
+            "https://notsubstack.com/p/invented-post?r=abc#x",
+            "https://news.example/p/invented-post?r=abc#x",
+        ],
+    )
+    def test_another_path_or_host_is_left_as_it_is(self, url: str):
+        assert harvest_url_candidates(text_content=url) == [url]
+
+
 class TestAnIssuesLinkIsHttpOnly:
     def test_an_esp_host_under_another_scheme_is_no_link(self, source_summarize):
         p = _make_parsed(html_content='<a href="javascript://mailchi.mp/%0aalert(1)">View</a>')
@@ -943,3 +988,54 @@ class TestAnIssuesLinkIsHttpOnly:
         assert art is not None
         assert art.url.startswith("newsletter:")
         assert art.ref_urls == []
+
+
+_STYLED_HTML = (
+    "<html><head><title>Subject line as title</title>"
+    "<style>body { color: #333; } .a { margin: 0 }</style>"
+    "<script>var tracker = 1;</script></head>"
+    "<body><p>The real story starts here.</p></body></html>"
+)
+
+
+class TestHtmlOnlyBodyHoldsNoCssOrScript:
+    def test_style_script_and_title_are_not_the_body(self, source_summarize):
+        p = _make_parsed(text_content="", html_content=_STYLED_HTML)
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert art.content.startswith("The real story starts here.")
+        for leaked in ("color", "margin", "tracker", "Subject line as title"):
+            assert leaked not in art.content
+
+    def test_long_css_does_not_fill_the_summary_window(self, source_summarize):
+        css = ".rule { color: red; }" * 90
+        p = _make_parsed(text_content="", html_content=f"<style>{css}</style><p>Actual words.</p>")
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert art.content[:1000] == "Actual words."
+
+    def test_unterminated_style_keeps_the_text(self, source_summarize):
+        p = _make_parsed(
+            text_content="", html_content="<style>p {x}</style><style><p>Body text.</p>"
+        )
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert "Body text." in art.content
+
+    def test_a_mail_with_a_text_part_is_unchanged(self, source_summarize):
+        p = _make_parsed(text_content="Plain part.", html_content=_STYLED_HTML)
+        art = newsletter_article(p, source_summarize)
+        assert art is not None
+        assert art.content == "Plain part."
+
+    def test_many_unterminated_starts_run_in_linear_time(self):
+        import time
+
+        from cyris.adapters.fetch.html_text import drop_non_text_elements
+
+        began = time.monotonic()
+        out = drop_non_text_elements("<style " * 100_000 + "text")
+        out2 = drop_non_text_elements("<style>" * 100_000 + "text")
+        out3 = drop_non_text_elements("<style" * 100_000)
+        assert time.monotonic() - began < 1
+        assert "text" in out and "text" in out2 and out3

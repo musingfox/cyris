@@ -227,3 +227,222 @@ test("an entry whose link does not parse costs only that entry", () => {
     );
   }
 });
+
+const numericFeed = (items) =>
+  `<?xml version="1.0"?><rss version="2.0"><channel><title>F</title>${items}</channel></rss>`;
+
+test("titles that look like numbers keep their original text", () => {
+  const titles = ["1.10", "007", "1e3"];
+  const items = titles
+    .map(
+      (t, i) =>
+        `<item><title>${t}</title><link>https://a.test/${i}</link>` +
+        `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+    )
+    .join("");
+  const rows = parseFeed(numericFeed(items), "S", "https://a.test/feed");
+  assert.deepEqual(
+    rows.map((r) => r.title),
+    titles
+  );
+});
+
+test("a CDATA title that looks like a number keeps its original text", () => {
+  const xml = numericFeed(
+    `<item><title><![CDATA[3.0]]></title><link>https://a.test/c</link>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+  );
+  assert.equal(parseFeed(xml, "S", "https://a.test/feed")[0].title, "3.0");
+});
+
+test("a numeric guid keeps its original text", () => {
+  const xml = numericFeed(
+    `<item><title>t</title><link>https://a.test/g</link><guid>0042</guid>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+  );
+  assert.equal(parseFeed(xml, "S", "https://a.test/feed")[0].guid, "0042");
+});
+
+test("an all-digit <link> is text, so it resolves against the feed URL", () => {
+  const xml = numericFeed(
+    `<item><title>t</title><link>123</link>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+  );
+  const rows = parseFeed(xml, "S", "https://a.test/feed");
+  assert.deepEqual(
+    rows.map((r) => r.url),
+    ["https://a.test/123"]
+  );
+});
+
+test("an Atom entry with no link uses its id as written, 007 not 7", () => {
+  const xml = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry>
+    <title>t</title><id>007</id><published>2026-03-18T10:00:00Z</published></entry></feed>`;
+  const rows = parseFeed(xml, "S", "https://a.test/feed");
+  assert.deepEqual(
+    rows.map((r) => r.url),
+    ["https://a.test/007"]
+  );
+});
+
+function guidFeed(item) {
+  return `<?xml version="1.0"?><rss version="2.0"><channel><title>F</title><item><title>t</title>${item}` +
+    `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item></channel></rss>`;
+}
+
+const guidUrls = (item) =>
+  parseFeed(guidFeed(item), "S", "https://a.test/feed").map((r) => r.url);
+
+test("an item with no link uses a guid marked isPermaLink=true as its URL", () => {
+  assert.deepEqual(guidUrls(`<guid isPermaLink="true">https://a.test/p/1</guid>`), [
+    "https://a.test/p/1",
+  ]);
+});
+
+test("an item with no link uses an unmarked http(s) guid as its URL", () => {
+  assert.deepEqual(guidUrls(`<guid>https://a.test/p/2</guid>`), ["https://a.test/p/2"]);
+});
+
+test("a guid marked isPermaLink=false is not a URL", () => {
+  assert.deepEqual(guidUrls(`<guid isPermaLink="false">https://a.test/p/3</guid>`), []);
+});
+
+test("a guid that is not an absolute http(s) URL is not used, nor resolved against the feed", () => {
+  assert.deepEqual(guidUrls(`<guid>tag:a.test,2026:4</guid>`), []);
+  assert.deepEqual(guidUrls(`<guid>/p/5</guid>`), []);
+  assert.deepEqual(guidUrls(`<guid isPermaLink="true">ftp://a.test/p/6</guid>`), []);
+});
+
+test("an item with a link keeps the link as its URL, whatever the guid", () => {
+  assert.deepEqual(
+    guidUrls(`<link>https://a.test/real</link><guid>https://a.test/other</guid>`),
+    ["https://a.test/real"]
+  );
+});
+
+// Atom text constructs. Every type but xhtml is read as the parser gives it, so these pin the
+// result of each (entities decoded, CDATA unwrapped, text trimmed) against the xhtml handling.
+const atomFeed = (entry) =>
+  `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>` +
+  `<entry><id>https://a.test/e</id><link href="https://a.test/e"/>` +
+  `<updated>2026-03-18T10:00:00Z</updated>${entry}</entry></feed>`;
+const atomRow = (entry) => parseFeed(atomFeed(entry), "S", "https://a.test/feed")[0];
+
+test("an Atom type=html title and content keep their decoded markup", () => {
+  const row = atomRow(
+    `<title type="html"> A &lt;em&gt;big&lt;/em&gt; &amp;amp; day &#8217; </title>` +
+      `<content type="html"> &lt;p&gt;One &lt;b&gt;two&lt;/b&gt; three&lt;/p&gt; </content>`
+  );
+  assert.equal(row.title, "A <em>big</em> &amp; day ’");
+  assert.equal(row.content, "<p>One <b>two</b> three</p>");
+});
+
+test("an Atom type=text title and content stay text", () => {
+  const row = atomRow(
+    `<title type="text"> 1.10 &amp; more </title><content type="text">a &lt; b &#233;</content>`
+  );
+  assert.equal(row.title, "1.10 & more");
+  assert.equal(row.content, "a < b é");
+});
+
+test("an Atom title, content and summary with no type are read as before", () => {
+  const row = atomRow(`<title> Plain &amp; 007 </title><content> body &lt;i&gt;x&lt;/i&gt; </content>`);
+  assert.equal(row.title, "Plain & 007");
+  assert.equal(row.content, "body <i>x</i>");
+  const summary = atomRow(`<title>t</title><summary> only &amp; summary </summary>`);
+  assert.equal(summary.content, "only & summary");
+});
+
+test("an Atom CDATA title, content and summary are unwrapped", () => {
+  const row = atomRow(
+    `<title><![CDATA[3.0 <b>x</b>]]></title><content type="html"><![CDATA[<p>c &amp; d</p>]]></content>`
+  );
+  assert.equal(row.title, "3.0 <b>x</b>");
+  assert.equal(row.content, "<p>c &amp; d</p>");
+  const summary = atomRow(`<title>t</title><summary><![CDATA[<i>s</i>]]></summary>`);
+  assert.equal(summary.content, "<i>s</i>");
+});
+
+test("an RSS item's title and description are read as before", () => {
+  const xml = numericFeed(
+    `<item><title> R &amp; D &lt;b&gt; </title><link>https://a.test/r</link>` +
+      `<description> &lt;p&gt;d &amp;amp; e&lt;/p&gt; </description>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>` +
+      `<item><title><![CDATA[C <i>x</i>]]></title><link>https://a.test/s</link>` +
+      `<description><![CDATA[<p>cd</p>]]></description>` +
+      `<pubDate>Tue, 18 Mar 2026 10:00:00 GMT</pubDate></item>`
+  );
+  const rows = parseFeed(xml, "S", "https://a.test/feed");
+  assert.deepEqual(
+    rows.map((r) => [r.title, r.content]),
+    [
+      ["R & D <b>", "<p>d &amp; e</p>"],
+      ["C <i>x</i>", "<p>cd</p>"],
+    ]
+  );
+});
+
+const XHTML = (inner) => `<div xmlns="http://www.w3.org/1999/xhtml">${inner}</div>`;
+
+test("an Atom xhtml title keeps its text, without the inline tags", () => {
+  const row = atomRow(`<title type="xhtml">${XHTML("A <em>big</em> day &amp; &#8217;")}</title>`);
+  assert.equal(row.title, "A big day & ’");
+});
+
+test("an Atom xhtml content keeps its markup in the order written", () => {
+  const row = atomRow(
+    `<title>t</title><content type="xhtml">${XHTML("<p>One <b>two</b> three</p>")}</content>`
+  );
+  assert.equal(row.content, "<p>One <b>two</b> three</p>");
+});
+
+test("an entry with only an xhtml summary has that markup as its content", () => {
+  const row = atomRow(
+    `<title>t</title><summary type="xhtml">${XHTML("Sum <i>mary</i> &amp; more")}</summary>`
+  );
+  assert.equal(row.content, "Sum <i>mary</i> &amp; more");
+});
+
+test("xhtml and other types mix across entries of one feed", () => {
+  const entry = (n, body) =>
+    `<entry><id>https://a.test/${n}</id><link href="https://a.test/${n}"/>` +
+    `<updated>2026-03-18T10:00:00Z</updated>${body}</entry>`;
+  const xml =
+    `<feed xmlns="http://www.w3.org/2005/Atom"><title>F</title>` +
+    entry(1, `<title>plain</title>`) +
+    entry(2, `<title type="xhtml">${XHTML("x <b>y</b>")}</title>`) +
+    entry(3, `<title type="html">h &amp;amp; i</title>`) +
+    `</feed>`;
+  assert.deepEqual(
+    parseFeed(xml, "S", "https://a.test/feed").map((r) => r.title),
+    ["plain", "x y", "h &amp; i"]
+  );
+});
+
+const tzDate = (zone) =>
+  parseFeed(
+    numericFeed(
+      `<item><title>t</title><link>https://a.test/1</link>` +
+        `<pubDate>Tue, 18 Mar 2026 10:00:00 ${zone}</pubDate></item>`
+    ),
+    "S",
+    "https://a.test/feed"
+  ).map((r) => r.published_at);
+
+test("a pubDate in JST, CET, CEST or BST is read at that zone's offset", () => {
+  assert.deepEqual(tzDate("JST"), ["2026-03-18T01:00:00.000Z"]);
+  assert.deepEqual(tzDate("CET"), ["2026-03-18T09:00:00.000Z"]);
+  assert.deepEqual(tzDate("CEST"), ["2026-03-18T08:00:00.000Z"]);
+  assert.deepEqual(tzDate("BST"), ["2026-03-18T09:00:00.000Z"]);
+});
+
+test("RFC 822 zones and numeric offsets keep their result", () => {
+  assert.deepEqual(tzDate("GMT"), ["2026-03-18T10:00:00.000Z"]);
+  assert.deepEqual(tzDate("PST"), ["2026-03-18T18:00:00.000Z"]);
+  assert.deepEqual(tzDate("+0900"), ["2026-03-18T01:00:00.000Z"]);
+});
+
+test("the ambiguous IST and unknown abbreviations still drop the item", () => {
+  assert.deepEqual(tzDate("IST"), []);
+  assert.deepEqual(tzDate("XYZ"), []);
+});

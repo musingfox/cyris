@@ -15,6 +15,12 @@ const FETCH_TIMEOUT_MS = 20000;
 // Substack rate-limits Cloudflare's egress; 10 at once drew HTTP 429s.
 // grade A: Substack's 429 threshold, shared by the self-hosted and hosted polls.
 const CONCURRENCY = 4;
+// The largest row written to `articles`, in UTF-8 bytes over its text columns. A row over it is
+// stored without its content, or skipped when it is still over; D1 refuses a row past 2,000,000
+// bytes and with it the whole batch of 50 rows it sits in.
+// grade A: half of D1's documented 2,000,000-byte row limit, leaving room for the row's other
+// bytes and for D1's own overhead (hosted_inbound.js's MAX_RECORD_BYTES is the same figure).
+export const MAX_ROW_BYTES = 1024 * 1024;
 
 const request = (options = {}) => ({
   headers: { "User-Agent": "cyris-rss/1.0 (+https://github.com/musingfox/cyris)" },
@@ -43,8 +49,36 @@ export async function fetchHeld(url, { maxRedirects, refuse, signal, headers }) 
   }
 }
 
+// `bytes` of a feed as text, by the first encoding it declares: a byte-order mark, the
+// Content-Type's charset, the XML declaration's encoding; UTF-8 when none does, or when the
+// runtime does not know the name given. A declaration of UTF-16 or UTF-32 read out of the
+// declaration itself is not believed: bytes that spell `<?xml ... ?>` in ASCII are not wide.
+export function decodeFeed(bytes, contentType) {
+  const label = declaredEncoding(bytes, contentType);
+  let decoder;
+  try {
+    decoder = new TextDecoder(label ?? "utf-8");
+  } catch {
+    decoder = new TextDecoder("utf-8");
+  }
+  return decoder.decode(bytes);
+}
+
+function declaredEncoding(bytes, contentType) {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return "utf-8";
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return "utf-16le";
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return "utf-16be";
+  const charset = /;\s*charset\s*=\s*"?([^\s;"]+)/i.exec(contentType ?? "");
+  if (charset) return charset[1];
+  const head = new TextDecoder("latin1").decode(bytes.subarray(0, 512));
+  const declared = /^<\?xml[^>]*?\sencoding\s*=\s*["']([^"']+)["']/.exec(head);
+  if (declared && /^(utf-?(16|32)|ucs-?[24])/i.test(declared[1])) return "utf-8";
+  return declared ? declared[1] : null;
+}
+
 // The body as text, or an error once it passes `maxBytes`: a declared length past it is refused
-// unread, and any other body is read only until it passes.
+// unread, and any other body is read only until it passes. The bytes are decoded once read,
+// by `decodeFeed`; the limit counts bytes.
 export async function textWithin(response, maxBytes) {
   // Named, so a caller tells it from a read that failed (hosted_feed_check.js).
   const tooLarge = () => Object.assign(new Error(`feed over ${maxBytes} bytes`), { tooLarge: true });
@@ -54,19 +88,25 @@ export async function textWithin(response, maxBytes) {
   }
   if (!response.body) return "";
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
+  const chunks = [];
   let size = 0;
-  let text = "";
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
+    if (done) break;
     size += value.byteLength;
     if (size > maxBytes) {
       await reader.cancel().catch(() => {});
       throw tooLarge();
     }
-    text += decoder.decode(value, { stream: true });
+    chunks.push(value);
   }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return decodeFeed(bytes, response.headers.get("Content-Type"));
 }
 
 // One feed's entries. With `held` (pollFeeds' option), its redirects are followed by hand and
@@ -75,7 +115,9 @@ export async function textWithin(response, maxBytes) {
 async function fetchFeed(feed, held) {
   const response = held ? await fetchHeld(feed.url, held) : await fetch(feed.url, request());
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const text = held ? await textWithin(response, held.maxBytes) : await response.text();
+  const text = held
+    ? await textWithin(response, held.maxBytes)
+    : decodeFeed(new Uint8Array(await response.arrayBuffer()), response.headers.get("Content-Type"));
   return parseFeed(text, feed.name, feed.url);
 }
 
@@ -100,6 +142,25 @@ export async function recordHealth(db, outcomes, now) {
       error === null ? ok.bind(name, now) : failed.bind(name, error, now)
     )
   );
+}
+
+const rowBytes = (r) =>
+  [r.url, r.guid, r.title, r.content, r.author, r.published_at, r.source_name, r.image_url].reduce(
+    (sum, v) => sum + (typeof v === "string" ? new TextEncoder().encode(v).length : 0),
+    0
+  );
+
+// `[row]` as it can be stored: an oversized row loses its content, and is dropped (`[]`) if it
+// is still over. The warning names the feed and the article's URL, never its text.
+function fitRow(r) {
+  if (rowBytes(r) <= MAX_ROW_BYTES) return [r];
+  const trimmed = { ...r, content: "" };
+  if (rowBytes(trimmed) <= MAX_ROW_BYTES) {
+    console.warn(`entry over ${MAX_ROW_BYTES} bytes stored without content — ${r.source_name}: ${r.url}`);
+    return [trimmed];
+  }
+  console.warn(`entry over ${MAX_ROW_BYTES} bytes skipped — ${r.source_name}: ${r.url}`);
+  return [];
 }
 
 // Polls `feeds` ({name, url} each) into `db`, which answers D1's prepare/bind/run/batch, and
@@ -131,7 +192,7 @@ export async function pollFeeds(db, feeds, { held } = {}) {
   // entry, so an old entry inserted now would reach the next digest as new: drop
   // whatever the feed dates past the retention window before it reaches the database.
   const cutoff = new Date(Date.now() - RETENTION_DAYS * 86400_000).toISOString();
-  const fresh = rows.filter((r) => r.published_at >= cutoff);
+  const fresh = rows.filter((r) => r.published_at >= cutoff).flatMap(fitRow);
 
   // INSERT OR IGNORE: re-seeing an entry every hour must not overwrite or error.
   let written = 0;

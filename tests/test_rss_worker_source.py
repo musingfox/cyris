@@ -264,6 +264,20 @@ async def test_entities_left_in_a_buffered_title_are_decoded():
 
 @respx.mock
 @pytest.mark.asyncio
+async def test_line_breaks_and_runs_of_space_in_a_buffered_title_become_one_space():
+    row = {**ROW, "title": "Vid\n   wrapped&nbsp;&nbsp;title\t end"}
+    route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[row]))
+
+    articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
+        after=AFTER, before=BEFORE, sources={}
+    )
+
+    assert articles[0].title == "Vid wrapped title end"
+    assert route.call_count == 1
+
+
+@respx.mock
+@pytest.mark.asyncio
 async def test_markup_ahead_of_the_body_does_not_reach_article_content():
     """Prompts cut `content[:snippet_length]`; HTML that opens with a long picture block
     used to fill the whole snippet, so the model never saw the first paragraph."""
