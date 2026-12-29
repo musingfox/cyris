@@ -7,6 +7,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, whether a tenant's issues are mailed is the Flagship flag `issue-mail` for
+  that tenant's id, so the operator changes who is mailed in the dashboard with no deploy. It replaces
+  the deploy var `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`, which is removed: delete that secret from the
+  `production` environment after the deploy, and create the flag, with a rule for the tenant mailed
+  now, before it (`docs/hosted-tenants.md`, *The issue mail*). It fails closed: with no `FLAGS`
+  binding, no such flag, or an answer that throws, rejects or takes over half a second, no tenant is
+  mailed, nothing retries it, and no `issue_mails` claim is made. The wizard's first-issue answer
+  asks the flag too, so its `mail` is true exactly when the sender would mail. By the owner's
+  decision of 2026-12-29 the mail may go to the hosted closed beta's current readers before Cloudflare
+  answers in writing, once the privacy policy says each issue is mailed and the operator adds them to
+  the flag's rule; mailing every reader still waits for the answer (ADR-0126).
 - On a hosted deployment, each issue mail has a one-click unsubscribe: the `List-Unsubscribe` and
   `List-Unsubscribe-Post` headers, so a mail provider shows its Unsubscribe button, and one line at the
   end of the HTML and the text with the same link, in the language of the tenant's issues. The link is

@@ -295,12 +295,12 @@ its check signs in with, `CYRIS_HOSTED_ACCESS_CLIENT_ID` and `CYRIS_HOSTED_ACCES
 `CLOUDFLARE_ACCOUNT_ID`, the one `cyris-app`'s deploy uses, which names the account the hosted
 Worker lands on (the trial account of this document, so it must be that account),
 `CYRIS_STORE_HOSTED_OPERATOR_HOST`, `CYRIS_HOSTED_BACKUP_BUCKET`,
-`CYRIS_HOSTED_READING_BUCKET`, only while the issue mail is tried,
-`CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`, and the Flagship app's id, `CYRIS_HOSTED_FLAGSHIP_APP_ID`
+`CYRIS_HOSTED_READING_BUCKET`, and the Flagship app's id, `CYRIS_HOSTED_FLAGSHIP_APP_ID`
 (section 3, *Feature flags*; the secret is optional, and the release's preflight does not require
-it). The deploy renders `wrangler.hosted.deploy.toml` from
+it). The issue mail's audience is no secret or var: it is the flag `issue-mail`
+([ADR-0126](decisions/0126-the-issue-mails-audience-is-a-flagship-flag-and-may-reach-the-closed-beta.md)). The deploy renders `wrangler.hosted.deploy.toml` from
 `wrangler.hosted.toml` with `scripts/render-hosted-config.sh`, which refuses an empty value or a
-placeholder, and pass the operator host and the pilot tenant with wrangler's `--var`
+placeholder, and pass the operator host with wrangler's `--var`
 ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)).
 The Flagship app's id is not a `--var`: the render turns the template's commented `[[flagship]]`
 block into the `FLAGS` binding when it is set, and leaves it a comment, with no binding and every
@@ -560,8 +560,10 @@ does: no container is handed them.
 Some features reach some readers before others. Each is a flag in a Cloudflare Flagship app, whose
 rules you set in the dashboard, so who sees a feature changes with no deploy
 ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
-Two flags are in use, each a boolean, default off, with no rule but the tenants you move to it, and
-each asked with `tenantId` alone, so its rule names tenant ids:
+Three flags are in use, each a boolean, enabled, with false as the value everyone gets and no rule but
+the one that gives true to the tenants you move to it, and each asked with `tenantId` alone, so its rule
+names tenant ids. A flag that is disabled in the app always answers its default, whatever its rules, so
+a flag left disabled moves no tenant:
 
 - `run-no-internet` decides whose runs start with no internet of their own, their article pages read
   by the Worker (ADR-0118). It is asked as each run starts; without it every run starts as before.
@@ -576,6 +578,12 @@ each asked with `tenantId` alone, so its rule names tenant ids:
   terms*): its sentence on AI tools already names the address. If the flag's answer times out while
   the consent page is drawn, the page leaves the line out, and the grant it approves still gets the
   address once the flag answers again.
+- `issue-mail` decides whose hosted issues are mailed to their readers (ADR-0126). It is asked per
+  tenant, when a run recorded `done` has its issue to mail, and when the onboarding wizard's
+  first-issue route tells its quiet page whether an email will come; no other request asks it. Without
+  it no tenant is mailed. It fails closed like the others, and nothing retries it by itself: an issue
+  whose flag could not be read is not mailed and makes no `issue_mails` claim, which is accepted, since a
+  missed mail is better than a double one (ADR-0099). *The issue mail* (section 7) says how to set it.
 
 The first flag, `claude-login`, was deleted from the Flagship app on 2026-12-25, after the code had
 stopped reading it: the Claude button is drawn to everyone while both Claude secrets are set, and no
@@ -586,14 +594,15 @@ Flagship's docs are <https://developers.cloudflare.com/flagship/>.
 1. In the Cloudflare dashboard (Flagship, on the account that holds the Worker) create an app, and
    copy its id. The deploy never creates one: wrangler is handed an existing `app_id`, and nothing
    here relies on a deploy provisioning it.
-2. In the app create the flags `run-no-internet` and `mcp-forwarding-setup` as above.
+2. In the app create the flags `run-no-internet`, `mcp-forwarding-setup` and `issue-mail` as above, each
+   enabled with false as the value everyone gets.
 3. Set the app's id as the secret `CYRIS_HOSTED_FLAGSHIP_APP_ID` in the `production` environment of
    the repository for the release workflow's `hosted` job. The id is an owner value, kept out of the
    public tree like the buckets' names. It is optional: with it unset the deploy succeeds, renders
    no `[[flagship]]` binding, and every flag is off.
 4. Deploy. The Worker gives Flagship half a second (`FLAG_TIMEOUT_MS`): a slower answer counts as off.
 
-What the Worker sends Flagship is `tenantId`, as a tenant's run starts or its reader's AI tool or consent page asks: never an address, a subject or an IP, so put none in a rule. An
+What the Worker sends Flagship is `tenantId`, as a tenant's run starts, its issue is to be mailed, the wizard's first-issue answer tells whether an email will come, or its reader's AI tool or consent page asks: never an address, a subject or an IP, so put none in a rule. An
 email in a rule would be a store of a reader's data in the dashboard, outside a tenant's deletion
 and the registry's backup. A Flagship outage, an absent binding or a missing flag counts as off and
 fails no request, and the Worker logs the error's name only.
@@ -812,8 +821,8 @@ fill. It does not poll its feeds itself. A run started before any poll finds the
 has nothing to digest, which is why step 6 comes first. Each run writes its issue into the
 tenant's `digests`, and its digest page and raw page into the tenant's own `hosted_pages`. No
 Pages project is touched. A run sends no digest notification itself: it stores its issue's mail in
-the tenant's `digest_mails`, which the Worker mails only to the tenant
-`CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names, while it is tried (below). These are posted to your webhook,
+the tenant's `digest_mails`, which the Worker mails only to a tenant the flag `issue-mail` is on
+for (below). These are posted to your webhook,
 each on one line `[<tenant>] <headline>` and then its detail in a code block:
 
 - A run that raises reads `Digest run failed: <issue> <zone>`, with the raw error.
@@ -890,15 +899,25 @@ the secret (step 3). Any other refused call is a container doing what its run do
 ### The issue mail
 
 A hosted issue is mailed to its tenant's readers by the Worker, not the container
-([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). While it is tried,
-only one tenant is mailed: the one `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` names. The release
-workflow passes it with `--var` only when the `production` environment's secret of that name is
-set, and `wrangler.hosted.toml` never sets it, so by default no tenant is. Name your own tenant there before the deploy that tries
-it. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
+([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). A tenant's
+issues are mailed when the Flagship flag `issue-mail` is on for its tenant id
+([ADR-0126](decisions/0126-the-issue-mails-audience-is-a-flagship-flag-and-may-reach-the-closed-beta.md)),
+so you change who is mailed in the Flagship dashboard, with no deploy: add a tenant id to the flag's
+rule, or turn the flag off to stop every mail. A change can take up to about 30 seconds to apply
+everywhere (Cloudflare's Flagship docs), and it does not stop a send already under way. With no `FLAGS` binding, no such flag, or an answer that
+fails or takes longer than half a second, no tenant is mailed, and nothing retries: an issue whose flag
+could not be read is not mailed and makes no `issue_mails` claim (ADR-0099 prefers a missed mail to a
+double one). A later run of that issue mails it once the flag answers true: one you start, or a second
+run of it that the reader's moving their digest hour later the same day causes. Nothing retries it by
+itself. The owner decided on 2026-12-29 that the mail may go to the closed beta's current readers, eight
+tenants beside the owner's own, before Cloudflare answers in writing, once the privacy policy says each
+issue is mailed and you add them to the rule; mailing every reader still waits for the answer. The count
+is held by your rule in the dashboard, not by code, and the rule is in no backup of ours: keep the list of
+tenants elsewhere. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
 name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars, through its own
 `ISSUE_MAIL` binding, whose `allowed_sender_addresses` names that address alone. The wizard's
 waiting page promises the mail by the same check (`receivesIssueMail` in `hosted_issue_mail.js`),
-so it tells the pilot's tenant alone that an email will come. Its domain must
+so it tells only a tenant the flag is on for that an email will come. Its domain must
 be onboarded to Email Sending with Email preview off, so Cloudflare keeps no copy of a reader's
 issue. An issue is mailed once: the registry's `issue_mails` row for its
 date and period is claimed before the first send, so a later run of it sends nothing once the mail
@@ -913,6 +932,28 @@ leaves one `issue mail` line in the Worker's logs with the tenant, the issue, th
 `no_sender`, `reader_off` or `already_mailed`), the
 milliseconds to read the stored mail and to send each message, and the mail's size in bytes. It
 names no address, no token and no unsubscribe URL.
+
+**Changing over from the deploy var to the flag.** The deploy that carries ADR-0126 stops reading the var,
+so the tenant it named would silently stop being mailed unless the flag is ready first. In this order:
+
+1. In the Flagship app (section 3, *Feature flags*) create the flag `issue-mail`, a boolean, enabled,
+   with false as the value everyone gets and a rule that gives true to the tenant that is mailed now,
+   by its tenant id. A disabled flag always answers its default, whatever its rules, so it must be
+   enabled. Do this before the deploy, and check that the secret `CYRIS_HOSTED_FLAGSHIP_APP_ID` is set
+   in the `production` environment: without it the deploy renders no `FLAGS` binding and no tenant is
+   mailed.
+2. Deploy, through the release workflow as ever.
+3. After that tenant's next issue, run `scripts/hosted.sh issue-mails` (below): its entry for that tenant must
+   show that issue's `date` and `period` with `state` `sent`. If it shows an older issue, or no record, the flag did not answer true for it: fix the
+   flag before the next step.
+4. Delete the secret `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT` from the `production` environment. Nothing
+   reads it now; this is the one place outside `docs/decisions/` and the changelog where the old name
+   stays.
+
+Until the privacy policy says each issue is mailed, the rule names only the tenant mailed now. Every
+other tenant, the closed beta's eight included, waits for that text, which a later change writes. The
+owner's decision of 2026-12-29 relaxes only the wait for Cloudflare's written answer (ADR-0126); it
+makes no exception to the privacy policy.
 
 **The reader turns the mail off from the mail itself**
 ([ADR-0125](decisions/0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)).
@@ -944,9 +985,11 @@ with the mail on is the revoke and invite below. A tenant restored into a new id
 members, since they are the registry's and not in the tenant's export, so its reader is invited to the new
 id and their mail starts on again, whatever it was on the old one.
 
-Two stand-ins stay, each named in ADR-0125. Only the pilot tenant is mailed
-(`receivesIssueMail`). And a reader cannot turn the mail back on themselves: you do it by revoking
-the address and inviting it again,
+Stand-ins stay for the beta, named in ADR-0125 and ADR-0126: a failed send is not retried, no daily cap
+or alert bounds the sends, the Worker checks neither the mail's size nor its subject, an issue with no
+article is mailed in the self-hosted shape, a run recorded `done` when its lease ran out is not mailed, and
+the stored mail row is neither deleted after the send nor left out of the export. And a reader cannot turn
+the mail back on themselves: you do it by revoking the address and inviting it again,
 
 ```bash
 scripts/hosted.sh revoke alpha reader@example.net
@@ -1812,7 +1855,7 @@ promise below says.
 
 The sentence on what is kept about a reader's account (`privacy.kept_account`) also names whether
 and when the reader turned the issue mail off (`members.issue_mail_off_at`, ADR-0125), and the pages
-are dated 2026-12-29. The issue mail goes to the pilot tenant alone, so before you deploy this,
+are dated 2026-12-29. The issue mail goes to the tenants the flag `issue-mail` is on for, so before you deploy this,
 decide whether the change is one to mail readers `notice_days` ahead, as the promise below says.
 
 The pages also make promises that only you keep; nothing in the code does it for you:
@@ -2036,7 +2079,7 @@ Esc and its end card's primary come back to the waiting page, which then offers 
 it once it is made rather than opening it
 ([ADR-0096](decisions/0096-after-the-tour-the-quiet-page-offers-the-first-issue-rather-than-opening-it.md)).
 While the run is under way the page says the issue usually takes a few minutes and the page may be
-closed, and, to the pilot's tenant alone (below), that an email tells when it is ready. Its chapter 1
+closed, and, to a tenant the flag `issue-mail` is on for (below), that an email tells when it is ready. Its chapter 1
 teaches the issue; chapter 2 forwarding newsletters, on a demo settings page at
 `READER_URL/tour/settings` built the same way, its Inbox showing the tenant's own newsletter
 address, which its Copy puts on the clipboard, or an invented one while the tenant has none
@@ -2077,7 +2120,7 @@ To check it in a browser, on the trial, after a deploy that built the page:
    Open `READER_URL/onboarding#votes`: it opens First issue, at `#first-issue`.
 6. On First issue, press Start: the page reads `Making your first issue` with no timer, and
    says it usually takes a few minutes, with no figure, that the page may be closed and that the
-   issue will be found here on coming back; on the pilot's tenant alone it adds that an email will
+   issue will be found here on coming back; on a tenant the flag `issue-mail` is on for it adds that an email will
    tell when the issue is ready. Below
    it the page shows the tenant's newsletter address with a Copy button, as Settings' Inbox shows it
    (`GET /api/inbox`). The tenant was made at this sign-in and no one ran `address rotate` for it,

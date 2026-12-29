@@ -398,8 +398,9 @@ Discord and, when a recipient is set, by mail. **A lost notification does not fa
 `run_summary` records each channel's outcome. A hosted run sends no notification itself: it lays
 its issue's mail out with the same code, without the run's cost, and stores it in the tenant's own
 database, and the hosted Worker mails it to the tenant's members once the run is recorded done,
-once for each issue (ADR-0099), for the issue mail's pilot tenant alone
-(`CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`; unset, no tenant is mailed); the container holds nothing that sends and names no recipient
+once for each issue (ADR-0099), to a tenant the Flagship flag `issue-mail` is on for
+(`receivesIssueMail`, ADR-0126; with no flag, no binding or an answer that cannot be read, no tenant is
+mailed, and nothing retries it); the container holds nothing that sends and names no recipient
 ([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). Each such mail carries the
 member's own one-click unsubscribe link, and a member who used it is not mailed
 ([ADR-0125](decisions/0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)). **An issue whose publish failed is not digested
@@ -455,7 +456,7 @@ home nobody added.
   its pages, RSS buffer, votes, newsletter queue, reading record (`reading_views`; it lives and
   dies with the tenant, and apart from the tenant's own backup only the de-identified daily copy below leaves it,
   [ADR-0077](decisions/0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md)) and issue
-  mail (`digest_mails`, which the run writes and the hosted Worker mails to the pilot tenant alone,
+  mail (`digest_mails`, which the run writes and the hosted Worker mails to the tenants the flag `issue-mail` names,
   [ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)).
 - `src/cyris/adapters/store/migrations.json`: the versioned steps that change a table that already
   exists (§6), which `migrations.py` applies at every boot and a hosted tenant's object as it wakes
@@ -568,8 +569,11 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   gets it (tenant ids, everyone), held in the Flagship app the operator creates in
   the dashboard, bound as `FLAGS` when the deploy has the app's id, and in no export or backup of
   ours. The Worker sends it only a tenant id, so it
-  holds no reader's data and a tenant's deletion leaves nothing there; only
-  `workers/app/src/hosted_flags.js` reads it, and without the app every flag is off
+  holds no reader's data and a tenant's deletion leaves nothing there. A flag is asked where its
+  feature is used: `run-no-internet` as a run starts, `mcp-forwarding-setup` on `/mcp` and the consent
+  page, and `issue-mail` when a done run's issue is to be mailed and when the wizard's first-issue answer
+  says whether a mail will come. Only
+  `workers/app/src/hosted_flags.js` reads it, and without the app every flag is off, so no issue is mailed
   ([ADR-0109](decisions/0109-hosted-feature-flags-are-on-cloudflare-flagship-behind-one-function.md)).
 - **The marketing website**: `website/` in its own Pages project, `cyris-site`, and the launch film
   in R2 `musingfox-media`, outside the pipeline (§6).
@@ -614,14 +618,14 @@ No table here lists the settings; each grade's own home is the list.
   and `scripts/hosted.sh`), are in `HOSTED_B_GRADE_ENV_VARS`, and are set on the Worker beside the
   custom-domain routes that attach them
   ([ADR-0033](decisions/0033-hosted-readers-sign-in-with-a-mailed-link.md)). Neither stands in
-  for the other. The reader host is a var of `wrangler.hosted.toml`. The operator host, the issue
-  mail's pilot tenant and the two R2 buckets are the owner's, so that file holds only placeholders
+  for the other. The reader host is a var of `wrangler.hosted.toml`. The operator host
+  and the two R2 buckets are the owner's, so that file holds only placeholders
   for them, which `tests/test_hosted_config.py` holds
   ([ADR-0087](decisions/0087-the-code-stays-public-under-the-agpl-and-operations-move-to-a-private-repo.md)):
   their home is the `production` environment's secrets for the release workflow, under the same
   names, and `.env.hosted` keeps only the operator host, which `scripts/hosted.sh` calls. Each deploy renders the route and the buckets
   into a gitignored `wrangler.hosted.deploy.toml` with `scripts/render-hosted-config.sh`, and
-  passes the operator host, the pilot tenant and the deployed commit (`CYRIS_HOSTED_GIT_SHA`, which
+  passes the operator host and the deployed commit (`CYRIS_HOSTED_GIT_SHA`, which
   `/hosted/build` answers, ADR-0119) with wrangler's `--var`. The Flagship app's id is
   one more, optional: the render makes the template's commented `[[flagship]]` block the `FLAGS`
   binding only when it is set (ADR-0109).
