@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted reader signs in with a mailed single-use link, and Access guards only the operator
 
+> Amended by [ADR-0125](0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md) (proposed, 2026-12-29): one token may be in a URL, an exception to the rule below that no token is: the unsubscribe token of a hosted issue's mail, which one-click unsubscribe posts to the URL itself and which can only turn that reader's mail off. Every other token stays out of a URL.
+
 > Amended by [ADR-0116](0116-a-sign-in-links-page-names-its-address-before-any-button.md) (2026-12-21): the confirm page asks the Worker which address the link signs in to, without spending it, and shows its buttons only below that address.
 
 > Superseded in part by [ADR-0079](0079-the-link-in-a-hosted-invitation-lasts-three-days.md) (2026-12-09). The link in the operator's invitation mail lasts three days, not fifteen minutes; a link a reader asks for keeps fifteen.

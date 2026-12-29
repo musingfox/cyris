@@ -247,12 +247,23 @@ describe("what the privacy policy states", () => {
     expect(english).toContain("signing in once starts the count again");
     // The registry records the date of each sign-in, so the policy no longer says the count has not started.
     expect(english).not.toContain("does not yet record the date you last signed in");
-    expect(english).toContain("the date you last signed in.");
+    expect(english).toContain("the date you last signed in,");
     expect(chinese).toContain(`我們終止您的使用權限時，我們會在其後 ${days} 天內刪除`);
     expect(chinese).toContain(`您連續 ${months} 個月沒有登入時，我們也會刪除：屆滿前 ${reminder} 天`);
     expect(chinese).not.toContain("還不記錄您最後一次登入的日期");
-    expect(chinese).toContain("您最後一次登入的日期。");
+    expect(chinese).toContain("您最後一次登入的日期，");
     expect(english).toContain(`If the beta is to end, we tell you at least ${LEGAL.end_notice_days} days before`);
+  });
+
+  it("says the registry keeps whether and when a reader turned the issue mail off, in both languages", async () => {
+    const html = await (await call("/privacy")).text();
+    const [chinese, english] = [block(html, "zh-Hant"), block(html, "en")];
+
+    expect(english).toContain("whether and when you turned the issue mail off.");
+    expect(chinese).toContain("您是否關閉、何時關閉精選郵件。");
+    expect(EN["privacy.kept_account"]).toBe(
+      "Your email address, the digest it may sign in to, when you were invited or signed up, the date you last signed in, and whether and when you turned the issue mail off.",
+    );
   });
 
   it("sends a reader to the settings page for a copy or a deletion, with the deletion's grace period", async () => {
@@ -655,10 +666,10 @@ describe("changes and disputes", () => {
     expect(block(html, "zh-Hant")).toContain("取得您的電子報收信地址");
   });
 
-  it("dates the pages by hosted_legal.json, and the date moved with the AI tools' text", async () => {
+  it("dates the pages by hosted_legal.json, and the date moved with the issue mail's off state", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-25");
+    expect(LEGAL.updated).toBe("2026-12-29");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });

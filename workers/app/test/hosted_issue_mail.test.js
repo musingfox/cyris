@@ -3,6 +3,7 @@ import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import { ISSUE_MAIL_SQL, sendIssueMail } from "../src/hosted_issue_mail.js";
 import { HOSTED_ISSUE_MAIL_FROM, HOSTED_ISSUE_MAIL_FROM_NAME, HOSTED_ISSUE_MAIL_PILOT_TENANT } from "../src/router.js";
 import { REGISTRY_NAME } from "../src/tenant_registry.js";
+import { READER_HOST } from "../src/hosted_hosts.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
 const READER = "reader@reader.example";
@@ -35,6 +36,7 @@ async function hosted({ readers = [READER], row = MAIL_ROW, mail = mailBinding()
     [HOSTED_ISSUE_MAIL_FROM]: SENDER.email,
     [HOSTED_ISSUE_MAIL_FROM_NAME]: SENDER.name,
     [HOSTED_ISSUE_MAIL_PILOT_TENANT]: "alpha",
+    [READER_HOST]: "app.cyris.example",
   };
   env.REGISTRY = registryNamespace(env);
   const registry = env.REGISTRY.getByName(REGISTRY_NAME);
@@ -74,14 +76,15 @@ describe("a hosted issue's mail, sent by the hosted Worker once its run is done"
 
     const outcome = await sendIssueMail(env, "alpha", ISSUE);
 
-    expect(mail.sent).toEqual(
-      [READER, "second@reader.example"].sort().map((to) => ({
-        to,
-        from: SENDER,
-        replyTo: LEGAL.contacts.support,
-        ...MAIL_ROW,
-      })),
+    expect(mail.sent.map(({ to, from, replyTo, subject }) => ({ to, from, replyTo, subject }))).toEqual(
+      [READER, "second@reader.example"].sort().map((to) => ({ to, from: SENDER, replyTo: LEGAL.contacts.support, subject: MAIL_ROW.subject })),
     );
+    // The stored text and HTML are sent as they are, with the one unsubscribe line added to each
+    // (hosted_unsubscribe.test.js holds exactly where).
+    for (const message of mail.sent) {
+      expect(message.text.startsWith(MAIL_ROW.text)).toBe(true);
+      expect(message.html.startsWith(MAIL_ROW.html.slice(0, MAIL_ROW.html.lastIndexOf("</body>")))).toBe(true);
+    }
     expect(outcome).toMatchObject({ outcome: "sent", sent: 2 });
   });
 
@@ -102,7 +105,7 @@ describe("a hosted issue's mail, sent by the hosted Worker once its run is done"
     expect(mail.sent.map(({ to, from, replyTo }) => ({ to, from, replyTo }))).toEqual([
       { to: READER, from: SENDER, replyTo: LEGAL.contacts.support },
     ]);
-    expect(Object.keys(mail.sent[0]).sort()).toEqual(["from", "html", "replyTo", "subject", "text", "to"]);
+    expect(Object.keys(mail.sent[0]).sort()).toEqual(["from", "headers", "html", "replyTo", "subject", "text", "to"]);
     // The read takes the three parts of the issue the registry's run names, and no other column.
     expect(ISSUE_MAIL_SQL).toBe("SELECT subject, text, html FROM digest_mails WHERE date = ? AND period = ?");
   });

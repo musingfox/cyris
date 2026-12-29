@@ -2120,7 +2120,7 @@ describe("the registry's last sign-in date", () => {
 
     const registry = new TenantRegistry({ storage: alarmStorage(sql) }, {});
 
-    expect(sql.exec("PRAGMA table_info(members)").toArray().map((row) => row.name)).toEqual(["email", "tenant_id", "created_at", "last_sign_in_on"]);
+    expect(sql.exec("PRAGMA table_info(members)").toArray().map((row) => row.name)).toEqual(["email", "tenant_id", "created_at", "last_sign_in_on", "issue_mail_off_at"]);
     expect(dates(registry)).toEqual({ "ana@example.com": "2026-12-18", "bea@example.com": "2026-12-18" });
 
     // A later start, on another day, changes nothing, and an invite made since has no date.
@@ -2151,6 +2151,29 @@ describe("the registry's last sign-in date", () => {
 
     const restarted = new TenantRegistry({ storage: alarmStorage(sql) }, {});
     expect(dates(restarted)).toEqual({ "ana@example.com": "2026-12-18" });
+  });
+
+  it("gains the issue mail's off column on a registry made before it, with every member's mail on", async () => {
+    const sql = sqlStorage();
+    sql.exec(MAIN_REGISTRY_SCHEMA);
+    sql.exec("CREATE TABLE members (email TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, created_at TEXT NOT NULL, last_sign_in_on TEXT)");
+    sql.exec("INSERT INTO tenants VALUES ('alpha', 'active', NULL, ?, ?)", STAMP, STAMP);
+    sql.exec("INSERT INTO members VALUES ('ana@example.com', 'alpha', '2026-03-01T06:00:00+00:00', '2026-12-01')");
+    sql.exec("INSERT INTO members VALUES ('bea@example.com', 'alpha', '2026-03-02T06:00:00+00:00', NULL)");
+
+    const registry = new TenantRegistry({ storage: alarmStorage(sql) }, {});
+
+    expect(sql.exec("PRAGMA table_info(members)").toArray().find((row) => row.name === "issue_mail_off_at")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    expect(sql.exec("SELECT email, issue_mail_off_at FROM members ORDER BY email").toArray().map((row) => ({ ...row }))).toEqual([
+      { email: "ana@example.com", issue_mail_off_at: null },
+      { email: "bea@example.com", issue_mail_off_at: null },
+    ]);
+    const { on, off } = await registry.issueMailReaders("alpha");
+    expect(on.map(({ email }) => email)).toEqual(["ana@example.com", "bea@example.com"]);
+    expect(off).toBe(0);
+    // A start again adds nothing and turns nothing off.
+    new TenantRegistry({ storage: alarmStorage(sql) }, {});
+    expect(sql.exec("SELECT count(*) AS n FROM members WHERE issue_mail_off_at IS NOT NULL").one().n).toBe(0);
   });
 
   it("starts a registry made new with no date and no stamp on a later invite", () => {

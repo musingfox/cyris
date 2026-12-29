@@ -400,7 +400,9 @@ its issue's mail out with the same code, without the run's cost, and stores it i
 database, and the hosted Worker mails it to the tenant's members once the run is recorded done,
 once for each issue (ADR-0099), for the issue mail's pilot tenant alone
 (`CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`; unset, no tenant is mailed); the container holds nothing that sends and names no recipient
-([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). **An issue whose publish failed is not digested
+([ADR-0081](decisions/0081-a-hosted-issue-is-mailed-by-the-hosted-worker.md)). Each such mail carries the
+member's own one-click unsubscribe link, and a member who used it is not mailed
+([ADR-0125](decisions/0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)). **An issue whose publish failed is not digested
 again**: every non-dry run first publishes each stored issue the site lacks, which is also how a
 restored hosted tenant gets back the older pages its export left out (ADR-0066). A run stores its
 issue and its `digest_inputs` row before it changes any article's state, so a run killed between
@@ -493,7 +495,11 @@ which cancelling does not undo; Claude is not bound while a deletion is pending
 the registry's `members` holds the UTC date of its last sign-in, `last_sign_in_on`, null until one:
 every path that opens a session writes it (`#openSession`) and nothing else does, and
 `GET /hosted/inactive` (`hosted.sh inactive`) lists the readers past the privacy policy's
-`inactive_months` and those within `inactive_reminder_days` of it, mailing and deleting no one. The
+`inactive_months` and those within `inactive_reminder_days` of it, mailing and deleting no one. The same row holds
+`issue_mail_off_at`, when the reader turned the issue mail off from the mail's own unsubscribe link, null while it is
+on: it is in the registry because the tenant's own database is one its container can write, a revoke deletes it
+with the row, and the link's token, an HMAC under the registry's `vote_key`, is stored nowhere
+([ADR-0125](decisions/0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)). The
 article store and the RSS buffer share one database on purpose, with different lifecycles
 ([ADR-0012](decisions/0012-the-app-deploys-from-the-repo-root.md)).
 

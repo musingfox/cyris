@@ -105,8 +105,12 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // to, 0 or no row for sign-up closed (`signUp`). `sign_up_denied` is each address the operator
 // took off the service, by `revoke` or `revokeInvite`, with when: a self sign-up from it is issued
 // no link, so a revoked reader cannot come back by asking, until the operator invites it again or
-// removes it (`allowSignUp`). A reader's own deletion adds none. `vote_key` is the one key that signs a vote
-// token (ADR-0039), made on first use and never read outside this object. `spend_rollup` is each
+// removes it (`allowSignUp`). A reader's own deletion adds none. `members.issue_mail_off_at` is when the
+// reader turned the hosted issue mail off from the mail's own unsubscribe link (ADR-0125), null while it is on; it is
+// here and never in the tenant's database, which its run container can write, and a revoke deletes the row with it, so
+// an address invited again starts with the mail on. `vote_key` is the one key that signs a vote
+// token (ADR-0039) and an unsubscribe token (ADR-0125), each under its own purpose string, made on first use and never
+// read outside this object. `spend_rollup` is each
 // tenant's AI spend per UTC month, which its runs report through SpendGateway (hosted_spend.js),
 // and `tenants.monthly_ai_budget_usd` the allowance a run is checked against as it starts
 // (ai_budget.js, ADR-0038). `audit_log` is the operator's audit log, one row for each operator
@@ -290,6 +294,8 @@ const ADDED_COLUMNS = [
   ],
   // Every link from before ADR-0111 was the operator's invitation or a listed address's ask.
   ["invites", "self_sign_up", "INTEGER NOT NULL DEFAULT 0"],
+  // When the reader turned the hosted issue mail off (ADR-0125): null is on, which every member from before it is.
+  ["members", "issue_mail_off_at", "TEXT"],
 ];
 
 const TENANT_COLUMNS =
@@ -1484,10 +1490,67 @@ export class TenantRegistry extends DurableObject {
     return now.getTime() - Number(issued) * 1000 >= VOTE_TOKEN_TTL_MS && this.session(sessionHash, { now }) !== null;
   }
 
-  // HMAC-SHA-256, as hex, over the session hash and the token's issue second under `vote_key`,
-  // made here on first use. The key is made before any await, so two first calls cannot make two;
-  // INSERT OR IGNORE keeps the first.
-  async #voteMac(sessionHash, issued) {
+  // The mail's unsubscribe token for `email`, a member of `tenant` (ADR-0125): the tenant's id, a dot and an
+  // HMAC-SHA-256, as hex, under `vote_key` over `unsubscribe:`, the tenant's id and the address. It holds no
+  // address, never expires, is kept nowhere and can only turn that member's issue mail off. The purpose
+  // string keeps it from passing as a vote token, which `voteSession` splits in three. Null for an address
+  // that is no member of `tenant`, so none is made for one a revoke took off.
+  async unsubscribeToken(tenant, rawEmail) {
+    const email = normalEmail(rawEmail);
+    const [member] = this.ctx.storage.sql.exec("SELECT 1 AS held FROM members WHERE email = ? AND tenant_id = ?", email, tenant).toArray();
+    return member ? `${tenant}.${await this.#unsubscribeMac(tenant, email)}` : null;
+  }
+
+  // `tenant`'s members, for one issue's mail: `on`, each `{email, unsubscribe_token}` of a member whose
+  // issue mail is on, in address order, and `off`, how many have turned it off.
+  async issueMailReaders(tenant) {
+    const rows = this.ctx.storage.sql
+      .exec("SELECT email, issue_mail_off_at FROM members WHERE tenant_id = ? ORDER BY email", tenant)
+      .toArray();
+    const on = [];
+    for (const { email, issue_mail_off_at } of rows) {
+      if (!issue_mail_off_at) on.push({ email, unsubscribe_token: `${tenant}.${await this.#unsubscribeMac(tenant, email)}` });
+    }
+    return { on, off: rows.length - on.length };
+  }
+
+  // Turns off the issue mail of the member `token` names, if it names one, and keeps the first time of a
+  // member already off. The token is checked by computing the mac of each of the tenant's members and comparing
+  // each in constant time, as `voteSession` does, with no early exit. Answers whether it named a member, which
+  // the route never tells: a token of no member, a revoked one's, another tenant's or a vote token's writes
+  // nothing and answers as a good one does.
+  async unsubscribe(token, { now = new Date() } = {}) {
+    const [tenant, mac, ...extra] = typeof token === "string" ? token.split(".") : [];
+    if (!tenant || !/^[0-9a-f]{64}$/.test(mac ?? "") || extra.length) return false;
+    const sql = this.ctx.storage.sql;
+    const members = sql.exec("SELECT email, issue_mail_off_at FROM members WHERE tenant_id = ?", tenant).toArray();
+    let named = null;
+    for (const member of members) {
+      if (sameText(mac, await this.#unsubscribeMac(tenant, member.email))) named = member;
+    }
+    if (!named) return false;
+    sql.exec(
+      "UPDATE members SET issue_mail_off_at = ? WHERE email = ? AND tenant_id = ? AND issue_mail_off_at IS NULL",
+      stamp(now),
+      named.email,
+      tenant,
+    );
+    return true;
+  }
+
+  // The vote token's mac: HMAC-SHA-256, as hex, over the session hash and the token's issue second.
+  #voteMac(sessionHash, issued) {
+    return this.#mac(`vote:${sessionHash}.${issued}`);
+  }
+
+  // The unsubscribe token's mac, over the purpose, the tenant's id and the address.
+  #unsubscribeMac(tenant, email) {
+    return this.#mac(`unsubscribe:${tenant}:${email}`);
+  }
+
+  // HMAC-SHA-256, as hex, of `message` under `vote_key`, made here on first use. The key is made
+  // before any await, so two first calls cannot make two; INSERT OR IGNORE keeps the first.
+  async #mac(message) {
     const sql = this.ctx.storage.sql;
     let [row] = sql.exec("SELECT key FROM vote_key WHERE id = 1").toArray();
     if (!row) {
@@ -1496,7 +1559,7 @@ export class TenantRegistry extends DurableObject {
       [row] = sql.exec("SELECT key FROM vote_key WHERE id = 1").toArray();
     }
     const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(row.key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`vote:${sessionHash}.${issued}`));
+    const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
     return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
 
