@@ -2666,8 +2666,11 @@ def test_the_landing_page_drops_a_claim_the_product_does_not_keep(retired: str) 
     assert retired not in WEBSITE.read_text()
 
 
-# The page's current lead, not yet confirmed as the owner's.
-DESCRIPTION_LEAD = {"en": "First things first", "zh": "要事第一"}
+# The owner's lead (2026-12-30).
+DESCRIPTION_LEAD = {
+    "en": "Cyris turns the RSS feeds and newsletters you choose into one digest.",
+    "zh": "Cyris 把你選的 RSS 與電子報整理成一份摘要。",
+}
 
 
 def test_every_landing_description_is_one_text_per_language_with_the_same_lead() -> None:

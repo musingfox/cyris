@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07070a">
+<title>Ask your agent for your RSS feeds and newsletters: the Cyris MCP server</title>
+<meta name="description" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
+<link rel="canonical" href="https://readcyris.com/mcp/">
+<meta property="og:title" content="Ask your agent for your RSS feeds and newsletters: the Cyris MCP server">
+<meta property="og:description" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://readcyris.com/mcp/">
+<meta property="og:image" content="https://readcyris.com/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Ask your agent for your RSS feeds and newsletters: the Cyris MCP server">
+<meta name="twitter:description" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
+<meta name="twitter:image" content="https://readcyris.com/assets/social.png">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root {
+    color-scheme: dark;
+    --bg: #07070a; --surface: #11111a; --border: #1f1f2e; --border-strong: #2a2a40;
+    --text: #ebebf2; --text-dim: #8a8aa0; --accent: #bfe47a; --accent-hover: #caed8b;
+    --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px;
+    --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, monospace;
+    --r-tag: 999px; --r-field: 12px; --t-fast: 150ms ease-out;
+    --bar-h: 60px; --measure-wide: 760px;
+    --iris: #bfe47a; --iris-plate: #11111a; --iris-rim: #2a2a40;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 var(--font-sans); overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
+h1, h2, p, ul, ol, dl, dd { margin: 0; }
+a { color: inherit; text-underline-offset: 4px; transition: color var(--t-fast); }
+a:hover { color: var(--accent); }
+a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.plate { fill: var(--iris-plate); stroke: var(--iris-rim); }
+.brand { display: inline-flex; align-items: center; gap: var(--s-3); text-decoration: none; font: 600 14px/1 var(--font-sans); letter-spacing: -.01em; }
+.brand:hover { color: inherit; }
+.brand-mark { width: 20px; height: 20px; display: block; fill: var(--iris); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); height: 46px; padding: 0 var(--s-6); border-radius: var(--r-tag); background: var(--accent); color: var(--bg); text-decoration: none; font: 600 13px/1 var(--font-sans); transition: background-color var(--t-fast); }
+.btn:hover { background: var(--accent-hover); color: var(--bg); }
+.btn:active { opacity: .7; }
+.wrap { width: min(var(--measure-wide), calc(100% - 32px)); margin-inline: auto; }
+nav { border-bottom: 1px solid var(--border); }
+nav .wrap { height: var(--bar-h); display: flex; align-items: center; justify-content: space-between; }
+nav .wrap > a:last-child { color: var(--text-dim); text-decoration: none; font-weight: 500; font-size: 13px; }
+nav .wrap > a:last-child:hover { color: var(--text); }
+header { padding: var(--s-16) 0 var(--s-12); display: grid; justify-items: start; gap: var(--s-5); }
+.kicker { color: var(--text-dim); font-weight: 500; font-size: 13px; }
+h1 { font: 600 clamp(32px, 5.4vw, 52px)/1.1 var(--font-sans); letter-spacing: -.03em; text-wrap: balance; }
+.lead { color: var(--text-dim); font-size: 19px; line-height: 1.55; }
+section { padding: var(--s-12) 0; border-top: 1px solid var(--border); display: grid; gap: var(--s-5); }
+h2 { font: 600 24px/1.25 var(--font-sans); letter-spacing: -.02em; }
+ul, ol { padding-left: 1.3em; display: grid; gap: var(--s-2); }
+li::marker { color: var(--text-dim); }
+.dim { color: var(--text-dim); }
+.endpoint { display: block; padding: var(--s-4) var(--s-5); border: 1px solid var(--border-strong); border-radius: var(--r-field); background: var(--surface); font: 500 15px/1.5 var(--font-mono); overflow-wrap: anywhere; }
+@media (max-width: 720px) { header { padding-top: var(--s-12); } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<nav aria-label="Main navigation"><div class="wrap"><a class="brand" href="/" aria-label="Cyris home"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span>Cyris</span></a><a href="/#ways">Ways to use it</a></div></nav>
+<main class="wrap">
+<header>
+    <p class="kicker">The Cyris MCP server</p>
+    <h1>Ask your agent for your RSS feeds and newsletters.</h1>
+    <p class="lead">Cyris turns the RSS feeds and newsletters you choose into one digest. Hosted Cyris connects to your agent over MCP.</p>
+    <a class="btn" href="/#waitlist">Try hosted Cyris free <span aria-hidden="true">→</span></a>
+</header>
+<section aria-labelledby="can">
+    <h2 id="can">What you can ask for</h2>
+    <ul>
+        <li>Your latest digest, or an earlier one.</li>
+        <li>What past digests said about a subject.</li>
+        <li>Your feeds and newsletters, and the Cyris catalog.</li>
+        <li>An RSS feed to add.</li>
+        <li>A feed or newsletter to remove. Your agent is told to ask you first.</li>
+    </ul>
+    <p class="dim">Your agent can't change other settings or start a digest.</p>
+</section>
+<section aria-labelledby="connect">
+    <h2 id="connect">Connect your agent</h2>
+    <p>Works with agents that support MCP, such as Claude, ChatGPT and Gemini. Steps and plan limits differ for each.</p>
+    <ol>
+        <li><a href="/#waitlist">Get a hosted Cyris account</a>. It is a free beta with limited places.</li>
+        <li>In Cyris, open Settings, then AI tools, and follow the steps for your agent.</li>
+        <li>Ask your agent: “What is new in my Cyris digest?”</li>
+    </ol>
+    <p>Server URL:</p>
+    <code class="endpoint">https://app.readcyris.com/mcp</code>
+    <p class="dim">Self-hosted Cyris has no MCP server.</p>
+</section>
+<section aria-labelledby="privacy">
+    <h2 id="privacy">Privacy</h2>
+    <p>What your agent reads from Cyris goes on to the language model it uses. See the <a href="https://app.readcyris.com/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
+</section>
+</main>
+</body>
+</html>

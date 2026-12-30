@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#07070a">
-<title>Cyris: Put your attention on what really matters.</title>
-<meta name="description" content="First things first: one digest from the feeds and newsletters you subscribe to.">
+<title>Cyris: your RSS and newsletters in one digest for your agent</title>
+<meta name="description" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
 <link rel="canonical" href="https://readcyris.com/">
-<meta property="og:title" content="Cyris: Put your attention on what really matters.">
-<meta property="og:description" content="First things first: one digest from the feeds and newsletters you subscribe to.">
+<meta property="og:title" content="Cyris: your RSS and newsletters in one digest for your agent">
+<meta property="og:description" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://readcyris.com/">
 <meta property="og:image" content="https://readcyris.com/assets/social.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Cyris: Put your attention on what really matters.">
-<meta name="twitter:description" content="First things first: one digest from the feeds and newsletters you subscribe to.">
+<meta name="twitter:title" content="Cyris: your RSS and newsletters in one digest for your agent">
+<meta name="twitter:description" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
 <meta name="twitter:image" content="https://readcyris.com/assets/social.png">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -110,6 +110,8 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .hero-iris { width: 28px; height: 28px; fill: var(--iris); }
 .hero-word { font: 600 calc(13px * var(--type-scale))/1 var(--font-sans); color: var(--text); }
 .hero h1 { font: 600 calc(clamp(44px, 6.4vw, 84px) * var(--type-scale))/1.03 var(--font-sans); letter-spacing: -.038em; text-wrap: balance; color: var(--text); }
+/* Chinese breaks between any two characters; a phrase in a span moves to the next line whole. */
+.hero h1 span, .say-note span { display: inline-block; }
 html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
 .hero-sub { max-width: 34em; color: var(--text-dim); font-size: calc(clamp(18px, 1.8vw, 22px) * var(--type-scale)); line-height: 1.5; text-wrap: balance; }
 .hero-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-3); margin-top: var(--s-2); }
@@ -138,7 +140,8 @@ html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
 .say { font: 600 calc(clamp(24px, 3.2vw, 42px) * var(--type-scale))/1.14 var(--font-sans); letter-spacing: -.028em; max-width: 17em; text-wrap: balance;
   text-shadow: 0 2px 24px color-mix(in srgb, var(--bg) 90%, transparent); }
 html[lang="zh-Hant"] .say { line-height: 1.24; letter-spacing: -.015em; }
-.fluid-pills { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); width: min(860px, 100%); margin-top: var(--s-1); text-align: left; }
+.say-note { max-width: 34em; color: var(--text-dim); font-size: calc(16px * var(--type-scale)); line-height: 1.5; text-wrap: balance; }
+.fluid-pills { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s-3); width: min(860px, 100%); margin-top: var(--s-1); text-align: left; }
 .fluid-pill { padding: var(--s-3) var(--s-4); border-radius: calc(var(--r-control) * 2.5); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent); background: color-mix(in srgb, var(--bg-elev) 76%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 .fluid-pill dt { display: inline-block; padding: 2px var(--s-2); border-radius: var(--r-tag); background: var(--accent-tint); border: 1px solid var(--accent-dim); color: var(--accent); font: 500 calc(12px * var(--type-scale))/1.4 var(--font-mono); }
 .fluid-pill dd { margin: var(--s-1) 0 0; font-size: calc(14px * var(--type-scale)); line-height: 1.5; color: var(--text-dim); }
@@ -149,7 +152,6 @@ html[lang="zh-Hant"] .say { line-height: 1.24; letter-spacing: -.015em; }
 
 /* ---------- Act 3: Ways to use it ---------- */
 section.band-section { padding: calc(var(--s-20) * 1.25) 0; border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
-.section-kicker { font: 500 calc(12px * var(--type-scale))/1.5 var(--font-sans); color: var(--text-dim); }
 .section-heading { margin-top: var(--s-3); max-width: 18em; font: 600 calc(clamp(30px, 3.6vw, 48px) * var(--type-scale))/1.12 var(--font-sans); letter-spacing: -.03em; text-wrap: balance; }
 html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015em; }
 .editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: var(--s-5); margin-top: var(--s-12); list-style: none; padding: 0; }
@@ -171,11 +173,11 @@ html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015
 .edition .go { margin-top: auto; padding-top: var(--s-6); font: 500 calc(13px * var(--type-scale))/1.5 var(--font-sans); color: var(--accent); }
 .edition .go span { display: inline-block; transition: transform var(--t-fast); }
 .edition:hover .go span { transform: translate(2px, -2px); }
-.editions-foot { margin: var(--s-12) auto 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--s-3); width: fit-content; }
+.editions-note { margin: var(--s-8) auto 0; max-width: var(--measure); text-align: center; text-wrap: balance; color: var(--text-dim); font-size: calc(15px * var(--type-scale)); line-height: 1.6; }
+.editions-note a { color: var(--text); }
+.editions-note a:hover { color: var(--accent); }
 /* The pair is one shape: the same height, padding, weight and arrow, and equal widths (the wider label
    sets both), so the primary differs from the secondary by colour alone (owner, 2026-12-03). */
-.editions-foot .btn.primary, .editions-foot .btn.secondary { font-weight: 600; box-shadow: none; }
-.editions-foot .btn span { display: inline-block; width: 1em; text-align: center; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); text-decoration: none; font: 500 calc(13px * var(--type-scale))/1 var(--font-sans); height: 46px; padding: 0 var(--s-6); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
 .btn.primary:hover { background: #caed8b; }
@@ -230,6 +232,7 @@ html[lang="zh-Hant"] .section-heading { line-height: 1.22; letter-spacing: -.015
 footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-5); padding: var(--s-8) 0; border-top: 1px solid var(--border); color: var(--text-dim); font: calc(13px * var(--type-scale))/1.5 var(--font-sans); }
 .footer-brand { display: inline-flex; align-items: center; gap: var(--s-3); }
 .footer-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-5); }
+.footer-note { flex-basis: 100%; font-size: calc(12px * var(--type-scale)); }
 footer a { text-decoration: none; transition: color var(--t-fast); }
 footer a:hover { color: var(--accent); }
 
@@ -271,7 +274,6 @@ footer a:hover { color: var(--accent); }
     .story-track { height: 480svh; }
     .story-chapter { padding: var(--s-5) 0 0; gap: var(--s-3); }
     .waitlist-stage { grid-template-columns: minmax(0, 1fr); }
-    .editions-foot { grid-auto-flow: row; width: 100%; }
     .waitlist-copy { padding: var(--s-6) var(--s-5); border-right: 0; border-bottom: 1px solid var(--border); }
     .waitlist-form { padding: var(--s-6) var(--s-5); }
 }
@@ -320,10 +322,10 @@ footer a:hover { color: var(--accent); }
             <svg class="hero-iris" viewBox="0 0 128 128" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg>
             <span class="hero-word">Cyris</span>
         </div>
-        <h1 data-zh="把注意力放在真正重要的事情">Put your attention on what really matters.</h1>
-        <p class="hero-sub" data-zh="要事第一：一份摘要，來自你訂閱的 RSS 與電子報。">First things first: one digest from the feeds and newsletters you subscribe to.</p>
+        <h1 data-zh="別滑了。&lt;span&gt;問你的 agent。&lt;/span&gt;">Stop scrolling. Ask your agent.</h1>
+        <p class="hero-sub" data-zh="你選的 RSS 與電子報，整理成一份摘要。">The RSS feeds and newsletters you choose, in one digest.</p>
         <div class="hero-actions">
-            <a class="btn primary" href="#waitlist" data-zh="開始使用託管版 &lt;span aria-hidden=&quot;true&quot;&gt;→&lt;/span&gt;">Get started with hosted <span aria-hidden="true">→</span></a>
+            <a class="btn primary" href="#waitlist" data-zh="免費試用託管版 &lt;span aria-hidden=&quot;true&quot;&gt;→&lt;/span&gt;">Try hosted Cyris free <span aria-hidden="true">→</span></a>
             <a class="btn secondary" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener" data-zh="本機自架部署 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Self-host locally <span aria-hidden="true">↗</span></a>
         </div>
     </div>
@@ -340,37 +342,37 @@ footer a:hover { color: var(--accent); }
             <div class="story-overlay">
                 <article class="story-chapter active" data-step="0">
                     <h2 class="chapter-tag" id="story-title" data-zh="運作方式 · 01 匯入">How it works · 01 In</h2>
-                    <p class="say" data-zh="你訂閱的 RSS 與電子報，全都匯入 Cyris。">The feeds and newsletters you subscribe to all flow into Cyris.</p>
+                    <p class="say" data-zh="電子報與 RSS，集中到一處。">Newsletters and RSS feeds, all in one place.</p>
+                    <p class="say-note" data-zh="包括你在 Substack、Medium、&lt;span&gt;方格子&lt;/span&gt;追蹤的作者。">Including writers you follow on Substack and Medium.</p>
                 </article>
                 <article class="story-chapter" data-step="1">
                     <span class="chapter-tag" data-zh="02 · 分流">02 · Lanes</span>
-                    <p class="say" data-zh="Cyris 依你替每個來源選的 lane 把文章分流。">Cyris splits the articles by the lane you gave each source.</p>
+                    <p class="say" data-zh="每個來源，選必讀或瀏覽。">Set each source to read or skim.</p>
                     <dl class="fluid-pills">
-                        <div class="fluid-pill"><dt>read</dt><dd data-zh="LLM 為每篇評分並整理重點。">The LLM scores and summarizes each article.</dd></div>
-                        <div class="fluid-pill"><dt>follow</dt><dd data-zh="直接通過，不評分。">Passed through, never scored.</dd></div>
-                        <div class="fluid-pill"><dt>skim</dt><dd data-zh="只取標題，篩選留下的歸入主題。">Headlines only; the ones the filter keeps get a topic.</dd></div>
+                        <div class="fluid-pill"><dt data-zh="必讀">read</dt><dd data-zh="逐篇評分、摘要。">Each article scored and summarized.</dd></div>
+                        <div class="fluid-pill"><dt data-zh="瀏覽">skim</dt><dd data-zh="篩選標題，依主題歸類。">Headlines, filtered and sorted by topic.</dd></div>
                     </dl>
                 </article>
                 <article class="story-chapter" data-step="2">
                     <span class="chapter-tag" data-zh="03 · 組成摘要">03 · One digest</span>
-                    <p class="say" data-zh="這些內容組成一份分成三層的摘要。">The pieces come together as one digest in three layers.</p>
+                    <p class="say" data-zh="收成一份三層摘要，附原文連結。">One digest in three layers, linked to the originals.</p>
                     <dl class="fluid-pills">
-                        <div class="fluid-pill"><dt data-zh="專題">Features</dt><dd data-zh="每篇 read 或 follow 文章一列，附重點或摘錄。">A row per read or follow article, with its summary or excerpt.</dd></div>
-                        <div class="fluid-pill"><dt data-zh="主題">Topics</dt><dd data-zh="同一新聞主題的兩篇以上文章，合成一張卡片。">Two or more articles on one news topic, as one card.</dd></div>
-                        <div class="fluid-pill"><dt data-zh="消息">Briefs</dt><dd data-zh="只有一篇的主題，收成一行標題。">A topic with one article, as a single headline.</dd></div>
+                        <div class="fluid-pill"><dt data-zh="專題">Features</dt><dd data-zh="必讀文章與摘要。">Read articles, with summaries.</dd></div>
+                        <div class="fluid-pill"><dt data-zh="主題">Topics</dt><dd data-zh="同主題的多篇文章。">Several articles on one topic.</dd></div>
+                        <div class="fluid-pill"><dt data-zh="消息">Briefs</dt><dd data-zh="單篇標題。">Single headlines.</dd></div>
                     </dl>
                 </article>
                 <article class="story-chapter" data-step="3">
                     <span class="chapter-tag" data-zh="04 · 閱讀">04 · Reading</span>
-                    <p class="say" data-zh="摘要送到你手上，你一次讀一層。">It is delivered to you, and you read it one layer at a time.</p>
+                    <p class="say" data-zh="問你的 agent，或自己讀。">Ask your agent, or read it yourself.</p>
                 </article>
                 <article class="story-chapter" data-step="4">
                     <span class="chapter-tag" data-zh="05 · 投票">05 · Votes</span>
-                    <p class="say" data-zh="你在摘要上投下的贊成與反對票，會回到 Cyris。">The up and down votes you cast on an issue go back to Cyris.</p>
+                    <p class="say" data-zh="投下贊成或反對票。">Vote items up or down.</p>
                 </article>
                 <article class="story-chapter" data-step="5">
                     <span class="chapter-tag" data-zh="06 · 演進">06 · Evolves</span>
-                    <p class="say" data-zh="摘要隨著你的投票演進：項目在同一層內移動，有些主題也可能移到消息。">The digest evolves with your votes: items move within their layer, and some topics can move down to Briefs.</p>
+                    <p class="say" data-zh="你的投票，讓摘要更貼近你的閱讀喜好。">Your votes bring the digest closer to what you like to read.</p>
                 </article>
             </div>
             <div class="flow-dock" role="navigation" aria-label="Pipeline chapters" data-zh-label="流程章節切換">
@@ -389,8 +391,7 @@ footer a:hover { color: var(--accent); }
     <!-- The page before this one called the section #editions; links to it still land here. -->
     <span id="editions"></span>
     <div class="wrap">
-        <p class="section-kicker" data-zh="使用方式">Ways to use it</p>
-        <h2 class="section-heading" id="ways-title" data-zh="照你的方式使用。">Use it your way.</h2>
+        <h2 class="section-heading" id="ways-title" data-zh="三種使用方式。">Three ways to use it.</h2>
         <ul class="editions" id="edition-list">
             <li>
                 <a class="edition" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener">
@@ -410,7 +411,7 @@ footer a:hover { color: var(--accent); }
                         <path class="ill" d="M191 76v7l5 3"/>
                     </svg>
                     <h3 data-zh="在你的電腦上">On your computer</h3>
-                    <p data-zh="在你自己的電腦上執行，搭配你選用的 AI 服務。">Runs on your own computer, with the AI service you choose.</p>
+                    <p data-zh="AI 服務由你選。">Use the AI service you choose.</p>
                     <span class="go" data-zh="本機安裝指南 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Local setup guide <span aria-hidden="true">↗</span></span>
                 </a>
             </li>
@@ -430,7 +431,7 @@ footer a:hover { color: var(--accent); }
                         <path class="ill ill-as" d="M106 108l6 6 6-6"/>
                     </svg>
                     <h3 data-zh="你的 Cloudflare 帳號">Your Cloudflare account</h3>
-                    <p data-zh="在你自己的 Cloudflare 付費方案上執行，電腦不必開著。">Runs on your own paid Cloudflare plan, so your computer can stay off.</p>
+                    <p data-zh="需付費方案，電腦不必開著。">Needs a paid plan. Your computer can stay off.</p>
                     <span class="go" data-zh="雲端安裝指南 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Cloud setup guide <span aria-hidden="true">↗</span></span>
                 </a>
             </li>
@@ -454,15 +455,12 @@ footer a:hover { color: var(--accent); }
                         <path class="ill" d="M167 66h26M167 74h20"/>
                     </svg>
                     <h3 data-zh="託管版">Hosted</h3>
-                    <p data-zh="同一份摘要，直接替你執行。">The same digest, run for you.</p>
+                    <p data-zh="免費封測，可接上 Claude 等 agent。">Free beta. Works with Claude and other agents.</p>
                     <span class="go" data-zh="開始使用 &lt;span aria-hidden=&quot;true&quot;&gt;↓&lt;/span&gt;">Get started <span aria-hidden="true">↓</span></span>
                 </a>
             </li>
         </ul>
-        <div class="editions-foot">
-            <a class="btn primary" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener" data-zh="產生你的第一份摘要 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Get your first digest <span aria-hidden="true">↗</span></a>
-            <a class="btn secondary" href="https://github.com/musingfox/cyris/releases/latest" target="_blank" rel="noopener" data-zh="最新版本 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Latest release <span aria-hidden="true">↗</span></a>
-        </div>
+        <p class="editions-note" data-zh="只有託管版能透過 MCP 接上你的 agent。&lt;a href=&quot;/mcp/&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;看怎麼接（英文）&lt;/a&gt;">Only hosted Cyris connects to your agent, over MCP. <a href="/mcp/" target="_blank" rel="noopener">See how</a></p>
     </div>
 </section>
 
@@ -471,8 +469,8 @@ footer a:hover { color: var(--accent); }
         <div class="waitlist-stage" id="waitlist-stage">
             <div class="waitlist-glow" aria-hidden="true"></div>
             <div class="waitlist-copy">
-                <h2 class="section-heading" id="waitlist-title" data-zh="開始使用託管版 Cyris。">Start reading with hosted Cyris.</h2>
-                <p class="waitlist-lead" data-zh="輸入電子郵件。還有名額時會立刻寄登入連結給你；名額滿了就幫你加入候補名單。">Enter your email. While there are places, we'll send you a sign-in link right away; when every place is taken, you'll join the waitlist.</p>
+                <h2 class="section-heading" id="waitlist-title" data-zh="免費試用託管版。">Try hosted Cyris free.</h2>
+                <p class="waitlist-lead" data-zh="封測名額有限。有名額就寄登入連結，額滿則排入候補。">Beta places are limited. We'll email you a sign-in link, or add you to the waitlist if it's full.</p>
             </div>
             <div class="waitlist-card">
                 <form class="waitlist-form" id="waitlist-form" novalidate data-endpoint="https://app.readcyris.com/waitlist" data-sitekey="0x4AAAAAAGcuSfSUbj3T9svE">
@@ -496,7 +494,7 @@ footer a:hover { color: var(--accent); }
 </section>
 </main>
 
-<div class="wrap"><footer><span class="footer-brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span data-zh="Cyris · 開放原始碼，可自行託管">Cyris · Open source, self-hosted</span></span><span class="footer-links"><a href="#story" data-zh="運作方式">How it works</a><a href="#ways" data-zh="使用方式">Ways to use it</a><a href="#waitlist" data-zh="開始使用">Get started</a><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></span></footer></div>
+<div class="wrap"><footer><span class="footer-brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span data-zh="Cyris · 開放原始碼，可託管或自架">Cyris · Open source, hosted or self-hosted</span></span><span class="footer-links"><a href="#story" data-zh="運作方式">How it works</a><a href="#ways" data-zh="使用方式">Ways to use it</a><a href="#waitlist" data-zh="開始使用">Get started</a><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></span><p class="footer-note" data-zh="Substack、Medium、方格子是各自所有者的商標，與 Cyris 無關。">Substack and Medium are trademarks of their owners. Cyris is not affiliated with them.</p></footer></div>
 
 <script>
 (() => {
@@ -522,31 +520,31 @@ footer a:hover { color: var(--accent); }
 
     const copy = {
         en: {
-            title: 'Cyris: Put your attention on what really matters.',
-            description: 'First things first: one digest from the feeds and newsletters you subscribe to.',
-            ogTitle: 'Cyris: Put your attention on what really matters.',
-            ogDescription: 'First things first: one digest from the feeds and newsletters you subscribe to.',
-            twitterTitle: 'Cyris: Put your attention on what really matters.',
-            twitterDescription: 'First things first: one digest from the feeds and newsletters you subscribe to.',
+            title: 'Cyris: your RSS and newsletters in one digest for your agent',
+            description: 'Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.',
+            ogTitle: 'Cyris: your RSS and newsletters in one digest for your agent',
+            ogDescription: 'Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.',
+            twitterTitle: 'Cyris: your RSS and newsletters in one digest for your agent',
+            twitterDescription: 'Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.',
             language: '繁體中文',
             languageLabel: 'Switch to Traditional Chinese',
             lightTheme: 'Preview light theme',
             darkTheme: 'Preview dark theme',
-            flow: { rss: 'RSS feeds', newsletters: 'Newsletters', read: 'read', follow: 'follow', skim: 'skim', stories: 'Features', topics: 'Topics', glance: 'Briefs', toYou: 'to you', votes: '↑↓ votes' },
+            flow: { email: 'Email', rss: 'RSS', read: 'read', skim: 'skim', stories: 'Features', topics: 'Topics', glance: 'Briefs', votes: '↑↓ votes' },
             waitlist: { submit: 'Get started', submitting: 'Sending…', signedUp: 'Check your inbox for a sign-in link.', success: "You're on the waitlist. We'll email you when a place opens.", invalidEmail: 'Enter a valid email address.', missingVerification: 'Please complete the check above.', verificationFailed: "The check didn't pass. Please try again.", rateLimited: 'Too many tries. Please try again later.', full: 'The waitlist is full right now.', unavailable: "The waitlist isn't open yet.", refused: "Can't send right now. Please try again later.", failed: 'Something went wrong. Please try again later.' }
         },
         'zh-Hant': {
-            title: 'Cyris：把注意力放在真正重要的事情',
-            description: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報。',
-            ogTitle: 'Cyris：把注意力放在真正重要的事情',
-            ogDescription: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報。',
-            twitterTitle: 'Cyris：把注意力放在真正重要的事情',
-            twitterDescription: '要事第一：一份摘要，來自你訂閱的 RSS 與電子報。',
+            title: 'Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent',
+            description: 'Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。',
+            ogTitle: 'Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent',
+            ogDescription: 'Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。',
+            twitterTitle: 'Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent',
+            twitterDescription: 'Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。',
             language: 'English',
             languageLabel: '切換至英文',
             lightTheme: '預覽淺色主題',
             darkTheme: '預覽深色主題',
-            flow: { rss: 'RSS 訂閱', newsletters: '電子報', read: 'read', follow: 'follow', skim: 'skim', stories: '專題', topics: '主題', glance: '消息', toYou: '送到你手上', votes: '↑↓ 投票' },
+            flow: { email: 'Email', rss: 'RSS', read: '必讀', skim: '瀏覽', stories: '專題', topics: '主題', glance: '消息', votes: '↑↓ 投票' },
             waitlist: { submit: '開始使用', submitting: '送出中…', signedUp: '請到信箱收取登入連結（信件為英文）。', success: '你已在候補名單上，有名額時我們會寄信通知你。', invalidEmail: '請輸入有效的電子郵件地址。', missingVerification: '請先完成上方的驗證。', verificationFailed: '驗證沒有通過，請再試一次。', rateLimited: '嘗試太多次，請稍後再試。', full: '目前候補名單已滿。', unavailable: '候補名單尚未開放。', refused: '目前無法送出，請稍後再試。', failed: '發生錯誤，請稍後再試。' }
         }
     };
@@ -642,21 +640,21 @@ footer a:hover { color: var(--accent); }
 
     // The layout, in fractions of the box.
     const CYRIS = [0.27, 0.48];
-    const LANE_Y = { read: 0.25, follow: 0.45, skim: 0.68 };
+    // Where each kind of source stands, one above the other: email, RSS.
+    const SOURCE_Y = [0.28, 0.68];
+    const LANE_Y = { read: 0.29, skim: 0.67 };
     const LANE_END = 0.50;
     const CARD = { x0: 0.57, x1: 0.83, y0: 0.13, y1: 0.85 };
     const STORY_Y = [0.215, 0.285, 0.355], STORY_H = 0.06;
-    // Each row of Stories is one read or follow article.
-    const STORY_LANE = ['read', 'read', 'follow'];
     const TOPIC_Y = [0.505, 0.575], TOPIC_H = 0.055;
     // The third Glance slot is where the Topics card that moves down in chapter 06 ends.
     const GLANCE_Y = [0.715, 0.76, 0.805], GLANCE_H = 0.03;
     // Each layer's name sits in the gap above its water.
     const LAYER_LABEL_Y = [0.175, 0.465, 0.68];
-    // The water: each strand leaves Cyris in its lane and runs on under one layer of the issue, read and
-    // follow under Stories, skim under Topics and Glance.
+    // The water: each strand leaves Cyris in its lane and runs on under one layer of the issue, read
+    // under Stories, skim under Topics and Glance.
     const WATER = [
-        ...[0.22, 0.257, 0.294, 0.331, 0.368, 0.405].map((y, i) => ({ lane: i < 3 ? 'read' : 'follow', y, layer: 0 })),
+        ...[0.22, 0.257, 0.294, 0.331, 0.368, 0.405].map((y) => ({ lane: 'read', y, layer: 0 })),
         ...[0.515, 0.57, 0.625].map((y) => ({ lane: 'skim', y, layer: 1 })),
         ...[0.73, 0.775, 0.82].map((y) => ({ lane: 'skim', y, layer: 2 })),
     ];
@@ -702,15 +700,16 @@ footer a:hover { color: var(--accent); }
     // its own rates, so together they are noise. Fixed per stream, so a still frame is always the same.
     const hash = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
     const NOISE = Array.from({ length: 40 }, (_, i) => ({
-        x0: -0.01 + hash(i, 1) * 0.04, y0: 0.12 + 0.76 * hash(i, 2), c1: (hash(i, 3) - 0.5) * 0.6, c2: (hash(i, 4) - 0.5) * 0.1,
+        source: i % 2, dy: (hash(i, 2) - 0.5) * 0.05, c1: (hash(i, 3) - 0.5) * 0.3, c2: (hash(i, 4) - 0.5) * 0.1,
         f1: 1.2 + hash(i, 5) * 2.6, f2: 4 + hash(i, 6) * 5, w1: 0.9 + hash(i, 7) * 1.8, w2: 5 + hash(i, 8) * 9,
         ph: hash(i, 9) * Math.PI * 2, amp: 0.025 + hash(i, 10) * 0.055, width: 0.6 + hash(i, 11) * 1.4, tone: hash(i, 12), speed: 0.22 + hash(i, 13) * 0.4
     }));
-    const noisePts = (n, ft) => {
-        const base = [[n.x0, n.y0], [0.10, clamp(n.y0 + n.c1)], [0.17, CYRIS[1] + n.c2], [CYRIS[0], CYRIS[1]]];
+    const noisePts = (n, ft, x0) => {
+        const y0 = SOURCE_Y[n.source] + n.dy, run = CYRIS[0] - x0, room = Math.min(1, run / 0.2);
+        const base = [[x0, y0], [x0 + run * 0.35, y0 + n.c1], [x0 + run * 0.65, CYRIS[1] + n.c2], [CYRIS[0], CYRIS[1]]];
         return Array.from({ length: 81 }, (_, i) => {
-            const s = i / 80, p = cubicPt(base, s), env = Math.pow(1 - s, 0.9);
-            const d = n.amp * env * (0.6 * Math.sin(Math.PI * 2 * n.f1 * s + n.w1 * ft + n.ph) + 0.4 * Math.sin(Math.PI * 2 * n.f2 * s - n.w2 * ft + 2 * n.ph) + 0.15 * Math.sin(Math.PI * 2 * 9 * s + 21 * ft + 3 * n.ph));
+            const s = i / 80, p = cubicPt(base, s), env = Math.min(1, s * 6) * Math.pow(1 - s, 0.9);
+            const d = n.amp * room * env * (0.6 * Math.sin(Math.PI * 2 * n.f1 * room * s + n.w1 * ft + n.ph) + 0.4 * Math.sin(Math.PI * 2 * n.f2 * room * s - n.w2 * ft + 2 * n.ph) + 0.15 * Math.sin(Math.PI * 2 * 9 * room * s + 21 * ft + 3 * n.ph));
             return [X(p[0]), Y(p[1] + d)];
         });
     };
@@ -811,7 +810,7 @@ footer a:hover { color: var(--accent); }
             const lane = evenly(shift(join(bezPts(lanePath(w.lane), 28), linePts([CYRIS[0] + laneRun(), LANE_Y[w.lane]], [LANE_END, LANE_Y[w.lane]], 12)), (s) => k * gap * ease(clamp(s / 0.4))));
             const ly = LANE_Y[w.lane] + k * gap / box.h;
             const tail = evenly(join(bezPts([[LANE_END, ly], [LANE_END + 0.035, ly], [CARD.x0 - 0.035, w.y], [CARD.x0, w.y]], 20), linePts([CARD.x0, w.y], [CARD.x1 - 0.005, w.y], 24)));
-            return { ...w, pts: lane.concat(tail.slice(1)), laneEnd: lane.length - 1, ripple: hash(['read', 'follow', 'skim'].indexOf(w.lane), 22), phase: hash(i, 21) };
+            return { ...w, pts: lane.concat(tail.slice(1)), laneEnd: lane.length - 1, ripple: hash(['read', 'skim'].indexOf(w.lane), 22), phase: hash(i, 21) };
         });
         waterCache = { key, strands };
         return strands;
@@ -828,6 +827,26 @@ footer a:hover { color: var(--accent); }
         stream(span(pts, 0, n), rgb, alpha * 0.7, width, full);
         glints(pts, n, rgb, alpha, width, ft, st.phase, (x) => rampAt(full, x));
     }
+
+    // The kinds of source, one icon each, the same size; the platforms they come from are named in the
+    // chapter's text, never by a logo here (owner, 2026-12-30).
+    const sourceColumn = (names) => {
+        fx.font = `500 ${pxFont()}px ${LABEL_FONT}`;
+        const size = Math.max(20, Math.min(30, box.h * 0.085));
+        const w = Math.max(size + 2, ...names.map((name) => fx.measureText(name).width));
+        return { x: X(0) + w / 2, end: (w + 8) / box.w, size };
+    };
+    const SOURCE_ICONS = [
+        (x, y, s) => {
+            fx.beginPath(); fx.roundRect(x - s / 2, y - s * 0.37, s, s * 0.74, s * 0.08);
+            fx.moveTo(x - s / 2, y - s * 0.3); fx.lineTo(x, y + s * 0.08); fx.lineTo(x + s / 2, y - s * 0.3); fx.stroke();
+        },
+        (x, y, s) => {
+            const cx = x - s * 0.34, cy = y + s * 0.34;
+            fx.beginPath(); fx.arc(cx, cy, s * 0.09, 0, Math.PI * 2); fx.fill();
+            for (const r of [0.42, 0.76]) { fx.beginPath(); fx.arc(cx, cy, s * r, -Math.PI / 2, 0); fx.stroke(); }
+        },
+    ];
 
     const pxFont = () => Math.max(10, Math.min(12, box.w * 0.012));
     function label(text, nx, ny, rgb, alpha, align = 'left') {
@@ -955,7 +974,7 @@ footer a:hover { color: var(--accent); }
         const ink = (v) => 0.45 + 0.55 * v;
         // While the reader reads (04) the layer being read comes forward out of the receded issue.
         const layerLevel = (i) => Math.min(1, lIssue + reading * 0.5 * (1 - clamp(Math.abs(focus - i))));
-        const laneRgb = { read: FC.accent, follow: FC.text, skim: FC.dim };
+        const laneRgb = { read: FC.accent, skim: FC.dim };
         const bob = (i) => Math.sin(ft * 1.3 + i * 1.7) * Math.min(2, box.h * 0.004);
         // As the digest evolves, an upvoted item rises within Stories; it never leaves the layer.
         const storyY = (i) => STORY_Y[0] + (STORY_Y[1] - STORY_Y[0]) * ([1, 2, 0][i] * aNext + i * (1 - aNext));
@@ -966,15 +985,16 @@ footer a:hover { color: var(--accent); }
         fx.globalCompositeOperation = glowMode;
 
         // 01: the inflow, as noise.
+        const sourceNames = [L.email, L.rss], sources = sourceColumn(sourceNames);
         NOISE.slice(0, roomy ? 32 : 20).forEach((n) => {
-            const pts = noisePts(n, ft);
+            const pts = noisePts(n, ft, sources.end);
             const rgb = n.tone < 0.5 ? FC.dim : n.tone < 0.82 ? FC.text : FC.faint;
             const a = (0.22 + 0.26 * n.tone) * (0.75 + 0.25 * Math.sin(ft * (5 + 6 * n.tone) + n.ph)) * lNoise;
             stream(pts, rgb, a, n.width);
             pulses(pts, rgb, a * 0.9, n.width, ft, n.speed, 1, 0.12);
         });
 
-        // 02 and 03: calm water out of Cyris, parted into the three lanes, then on under the issue's
+        // 02 and 03: calm water out of Cyris, parted into the two lanes, then on under the issue's
         // layers. Along a strand its strength goes from the lanes' level to its layer's.
         for (const st of waterStrands(gap)) {
             const upto = st.laneEnd * aLanes + (st.pts.length - 1 - st.laneEnd) * aDigest;
@@ -1018,7 +1038,7 @@ footer a:hover { color: var(--accent); }
 
         fx.globalCompositeOperation = 'source-over';
 
-        // 03: the issue's items ride on the water. A Stories row is a title and its summary or excerpt;
+        // 03: the issue's items ride on the water. A Stories row is a read article's title and summary;
         // a Topics card two or more articles merged into one; a Glance row a single headline. A vote's
         // mark stays as strong as the votes while they are the chapter.
         if (aDigest > 0.01) {
@@ -1026,7 +1046,7 @@ footer a:hover { color: var(--accent); }
             for (let i = 0; i < 3; i++) {
                 const y = Y(storyY(i)) + bob(i), h = STORY_H * box.h, w = X(CARD.x1 - 0.06) - x0, la = aDigest * layerLevel(0);
                 float(x0, y, w, h, la);
-                bar(x0 + 8, y + h * 0.36, w * 0.72, laneRgb[STORY_LANE[i]], la * 0.85);
+                bar(x0 + 8, y + h * 0.36, w * 0.72, laneRgb.read, la * 0.85);
                 bar(x0 + 8, y + h * 0.66, w * 0.5, FC.dim, la * 0.6, 1.5);
                 if (i === 2) voteMark(x0 + w - 12, y + h / 2, true, aVotes * Math.max(lVotes, layerLevel(0)));
             }
@@ -1057,16 +1077,18 @@ footer a:hover { color: var(--accent); }
         }
 
         // The drawing names only what the story needs and the chapters' text does not say beside it: the
-        // sources, the lanes, the layers, the channels and the votes (owner, 2026-12-03). Each name sits
-        // clear of what it names: a lane's above its bundle, a layer's in the gap above its water, the
-        // channels' above and below their streams, the votes' beside the run that comes down into Cyris.
-        label(L.rss, 0, 0, FC.dim, 0.95 * ink(lNoise));
-        label(L.newsletters, 0, 1, FC.dim, 0.95 * ink(lNoise));
+        // sources, the lanes, the layers and the votes (owner, 2026-12-03). Each name sits
+        // clear of what it names: a lane's above its bundle, a layer's in the gap above its water, a
+        // source's under its icon, the votes' beside the run that comes down into Cyris.
+        fx.strokeStyle = fx.fillStyle = rgbaStr(FC.text, 0.95 * ink(lNoise));
+        fx.lineWidth = sources.size / 14; fx.lineCap = 'round'; fx.lineJoin = 'round';
+        SOURCE_ICONS.forEach((icon, i) => icon(sources.x, Y(SOURCE_Y[i]), sources.size));
+        sourceNames.forEach((name, i) => label(name, (sources.x - box.x) / box.w, SOURCE_Y[i] + (sources.size / 2 + 6 + font / 2) / box.h, FC.dim, 0.95 * ink(lNoise), 'center'));
         // A lane's name goes above its bundle, on the straight run, ending before the lanes turn into the
         // issue. A name too long for that goes below, where nothing is in the way once the skim lane has
         // bent down, so it can start sooner.
         fx.font = `500 ${font}px ${LABEL_FONT}`;
-        for (const lane of ['read', 'follow', 'skim']) {
+        for (const lane of ['read', 'skim']) {
             const clear = (((WATER.filter((w) => w.lane === lane).length - 1) / 2) * gap + 8 + font / 2) / box.h, w = fx.measureText(L[lane]).width;
             const run = CYRIS[0] + laneRun() + 2 / box.w, x = Math.max(run, Math.min(CYRIS[0] + laneRun() + 10 / box.w, LANE_END - (w + 4) / box.w));
             const below = X(x) + w > X(LANE_END) - 4;
@@ -1080,11 +1102,6 @@ footer a:hover { color: var(--accent); }
         // The arrow's name sits below the reader's shoulders, centred between the issue and the reader but
         // kept 6px off the issue's edge and inside the box.
         fx.font = `500 ${font}px ${LABEL_FONT}`;
-        {
-            const w = fx.measureText(L.toYou).width;
-            const cx = Math.min(Math.max(X((CARD.x1 + PERSON[0]) / 2), X(CARD.x1) + 6 + w / 2), X(1) - w / 2);
-            label(L.toYou, (cx - box.x) / box.w, PERSON[1] + (pr * 2.4 + 8 + font / 2) / box.h, FC.text, aDeliver * ink(lDeliver), 'center');
-        }
         person(aDeliver * lDeliver);
         // The delivery arrow's head, at the reader.
         if (aDeliver > 0.98) {
@@ -1122,6 +1139,8 @@ footer a:hover { color: var(--accent); }
             ch.classList.toggle('past', idx < stepIdx);
         });
         dockBtns.forEach((btn, idx) => btn.setAttribute('aria-current', idx === stepIdx ? 'step' : 'false'));
+        const btn = dockBtns[stepIdx];
+        flowDock.scrollTo({ left: btn.offsetLeft - (flowDock.clientWidth - btn.offsetWidth) / 2, behavior: 'smooth' });
     }
 
     function updateScroll() {
