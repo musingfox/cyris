@@ -320,6 +320,7 @@ SETTINGS_SCRIPT_MESSAGES: tuple[str, ...] = (
     "settings.import_not_imported",
     "settings.import_not_xml",
     "settings.import_progress",
+    "settings.import_reading",
     "settings.item_saved",
     "settings.key_missing",
     "settings.key_ready",

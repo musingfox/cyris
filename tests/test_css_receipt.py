@@ -686,6 +686,18 @@ EXPECTED_IDS = {
     "opml-import-locks-the-sources-while-it-runs",
     "opml-import-waits-for-an-open-editor",
     "opml-import-is-hidden-where-sources-cannot-be-written",
+    "opml-import-stays-shut-when-the-network-fails-on-the-reload",
+    "opml-import-stays-shut-when-access-redirects-on-the-reload",
+    "opml-import-stays-shut-when-the-session-has-ended-on-the-reload",
+    "opml-import-reads-a-big5-file",
+    "opml-import-reads-a-latin-1-file",
+    "opml-import-reads-a-utf-16-file-by-its-mark",
+    "opml-import-reads-a-utf-8-mark-first",
+    "opml-import-refuses-an-unknown-encoding",
+    "opml-import-refuses-bytes-outside-its-encoding",
+    "opml-import-locks-before-it-reads-the-file",
+    "fits-375-opml-import-notice",
+    "fits-largest-375-opml-import-notice",
 }
 
 

@@ -584,6 +584,9 @@ const refusal = (text) => Object.assign(new Error(text), {refusal: true});
 // Access answers a reader it does not admit with a redirect the page cannot follow
 // (opaqueredirect). Reloading /settings then serves the sign-in again.
 const SESSION_EXPIRED = refusal(t("settings.session_expired"));
+// The hosted Worker answers an ended session 401 where Access redirects. Only the sources table and
+// an import into it read it so.
+const signedOut = (answer) => answer.status === 401;
 // The app Worker answers 403 with no `ok` when Cloudflare Access has not been configured here.
 const ACCESS_NOT_SET_UP = refusal(t("settings.access_not_set_up"));
 // A server answers a write from no page of its own 403 with `reason` `cross_origin`.
@@ -910,6 +913,9 @@ let openName = null;
 // The deployment's cap on feeds, null for none.
 let maxSources = null;
 let importing = false;
+// Whether the table shows what is stored: not after a load that failed, or an import that stopped
+// partway. An import over a stale table could rewrite the source it does not show.
+let sourcesCurrent = false;
 // What a new source opens with, and what an imported one is sent with.
 const NEW_SOURCE = {name: "", type: "rss", lane: "skim", tags: []};
 
@@ -958,7 +964,7 @@ function renderSources() {
 // Shut while an editor is open, so an import never discards unsaved typing and no row
 // action runs beside it.
 function syncImportButton() {
-  $("import-opml").disabled = importing || openName !== null;
+  $("import-opml").disabled = importing || openName !== null || !sourcesCurrent;
 }
 
 function editorValues(ed) {
@@ -1088,6 +1094,7 @@ function loaded(d) {
   sources = d.sources;
   sourcesWritable = d.writable;
   maxSources = d.max_sources;
+  sourcesCurrent = true;
   $("add-source").disabled = !d.writable;
   $("import-opml").hidden = !d.writable;
   // A deployment that caps its sources (the hosted one) says how many are used, as the cap
@@ -1197,15 +1204,20 @@ async function saveSource(ed, button) {
        reopened ? reopened.querySelector(".notice") : "sources-notice");
 }
 
+// Answers whether the table loaded; a failure is already on the page.
 const loadSources = () =>
   fetch("/api/sources", {redirect: "manual"})
-    .then(parseAnswer)
+    .then((res) => signedOut(res) ? Promise.reject(SESSION_EXPIRED) : parseAnswer(res))
     .then(loaded)
+    .then(() => true)
     .catch((e) => {
+      sourcesCurrent = false;
+      syncImportButton();
       $("src-body").querySelector("[data-loading]")?.remove();
       $("add-source").disabled = true;
       show("err", e.refusal ? e.message
         : t("settings.load_sources_failed", {error: String(e)}), "sources-notice");
+      return false;
     });
 
 loadSources();
@@ -1220,6 +1232,19 @@ function addressKey(raw) {
   } catch {
     return raw;
   }
+}
+
+const BYTE_ORDER_MARKS = [["utf-8", [0xef, 0xbb, 0xbf]], ["utf-16le", [0xff, 0xfe]], ["utf-16be", [0xfe, 0xff]]];
+const XML_ENCODING = /^<\?xml\s[^>]*?\sencoding\s*=\s*["']([^"']*)["']/;
+
+// The text of an XML file, decoded as its byte order mark or else its declaration says, as UTF-8
+// when neither does. Throws for an encoding TextDecoder does not know, and for bytes not in it.
+async function xmlText(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const marked = BYTE_ORDER_MARKS.find(([, mark]) => mark.every((byte, i) => bytes[i] === byte));
+  const declaration = new TextDecoder("latin1").decode(bytes.subarray(0, bytes.indexOf(0x3e) + 1));
+  const encoding = marked?.[0] ?? declaration.match(XML_ENCODING)?.[1] ?? "utf-8";
+  return new TextDecoder(encoding, {fatal: true}).decode(bytes);
 }
 
 // The feeds of an OPML file in file order, its folders flattened; null for a file that is not XML.
@@ -1272,8 +1297,7 @@ async function sendFeeds(send) {
         places -= 1;
         continue;
       } catch (err) {
-        // The hosted Worker answers an expired session's write 401.
-        if (err === SESSION_EXPIRED || err.status === 401) return null;
+        if (err === SESSION_EXPIRED || signedOut(err)) return null;
         reason = err.message;
       }
     }
@@ -1292,33 +1316,50 @@ function lockSources(on) {
   syncImportButton();
 }
 
-async function importFile(file) {
+// The feeds of the picked file; null for one that cannot be read as XML.
+const readFeeds = (file) => xmlText(file).then(opmlFeeds).catch(() => null);
+
+// Unlocks, says how the import ended unless a notice already does, and gives the focus back.
+function endImport(kind, text) {
   const notice = $("sources-notice");
-  const feeds = opmlFeeds(await file.text());
-  if (!feeds?.length) {
-    show("err", feeds ? t("settings.import_no_feeds") : t("settings.import_not_xml"), notice);
-    return;
-  }
-  const {send, there} = importPlan(feeds);
-  // The button is about to be disabled, which would drop its focus to the body.
-  notice.hidden = false;
-  notice.focus();
-  lockSources(true);
-  const sent = await sendFeeds(send);
-  if (sent) await loadSources();
   lockSources(false);
-  if (sent) {
-    const {imported, left} = sent;
-    const lines = [t("settings.import_done", {imported, there})];
-    if (left.length) lines.push(t("settings.import_not_imported"), ...left.slice(0, IMPORT_LINES));
-    if (left.length > IMPORT_LINES) lines.push(t("settings.import_more", {count: left.length - IMPORT_LINES}));
-    show(left.length ? "err" : "ok", lines.join("\n"), notice);
-  } else {
-    show("err", SESSION_EXPIRED.message, notice);
-  }
+  if (text) show(kind, text, notice);
   // Unless the reader has moved on meanwhile.
   if (document.activeElement === notice) $("import-opml").focus();
   else returnFocus($("import-opml"));
+}
+
+async function importFile(file) {
+  const notice = $("sources-notice");
+  // Locked before the read, so no editor opens while a large file is read. The notice takes the
+  // focus the disabled button would drop to the body.
+  show("busy", t("settings.import_reading"), notice);
+  notice.focus();
+  lockSources(true);
+  const feeds = await readFeeds(file);
+  if (!feeds?.length) {
+    endImport("err", feeds ? t("settings.import_no_feeds") : t("settings.import_not_xml"));
+    return;
+  }
+  const {send, there} = importPlan(feeds);
+  const sent = await sendFeeds(send);
+  if (!sent) {
+    // What was saved before the session ended is not in the table.
+    sourcesCurrent = false;
+    endImport("err", SESSION_EXPIRED.message);
+    return;
+  }
+  if (!await loadSources()) {
+    // The load's own message stays, and Add source stays shut as after any failed load.
+    endImport();
+    $("add-source").disabled = true;
+    return;
+  }
+  const {imported, left} = sent;
+  const lines = [t("settings.import_done", {imported, there})];
+  if (left.length) lines.push(t("settings.import_not_imported"), ...left.slice(0, IMPORT_LINES));
+  if (left.length > IMPORT_LINES) lines.push(t("settings.import_more", {count: left.length - IMPORT_LINES}));
+  endImport(left.length ? "err" : "ok", lines.join("\n"));
 }
 
 $("import-opml").addEventListener("click", () => $("opml-file").click());

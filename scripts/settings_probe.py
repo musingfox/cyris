@@ -923,14 +923,19 @@ def _feed(title: str, url: str) -> str:
     return f'<outline type="rss" title="{title}" xmlUrl="{url}"/>'
 
 
-def _opml(*outlines: str) -> str:
-    body = "".join(outlines)
-    return f'<?xml version="1.0" encoding="UTF-8"?><opml version="2.0"><body>{body}</body></opml>'
+def _opml(*outlines: str, encoding: str | None = "UTF-8") -> str:
+    declared = f'<?xml version="1.0" encoding="{encoding}"?>' if encoding else ""
+    return f'{declared}<opml version="2.0"><body>{"".join(outlines)}</body></opml>'
 
 
 def _import(xml: str) -> str:
     """The reader picking `xml` in the page's file input, up to the notice of its result."""
     return f"ctx.notice = await chooseOpml({json.dumps(xml)});"
+
+
+def _import_bytes(data: bytes) -> str:
+    """As `_import`, for a file of exactly these bytes."""
+    return f"ctx.notice = await chooseOpml(new Uint8Array({list(data)}));"
 
 
 def _sent(name: str, url: str) -> list:
@@ -1050,6 +1055,43 @@ TWO_SPELLINGS = _opml(
 STORED_AS_HREF = "window.NativeURL = URL;" + rewrite_post(
     "/api/sources", "body.url = new NativeURL(body.url).href;"
 )
+
+
+def fail_second_load(answer: str) -> str:
+    """A preload under which the page's second GET of `/api/sources`, the reload after a write,
+    gets `answer`, a JS promise."""
+    return f"""
+{{
+const realFetch = window.fetch;
+let loads = 0;
+window.fetch = (input, init) => {{
+  if (!String(input).endsWith("/api/sources") || (init && init.method) || ++loads !== 2)
+    return realFetch(input, init);
+  return {answer};
+}};
+}}
+"""
+
+
+def decode_all_as(encoding: str) -> str:
+    """A sabotage: every TextDecoder reads `encoding`, whatever it is asked for."""
+    return f"""{{
+const Native = window.TextDecoder;
+window.TextDecoder = class extends Native {{ constructor() {{ super({json.dumps(encoding)}); }} }};
+}}"""
+
+
+ONE_FEED = _opml(_feed("a", "https://a.test/feed"))
+LONG_URL = "https://a.test/" + "unbroken" * 15
+# The file's bytes are not read until `__read()`.
+HOLD_READ = """
+{
+const read = File.prototype.arrayBuffer;
+File.prototype.arrayBuffer = function () {
+  return new Promise((resolve) => { window.__read = () => resolve(read.call(this)); });
+};
+}
+"""
 
 
 def _hold_example(fixture: Fixture) -> None:
@@ -1179,7 +1221,10 @@ IMPORT_CHECKS = [
             preload=answer_sources(None, answer) + RECORD_POSTS,
             act="await sourcesLoaded();" + _import(FOUR_FEEDS),
             script=_expect_import(FOUR_SENT[:2], PAGE("settings.session_expired"))
-            + """expect(!$("#add-source").disabled, "Add source stays disabled");""",
+            + """
+                expect(!$("#add-source").disabled, "Add source stays disabled");
+                expect($("#import-opml").disabled, "Import is open over a stale table");
+            """,
             sabotage_preload=EXPIRY_UNSEEN,
         )
         for ended, answer in (
@@ -1212,6 +1257,139 @@ IMPORT_CHECKS = [
                 "settings.import_no_feeds",
             ),
         )
+    ),
+    *(
+        Check(
+            id=f"opml-import-stays-shut-when-{what}-on-the-reload",
+            fixture="writable",
+            path="/settings#sources",
+            preload=fail_second_load(answer) + RECORD_POSTS,
+            act="await sourcesLoaded();" + _import(ONE_FEED),
+            script=f"""
+                expect(ctx.notice === {json.dumps(notice)}, `notice: ${{ctx.notice}}`);
+                expect($("#sources-notice").classList.contains("err"), "not an error");
+                expect($("#add-source").disabled, "Add source is enabled");
+                expect($("#import-opml").disabled, "Import is enabled");
+                HTMLInputElement.prototype.click = function () {{ ctx.picked = this.id; }};
+                // Drawing the table again must not open it.
+                $('[data-filter="rss"]').click();
+                expect($("#import-opml").disabled, "a redraw enabled Import");
+                $("#import-opml").click();
+                expect(ctx.picked === undefined, "a second import started");
+                expect(window.__sent.length === 1, `sent ${{window.__sent.length}}`);
+                // A save loads the table again.
+                await openRow("Hacker News");
+                setValue($("#e-tags", editor()), "news");
+                editorAct("save").click();
+                await waitFor(() => editor() && settled(editorAct("save").parentElement
+                  .querySelector(".notice")), "the save");
+                editorAct("cancel").click();
+                expect(!$("#import-opml").disabled, "Import stays disabled after a load");
+            """,
+            sabotage="""$("#import-opml").disabled = false;""",
+        )
+        for what, answer, notice in (
+            (
+                "the-network-fails",
+                'Promise.reject(new TypeError("boom"))',
+                PAGE("settings.load_sources_failed", error="TypeError: boom"),
+            ),
+            (
+                "access-redirects",
+                f"Promise.resolve({ACCESS_REDIRECT})",
+                PAGE("settings.session_expired"),
+            ),
+            (
+                "the-session-has-ended",
+                f"Promise.resolve({SIGN_IN_FIRST})",
+                PAGE("settings.session_expired"),
+            ),
+        )
+    ),
+    *(
+        Check(
+            id=f"opml-import-reads-{what}",
+            fixture="writable",
+            path="/settings#sources",
+            preload=RECORD_POSTS,
+            act="await sourcesLoaded();" + _import_bytes(data),
+            script=_expect_import([_sent(name, "https://a.test/feed")], _imported(PAGE, 1, 0)),
+            sabotage_preload=decode_all_as(misread),
+        )
+        for what, name, encoding, codec, misread in (
+            ("a-big5-file", "科技新聞", "Big5", "big5", "utf-8"),
+            ("a-latin-1-file", "Café Méditerranée", "ISO-8859-1", "latin-1", "utf-8"),
+            ("a-utf-16-file-by-its-mark", "科技新聞", None, "utf-16", "utf-8"),
+            # The mark wins over the declaration.
+            ("a-utf-8-mark-first", "Café", "ISO-8859-1", "utf-8-sig", "windows-1252"),
+        )
+        for data in [_opml(_feed(name, "https://a.test/feed"), encoding=encoding).encode(codec)]
+    ),
+    *(
+        Check(
+            id=f"opml-import-refuses-{what}",
+            fixture="writable",
+            path="/settings#sources",
+            preload=RECORD_POSTS,
+            act="await sourcesLoaded();" + _import_bytes(data),
+            script=_expect_import([], PAGE("settings.import_not_xml"))
+            + """expect(!$("#import-opml").disabled, "Import stays disabled");""",
+            sabotage_preload=decode_all_as("utf-8"),
+        )
+        for what, data in (
+            (
+                "an-unknown-encoding",
+                _opml(_feed("a", "https://a.test/feed"), encoding="x-unknown").encode("ascii"),
+            ),
+            (
+                "bytes-outside-its-encoding",
+                _opml(_feed("科技新聞", "https://a.test/feed"), encoding=None).encode("big5"),
+            ),
+        )
+    ),
+    Check(
+        id="opml-import-locks-before-it-reads-the-file",
+        fixture="writable",
+        path="/settings#sources",
+        preload=HOLD_READ,
+        act=f"""
+            await sourcesLoaded();
+            $("#import-opml").focus();
+            chooseFile({json.dumps(ONE_FEED)});
+            await waitFor(() => window.__read, "the held read");
+            ctx.focused = document.activeElement.id;
+        """,
+        gestures=(
+            {"press": 'tr.src-row[data-name="Hacker News"]', "pointer": "mouse"},
+            {"release": True},
+        ),
+        script=f"""
+            expect(!editor(), "a row opened");
+            expect($("#add-source").disabled, "Add source is enabled");
+            expect($("#import-opml").disabled, "Import is enabled");
+            const notice = $("#sources-notice");
+            expect(notice.textContent === {json.dumps(PAGE("settings.import_reading"))},
+              notice.textContent);
+            expect(notice.getAttribute("aria-busy") === "true", "not busy");
+            expect(ctx.focused === "sources-notice", `focus during the read: ${{ctx.focused}}`);
+            window.__read();
+            await waitFor(() => settled(notice), "the result");
+            expect(!$("#import-opml").disabled, "Import stays disabled");
+        """,
+        sabotage="""$("#src-body").inert = false; $("#add-source").disabled = false;""",
+    ),
+    Check(
+        id="fits-375-opml-import-notice",
+        fixture="writable",
+        path="/settings#sources",
+        width=375,
+        preload=answer_sources(REFUSED_FEED),
+        act="await sourcesLoaded();" + _import(_opml(f'<outline xmlUrl="{LONG_URL}"/>')),
+        script=f"""
+            expect(ctx.notice.includes({json.dumps(LONG_URL)}), ctx.notice);
+            expect(!overflow("sources"), overflow("sources"));
+        """,
+        sabotage=restyle("#sources-notice { overflow-wrap: normal !important; }"),
     ),
     Check(
         id="opml-import-locks-the-sources-while-it-runs",

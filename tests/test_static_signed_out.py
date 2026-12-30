@@ -73,13 +73,14 @@ def test_no_page_branches_on_a_401_no_worker_sends():
 
 
 def test_settings_branches_on_a_401_only_for_the_hosted_workers_ended_session():
-    """The hosted Worker answers a write from an ended session 401 (`signInFirst`,
-    hosted_router.js). The OPML import, which would otherwise send every feed left, stops on it.
+    """The hosted Worker answers a request from an ended session 401 (`signInFirst`,
+    hosted_router.js). The sources table's load and the OPML import, which would otherwise send
+    every feed left, read it through one function; no other request branches on one.
     """
     source = SETTINGS.read_text()
 
     assert source.count("status === 401") == 1
-    assert "if (err === SESSION_EXPIRED || err.status === 401) return null;" in source
+    assert source.count("signedOut(") == 2
 
 
 def test_the_vote_script_branches_on_a_401_only_for_the_hosted_workers_ended_session():
