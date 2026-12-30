@@ -666,10 +666,27 @@ describe("changes and disputes", () => {
     expect(block(html, "zh-Hant")).toContain("取得您的電子報收信地址");
   });
 
-  it("dates the pages by hosted_legal.json, and the date moved with the issue mail's off state", async () => {
+  it("says the issue mail is sent, and how to turn it off and back on, in both languages, after the use paragraph", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-29");
+    for (const [tag, message, first, last] of [
+      ["zh-Hant", ZH_HANT["privacy.use_mailed"].text, ZH_HANT["privacy.use"].text, ZH_HANT["privacy.use_followed"].text],
+      ["en", EN["privacy.use_mailed"], EN["privacy.use"], EN["privacy.use_followed"]],
+    ]) {
+      const page = block(html, tag);
+      const paragraphs = [...page.matchAll(/<p>(.*?)<\/p>/gs)].map((m) => m[1]);
+      const at = paragraphs.findIndex((text) => text.includes(LEGAL.contacts.support));
+      expect(at, tag).toBeGreaterThan(-1);
+      for (const part of fragments(message)) expect(paragraphs[at], tag).toContain(part);
+      expect(paragraphs[at - 1], tag).toBe(escape(first));
+      expect(paragraphs[at + 1], tag).toBe(escape(last));
+    }
+  });
+
+  it("dates the pages by hosted_legal.json, and the date moved with the issue mail's text", async () => {
+    const html = await (await call("/privacy")).text();
+
+    expect(LEGAL.updated).toBe("2026-12-31");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });
