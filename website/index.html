@@ -1,22 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-zh-lang="zh-Hant">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#07070a">
-<title>Cyris: your RSS and newsletters in one digest for your agent</title>
-<meta name="description" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
-<link rel="canonical" href="https://readcyris.com/">
-<meta property="og:title" content="Cyris: your RSS and newsletters in one digest for your agent">
-<meta property="og:description" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
+<title data-zh="Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent">Cyris: your RSS and newsletters in one digest for your agent</title>
+<meta name="description" data-zh-content="Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
+<link rel="canonical" href="https://readcyris.com/" data-zh-href="https://readcyris.com/zh-Hant/">
+<link rel="alternate" hreflang="en" href="https://readcyris.com/">
+<link rel="alternate" hreflang="zh-Hant" href="https://readcyris.com/zh-Hant/">
+<link rel="alternate" hreflang="x-default" href="https://readcyris.com/">
+<meta property="og:title" data-zh-content="Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent" content="Cyris: your RSS and newsletters in one digest for your agent">
+<meta property="og:description" data-zh-content="Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://readcyris.com/">
+<meta property="og:url" content="https://readcyris.com/" data-zh-content="https://readcyris.com/zh-Hant/">
 <meta property="og:image" content="https://readcyris.com/assets/social.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Cyris: your RSS and newsletters in one digest for your agent">
-<meta name="twitter:description" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
+<meta name="twitter:title" data-zh-content="Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent" content="Cyris: your RSS and newsletters in one digest for your agent">
+<meta name="twitter:description" data-zh-content="Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。" content="Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.">
 <meta name="twitter:image" content="https://readcyris.com/assets/social.png">
-<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
@@ -83,6 +86,7 @@ nav { position: sticky; top: 0; z-index: 20; height: var(--bar-h); background: r
 .language-toggle, .theme-toggle { font: 500 calc(12px * var(--type-scale))/1 var(--font-sans); }
 .theme-toggle, .icon-link { width: 42px; padding: 0; display: inline-grid; place-items: center; }
 .nav-links .icon-link { color: var(--text); }
+.nav-links .language-toggle { display: inline-flex; align-items: center; padding: 0 var(--s-5); color: var(--text); font-size: calc(12px * var(--type-scale)); white-space: nowrap; }
 .icon-link svg { width: 17px; height: 17px; fill: currentColor; }
 .theme-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .theme-toggle .icon-moon, .theme-toggle[data-theme="light"] .icon-sun { display: none; }
@@ -263,7 +267,7 @@ footer a:hover { color: var(--accent); }
 
 @media (max-width: 360px) { .nav-links .theme-toggle { display: none; } }
 @media (max-width: 720px) {
-    .nav-links > a:not(.icon-link):not(.nav-app) { display: none; }
+    .nav-links > a:not(.icon-link):not(.nav-app):not(.language-toggle) { display: none; }
     .nav-links { gap: var(--s-3); }
     .nav-links .icon-link { display: none; }
     .nav-links .language-toggle { white-space: nowrap; padding: 0 var(--s-4); }
@@ -299,14 +303,14 @@ footer a:hover { color: var(--accent); }
 </head>
 <body>
 <a class="skip" href="#main" data-zh="跳至內容">Skip to content</a>
-<nav aria-label="Main navigation" data-zh-label="主選單">
+<nav aria-label="Main navigation" data-zh-aria-label="主選單">
     <div class="wrap nav-inner">
-        <a class="brand" href="#top" aria-label="Cyris home" data-zh-label="Cyris 首頁"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span>Cyris</span></a>
+        <a class="brand" href="#top" aria-label="Cyris home" data-zh-aria-label="Cyris 首頁"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span>Cyris</span></a>
         <div class="nav-links">
             <a href="#story" data-zh="運作方式">How it works</a>
             <a href="#ways" data-zh="使用方式">Ways to use it</a>
             <a href="#waitlist" data-zh="開始使用">Get started</a>
-            <button class="language-toggle" type="button" aria-label="Switch to Traditional Chinese" hidden>繁體中文</button>
+            <a class="language-toggle" href="/zh-Hant/" data-zh-href="/" hreflang="zh-Hant" data-zh-hreflang="en" lang="zh-Hant" data-zh-lang="en" data-zh="English">繁體中文</a>
             <button class="theme-toggle" type="button" aria-label="Preview light theme" title="Preview light theme" hidden><svg class="icon-sun" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg><svg class="icon-moon" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><path d="M20.5 15.5A8.5 8.5 0 0 1 8.5 3.5 8.5 8.5 0 1 0 20.5 15.5Z"></path></svg></button>
             <a class="icon-link" href="https://github.com/musingfox/cyris" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" focusable="false" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.33c-2.23.48-2.7-1.07-2.7-1.07-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.23.83 1.23.83.71 1.22 1.87.87 2.33.66.07-.52.28-.87.5-1.07-1.78-.2-3.65-.89-3.65-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.2c0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg></a>
             <a class="nav-app" href="https://app.readcyris.com/" target="_blank" rel="noopener" data-zh="進入 app">Open app</a>
@@ -330,7 +334,7 @@ footer a:hover { color: var(--accent); }
             <a class="btn secondary" href="https://github.com/musingfox/cyris/blob/main/docs/install-local.md" target="_blank" rel="noopener" data-zh="本機自架部署 &lt;span aria-hidden=&quot;true&quot;&gt;↗&lt;/span&gt;">Self-host locally <span aria-hidden="true">↗</span></a>
         </div>
     </div>
-    <a class="scroll-cue" href="#story" aria-label="Scroll to see how it works" data-zh-label="向下瀏覽運作方式">
+    <a class="scroll-cue" href="#story" aria-label="Scroll to see how it works" data-zh-aria-label="向下瀏覽運作方式">
         <span data-zh="探索運作流程">How it flows</span>
         <svg viewBox="0 0 24 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v18M5 16l7 7 7-7"/></svg>
     </a>
@@ -376,7 +380,7 @@ footer a:hover { color: var(--accent); }
                     <p class="say" data-zh="你的投票，讓摘要更貼近你的閱讀喜好。">Your votes bring the digest closer to what you like to read.</p>
                 </article>
             </div>
-            <div class="flow-dock" role="navigation" aria-label="Pipeline chapters" data-zh-label="流程章節切換">
+            <div class="flow-dock" role="navigation" aria-label="Pipeline chapters" data-zh-aria-label="流程章節切換">
                 <button type="button" class="dock-btn" data-jump="0" aria-current="step" data-zh="01 匯入">01 In</button>
                 <button type="button" class="dock-btn" data-jump="1" data-zh="02 分流">02 Lanes</button>
                 <button type="button" class="dock-btn" data-jump="2" data-zh="03 摘要">03 Digest</button>
@@ -437,7 +441,7 @@ footer a:hover { color: var(--accent); }
                 </a>
             </li>
             <li>
-                <a class="edition" href="#waitlist" aria-label="Hosted, get started" data-zh-label="託管版：開始使用">
+                <a class="edition" href="#waitlist" aria-label="Hosted, get started" data-zh-aria-label="託管版：開始使用">
                     <!-- Run for you: the servers are someone else's to keep running; the issue simply arrives on your phone. -->
                     <svg viewBox="0 0 220 120" aria-hidden="true" focusable="false">
                         <rect class="ill ill-s" x="16" y="20" width="62" height="20" rx="3"/>
@@ -461,7 +465,7 @@ footer a:hover { color: var(--accent); }
                 </a>
             </li>
         </ul>
-        <p class="editions-note" data-zh="只有託管版能透過 MCP 接上你的 agent。&lt;a href=&quot;/mcp/&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;看怎麼接（英文）&lt;/a&gt;">Only hosted Cyris connects to your agent, over MCP. <a href="/mcp/" target="_blank" rel="noopener">See how</a></p>
+        <p class="editions-note" data-zh="只有託管版能透過 MCP 接上你的 agent。&lt;a href=&quot;/mcp/&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;看怎麼接&lt;/a&gt;">Only hosted Cyris connects to your agent, over MCP. <a href="/mcp/" target="_blank" rel="noopener">See how</a></p>
     </div>
 </section>
 
@@ -479,12 +483,12 @@ footer a:hover { color: var(--accent); }
                         <label for="waitlist-email" data-zh="電子郵件地址">Email address</label>
                         <div class="input-wrap">
                             <span class="input-prefix" aria-hidden="true">@</span>
-                            <input class="input" id="waitlist-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required placeholder="you@example.com" data-zh-placeholder="you@example.com">
+                            <input class="input" id="waitlist-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required placeholder="you@example.com">
                         </div>
                     </div>
                     <div class="waitlist-turnstile" id="waitlist-turnstile"></div>
                     <div class="waitlist-actions">
-                        <button class="btn primary waitlist-submit" id="waitlist-submit" type="submit"><span id="waitlist-submit-label">Get started</span><span class="arrow" aria-hidden="true">→</span></button>
+                        <button class="btn primary waitlist-submit" id="waitlist-submit" type="submit"><span id="waitlist-submit-label" data-zh="開始使用">Get started</span><span class="arrow" aria-hidden="true">→</span></button>
                         <p class="waitlist-status" id="waitlist-status" role="status" aria-live="polite" hidden><svg id="waitlist-status-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5"/><path d="M8 7v4M8 4.8v.4"/></svg><span id="waitlist-status-text"></span></p>
                     </div>
                     <p class="waitlist-legal"><a href="https://app.readcyris.com/privacy" target="_blank" rel="noopener" data-zh="隱私權政策">Privacy policy</a></p>
@@ -514,80 +518,34 @@ footer a:hover { color: var(--accent); }
 
     const toggle = document.querySelector('.theme-toggle');
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    const languageToggle = document.querySelector('.language-toggle');
-    const translatable = [...document.querySelectorAll('[data-zh]')].map((el) => ({ el, en: el.innerHTML, zh: el.getAttribute('data-zh') || '' }));
-    const labelled = [...document.querySelectorAll('[data-zh-label]')].map((el) => ({ el, en: el.getAttribute('aria-label') || '', zh: el.getAttribute('data-zh-label') || '' }));
-    const placeholders = [...document.querySelectorAll('[data-zh-placeholder]')].map((el) => ({ el, en: el.getAttribute('placeholder') || '', zh: el.getAttribute('data-zh-placeholder') || '' }));
-
     const copy = {
         en: {
-            title: 'Cyris: your RSS and newsletters in one digest for your agent',
-            description: 'Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.',
-            ogTitle: 'Cyris: your RSS and newsletters in one digest for your agent',
-            ogDescription: 'Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.',
-            twitterTitle: 'Cyris: your RSS and newsletters in one digest for your agent',
-            twitterDescription: 'Cyris turns the RSS feeds and newsletters you choose into one digest. Self-host it, run it on your own Cloudflare account, or join the hosted beta and ask for it from Claude and other agents.',
-            language: '繁體中文',
-            languageLabel: 'Switch to Traditional Chinese',
             lightTheme: 'Preview light theme',
             darkTheme: 'Preview dark theme',
             flow: { email: 'Email', rss: 'RSS', read: 'read', skim: 'skim', stories: 'Features', topics: 'Topics', glance: 'Briefs', votes: '↑↓ votes' },
             waitlist: { submit: 'Get started', submitting: 'Sending…', signedUp: 'Check your inbox for a sign-in link.', success: "You're on the waitlist. We'll email you when a place opens.", invalidEmail: 'Enter a valid email address.', missingVerification: 'Please complete the check above.', verificationFailed: "The check didn't pass. Please try again.", rateLimited: 'Too many tries. Please try again later.', full: 'The waitlist is full right now.', unavailable: "The waitlist isn't open yet.", refused: "Can't send right now. Please try again later.", failed: 'Something went wrong. Please try again later.' }
         },
         'zh-Hant': {
-            title: 'Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent',
-            description: 'Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。',
-            ogTitle: 'Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent',
-            ogDescription: 'Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。',
-            twitterTitle: 'Cyris：把 RSS 與電子報整理成一份摘要，直接問你的 agent',
-            twitterDescription: 'Cyris 把你選的 RSS 與電子報整理成一份摘要。可以自架、部署到自己的 Cloudflare 帳號，或加入託管版封測，直接在 Claude 等 agent 裡問。',
-            language: 'English',
-            languageLabel: '切換至英文',
             lightTheme: '預覽淺色主題',
             darkTheme: '預覽深色主題',
             flow: { email: 'Email', rss: 'RSS', read: '必讀', skim: '瀏覽', stories: '專題', topics: '主題', glance: '消息', votes: '↑↓ 投票' },
             waitlist: { submit: '開始使用', submitting: '送出中…', signedUp: '請到信箱收取登入連結（信件為英文）。', success: '你已在候補名單上，有名額時我們會寄信通知你。', invalidEmail: '請輸入有效的電子郵件地址。', missingVerification: '請先完成上方的驗證。', verificationFailed: '驗證沒有通過，請再試一次。', rateLimited: '嘗試太多次，請稍後再試。', full: '目前候補名單已滿。', unavailable: '候補名單尚未開放。', refused: '目前無法送出，請稍後再試。', failed: '發生錯誤，請稍後再試。' }
         }
-    };
+    }[root.lang];
 
-    let onTheme = () => {}, onLanguage = () => {};
-    const setMeta = (selector, value, property) => {
-        const element = document.querySelector(selector);
-        if (element) element.setAttribute(property, value);
-    };
+    let onTheme = () => {};
     const setThemeLabel = () => {
-        const lang = root.lang === 'zh-Hant' ? 'zh-Hant' : 'en';
         const light = root.dataset.theme === 'light';
-        const label = light ? copy[lang].darkTheme : copy[lang].lightTheme;
+        const label = light ? copy.darkTheme : copy.lightTheme;
         toggle.dataset.theme = light ? 'light' : 'dark';
         toggle.setAttribute('aria-label', label);
         toggle.title = label;
         metaTheme.content = light ? '#f5f5ed' : '#07070a';
     };
-    const setLanguage = (lang) => {
-        const language = lang === 'zh-Hant' ? 'zh-Hant' : 'en';
-        root.lang = language;
-        translatable.forEach(({ el, en, zh }) => { el.innerHTML = language === 'zh-Hant' ? zh : en; });
-        labelled.forEach(({ el, en, zh }) => { el.setAttribute('aria-label', language === 'zh-Hant' ? zh : en); });
-        placeholders.forEach(({ el, en, zh }) => { el.setAttribute('placeholder', language === 'zh-Hant' ? zh : en); });
-        document.title = copy[language].title;
-        setMeta('meta[name="description"]', copy[language].description, 'content');
-        setMeta('meta[property="og:title"]', copy[language].ogTitle, 'content');
-        setMeta('meta[property="og:description"]', copy[language].ogDescription, 'content');
-        setMeta('meta[name="twitter:title"]', copy[language].twitterTitle, 'content');
-        setMeta('meta[name="twitter:description"]', copy[language].twitterDescription, 'content');
-        languageToggle.textContent = copy[language].language;
-        languageToggle.setAttribute('aria-label', copy[language].languageLabel);
-        languageToggle.title = copy[language].languageLabel;
-        setThemeLabel();
-        onLanguage();
-    };
     root.dataset.theme = 'dark';
-    setLanguage('en');
+    setThemeLabel();
     toggle.hidden = false;
-    languageToggle.hidden = false;
     toggle.addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light'; setThemeLabel(); onTheme(); });
-    languageToggle.addEventListener('click', () => { setLanguage(root.lang === 'zh-Hant' ? 'en' : 'zh-Hant'); });
 
     // ---- Guided diagram: feeds into Cyris, lanes, one digest in three layers, votes back ----
     // It draws only what the pipeline does (docs/architecture.md §3.2, domain/layers.py,
@@ -939,7 +897,7 @@ footer a:hover { color: var(--accent); }
         fx.globalCompositeOperation = 'source-over';
         fx.globalAlpha = 1;
         fx.clearRect(0, 0, FW, FH);
-        const L = copy[root.lang === 'zh-Hant' ? 'zh-Hant' : 'en'].flow;
+        const L = copy.flow;
         // Whether this is the story's last frame, which reduced motion holds (tests/test_ui_spec.py reads it).
         flowCanvas.dataset.frame = P >= END ? 'end' : 'story';
         // A small box (a phone) draws less of the inflow.
@@ -1200,7 +1158,7 @@ footer a:hover { color: var(--accent); }
     // Posts {email, language, cf-turnstile-response} as JSON to the hosted Worker's /waitlist
     // (workers/app/src/hosted_waitlist.js), which answers {ok: true, signed_up: true} while sign-up
     // has room (a sign-in link is on its way), {ok: true} for the waitlist, or {code}; each code it can
-    // send is shown in the reader's language.
+    // send is shown in the page's language.
     const waitlistSection = document.getElementById('waitlist');
     const waitlistStage = document.getElementById('waitlist-stage');
     const waitlistForm = document.getElementById('waitlist-form');
@@ -1219,8 +1177,7 @@ footer a:hover { color: var(--accent); }
     let waitlistState = { key: waitlistSitekey ? '' : 'unavailable', kind: 'info', submitting: false };
     let turnstileLoaded = false, turnstileWidgetId;
     const renderWaitlistState = () => {
-        const lang = root.lang === 'zh-Hant' ? 'zh-Hant' : 'en';
-        const strings = copy[lang].waitlist;
+        const strings = copy.waitlist;
         waitlistSubmitLabel.textContent = waitlistState.submitting ? strings.submitting : strings.submit;
         waitlistSubmit.disabled = !waitlistSitekey || waitlistState.submitting;
         if (!waitlistState.key) { waitlistStatus.hidden = true; waitlistStatusText.textContent = ''; waitlistStatus.classList.remove('error', 'success'); return; }
@@ -1268,7 +1225,7 @@ footer a:hover { color: var(--accent); }
         if (!token) { setWaitlistStatus('missingVerification', 'error'); return; }
         waitlistState = { key: '', kind: 'info', submitting: true }; renderWaitlistState();
         try {
-            const res = await fetch(waitlistEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, language: root.lang === 'zh-Hant' ? 'zh-Hant' : 'en', 'cf-turnstile-response': token }) });
+            const res = await fetch(waitlistEndpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, language: root.lang, 'cf-turnstile-response': token }) });
             const data = await res.json().catch(() => ({}));
             if (!res.ok || data.ok !== true) {
                 if (data.code === 'invalid_email') waitlistEmail.setAttribute('aria-invalid', 'true');
@@ -1286,7 +1243,6 @@ footer a:hover { color: var(--accent); }
     });
 
     onTheme = () => { readColours(); if (!flowRaf) drawFlow(REDUCED.matches ? END : P, flowTime); mountTurnstile(); };
-    onLanguage = () => { renderWaitlistState(); layoutFlow(); if (!flowRaf) drawFlow(REDUCED.matches ? END : P, flowTime); mountTurnstile(); };
     REDUCED.addEventListener('change', () => {
         if (REDUCED.matches) { if (flowRaf) cancelAnimationFrame(flowRaf); flowRaf = 0; P = END; T = END; drawFlow(END, 0); }
         else updateScroll();

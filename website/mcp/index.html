@@ -1,20 +1,23 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-zh-lang="zh-Hant">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#07070a">
-<title>Ask your agent for your RSS feeds and newsletters: the Cyris MCP server</title>
-<meta name="description" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
-<link rel="canonical" href="https://readcyris.com/mcp/">
-<meta property="og:title" content="Ask your agent for your RSS feeds and newsletters: the Cyris MCP server">
-<meta property="og:description" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
+<title data-zh="RSS 與電子報，直接問你的 agent：Cyris MCP server">Ask your agent for your RSS feeds and newsletters: the Cyris MCP server</title>
+<meta name="description" data-zh-content="用 MCP 把託管版 Cyris 接上你的 agent。讀最新摘要、搜尋過去的摘要、新增或移除 RSS 來源。適用支援 MCP 的 agent，例如 Claude、ChatGPT、Gemini。" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
+<link rel="canonical" href="https://readcyris.com/mcp/" data-zh-href="https://readcyris.com/zh-Hant/mcp/">
+<link rel="alternate" hreflang="en" href="https://readcyris.com/mcp/">
+<link rel="alternate" hreflang="zh-Hant" href="https://readcyris.com/zh-Hant/mcp/">
+<link rel="alternate" hreflang="x-default" href="https://readcyris.com/mcp/">
+<meta property="og:title" data-zh-content="RSS 與電子報，直接問你的 agent：Cyris MCP server" content="Ask your agent for your RSS feeds and newsletters: the Cyris MCP server">
+<meta property="og:description" data-zh-content="用 MCP 把託管版 Cyris 接上你的 agent。讀最新摘要、搜尋過去的摘要、新增或移除 RSS 來源。適用支援 MCP 的 agent，例如 Claude、ChatGPT、Gemini。" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://readcyris.com/mcp/">
+<meta property="og:url" content="https://readcyris.com/mcp/" data-zh-content="https://readcyris.com/zh-Hant/mcp/">
 <meta property="og:image" content="https://readcyris.com/assets/social.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Ask your agent for your RSS feeds and newsletters: the Cyris MCP server">
-<meta name="twitter:description" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
+<meta name="twitter:title" data-zh-content="RSS 與電子報，直接問你的 agent：Cyris MCP server" content="Ask your agent for your RSS feeds and newsletters: the Cyris MCP server">
+<meta name="twitter:description" data-zh-content="用 MCP 把託管版 Cyris 接上你的 agent。讀最新摘要、搜尋過去的摘要、新增或移除 RSS 來源。適用支援 MCP 的 agent，例如 Claude、ChatGPT、Gemini。" content="Connect hosted Cyris to your agent over MCP. Ask for the latest issue of your digest, search past issues, and add or remove RSS feeds. For agents that support MCP, such as Claude, ChatGPT and Gemini.">
 <meta name="twitter:image" content="https://readcyris.com/assets/social.png">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -48,11 +51,13 @@ a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 .wrap { width: min(var(--measure-wide), calc(100% - 32px)); margin-inline: auto; }
 nav { border-bottom: 1px solid var(--border); }
 nav .wrap { height: var(--bar-h); display: flex; align-items: center; justify-content: space-between; }
-nav .wrap > a:last-child { color: var(--text-dim); text-decoration: none; font-weight: 500; font-size: 13px; }
-nav .wrap > a:last-child:hover { color: var(--text); }
+nav .links { display: flex; gap: var(--s-5); }
+nav .links a { color: var(--text-dim); text-decoration: none; font-weight: 500; font-size: 13px; }
+nav .links a:hover { color: var(--text); }
 header { padding: var(--s-16) 0 var(--s-12); display: grid; justify-items: start; gap: var(--s-5); }
 .kicker { color: var(--text-dim); font-weight: 500; font-size: 13px; }
 h1 { font: 600 clamp(32px, 5.4vw, 52px)/1.1 var(--font-sans); letter-spacing: -.03em; text-wrap: balance; }
+h1 span { display: inline-block; }
 .lead { color: var(--text-dim); font-size: 19px; line-height: 1.55; }
 section { padding: var(--s-12) 0; border-top: 1px solid var(--border); display: grid; gap: var(--s-5); }
 h2 { font: 600 24px/1.25 var(--font-sans); letter-spacing: -.02em; }
@@ -65,40 +70,40 @@ li::marker { color: var(--text-dim); }
 </style>
 </head>
 <body>
-<nav aria-label="Main navigation"><div class="wrap"><a class="brand" href="/" aria-label="Cyris home"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span>Cyris</span></a><a href="/#ways">Ways to use it</a></div></nav>
+<nav aria-label="Main navigation" data-zh-aria-label="主選單"><div class="wrap"><a class="brand" href="/" aria-label="Cyris home" data-zh-aria-label="Cyris 首頁"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span>Cyris</span></a><span class="links"><a href="/#ways" data-zh="使用方式">Ways to use it</a><a href="/zh-Hant/mcp/" data-zh-href="/mcp/" hreflang="zh-Hant" data-zh-hreflang="en" lang="zh-Hant" data-zh-lang="en" data-zh="English">繁體中文</a></span></div></nav>
 <main class="wrap">
 <header>
-    <p class="kicker">The Cyris MCP server</p>
-    <h1>Ask your agent for your RSS feeds and newsletters.</h1>
-    <p class="lead">Cyris turns the RSS feeds and newsletters you choose into one digest. Hosted Cyris connects to your agent over MCP.</p>
-    <a class="btn" href="/#waitlist">Try hosted Cyris free <span aria-hidden="true">→</span></a>
+    <p class="kicker" data-zh="Cyris MCP server">The Cyris MCP server</p>
+    <h1 data-zh="RSS 與電子報，&lt;span&gt;直接問你的 agent。&lt;/span&gt;">Ask your agent for your RSS feeds and newsletters.</h1>
+    <p class="lead" data-zh="Cyris 把你選的 RSS 與電子報整理成一份摘要。託管版可透過 MCP 接上你的 agent。">Cyris turns the RSS feeds and newsletters you choose into one digest. Hosted Cyris connects to your agent over MCP.</p>
+    <a class="btn" href="/#waitlist" data-zh="免費試用託管版 &lt;span aria-hidden=&quot;true&quot;&gt;→&lt;/span&gt;">Try hosted Cyris free <span aria-hidden="true">→</span></a>
 </header>
 <section aria-labelledby="can">
-    <h2 id="can">What you can ask for</h2>
+    <h2 id="can" data-zh="你可以請它做的事">What you can ask for</h2>
     <ul>
-        <li>Your latest digest, or an earlier one.</li>
-        <li>What past digests said about a subject.</li>
-        <li>Your feeds and newsletters, and the Cyris catalog.</li>
-        <li>An RSS feed to add.</li>
-        <li>A feed or newsletter to remove. Your agent is told to ask you first.</li>
+        <li data-zh="讀最新或過去的摘要。">Your latest digest, or an earlier one.</li>
+        <li data-zh="在過去的摘要裡找某個主題。">What past digests said about a subject.</li>
+        <li data-zh="列出你的來源與 Cyris 的來源目錄。">Your feeds and newsletters, and the Cyris catalog.</li>
+        <li data-zh="加入 RSS 來源。">An RSS feed to add.</li>
+        <li data-zh="移除來源或停收電子報。Cyris 會要求 agent 先問過你。">A feed or newsletter to remove. Your agent is told to ask you first.</li>
     </ul>
-    <p class="dim">Your agent can't change other settings or start a digest.</p>
+    <p class="dim" data-zh="agent 不能更改其他設定，也不能開始產生摘要。">Your agent can't change other settings or start a digest.</p>
 </section>
 <section aria-labelledby="connect">
-    <h2 id="connect">Connect your agent</h2>
-    <p>Works with agents that support MCP, such as Claude, ChatGPT and Gemini. Steps and plan limits differ for each.</p>
+    <h2 id="connect" data-zh="接上你的 agent">Connect your agent</h2>
+    <p data-zh="適用支援 MCP 的 agent，例如 Claude、ChatGPT、Gemini。步驟與方案限制各不相同。">Works with agents that support MCP, such as Claude, ChatGPT and Gemini. Steps and plan limits differ for each.</p>
     <ol>
-        <li><a href="/#waitlist">Get a hosted Cyris account</a>. It is a free beta with limited places.</li>
-        <li>In Cyris, open Settings, then AI tools, and follow the steps for your agent.</li>
-        <li>Ask your agent: “What is new in my Cyris digest?”</li>
+        <li data-zh="&lt;a href=&quot;/#waitlist&quot;&gt;取得託管版帳號&lt;/a&gt;。免費封測，名額有限。"><a href="/#waitlist">Get a hosted Cyris account</a>. It is a free beta with limited places.</li>
+        <li data-zh="在 Cyris 打開「設定」裡的「AI 工具」，照你的 agent 的步驟做。">In Cyris, open Settings, then AI tools, and follow the steps for your agent.</li>
+        <li data-zh="問你的 agent：「我的 Cyris 摘要有什麼新消息？」">Ask your agent: “What is new in my Cyris digest?”</li>
     </ol>
-    <p>Server URL:</p>
+    <p data-zh="伺服器網址：">Server URL:</p>
     <code class="endpoint">https://app.readcyris.com/mcp</code>
-    <p class="dim">Self-hosted Cyris has no MCP server.</p>
+    <p class="dim" data-zh="自架版沒有 MCP server。">Self-hosted Cyris has no MCP server.</p>
 </section>
 <section aria-labelledby="privacy">
-    <h2 id="privacy">Privacy</h2>
-    <p>What your agent reads from Cyris goes on to the language model it uses. See the <a href="https://app.readcyris.com/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
+    <h2 id="privacy" data-zh="隱私">Privacy</h2>
+    <p data-zh="agent 從 Cyris 讀到的內容，會傳給它使用的語言模型。詳見&lt;a href=&quot;https://app.readcyris.com/privacy&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;&gt;隱私權政策&lt;/a&gt;。">What your agent reads from Cyris goes on to the language model it uses. See the <a href="https://app.readcyris.com/privacy" target="_blank" rel="noopener">privacy policy</a>.</p>
 </section>
 </main>
 </body>

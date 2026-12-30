@@ -619,7 +619,7 @@ def test_every_website_link_off_the_page_opens_a_new_tab() -> None:
     parser.feed(WEBSITE.read_text())
     for translation in parser.translations:
         parser.feed(translation)
-    leaving = [a for a in parser.anchors if not a["href"].startswith("#")]
+    leaving = [a for a in parser.anchors if not a["href"].startswith("#") and "hreflang" not in a]
 
     assert leaving
     assert [
@@ -2675,13 +2675,13 @@ DESCRIPTION_LEAD = {
 
 def test_every_landing_description_is_one_text_per_language_with_the_same_lead() -> None:
     page = WEBSITE.read_text()
-    head = re.findall(r'description" content="([^"]*)"', page)
-    script = re.findall(r"[dD]escription: '([^']*)'", page)
-    english, chinese = script[:3], script[3:]
-    assert len(head) == len(english) == len(chinese) == 3
-    assert len({*head, *english}) == 1
+    tags = re.findall(r'<meta [^>]*description"[^>]*>', page)
+    english = [re.search(r' content="([^"]*)"', tag)[1] for tag in tags]
+    chinese = [re.search(r' data-zh-content="([^"]*)"', tag)[1] for tag in tags]
+    assert len(tags) == 3
+    assert len(set(english)) == 1
     assert len(set(chinese)) == 1
-    assert head[0].startswith(DESCRIPTION_LEAD["en"])
+    assert english[0].startswith(DESCRIPTION_LEAD["en"])
     assert chinese[0].startswith(DESCRIPTION_LEAD["zh"])
 
 

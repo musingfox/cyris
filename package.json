@@ -5,7 +5,7 @@
   "scripts": {
     "test": "vitest run",
     "deploy": "wrangler deploy --env-file /dev/null",
-    "deploy:website": "bun --env-file=.env x wrangler pages deploy --cwd website --branch main"
+    "deploy:website": "uv run --locked python scripts/build_website_zh.py && bun --env-file=.env x wrangler pages deploy --cwd website --branch main"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2",

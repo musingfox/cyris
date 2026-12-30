@@ -674,7 +674,7 @@ def test_the_full_notices_waitlist_link_is_the_landing_pages_own_form() -> None:
     page = (ROOT / "website/index.html").read_text(encoding="utf-8")
     login = (ROOT / "workers/app/src/hosted_login.js").read_text(encoding="utf-8")
     router = (ROOT / "workers/app/src/router.js").read_text(encoding="utf-8")
-    [canonical] = re.findall(r'<link rel="canonical" href="([^"]+)">', page)
+    [canonical] = re.findall(r'<link rel="canonical" href="([^"]+)"', page)
     name = json.loads(_js_const(router, "HOSTED_LANDING_HOST"))
 
     assert _toml("wrangler.hosted.toml")["vars"][name] == urlsplit(canonical).hostname

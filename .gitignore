@@ -97,6 +97,9 @@ workers/app/src/shared_settings.build.json
 workers/app/src/shared_fonts.build.json
 workers/app/src/tour.build.json
 
+# The website's Chinese pages, which scripts/build_website_zh.py writes at each deploy
+website/zh-Hant/
+
 # Rendered per Preview deploy at the repo root; carries the commit it builds,
 # which a tracked file would name wrongly from the next commit on.
 wrangler.preview-*.toml
