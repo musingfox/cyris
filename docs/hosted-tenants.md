@@ -910,9 +910,10 @@ could not be read is not mailed and makes no `issue_mails` claim (ADR-0099 prefe
 double one). A later run of that issue mails it once the flag answers true: one you start, or a second
 run of it that the reader's moving their digest hour later the same day causes. Nothing retries it by
 itself. The owner decided on 2026-12-29 that the mail may go to the closed beta's current readers, eight
-tenants beside the owner's own, before Cloudflare answers in writing, once the privacy policy says each
-issue is mailed and you add them to the rule; mailing every reader still waits for the answer. The count
-is held by your rule in the dashboard, not by code, and the rule is in no backup of ours: keep the list of
+tenants beside the owner's own, before Cloudflare answers in writing. The eight were added to the rule on
+2026-12-30, before the privacy policy said each issue is mailed, by the owner's later decision of that
+day; the policy says so in the text dated 2026-12-31. Mailing every reader still waits for Cloudflare's
+written answer. The count is held by your rule in the dashboard, not by code, and the rule is in no backup of ours: keep the list of
 tenants elsewhere. The mail goes from `CYRIS_HOSTED_ISSUE_MAIL_FROM` under the
 name `CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME`, both in `wrangler.hosted.toml`'s vars, through its own
 `ISSUE_MAIL` binding, whose `allowed_sender_addresses` names that address alone. The wizard's
@@ -950,10 +951,10 @@ so the tenant it named would silently stop being mailed unless the flag is ready
    reads it now; this is the one place outside `docs/decisions/` and the changelog where the old name
    stays.
 
-Until the privacy policy says each issue is mailed, the rule names only the tenant mailed now. Every
-other tenant, the closed beta's eight included, waits for that text, which a later change writes. The
-owner's decision of 2026-12-29 relaxes only the wait for Cloudflare's written answer (ADR-0126); it
-makes no exception to the privacy policy.
+The closed beta's eight readers were added to the rule on 2026-12-30, before the privacy policy said each
+issue is mailed, by the owner's later decision of that day. The policy says so in the text dated
+2026-12-31 (`privacy.use_mailed`). The owner's decision of 2026-12-29 relaxed only the wait for
+Cloudflare's written answer (ADR-0126), and mailing every reader still waits for that answer.
 
 **The reader turns the mail off from the mail itself**
 ([ADR-0125](decisions/0125-a-hosted-issue-mails-unsubscribe-token-rides-in-a-url-and-only-turns-the-mail-off.md)).
@@ -1855,8 +1856,18 @@ promise below says.
 
 The sentence on what is kept about a reader's account (`privacy.kept_account`) also names whether
 and when the reader turned the issue mail off (`members.issue_mail_off_at`, ADR-0125), and the pages
-are dated 2026-12-29. The issue mail goes to the tenants the flag `issue-mail` is on for, so before you deploy this,
+are dated 2026-12-31. The issue mail goes to the tenants the flag `issue-mail` is on for, so before you deploy this,
 decide whether the change is one to mail readers `notice_days` ahead, as the promise below says.
+
+The paragraph on the issue mail (`privacy.use_mailed`) says that each new issue is mailed to the
+address a reader signs in with when the mail is on for their digest, that for now it goes to some
+readers only, how the reader turns it off (the link at the end of a mail, or their mail service's
+unsubscribe button) and that they write to the support address to turn it back on. That
+the cloud host sends this mail is in `privacy.recipient_cloudflare`. Change it when the audience changes, such as the
+rule's reaching every reader, which makes "some readers only" untrue, or when the way to turn the mail
+off changes, such as a switch in Settings or a way to turn it back on without writing. Before you deploy
+the text dated 2026-12-31, decide whether to mail readers the notice the policy promises
+(`privacy.changes`), as the promise below says.
 
 The pages also make promises that only you keep; nothing in the code does it for you:
 
