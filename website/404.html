@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07070a">
+<meta name="robots" content="noindex">
+<title>Page not found · Cyris</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+:root {
+    color-scheme: dark;
+    --bg: #07070a; --bg-elev: #0d0d12; --surface: #11111a; --border: #1f1f2e; --border-strong: #2a2a40;
+    --text: #ebebf2; --text-dim: #8a8aa0; --accent: #bfe47a; --accent-hover: #caed8b;
+    --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px;
+    --font-sans: 'Geist', system-ui, -apple-system, sans-serif;
+    --font-mono: 'Geist Mono', ui-monospace, monospace;
+    --r-tag: 999px; --r-card: 16px; --r-field: 12px; --t-fast: 150ms ease-out;
+    --bar-h: 60px; --measure-wide: 760px;
+    --iris: #bfe47a; --iris-plate: #11111a; --iris-rim: #2a2a40;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.65 var(--font-sans); overflow-wrap: break-word; -webkit-font-smoothing: antialiased; }
+h1, h2, p, ul, ol, dl, dd { margin: 0; }
+a { color: inherit; text-underline-offset: 4px; transition: color var(--t-fast); }
+a:hover { color: var(--accent); }
+a:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+.plate { fill: var(--iris-plate); stroke: var(--iris-rim); }
+.brand { display: inline-flex; align-items: center; gap: var(--s-3); text-decoration: none; font: 600 14px/1 var(--font-sans); letter-spacing: -.01em; }
+.brand:hover { color: inherit; }
+.brand-mark { width: 20px; height: 20px; display: block; fill: var(--iris); }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); height: 46px; padding: 0 var(--s-6); border-radius: var(--r-tag); background: var(--accent); color: var(--bg); text-decoration: none; font: 600 13px/1 var(--font-sans); transition: background-color var(--t-fast); }
+.btn:hover { background: var(--accent-hover); color: var(--bg); }
+.btn:active { opacity: .7; }
+main { min-height: 100svh; display: grid; place-content: center; justify-items: center; gap: var(--s-6); padding: var(--s-8) var(--s-4); text-align: center; }
+h1 { font: 600 clamp(28px, 5vw, 42px)/1.15 var(--font-sans); letter-spacing: -.03em; }
+p { color: var(--text-dim); }
+</style>
+</head>
+<body>
+<main>
+    <a class="brand" href="/" aria-label="Cyris home"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span>Cyris</span></a>
+    <h1>This page doesn't exist.</h1>
+    <p lang="zh-Hant">找不到這個頁面。</p>
+    <a class="btn" href="/"><span>Back to home · <span lang="zh-Hant">回首頁</span></span></a>
+</main>
+</body>
+</html>
