@@ -140,6 +140,7 @@ html[lang="zh-Hant"] .hero h1 { line-height: 1.12; letter-spacing: -.02em; }
 .say { font: 600 calc(clamp(24px, 3.2vw, 42px) * var(--type-scale))/1.14 var(--font-sans); letter-spacing: -.028em; max-width: 17em; text-wrap: balance;
   text-shadow: 0 2px 24px color-mix(in srgb, var(--bg) 90%, transparent); }
 html[lang="zh-Hant"] .say { line-height: 1.24; letter-spacing: -.015em; }
+.say-note:empty, footer p:empty { display: none; }
 .say-note { max-width: 34em; color: var(--text-dim); font-size: calc(16px * var(--type-scale)); line-height: 1.5; text-wrap: balance; }
 .fluid-pills { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--s-3); width: min(860px, 100%); margin-top: var(--s-1); text-align: left; }
 .fluid-pill { padding: var(--s-3) var(--s-4); border-radius: calc(var(--r-control) * 2.5); border: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent); background: color-mix(in srgb, var(--bg-elev) 76%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
@@ -343,7 +344,7 @@ footer a:hover { color: var(--accent); }
                 <article class="story-chapter active" data-step="0">
                     <h2 class="chapter-tag" id="story-title" data-zh="運作方式 · 01 匯入">How it works · 01 In</h2>
                     <p class="say" data-zh="電子報與 RSS，集中到一處。">Newsletters and RSS feeds, all in one place.</p>
-                    <p class="say-note" data-zh="包括你在 Substack、Medium、&lt;span&gt;方格子&lt;/span&gt;追蹤的作者。">Including writers you follow on Substack and Medium.</p>
+                    <p class="say-note" data-zh="包括你在 Substack、&lt;span&gt;方格子&lt;/span&gt;追蹤的作者。"></p>
                 </article>
                 <article class="story-chapter" data-step="1">
                     <span class="chapter-tag" data-zh="02 · 分流">02 · Lanes</span>
@@ -494,7 +495,7 @@ footer a:hover { color: var(--accent); }
 </section>
 </main>
 
-<div class="wrap"><footer><span class="footer-brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span data-zh="Cyris · 開放原始碼，可託管或自架">Cyris · Open source, hosted or self-hosted</span></span><span class="footer-links"><a href="#story" data-zh="運作方式">How it works</a><a href="#ways" data-zh="使用方式">Ways to use it</a><a href="#waitlist" data-zh="開始使用">Get started</a><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></span><p class="footer-note" data-zh="Substack、Medium、方格子是各自所有者的商標，與 Cyris 無關。">Substack and Medium are trademarks of their owners. Cyris is not affiliated with them.</p></footer></div>
+<div class="wrap"><footer><span class="footer-brand"><svg class="brand-mark" viewBox="0 0 128 128" aria-hidden="true" focusable="false"><rect class="plate" x="2" y="2" width="124" height="124" rx="28" stroke-width="4"/><g transform="matrix(.72 0 0 .72 17.92 17.92)"><g class="iris"><path d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(120 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><path transform="rotate(240 64 64)" d="M64 10A54 54 0 0 1 114.068 84.229L83.45 84.142A28 28 0 0 0 75.389 38.421Z"/><circle cx="64" cy="64" r="12"/></g></g></svg><span data-zh="Cyris · 開放原始碼，可託管或自架">Cyris · Open source, hosted or self-hosted</span></span><span class="footer-links"><a href="#story" data-zh="運作方式">How it works</a><a href="#ways" data-zh="使用方式">Ways to use it</a><a href="#waitlist" data-zh="開始使用">Get started</a><a href="https://github.com/musingfox/cyris" target="_blank" rel="noopener">github.com/musingfox/cyris <span aria-hidden="true">↗</span></a></span><p class="footer-note" data-zh="Substack、方格子是各自所有者的商標，與 Cyris 無關。"></p></footer></div>
 
 <script>
 (() => {
