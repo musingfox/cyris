@@ -10,6 +10,7 @@ import LEGAL from "../src/hosted_legal.json" with { type: "json" };
 import POLICY from "../src/hosted_settings_policy.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { MCP_PATH, TOOL_NAME } from "../src/hosted_mcp.js";
+import { FORWARDING_TOOL } from "../src/hosted_mcp_forwarding.js";
 import { SEARCH_TOOL } from "../src/hosted_mcp_search.js";
 import { SOURCE_TOOLS } from "../src/hosted_mcp_sources.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
@@ -147,7 +148,7 @@ describe("/help", () => {
 });
 
 describe("/help's connection instructions for an AI tool", () => {
-  it("gives this host's MCP server URL, says an active account comes first, and names the five tools, in both languages", async () => {
+  it("gives this host's MCP server URL, says an active account comes first, and names the six tools, in both languages", async () => {
     const html = await (await call("/help")).text();
     const url = `${ORIGIN}${MCP_PATH}`;
 
@@ -158,9 +159,9 @@ describe("/help's connection instructions for an AI tool", () => {
       expect(section, tag).toBeDefined();
       expect(section, tag).toContain(escape(catalog("help.ai_add").replace("{$url}", url)));
       expect(section, tag).toContain(escape(catalog("help.ai_intro")));
-      // The five tools the server lists, each by its name, one list item apiece.
+      // The six tools the server lists, each by its name, one list item apiece.
       const items = [...section.matchAll(/<li>(.*?)<\/li>/g)].map((match) => match[1]);
-      expect(items.map((item) => item.split(" ")[0]), tag).toEqual([TOOL_NAME, SEARCH_TOOL, ...SOURCE_TOOLS]);
+      expect(items.map((item) => item.split(" ")[0]), tag).toEqual([TOOL_NAME, SEARCH_TOOL, ...SOURCE_TOOLS, FORWARDING_TOOL]);
     }
     expect(EN["help.ai_intro"]).toContain("active Cyris account");
   });
