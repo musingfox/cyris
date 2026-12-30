@@ -7,6 +7,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the privacy policy says that each new issue is mailed to the address a reader
+  signs in with when the mail is on for their digest, that for now it goes to some readers only, and how
+  to turn it off (the link at the end of a mail, or the mail service's unsubscribe button) and back on
+  (write to the support address). It is the new paragraph `privacy.use_mailed`, in English and
+  Traditional Chinese, and the cloud host's entry now says it also sends the issue mail with the
+  issue's content. The pages are dated 2026-12-31. The closed beta's eight readers were added to the
+  flag's rule by the owner's decision of 2026-12-30, before the policy said so (ADR-0126).
 - On a hosted deployment, whether a tenant's issues are mailed is the Flagship flag `issue-mail` for
   that tenant's id, so the operator changes who is mailed in the dashboard with no deploy. It replaces
   the deploy var `CYRIS_HOSTED_ISSUE_MAIL_PILOT_TENANT`, which is removed: delete that secret from the
