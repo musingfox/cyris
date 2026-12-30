@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/.env)",
+      "Read(/.env.hosted)",
+      "Bash(cf dev*)",
+      "Bash(cf build*)",
+      "Bash(cf deploy*)"
+    ],
+    "ask": [
+      "Bash(bun run deploy*)",
+      "Bash(*wrangler pages deploy*)"
+    ]
+  }
+}
