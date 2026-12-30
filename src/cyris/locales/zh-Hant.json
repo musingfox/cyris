@@ -1176,6 +1176,15 @@
     "text": "每期何時發布、包含什麼內容，以及文字顯示多大。",
     "source": "When issues are published, what each one holds, and how large its text reads."
   },
+  "settings.import_digest_full": {"text": "精選的訂閱源已額滿", "source": "the digest is full"},
+  "settings.import_done": {"text": ".input {$imported :integer}\n.input {$there :integer}\n{{已匯入 {$imported} 個訂閱源，{$there} 個原本就有。}}", "source": ".input {$imported :integer}\n.input {$there :integer}\n.match $imported\none {{{$imported} feed imported, {$there} already there.}}\n* {{{$imported} feeds imported, {$there} already there.}}"},
+  "settings.import_line": {"text": "{$name}：{$reason}", "source": "{$name}: {$reason}"},
+  "settings.import_more": {"text": "另有 {$count} 個", "source": "and {$count} more"},
+  "settings.import_no_feeds": {"text": "這個檔案沒有列出任何訂閱源，所以沒有匯入。請選擇 RSS 閱讀器匯出的 OPML 檔。", "source": "This file lists no feed, so nothing was imported. Choose the OPML file your RSS reader exports."},
+  "settings.import_not_imported": {"text": "未匯入：", "source": "Not imported:"},
+  "settings.import_not_xml": {"text": "這個檔案不是 XML，所以沒有匯入。請選擇 RSS 閱讀器匯出的 OPML 檔。", "source": "This file is not XML, so nothing was imported. Choose the OPML file your RSS reader exports."},
+  "settings.import_opml": {"text": "匯入 OPML", "source": "Import OPML"},
+  "settings.import_progress": {"text": "正在匯入第 {$n} 個，共 {$total} 個：{$name}", "source": "Importing {$n} of {$total}: {$name}"},
   "settings.interface_intro": {"text": "此部署自身頁面所使用的語言與配色。", "source": "How this deployment's own pages are worded, and their colours."},
   "settings.cross_origin": {
     "text": "這次儲存被拒絕：它不是從這個設定頁送出的。請重新載入頁面後再儲存。",

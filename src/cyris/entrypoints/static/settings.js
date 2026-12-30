@@ -907,6 +907,11 @@ let sourcesWritable = false;
 let filter = "all";
 // Which editor is open: null for none, "" for a new source, else its name.
 let openName = null;
+// The deployment's cap on feeds, null for none.
+let maxSources = null;
+let importing = false;
+// What a new source opens with, and what an imported one is sent with.
+const NEW_SOURCE = {name: "", type: "rss", lane: "skim", tags: []};
 
 const EMPTY = {
   all: t("settings.no_sources"),
@@ -947,6 +952,13 @@ function renderSources() {
     : `<tr><td colspan="5" class="small">${esc(EMPTY[sources.length ? filter : "all"])}</td></tr>`;
   sourcesNav().classList.remove("dirty");
   if (openName !== null) openEditor(openName);
+  syncImportButton();
+}
+
+// Shut while an editor is open, so an import never discards unsaved typing and no row
+// action runs beside it.
+function syncImportButton() {
+  $("import-opml").disabled = importing || openName !== null;
 }
 
 function editorValues(ed) {
@@ -956,9 +968,7 @@ function editorValues(ed) {
 
 function openEditor(name) {
   const adding = name === "";
-  const s = adding
-    ? {name: "", type: "rss", lane: "skim", tags: []}
-    : sources.find((x) => x.name === name);
+  const s = adding ? NEW_SOURCE : sources.find((x) => x.name === name);
   const anchor = adding ? null : rowOf(name);
   if (!adding && !(s && anchor)) {
     openName = null;
@@ -1071,16 +1081,20 @@ function openEditor(name) {
   return ed;
 }
 
+// The places a cap counts: the feeds, a stopped one not among them (ADR-0050).
+const placesUsed = () => sources.filter((s) => s.type === "rss" && s.review !== "declined").length;
+
 function loaded(d) {
   sources = d.sources;
   sourcesWritable = d.writable;
+  maxSources = d.max_sources;
   $("add-source").disabled = !d.writable;
-  // A deployment that caps its sources (the hosted one) says how many are used, a stopped one not
-  // among them, as the cap counts (ADR-0050); one with no cap answers null and shows nothing.
+  $("import-opml").hidden = !d.writable;
+  // A deployment that caps its sources (the hosted one) says how many are used, as the cap
+  // counts; one with no cap answers null and shows nothing.
   const cap = $("sources-cap");
   cap.hidden = d.max_sources == null;
-  const used = sources.filter((s) => s.type === "rss" && s.review !== "declined").length;
-  if (d.max_sources != null) cap.textContent = t("settings.sources_used", {count: used, max: d.max_sources});
+  if (d.max_sources != null) cap.textContent = t("settings.sources_used", {count: placesUsed(), max: d.max_sources});
   if (!d.writable) show("err", NO_SOURCE_TABLE, "sources-notice");
   // No source publishes no issue, so the category is marked like a missing
   // setting; unlike one, the next run waits instead of stopping.
@@ -1195,6 +1209,125 @@ const loadSources = () =>
     });
 
 loadSources();
+
+// One address as a key two spellings of it share, as `addressKey` in hosted_settings_rules.js and
+// `_same_address` in feed_check.py read it. What does not parse as a URL is its own key: the
+// local server stores it as written.
+function addressKey(raw) {
+  try {
+    const url = new URL(raw);
+    return `${url.protocol}//${url.host.toLowerCase()}${url.pathname.replace(/\/$/, "")}${url.search}`;
+  } catch {
+    return raw;
+  }
+}
+
+// The feeds of an OPML file in file order, its folders flattened; null for a file that is not XML.
+function opmlFeeds(text) {
+  const doc = new DOMParser().parseFromString(text, "text/xml");
+  if (doc.getElementsByTagName("parsererror").length) return null;
+  return [...doc.getElementsByTagName("outline")]
+    .filter((outline) => outline.hasAttribute("xmlUrl"))
+    .map((outline) => {
+      const url = outline.getAttribute("xmlUrl").trim();
+      const name = ["title", "text"].map((key) => outline.getAttribute(key)?.trim()).find(Boolean) || url;
+      return {name, url};
+    });
+}
+
+// The feeds to send, each under a name no source holds, since a save under a held name would
+// rewrite that source; and how many the table or the file itself already lists.
+function importPlan(feeds) {
+  const addresses = new Set(sources.filter((s) => s.url).map((s) => addressKey(s.url)));
+  const names = new Set(sources.map((s) => s.name.toLowerCase()));
+  const send = [];
+  for (const {name, url} of feeds) {
+    const address = addressKey(url);
+    if (addresses.has(address)) continue;
+    addresses.add(address);
+    let free = name;
+    for (let n = 2; names.has(free.toLowerCase()); n++) free = `${name} (${n})`;
+    names.add(free.toLowerCase());
+    send.push({name: free, url});
+  }
+  return {send, there: feeds.length - send.length};
+}
+
+// Sends each feed as Add source would, one at a time. Answers how many the server accepted and a
+// line for each it did not, or null once the session has expired.
+async function sendFeeds(send) {
+  let places = maxSources == null ? Infinity : maxSources - placesUsed();
+  let imported = 0;
+  const left = [];
+  for (const [i, {name, url}] of send.entries()) {
+    let reason = t("settings.import_digest_full");
+    if (places > 0) {
+      show("busy", t("settings.import_progress", {n: i + 1, total: send.length, name}), "sources-notice");
+      try {
+        await post("/api/sources", {
+          name, type: NEW_SOURCE.type, lane: NEW_SOURCE.lane, url: url || null,
+          email_match: null, homepage: null, tags: NEW_SOURCE.tags,
+        });
+        imported += 1;
+        places -= 1;
+        continue;
+      } catch (err) {
+        // The hosted Worker answers an expired session's write 401.
+        if (err === SESSION_EXPIRED || err.status === 401) return null;
+        reason = err.message;
+      }
+    }
+    left.push(t("settings.import_line", {name, reason}));
+  }
+  return {imported, left};
+}
+
+// grade A: the notice sits above the table, so it names few enough feeds to keep the table in view.
+const IMPORT_LINES = 5;
+
+function lockSources(on) {
+  importing = on;
+  $("src-body").inert = on;
+  $("add-source").disabled = on || !sourcesWritable;
+  syncImportButton();
+}
+
+async function importFile(file) {
+  const notice = $("sources-notice");
+  const feeds = opmlFeeds(await file.text());
+  if (!feeds?.length) {
+    show("err", feeds ? t("settings.import_no_feeds") : t("settings.import_not_xml"), notice);
+    return;
+  }
+  const {send, there} = importPlan(feeds);
+  // The button is about to be disabled, which would drop its focus to the body.
+  notice.hidden = false;
+  notice.focus();
+  lockSources(true);
+  const sent = await sendFeeds(send);
+  if (sent) await loadSources();
+  lockSources(false);
+  if (sent) {
+    const {imported, left} = sent;
+    const lines = [t("settings.import_done", {imported, there})];
+    if (left.length) lines.push(t("settings.import_not_imported"), ...left.slice(0, IMPORT_LINES));
+    if (left.length > IMPORT_LINES) lines.push(t("settings.import_more", {count: left.length - IMPORT_LINES}));
+    show(left.length ? "err" : "ok", lines.join("\n"), notice);
+  } else {
+    show("err", SESSION_EXPIRED.message, notice);
+  }
+  // Unless the reader has moved on meanwhile.
+  if (document.activeElement === notice) $("import-opml").focus();
+  else returnFocus($("import-opml"));
+}
+
+$("import-opml").addEventListener("click", () => $("opml-file").click());
+$("opml-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  // Cleared, so the same file picked again is a change again.
+  e.target.value = "";
+  if (file) await importFile(file);
+});
 
 // Tracked topics: the same table and in-place editor as sources. An empty list
 // is a valid answer, so Tracking never takes the missing dot.

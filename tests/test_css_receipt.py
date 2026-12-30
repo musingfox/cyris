@@ -673,6 +673,19 @@ EXPECTED_IDS = {
     "digest-clef-votes-reason-leaves-with-vote-similarity",
     "chinese-page-words-a-new-source-and-its-refusal-from-its-catalog",
     "chinese-page-arms-turn-off-in-its-own-words",
+    "opml-import-sends-each-new-feed",
+    "opml-import-words-its-result-in-chinese",
+    "opml-import-matches-one-address-two-ways",
+    "opml-import-stops-asking-once-the-digest-is-full",
+    "opml-import-gives-a-refused-feed-no-place",
+    "opml-import-reports-refusals-and-goes-on",
+    "opml-import-stops-at-an-expired-session",
+    "opml-import-stops-at-an-access-redirect",
+    "opml-import-refuses-a-file-that-is-not-xml",
+    "opml-import-refuses-a-file-with-no-feed",
+    "opml-import-locks-the-sources-while-it-runs",
+    "opml-import-waits-for-an-open-editor",
+    "opml-import-is-hidden-where-sources-cannot-be-written",
 }
 
 

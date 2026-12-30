@@ -57,7 +57,7 @@
     table.src .feed-problem { display: block; margin-top: var(--s-1); font-weight: 400; white-space: normal; color: var(--warn); }
     table.src tr.editor > td { background: var(--surface); padding: var(--s-5); border-bottom: 1px solid var(--border-strong); }
     .editor-body { position: sticky; left: var(--s-5); width: calc(100cqi - 2 * var(--s-5)); }
-    tr.editor[inert] .form { opacity: .4; }
+    tr.editor[inert] .form, table.src tbody[inert] { opacity: .4; }
     tr.editor .form { max-width: none; }
     .editor-title { margin-bottom: var(--s-4); }
     .editor-foot { display: flex; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; margin-top: var(--s-5); }
@@ -384,9 +384,11 @@
               <button type="button" data-filter="newsletter" aria-pressed="false">{{ t("source_type.newsletter") }}</button>
             </div>
             <div class="actions-line">
-              <div class="notice" id="sources-notice" role="status" hidden></div>
+              <div class="notice" id="sources-notice" role="status" tabindex="-1" hidden></div>
               <span class="small" id="sources-cap" hidden></span>
               <button class="btn primary" type="button" id="add-source" disabled>{{ t("settings.add_source") }}</button>
+              <button class="btn secondary" type="button" id="import-opml" hidden>{{ t("settings.import_opml") }}</button>
+              <input type="file" id="opml-file" accept=".opml,.xml,text/xml,application/xml,text/x-opml" hidden>
             </div>
           </div>
           <div class="table-wrap">

@@ -67,10 +67,19 @@ def test_settings_names_the_access_refusal_once():
     assert english["settings.access_not_set_up"].startswith(ACCESS_NOT_SET_UP)
 
 
-@pytest.mark.parametrize("path", [SETTINGS, LABELS], ids=["settings", "labels"])
-def test_no_page_branches_on_a_401_no_worker_sends(path):
+def test_no_page_branches_on_a_401_no_worker_sends():
     """The app Worker sends no 401, and the promote Worker's refused bearer only passes through."""
-    assert "status === 401" not in path.read_text()
+    assert "status === 401" not in LABELS.read_text()
+
+
+def test_settings_branches_on_a_401_only_for_the_hosted_workers_ended_session():
+    """The hosted Worker answers a write from an ended session 401 (`signInFirst`,
+    hosted_router.js). The OPML import, which would otherwise send every feed left, stops on it.
+    """
+    source = SETTINGS.read_text()
+
+    assert source.count("status === 401") == 1
+    assert "if (err === SESSION_EXPIRED || err.status === 401) return null;" in source
 
 
 def test_the_vote_script_branches_on_a_401_only_for_the_hosted_workers_ended_session():
