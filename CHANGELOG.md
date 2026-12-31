@@ -7,6 +7,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Sources in Settings has `Import OPML`: pick the OPML file another RSS reader exports and every feed in
+  it is added, folders flattened, one request per feed as `Add source` sends it. A feed whose address
+  is already listed is skipped, and a name already in use gets ` (2)`. Where the deployment caps its
+  feeds, it stops once the cap is full. It ends on one notice: how many were imported and already
+  there, and the first five that were not, each with why.
 - On a hosted deployment, the privacy policy says that each new issue is mailed to the address a reader
   signs in with when the mail is on for their digest, that for now it goes to some readers only, and how
   to turn it off (the link at the end of a mail, or the mail service's unsubscribe button) and back on

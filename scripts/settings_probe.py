@@ -58,7 +58,7 @@ from cyris.config import GRADE_D_KEYS, LLMProviderConfig
 from cyris.diagnostics.doctor import Check as DoctorCheck
 from cyris.domain.models import Lane, SourceConfig, TrackedTopic
 from cyris.entrypoints.triage_server import TriageServer, render_settings_page
-from cyris.i18n import translator
+from cyris.i18n import Translator, translator
 from cyris.service_layer.prompts import _language_names
 
 # Named rather than random so a leak test can look for exactly these strings.
@@ -915,6 +915,552 @@ def _label_tracking(tag: str) -> Check:
         ),
     )
 
+
+# ---- Import OPML on Sources --------------------------------------------------------------
+
+
+def _feed(title: str, url: str) -> str:
+    return f'<outline type="rss" title="{title}" xmlUrl="{url}"/>'
+
+
+def _opml(*outlines: str, encoding: str | None = "UTF-8") -> str:
+    declared = f'<?xml version="1.0" encoding="{encoding}"?>' if encoding else ""
+    return f'{declared}<opml version="2.0"><body>{"".join(outlines)}</body></opml>'
+
+
+def _import(xml: str) -> str:
+    """The reader picking `xml` in the page's file input, up to the notice of its result."""
+    return f"ctx.notice = await chooseOpml({json.dumps(xml)});"
+
+
+def _import_bytes(data: bytes) -> str:
+    """As `_import`, for a file of exactly these bytes."""
+    return f"ctx.notice = await chooseOpml(new Uint8Array({list(data)}));"
+
+
+def _sent(name: str, url: str) -> list:
+    """The request an imported feed makes: the one Add source makes for a new RSS source."""
+    body = {"name": name, "type": "rss", "lane": "skim", "url": url}
+    return ["/api/sources", body | {"email_match": None, "homepage": None, "tags": []}]
+
+
+def _imported(words: Translator, imported: int, there: int, *lines: str) -> str:
+    """The notice an import ends on; `lines` name what was not imported."""
+    done = words("settings.import_done", imported=imported, there=there)
+    return "\n".join([done, *([words("settings.import_not_imported"), *lines] if lines else [])])
+
+
+def _not_imported(words: Translator, name: str, reason: str) -> str:
+    return words("settings.import_line", name=name, reason=reason)
+
+
+def _expect_import(sent: list, notice: str) -> str:
+    return f"""
+        expect(same(window.__sent, {json.dumps(sent)}), `sent: ${{JSON.stringify(window.__sent)}}`);
+        expect(ctx.notice === {json.dumps(notice)}, `notice: ${{ctx.notice}}`);
+    """
+
+
+def cap_sources(cap: int | None) -> str:
+    """A preload under which the deployment holds its tenant to `cap` feeds."""
+    return f"""
+{{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {{
+  const res = await realFetch(input, init);
+  if (!String(input).endsWith("/api/sources") || (init && init.method)) return res;
+  const data = await res.json();
+  data.max_sources = {json.dumps(cap)};
+  return new Response(JSON.stringify(data), {{status: res.status, headers: res.headers}});
+}};
+}}
+"""
+
+
+def answer_sources(*answers: str | None) -> str:
+    """A preload under which the page's n-th POST to `/api/sources` gets the n-th of `answers`,
+    a JS response; None, and every POST past them, reaches the server."""
+    scripted = ", ".join("null" if answer is None else f"() => {answer}" for answer in answers)
+    return f"""
+{{
+const realFetch = window.fetch;
+const answers = [{scripted}];
+let posts = 0;
+window.fetch = (input, init) => {{
+  if (!String(input).endsWith("/api/sources") || !init || init.method !== "POST")
+    return realFetch(input, init);
+  const answer = answers[posts++];
+  return answer ? Promise.resolve(answer()) : realFetch(input, init);
+}};
+}}
+"""
+
+
+def _json_answer(status: int, body: dict) -> str:
+    text = json.dumps(json.dumps(body))
+    headers = '{"Content-Type": "application/json"}'
+    return f"new Response({text}, {{status: {status}, headers: {headers}}})"
+
+
+# What the hosted Worker answers a write whose session has expired (hosted_router.js), and what
+# Access answers one; each is scripted as the second feed's answer.
+SIGN_IN_FIRST = _json_answer(401, {"error": "sign in first"})
+ACCESS_REDIRECT = '({type: "opaqueredirect", status: 0, ok: false})'
+FEED_REFUSED = "The address did not answer with a feed."
+REFUSED_FEED = _json_answer(400, {"ok": False, "error": FEED_REFUSED, "field": "url"})
+# A sabotage: an expired session's answer reads as one more refused feed.
+EXPIRY_UNSEEN = """
+{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {
+  const res = await realFetch(input, init);
+  if (res.status !== 401 && res.type !== "opaqueredirect") return res;
+  return new Response("{}", {status: 400, headers: {"Content-Type": "application/json"}});
+};
+}
+"""
+
+SUBSCRIPTIONS = _opml(
+    '<outline text="Tech"><outline text="Deep">',
+    '<outline type="rss" title="  Ars Technica " text="not this" xmlUrl="https://a.test/ars"/>',
+    "</outline>",
+    '<outline type="rss" text="Text Only" xmlUrl="https://a.test/text"/>',
+    _feed("Ars again", "https://a.test/ars"),
+    "</outline>",
+    _feed("Hacker News", "https://b.test/hn.xml"),
+    _feed("Ars Technica", "https://b.test/ars"),
+    _feed("Simon, held", "https://simonwillison.net/atom/everything/"),
+    '<outline type="rss" xmlUrl="https://c.test/bare.xml"/>',
+)
+SUBSCRIPTIONS_SENT = [
+    _sent("Ars Technica", "https://a.test/ars"),
+    _sent("Text Only", "https://a.test/text"),
+    _sent("Hacker News (2)", "https://b.test/hn.xml"),
+    _sent("Ars Technica (2)", "https://b.test/ars"),
+    _sent("https://c.test/bare.xml", "https://c.test/bare.xml"),
+]
+FOUR_FEEDS = _opml(*(_feed(name, f"https://{name}.test/feed") for name in "abcd"))
+FOUR_SENT = [_sent(name, f"https://{name}.test/feed") for name in "abcd"]
+SEVEN_FEEDS = _opml(*(_feed(name, f"https://{name}.test/feed") for name in "abcdefg"))
+# Room for two more: the writable fixture holds three feeds.
+ROOM_FOR_TWO = cap_sources(5)
+FULL = PAGE("settings.import_digest_full")
+HELD_EXAMPLE = SourceConfig(name="Example", type="rss", url="https://example.com/feed/")
+TWO_SPELLINGS = _opml(
+    _feed("Example again", "https://Example.com/feed/"),
+    _feed("Without the slash", "https://EXAMPLE.com/feed"),
+    _feed("Another", "HTTPS://New.Example.test"),
+)
+# The hosted table stores `new URL(url).href`.
+STORED_AS_HREF = "window.NativeURL = URL;" + rewrite_post(
+    "/api/sources", "body.url = new NativeURL(body.url).href;"
+)
+
+
+def fail_second_load(answer: str) -> str:
+    """A preload under which the page's second GET of `/api/sources`, the reload after a write,
+    gets `answer`, a JS promise."""
+    return f"""
+{{
+const realFetch = window.fetch;
+let loads = 0;
+window.fetch = (input, init) => {{
+  if (!String(input).endsWith("/api/sources") || (init && init.method) || ++loads !== 2)
+    return realFetch(input, init);
+  return {answer};
+}};
+}}
+"""
+
+
+def decode_all_as(encoding: str) -> str:
+    """A sabotage: every TextDecoder reads `encoding`, whatever it is asked for."""
+    return f"""{{
+const Native = window.TextDecoder;
+window.TextDecoder = class extends Native {{ constructor() {{ super({json.dumps(encoding)}); }} }};
+}}"""
+
+
+ONE_FEED = _opml(_feed("a", "https://a.test/feed"))
+LONG_URL = "https://a.test/" + "unbroken" * 15
+# The file's bytes are not read until `__read()`.
+HOLD_READ = """
+{
+const read = File.prototype.arrayBuffer;
+File.prototype.arrayBuffer = function () {
+  return new Promise((resolve) => { window.__read = () => resolve(read.call(this)); });
+};
+}
+"""
+
+
+def _hold_example(fixture: Fixture) -> None:
+    fixture.sources[HELD_EXAMPLE.name] = HELD_EXAMPLE
+
+
+def _hacker_news_kept(fixture: Fixture) -> str | None:
+    kept = fixture.sources["Hacker News"].url
+    if kept != "https://hnrss.org/frontpage?points=200":
+        return f"Hacker News was rewritten to {kept}"
+    added = fixture.sources.get("Hacker News (2)")
+    return None if added else "Hacker News (2) is not stored"
+
+
+IMPORT_CHECKS = [
+    Check(
+        id="opml-import-sends-each-new-feed",
+        fixture="writable",
+        path="/settings#sources",
+        preload=RECORD_POSTS,
+        act="await sourcesLoaded();" + _import(SUBSCRIPTIONS),
+        script=_expect_import(SUBSCRIPTIONS_SENT, _imported(PAGE, 5, 2))
+        + """
+            expect(rowNames().includes("Hacker News (2)"), `rows: ${rowNames()}`);
+            const notice = $("#sources-notice");
+            expect(!notice.classList.contains("err"), "the notice is an error");
+        """,
+        sabotage_preload=rewrite_post(
+            "/api/sources", 'body.name = body.name.replace(/ \\(2\\)$/, "");'
+        ),
+        receipt=_hacker_news_kept,
+    ),
+    Check(
+        id="opml-import-words-its-result-in-chinese",
+        fixture="writable",
+        path="/settings#sources",
+        setup=_holding(TRADITIONAL_CHINESE),
+        preload=RECORD_POSTS,
+        act="await sourcesLoaded();" + _import(SUBSCRIPTIONS),
+        script=_expect_import(SUBSCRIPTIONS_SENT, _imported(CHINESE, 5, 2))
+        + f"""
+            const button = $("#import-opml").textContent;
+            expect(button === {json.dumps(CHINESE("settings.import_opml"))}, button);
+        """,
+        sabotage=f"ctx.notice = {json.dumps(_imported(PAGE, 5, 2))};",
+    ),
+    Check(
+        id="opml-import-matches-one-address-two-ways",
+        fixture="writable",
+        path="/settings#sources",
+        setup=_hold_example,
+        preload=STORED_AS_HREF + RECORD_POSTS,
+        act="await sourcesLoaded();"
+        + _import(TWO_SPELLINGS)
+        + "ctx.first = ctx.notice; ctx.sent = window.__sent.length;"
+        + _import(TWO_SPELLINGS),
+        script=f"""
+            expect(ctx.sent === 1, `first import sent ${{ctx.sent}}`);
+            expect(window.__sent.length === 1, `second import sent ${{window.__sent.length - 1}}`);
+            expect(ctx.first === {json.dumps(_imported(PAGE, 1, 2))}, ctx.first);
+            expect(ctx.notice === {json.dumps(_imported(PAGE, 0, 3))}, ctx.notice);
+        """,
+        # Addresses compared as written, not as URLs.
+        sabotage_preload='window.URL = function () { throw new TypeError("no URL"); };',
+    ),
+    Check(
+        id="opml-import-stops-asking-once-the-digest-is-full",
+        fixture="writable",
+        path="/settings#sources",
+        preload=ROOM_FOR_TWO + RECORD_POSTS,
+        act="await sourcesLoaded();" + _import(FOUR_FEEDS),
+        script=_expect_import(
+            FOUR_SENT[:2],
+            _imported(PAGE, 2, 0, *(_not_imported(PAGE, name, FULL) for name in "cd")),
+        ),
+        sabotage_preload=cap_sources(None),
+    ),
+    Check(
+        id="opml-import-gives-a-refused-feed-no-place",
+        fixture="writable",
+        path="/settings#sources",
+        preload=ROOM_FOR_TWO + answer_sources(REFUSED_FEED) + RECORD_POSTS,
+        act="await sourcesLoaded();" + _import(FOUR_FEEDS),
+        script=_expect_import(
+            FOUR_SENT[:3],
+            _imported(
+                PAGE,
+                2,
+                0,
+                _not_imported(PAGE, "a", FEED_REFUSED),
+                _not_imported(PAGE, "d", FULL),
+            ),
+        ),
+        sabotage_preload=cap_sources(6),
+    ),
+    Check(
+        id="opml-import-reports-refusals-and-goes-on",
+        fixture="writable",
+        path="/settings#sources",
+        preload=answer_sources(*[REFUSED_FEED] * 6) + RECORD_POSTS,
+        act="await sourcesLoaded();" + _import(SEVEN_FEEDS),
+        script=f"""
+            expect(window.__sent.length === 7, `sent ${{window.__sent.length}}`);
+            const wanted = {
+            json.dumps(
+                "\n".join(
+                    [
+                        _imported(
+                            PAGE, 1, 0, *(_not_imported(PAGE, n, FEED_REFUSED) for n in "abcde")
+                        ),
+                        PAGE("settings.import_more", count=1),
+                    ]
+                )
+            )
+        };
+            expect(ctx.notice === wanted, `notice: ${{ctx.notice}}`);
+            expect($("#sources-notice").classList.contains("err"), "not an error");
+            expect(rowNames().includes("g"), `rows: ${{rowNames()}}`);
+        """,
+        sabotage_preload=answer_sources(*[_json_answer(200, {"ok": True})] * 6),
+    ),
+    *(
+        Check(
+            id=f"opml-import-stops-at-{ended}",
+            fixture="writable",
+            path="/settings#sources",
+            preload=answer_sources(None, answer) + RECORD_POSTS,
+            act="await sourcesLoaded();" + _import(FOUR_FEEDS),
+            script=_expect_import(FOUR_SENT[:2], PAGE("settings.session_expired"))
+            + """
+                expect(!$("#add-source").disabled, "Add source stays disabled");
+                expect($("#import-opml").disabled, "Import is open over a stale table");
+            """,
+            sabotage_preload=EXPIRY_UNSEEN,
+        )
+        for ended, answer in (
+            ("an-expired-session", SIGN_IN_FIRST),
+            ("an-access-redirect", ACCESS_REDIRECT),
+        )
+    ),
+    *(
+        Check(
+            id=f"opml-import-refuses-{what}",
+            fixture="writable",
+            path="/settings#sources",
+            preload=RECORD_POSTS,
+            act="await sourcesLoaded();" + _import(text),
+            script=_expect_import([], PAGE(key))
+            + """expect($("#sources-notice").classList.contains("err"), "not an error");""",
+            # A parser that finds a feed in anything.
+            sabotage_preload=f"""{{
+                const parse = DOMParser.prototype.parseFromString;
+                DOMParser.prototype.parseFromString = function (_, type) {{
+                  return parse.call(this, {json.dumps(FOUR_FEEDS)}, type);
+                }};
+            }}""",
+        )
+        for what, text, key in (
+            ("a-file-that-is-not-xml", "name,url\nA,https://a.test/", "settings.import_not_xml"),
+            (
+                "a-file-with-no-feed",
+                _opml('<outline text="Empty folder"/>'),
+                "settings.import_no_feeds",
+            ),
+        )
+    ),
+    *(
+        Check(
+            id=f"opml-import-stays-shut-when-{what}-on-the-reload",
+            fixture="writable",
+            path="/settings#sources",
+            preload=fail_second_load(answer) + RECORD_POSTS,
+            act="await sourcesLoaded();" + _import(ONE_FEED),
+            script=f"""
+                expect(ctx.notice === {json.dumps(notice)}, `notice: ${{ctx.notice}}`);
+                expect($("#sources-notice").classList.contains("err"), "not an error");
+                expect($("#add-source").disabled, "Add source is enabled");
+                expect($("#import-opml").disabled, "Import is enabled");
+                HTMLInputElement.prototype.click = function () {{ ctx.picked = this.id; }};
+                // Drawing the table again must not open it.
+                $('[data-filter="rss"]').click();
+                expect($("#import-opml").disabled, "a redraw enabled Import");
+                $("#import-opml").click();
+                expect(ctx.picked === undefined, "a second import started");
+                expect(window.__sent.length === 1, `sent ${{window.__sent.length}}`);
+                // A save loads the table again.
+                await openRow("Hacker News");
+                setValue($("#e-tags", editor()), "news");
+                editorAct("save").click();
+                await waitFor(() => editor() && settled(editorAct("save").parentElement
+                  .querySelector(".notice")), "the save");
+                editorAct("cancel").click();
+                expect(!$("#import-opml").disabled, "Import stays disabled after a load");
+            """,
+            sabotage="""$("#import-opml").disabled = false;""",
+        )
+        for what, answer, notice in (
+            (
+                "the-network-fails",
+                'Promise.reject(new TypeError("boom"))',
+                PAGE("settings.load_sources_failed", error="TypeError: boom"),
+            ),
+            (
+                "access-redirects",
+                f"Promise.resolve({ACCESS_REDIRECT})",
+                PAGE("settings.session_expired"),
+            ),
+            (
+                "the-session-has-ended",
+                f"Promise.resolve({SIGN_IN_FIRST})",
+                PAGE("settings.session_expired"),
+            ),
+        )
+    ),
+    *(
+        Check(
+            id=f"opml-import-reads-{what}",
+            fixture="writable",
+            path="/settings#sources",
+            preload=RECORD_POSTS,
+            act="await sourcesLoaded();" + _import_bytes(data),
+            script=_expect_import([_sent(name, "https://a.test/feed")], _imported(PAGE, 1, 0)),
+            sabotage_preload=decode_all_as(misread),
+        )
+        for what, name, encoding, codec, misread in (
+            ("a-big5-file", "科技新聞", "Big5", "big5", "utf-8"),
+            ("a-latin-1-file", "Café Méditerranée", "ISO-8859-1", "latin-1", "utf-8"),
+            ("a-utf-16-file-by-its-mark", "科技新聞", None, "utf-16", "utf-8"),
+            # The mark wins over the declaration.
+            ("a-utf-8-mark-first", "Café", "ISO-8859-1", "utf-8-sig", "windows-1252"),
+        )
+        for data in [_opml(_feed(name, "https://a.test/feed"), encoding=encoding).encode(codec)]
+    ),
+    *(
+        Check(
+            id=f"opml-import-refuses-{what}",
+            fixture="writable",
+            path="/settings#sources",
+            preload=RECORD_POSTS,
+            act="await sourcesLoaded();" + _import_bytes(data),
+            script=_expect_import([], PAGE("settings.import_not_xml"))
+            + """expect(!$("#import-opml").disabled, "Import stays disabled");""",
+            sabotage_preload=decode_all_as("utf-8"),
+        )
+        for what, data in (
+            (
+                "an-unknown-encoding",
+                _opml(_feed("a", "https://a.test/feed"), encoding="x-unknown").encode("ascii"),
+            ),
+            (
+                "bytes-outside-its-encoding",
+                _opml(_feed("科技新聞", "https://a.test/feed"), encoding=None).encode("big5"),
+            ),
+        )
+    ),
+    Check(
+        id="opml-import-locks-before-it-reads-the-file",
+        fixture="writable",
+        path="/settings#sources",
+        preload=HOLD_READ,
+        act=f"""
+            await sourcesLoaded();
+            $("#import-opml").focus();
+            chooseFile({json.dumps(ONE_FEED)});
+            await waitFor(() => window.__read, "the held read");
+            ctx.focused = document.activeElement.id;
+        """,
+        gestures=(
+            {"press": 'tr.src-row[data-name="Hacker News"]', "pointer": "mouse"},
+            {"release": True},
+        ),
+        script=f"""
+            expect(!editor(), "a row opened");
+            expect($("#add-source").disabled, "Add source is enabled");
+            expect($("#import-opml").disabled, "Import is enabled");
+            const notice = $("#sources-notice");
+            expect(notice.textContent === {json.dumps(PAGE("settings.import_reading"))},
+              notice.textContent);
+            expect(notice.getAttribute("aria-busy") === "true", "not busy");
+            expect(ctx.focused === "sources-notice", `focus during the read: ${{ctx.focused}}`);
+            window.__read();
+            await waitFor(() => settled(notice), "the result");
+            expect(!$("#import-opml").disabled, "Import stays disabled");
+        """,
+        sabotage="""$("#src-body").inert = false; $("#add-source").disabled = false;""",
+    ),
+    Check(
+        id="fits-375-opml-import-notice",
+        fixture="writable",
+        path="/settings#sources",
+        width=375,
+        preload=answer_sources(REFUSED_FEED),
+        act="await sourcesLoaded();" + _import(_opml(f'<outline xmlUrl="{LONG_URL}"/>')),
+        script=f"""
+            expect(ctx.notice.includes({json.dumps(LONG_URL)}), ctx.notice);
+            expect(!overflow("sources"), overflow("sources"));
+        """,
+        sabotage=restyle("#sources-notice { overflow-wrap: normal !important; }"),
+    ),
+    Check(
+        id="opml-import-locks-the-sources-while-it-runs",
+        fixture="writable",
+        path="/settings#sources",
+        preload=hold_post("/api/sources"),
+        act=f"""
+            await sourcesLoaded();
+            HTMLInputElement.prototype.click = function () {{ ctx.picked = this.id; }};
+            $("#import-opml").focus();
+            $("#import-opml").click();
+            chooseFile({json.dumps(_opml(_feed("a", "https://a.test/feed")))});
+            await waitFor(() => window.__release, "the held feed");
+            ctx.focused = document.activeElement.id;
+        """,
+        # A real press: `inert` stops the reader's, not a script's `click()`.
+        gestures=(
+            {"press": 'tr.src-row[data-name="Hacker News"]', "pointer": "mouse"},
+            {"release": True},
+        ),
+        script=f"""
+            expect(ctx.picked === "opml-file", `the button opened ${{ctx.picked}}`);
+            const notice = $("#sources-notice");
+            const progress = {json.dumps(PAGE("settings.import_progress", n=1, total=1, name="a"))};
+            expect(notice.textContent === progress, notice.textContent);
+            expect(notice.getAttribute("aria-busy") === "true", "not busy");
+            expect($("#import-opml").disabled, "Import is enabled");
+            expect($("#add-source").disabled, "Add source is enabled");
+            expect(!editor(), "a row opened");
+            expect(getComputedStyle($("#src-body")).opacity === "0.4", "the rows look live");
+            expect(ctx.focused === "sources-notice", `focus during the import: ${{ctx.focused}}`);
+            window.__release();
+            await waitFor(() => settled(notice), "the result");
+            expect(!$("#import-opml").disabled, "Import stays disabled");
+            expect(!$("#src-body").inert, "the rows stay locked");
+            expect(document.activeElement === $("#import-opml"), "focus did not come back");
+        """,
+        sabotage="""$("#src-body").inert = false;""",
+    ),
+    Check(
+        id="opml-import-waits-for-an-open-editor",
+        fixture="writable",
+        path="/settings#sources",
+        act="""
+            await sourcesLoaded();
+            ctx.before = $("#import-opml").disabled;
+            $("#add-source").click();
+            ctx.adding = $("#import-opml").disabled;
+            editorAct("cancel").click();
+            ctx.cancelled = $("#import-opml").disabled;
+            await openRow("Hacker News");
+        """,
+        script="""
+            expect(same([ctx.before, ctx.adding, ctx.cancelled], [false, true, false]),
+              `disabled: ${[ctx.before, ctx.adding, ctx.cancelled]}`);
+            expect($("#import-opml").disabled, "enabled beside an open row");
+        """,
+        sabotage="""$("#import-opml").disabled = false;""",
+    ),
+    Check(
+        id="opml-import-is-hidden-where-sources-cannot-be-written",
+        fixture="readonly",
+        path="/settings#sources",
+        act="await sourcesLoaded();",
+        script="""
+            const button = $("#import-opml");
+            expect(button && !visible(button), "Import OPML shows, or is not there");
+        """,
+        sabotage="""$("#import-opml").hidden = false;""",
+    ),
+]
 
 CHECKS: list[Check] = [
     _label_tracking("en"),
@@ -5427,6 +5973,7 @@ CHECKS += [
     _replay_fits("en"),
     _replay_fits("zh-Hant"),
 ]
+CHECKS += IMPORT_CHECKS
 
 # The page fits at the largest type size too.
 CHECKS += [
@@ -5464,6 +6011,21 @@ const saveOf = (tab) => $(`form.tab[data-tab="${tab}"] button[type="submit"]`);
 const navOf = (tab) => $(`.settings-nav a[data-tab="${tab}"]`);
 const settingsLoaded = () => waitFor(() => $("#window-hours").value, "settings");
 const rowNames = () => $$("tr.src-row").map((row) => $("td", row).textContent);
+// Picks `text` in the Sources file input, as the file picker would.
+const chooseFile = (text) => {
+  const data = new DataTransfer();
+  data.items.add(new File([text], "feeds.opml"));
+  $("#opml-file").files = data.files;
+  $("#opml-file").dispatchEvent(new Event("change", {bubbles: true}));
+};
+// Picks it and answers what the Sources notice says once the import is over.
+const chooseOpml = async (text) => {
+  const notice = $("#sources-notice");
+  notice.textContent = "";
+  chooseFile(text);
+  await waitFor(() => settled(notice) && notice.textContent, "the import's result");
+  return notice.textContent;
+};
 const sourcesLoaded = () => waitFor(() => $$("tr.src-row").length, "source rows");
 // The list answered, empty or not.
 const sourcesListed = () =>
