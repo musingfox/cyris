@@ -2120,7 +2120,8 @@ To check it in a browser, on the trial, after a deploy that built the page:
 4. As the operator, `POST /hosted/tenants/<id>/query` with
    `{"sql": "SELECT value FROM settings WHERE key = 'general.digest_schedule'"}` answers that hour,
    where `<id>` is the id `tenant made at its reader's first sign-in` logged.
-5. On Sources, the two ways read Discover from my AI tool, then Pick them myself. Press Pick them
+5. On Sources, the three ways read Discover from my AI tool, Pick them myself, then Import from
+   another reader, which appears once the list has loaded. Press Pick them
    myself, choose a topic, press Next, check two feeds, then paste a feed's address under the
    own-feed field and press Add: it is listed under Your feeds, named by its host. Paste
    `http://localhost/feed`: it is refused with `A feed URL names a public domain, not a local or
@@ -2221,8 +2222,8 @@ To check it in a browser, on the trial, after a deploy that built the page:
    beside a secondary Copy (Claude Code, the CLIs, Grok Bot and
    Another AI tool show Copy alone, as the primary), and a line with a breathing dot says the page
    waits for the tool. Close the dialog there: Sources shows `You asked Claude to suggest sources.
-   Waiting for it to add them.` with Back to the import in the AI tool's place and Pick them myself
-   beside it; reload the page and it is still there; Back to the import opens the dialog at Ask
+   Waiting for it to add them.` with Back to the import in the AI tool's place and the other two
+   ways under it; reload the page and it is still there; Back to the import opens the dialog at Ask
    again. When it has added the feeds, the dialog lists them within a few seconds, and opens by
    itself on that list if it was closed on Sources. Close it there: Sources says `Claude added 1
    source. Review it to confirm.` with Review the sources, and the dialog stays closed however long

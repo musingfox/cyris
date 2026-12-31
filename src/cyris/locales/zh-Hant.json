@@ -414,6 +414,8 @@
   "onboarding.wait_tour": {"text": "看看怎麼用", "source": "See how it works"},
   "onboarding.way_agent": {"text": "從我的 AI 工具發掘", "source": "Discover from my AI tool"},
   "onboarding.way_agent_help": {"text": "它會依照對你的了解推薦來源，由你決定要加哪些。", "source": "It suggests sources from what it knows about you, and you choose which to add."},
+  "onboarding.way_import": {"text": "從其他閱讀器匯入", "source": "Import from another reader"},
+  "onboarding.way_import_help": {"text": "上傳你的 RSS 閱讀器匯出的 OPML 檔。", "source": "Upload the OPML file your RSS reader exports."},
   "onboarding.way_self": {"text": "自己選", "source": "Pick them myself"},
   "onboarding.way_self_help": {"text": "從 Cyris 的清單選主題，再勾選想讀的來源。", "source": "Choose topics from Cyris's list, then check the sources you want."},
   "onboarding.ways_lede": {"text": "選擇怎麼找 Cyris 要替你讀的來源。", "source": "Choose how to find the sources Cyris reads for you."},
