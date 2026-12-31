@@ -288,7 +288,7 @@ class TestTheFrame:
         assert 'id="o-wait-tour"' not in render_onboarding_page()
 
     def test_the_hosted_first_issue_with_no_source_offers_only_back_to_sources(self) -> None:
-        """The sources step holds the two ways; the last step with no source leads back to it
+        """The sources step holds the ways; the last step with no source leads back to it
         rather than repeating them (owner, 2026-12-18)."""
         page = render_onboarding_page(agent_import=True)
         block = re.search(

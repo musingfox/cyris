@@ -42,7 +42,7 @@ record, stand.
 
 ### Consequences
 
-* Good, because a reader with an OPML file reaches their sources in one press.
+* Good, because a reader with an OPML file reaches the import from the step's first screen: one press, then the file.
 * Bad, because the screen asks the reader to weigh three choices rather than two.
 * Neutral, because an import left waiting for the reader's AI tool still takes that way's place,
   and the other two stay.
