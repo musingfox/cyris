@@ -887,6 +887,9 @@
   },
   "onboarding.hour_suggested": {"text": "建議設在你的早晨；按「下一步」才會儲存。", "source": "Suggested for your morning; Next saves it."},
   "onboarding.basics_heading": {"text": "基本設定", "source": "Basics"},
+  "onboarding.import_added": {"text": "從檔案加入了 {$count} 個訂閱源。", "source": ".input {$count :integer}\n.match $count\none {{{$count} feed added from the file.}}\n* {{{$count} feeds added from the file.}}"},
+  "onboarding.import_left_out": {"text": "{$count} 個沒有加入：一份精選最多 {$max} 個 RSS 訂閱源。", "source": "{$count} left out: {$max} RSS feeds is the most a digest can have."},
+  "onboarding.import_listed": {"text": "{$count} 個已在清單中。", "source": "{$count} already listed."},
   "onboarding.intro": {
     "text": "每一步都能略過，略過的步驟會保留目前的值。這裡的設定之後都能在「設定」修改。",
     "source": "Skip any step: it keeps its current value, and everything here can be changed later in Settings."

@@ -901,13 +901,27 @@ reload on a later step must keep the reader in the wizard. The same container se
     `Next` posts each checked own feed with the list's picks, one `POST /api/sources` each, its
     body `{name, url, tags: []}` with the lane left to a source's default, and its row takes the
     same `Added` and `Not added` states. Own feeds are not kept across a reload.
+  - **Import OPML** is a secondary button after `Add`, for a reader who brings another reader's
+    export; it takes the file as Sources' `Import OPML` reads one (`static/opml.js`), and is
+    disabled until the feeds are drawn from the list, and while a feed's check or a file is out;
+    `Next` waits for the file as it waits for a check. No feed of the file is fetched: each joins
+    `Your feeds` checked, under its title, and `Next` posts it with the picks. One whose address
+    the sources table or a row already has is not added twice: an unchecked listed row is
+    checked for it, and an own row is left as it is; a name a row or a held source has takes
+    ` (2)`, ` (3)`; past the cap, feeds are left out. The add field's notice then says how many were added from the file, how many were
+    already listed and how many were left out, a count of none unsaid but the first; a file that
+    cannot be read or lists no feed says so there in `--warn` and adds nothing. While the file is
+    read the focus waits on the notice, then returns to the button.
   - The chosen topics are kept for the tab (`sessionStorage`), so a reload opens the step on the
     same topics and feeds; a feed's own check is not kept, so a reload on the feeds screen with no
     topic kept shows only the own-feed field.
   - `Next` on the feeds screen writes each checked feed through `POST /api/sources`, one request per
     feed, with the entry less its `topics` as its body (topics are the list's grouping, not a
     source's field), so the stored source is the list's own, tags and lane included; the busy notice
-    names the feed being added. An added row reads `Added` before its tags, and its checkbox and name
+    names the feed being added. Before the first is sent, the table is read again, since the reader's
+    AI tool or another request may have added to it: an own feed whose address it then holds is not
+    sent and reads `Added`, one whose name it holds under another address takes ` (2)`, and if the
+    read fails nothing is sent. An added row reads `Added` before its tags, and its checkbox and name
     take the unselectable opacity. When some feeds are not added, the reader stays on the feeds
     screen, the notice says how many were added and names each one that was not with the server's
     reason, and each such row reads `Not added` and is marked as failed validation; `Next` then

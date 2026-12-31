@@ -7,6 +7,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The setup wizard's sources step has `Import OPML` beside the field for your own feed: pick the file
+  another RSS reader exports and its feeds join your picks, folders flattened, for `Next` to add. A
+  feed already listed is not added twice, a name already in use gets ` (2)`, and where the deployment
+  caps its feeds, the ones past the cap are left out. One notice counts each.
+  `Next` reads your sources again before it saves, so a source added in the meantime is not
+  overwritten.
 - Sources in Settings has `Import OPML`: pick the OPML file another RSS reader exports and every feed in
   it is added, folders flattened, one request per feed as `Add source` sends it. A feed whose address
   is already listed is skipped, and a name already in use gets ` (2)`. Where the deployment caps its

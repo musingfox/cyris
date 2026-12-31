@@ -59,7 +59,7 @@
     .step .btn.primary, .step-nav .btn.primary, .opening-nav .btn.primary { font-weight: 600; }
     .step .btn.secondary, .step-nav .btn.secondary, .opening-nav .btn.secondary { background: color-mix(in srgb, var(--surface-2) 75%, transparent); }
     .step .notice, .step-nav .notice { padding: var(--s-3) var(--s-4); border-radius: var(--r-field); }
-    .step-nav .notice { flex: 1 1 100%; }
+    .step-nav .notice { flex: 1 1 100%; overflow-wrap: anywhere; }
     @media (max-width: 720px) {
       .step { padding: var(--s-5); border-radius: var(--r-step-sm); }
       .page-head .small { font-size: calc(15px * var(--type-scale)); }
@@ -136,6 +136,8 @@
     .add-feed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
     .add-feed .input { flex: 1 1 14em; width: auto; min-width: 0; }
     #o-own .sources-check { margin-top: var(--s-4); }
+    /* A feed an OPML file gives no title is named by its address, one unbroken run. */
+    #o-own .name { flex-basis: 8em; min-width: 0; overflow-wrap: anywhere; }
     /* The opening takes what the site bar and the page's gutters leave of the
        viewport, so it never scrolls, and the stage takes what the sentence and
        the buttons leave of that. The sentence holds its place while it is
@@ -289,15 +291,19 @@
         <div id="o-feeds"></div>
         {# A feed the list lacks, by its address or its site's home page: the
            server checks it (POST /api/onboarding/feed-check) and names it by its
-           own title, and Next posts it with the picks, under Your feeds. #}
+           own title, and Next posts it with the picks, under Your feeds. The feeds
+           of an OPML file, another reader's export, join them the same way; the
+           server does not check them until Next saves them. #}
         <div class="field">
           <label class="label" for="o-own-url">{{ t("onboarding.own_feed") }}</label>
           <p class="small">{{ t("onboarding.own_feed_help") }}</p>
           <div class="add-feed">
             <input class="input" id="o-own-url" type="url" inputmode="url" placeholder="https://example.com/feed.xml" autocomplete="off">
             <button class="btn secondary" type="button" id="o-own-add">{{ t("onboarding.add") }}</button>
+            <button class="btn secondary" type="button" id="o-own-import" disabled>{{ t("settings.import_opml") }}</button>
+            <input type="file" id="o-own-file" accept=".opml,.xml,text/xml,application/xml,text/x-opml" hidden>
           </div>
-          <div class="notice" id="o-own-result" role="status" hidden></div>
+          <div class="notice" id="o-own-result" role="status" tabindex="-1" hidden></div>
         </div>
         <div id="o-own"></div>
         {# Fixed above the buttons: how many feeds Next sends, and past SLOW_PICKS

@@ -38,6 +38,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlsplit
+from xml.sax.saxutils import quoteattr
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -112,6 +114,10 @@ KINDS = (
     "hosted-first-issue",
     "hosted-first-issue-no-inbox",
     "hosted-zh",
+    "hosted-table",
+    "hosted-zh-table",
+    "hosted-cap",
+    "hosted-zh-cap",
 )
 
 # What the reader types, and what each step must then store.
@@ -202,6 +208,8 @@ FIXTURE_VALUES = {
     "model-skipped": _ANSWERED,
     "zh-hant": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
     "hosted-zh": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
+    "hosted-zh-table": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
+    "hosted-zh-cap": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
 }
 # The LLM key the probe's environment holds, and the ones it clears, so which
 # provider the model step offers does not depend on the reviewer's own shell.
@@ -358,6 +366,16 @@ OWN_BODY = {"name": OWN_NAME, "url": OWN_FEED, "tags": []}
 # A listed feed outside ONE_TOPIC: pasting its address checks its row instead.
 LISTED = next(entry for entry in FEEDS if ONE_TOPIC not in entry["topics"])
 NO_FEED_LINK = translator("en")("feed_check.no_feed_link", url=BARE_HOME)
+# The most RSS feeds the `-cap` fixtures' hosted tenant reads.
+FEED_CAP = 2
+# What the `-table` fixtures' hosted tenant holds: a listed feed, which has a row, a feed the
+# reader's AI tool added and a newsletter, which have none.
+BY_TOOL = SourceConfig(name="Added By Tool", url="https://tool.example/feed.xml")
+HELD_TABLE = {
+    PICKS[0]["name"]: SourceConfig.model_validate(PICKS[0]),
+    BY_TOOL.name: BY_TOOL,
+    "A letter": SourceConfig(name="A letter", type="newsletter", email_match="a@example.com"),
+}
 _OWN_ANSWERS = {
     OWN_HOME: (
         "text/html",
@@ -743,7 +761,10 @@ def add_hosted_routes(
             return await handler(request)
         topics = [{"id": key, "label": label} for key, label in LABELS.items()]
         awaiting = not fixture.sources.sources
-        return web.json_response({"awaiting": awaiting, "topics": topics, "feeds": FEEDS})
+        offered = {"awaiting": awaiting, "topics": topics, "feeds": FEEDS}
+        if kind.endswith("-cap"):
+            offered["max_sources"] = FEED_CAP
+        return web.json_response(offered)
 
     app.middlewares.extend([offer_feeds, ask_sign_in, tell_queue, root, save_lane])
     app.router.add_post("/run", start_hosted_run)
@@ -796,6 +817,8 @@ def build_fixture(kind: str) -> Fixture:
         table = dict(CARDS_TABLE)
     if kind == "hosted-has-pick":
         table = {PICKS[0]["name"]: SourceConfig.model_validate(PICKS[0])}
+    if kind.endswith("-table"):
+        table = dict(HELD_TABLE)
     if kind.startswith(("first-issue", "hosted-first-issue")) or kind in (
         "hosted-refused",
         "model-skipped",
@@ -1400,6 +1423,23 @@ const rowOf = (name) => $$("#o-agent-list li").find((li) => $(".name", li).textC
 const removeRow = (name) => [1, 2].forEach(() => $(".danger", rowOf(name)).click());
 const comeBack = () => window.dispatchEvent(new Event("focus"));
 const imported = () => $$("#o-agent-list .name").map((el) => el.textContent);
+// The wizard's own import: a file picked into its hidden input, and what the screen then shows.
+const chooseBytes = (bytes) => {
+  const input = $("#o-own-file");
+  const picked = new DataTransfer();
+  picked.items.add(new File([new Uint8Array(bytes)], "feeds.opml"));
+  input.files = picked.files;
+  input.dispatchEvent(new Event("change", {bubbles: true}));
+};
+const chooseText = (text) => chooseBytes(new TextEncoder().encode(text));
+const importReady = () => waitFor(() => visible($("#o-own-import")) && !$("#o-own-import").disabled,
+  "the import button");
+const fromFile = async (bytes) => {
+  await importReady();
+  chooseBytes(bytes);
+  await waitFor(ownSettled, "the import");
+};
+const ownNames = () => ownRows().map((row) => $(".name", row).textContent);
 const importOf = async (...entries) => {
   await agentAdds(...entries);
   // A read already out may have left before the tool added them.
@@ -2919,9 +2959,18 @@ _CHECKS: list[Check] = [
             press("o-next");
             await waitFor(settled, "the refusal");
         """,
-        # After the first try: the added feed is offered again, so a retry
-        # that reads the rows sends it twice.
-        sabotage=f"""$("input", rowNamed({json.dumps(TAKEN["name"])})).disabled = false;""",
+        # After the first try: a retry that sends the added feed again. Enabling its row is no
+        # longer enough, since Next reads the table and redraws the rows before it posts.
+        sabotage=f"""{{
+          const realFetch = window.fetch;
+          window.fetch = async (input, init) => {{
+            if (init?.method === "POST" && String(input).endsWith("/api/sources")) {{
+              const body = JSON.stringify({json.dumps(as_posted(TAKEN), ensure_ascii=False)});
+              await realFetch(input, {{...init, body}});
+            }}
+            return realFetch(input, init);
+          }};
+        }}""",
         gestures=({"press": "#o-next", "pointer": "mouse"}, {"release": True}),
         script=f"""
             await onStep("votes");
@@ -4518,7 +4567,7 @@ _CHECKS: list[Check] = [
             {_feeds_of(ONE_TOPIC)}
             await addOwn({json.dumps(OWN_HOME)});
         """,
-        script="""expectTapTargets("#o-own-url, #o-own-add, #o-own .choice");""",
+        script="""expectTapTargets("#o-own-url, #o-own-add, #o-own-import, #o-own .choice");""",
         sabotage=restyle(
             "#o-own-add, #o-own .choice { height: 30px !important; min-height: 0 !important;"
             " padding: 0 !important; line-height: 1 !important; }"
@@ -4604,6 +4653,734 @@ _CHECKS += [
         "fits-votes-375",
         "fits-own-feed-375",
         "fits-model-375",
+    )
+]
+
+
+def _outline(url: str, **named: str) -> str:
+    attributes = "".join(f" {key}={quoteattr(value)}" for key, value in named.items())
+    return f'<outline type="rss"{attributes} xmlUrl={quoteattr(url)}/>'
+
+
+def _folder(*outlines: str) -> str:
+    return f'<outline text="Folder">{"".join(outlines)}</outline>'
+
+
+def _opml(*outlines: str, encoding: str = "UTF-8") -> str:
+    return (
+        f'<?xml version="1.0" encoding="{encoding}"?>'
+        f'<opml version="2.0"><body>{"".join(outlines)}</body></opml>'
+    )
+
+
+def _from_file(content: str | bytes) -> str:
+    data = content.encode() if isinstance(content, str) else content
+    return f"await fromFile({json.dumps(list(data))});"
+
+
+def _own(name: str, url: str) -> dict:
+    return {"name": name, "url": url, "tags": []}
+
+
+def _bodies_posted(*bodies: dict) -> Callable[[Fixture], str | None]:
+    """A receipt: Next posted exactly these bodies, in this order."""
+    wanted = list(bodies)
+    return lambda fixture: None if fixture.posted == wanted else f"posted: {fixture.posted}"
+
+
+_NEXT = ({"press": "#o-next", "pointer": "mouse"}, {"release": True})
+
+
+def _zh_fixture(fixture: str) -> str:
+    return "zh-hant" if fixture == "empty" else fixture.replace("hosted-", "hosted-zh-")
+
+
+def _notice(language: str, added: int, listed: int = 0, left: int = 0) -> str:
+    t = translator(language)
+    lines = [t("onboarding.import_added", count=added)]
+    if listed:
+        lines.append(t("onboarding.import_listed", count=listed))
+    if left:
+        lines.append(t("onboarding.import_left_out", count=left, max=FEED_CAP))
+    return "\n".join(lines)
+
+
+def _import_checks(
+    check_id: str,
+    content: str | bytes,
+    names: list[str],
+    posted: list[dict],
+    *,
+    counts: dict[str, int],
+    fixture: str = "empty",
+    before: str = "",
+    script: str = "",
+    sabotage: str = "",
+    sabotage_preload: str = "",
+) -> list[Check]:
+    """A file imported on the feeds screen, then Next: the own rows, checked, the notice, and the
+    bodies posted; once in English and once, as `-zh`, in zh-Hant."""
+    checks = []
+    for language, suffix in (("en", ""), ("zh-Hant", "-zh")):
+        served = _zh_fixture(fixture) if suffix else fixture
+        after = "#sources/confirm" if fixture.startswith("hosted") else "#votes"
+        checks.append(
+            Check(
+                id=check_id + suffix,
+                fixture=served,
+                path=f"{PAGE}#sources/feeds",
+                act=f"""
+                    await loaded();
+                    await feedsDrawn();
+                    await importReady();
+                    {before}
+                    {_from_file(content)}
+                """,
+                gestures=_NEXT,
+                script=f"""
+                    await waitFor(() => location.hash === {json.dumps(after)}, "Next", 8000);
+                    const names = ownNames();
+                    expect(same(names, {json.dumps(names)}), `own feeds: ${{names.join("|")}}`);
+                    const unchecked = ownRows().filter((row) => !$("input", row).checked);
+                    expect(!unchecked.length, "an own feed is unchecked");
+                    const text = ownNotice().textContent;
+                    expect(text === {json.dumps(_notice(language, **counts))}, `notice: ${{text}}`);
+                    expect(!ownNotice().classList.contains("err"), "the notice is an error");
+                    {script}
+                """,
+                sabotage=sabotage,
+                sabotage_preload=sabotage_preload,
+                receipt=_bodies_posted(*posted),
+            )
+        )
+    return checks
+
+
+# Sabotages of what the import reads: a file read without its nested folders, an address compared
+# as written, every file read as UTF-8, the table read as empty, and a list offered with no cap.
+TOP_LEVEL_ONLY = """{
+const parse = DOMParser.prototype.parseFromString;
+DOMParser.prototype.parseFromString = function (...args) {
+  const doc = parse.apply(this, args);
+  doc.querySelectorAll("outline outline outline").forEach((outline) => outline.remove());
+  return doc;
+};
+}"""
+ADDRESSES_AS_WRITTEN = """window.URL = class { constructor() { throw new TypeError("probe"); } };"""
+ALL_AS_UTF8 = """{
+const Decoder = window.TextDecoder;
+window.TextDecoder = class extends Decoder { constructor() { super("utf-8"); } };
+}"""
+ANY_FILE_HAS_A_FEED = """{
+const parse = DOMParser.prototype.parseFromString;
+DOMParser.prototype.parseFromString = function () {
+  return parse.call(this, '<opml><body><outline xmlUrl="https://stray.example/feed"/></body></opml>',
+    "text/xml");
+};
+}"""
+
+
+BLANKS_ARE_FEEDS = """{
+const read = Element.prototype.getAttribute;
+Element.prototype.getAttribute = function (name) {
+  const value = read.call(this, name);
+  const blank = name === "xmlUrl" && value !== null && !value.trim();
+  return blank ? "https://stray.example/feed" : value;
+};
+}"""
+
+
+def answer_feeds(change: str) -> str:
+    """A preload that changes the feed list's answer on its way to the page."""
+    return f"""
+{{
+const realFetch = window.fetch;
+window.fetch = async (input, init) => {{
+  const res = await realFetch(input, init);
+  if (!String(input).endsWith("/api/onboarding/feeds")) return res;
+  const data = await res.json();
+  {change}
+  return new Response(JSON.stringify(data), {{status: res.status}});
+}};
+}}
+"""
+
+
+def answer_table(when: str, body: str, status: int = 200) -> str:
+    """A preload that answers the page's GET /api/sources itself while `when` holds."""
+    return f"""
+{{
+const realFetch = window.fetch;
+window.fetch = (input, init) => {{
+  if (String(input).endsWith("/api/sources") && !init?.method && ({when})) {{
+    return Promise.resolve(new Response({json.dumps(body)}, {{status: {status}}}));
+  }}
+  return realFetch(input, init);
+}};
+}}
+"""
+
+
+_UNREAD = translator("en")("settings.load_sources_failed", error="Error: D1 is busy")
+NO_CAP = answer_feeds("delete data.max_sources;")
+EMPTY_TABLE = answer_table("true", '{"sources": []}')
+# The file's bytes arrive late, so what the page does while it reads them can be seen.
+SLOW_FILE = """{
+const bytes = File.prototype.arrayBuffer;
+File.prototype.arrayBuffer = function () {
+  return new Promise((done) => setTimeout(done, 1500)).then(() => bytes.call(this));
+};
+}"""
+# Next goes on at once, waiting for nothing and posting nothing.
+NEXT_WAITS_FOR_NOTHING = """$("#o-next").addEventListener("click", (event) => {
+  event.stopImmediatePropagation();
+  location.hash = "votes";
+}, true);"""
+
+_NESTED = [
+    ("Top", "https://top.example/feed"),
+    ("From text", "https://text.example/feed"),
+    ("https://bare.example/feed", "https://bare.example/feed"),
+    ("Deep", "https://deep.example/feed?format=rss"),
+]
+_NESTED_FILE = _opml(
+    _outline(_NESTED[0][1], title="Top", text="Not this"),
+    _folder(
+        _outline(_NESTED[1][1], text="From text"),
+        _folder(_outline(_NESTED[2][1]), _folder(_outline(_NESTED[3][1], title="  Deep  "))),
+    ),
+)
+_TWICE_FILE = _opml(
+    _outline("https://Dup.Example/feed", title="Dup"),
+    _folder(_outline("https://dup.example/feed/", title="Dup again")),
+    _outline(OWN_FEED.replace("own.test", "OWN.test"), title="The own feed again"),
+)
+_CLASH = [
+    ("Same Name", "https://one.example/feed"),
+    ("Same Name (2)", "https://two.example/feed"),
+    (f"{LISTED['name'].upper()} (2)", "https://three.example/feed"),
+]
+_CLASH_FILE = _opml(
+    _outline(_CLASH[0][1], title="Same Name"),
+    _outline(_CLASH[1][1], title="Same Name"),
+    _outline(_CLASH[2][1], title=LISTED["name"].upper()),
+)
+_LISTED_HOST = urlsplit(LISTED["url"]).netloc
+_LISTED_SPELT = LISTED["url"].replace(_LISTED_HOST, _LISTED_HOST.upper(), 1)
+_NEW = [(f"New {n}", f"https://new{n}.example/feed") for n in range(1, 5)]
+_BIG5 = [("測試用週報甲", "https://big5.example/feed")]
+
+
+def _added_elsewhere(name: str, url: str) -> dict:
+    """A source another request adds while the page is open, as it posts it."""
+    return {"name": name, "type": "rss", "url": url, "lane": "skim"}
+
+
+def _adds_elsewhere(*sources: dict) -> str:
+    return "".join(f'await tell("/api/sources", {json.dumps(source)});' for source in sources)
+
+
+def _table_holds(*posted: dict, **addresses: str) -> Callable[[Fixture], str | None]:
+    """A receipt: these bodies were posted, and each named source still has that address."""
+    bodies = _bodies_posted(*posted)
+
+    def receipt(fixture: Fixture) -> str | None:
+        held = {name: source.url for name, source in fixture.sources.sources.items()}
+        moved = [name for name, url in addresses.items() if held.get(name) != url]
+        if moved:
+            return f"held: {held}"
+        return bodies(fixture)
+
+    return receipt
+
+
+_OWN_SPELT = OWN_FEED.replace("own.test", "OWN.test")
+
+
+def _file_of(*feeds: tuple[str, str]) -> str:
+    return _opml(*(_outline(url, title=name) for name, url in feeds))
+
+
+_LISTED_ROW = f"""rowNamed({json.dumps(LISTED["name"], ensure_ascii=False)})"""
+
+_CHECKS += [
+    *_import_checks(
+        "opml-nested-folders",
+        _NESTED_FILE,
+        [name for name, _ in _NESTED],
+        [_own(*feed) for feed in _NESTED],
+        counts={"added": 4},
+        sabotage_preload=TOP_LEVEL_ONLY,
+    ),
+    *_import_checks(
+        "opml-same-address-in-another-case",
+        _TWICE_FILE,
+        [OWN_NAME, "Dup"],
+        [OWN_BODY, _own("Dup", "https://Dup.Example/feed")],
+        counts={"added": 1, "listed": 2},
+        before=f"await addOwn({json.dumps(OWN_HOME)});",
+        sabotage_preload=ADDRESSES_AS_WRITTEN,
+    ),
+    *_import_checks(
+        "opml-name-clash-takes-a-number",
+        _CLASH_FILE,
+        [name for name, _ in _CLASH],
+        [_own(*feed) for feed in _CLASH],
+        counts={"added": 3},
+        sabotage="""$$("#o-own .name").forEach((el) => {
+          el.textContent = el.textContent.replace(" (2)", "");
+        });""",
+    ),
+    *_import_checks(
+        "opml-listed-address-checks-its-row",
+        _file_of(("Another title", _LISTED_SPELT)),
+        [],
+        [as_posted(LISTED)],
+        counts={"added": 0, "listed": 1},
+        script=f"""
+            const row = {_LISTED_ROW};
+            expect(row && $("input", row).checked, "the listed row is not checked");
+        """,
+        sabotage=f"""pick({json.dumps(LISTED["name"], ensure_ascii=False)});""",
+    ),
+    *_import_checks(
+        "opml-held-address-is-left-as-it-is",
+        _file_of(
+            ("Listed and held", PICKS[0]["url"]),
+            ("By another title", BY_TOOL.url.replace("tool.example", "TOOL.example")),
+            (BY_TOOL.name.lower(), "https://fresh.example/feed"),
+        ),
+        [f"{BY_TOOL.name.lower()} (2)"],
+        [_own(f"{BY_TOOL.name.lower()} (2)", "https://fresh.example/feed")],
+        counts={"added": 1, "listed": 2},
+        fixture="hosted-table",
+        sabotage_preload=EMPTY_TABLE,
+    ),
+    *_import_checks(
+        "opml-cap-leaves-the-rest-out",
+        _file_of(*_NEW),
+        [name for name, _ in _NEW[:2]],
+        [_own(*feed) for feed in _NEW[:2]],
+        counts={"added": 2, "left": 2},
+        fixture="hosted-cap",
+        sabotage_preload=NO_CAP,
+    ),
+    *_import_checks(
+        "opml-at-the-cap-a-listed-row-stays-unchecked",
+        _file_of(*_NEW[:2], (LISTED["name"], LISTED["url"])),
+        [name for name, _ in _NEW[:2]],
+        [_own(*feed) for feed in _NEW[:2]],
+        counts={"added": 2, "left": 1},
+        fixture="hosted-cap",
+        script=f"""
+            const row = {_LISTED_ROW};
+            expect(!row || !$("input", row).checked, "the listed row is checked past the cap");
+        """,
+        sabotage_preload=NO_CAP,
+    ),
+    *_import_checks(
+        "opml-a-left-out-address-named-again-stays-left-out",
+        _file_of(*_NEW[:3], _NEW[2]),
+        [name for name, _ in _NEW[:2]],
+        [_own(*feed) for feed in _NEW[:2]],
+        counts={"added": 2, "left": 2},
+        fixture="hosted-cap",
+        sabotage_preload=NO_CAP,
+    ),
+    *(
+        Check(
+            id=f"opml-leaves-an-unchecked-own-row-alone{suffix}",
+            fixture=fixture,
+            path=f"{PAGE}#sources/feeds",
+            act=f"""
+                await loaded();
+                await feedsDrawn();
+                await addOwn({json.dumps(OWN_HOME)});
+                $("input", ownRows()[0]).click();
+                {_from_file(_file_of(*new, ("Named again", _OWN_SPELT)))}
+            """,
+            # The row checked again, as an import that changed it would leave it.
+            sabotage="""const box = $("input", ownRows()[0]); box.disabled = false; box.click();""",
+            gestures=_NEXT,
+            script=f"""
+                await waitFor(() => location.hash === {json.dumps(after)}, "Next", 8000);
+                expect(!$("input", ownRows()[0]).checked, "the own row is checked again");
+                expect(ownRows().length === {len(new) + 1}, `${{ownRows().length}} own rows`);
+                const text = ownNotice().textContent;
+                const wanted = {json.dumps(_notice("en", len(new), listed=1))};
+                expect(text === wanted, `notice: ${{text}}`);
+            """,
+            receipt=_bodies_posted(*(_own(*feed) for feed in new)),
+        )
+        for suffix, fixture, new, after in (
+            ("", "empty", _NEW[:1], "#votes"),
+            ("-at-the-cap", "hosted-cap", _NEW[:2], "#sources/confirm"),
+        )
+    ),
+    Check(
+        id="opml-held-table-unread-is-read-with-the-file",
+        fixture="hosted-table",
+        path=f"{PAGE}#sources/feeds",
+        preload=answer_table("!window.tableUp", '{"error": "D1 is busy"}', 500),
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            await importReady();
+            window.tableUp = true;
+            {_from_file(_file_of(("By another title", BY_TOOL.url)))}
+        """,
+        script=f"""
+            const names = ownNames();
+            expect(!names.length, `a held address was added: ${{names.join("|")}}`);
+            const text = ownNotice().textContent;
+            expect(text === {json.dumps(_notice("en", 0, listed=1))}, `notice: ${{text}}`);
+        """,
+        sabotage_preload=EMPTY_TABLE,
+        receipt=_bodies_posted(),
+    ),
+    Check(
+        id="opml-held-table-unreadable-adds-nothing",
+        fixture="hosted-table",
+        path=f"{PAGE}#sources/feeds",
+        preload=answer_table("true", '{"error": "D1 is busy"}', 500),
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            {_from_file(_file_of(*_NEW[:1]))}
+        """,
+        script=f"""
+            const names = ownNames();
+            expect(!names.length, `added with the table unread: ${{names.join("|")}}`);
+            expect(ownNotice().classList.contains("err"), "the notice is not an error");
+            const text = ownNotice().textContent;
+            expect(text === {json.dumps(_UNREAD)}, `notice: ${{text}}`);
+        """,
+        sabotage_preload=EMPTY_TABLE,
+        receipt=_bodies_posted(),
+    ),
+    *_import_checks(
+        "opml-big5-gives-the-names",
+        _opml(*(_outline(url, title=name) for name, url in _BIG5), encoding="Big5").encode("big5"),
+        [name for name, _ in _BIG5],
+        [_own(*feed) for feed in _BIG5],
+        counts={"added": 1},
+        sabotage_preload=ALL_AS_UTF8,
+    ),
+    *(
+        Check(
+            id=f"opml-refuses-{slug}",
+            fixture="empty",
+            path=f"{PAGE}#sources/feeds",
+            act=f"""
+                await loaded();
+                await feedsDrawn();
+                {_from_file(content)}
+            """,
+            gestures=_NEXT,
+            script=f"""
+                await onStep("votes");
+                const text = ownNotice().textContent;
+                expect(ownNotice().classList.contains("err"), `not an error: ${{text}}`);
+                expect(text === {json.dumps(translator("en")(key))}, `notice: ${{text}}`);
+                expect(!ownRows().length, `${{ownRows().length}} own feeds listed`);
+                expect(picked() === "0 feeds picked.", `count: ${{picked()}}`);
+            """,
+            sabotage_preload=broken,
+            receipt=_bodies_posted(),
+        )
+        for slug, content, key, broken in (
+            ("a-file-not-xml", "a list of feeds", "settings.import_not_xml", ANY_FILE_HAS_A_FEED),
+            (
+                "an-unknown-encoding",
+                _opml(_outline("https://x.example/feed"), encoding="x-nope"),
+                "settings.import_not_xml",
+                ALL_AS_UTF8,
+            ),
+            (
+                "a-file-with-no-feed",
+                _opml('<outline text="Folder"/>'),
+                "settings.import_no_feeds",
+                ANY_FILE_HAS_A_FEED,
+            ),
+            (
+                "a-file-with-only-empty-addresses",
+                _opml(_outline("", title="A"), _folder(_outline("   ", title="B"))),
+                "settings.import_no_feeds",
+                BLANKS_ARE_FEEDS,
+            ),
+        )
+    ),
+    Check(
+        id="opml-pressed-next-while-reading-is-posted",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        preload=SLOW_FILE,
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            await importReady();
+            chooseText({json.dumps(_file_of(*_NEW[:2]))});
+        """,
+        sabotage=NEXT_WAITS_FOR_NOTHING,
+        gestures=_NEXT,
+        script="""
+            await onStep("votes");
+        """,
+        receipt=_bodies_posted(*(_own(*feed) for feed in _NEW[:2])),
+    ),
+    Check(
+        id="opml-shuts-both-adds-while-reading",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        preload=SLOW_FILE,
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            await importReady();
+            $("#o-own-import").focus();
+            chooseText({json.dumps(_file_of(*_NEW[:1]))});
+        """,
+        script=f"""
+            expect($("#o-own-add").disabled && $("#o-own-import").disabled, "an add is live");
+            expect(!$("#o-next").disabled, "Next is shut");
+            const text = ownNotice().textContent;
+            expect(text === {json.dumps(translator("en")("settings.import_reading"))},
+              `notice: ${{text}}`);
+            expect(ownNotice().getAttribute("aria-busy") === "true", "the notice is not busy");
+            const focused = document.activeElement;
+            expect(focused === ownNotice(), `focus: ${{focused.tagName}}`);
+            await waitFor(ownSettled, "the import");
+            expect(!$("#o-own-add").disabled && !$("#o-own-import").disabled, "an add stays shut");
+            expect(document.activeElement === $("#o-own-import"), "focus did not come back");
+        """,
+        sabotage="""$("#o-own-add").disabled = false;""",
+    ),
+    Check(
+        id="opml-shut-while-a-check-is-out",
+        fixture="own-feed-slow",
+        path=f"{PAGE}#sources/feeds",
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            await importReady();
+            setValue($("#o-own-url"), {json.dumps(OWN_HOME)});
+            press("o-own-add");
+        """,
+        script="""
+            expect($("#o-own-import").disabled, "the import is live while a check is out");
+            await waitFor(ownSettled, "the check", 15000);
+            expect(!$("#o-own-import").disabled, "the import stays shut");
+        """,
+        sabotage="""$("#o-own-import").disabled = false;""",
+    ),
+    Check(
+        id="opml-waits-for-the-list",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        preload="""{
+          const realFetch = window.fetch;
+          window.fetch = (input, init) => String(input).endsWith("/api/onboarding/feeds")
+            ? new Promise(() => {}) : realFetch(input, init);
+        }""",
+        act="await loaded();",
+        script="""expect($("#o-own-import").disabled, "the import is live with no list read");""",
+        sabotage="""$("#o-own-import").disabled = false;""",
+    ),
+    Check(
+        id="opml-button-opens-the-file-picker",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        preload="""HTMLInputElement.prototype.click = function () { window.opened = this.id; };""",
+        act="""
+            await loaded();
+            await feedsDrawn();
+            await importReady();
+        """,
+        sabotage=dead("o-own-import"),
+        gestures=({"press": "#o-own-import", "pointer": "mouse"}, {"release": True}),
+        script="""expect(window.opened === "o-own-file", `opened: ${window.opened}`);""",
+    ),
+]
+
+# One unbroken run: no hyphen, space or slash a line may break at.
+# What Next reads before it posts, against sources added while the page is open.
+_MINE = ("Foo", "https://mine.example/feed")
+_THEIRS = "https://theirs.example/feed"
+_OTHERS = "https://others.example/feed"
+_AS_EMPTY_WHILE_PICKING = answer_table('location.hash === "#sources/feeds"', '{"sources": []}')
+_GAINED_SPELT = _NEW[0][1].replace("new1.example", "NEW1.example") + "/"
+_AS_UNREACHABLE = """{
+const realFetch = window.fetch;
+window.fetch = (input, init) => window.tableDown && String(input).endsWith("/api/sources")
+  && !init?.method ? Promise.reject(new TypeError("probe")) : realFetch(input, init);
+}"""
+
+_CHECKS += [
+    Check(
+        id="sources-next-renumbers-a-name-the-tool-added",
+        fixture="hosted",
+        path=f"{PAGE}#sources/feeds",
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            {_from_file(_file_of(_MINE))}
+            await agentAdds({{name: "Foo", url: {json.dumps(_THEIRS)}}});
+        """,
+        gestures=_NEXT,
+        script="""
+            await waitFor(() => location.hash === "#sources/confirm", "Next", 8000);
+            expect(same(ownNames(), ["Foo (2)"]), `own feeds: ${ownNames().join("|")}`);
+        """,
+        sabotage_preload=_AS_EMPTY_WHILE_PICKING,
+        receipt=_table_holds(_own("Foo (2)", _MINE[1]), Foo=_THEIRS),
+    ),
+    Check(
+        id="sources-next-renumbers-a-name-another-request-added",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            await addOwn({json.dumps(OWN_HOME)});
+            {_from_file(_file_of(_MINE))}
+            {
+            _adds_elsewhere(
+                _added_elsewhere(OWN_NAME.upper(), _OTHERS),
+                _added_elsewhere("Foo", _THEIRS),
+            )
+        }
+        """,
+        gestures=_NEXT,
+        script=f"""
+            await onStep("votes");
+            const names = ownNames();
+            expect(same(names, [{json.dumps(OWN_NAME + " (2)")}, "Foo (2)"]),
+              `own feeds: ${{names.join("|")}}`);
+        """,
+        sabotage_preload=_AS_EMPTY_WHILE_PICKING,
+        receipt=_table_holds(
+            _added_elsewhere(OWN_NAME.upper(), _OTHERS),
+            _added_elsewhere("Foo", _THEIRS),
+            _own(f"{OWN_NAME} (2)", OWN_FEED),
+            _own("Foo (2)", _MINE[1]),
+            Foo=_THEIRS,
+        ),
+    ),
+    Check(
+        id="sources-next-posts-no-address-the-table-gained",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            {_from_file(_file_of(*_NEW[:2]))}
+            {_adds_elsewhere(_added_elsewhere("Elsewhere", _GAINED_SPELT))}
+        """,
+        gestures=_NEXT,
+        script=f"""
+            await onStep("votes");
+            const row = ownRows()[0];
+            expect($("input", row).disabled, "the held row can still be picked");
+            const side = $(".label", row).textContent;
+            expect(side === {json.dumps(translator("en")("onboarding.state_added"))}, side);
+        """,
+        sabotage_preload=_AS_EMPTY_WHILE_PICKING,
+        receipt=_bodies_posted(_added_elsewhere("Elsewhere", _GAINED_SPELT), _own(*_NEW[1])),
+    ),
+    *(
+        Check(
+            id=f"sources-next-posts-nothing-when-{slug}",
+            fixture="empty",
+            path=f"{PAGE}#sources/feeds",
+            preload=broken,
+            act=f"""
+                await loaded();
+                await feedsDrawn();
+                {_from_file(_file_of(*_NEW[:2]))}
+                window.tableDown = true;
+            """,
+            gestures=_NEXT,
+            script=f"""
+                await waitFor(() => settled() && notice().classList.contains("err"), "why");
+                const text = notice().textContent;
+                expect(text === {json.dumps(said)}, `notice: ${{text}}`);
+                expect(location.hash === "#sources/feeds", `on ${{location.hash}}`);
+                expect(!$("#o-next").disabled, "Next stays shut");
+            """,
+            sabotage_preload=answer_table("window.tableDown", '{"sources": []}'),
+            receipt=_bodies_posted(),
+        )
+        for slug, broken, said in (
+            (
+                "the-table-read-is-refused",
+                answer_table("window.tableDown", '{"error": "D1 is busy"}', 500),
+                "D1 is busy",
+            ),
+            (
+                "the-session-ended-before-the-table-read",
+                answer_table("window.tableDown", "{}", 401),
+                translator("en")("onboarding.session_expired"),
+            ),
+            (
+                "the-table-read-gets-no-answer",
+                _AS_UNREACHABLE,
+                translator("en")("onboarding.unreachable", reason="probe"),
+            ),
+        )
+    ),
+]
+
+_LONG = "https://long.example/" + "unbrokenaddress" * 8
+_LONG_FILE = _opml(_outline(_LONG), _outline(LISTED["url"]))
+_REFUSES_A_SAVE = """{
+const realFetch = window.fetch;
+window.fetch = (input, init) => String(input).endsWith("/api/sources") && init?.method === "POST"
+  ? Promise.resolve(new Response('{"error": "no"}', {status: 422})) : realFetch(input, init);
+}"""
+
+_CHECKS += [
+    check
+    for fixture, suffix in (("empty", ""), ("zh-hant", "-zh"))
+    for check in (
+        Check(
+            id=f"fits-375-opml-import{suffix}",
+            fixture=fixture,
+            path=f"{PAGE}#sources/feeds",
+            width=375,
+            act=f"""
+                await loaded();
+                await feedsDrawn();
+                await importReady();
+                {_from_file(_LONG_FILE)}
+            """,
+            script="""
+                expect(visible($("#o-own-import")), "no import button");
+                expect(ownRows().length === 1, "nothing was imported");
+                const problem = overflow("onboarding");
+                expect(!problem, problem);
+            """,
+            sabotage=restyle("#o-own .name { overflow-wrap: normal !important; }"),
+        ),
+        Check(
+            id=f"fits-375-opml-not-added{suffix}",
+            fixture=fixture,
+            path=f"{PAGE}#sources/feeds",
+            width=375,
+            preload=_REFUSES_A_SAVE,
+            act=f"""
+                await loaded();
+                await feedsDrawn();
+                await importReady();
+                {_from_file(_LONG_FILE)}
+                press("o-next");
+                await waitFor(() => settled() && notice().classList.contains("err"), "the refusal");
+            """,
+            script="""
+                const problem = overflow("onboarding");
+                expect(!problem, problem);
+            """,
+            sabotage=restyle(".step-nav .notice { overflow-wrap: normal !important; }"),
+        ),
     )
 ]
 
