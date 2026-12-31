@@ -2959,9 +2959,18 @@ _CHECKS: list[Check] = [
             press("o-next");
             await waitFor(settled, "the refusal");
         """,
-        # After the first try: the added feed is offered again, so a retry
-        # that reads the rows sends it twice.
-        sabotage=f"""$("input", rowNamed({json.dumps(TAKEN["name"])})).disabled = false;""",
+        # After the first try: a retry that sends the added feed again. Enabling its row is no
+        # longer enough, since Next reads the table and redraws the rows before it posts.
+        sabotage=f"""{{
+          const realFetch = window.fetch;
+          window.fetch = async (input, init) => {{
+            if (init?.method === "POST" && String(input).endsWith("/api/sources")) {{
+              const body = JSON.stringify({json.dumps(as_posted(TAKEN), ensure_ascii=False)});
+              await realFetch(input, {{...init, body}});
+            }}
+            return realFetch(input, init);
+          }};
+        }}""",
         gestures=({"press": "#o-next", "pointer": "mouse"}, {"release": True}),
         script=f"""
             await onStep("votes");
@@ -4771,6 +4780,16 @@ DOMParser.prototype.parseFromString = function () {
 }"""
 
 
+BLANKS_ARE_FEEDS = """{
+const read = Element.prototype.getAttribute;
+Element.prototype.getAttribute = function (name) {
+  const value = read.call(this, name);
+  const blank = name === "xmlUrl" && value !== null && !value.trim();
+  return blank ? "https://stray.example/feed" : value;
+};
+}"""
+
+
 def answer_feeds(change: str) -> str:
     """A preload that changes the feed list's answer on its way to the page."""
     return f"""
@@ -4850,6 +4869,32 @@ _LISTED_HOST = urlsplit(LISTED["url"]).netloc
 _LISTED_SPELT = LISTED["url"].replace(_LISTED_HOST, _LISTED_HOST.upper(), 1)
 _NEW = [(f"New {n}", f"https://new{n}.example/feed") for n in range(1, 5)]
 _BIG5 = [("測試用週報甲", "https://big5.example/feed")]
+
+
+def _added_elsewhere(name: str, url: str) -> dict:
+    """A source another request adds while the page is open, as it posts it."""
+    return {"name": name, "type": "rss", "url": url, "lane": "skim"}
+
+
+def _adds_elsewhere(*sources: dict) -> str:
+    return "".join(f'await tell("/api/sources", {json.dumps(source)});' for source in sources)
+
+
+def _table_holds(*posted: dict, **addresses: str) -> Callable[[Fixture], str | None]:
+    """A receipt: these bodies were posted, and each named source still has that address."""
+    bodies = _bodies_posted(*posted)
+
+    def receipt(fixture: Fixture) -> str | None:
+        held = {name: source.url for name, source in fixture.sources.sources.items()}
+        moved = [name for name, url in addresses.items() if held.get(name) != url]
+        if moved:
+            return f"held: {held}"
+        return bodies(fixture)
+
+    return receipt
+
+
+_OWN_SPELT = OWN_FEED.replace("own.test", "OWN.test")
 
 
 def _file_of(*feeds: tuple[str, str]) -> str:
@@ -4932,6 +4977,45 @@ _CHECKS += [
             expect(!row || !$("input", row).checked, "the listed row is checked past the cap");
         """,
         sabotage_preload=NO_CAP,
+    ),
+    *_import_checks(
+        "opml-a-left-out-address-named-again-stays-left-out",
+        _file_of(*_NEW[:3], _NEW[2]),
+        [name for name, _ in _NEW[:2]],
+        [_own(*feed) for feed in _NEW[:2]],
+        counts={"added": 2, "left": 2},
+        fixture="hosted-cap",
+        sabotage_preload=NO_CAP,
+    ),
+    *(
+        Check(
+            id=f"opml-leaves-an-unchecked-own-row-alone{suffix}",
+            fixture=fixture,
+            path=f"{PAGE}#sources/feeds",
+            act=f"""
+                await loaded();
+                await feedsDrawn();
+                await addOwn({json.dumps(OWN_HOME)});
+                $("input", ownRows()[0]).click();
+                {_from_file(_file_of(*new, ("Named again", _OWN_SPELT)))}
+            """,
+            # The row checked again, as an import that changed it would leave it.
+            sabotage="""const box = $("input", ownRows()[0]); box.disabled = false; box.click();""",
+            gestures=_NEXT,
+            script=f"""
+                await waitFor(() => location.hash === {json.dumps(after)}, "Next", 8000);
+                expect(!$("input", ownRows()[0]).checked, "the own row is checked again");
+                expect(ownRows().length === {len(new) + 1}, `${{ownRows().length}} own rows`);
+                const text = ownNotice().textContent;
+                const wanted = {json.dumps(_notice("en", len(new), listed=1))};
+                expect(text === wanted, `notice: ${{text}}`);
+            """,
+            receipt=_bodies_posted(*(_own(*feed) for feed in new)),
+        )
+        for suffix, fixture, new, after in (
+            ("", "empty", _NEW[:1], "#votes"),
+            ("-at-the-cap", "hosted-cap", _NEW[:2], "#sources/confirm"),
+        )
     ),
     Check(
         id="opml-held-table-unread-is-read-with-the-file",
@@ -5017,6 +5101,12 @@ _CHECKS += [
                 _opml('<outline text="Folder"/>'),
                 "settings.import_no_feeds",
                 ANY_FILE_HAS_A_FEED,
+            ),
+            (
+                "a-file-with-only-empty-addresses",
+                _opml(_outline("", title="A"), _folder(_outline("   ", title="B"))),
+                "settings.import_no_feeds",
+                BLANKS_ARE_FEEDS,
             ),
         )
     ),
@@ -5113,6 +5203,133 @@ _CHECKS += [
 ]
 
 # One unbroken run: no hyphen, space or slash a line may break at.
+# What Next reads before it posts, against sources added while the page is open.
+_MINE = ("Foo", "https://mine.example/feed")
+_THEIRS = "https://theirs.example/feed"
+_OTHERS = "https://others.example/feed"
+_AS_EMPTY_WHILE_PICKING = answer_table('location.hash === "#sources/feeds"', '{"sources": []}')
+_GAINED_SPELT = _NEW[0][1].replace("new1.example", "NEW1.example") + "/"
+_AS_UNREACHABLE = """{
+const realFetch = window.fetch;
+window.fetch = (input, init) => window.tableDown && String(input).endsWith("/api/sources")
+  && !init?.method ? Promise.reject(new TypeError("probe")) : realFetch(input, init);
+}"""
+
+_CHECKS += [
+    Check(
+        id="sources-next-renumbers-a-name-the-tool-added",
+        fixture="hosted",
+        path=f"{PAGE}#sources/feeds",
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            {_from_file(_file_of(_MINE))}
+            await agentAdds({{name: "Foo", url: {json.dumps(_THEIRS)}}});
+        """,
+        gestures=_NEXT,
+        script="""
+            await waitFor(() => location.hash === "#sources/confirm", "Next", 8000);
+            expect(same(ownNames(), ["Foo (2)"]), `own feeds: ${ownNames().join("|")}`);
+        """,
+        sabotage_preload=_AS_EMPTY_WHILE_PICKING,
+        receipt=_table_holds(_own("Foo (2)", _MINE[1]), Foo=_THEIRS),
+    ),
+    Check(
+        id="sources-next-renumbers-a-name-another-request-added",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            await addOwn({json.dumps(OWN_HOME)});
+            {_from_file(_file_of(_MINE))}
+            {
+            _adds_elsewhere(
+                _added_elsewhere(OWN_NAME.upper(), _OTHERS),
+                _added_elsewhere("Foo", _THEIRS),
+            )
+        }
+        """,
+        gestures=_NEXT,
+        script=f"""
+            await onStep("votes");
+            const names = ownNames();
+            expect(same(names, [{json.dumps(OWN_NAME + " (2)")}, "Foo (2)"]),
+              `own feeds: ${{names.join("|")}}`);
+        """,
+        sabotage_preload=_AS_EMPTY_WHILE_PICKING,
+        receipt=_table_holds(
+            _added_elsewhere(OWN_NAME.upper(), _OTHERS),
+            _added_elsewhere("Foo", _THEIRS),
+            _own(f"{OWN_NAME} (2)", OWN_FEED),
+            _own("Foo (2)", _MINE[1]),
+            Foo=_THEIRS,
+        ),
+    ),
+    Check(
+        id="sources-next-posts-no-address-the-table-gained",
+        fixture="empty",
+        path=f"{PAGE}#sources/feeds",
+        act=f"""
+            await loaded();
+            await feedsDrawn();
+            {_from_file(_file_of(*_NEW[:2]))}
+            {_adds_elsewhere(_added_elsewhere("Elsewhere", _GAINED_SPELT))}
+        """,
+        gestures=_NEXT,
+        script=f"""
+            await onStep("votes");
+            const row = ownRows()[0];
+            expect($("input", row).disabled, "the held row can still be picked");
+            const side = $(".label", row).textContent;
+            expect(side === {json.dumps(translator("en")("onboarding.state_added"))}, side);
+        """,
+        sabotage_preload=_AS_EMPTY_WHILE_PICKING,
+        receipt=_bodies_posted(_added_elsewhere("Elsewhere", _GAINED_SPELT), _own(*_NEW[1])),
+    ),
+    *(
+        Check(
+            id=f"sources-next-posts-nothing-when-{slug}",
+            fixture="empty",
+            path=f"{PAGE}#sources/feeds",
+            preload=broken,
+            act=f"""
+                await loaded();
+                await feedsDrawn();
+                {_from_file(_file_of(*_NEW[:2]))}
+                window.tableDown = true;
+            """,
+            gestures=_NEXT,
+            script=f"""
+                await waitFor(() => settled() && notice().classList.contains("err"), "why");
+                const text = notice().textContent;
+                expect(text === {json.dumps(said)}, `notice: ${{text}}`);
+                expect(location.hash === "#sources/feeds", `on ${{location.hash}}`);
+                expect(!$("#o-next").disabled, "Next stays shut");
+            """,
+            sabotage_preload=answer_table("window.tableDown", '{"sources": []}'),
+            receipt=_bodies_posted(),
+        )
+        for slug, broken, said in (
+            (
+                "the-table-read-is-refused",
+                answer_table("window.tableDown", '{"error": "D1 is busy"}', 500),
+                "D1 is busy",
+            ),
+            (
+                "the-session-ended-before-the-table-read",
+                answer_table("window.tableDown", "{}", 401),
+                translator("en")("onboarding.session_expired"),
+            ),
+            (
+                "the-table-read-gets-no-answer",
+                _AS_UNREACHABLE,
+                translator("en")("onboarding.unreachable", reason="probe"),
+            ),
+        )
+    ),
+]
+
 _LONG = "https://long.example/" + "unbrokenaddress" * 8
 _LONG_FILE = _opml(_outline(_LONG), _outline(LISTED["url"]))
 _REFUSES_A_SAVE = """{

@@ -683,6 +683,7 @@ EXPECTED_IDS = {
     "opml-import-stops-at-an-access-redirect",
     "opml-import-refuses-a-file-that-is-not-xml",
     "opml-import-refuses-a-file-with-no-feed",
+    "opml-import-refuses-a-file-with-only-empty-addresses",
     "opml-import-locks-the-sources-while-it-runs",
     "opml-import-waits-for-an-open-editor",
     "opml-import-is-hidden-where-sources-cannot-be-written",
@@ -1382,6 +1383,17 @@ def test_the_labels_probe_runs_on_the_shared_core():
 # leaving Notifications turns off only what was never set; the first issue turns vote
 # similarity on with the starting embedder when the model step was skipped.
 EXPECTED_ONBOARDING_IDS = {
+    "sources-next-renumbers-a-name-the-tool-added",
+    "sources-next-renumbers-a-name-another-request-added",
+    "sources-next-posts-no-address-the-table-gained",
+    "sources-next-posts-nothing-when-the-table-read-is-refused",
+    "sources-next-posts-nothing-when-the-session-ended-before-the-table-read",
+    "sources-next-posts-nothing-when-the-table-read-gets-no-answer",
+    "opml-a-left-out-address-named-again-stays-left-out",
+    "opml-a-left-out-address-named-again-stays-left-out-zh",
+    "opml-leaves-an-unchecked-own-row-alone",
+    "opml-leaves-an-unchecked-own-row-alone-at-the-cap",
+    "opml-refuses-a-file-with-only-empty-addresses",
     "opml-held-table-unreadable-adds-nothing",
     "opml-nested-folders",
     "opml-nested-folders-zh",

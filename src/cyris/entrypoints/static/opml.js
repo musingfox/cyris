@@ -27,11 +27,12 @@ async function xmlText(file) {
 }
 
 // The feeds of an OPML file in file order, its folders flattened; null for a file that is not XML.
+// An outline whose address is empty is not a feed.
 function opmlFeeds(text) {
   const doc = new DOMParser().parseFromString(text, "text/xml");
   if (doc.getElementsByTagName("parsererror").length) return null;
   return [...doc.getElementsByTagName("outline")]
-    .filter((outline) => outline.hasAttribute("xmlUrl"))
+    .filter((outline) => outline.getAttribute("xmlUrl")?.trim())
     .map((outline) => {
       const url = outline.getAttribute("xmlUrl").trim();
       const name = ["title", "text"].map((key) => outline.getAttribute(key)?.trim()).find(Boolean) || url;

@@ -1062,6 +1062,8 @@ const SLOW_PICKS = 12;
 
 const chosenTopics = () => TOPICS.filter((row) => row.chosen).map((row) => row.topic.id);
 const pickedFeeds = () => [...FEEDS, ...OWN].filter((row) => row.box.checked);
+// A row Next posts: checked, and not added already.
+const isPick = (row) => row.box.checked && !row.box.disabled;
 
 function storedTopics() {
   try {
@@ -1155,9 +1157,10 @@ let MAX_SOURCES = Infinity;
 // newsletters left out, and those this page added since it read them.
 function heldCount() {
   const held = (heldList ?? []).filter((source) => source.type === "rss" && source.review !== "declined");
-  const urls = new Set(held.map((source) => source.url));
+  const urls = new Set(held.map((source) => addressKey(source.url)));
   const added = [...FEEDS, ...OWN].filter((row) =>
-    row.state === "added" && !urls.has(row.entry.url) && !held.some((source) => source.name === row.entry.name));
+    row.state === "added" && !urls.has(addressKey(row.entry.url))
+      && !held.some((source) => source.name === row.entry.name));
   return held.length + added.length;
 }
 
@@ -1419,33 +1422,44 @@ async function addOwnFeed() {
   }
 }
 
+// `name`, or with the first number that makes it none of `taken`, which it then joins: names are
+// compared without case.
+function freeName(name, taken) {
+  let free = name;
+  for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${name} (${n})`;
+  taken.add(free.toLowerCase());
+  return free;
+}
+
 // Each feed of an OPML file becomes one of the reader's own, but one whose address the sources
-// table or a row of the page already has: a listed row is checked instead. No feed is fetched
-// here; Next posts them with the picks. A name a row or a held source has takes a number, since
-// a save under a held name would rewrite that source.
+// table or a row of the page already has: an unchecked listed row is checked instead, and an own
+// row is left as it is. No feed is fetched here; Next posts them with the picks. A name a row or a
+// held source has takes a number, since a save under a held name would rewrite that source.
 function addFeeds(feeds) {
   const held = heldList ?? [];
-  const rows = [...FEEDS, ...OWN];
-  const seen = new Set(held.filter((source) => source.url).map((source) => addressKey(source.url)));
-  const byAddress = new Map(rows.map((row) => [addressKey(row.entry.url), row]));
-  const names = new Set([...rows.map((row) => row.entry.name), ...held.map((source) => source.name)]
+  const seen = new Set([...held.filter((source) => source.url).map((source) => source.url),
+    ...OWN.map((row) => row.entry.url)].map(addressKey));
+  const listedRows = new Map(FEEDS.map((row) => [addressKey(row.entry.url), row]));
+  const names = new Set([...[...FEEDS, ...OWN].map((row) => row.entry.name), ...held.map((source) => source.name)]
     .map((name) => name.toLowerCase()));
+  // Addresses the cap left out: one the file names again is still not on the page.
+  const out = new Set();
   let added = 0, listed = 0, left = 0;
   for (const {name, url} of feeds) {
     const address = addressKey(url);
-    const row = byAddress.get(address);
-    if (seen.has(address) || row?.box.checked) {
+    const row = listedRows.get(address);
+    if (out.has(address)) {
+      left += 1;
+    } else if (seen.has(address) || row?.box.checked) {
       listed += 1;
     } else if (atCap()) {
       left += 1;
+      out.add(address);
     } else if (row) {
       row.box.checked = true;
       listed += 1;
     } else {
-      let free = name;
-      for (let n = 2; names.has(free.toLowerCase()); n++) free = `${name} (${n})`;
-      names.add(free.toLowerCase());
-      OWN.push(ownRow({name: free, url}));
+      OWN.push(ownRow({name: freeName(name, names), url}));
       added += 1;
     }
     seen.add(address);
@@ -1508,15 +1522,48 @@ $("o-own-url").addEventListener("keydown", (e) => {
 });
 $("o-own-url").addEventListener("input", () => unmark(["o-own-url"]));
 
+// The table as it is now; a read that gets no answer is worded as `post` words one.
+async function tableNow() {
+  try {
+    return await readSources(SESSION_EXPIRED);
+  } catch (err) {
+    if (err.name === "Error") throw err;
+    throw new Error(t("onboarding.unreachable", {reason: err.message}));
+  }
+}
+
+// Holds the reader's own picks against the table: one whose address it has is there already, and
+// one whose name it has takes a number, since the save would rewrite that source.
+function settleOwn(table) {
+  const addresses = new Set(table.filter((source) => source.url).map((source) => addressKey(source.url)));
+  const held = new Set(table.map((source) => source.name.toLowerCase()));
+  const names = new Set([...held, ...[...FEEDS, ...OWN].map((row) => row.entry.name.toLowerCase())]);
+  for (const row of OWN.filter(isPick)) {
+    if (addresses.has(addressKey(row.entry.url))) {
+      setState(row, "added");
+    } else if (held.has(row.entry.name.toLowerCase())) {
+      const name = freeName(row.entry.name, names);
+      row.entry.name = row.source.name = name;
+      row.label.querySelector(".name").textContent = name;
+    }
+  }
+  drawPicked();
+}
+
 // One POST /api/sources per picked feed, each body the entry as listed less its
 // topics, so the source stored is the list's own, tags and lane included; an own
 // feed's body is its name and address. A feed
 // already added is not sent again: Next after a partial failure retries only the
 // ones that failed. Every picked feed is on the page, so none is sent unseen.
+// The table is read again before any is sent: the reader's AI tool, or any other request, may
+// have added to it since the page last read it.
 async function saveSources() {
   await checking;
-  const picked = [...FEEDS, ...OWN].filter((row) => row.box.checked && !row.box.disabled);
-  if (!picked.length) return "";
+  if (![...FEEDS, ...OWN].some(isPick)) return "";
+  const table = await tableNow();
+  showHeld(table);
+  settleOwn(table);
+  const picked = [...FEEDS, ...OWN].filter(isPick);
   const added = [], failed = [];
   for (const [index, row] of picked.entries()) {
     show("busy", t("onboarding.adding", {name: row.entry.name, index: index + 1, total: picked.length}));

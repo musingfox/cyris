@@ -1256,6 +1256,11 @@ IMPORT_CHECKS = [
                 _opml('<outline text="Empty folder"/>'),
                 "settings.import_no_feeds",
             ),
+            (
+                "a-file-with-only-empty-addresses",
+                _opml(_feed("A", ""), _feed("B", "   ")),
+                "settings.import_no_feeds",
+            ),
         )
     ),
     *(
