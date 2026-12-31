@@ -9,7 +9,8 @@
 // topics on one screen, then the chosen topics' feeds on the next, and writes
 // each picked feed through POST /api/sources, the route the settings form adds
 // a source with; a feed the list lacks is checked by its address first
-// (POST /api/onboarding/feed-check) and then posted with the picks. The
+// (POST /api/onboarding/feed-check) and then posted with the picks, and the feeds
+// of an OPML file (opml.js) are posted with them too, unchecked until then. The
 // votes step, which the hosted edition leaves off (ADR-0097), deals cards from
 // those feeds (POST /api/onboarding/cards) and writes the marked ones as votes
 // (POST /api/onboarding/votes).
@@ -22,6 +23,7 @@ import { t } from "./i18n.js";
 import { agentImport, readSources } from "./onboarding_agent.js";
 import { LATER, hostedFirstIssue } from "./onboarding_first_issue.js";
 import { saveLanes, sourceRow } from "./onboarding_lanes.js";
+import { addressKey, readFeeds } from "./opml.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -1330,6 +1332,8 @@ function renderFeeds(data) {
   $("o-topics").append(...TOPICS.map((row) => row.tile));
   drawFeeds();
   $("o-feeds-loading").remove();
+  // Only now are the cap and the listed feeds known, which an import is planned against.
+  $("o-own-import").disabled = false;
 }
 
 // The reader's own feeds, under the list's: none until one is added.
@@ -1363,6 +1367,13 @@ function ownRow({name, url}) {
   return row;
 }
 
+// The two ways to add a feed of one's own are shut while either is out, so Next waits for one
+// promise, and neither plans against rows the other is still adding.
+function lockOwn(on) {
+  $("o-own-add").disabled = on;
+  $("o-own-import").disabled = on || !FEEDS.length;
+}
+
 // Checks the address, then lists the feed under Your feeds. A feed already
 // listed is not added twice: a row of the list is checked instead, under its
 // topic or with the picks kept outside them.
@@ -1380,7 +1391,7 @@ async function addOwnFeed() {
     return;
   }
   const rows = [...FEEDS, ...OWN];
-  $("o-own-add").disabled = true;
+  lockOwn(true);
   showOwn("busy", t("onboarding.checking_url", {url}));
   try {
     const data = await post("/api/onboarding/feed-check", {
@@ -1404,15 +1415,92 @@ async function addOwnFeed() {
     mark(["o-own-url"]);
     showOwn("err", err.message);
   } finally {
-    $("o-own-add").disabled = false;
+    lockOwn(false);
   }
 }
 
-// Next waits for a check still out, so the feed it adds is among the picks it saves.
+// Each feed of an OPML file becomes one of the reader's own, but one whose address the sources
+// table or a row of the page already has: a listed row is checked instead. No feed is fetched
+// here; Next posts them with the picks. A name a row or a held source has takes a number, since
+// a save under a held name would rewrite that source.
+function addFeeds(feeds) {
+  const held = heldList ?? [];
+  const rows = [...FEEDS, ...OWN];
+  const seen = new Set(held.filter((source) => source.url).map((source) => addressKey(source.url)));
+  const byAddress = new Map(rows.map((row) => [addressKey(row.entry.url), row]));
+  const names = new Set([...rows.map((row) => row.entry.name), ...held.map((source) => source.name)]
+    .map((name) => name.toLowerCase()));
+  let added = 0, listed = 0, left = 0;
+  for (const {name, url} of feeds) {
+    const address = addressKey(url);
+    const row = byAddress.get(address);
+    if (seen.has(address) || row?.box.checked) {
+      listed += 1;
+    } else if (atCap()) {
+      left += 1;
+    } else if (row) {
+      row.box.checked = true;
+      listed += 1;
+    } else {
+      let free = name;
+      for (let n = 2; names.has(free.toLowerCase()); n++) free = `${name} (${n})`;
+      names.add(free.toLowerCase());
+      OWN.push(ownRow({name: free, url}));
+      added += 1;
+    }
+    seen.add(address);
+  }
+  drawFeeds();
+  drawOwn();
+  const lines = [t("onboarding.import_added", {count: added})];
+  if (listed) lines.push(t("onboarding.import_listed", {count: listed}));
+  if (left) lines.push(t("onboarding.import_left_out", {count: left, max: MAX_SOURCES}));
+  showOwn("ok", lines.join("\n"));
+}
+
+async function importOpml(file) {
+  unmark(["o-own-url"]);
+  lockOwn(true);
+  showOwn("busy", t("settings.import_reading"));
+  // A disabled button drops its focus to the body.
+  $("o-own-result").focus();
+  try {
+    const feeds = await readFeeds(file);
+    if (!feeds?.length) {
+      showOwn("err", feeds ? t("settings.import_no_feeds") : t("settings.import_not_xml"));
+      return;
+    }
+    // A hosted page whose first read of the table failed reads it now: without it, a feed could
+    // be saved under a held source's name and overwrite it.
+    if (AGENT && !heldList) {
+      try {
+        showHeld(await readSources(SESSION_EXPIRED));
+      } catch (err) {
+        showOwn("err", err === SESSION_EXPIRED ? err.message
+          : t("settings.load_sources_failed", {error: String(err)}));
+        return;
+      }
+    }
+    addFeeds(feeds);
+  } finally {
+    lockOwn(false);
+    if (document.activeElement === $("o-own-result")) $("o-own-import").focus();
+  }
+}
+
+// Next waits for a check or a file still out, so what it adds is among the picks it saves.
 let checking = Promise.resolve();
 function startCheck() {
   checking = addOwnFeed();
 }
+
+$("o-own-import").addEventListener("click", () => $("o-own-file").click());
+$("o-own-file").addEventListener("change", () => {
+  const [file] = $("o-own-file").files;
+  // The same file picked again is a change again.
+  $("o-own-file").value = "";
+  if (file) checking = importOpml(file);
+});
 
 $("o-own-add").addEventListener("click", startCheck);
 $("o-own-url").addEventListener("keydown", (e) => {
