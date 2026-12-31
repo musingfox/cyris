@@ -6,6 +6,10 @@ decision-makers: "the owner"
 
 # The hosted wizard drops its votes step, offers the reader's AI tool first, and its wait offers a tour
 
+> Superseded in part by [ADR-0127](0127-the-hosted-ways-screen-offers-an-opml-import-as-a-third-way.md)
+> (2026-12-31). The sources step now has three ways, not two, the third importing an OPML file. Their
+> order, the AI tool first, and the rest of this record still stand.
+
 ## Context and Problem Statement
 
 The hosted wizard is basics, sources, votes and first issue

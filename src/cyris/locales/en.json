@@ -587,6 +587,8 @@
   "onboarding.wait_tour": "See how it works",
   "onboarding.way_agent": "Discover from my AI tool",
   "onboarding.way_agent_help": "It suggests sources from what it knows about you, and you choose which to add.",
+  "onboarding.way_import": "Import from another reader",
+  "onboarding.way_import_help": "Upload the OPML file your RSS reader exports.",
   "onboarding.way_self": "Pick them myself",
   "onboarding.way_self_help": "Choose topics from Cyris's list, then check the sources you want.",
   "onboarding.ways_lede": "Choose how to find the sources Cyris reads for you.",

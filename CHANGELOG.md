@@ -7,6 +7,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- On a hosted deployment, the setup wizard's sources step has a third way to start, `Import from another
+  reader`, beside the AI tool's and the list's: it opens the file picker, and the OPML file your RSS
+  reader exports joins your picks on the feeds screen.
 - The setup wizard's sources step has `Import OPML` beside the field for your own feed: pick the file
   another RSS reader exports and its feeds join your picks, folders flattened, for `Next` to add. A
   feed already listed is not added twice, a name already in use gets ` (2)`, and where the deployment

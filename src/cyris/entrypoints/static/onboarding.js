@@ -1337,6 +1337,7 @@ function renderFeeds(data) {
   $("o-feeds-loading").remove();
   // Only now are the cap and the listed feeds known, which an import is planned against.
   $("o-own-import").disabled = false;
+  if (AGENT) $("o-way-import").hidden = false;
 }
 
 // The reader's own feeds, under the list's: none until one is added.
@@ -1375,6 +1376,8 @@ function ownRow({name, url}) {
 function lockOwn(on) {
   $("o-own-add").disabled = on;
   $("o-own-import").disabled = on || !FEEDS.length;
+  // The hosted ways' third way imports too.
+  if (AGENT) $("o-way-import").disabled = on;
 }
 
 // Checks the address, then lists the feed under Your feeds. A feed already
@@ -1513,7 +1516,14 @@ $("o-own-file").addEventListener("change", () => {
   const [file] = $("o-own-file").files;
   // The same file picked again is a change again.
   $("o-own-file").value = "";
-  if (file) checking = importOpml(file);
+  if (!file) return;
+  // Picked from the hosted ways: the import runs on the feeds screen, drawn before it takes
+  // the focus.
+  if (onWays()) {
+    location.hash = FEEDS_SCREEN;
+    route();
+  }
+  checking = importOpml(file);
 });
 
 $("o-own-add").addEventListener("click", startCheck);
@@ -2380,6 +2390,8 @@ if (AGENT) {
   };
   $("o-way-self").addEventListener("click", pickMyself);
   $("o-way-agent").addEventListener("click", () => { location.hash = IMPORT_DIALOGS[0]; });
+  // The picker opens in the press itself: a browser refuses it any later.
+  $("o-way-import").addEventListener("click", () => $("o-own-file").click());
   $("o-wait-agent").addEventListener("click", () => { location.hash = `${underDialog()}/agent`; });
   // A first issue with no source to make it from goes back to the sources step as it stands.
   $("o-more-back").addEventListener("click", () => {

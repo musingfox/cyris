@@ -114,6 +114,7 @@ KINDS = (
     "hosted-first-issue",
     "hosted-first-issue-no-inbox",
     "hosted-zh",
+    "hosted-zh-largest",
     "hosted-table",
     "hosted-zh-table",
     "hosted-cap",
@@ -210,6 +211,7 @@ FIXTURE_VALUES = {
     "hosted-zh": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
     "hosted-zh-table": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
     "hosted-zh-cap": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
+    "hosted-zh-largest": PROBE_VALUES | {"digest.output_language": "zh-Hant"},
 }
 # The LLM key the probe's environment holds, and the ones it clears, so which
 # provider the model step offers does not depend on the reviewer's own shell.
@@ -803,7 +805,8 @@ def build_fixture(kind: str) -> Fixture:
     `zh-hant` is `empty` storing zh-Hant, the one language here with a UI catalog
     of its own, so its page is worded in Chinese. The `hosted` ones serve the hosted Worker's
     wizard with its import from an AI tool (`add_hosted_routes`), over an empty table:
-    `hosted-largest` at the largest type size, `hosted-held` with an MCP token that manages
+    `hosted-largest` at the largest type size (`hosted-zh-largest` the zh-Hant one),
+    `hosted-held` with an MCP token that manages
     sources and `hosted-read-only` with one that does not, `hosted-has-pick` with the first of
     `PICKS` in the table, `hosted-first-issue` as `first-issue`, `hosted-refused` as it with every
     run refused, `hosted-first-issue-no-inbox` as it with `GET /api/inbox` failing, and `hosted-zh`
@@ -1368,6 +1371,7 @@ const tokenRead = async () => {
   await sleep(100);
 };
 const tool = (index) => $$("#o-agent-tools button")[index].click();
+const importWayShown = () => waitFor(() => visible($("#o-way-import")), "the import way");
 // An import left pending on the ways, which a tab keeps beside the baseline.
 const PENDING = "cyris-onboarding-agent-pending";
 const pendingShown = () => visible($("#o-pending"));
@@ -5998,24 +6002,6 @@ window.fetch = (input, init) => realFetch(input, {...init, redirect: "follow"});
 ]
 _CHECKS += [
     Check(
-        id="hosted-sources-opens-on-two-equal-ways",
-        fixture="hosted",
-        path=f"{PAGE}#sources",
-        act="await loaded(); await feedsDrawn();",
-        script="""
-            const ways = $$("#o-ways .way").filter(visible).map((el) => el.getBoundingClientRect());
-            expect(ways.length === 2, `ways: ${ways.length}`);
-            expect(ways[0].width === ways[1].width && ways[0].height === ways[1].height
-              && ways[0].top === ways[1].top, "the two differ in size or place");
-            expect(!topicsScreen() && !feedsScreen(), "the list shows too");
-            expect(!visible($("#o-next")) && visible($("#o-skip")), "Next shows or Skip does not");
-            press("o-skip");
-            await onStep("first-issue");
-        """,
-        sabotage="""$("#o-way-agent").style.padding = "40px";
-            $("#o-way-self").style.alignSelf = "start";""",
-    ),
-    Check(
         id="hosted-three-steps",
         fixture="hosted",
         path=FIRST,
@@ -6041,14 +6027,15 @@ _CHECKS += [
         id="agent-way-first",
         fixture="hosted",
         path=f"{PAGE}#sources",
-        act="await loaded(); await feedsDrawn();",
+        act="await loaded(); await feedsDrawn(); await importWayShown();",
         script=f"""
             const ways = $$("#o-ways .way").filter(visible);
-            expect(same(ways.map((el) => el.id), ["o-way-agent", "o-way-self"]),
+            expect(same(ways.map((el) => el.id), ["o-way-agent", "o-way-self", "o-way-import"]),
               `ways: ${{ways.map((el) => el.id)}}`);
-            const [agent, self] = ways.map((el) => el.getBoundingClientRect());
-            expect(agent.top < self.top || (agent.top === self.top && agent.left < self.left),
-              "the AI tool is not drawn first");
+            const drawn = ways.map((el) => el.getBoundingClientRect());
+            expect(drawn.slice(1).every((box, i) => drawn[i].top < box.top
+              || (drawn[i].top === box.top && drawn[i].left < box.left)),
+              "the ways are not drawn in order, the AI tool first");
             const name = ways[0].querySelector(".name").textContent;
             expect(name === {json.dumps(_EN("onboarding.way_agent"))}, name);
         """,
@@ -9051,6 +9038,280 @@ _CHECKS += [
     largest_twin(check, "fits-largest-waiting-page-375", "hosted-first-issue-largest")
     for check in _CHECKS
     if check.id == "fits-waiting-page-375"
+]
+
+
+# The hosted ways' third way: an OPML file picked from the ways, imported on the feeds screen.
+def _three_ways(language: str) -> str:
+    """The ways in the decided order, worded in `language`, of one size and one look."""
+    t = translator(language)
+    words = [
+        [t(f"onboarding.way_{way}"), t(f"onboarding.way_{way}_help")]
+        for way in ("agent", "self", "import")
+    ]
+    return f"""
+        const ways = $$("#o-ways .way").filter(visible);
+        const words = ways.map((el) => [$(".name", el).textContent, $(".small", el).textContent]);
+        expect(same(words, {json.dumps(words)}), `ways: ${{words.join(" | ")}}`);
+        const sizes = new Set(ways.map((el) => [el.offsetWidth, el.offsetHeight].join("x")));
+        expect(sizes.size === 1, `sizes: ${{[...sizes]}}`);
+        const parts = (el) => [el, $(".name", el), $(".small", el)];
+        const looks = new Set(ways.map((el) => parts(el).map((part) => {{
+          const s = getComputedStyle(part);
+          return [s.padding, s.border, s.borderRadius, s.backgroundColor, s.color, s.fontSize,
+            s.fontWeight, s.opacity].join();
+        }}).join()));
+        expect(looks.size === 1, "the ways differ in look");
+    """
+
+
+_CHECKS += [
+    Check(
+        id="hosted-sources-opens-on-three-equal-ways" + suffix,
+        fixture=fixture,
+        path=f"{PAGE}#sources",
+        act="await loaded(); await feedsDrawn(); await importWayShown();",
+        script=_three_ways(language)
+        + """
+            expect(!topicsScreen() && !feedsScreen(), "the list shows too");
+            expect(!visible($("#o-next")) && visible($("#o-skip")), "Next shows or Skip does not");
+            press("o-skip");
+            await onStep("first-issue");
+        """,
+        sabotage="""$("#o-way-import").style.padding = "40px";""",
+    )
+    for language, suffix, fixture in (("en", "", "hosted"), ("zh-Hant", "-zh", "hosted-zh"))
+]
+
+# Every file input pressed: which, and whether the browser would still open its picker.
+PICKERS = """
+window.__pickers = [];
+const press = HTMLInputElement.prototype.click;
+HTMLInputElement.prototype.click = function () {
+  if (this.type !== "file") return press.call(this);
+  window.__pickers.push([this.id, navigator.userActivation.isActive]);
+};
+"""
+_PRESS_IMPORT_WAY = ({"press": "#o-way-import", "pointer": "mouse"}, {"release": True})
+_WAYS_UP = "await loaded(); await feedsDrawn(); await importWayShown();"
+_PICKED_FILE = _opml(*(_outline(url, title=name) for name, url in _NEW[:2]))
+_PICK_FROM_WAYS = f"""
+    {_WAYS_UP}
+    press("o-way-import");
+    chooseText({json.dumps(_PICKED_FILE)});
+    await waitFor(ownSettled, "the import");
+"""
+
+_CHECKS += [
+    Check(
+        id="import-way-opens-the-picker-in-its-own-press",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload=PICKERS,
+        act=_WAYS_UP,
+        gestures=_PRESS_IMPORT_WAY,
+        script="""
+            expect(same(window.__pickers, [["o-own-file", true]]),
+              `pickers: ${JSON.stringify(window.__pickers)}`);
+            expect(location.hash === "#sources" && waysShown(), "the ways went before a file did");
+        """,
+        sabotage="""const way = $("#o-way-import"); way.replaceWith(way.cloneNode(true));""",
+    ),
+    Check(
+        id="import-way-cancelled-leaves-the-ways",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload=PICKERS,
+        act=_WAYS_UP,
+        gestures=_PRESS_IMPORT_WAY,
+        script="""
+            $("#o-own-file").dispatchEvent(new Event("cancel", {bubbles: true}));
+            await sleep(100);
+            expect(window.__pickers.length === 1, "no picker was opened");
+            expect(location.hash === "#sources" && waysShown(), `at ${location.hash}`);
+            expect(!feedsScreen() && !ownRows().length && !visible(ownNotice()), "it changed");
+        """,
+        sabotage_preload="""document.addEventListener("click", (event) => {
+          if (event.target.closest("#o-way-import")) location.hash = "sources/feeds";
+        }, true);""",
+    ),
+]
+_CHECKS += [
+    Check(
+        id="import-way-imports-on-the-feeds-screen" + suffix,
+        fixture=fixture,
+        path=f"{PAGE}#sources",
+        act=_PICK_FROM_WAYS
+        + """
+            ctx.landed = [location.hash, feedsScreen(), waysShown(), document.activeElement.id];
+        """,
+        gestures=_NEXT,
+        script=f"""
+            expect(same(ctx.landed, ["#sources/feeds", true, false, "o-own-import"]),
+              `landed: ${{ctx.landed}}`);
+            await waitFor(() => location.hash === "#sources/confirm", "Next", 8000);
+            const names = ownNames();
+            const wanted = {json.dumps([name for name, _ in _NEW[:2]])};
+            expect(same(names, wanted), `own feeds: ${{names}}`);
+            const text = ownNotice().textContent;
+            expect(text === {json.dumps(_notice(language, 2))}, `notice: ${{text}}`);
+        """,
+        # The screen is left to the hash's own event, too late for the notice to take the focus.
+        sabotage_preload="""document.addEventListener("change", (event) => {
+          if (event.target.id === "o-own-file") location.hash = "sources/feeds";
+        }, true);""",
+        receipt=_bodies_posted(*(_own(*feed) for feed in _NEW[:2])),
+    )
+    for language, suffix, fixture in (("en", "", "hosted"), ("zh-Hant", "-zh", "hosted-zh"))
+]
+_CHECKS += [
+    Check(
+        id="import-way-leaves-a-pending-import-waiting",
+        fixture="hosted-held",
+        path=f"{PAGE}#sources",
+        act=f"""
+            await leftAsking();
+            await importWayShown();
+            press("o-way-import");
+            chooseText({json.dumps(_PICKED_FILE)});
+            await waitFor(ownSettled, "the import");
+        """,
+        gestures=_NEXT,
+        script="""
+            await waitFor(() => location.hash === "#sources/confirm", "Next", 8000);
+            location.hash = "sources";
+            await waitFor(waysShown, "the ways");
+            // The ways' watch reads the table, which now holds the file's feeds.
+            comeBack();
+            await sleep(500);
+            expect(location.hash === "#sources" && !dialogOpen(), "the file's feeds reopened it");
+            expect(pendingShown() && !visible($("#o-way-agent")) && visible($("#o-way-self"))
+              && visible($("#o-way-import")), "the ways do not show the import under way");
+        """,
+        sabotage_preload="""document.addEventListener("click", (event) => {
+          if (event.target.closest("#o-way-import"))
+            document.getElementById("o-pending-cancel").click();
+        }, true);""",
+        receipt=_bodies_posted(*(_own(*feed) for feed in _NEW[:2])),
+    ),
+    Check(
+        id="import-way-is-not-offered-without-a-list",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload=answer_feeds("data.feeds = [];"),
+        act="""await loaded(); await waitFor(() => !$("#o-feeds-loading"), "the empty list");""",
+        script="""
+            expect(waysShown() && visible($("#o-way-self")), "the ways are not up");
+            expect(!visible($("#o-way-import")), "the import is offered with no list");
+        """,
+        sabotage="""$("#o-way-import").hidden = false;""",
+    ),
+    Check(
+        id="import-way-is-not-offered-when-the-list-fails",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload="""{
+const realFetch = window.fetch;
+window.fetch = (input, init) => String(input).endsWith("/api/onboarding/feeds")
+  ? Promise.resolve(new Response("{}", {status: 500}))
+  : realFetch(input, init);
+}""",
+        act="""
+            await loaded();
+            await waitFor(() => $("#o-feeds-loading")?.textContent.includes("500"), "the failure");
+        """,
+        script="""
+            expect(waysShown() && visible($("#o-way-self")), "the ways are not up");
+            expect(!visible($("#o-way-import")), "the import is offered with no list");
+        """,
+        sabotage="""$("#o-way-import").hidden = false;""",
+    ),
+    Check(
+        id="import-way-waits-for-a-check-or-a-file-still-out",
+        fixture="hosted",
+        path=f"{PAGE}#sources",
+        preload=SLOW_FILE
+        + """{
+const realFetch = window.fetch;
+window.fetch = (input, init) => String(input).endsWith("/feed-check")
+  ? new Promise((done) => setTimeout(done, 1500)).then(() => realFetch(input, init))
+  : realFetch(input, init);
+}""",
+        act=f"""
+            {_WAYS_UP}
+            const way = $("#o-way-import");
+            const backToWays = async () => {{
+              press("o-back");
+              await waitFor(topicsScreen, "the topics");
+              press("o-back");
+              await waitFor(waysShown, "the ways");
+            }};
+            ctx.seen = [way.disabled];
+            press("o-way-self");
+            await waitFor(topicsScreen, "the topics");
+            await toFeeds();
+            $("#o-own-url").value = {json.dumps(OWN_FEED)};
+            press("o-own-add");
+            await backToWays();
+            ctx.seen.push(way.disabled);
+            // Not `ownSettled`: the notice is on the screen left behind.
+            const done = () => ownNotice().getAttribute("aria-busy") !== "true";
+            await waitFor(done, "the check", 8000);
+            ctx.seen.push(way.disabled);
+            press("o-way-import");
+            chooseText({json.dumps(_PICKED_FILE)});
+            await backToWays();
+            ctx.seen.push(way.disabled, getComputedStyle(way).opacity);
+            await waitFor(done, "the import", 8000);
+            ctx.seen.push(way.disabled);
+        """,
+        script="""
+            expect(same(ctx.seen, [false, true, false, true, "0.4", false]), `seen: ${ctx.seen}`);
+        """,
+        sabotage_preload="""new MutationObserver(() =>
+          document.getElementById("o-way-import")?.removeAttribute("disabled"))
+          .observe(document, {subtree: true, childList: true, attributes: true});""",
+    ),
+    Check(
+        id="a-local-feeds-step-has-no-import-way",
+        fixture="empty",
+        path=f"{PAGE}#sources",
+        act="await loaded(); await feedsDrawn();",
+        script="""
+            expect(!$("#o-way-import") && !$(".way"), "a way shows on a local install");
+        """,
+        sabotage="""document.body.insertAdjacentHTML("beforeend",
+            '<button id="o-way-import" type="button"></button>');""",
+    ),
+]
+
+# The ways with all three up, on a phone.
+_FITS_WAYS = [
+    Check(
+        id="fits-ways-375" + suffix,
+        fixture=fixture,
+        path=f"{PAGE}#sources",
+        width=375,
+        act="await loaded(); await feedsDrawn(); await importWayShown();",
+        script="""
+            const ways = $$("#o-ways .way").filter(visible);
+            expect(ways.length === 3, `ways: ${ways.length}`);
+            const wide = overflow("the ways");
+            expect(!wide, wide);
+            const spilt = ways.filter((el) => el.scrollWidth > el.clientWidth
+              || el.scrollHeight > el.clientHeight);
+            expect(!spilt.length, `spilt: ${spilt.map((el) => el.id)}`);
+            const sizes = new Set(ways.map((el) => [el.offsetWidth, el.offsetHeight].join("x")));
+            expect(sizes.size === 1, `sizes: ${[...sizes]}`);
+        """,
+        sabotage="""$("#o-way-import").style.width = "600px";""",
+    )
+    for suffix, fixture in (("", "hosted"), ("-zh", "hosted-zh"))
+]
+_CHECKS += _FITS_WAYS
+_CHECKS += [
+    largest_twin(check, check.id.replace("fits-", "fits-largest-"), f"{check.fixture}-largest")
+    for check in _FITS_WAYS
 ]
 
 CHECKS = _CHECKS
