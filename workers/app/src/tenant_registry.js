@@ -1598,8 +1598,11 @@ export class TenantRegistry extends DurableObject {
   }
 
   // `tenant`'s members, for one issue's mail: `on`, each `{email, unsubscribe_token}` of a member whose
-  // issue mail is on, in address order, and `off`, how many have turned it off.
+  // issue mail is on, in address order, and `off`, how many have turned it off. Nobody, with
+  // `deletionPending`, while the tenant's deletion is: a run under way when its reader confirmed the
+  // deletion still makes its issue, which the reader was told would not come (ADR-0061).
   async issueMailReaders(tenant) {
+    if (this.tenant(tenant)?.status === PENDING_DELETION) return { on: [], off: 0, deletionPending: true };
     const rows = this.ctx.storage.sql
       .exec("SELECT email, issue_mail_off_at FROM members WHERE tenant_id = ? ORDER BY email", tenant)
       .toArray();

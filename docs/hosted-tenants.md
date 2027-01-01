@@ -930,7 +930,7 @@ prints nothing
 about the run's LLM: no tokens, calls or cost, and no pointer to a provider or key. Each issue
 leaves one `issue mail` line in the Worker's logs with the tenant, the issue, the outcome (`sent`,
 `failed` with the error's code, or `skipped` with `no_mail_body`, `no_reader`, `no_reader_host`,
-`no_sender`, `reader_off` or `already_mailed`), the
+`no_sender`, `reader_off`, `deletion_pending` or `already_mailed`), the
 milliseconds to read the stored mail and to send each message, and the mail's size in bytes. It
 names no address, no token and no unsubscribe URL.
 
@@ -1229,7 +1229,7 @@ Each registered tenant has one entry, `tenant` and `status`, and the record of i
 `ended_at`, all null for a tenant that was never mailed. "Latest" is the issue's date and then its
 place in the day (morning before evening), not the time of its claim. It holds no address and is
 recorded in the audit log like `spend`. An issue not mailed for want of a sender, a mail body or a
-reader (`no_sender`, `no_reader_host`, `no_mail_body`, `no_reader`, `reader_off`) leaves no record, so the entry may not be the
+reader (`no_sender`, `no_reader_host`, `no_mail_body`, `no_reader`, `reader_off`, `deletion_pending`) leaves no record, so the entry may not be the
 latest issue published. Why the record exists:
 [ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md).
 
