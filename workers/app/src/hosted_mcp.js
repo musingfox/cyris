@@ -27,7 +27,7 @@
 // writes nothing, and a record that fails changes nothing the caller sees. search_articles reads the
 // tenant's published issues, `stored_articles` for the published dates of what it answers, and the
 // schedule, and writes nothing. add_sources and remove_sources are the other writes, to the tenant's
-// `sources` and no other table, and they fetch nothing. get_digest takes one optional time, `at`,
+// `sources` and no other table, and the one fetch is add_sources's check of a new feed. get_digest takes one optional time, `at`,
 // and reads the newest issue saved at or before it, now when it is left out; an issue is named by a
 // date and a time, never a period, and every answer opens with a block of the instant it is as of,
 // the issue and its link, the tenant's schedule and the next issue, and nothing else of the registry
