@@ -30,7 +30,7 @@ import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json";
 import { accessKeys } from "./access_keys.js";
 import { alertOperator, failureAlert, mailAlertThrottle, mailFailureAlert, mailTenant, waitlistAlert } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
-import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion } from "./hosted_account.js";
+import { createAccountLinks, createMailer, deletionMail, finishErase, pendingPage, settleDeletion, settleTestAccount } from "./hosted_account.js";
 import { injectFeedback } from "./hosted_feedback.js";
 import { MCP_FORWARDING_FLAG, flagOn } from "./hosted_flags.js";
 import { inboxAddress } from "./hosted_inbox.js";
@@ -574,7 +574,8 @@ const hosted = {
   // others' polls and ticks alone. A tenant whose deletion is pending is neither polled nor
   // ticked: the tick only reminds its reader as the end nears, and deletes it once it is due
   // (`settleDeletion`, ADR-0061). A deleted tenant whose object is not yet known emptied is
-  // erased again (`finishErase`). A test reader's tenant is neither polled nor ticked (ADR-0129).
+  // erased again (`finishErase`). A test reader's tenant is neither polled nor ticked; a test
+  // account past its day is deleted (`settleTestAccount`, ADR-0129).
   async scheduled() {
     const tick = { started: Date.now(), calls: 0, polls: [], queued: 0 };
     const call = (what) => {
@@ -652,7 +653,8 @@ const hosted = {
 };
 
 // Each deleted tenant whose object is not yet known emptied, its erase again; then each tenant
-// whose deletion is pending, its reminder, or its deletion once it is due.
+// whose deletion is pending, its reminder, or its deletion once it is due; then each test account
+// past its day, its expiry.
 async function settleDeletions(registry) {
   const now = new Date();
   const alerts = [];
@@ -665,10 +667,13 @@ async function settleDeletions(registry) {
     language: tenantInterfaceLanguage,
     send: accountMailer((post) => alerts.push(post)),
     reminded: (tenant) => registry.deletionReminded(tenant),
+    expireTest: (email, access) => registry.expireTestAccount(email, access),
   };
   const unerased = (await registry.tenants({ status: DELETED })).filter((row) => !row.erased_at);
   await settleEach(unerased, "unfinished erase", (row) => finishErase(row, deps));
   await settleEach(await registry.tenants({ status: PENDING_DELETION }), "pending deletion", (row) => settleDeletion(row, now, deps));
+  const expired = (await registry.expiredTestAccounts()).map((account) => ({ ...account, id: account.tenant_id ?? account.email }));
+  await settleEach(expired, "test account expiry", (row) => settleTestAccount(row, deps));
   // The alerts of reminders that were not sent; alertOperator never throws, so none fails this.
   await Promise.allSettled(alerts);
 }

@@ -1,5 +1,5 @@
 // What a test reader's tenant is left out of, and when it is deleted (ADR-0129): the cap, the hosted
-// tick and the daily check that issues came out. Through the Worker's own entry over
+// tick, the daily check that issues came out, and the expiry. Through the Worker's own entry over
 // real SQLite; only Access's certs, the feeds and the operator's webhook are a stub fetch, and the
 // run's container a stand-in. The dashboard's figures, the issue mail and the first-issue page are
 // held in their own files.
@@ -9,8 +9,9 @@ import { SignJWT, exportJWK, generateKeyPair } from "jose";
 import worker from "../src/hosted.js";
 import { OPERATOR_WEBHOOK } from "../src/hosted_alerts.js";
 import { checkIssues, ISSUE_CHECK_HOUR_UTC } from "../src/hosted_issues.js";
+import { tokenHash } from "../src/hosted_session.js";
 import { migrateTenant } from "../src/tenant_migrations.js";
-import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
+import { REGISTRY_NAME, TEST_ACCOUNT_TTL_MS, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
 const DOMAIN = "app.cyris.example";
@@ -22,7 +23,8 @@ const HOOK = "https://discord.com/api/webhooks/1/operator";
 const MADE = new Date("2026-12-02T07:00:00Z");
 const DIGEST_HOUR = new Date("2026-12-02T08:00:00Z");
 const MADE_STAMP = "2026-12-02T07:00:00+00:00";
-const MINUTE = 60 * 1000;
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
 
 let bound;
 let privateKey;
@@ -174,6 +176,91 @@ describe("the hosted tick and a test tenant", () => {
     expect(alerted).toEqual(["alpha"]);
     expect(told).toHaveLength(1);
     expect(told[0]).not.toContain(tenant);
+  });
+});
+
+describe("a test account's expiry", () => {
+  const PAST = new Date(MADE.getTime() + TEST_ACCOUNT_TTL_MS + SECOND);
+  const SHORT = new Date(MADE.getTime() + TEST_ACCOUNT_TTL_MS - MINUTE);
+
+  it("keeps a day, and deletes a signed-in test tenant past it: audit record first, then the rows and its object", async () => {
+    await reader("alpha");
+    const { email, tenant } = await testReader();
+    const object = bound.REGISTRY.getByName(REGISTRY_NAME);
+    const deleteTenant = object.deleteTenant.bind(object);
+    let recordedBefore;
+    object.deleteTenant = (id, options) => {
+      recordedBefore = object.audit(id).accesses;
+      return deleteTenant(id, options);
+    };
+
+    await tick(SHORT);
+    expect(await registry().tenant(tenant)).toMatchObject({ status: "active" });
+    expect(Object.keys(await bound.TENANT_DB.getByName(tenant).tables())).not.toEqual([]);
+
+    await tick(PAST);
+
+    expect(recordedBefore).toMatchObject([{ method: "TICK", tenant_id: tenant, path: `/hosted/tenants/${tenant}/delete` }]);
+    expect(await registry().tenant(tenant)).toMatchObject({ status: "deleted", erased_at: expect.any(String) });
+    expect(await bound.TENANT_DB.getByName(tenant).tables()).toEqual({});
+    expect(rows("members").map((row) => row.email)).toEqual(["reader@alpha.example"]);
+    expect(rows("test_accounts")).toEqual([{ email, tenant_id: tenant, created_at: MADE_STAMP }]);
+    expect(await registry().tenant("alpha")).toMatchObject({ status: "active" });
+    expect(Object.keys(await bound.TENANT_DB.getByName("alpha").tables())).not.toEqual([]);
+    expect(bound.MAIL.sent).toEqual([]);
+
+    // Done: a later tick finds it no more.
+    const audited = rows("audit_log").length;
+    await tick(new Date(PAST.getTime() + 60 * MINUTE));
+    expect(rows("audit_log")).toHaveLength(audited);
+  });
+
+  it("removes an address that never signed in, its invitation and its links, once past a day and not before", async () => {
+    await registry().inviteAddress("invited@example.com");
+    const { email } = await registry().issueTestSignIn(await tokenHash("unused"));
+    const held = () => [rows("pending_members"), rows("invites"), rows("test_accounts")].map((table) => table.map((row) => row.email));
+
+    await tick(SHORT);
+    expect(held()).toEqual([["invited@example.com", email], [email], [email]]);
+
+    await tick(PAST);
+
+    expect(held()).toEqual([["invited@example.com"], [], []]);
+    expect(bound.MAIL.sent).toEqual([]);
+  });
+
+  it("leaves a tenant with a running run for a later tick", async () => {
+    const { tenant } = await testReader();
+    vi.setSystemTime(PAST);
+    await registry().queueRun(tenant, { period: "morning", date: "2026-12-03", origin: "operator" });
+    await registry().alarm();
+
+    await tick(PAST);
+
+    expect(await registry().tenant(tenant)).toMatchObject({ status: "active" });
+    expect(Object.keys(await bound.TENANT_DB.getByName(tenant).tables())).not.toEqual([]);
+
+    await registry().runEnded(tenant, { exitCode: 0, reason: "exit", run: { id: (await registry().runs(tenant))[0].id, attempt: 1 } });
+    await tick(new Date(PAST.getTime() + 60 * MINUTE));
+
+    expect(await registry().tenant(tenant)).toMatchObject({ status: "deleted" });
+  });
+
+  it("goes on to the next account when one fails", async () => {
+    const first = await testReader();
+    vi.setSystemTime(new Date(MADE.getTime() + SECOND));
+    const second = await testReader();
+    const object = bound.REGISTRY.getByName(REGISTRY_NAME);
+    const deleteTenant = object.deleteTenant.bind(object);
+    object.deleteTenant = (id, options) => {
+      if (id === first.tenant) throw new Error("SQLITE_BUSY");
+      return deleteTenant(id, options);
+    };
+
+    await tick(new Date(PAST.getTime() + MINUTE));
+
+    expect(await registry().tenant(first.tenant)).toMatchObject({ status: "active" });
+    expect(await registry().tenant(second.tenant)).toMatchObject({ status: "deleted" });
   });
 });
 

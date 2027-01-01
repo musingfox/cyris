@@ -139,7 +139,7 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // test reader (`issueTestSignIn`, ADR-0128): `tenant_id` is null until its first sign-in makes its
 // tenant, and the row outlives that tenant's deletion. That table alone says what a test tenant or
 // address is: neither counts against the sign-up cap or in the dashboard's figures, and the tick runs
-// no test tenant (ADR-0129).
+// no test tenant and deletes it TEST_ACCOUNT_TTL_MS after it was made (ADR-0129).
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -363,6 +363,11 @@ const TENANT_ID_TRIES = 8;
 // and none of them can be a person's.
 export const TEST_ACCOUNT_DOMAIN = "test.cyris.invalid";
 
+// How long after it was made a test account is kept; the first tick past that deletes it.
+// grade A: the owner's decision of 2027-01-01, a day: far past any test's run, and short enough that
+// test tenants do not pile up (ADR-0129).
+export const TEST_ACCOUNT_TTL_MS = 24 * 60 * 60 * 1000;
+
 // A fresh tenant id, drawn from `random` alone, as crypto.getRandomValues fills a byte array (a
 // test passes its own): no address, name or time goes into it. Each byte's low five bits pick one
 // character, every character as likely as another since 256 is a multiple of 32. It matches TENANT
@@ -484,6 +489,33 @@ export class TenantRegistry extends DurableObject {
       )
       .toArray()
       .map((row) => ({ ...row }));
+  }
+
+  // The test accounts made more than TEST_ACCOUNT_TTL_MS before `now` that are still to be expired:
+  // one whose tenant is deleted is done, its row kept (ADR-0128).
+  expiredTestAccounts({ now = new Date() } = {}) {
+    const madeBefore = stamp(new Date(now.getTime() - TEST_ACCOUNT_TTL_MS));
+    return this.testAccounts().filter((account) => account.created_at < madeBefore && account.status !== DELETED);
+  }
+
+  // The tick's expiry of `email`'s test account, decided and done in one synchronous turn, as
+  // `deleteDueTenant` is. One with a tenant is deleted as `deleteTenant` does, once `access`, the
+  // tick's, is in the audit log (ADR-0056), and answers as it does. One that never signed in holds
+  // only an invitation: that, its links and its mark go, answering `{removed}`. `{refused}`, writing
+  // nothing, for an account not due and for an access the log refuses.
+  expireTestAccount(email, access, { now = new Date() } = {}) {
+    const account = this.expiredTestAccounts({ now }).find((one) => one.email === email);
+    if (!account) return { refused: `${email} is not a test account past its time` };
+    if (account.tenant_id === null) {
+      const sql = this.ctx.storage.sql;
+      sql.exec("DELETE FROM pending_members WHERE email = ?", email);
+      sql.exec("DELETE FROM invites WHERE email = ?", email);
+      sql.exec("DELETE FROM test_accounts WHERE email = ?", email);
+      return { removed: email };
+    }
+    const record = this.recordAccess(access, { now });
+    if (record.refused) return { refused: `the audit log did not record the deletion: ${record.refused}` };
+    return this.deleteTenant(account.tenant_id, { now });
   }
 
   // One tenant's row, or null when the id is not registered.
