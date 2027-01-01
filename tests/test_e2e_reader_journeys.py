@@ -24,6 +24,7 @@ FIRST_ISSUE_EDITIONS = ["local", "hosted", "hosted-browser"]
 ADDING_A_FEED_EDITIONS = ["local", "hosted"]
 DAILY_ISSUE_EDITIONS = ["hosted"]
 PRIVATE_ISSUES_EDITIONS = ["hosted"]
+ISSUE_MAIL_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -117,6 +118,15 @@ def test_private_issues(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", ISSUE_MAIL_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/issue_mail.feature",
+    "A reader who gets issues by mail is mailed the day's issue",
+)
+def test_issue_mail(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -140,6 +150,12 @@ def _(reader) -> None:
 @given("a reader whose issues come out at this hour")
 def _(reader) -> None:
     reader.choose_this_hour()
+
+
+@given("a reader who gets their issues by mail")
+def _(reader) -> None:
+    reader.choose_this_hour()
+    reader.get_issues_by_mail()
 
 
 @given("a feed with new articles among their sources")
@@ -180,6 +196,7 @@ def _(reader, other_reader, other_feed) -> dict[str, str]:
 
 
 @when("the hour comes")
+@when("their hour comes")
 def _(reader) -> None:
     reader.hour_comes()
 
@@ -202,6 +219,30 @@ def _(reader, limits, limit) -> editions.Issue:
     issue = reader.first_issue_within(limits[limit])
     assert issue.ready, issue.diagnostics
     return issue
+
+
+@then(
+    parsers.re(r"within <(?P<limit>[^>]+)> they are mailed today's issue"),
+    target_fixture="mail",
+)
+def _(reader, limits, limit) -> editions.Mail:
+    return reader.mailed_issue_within(limits[limit])
+
+
+@then("the mail shows the feed's new articles")
+def _(mail, feed) -> None:
+    for item in feed.items:
+        assert item["title"] in mail.html
+        assert item["title"] in mail.text
+
+
+@then("its link opens that issue")
+def _(reader, mail, feed) -> None:
+    path = reader.issue_link(mail)
+    # The one issue there is, so the one the mail was made from.
+    assert path in reader.issue_pages()
+    page = reader.shown_at(path)
+    assert all(item["title"] in page for item in feed.items), path
 
 
 @then("it shows the feed's new articles")
