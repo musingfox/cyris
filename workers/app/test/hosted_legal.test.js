@@ -10,7 +10,7 @@ import worker from "../src/hosted.js";
 import { AUDIT_KEPT_DAYS } from "../src/hosted_audit.js";
 import { PRIVATE_HEADERS } from "../src/hosted_pages.js";
 import BUILT from "../src/shared_settings.build.json" with { type: "json" };
-import { GOOGLE_FLOW_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
+import { CONSENT_TTL_MS, GOOGLE_FLOW_TTL_MS, RESUME_TTL_MS, SESSION_COOKIE, SESSION_TTL_MS } from "../src/hosted_session.js";
 import { namespace, registryNamespace } from "./sql_storage.js";
 
 // The hosted Worker's entry, hosted.js, over a real registry: the pages must answer before any
@@ -448,14 +448,15 @@ describe("who else receives a reader's data", () => {
     expect(LEGAL.updated >= "2026-12-17").toBe(true);
   });
 
-  it("names the Google sign-in's two cookies and their lifetime as the Worker sets them", async () => {
+  it("names the cookies of a provider's sign-in and of connecting an AI tool, and their lifetimes, as the Worker sets them", async () => {
     const html = await (await call("/privacy")).text();
     const minutes = GOOGLE_FLOW_TTL_MS / 60_000;
 
     expect(block(html, "en")).toContain(
-      `except while you continue with Google or Claude: continuing with either sets one cookie that carries that sign-in to the provider and back, and one that holds the provider&#39;s answer while you confirm which address to link, each lasting at most ${minutes} minutes`,
+      `While you continue with Google or Claude, one cookie carries that sign-in to the provider and back, and one holds the provider&#39;s answer while you confirm which address to link, each lasting at most ${minutes} minutes. While you connect an AI tool, one cookie holds the tool&#39;s request while you sign in, for at most ${RESUME_TTL_MS / 60_000} minutes, and one ties your answer to the request you were shown, for at most ${CONSENT_TTL_MS / 60_000} minutes.`,
     );
     expect(block(html, "zh-Hant")).toContain(`每個最長保留 ${minutes} 分鐘`);
+    expect(block(html, "zh-Hant")).toContain(`保存該工具的請求，最長保留 ${RESUME_TTL_MS / 60_000} 分鐘`);
   });
 
   it("names each recipient by its category, in both languages", async () => {
@@ -683,10 +684,10 @@ describe("changes and disputes", () => {
     }
   });
 
-  it("dates the pages by hosted_legal.json, and the date moved with the issue mail's text", async () => {
+  it("dates the pages by hosted_legal.json, and the date moved with the text's last change", async () => {
     const html = await (await call("/privacy")).text();
 
-    expect(LEGAL.updated).toBe("2026-12-31");
+    expect(LEGAL.updated).toBe("2027-01-02");
     expect(html).toContain(`最後更新：${LEGAL.updated}`);
     expect(html).toContain(`Last updated ${LEGAL.updated}`);
   });

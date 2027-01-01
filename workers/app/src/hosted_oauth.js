@@ -29,7 +29,7 @@ import { AUTHORIZE_PATH, STYLE } from "./hosted_login.js";
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from "./hosted_legal.js";
 import { MCP_PATH } from "./hosted_mcp.js";
 import { PRIVATE_HEADERS } from "./hosted_pages.js";
-import { clearedSessionCookie, crossSite, newToken, sameText } from "./hosted_session.js";
+import { RESUME_TTL_MS, clearedSessionCookie, crossSite, newToken, sameText } from "./hosted_session.js";
 import { CATALOGS, translator } from "./hosted_settings.js";
 import { acceptedCatalogTag } from "./hosted_settings_rules.js";
 import { tenantRegistry } from "./tenant_registry.js";
@@ -76,9 +76,7 @@ const REGISTRATION_SECONDS = 2 * GRANT_IDLE_SECONDS;
 // The cookie that holds an authorization request while its reader signs in: the request's query,
 // on this host alone, for long enough to ask for a sign-in link and open it. The mailed link names
 // only /authorize, never the query, so it carries no path or query a stranger chose.
-// grade A: a sign-in link lives SIGN_IN_TTL_MS, and the asking comes before it (ADR-0084).
 const RESUME_COOKIE = "__Host-cyris_authorize";
-export const RESUME_TTL_MS = 30 * 60 * 1000;
 // The longest value the cookie holds: the query as encodeURIComponent writes it, which turns each of
 // the query's own escapes into three characters. A client's request, its CIMD URL, callback, state,
 // PKCE challenge and resource, is a few hundred characters; a cookie holds about four thousand.

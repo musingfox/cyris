@@ -6,7 +6,7 @@ import SEED from "../src/hosted_seed.json" with { type: "json" };
 import worker from "../src/hosted.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { translator } from "../src/hosted_settings.js";
-import { FORM_TOKEN_HEADER, SESSION_COOKIE, SESSION_TTL_MS, formToken, tokenHash } from "../src/hosted_session.js";
+import { CONSENT_TTL_MS, FORM_TOKEN_HEADER, SESSION_COOKIE, SESSION_TTL_MS, formToken, tokenHash } from "../src/hosted_session.js";
 import { RESUME_MAX_CHARS, oauthServer } from "../src/hosted_oauth.js";
 import { MCP_FORWARDING_FLAG } from "../src/hosted_flags.js";
 import { FORWARDING_TOOL } from "../src/hosted_mcp_forwarding.js";
@@ -331,6 +331,8 @@ describe("a CIMD client's grant", () => {
     const { verifier, challenge } = await pkce();
     const card = await consent(session, authorizeQuery(challenge, "s-42"));
     expect(card.shown.status).toBe(200);
+    // As long as the privacy policy says (hosted_legal.js).
+    expect(card.shown.headers.get("Set-Cookie")).toContain(`Max-Age=${CONSENT_TTL_MS / 1000}`);
     expect(card.shown.headers.get("Content-Security-Policy")).toContain("form-action 'self' https://agent.example");
     expect(card.shown.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
     for (const line of [

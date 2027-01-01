@@ -40,8 +40,10 @@ import LEGAL from "./hosted_legal.json";
 import { MCP_PATH } from "./hosted_mcp.js";
 import { ARCHIVE_PAGE, PRIVATE_HEADERS } from "./hosted_pages.js";
 import {
+  CONSENT_TTL_MS,
   GOOGLE_FLOW_TTL_MS,
   INVITE_TTL_MS,
+  RESUME_TTL_MS,
   SESSION_COOKIE,
   SESSION_TTL_MS,
   SIGN_IN_TTL_MS,
@@ -149,6 +151,8 @@ function privacyBody(t) {
           cookie: SESSION_COOKIE,
           days: sessionDays,
           minutes: String(GOOGLE_FLOW_TTL_MS / 60_000),
+          toolMinutes: String(RESUME_TTL_MS / 60_000),
+          consentMinutes: String(CONSENT_TTL_MS / 60_000),
         }),
       ),
     ) +
