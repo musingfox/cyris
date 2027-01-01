@@ -10,7 +10,8 @@
 //          (`getDurableObjectStorage`): POST {binding, name, sql} answers the rows.
 //   flags  the test's own door into the local Flagship store of the binding FLAGS, through the
 //          admin API wrangler's `flagship --local` commands use: POST {key, tenantId} turns the
-//          boolean flag `key` on for that tenant alone, as the operator's dashboard rule does.
+//          boolean flag `key` on for that tenant, beside those it is on for already, as a rule of
+//          the operator's dashboard does.
 //   tick   the test's own hand on the Cron Trigger, which the local runtime never fires by itself:
 //          POST runs the Worker's scheduled() now and answers once it has ended.
 // The harness hands every fetch() the Worker and its Durable Objects make to Node's fetch, which
@@ -77,16 +78,20 @@ const store = createServer(
 // miniflare's name for the local Flagship binding's admin API (Miniflare#getFlagshipBindingAPI).
 const FLAGSHIP_ADMIN = "FlagshipBinding::admin_api";
 
+// The tenants each flag is on for.
+const on = {};
+
 const flags = createServer(
   answering(async (incoming, outgoing) => {
     const { key, tenantId } = JSON.parse(String(await bodyOf(incoming)));
     const env = await server.getWorker().getEnv();
-    const flag = await env.FLAGS[FLAGSHIP_ADMIN]().createFlag({
+    on[key] = [...(on[key] ?? []), tenantId];
+    const flag = await env.FLAGS[FLAGSHIP_ADMIN]().putFlag({
       key,
       enabled: true,
       variations: { on: true, off: false },
       default_variation: "off",
-      rules: [{ priority: 1, serve_variation: "on", conditions: [{ attribute: "tenantId", operator: "equals", value: tenantId }] }],
+      rules: on[key].map((value, i) => ({ priority: i + 1, serve_variation: "on", conditions: [{ attribute: "tenantId", operator: "equals", value }] })),
     });
     outgoing.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(flag));
   }),

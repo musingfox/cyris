@@ -20,9 +20,12 @@ NEW_ARTICLE_AGES = (1, 2, 3)
 
 
 # The editions each journey runs on (tests/e2e/editions.py).
-FIRST_ISSUE_EDITIONS = ["local", "hosted", "hosted-browser"]
+# `hosted-browser` is off: it failed in 3 of its first 5 CI runs, each time waiting on a different
+# part of the wizard, and the cause is not found (#388).
+FIRST_ISSUE_EDITIONS = ["local", "hosted"]
 ADDING_A_FEED_EDITIONS = ["local", "hosted"]
 DAILY_ISSUE_EDITIONS = ["hosted"]
+PRIVATE_ISSUES_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -35,23 +38,33 @@ def limits() -> dict[str, timedelta]:
     return editions.LIMITS
 
 
-@pytest.fixture
-def feed() -> editions.Feed:
+def _feed(host: str, called: str) -> editions.Feed:
     now = datetime.now(UTC)
     return editions.Feed(
         # The fakes' channel title, which the feed check names a feed by.
         name="e2e feed",
-        url="https://feeds.e2e.test/rss",
+        url=f"https://{host}/rss",
         items=tuple(
             {
-                "title": f"Journey article {hours}h",
-                "url": f"https://news.e2e.test/posts/journey-{hours}",
+                "title": f"{called} article {hours}h",
+                "url": f"https://news.e2e.test/posts/{called.lower()}-{hours}",
                 "content": f"The article from {hours} hours ago, short enough to be a teaser.",
                 "published_at": (now - timedelta(hours=hours)).isoformat(),
             }
             for hours in NEW_ARTICLE_AGES
         ),
     )
+
+
+@pytest.fixture
+def feed() -> editions.Feed:
+    return _feed("feeds.e2e.test", "Journey")
+
+
+@pytest.fixture
+def other_feed() -> editions.Feed:
+    """A feed whose articles no other feed holds, so an issue showing one was made from it."""
+    return _feed("other-feeds.e2e.test", "Elsewhere")
 
 
 @pytest.fixture
@@ -65,8 +78,8 @@ def page() -> editions.Page:
 
 
 @pytest.fixture
-def reader(edition, feed, page, tmp_path):
-    with edition.new_reader(tmp_path, web=[feed, page]) as reader:
+def reader(edition, feed, other_feed, page, tmp_path):
+    with edition.new_reader(tmp_path, web=[feed, other_feed, page]) as reader:
         yield reader
 
 
@@ -94,6 +107,15 @@ def test_a_page_with_no_feed(reader) -> None:
     "The issue is in the archive soon after the reader's hour",
 )
 def test_daily_issue(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", PRIVATE_ISSUES_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/private_issues.feature",
+    "A reader cannot open another reader's issue",
+)
+def test_private_issues(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
@@ -138,6 +160,27 @@ def _(reader) -> None:
     reader.start_first_issue()
 
 
+@given("two readers who each have an issue", target_fixture="other_reader")
+def _(reader, feed, other_feed, limits) -> editions.Reader:
+    other = reader.another_reader()
+    for each, theirs in ((reader, feed), (other, other_feed)):
+        each.add_feed(theirs)
+        each.start_first_issue()
+        issue = each.first_issue_within(limits["first issue limit"])
+        assert issue.ready, issue.diagnostics
+    return other
+
+
+@when("one opens the address of the other's issue", target_fixture="shown")
+def _(reader, other_reader, other_feed) -> dict[str, str]:
+    """Each page of the other's issue, every one of which shows the other its articles."""
+    theirs = other_reader.issue_pages()
+    assert theirs
+    for path, page in theirs.items():
+        assert all(item["title"] in page for item in other_feed.items), path
+    return {path: reader.shown_at(path) for path in theirs}
+
+
 @when("the hour comes")
 def _(reader) -> None:
     reader.hour_comes()
@@ -167,6 +210,14 @@ def _(reader, limits, limit) -> editions.Issue:
 def _(issue, feed) -> None:
     for item in feed.items:
         assert item["title"] in issue.page, issue.diagnostics
+
+
+@then("they see nothing of the other's issue")
+def _(shown, other_feed) -> None:
+    for path, page in shown.items():
+        for item in other_feed.items:
+            assert item["title"] not in page, path
+            assert item["url"] not in page, path
 
 
 @then("they are told the page links no feed")
