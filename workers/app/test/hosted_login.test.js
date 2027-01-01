@@ -663,8 +663,6 @@ describe("an address the operator invites with no tenant", () => {
   });
 });
 
-// Sign-up up to the operator's cap (ADR-0111). The file's registry holds three tenants, alpha, bravo
-// and charlie, none deleted, so a cap of 3 is full and one of 4 has one place.
 describe("the operator's test reader", () => {
   const SEEDED = ["alpha", "bravo", "charlie"];
   const madeTenants = async () => (await tenantRegistry(env).tenants()).map((row) => row.id).filter((id) => !SEEDED.includes(id));
@@ -672,6 +670,23 @@ describe("the operator's test reader", () => {
   const tokenOf = (link) => new URL(link).hash.slice(1);
   const columns = (table) =>
     bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec(`PRAGMA table_info(${table})`).toArray().map((row) => row.name);
+  const TENANTS_COLUMNS = [
+    "created_at",
+    "daily_run_cap",
+    "deletion_reminded_at",
+    "deletion_requested_at",
+    "deletion_due_at",
+    "digest_times",
+    "erased_at",
+    "id",
+    "max_digest_times",
+    "monthly_ai_budget_usd",
+    "status",
+    "status_before_deletion",
+    "timezone",
+    "updated_at",
+  ].sort();
+  const MEMBERS_COLUMNS = ["created_at", "email", "issue_mail_off_at", "last_sign_in_on", "tenant_id"];
   const written = () => JSON.stringify(["test_accounts", "pending_members", "invites"].map(rows));
   const ADDRESS = new RegExp(`^e2e-[a-z2-7]{12}@${TEST_ACCOUNT_DOMAIN.replaceAll(".", "\\.")}$`);
 
@@ -705,7 +720,6 @@ describe("the operator's test reader", () => {
   });
 
   it("signs in once at the link, making one tenant that test_accounts then names", async () => {
-    const before = [columns("tenants"), columns("members")];
     const { email, link } = await (await make()).json();
     expect(rows("test_accounts")).toEqual([{ email, tenant_id: null, created_at: "2026-11-20T06:00:00+00:00" }]);
 
@@ -722,7 +736,9 @@ describe("the operator's test reader", () => {
     expect(again.status).toBe(400);
     expect(cookieOf(again)).toBeUndefined();
     expect(rows("sessions").filter((row) => row.email === email)).toHaveLength(1);
-    expect([columns("tenants"), columns("members")]).toEqual(before);
+    // The mark is test_accounts alone (ADR-0128): neither table a reader's sign-in writes gained a column for it.
+    expect(columns("tenants").sort()).toEqual(TENANTS_COLUMNS);
+    expect(columns("members").sort()).toEqual(MEMBERS_COLUMNS);
   });
 
   it("takes a POST from this site or curl alone, and writes nothing for any other", async () => {
@@ -747,6 +763,8 @@ describe("the operator's test reader", () => {
   });
 });
 
+// Sign-up up to the operator's cap (ADR-0111). The file's registry holds three tenants, alpha, bravo
+// and charlie, none deleted, so a cap of 3 is full and one of 4 has one place.
 describe("sign-up up to the operator's cap", () => {
   const SEEDED = ["alpha", "bravo", "charlie"];
   const LANDING = "landing.cyris.example";

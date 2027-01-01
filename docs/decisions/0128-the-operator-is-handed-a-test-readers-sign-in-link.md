@@ -10,8 +10,9 @@ decision-makers: "the owner"
 
 A hosted reader signs in only with a mailed link
 ([ADR-0033](0033-hosted-readers-sign-in-with-a-mailed-link.md)). The operator's invitation mails the
-link and answers without it, and the registry keeps only the token's SHA-256. So neither an agent nor
-an end-to-end test, which read no mailbox, can open a session on the hosted Worker. How does one get
+link and answers without it, and the registry keeps only the token's SHA-256. So on a deployed hosted
+Worker neither an agent nor an end-to-end test, which read no mailbox, can open a session; only the
+local test harness can, where the mail binding writes each message to a file. How does one get
 a reader to test with, without giving the operator a way to sign in as a real reader, and how is such
 a reader told apart afterwards?
 
