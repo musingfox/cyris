@@ -462,6 +462,8 @@ SENT_MAIL = re.compile(
     r"Subject: (?P<subject>.*)\n\nText: (?P<text>\S+)\nHTML: (?P<html>\S+)\n"
 )
 MAIL_SECONDS = 10
+# How long a run may take to end once its issue is out.
+RUN_END_SECONDS = 60
 # What a tenant its reader's first sign-in made starts with: every starting value with the
 # operator's seed over them, less the hours and zone, which onboarding sets
 # (workers/app/src/hosted_seed.js `startSettings`).
@@ -947,6 +949,9 @@ class HostedReader:
         their invitation and sign-in, the basics, the feeds they added, the addresses refused,
         and the issue made, whether they started their first or the tick made it."""
         readers = self._readers
+        # An issue is in the archive before its run has recorded itself and ended.
+        for reader in readers:
+            reader._wait_for_its_run()
         # The objects live as long as the runtime, so they are read before it stops.
         tenants = self._rows(
             "REGISTRY", REGISTRY_NAME, "SELECT id, digest_times, timezone FROM tenants"
@@ -1013,6 +1018,12 @@ class HostedReader:
             if r._new()
             for kind in ("scoring", "filter")
         ]
+
+    def _wait_for_its_run(self) -> None:
+        deadline = time.monotonic() + RUN_END_SECONDS
+        while (self._get(FIRST_ISSUE)["queue"] or {}).get("live"):
+            assert time.monotonic() < deadline, f"the run has not ended{self._log()}"
+            time.sleep(POLL_SECONDS)
 
     def _assert_what_its_object_holds(self) -> None:
         """This reader's own tenant, and the invitation mailed to them."""
