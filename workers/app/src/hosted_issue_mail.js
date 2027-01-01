@@ -97,7 +97,8 @@ export async function receivesIssueMail(env, tenant) {
 
 // Mails `tenant`'s issue `{ date, period }`, a run the registry recorded as done, to each of its
 // members, one message an address. Answers what it logs, `{ outcome, ... }`: `sent`, `skipped`
-// with why (`no_sender`, `no_reader_host`, `no_mail_body`, `no_reader`, `reader_off`, `already_mailed`), or `failed` with each
+// with why (`no_sender`, `no_reader_host`, `no_mail_body`, `no_reader`, `reader_off`,
+// `deletion_pending`, `already_mailed`), or `failed` with each
 // send's error code. Nothing for a tenant the flag is not on for. The claim comes after the mail
 // and a reader are found and before the first send, so the skips before it, `reader_off` included,
 // leave no record. `reader_off` is every member having turned the mail off.
@@ -125,7 +126,8 @@ export async function sendIssueMail(env, tenant, { date, period }, { now = Date.
     const read_ms = now() - readAt;
     if (!mail) return report({ outcome: "skipped", reason: "no_mail_body", read_ms });
     const registry = tenantRegistry(env);
-    const { on: readers, off } = await registry.issueMailReaders(tenant);
+    const { on: readers, off, deletionPending } = await registry.issueMailReaders(tenant);
+    if (deletionPending) return report({ outcome: "skipped", reason: "deletion_pending", read_ms });
     if (!readers.length) return report({ outcome: "skipped", reason: off ? "reader_off" : "no_reader", read_ms });
     const issue = { date, period };
     if (!(await registry.claimIssueMail(tenant, issue))) {

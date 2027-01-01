@@ -143,6 +143,17 @@ describe("a reader turns the hosted issue mail off from the mail itself", () => 
     expect(sqlOf().exec("SELECT count(*) AS n FROM issue_mails WHERE date = ?", ISSUES[1].date).one().n).toBe(0);
   });
 
+  it("mails no issue of a run that ends after its reader confirmed their deletion, until they cancel", async () => {
+    await registry().issueAccountLink("alpha", ANA, "delete", "h-delete");
+    await registry().redeemAccountLink("h-delete", "delete");
+
+    expect(await sendIssueMail(env, "alpha", ISSUES[0])).toMatchObject({ outcome: "skipped", reason: "deletion_pending" });
+    expect(mail.sent).toEqual([]);
+
+    await registry().cancelDeletion("alpha");
+    expect(await sendIssueMail(env, "alpha", ISSUES[0])).toMatchObject({ outcome: "sent" });
+  });
+
   it("still sends the next issue to a member whose mail is on while another's is off", async () => {
     sqlOf().exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", "cy@example.com", "alpha", "2026-12-01T00:00:00+00:00");
     await sendIssueMail(env, "alpha", ISSUES[0]);

@@ -37,6 +37,7 @@ AI_TOOL_SOURCE_EDITIONS = ["hosted"]
 VOTING_EDITIONS = ["hosted"]
 SIGNING_IN_EDITIONS = ["hosted"]
 CHANGING_FEEDS_EDITIONS = ["hosted"]
+DELETING_AN_ACCOUNT_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -200,6 +201,15 @@ def test_adding_a_source_from_an_ai_tool(reader) -> None:
     "A vote stays on its story and leaves the issue as it was",
 )
 def test_voting_on_a_story(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", DELETING_AN_ACCOUNT_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/deleting_an_account.feature",
+    "A reader's account is paused, then gone",
+)
+def test_deleting_an_account(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
@@ -390,6 +400,26 @@ def _(reader) -> tuple[editions.Told, editions.Told]:
     return reader.someone_new_asks_for_a_link(), reader.ask_for_a_link()
 
 
+@when("one deletes their account with the link they are mailed", target_fixture="signed_out_of")
+def _(reader) -> str:
+    """The address of their issue, which was open to them until then."""
+    path = min(reader.issue_pages(), key=len)
+    reader.delete_account()
+    return path
+
+
+@when("that day comes")
+def _(reader) -> None:
+    reader.deletion_day_comes()
+
+
+@when("they and the other reader each ask for a sign-in link")
+def _(reader, other_reader) -> None:
+    # The deleted one first: a mail to them would be out by the time the other's is.
+    reader.ask_for_a_link_in_vain()
+    other_reader.ask_for_a_link()
+
+
 @when("they vote a story down", target_fixture="voted_on")
 def _(reader, feed) -> tuple[str, str]:
     """The issue's address, and its page before the vote."""
@@ -559,6 +589,43 @@ def _(next_issue, removed_feed) -> None:
 @then("their issue asks them to sign in")
 def _(reader, signed_out_of) -> None:
     assert reader.sent_to(signed_out_of) == f"/login?next={quote(signed_out_of, safe='')}"
+
+
+@then(
+    "each of their pages says when it will be deleted, and offers to cancel", target_fixture="day"
+)
+def _(reader, signed_out_of, feed) -> str:
+    """Their issue, their archive and their settings."""
+    days = set()
+    for path in (signed_out_of, "/issues", "/settings"):
+        paused = reader.paused_at(path)
+        assert paused.offers_to_cancel, path
+        assert not any(item["title"] in paused.page for item in feed.items), path
+        days.add(paused.deleted_from)
+    [day] = days
+    assert day in reader.days_a_deletion_asked_for_now_is_due()
+    return day
+
+
+@then("they are mailed the same day")
+def _(reader, day) -> None:
+    t = translator(editions.UI_LANGUAGE)
+    mail = reader.mailed_that_it_is_paused()
+    assert mail.subject == t("account_mail.pending_subject", date=day)
+    assert t("account_mail.pending_body", date=day) in mail.text
+
+
+@then("only the other reader is mailed one")
+def _(reader) -> None:
+    assert reader.mailed_a_link() == [editions.OTHER_READER_EMAIL]
+
+
+@then("the other reader still has their issue")
+def _(other_reader, other_feed) -> None:
+    pages = other_reader.issue_pages()
+    assert pages
+    for path, page in pages.items():
+        assert all(item["title"] in page for item in other_feed.items), path
 
 
 @then("it takes them back to their issue")
