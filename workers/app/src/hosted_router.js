@@ -33,6 +33,8 @@
 //   POST /hosted/invite/revoke {"email": E}                 take such an address off the list, with its links
 //   POST /hosted/test-account                               a test reader at an address the Worker makes, and its
 //                                                           sign-in link, answered and never mailed (ADR-0128)
+//   GET  /hosted/test-accounts                              those test readers, each with its tenant, when it was
+//                                                           made and the tenant's status (ADR-0129)
 //   GET  /hosted/sign-up                                    the sign-up cap, how many tenants count against it,
 //                                                           and whether sign-up is open and full (ADR-0111)
 //   POST /hosted/sign-up?cap=N                              set the cap: N tenants, 0 to close sign-up
@@ -437,7 +439,7 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // createSignIn); `inviteAddress(email)`, which answers the registry's `{member}` with a null
 // `tenant_id` for an address invited with no tenant, or `{refused, status}`, `pendingInvites()` and
 // `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `issueTestSignIn(codeHash)`, the
-// registry's `{email, expires_at}` for a test reader; `signUp()` and
+// registry's `{email, expires_at}` for a test reader, and `testAccounts()`, its list of them; `signUp()` and
 // `setSignUpCap(cap)`, the registry's sign-up state and its setter, which answers it or `{refused}`,
 // `deniedSignUps()` and `allowSignUp(email)`, its deny list and the removal of one address from it,
 // which answers `{allowed}` or `{refused, status}`; `restore(tenant, {date, from})`, which answers what hosted_backup.js's
@@ -671,6 +673,12 @@ async function operatorRoute(request, url, env, deps) {
     }
     const answer = await deps.allowSignUp(await bodyEmail(request));
     return answer.refused ? json({ error: answer.refused }, answer.status) : json(answer);
+  }
+
+  // The test accounts name no reader, so, as the invitations are, they are in no audit record.
+  if (url.pathname === "/hosted/test-accounts") {
+    if (request.method !== "GET") return json({ error: "test-accounts takes GET" }, 405);
+    return json(await deps.testAccounts());
   }
 
   if (url.pathname === "/hosted/invites") {

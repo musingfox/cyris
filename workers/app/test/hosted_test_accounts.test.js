@@ -22,6 +22,7 @@ const HOOK = "https://discord.com/api/webhooks/1/operator";
 const MADE = new Date("2026-12-02T07:00:00Z");
 const DIGEST_HOUR = new Date("2026-12-02T08:00:00Z");
 const MADE_STAMP = "2026-12-02T07:00:00+00:00";
+const MINUTE = 60 * 1000;
 
 let bound;
 let privateKey;
@@ -173,5 +174,33 @@ describe("the hosted tick and a test tenant", () => {
     expect(alerted).toEqual(["alpha"]);
     expect(told).toHaveLength(1);
     expect(told[0]).not.toContain(tenant);
+  });
+});
+
+describe("GET /hosted/test-accounts", () => {
+  const PATH = "/hosted/test-accounts";
+
+  it("lists the test accounts oldest first, each with its tenant and status, and nothing else", async () => {
+    await reader("alpha");
+    const first = await testReader();
+    vi.setSystemTime(new Date(MADE.getTime() + MINUTE));
+    const second = await registry().issueTestSignIn("code-second");
+
+    const answered = await operator(PATH);
+
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toStrictEqual([
+      { email: first.email, tenant_id: first.tenant, created_at: MADE_STAMP, status: "active" },
+      { email: second.email, tenant_id: null, created_at: "2026-12-02T07:01:00+00:00", status: null },
+    ]);
+    expect(rows("audit_log")).toEqual([]);
+  });
+
+  it("takes a GET alone, on the operator host and behind Access alone", async () => {
+    const posted = await operator(PATH, { method: "POST" });
+    const onReaderHost = await operator(PATH, { host: DOMAIN });
+    const anonymous = await operator(PATH, { signedIn: false });
+
+    expect([posted.status, onReaderHost.status, anonymous.status]).toEqual([405, 404, 403]);
   });
 });

@@ -402,6 +402,7 @@ const hosted = {
       issueMailReport: () => registry().issueMailReport(),
       revokeInvite: (email) => registry().revokeInvite(email),
       issueTestSignIn: (codeHash) => registry().issueTestSignIn(codeHash),
+      testAccounts: () => registry().testAccounts(),
       signUp: () => registry().signUp(),
       setSignUpCap: (cap) => registry().setSignUpCap(cap),
       deniedSignUps: () => registry().deniedSignUps(),

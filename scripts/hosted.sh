@@ -741,15 +741,18 @@ case "${1:-}" in
   check)
     # check: every registered tenant, as GET /hosted/spend lists them (ADR-0038), not the seed's.
     # Only an active tenant is judged; any other status is listed as SKIP, such as a restore
-    # drill's paused copy, which holds the same rows as its source.
+    # drill's paused copy, which holds the same rows as its source. So is a test reader's tenant
+    # (GET /hosted/test-accounts): the tick runs none, so it has no issue it owes (ADR-0129).
     ask_access
     make_out report
     call spend GET /hosted/spend "$out/spend.json" || finish spend
+    call test-accounts GET /hosted/test-accounts "$out/test-accounts.json" || finish test-accounts
     listing=$(python3 -c '
 import json, sys
+test = {row["tenant_id"] for row in json.load(open(sys.argv[2]))}
 for row in json.load(open(sys.argv[1]))["tenants"]:
-    print(row["tenant"], row["status"])
-' "$out/spend.json") || { echo "FAILED spend: its answer is not a list of tenants" >&2; exit 1; }
+    print(row["tenant"], "test tenant" if row["tenant"] in test else row["status"])
+' "$out/spend.json" "$out/test-accounts.json") || { echo "FAILED spend: its answer is not a list of tenants" >&2; exit 1; }
     # A registry with no tenant at all is a wiped one, or the wrong host: not a pass.
     [[ -n "$listing" ]] || { echo "FAILED spend: the registry lists no tenant" >&2; exit 1; }
     # The reports and pages are tenants' content, so none is left on this machine: the directory
@@ -823,6 +826,12 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
     make_out invites
     call invites GET /hosted/invites "$out/invites.json" || finish invites
     ;;
+  test-accounts)
+    # test-accounts: the test readers, each with its tenant, when it was made and the tenant's status.
+    ask_access
+    make_out test-accounts
+    call test-accounts GET /hosted/test-accounts "$out/test-accounts.json" || finish test-accounts
+    ;;
   inactive)
     # inactive: the addresses whose last sign-in is more than inactive_months ago, and those within
     # inactive_reminder_days of it (hosted_legal.json), each with its tenant and date. It only
@@ -844,8 +853,8 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
   test-account)
     # test-account: a test reader at an address the Worker makes under .invalid, and its sign-in
     # link, for an agent or an end-to-end test that reads no mailbox (ADR-0128). No mail is sent.
-    # The link works once and is a credential. The tenant its first sign-in makes is an ordinary
-    # one, which delete-tenant removes.
+    # The link works once and is a credential. The tenant its first sign-in makes is a test tenant,
+    # which the hourly tick neither runs nor keeps past 24 hours (ADR-0129).
     ask_access
     make_out test-account
     call test-account POST /hosted/test-account "$out/test-account.json" || finish test-account
@@ -854,7 +863,8 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
     # sign-up [CAP]: the sign-up cap, how many tenants count against it, and whether sign-up is open
     # and full; with CAP, sets it first. Below the cap, an address on no list that asks at /login is
     # mailed a link whose first sign-in makes its tenant; 0 closes sign-up, and only an invited
-    # address signs in. Every tenant not deleted counts, however it was made (ADR-0111).
+    # address signs in. Every tenant not deleted counts, however it was made (ADR-0111), but a test
+    # reader's (ADR-0129).
     cap=${2:-}
     [[ -z "$cap" || "$cap" =~ ^[0-9]{1,9}$ ]] || { echo "usage: $0 sign-up [CAP]" >&2; exit 2; }
     ask_access
@@ -1014,7 +1024,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|test-account|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|issue-mails|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
+    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|test-account|test-accounts|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|issue-mails|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac

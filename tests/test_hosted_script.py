@@ -137,6 +137,14 @@ if url.endswith("/hosted/spend"):
                                                     for t, s in listed]}, body)
     sys.stdout.write("200")
     sys.exit(0)
+if url.endswith("/hosted/test-accounts"):
+    # TEST_TENANTS names the tenants the registry holds as test readers', none unless it is set.
+    accounts = [{"email": f"e2e-{t}@test.cyris.invalid", "tenant_id": t, "status": "active"}
+                for t in json.loads(os.environ.get("TEST_TENANTS", "[]"))]
+    with open(out, "w") as body:
+        json.dump(accounts, body)
+    sys.stdout.write("200")
+    sys.exit(0)
 if "/hosted/spend" in url or "/budget?" in url:
     with open(out, "w") as body:
         body.write('{"answered": true}')
@@ -598,6 +606,7 @@ def test_check_reads_every_tenant_and_its_page_with_the_token_on_stdin_and_judge
     curls = [c for c in calls if c["cmd"] == "curl"]
     assert [c["args"][-1] for c in curls] == [
         f"{URL}/hosted/spend",
+        f"{URL}/hosted/test-accounts",
         f"{URL}/hosted/tenants/alpha/report",
         f"{URL}/hosted/tenants/alpha/page",
         f"{URL}/hosted/tenants/bravo/report",
@@ -876,7 +885,7 @@ def test_a_tenant_that_never_answers_fails_alone_and_the_next_is_still_asked(
 
     assert done.returncode == 1
     # check also fetches the page of each tenant whose report came back.
-    listing = [f"{URL}/hosted/spend"] if args == ["check"] else []
+    listing = [f"{URL}/hosted/spend", f"{URL}/hosted/test-accounts"] if args == ["check"] else []
     page = [f"{URL}/hosted/tenants/bravo/page"] if args == ["check"] else []
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
         *listing,
@@ -925,6 +934,7 @@ def test_check_lists_the_tenants_from_the_registry_not_the_seed(repo: Path) -> N
     assert done.returncode == 0, done.stderr
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
         f"{URL}/hosted/spend",
+        f"{URL}/hosted/test-accounts",
         *(
             f"{URL}/hosted/tenants/{t}/{route}"
             for t in ("alpha", "bravo", "k3x9q7")
@@ -942,6 +952,7 @@ def test_check_lists_only_the_registrys_tenants_so_a_seed_tenant_it_lacks_is_not
     assert done.returncode == 0, done.stderr
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
         f"{URL}/hosted/spend",
+        f"{URL}/hosted/test-accounts",
         f"{URL}/hosted/tenants/k3x9q7/report",
         f"{URL}/hosted/tenants/k3x9q7/page",
     ]
@@ -960,6 +971,18 @@ def test_check_skips_a_tenant_that_is_not_active_and_does_not_fail_for_it(
     assert f"SKIP alpha-restored: {status}" in done.stdout
     assert "alpha-restored" not in " ".join(c["args"][-1] for c in calls if c["cmd"] == "curl")
     assert "PASS alpha" in done.stdout and "PASS bravo" in done.stdout
+
+
+def test_check_skips_a_test_tenant_which_the_tick_never_runs(repo: Path) -> None:
+    """A test reader's tenant owes no issue (ADR-0129): whatever its runs left is not judged."""
+    listed = '[["alpha", "active"], ["k3x9q7", "active"]]'
+
+    done, calls = _check(repo, SPEND=listed, TEST_TENANTS='["k3x9q7"]', NO_PAGE="k3x9q7")
+
+    assert done.returncode == 0, done.stderr
+    assert "SKIP k3x9q7: test tenant" in done.stdout
+    assert "k3x9q7" not in " ".join(c["args"][-1] for c in calls if c["cmd"] == "curl")
+    assert "PASS alpha" in done.stdout
 
 
 def test_a_new_tenant_with_no_issue_is_not_yet_checkable_and_does_not_fail(repo: Path) -> None:
@@ -993,7 +1016,10 @@ def test_check_with_tenants_but_none_active_says_so_and_passes(repo: Path) -> No
     assert "no active tenant to check" in done.stdout
     assert "SKIP alpha-restored: paused" in done.stdout
     assert "FAILED" not in done.stderr
-    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
+        f"{URL}/hosted/spend",
+        f"{URL}/hosted/test-accounts",
+    ]
 
 
 def test_check_against_a_registry_that_lists_no_tenant_fails(repo: Path) -> None:
@@ -1003,7 +1029,10 @@ def test_check_against_a_registry_that_lists_no_tenant_fails(repo: Path) -> None
     assert done.returncode == 1
     assert "FAILED spend: the registry lists no tenant" in done.stderr
     assert "no active tenant to check" not in done.stdout
-    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [f"{URL}/hosted/spend"]
+    assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
+        f"{URL}/hosted/spend",
+        f"{URL}/hosted/test-accounts",
+    ]
 
 
 def test_check_whose_only_active_tenant_never_answers_fails_without_saying_none_is_active(
@@ -1101,6 +1130,20 @@ def test_test_account_posts_for_a_sign_in_link_and_names_no_address(repo: Path) 
     assert json.loads(done.stdout) == {"answered": True}
 
 
+def test_test_accounts_lists_the_test_readers_with_a_get(repo: Path) -> None:
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+
+    done, calls = _run(
+        repo, ["test-accounts"], ["client-id.access", "client-SECRET"], TEST_TENANTS='["k3x9q7"]'
+    )
+
+    assert done.returncode == 0, done.stderr
+    [curl] = [c for c in calls if c["cmd"] == "curl"]
+    assert curl["args"][-1] == f"{URL}/hosted/test-accounts"
+    assert curl["args"][curl["args"].index("-X") + 1] == "GET"
+    assert [a["tenant_id"] for a in json.loads(done.stdout)] == ["k3x9q7"]
+
+
 def test_inactive_lists_the_readers_the_privacy_policys_months_reach_with_a_get(repo: Path) -> None:
     (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
@@ -1144,6 +1187,7 @@ def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo:
         ["inactive"],
         ["revoke-invite", "reader@example.com"],
         ["test-account"],
+        ["test-accounts"],
         ["revoke", "alpha", "reader@example.com"],
         ["members", "alpha"],
         ["audit", "alpha"],
@@ -1273,6 +1317,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         "invites",
         "inactive",
         "revoke-invite EMAIL",
+        "test-accounts",
         "revoke TENANT EMAIL",
         "members TENANT",
         "audit TENANT",
@@ -1294,6 +1339,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
     assert checked.returncode == 0, checked.stderr
     assert [c["args"][-1] for c in calls if c["cmd"] == "curl"] == [
         f"{URL}/hosted/spend",
+        f"{URL}/hosted/test-accounts",
         f"{URL}/hosted/tenants/alpha/report",
         f"{URL}/hosted/tenants/alpha/page",
         f"{URL}/hosted/tenants/bravo/report",

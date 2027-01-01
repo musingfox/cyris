@@ -474,6 +474,18 @@ export class TenantRegistry extends DurableObject {
     return this.ctx.storage.sql.exec("SELECT 1 AS held FROM test_accounts WHERE tenant_id = ?", id).toArray().length > 0;
   }
 
+  // The operator's test accounts, oldest first, `{email, tenant_id, created_at, status}`: the tenant's
+  // id and status are null before the first sign-in.
+  testAccounts() {
+    return this.ctx.storage.sql
+      .exec(
+        "SELECT a.email, a.tenant_id, a.created_at, t.status FROM test_accounts a " +
+          "LEFT JOIN tenants t ON t.id = a.tenant_id ORDER BY a.created_at, a.email",
+      )
+      .toArray()
+      .map((row) => ({ ...row }));
+  }
+
   // One tenant's row, or null when the id is not registered.
   tenant(id) {
     const [row] = this.ctx.storage.sql.exec(`SELECT ${TENANT_COLUMNS} FROM tenants WHERE id = ?`, id).toArray();
