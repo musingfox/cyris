@@ -15,11 +15,14 @@ calls it.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
+import secrets
 import sys
 import time
 import tomllib
+from base64 import urlsafe_b64encode
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
@@ -30,7 +33,7 @@ from email.policy import SMTP
 from email.utils import format_datetime, make_msgid
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -105,6 +108,14 @@ class Issue:
     diagnostics: str
 
 
+class AiTool(Protocol):
+    """An AI tool that was connected to a reader's digest."""
+
+    # What it gets for the reader's latest issue: the text, and the address of the issue in it.
+    def latest_issue(self) -> tuple[str, str]: ...
+    def is_shut_out(self) -> bool: ...
+
+
 class Reader(Protocol):
     def sources(self) -> list[str]: ...
     def add_feed(self, feed: Feed) -> None: ...
@@ -133,6 +144,8 @@ class Reader(Protocol):
     def is_mailed(self, newsletter: Newsletter) -> None: ...
     def stop_sender(self, issue: Issue, sender: str) -> None: ...
     def choose_an_hour_to_come(self) -> None: ...
+    def connect_an_ai_tool(self) -> AiTool: ...
+    def disconnect_all_ai_tools(self) -> None: ...
     # Another reader on the same service, which the hosted edition alone has.
     def another_reader(self) -> Reader: ...
     # Each page of this reader's issues, by its address in their archive.
@@ -568,6 +581,129 @@ class Verification:
     def marks(self) -> tuple[str, ...]:
         """What a page that shows this mail would hold."""
         return self.sender, self.code, self.link
+
+
+# workers/app/src/hosted_mcp.js `MCP_PATH`, and a protocol revision it serves without `_meta`.
+MCP = "/mcp"
+MCP_VERSION = "2025-11-25"
+# The connecting tool's own callback, which nothing fetches: the test reads the code off the
+# redirect to it, as the tool's page there would.
+TOOL_CALLBACK = "https://ai-tool.e2e.test/callback"
+CONSENT_HANDLE = re.compile(r'name="handle" value="([^"]+)"')
+CONSENT_FORM = re.compile(r'name="form" value="([^"]+)"')
+ISSUE_URL_LINE = re.compile(rf"^issue_url: {re.escape(READER_ORIGIN)}(/\S+)$", re.MULTILINE)
+
+
+class HostedAiTool:
+    """An AI tool as an MCP client: it learns where to ask from the endpoint's own refusal,
+    registers itself, and holds the tokens the reader's consent gives it (RFC 9728, 8414, 7591)."""
+
+    def __init__(self, request: Callable[..., httpx.Response], log: Callable[[], str]) -> None:
+        self._request = request
+        self._log = log
+        self._access = self._refresh = ""
+        refused = self._ask("tools/list")
+        assert refused.status_code == 401, (refused.text, log())
+        metadata = re.search(r'resource_metadata="([^"]+)"', refused.headers["www-authenticate"])
+        assert metadata, refused.headers
+        resource = self._json(self._request("GET", self._path(metadata[1])))
+        self._resource = resource["resource"]
+        [issuer] = resource["authorization_servers"]
+        assert issuer == READER_ORIGIN
+        self._server = self._json(self._request("GET", "/.well-known/oauth-authorization-server"))
+        registered = self._json(
+            self._request(
+                "POST",
+                self._path(self._server["registration_endpoint"]),
+                json={
+                    "client_name": "E2E tool",
+                    "redirect_uris": [TOOL_CALLBACK],
+                    "token_endpoint_auth_method": "none",
+                },
+            ),
+            status=201,
+        )
+        self._client_id = registered["client_id"]
+        self._verifier = secrets.token_urlsafe(48)
+        self._state = secrets.token_urlsafe(16)
+
+    def _path(self, url: str) -> str:
+        assert url.startswith(f"{READER_ORIGIN}/"), url
+        return url.removeprefix(READER_ORIGIN)
+
+    def _json(self, response: httpx.Response, status: int = 200) -> dict:
+        assert response.status_code == status, (
+            response.status_code,
+            response.url,
+            response.text,
+            self._log(),
+        )
+        return response.json()
+
+    def consent_page(self) -> str:
+        """The page of Cyris it sends its reader to."""
+        digest = hashlib.sha256(self._verifier.encode()).digest()
+        query = {
+            "response_type": "code",
+            "client_id": self._client_id,
+            "redirect_uri": TOOL_CALLBACK,
+            "scope": "mcp",
+            "state": self._state,
+            "code_challenge": urlsafe_b64encode(digest).decode().rstrip("="),
+            "code_challenge_method": "S256",
+            "resource": self._resource,
+        }
+        return f"{self._path(self._server['authorization_endpoint'])}?{urlencode(query)}"
+
+    def is_called_back(self, url: str) -> None:
+        answer = dict(parse_qsl(urlsplit(url).query))
+        assert url.startswith(f"{TOOL_CALLBACK}?"), url
+        assert answer["state"] == self._state
+        tokens = self._json(
+            self._token(
+                grant_type="authorization_code",
+                code=answer["code"],
+                redirect_uri=TOOL_CALLBACK,
+                code_verifier=self._verifier,
+            )
+        )
+        self._access, self._refresh = tokens["access_token"], tokens["refresh_token"]
+
+    def _token(self, **asked: str) -> httpx.Response:
+        return self._request(
+            "POST",
+            self._path(self._server["token_endpoint"]),
+            data={"client_id": self._client_id, "resource": self._resource} | asked,
+        )
+
+    def _ask(self, method: str, **params: object) -> httpx.Response:
+        return self._request(
+            "POST",
+            MCP,
+            json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+            headers={"MCP-Protocol-Version": MCP_VERSION}
+            | ({"Authorization": f"Bearer {self._access}"} if self._access else {}),
+        )
+
+    def latest_issue(self) -> tuple[str, str]:
+        result = self._json(self._ask("tools/call", name="get_digest", arguments={}))["result"]
+        assert not result["isError"], (result, self._log())
+        [content] = result["content"]
+        link = ISSUE_URL_LINE.search(content["text"])
+        assert link, content["text"]
+        return content["text"], link[1]
+
+    def is_shut_out(self) -> bool:
+        """Whether both its tools that read the digest are refused, and so is a new token."""
+        reads = [
+            self._ask("tools/call", name="get_digest", arguments={}),
+            self._ask("tools/call", name="search_articles", arguments={"query": "article"}),
+        ]
+        renewed = self._token(grant_type="refresh_token", refresh_token=self._refresh)
+        return [r.status_code for r in reads] == [401, 401] and (
+            renewed.status_code,
+            renewed.json().get("error"),
+        ) == (400, "invalid_grant")
 
 
 # The browser door's files, under the run directory: a second mitmdump beside the fakes'.
@@ -1022,6 +1158,28 @@ class HostedReader:
         )
         assert stopped["review"] == "declined", stopped
         self._senders[sender] = "declined"
+
+    def connect_an_ai_tool(self) -> HostedAiTool:
+        """The consent page the tool sends its reader to, and Allow pressed on it."""
+        tool = HostedAiTool(self._request, self._log)
+        page = self._request("GET", tool.consent_page(), headers={"Cookie": self._session})
+        assert page.status_code == 200, (page.text, self._log())
+        handle, form = CONSENT_HANDLE.search(page.text), CONSENT_FORM.search(page.text)
+        assert handle and form, page.text
+        held = [f"{name}={value}" for name, value in page.cookies.items()]
+        allowed = self._request(
+            "POST",
+            "/authorize",
+            data={"handle": handle[1], "form": form[1], "decision": "approve"},
+            headers={"Cookie": "; ".join([self._session, *held]), "Origin": READER_ORIGIN},
+        )
+        assert allowed.status_code == 302, (allowed.text, self._log())
+        tool.is_called_back(allowed.headers["location"])
+        return tool
+
+    def disconnect_all_ai_tools(self) -> None:
+        """Settings' Disconnect all AI tools, pressed twice (settings.js)."""
+        self._ok(self._write("/api/account/disconnect-tools", {}))
 
     def inbox(self) -> list[dict]:
         return self._get(INBOX)["messages"]
