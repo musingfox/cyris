@@ -96,6 +96,11 @@ class Reader(Protocol):
     def choose_this_hour(self) -> None: ...
     def hour_comes(self) -> None: ...
     def todays_issue_within(self, limit: timedelta) -> Issue: ...
+    # The issue by mail, which the operator turns on for a hosted reader, and the address the
+    # mail's own link opens.
+    def get_issues_by_mail(self) -> None: ...
+    def mailed_issue_within(self, limit: timedelta) -> Mail: ...
+    def issue_link(self, mail: Mail) -> str: ...
     # Another reader on the same service, which the hosted edition alone has.
     def another_reader(self) -> Reader: ...
     # Each page of this reader's issues, by its address in their archive.
@@ -402,6 +407,10 @@ READER_ORIGIN = f"https://{READER_HOST}"
 READER_EMAIL = "reader@e2e.test"
 OTHER_READER_EMAIL = "other-reader@e2e.test"
 MAIL_FROM = "signin@e2e.test"
+# The sender of every issue mail, as the runtime prints a name with its address.
+ISSUE_MAIL_FROM = '"{CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME}" <{CYRIS_HOSTED_ISSUE_MAIL_FROM}>'.format(
+    **_HOSTED_VARS
+)
 # The secrets the deploy sets (docs/hosted-tenants.md) that a sign-in and the wizard's Sources
 # step read; none names a real account.
 HOSTED_SECRETS = {
@@ -419,6 +428,8 @@ HOSTED_SECRETS = {
 SESSION_COOKIE = "__Host-reader_session"
 # workers/app/src/hosted_flags.js `RUN_NO_INTERNET_FLAG`
 RUN_NO_INTERNET = "run-no-internet"
+# workers/app/src/hosted_flags.js `ISSUE_MAIL_FLAG`
+ISSUE_MAIL = "issue-mail"
 # workers/app/src/hosted_onboarding.js
 FIRST_ISSUE = "/api/onboarding/first-issue"
 # workers/app/src/tenant_db.js: the one registry object's name.
@@ -591,6 +602,7 @@ class HostedReader:
         self._scheduled: dict | None = None
         self._today: date | None = None
         self._ticked_at: float | None = None
+        self._by_mail = False
         self._mail = self._invited()
         self._session = self._signed_in()
         self._tenant = self._closed_runs()
@@ -648,20 +660,23 @@ class HostedReader:
         # The binding writes the mail's parts and prints where: they are read now, since the
         # runtime deletes them when it stops.
         deadline = time.monotonic() + MAIL_SECONDS
-        while not (sent := self._sent_mail()):
+        while not (sent := self._sent_mail(MAIL_FROM)):
             assert time.monotonic() < deadline, f"no sign-in mail was sent{self._log()}"
             time.sleep(0.1)
-        return Mail(
-            sender=sent["sender"],
-            to=sent["to"],
-            subject=sent["subject"],
-            text=Path(sent["text"]).read_text(encoding="utf-8"),
-            html=Path(sent["html"]).read_text(encoding="utf-8"),
-        )
+        return sent
 
-    def _sent_mail(self) -> re.Match | None:
+    def _sent_mail(self, sender: str) -> Mail | None:
         printed = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
-        return next((mail for mail in printed if mail["to"] == self._email), None)
+        for sent in printed:
+            if (sent["sender"], sent["to"]) == (sender, self._email):
+                return Mail(
+                    sender=sent["sender"],
+                    to=sent["to"],
+                    subject=sent["subject"],
+                    text=Path(sent["text"]).read_text(encoding="utf-8"),
+                    html=Path(sent["html"]).read_text(encoding="utf-8"),
+                )
+        return None
 
     def _signed_in(self) -> str:
         """The mail's link, opened and confirmed. Answers the session cookie."""
@@ -829,6 +844,33 @@ class HostedReader:
             time.sleep(POLL_SECONDS)
         return Issue(False, "", f"no issue of today's within {limit}{self._log()}")
 
+    def get_issues_by_mail(self) -> None:
+        """The operator's flag for this reader's tenant (ADR-0126)."""
+        answer = self._client.post(self._flags, json={"key": ISSUE_MAIL, "tenantId": self._tenant})
+        assert answer.status_code == 200, (answer.text, self._log())
+        self._by_mail = True
+
+    def mailed_issue_within(self, limit: timedelta) -> Mail:
+        """The reader's inbox, until an issue is in it. It gives up early once no run of the
+        reader's has been under way for as long as a mail takes."""
+        assert self._ticked_at is not None, "the hour has not come"
+        deadline = self._ticked_at + limit.total_seconds()
+        live_at = time.monotonic()
+        while (now := time.monotonic()) < deadline:
+            if mail := self._sent_mail(ISSUE_MAIL_FROM):
+                return mail
+            if (self._get(FIRST_ISSUE)["queue"] or {}).get("live"):
+                live_at = now
+            assert now - live_at < MAIL_SECONDS, f"the run ended and mailed nothing{self._log()}"
+            time.sleep(POLL_SECONDS)
+        raise AssertionError(f"no issue was mailed within {limit}{self._log()}")
+
+    def issue_link(self, mail: Mail) -> str:
+        label = re.escape(translator(UI_LANGUAGE)("email.read_online"))
+        [link] = set(re.findall(rf'href="([^"]+)">{label}</a>', mail.html))
+        assert link.startswith(f"{READER_ORIGIN}/"), link
+        return link.removeprefix(READER_ORIGIN)
+
     def issue_pages(self) -> dict[str, str]:
         archive = self._request("GET", ARCHIVE, headers={"Cookie": self._session})
         assert archive.status_code == 200, (archive.text, self._log())
@@ -865,10 +907,13 @@ class HostedReader:
         routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
         assert_no_unclaimed(records)
         assert_route_counts(records, routes, self._expected_routes())
-        # One mail a reader, the invitation: the runtime printed every one it was handed. No
-        # tenant's issue is mailed, since the flag `issue-mail` is on for none (ADR-0126).
-        sent = SENT_MAIL.findall((self._dir / "worker.log").read_text("utf-8"))
-        assert len(sent) == len(readers)
+        # Each reader's invitation, and each issue made for one the flag `issue-mail` is on for
+        # (ADR-0126), once: the runtime printed every mail it was handed.
+        sent = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
+        assert sorted((mail["sender"], mail["to"]) for mail in sent) == sorted(
+            [(MAIL_FROM, r._email) for r in readers]
+            + [(ISSUE_MAIL_FROM, r._email) for r in readers if r._by_mail for _ in r._made()]
+        )
 
         # The Access check of the operator's invites: the team's keys, once, since the Worker
         # keeps the key set for the isolate (workers/app/src/access_keys.js).
