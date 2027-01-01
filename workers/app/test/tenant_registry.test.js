@@ -883,7 +883,7 @@ describe("the operator's registry", () => {
     const created = [...REGISTRY_SCHEMA.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
     const tenants = [...SCHEMA_SQL.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
 
-    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "identities", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "sign_up", "sign_up_denied", "spend_reports", "spend_rollup", "tenants", "vote_key", "waitlist", "waitlist_attempts"]);
+    expect(created.sort()).toEqual(["account_links", "audit_log", "connection_stamps", "identities", "inbound_addresses", "invites", "issue_mails", "mcp_tokens", "members", "pending_members", "runs", "sessions", "sign_in_asks", "sign_up", "sign_up_denied", "spend_reports", "spend_rollup", "tenants", "test_accounts", "vote_key", "waitlist", "waitlist_attempts"]);
     expect(created.filter((name) => tenants.includes(name))).toEqual([]);
   });
 
@@ -1300,6 +1300,18 @@ describe("the registry's deletion of a tenant", () => {
       expect(JSON.stringify(registry.ctx.storage.sql.exec(`SELECT * FROM ${table}`).toArray()), table).not.toContain("ana@");
     }
     expect(counts(registry, [...GONE, ...KEPT], "bravo")).toEqual(bravo);
+  });
+
+  it("keeps a test reader's test_accounts row, its address included, when its tenant is deleted", () => {
+    const registry = registryObject();
+    const { email } = registry.issueTestSignIn("code-test", { now: AT });
+    const { tenant } = registry.redeemSignIn("code-test", "session-test", { now: AT });
+
+    registry.deleteTenant(tenant, { now: later(60_000) });
+
+    expect(registry.ctx.storage.sql.exec("SELECT * FROM test_accounts").toArray()).toEqual([{ email, tenant_id: tenant, created_at: STAMP }]);
+    expect(registry.session("session-test", { now: AT })).toBeNull();
+    expect(registry.members(tenant)).toEqual([]);
   });
 
   it("lets no reader of a deleted tenant in again, and takes no member or address for it", async () => {
