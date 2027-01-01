@@ -59,6 +59,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      # As ci.yml: a container's new address would drop Chromium's requests in flight.
+      - run: sudo sysctl -w net.ipv6.conf.default.disable_ipv6=1
       # The runner's PATH Chromium is a downloaded build, which Ubuntu's AppArmor
       # refuses a sandbox ("No usable sandbox!"); its packaged Google Chrome has a
       # profile that allows one (Chromium docs/security/apparmor-userns-restrictions.md).
