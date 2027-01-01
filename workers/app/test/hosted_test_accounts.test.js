@@ -11,7 +11,7 @@ import { OPERATOR_WEBHOOK } from "../src/hosted_alerts.js";
 import { checkIssues, ISSUE_CHECK_HOUR_UTC } from "../src/hosted_issues.js";
 import { tokenHash } from "../src/hosted_session.js";
 import { migrateTenant } from "../src/tenant_migrations.js";
-import { REGISTRY_NAME, TEST_ACCOUNT_TTL_MS, tenantRegistry } from "../src/tenant_registry.js";
+import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
 const DOMAIN = "app.cyris.example";
@@ -180,8 +180,10 @@ describe("the hosted tick and a test tenant", () => {
 });
 
 describe("a test account's expiry", () => {
-  const PAST = new Date(MADE.getTime() + TEST_ACCOUNT_TTL_MS + SECOND);
-  const SHORT = new Date(MADE.getTime() + TEST_ACCOUNT_TTL_MS - MINUTE);
+  // The day is written out, not read from the constant, so a change to the constant fails here.
+  const DAY = 24 * 60 * 60 * 1000;
+  const PAST = new Date(MADE.getTime() + DAY + SECOND);
+  const SHORT = new Date(MADE.getTime() + DAY - MINUTE);
 
   it("keeps a day, and deletes a signed-in test tenant past it: audit record first, then the rows and its object", async () => {
     await reader("alpha");

@@ -752,7 +752,7 @@ import json, sys
 test = {row["tenant_id"] for row in json.load(open(sys.argv[2]))}
 for row in json.load(open(sys.argv[1]))["tenants"]:
     print(row["tenant"], "test tenant" if row["tenant"] in test else row["status"])
-' "$out/spend.json" "$out/test-accounts.json") || { echo "FAILED spend: its answer is not a list of tenants" >&2; exit 1; }
+' "$out/spend.json" "$out/test-accounts.json") || { echo "FAILED spend or test-accounts: an answer is not a list" >&2; exit 1; }
     # A registry with no tenant at all is a wiped one, or the wrong host: not a pass.
     [[ -n "$listing" ]] || { echo "FAILED spend: the registry lists no tenant" >&2; exit 1; }
     # The reports and pages are tenants' content, so none is left on this machine: the directory
