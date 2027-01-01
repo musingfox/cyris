@@ -165,6 +165,15 @@ class Reader(Protocol):
     def open_the_mailed_link(self) -> str: ...
     # Each address mailed a sign-in link since the invitations.
     def mailed_a_link(self) -> list[str]: ...
+    # Settings' Delete account, and the link they are then mailed, opened and confirmed.
+    def delete_account(self) -> None: ...
+    # What an address of theirs shows while the deletion waits, and the mail that says it does.
+    def paused_at(self, path: str) -> Paused: ...
+    def mailed_that_it_is_paused(self) -> Mail: ...
+    def days_a_deletion_asked_for_now_is_due(self) -> set[str]: ...
+    def deletion_day_comes(self) -> None: ...
+    # Asked at an address that is no reader's any more, so no mail is waited for.
+    def ask_for_a_link_in_vain(self) -> Told: ...
     # The operator lets in no more readers than there are.
     def every_place_is_taken(self) -> None: ...
     def connect_an_ai_tool(self) -> AiTool: ...
@@ -527,11 +536,13 @@ FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
 # mail, and writes each part to a file instead (miniflare's email plugin).
 SENT_MAIL = re.compile(
     r"send_email binding called with MessageBuilder:\nFrom: (?P<sender>.*)\nTo: (?P<to>.*)\n"
-    r"Subject: (?P<subject>.*)\n\nText: (?P<text>\S+)\nHTML: (?P<html>\S+)\n"
+    r"Subject: (?P<subject>.*)\n\nText: (?P<text>\S+)\n(?:HTML: (?P<html>\S+)\n)?"
 )
 MAIL_SECONDS = 10
 # How long a link a reader asks for works (workers/app/src/hosted_session.js `SIGN_IN_TTL_MS`).
 LINK_MINUTES = "15"
+# How long a deletion waits (docs/decisions/0061-*.md), held here so that a change of it is seen.
+GRACE_DAYS = 14
 # How long a run may take to end once its issue is out.
 RUN_END_SECONDS = 60
 # What a tenant its reader's first sign-in made starts with: every starting value with the
@@ -628,6 +639,15 @@ class Mail:
     subject: str
     text: str
     html: str
+
+
+@dataclass(frozen=True)
+class Paused:
+    """What a reader is shown once they asked for their account's deletion, and the day it names."""
+
+    page: str
+    deleted_from: str
+    offers_to_cancel: bool
 
 
 @dataclass(frozen=True)
@@ -895,8 +915,10 @@ class HostedReader:
         self._ticked_at: float | None = None
         self._by_mail = False
         self._verification: Verification | None = None
-        # The sign-in links they asked for themselves, after the invitation's.
-        self._links_asked = 0
+        # The mails from the sign-in's sender they were due after the invitation: each sign-in link
+        # they asked for, and the two of a deletion.
+        self._mails_due = 0
+        self._deleted = False
         self._mail = self._invited()
         self._session = self._signed_in()
         self._tenant = self._closed_runs()
@@ -950,11 +972,11 @@ class HostedReader:
         return self._ok(self._request("POST", path, host=OPERATOR_HOST, headers=headers, **kwargs))
 
     def _sign_in_mail(self) -> Mail:
-        """The mail with the latest link this reader was due."""
+        """The latest mail this reader was due from the sign-in's sender."""
         # The binding writes the mail's parts and prints where: they are read now, since the
         # runtime deletes them when it stops.
         deadline = time.monotonic() + MAIL_SECONDS
-        while not (sent := self._sent_mail(MAIL_FROM, after=self._links_asked)):
+        while not (sent := self._sent_mail(MAIL_FROM, after=self._mails_due)):
             assert time.monotonic() < deadline, f"no sign-in mail was sent{self._log()}"
             time.sleep(0.1)
         return sent
@@ -971,7 +993,7 @@ class HostedReader:
             to=sent["to"],
             subject=sent["subject"],
             text=Path(sent["text"]).read_text(encoding="utf-8"),
-            html=Path(sent["html"]).read_text(encoding="utf-8"),
+            html=Path(sent["html"]).read_text(encoding="utf-8") if sent["html"] else "",
         )
 
     def _signed_in(self) -> str:
@@ -1015,7 +1037,7 @@ class HostedReader:
 
     def ask_for_a_link(self, path: str = "/login") -> Told:
         answer = self._asks_for_a_link(self._email, path)
-        self._links_asked += 1
+        self._mails_due += 1
         asked = self._sign_in_mail()
         t = translator(UI_LANGUAGE)
         assert asked.subject == t("sign_in.mail_subject"), asked
@@ -1033,7 +1055,72 @@ class HostedReader:
 
     def mailed_a_link(self) -> list[str]:
         sent = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
-        return [mail["to"] for mail in sent if mail["sender"] == MAIL_FROM][len(self._readers) :]
+        subject = translator(UI_LANGUAGE)("sign_in.mail_subject")
+        return [
+            mail["to"] for mail in sent if (mail["sender"], mail["subject"]) == (MAIL_FROM, subject)
+        ]
+
+    def ask_for_a_link_in_vain(self) -> Told:
+        return self._asks_for_a_link(self._email, "/login")
+
+    def delete_account(self) -> None:
+        """Settings' Delete account and Send confirmation mail, then the mail's link. The browser
+        is still signed in, so the link opens on the settings page (ADR-0061), where the press
+        posts its token (settings.js)."""
+        self._wait_for_its_run()
+        self._ok(self._write("/api/account/link", {"purpose": "delete"}))
+        self._mails_due += 1
+        mail = self._sign_in_mail()
+        assert mail.subject == translator(UI_LANGUAGE)("account_mail.delete_subject"), mail
+        link = re.search(
+            rf"{re.escape(READER_ORIGIN)}(/account/confirm\S*)#delete\.(\S+)", mail.text
+        )
+        assert link, mail.text
+        assert self.sent_to(link[1]) == "/settings"
+        assert 'id="delete-link-panel"' in self._get_page("/settings")
+        pressed = self._ok(self._write("/account/delete", {"token": link[2]}))
+        assert pressed["reload"], pressed
+        self._mails_due += 1
+
+    def paused_at(self, path: str) -> Paused:
+        """The one page every address of theirs shows while the deletion waits
+        (workers/app/src/hosted_account.js `pendingPage`)."""
+        page = self._get_page(path)
+        t = translator(UI_LANGUAGE)
+        assert t("account.pending_title") in page, page
+        # The day it was asked for, then the day it is due.
+        _, due = re.findall(r"\d{4}-\d{2}-\d{2}", page.partition(t("account.paused_label"))[0])
+        cancel = re.search(
+            r'<form method="post" action="/account/cancel">.*?<button[^>]*>([^<]+)</button>', page
+        )
+        return Paused(page, due, cancel is not None and cancel[1] == t("account.cancel"))
+
+    def mailed_that_it_is_paused(self) -> Mail:
+        return self._sign_in_mail()
+
+    def days_a_deletion_asked_for_now_is_due(self) -> set[str]:
+        """In the reader's zone; two, should its day have turned since the press."""
+        due = datetime.now(ZoneInfo(LANGUAGE["general.timezone"])) + timedelta(days=GRACE_DAYS)
+        return {f"{day:%Y-%m-%d}" for day in (due, due - timedelta(minutes=5))}
+
+    def deletion_day_comes(self) -> None:
+        """The tick goes by the real clock, so the day is brought to it: the registry's own row is
+        made due, in its own shape, which it compares as text, and the tick then deletes the
+        account as it does on the day."""
+        due = (datetime.now(UTC) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        self._rows(
+            "REGISTRY",
+            REGISTRY_NAME,
+            f"UPDATE tenants SET deletion_due_at = '{due}' WHERE id = '{self._tenant}'",
+        )
+        self._deleted = True
+        for other in self._readers:
+            if not other._deleted:
+                other._wait_for_its_run()
+                # So the tick makes no issue of theirs, should their own hour have just begun.
+                other.choose_an_hour_to_come()
+                other._are_polled()
+        self._ticks()
 
     def every_place_is_taken(self) -> None:
         places = len(self._readers)
@@ -1405,7 +1492,8 @@ class HostedReader:
         readers = self._readers
         # An issue is in the archive before its run has recorded itself and ended.
         for reader in readers:
-            reader._wait_for_its_run()
+            if not reader._deleted:
+                reader._wait_for_its_run()
         # The objects live as long as the runtime, so they are read before it stops.
         tenants = self._rows(
             "REGISTRY", REGISTRY_NAME, "SELECT id, digest_times, timezone FROM tenants"
@@ -1413,8 +1501,16 @@ class HostedReader:
         assert sorted((t["id"], t["digest_times"], t["timezone"]) for t in tenants) == sorted(
             (r._tenant, json.dumps(r._hours), LANGUAGE["general.timezone"]) for r in readers
         ), tenants
+        # A deleted reader's address is in no list, and their digest's database is empty.
+        for table in ("members", "invites", "sessions", "sign_in_asks", "account_links"):
+            held = self._rows("REGISTRY", REGISTRY_NAME, f"SELECT DISTINCT email FROM {table}")
+            deleted = {r._email for r in readers if r._deleted}
+            assert deleted.isdisjoint(row["email"] for row in held), table
         for reader in readers:
-            reader._assert_what_its_object_holds()
+            if reader._deleted:
+                reader._assert_its_object_is_empty()
+            else:
+                reader._assert_what_its_object_holds()
         # Every server stops next, so no request lands after the record is read.
         self._stack.close()
         records = harness.read_records(self._dir)
@@ -1425,7 +1521,7 @@ class HostedReader:
         # `issue-mail` is on for (ADR-0126), once: the runtime printed every mail it was handed.
         sent = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
         assert sorted((mail["sender"], mail["to"]) for mail in sent) == sorted(
-            [(MAIL_FROM, r._email) for r in readers for _ in range(1 + r._links_asked)]
+            [(MAIL_FROM, r._email) for r in readers for _ in range(1 + r._mails_due)]
             + [(ISSUE_MAIL_FROM, r._email) for r in readers if r._by_mail for _ in r._made()]
         )
 
@@ -1477,6 +1573,15 @@ class HostedReader:
         while (self._get(FIRST_ISSUE)["queue"] or {}).get("live"):
             assert time.monotonic() < deadline, f"the run has not ended{self._log()}"
             time.sleep(POLL_SECONDS)
+
+    def _assert_its_object_is_empty(self) -> None:
+        # The names the runtime keeps for itself aside.
+        tables = self._rows(
+            "TENANT_DB",
+            self._tenant,
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*'",
+        )
+        assert tables == []
 
     def _assert_what_its_object_holds(self) -> None:
         """This reader's own tenant, and the invitation mailed to them."""
