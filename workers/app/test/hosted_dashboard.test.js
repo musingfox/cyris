@@ -975,6 +975,7 @@ describe("the operator's dashboard and test tenants", () => {
     expect(totals(html)).toEqual(before);
     for (const name of ["Tenants", "Usage by tenant"]) {
       expect(cells(section(html, name)).map(([first]) => first).sort()).toEqual(["alpha", `${tenant} (test)`].sort());
+      expect(html).toContain(`>${name} (1)</h2>`);
     }
   });
 });

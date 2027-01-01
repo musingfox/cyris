@@ -97,14 +97,14 @@ const cell = (value) =>
     : `<div class="notice err">${TEXT.failure_mark} ${escape(value.failure)}</div>`;
 
 // `wrap` is the one column of free text, which breaks onto lines; the others do not, and the panel
-// scrolls sideways.
-function table({ name, columns }, rows, wrap) {
+// scrolls sideways. `counted` is the number its heading gives, the rows unless the caller counts fewer.
+function table({ name, columns }, rows, wrap, counted = rows.length) {
   const td = (value, i) => `<td${i === wrap ? ' class="wrap"' : ""}>${cell(value)}</td>`;
   const body = rows.length
     ? rows.map((row) => `<tr>${row.map(td).join("")}</tr>`).join("")
     : `<tr><td colspan="${columns.length}">${TEXT.none}</td></tr>`;
   return (
-    `<section><h2 class="heading">${name} (${rows.length})</h2><div class="panel"><table>` +
+    `<section><h2 class="heading">${name} (${counted})</h2><div class="panel"><table>` +
     `<thead><tr>${columns.map((column) => `<th class="label" scope="col">${column}</th>`).join("")}</tr></thead>` +
     `<tbody>${body}</tbody></table></div></section>`
   );
@@ -341,6 +341,8 @@ function costChart(months, count_) {
 
 export async function dashboardPage({ month, tenants, invites, waitlist, users: userCounts, daily, window, months, on_time, traffic: workerTraffic }) {
   styleHash ??= sha256Base64(STYLE);
+  // A table of tenants lists the test ones and counts none of them, as the totals do (ADR-0129).
+  const readerTenants = tenants.filter((tenant) => !tenant.test).length;
   const html =
     '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">' +
@@ -356,8 +358,8 @@ export async function dashboardPage({ month, tenants, invites, waitlist, users: 
     lengthChart(daily, daily.length) +
     costChart(months, months.length) +
     totals(tenants) +
-    table(TEXT.usage, tenants.map(usageRow)) +
-    table(TEXT.tenants, tenants.map(tenantRow), 6) +
+    table(TEXT.usage, tenants.map(usageRow), undefined, readerTenants) +
+    table(TEXT.tenants, tenants.map(tenantRow), 6, readerTenants) +
     table(
       TEXT.invites,
       invites.map((invite) => [invite.email, minute(invite.created_at)]),
