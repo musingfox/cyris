@@ -55,7 +55,9 @@ const front = createServer(
     for (const [name, value] of Object.entries(incoming.headers)) {
       if (name !== "host" && name !== "connection") headers.set(name, [value].flat().join(", "));
     }
-    const response = await server.fetch(`https://${incoming.headers.host}${incoming.url}`, {
+    // The Worker's own fetch, not the server's: that one goes through wrangler's dev proxy, which
+    // hands every request on as http.
+    const response = await server.getWorker().fetch(`https://${incoming.headers.host}${incoming.url}`, {
       method: incoming.method,
       headers,
       body: await bodyOf(incoming),

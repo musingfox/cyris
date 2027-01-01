@@ -28,6 +28,7 @@ PRIVATE_ISSUES_EDITIONS = ["hosted"]
 ISSUE_MAIL_EDITIONS = ["hosted"]
 NEWSLETTER_INBOX_EDITIONS = ["hosted"]
 STOPPING_A_NEWSLETTER_EDITIONS = ["hosted"]
+AI_TOOL_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -162,6 +163,15 @@ def test_stopping_a_newsletter(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", AI_TOOL_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/reading_from_an_ai_tool.feature",
+    "A disconnected AI tool reads nothing more",
+)
+def test_reading_from_an_ai_tool(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -202,6 +212,19 @@ def _(reader, other_feed, newsletters, limits) -> editions.Issue:
     assert issue.ready, issue.diagnostics
     assert newsletters[0].subject in issue.page
     return issue
+
+
+@given("a reader with an issue")
+def _(reader, feed, limits) -> None:
+    reader.add_feed(feed)
+    reader.start_first_issue()
+    issue = reader.first_issue_within(limits["first issue limit"])
+    assert issue.ready, issue.diagnostics
+
+
+@given("an AI tool they connected to their digest", target_fixture="tool")
+def _(reader) -> editions.AiTool:
+    return reader.connect_an_ai_tool()
 
 
 @given("a reader who gets their issues by mail")
@@ -261,6 +284,16 @@ def _(reader, issue, newsletters) -> None:
 def _(reader, newsletters) -> editions.Newsletter:
     reader.is_mailed(newsletters[1])
     return newsletters[1]
+
+
+@when("the tool asks for the latest issue", target_fixture="answered")
+def _(tool) -> tuple[str, str]:
+    return tool.latest_issue()
+
+
+@when("they disconnect all AI tools")
+def _(reader) -> None:
+    reader.disconnect_all_ai_tools()
 
 
 @when("the hour comes")
@@ -342,6 +375,20 @@ def _(reader, mailed, feed, limits) -> None:
         assert all(item["title"] in page for item in feed.items), path
         for mark in mailed.marks:
             assert mark not in page, path
+
+
+@then("it gets their latest issue and its link")
+def _(reader, answered, feed) -> None:
+    text, link = answered
+    page = reader.shown_at(link)
+    for item in feed.items:
+        assert item["title"] in text
+        assert item["title"] in page
+
+
+@then("the tool can read nothing of theirs")
+def _(tool) -> None:
+    assert tool.is_shut_out()
 
 
 @then("they see nothing of the other's issue")
