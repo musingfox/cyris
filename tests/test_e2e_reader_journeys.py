@@ -20,7 +20,9 @@ NEW_ARTICLE_AGES = (1, 2, 3)
 
 
 # The editions each journey runs on (tests/e2e/editions.py).
-FIRST_ISSUE_EDITIONS = ["local", "hosted", "hosted-browser"]
+# `hosted-browser` is off: it failed in 3 of its first 5 CI runs, each time waiting on a different
+# part of the wizard, and the cause is not found (#388).
+FIRST_ISSUE_EDITIONS = ["local", "hosted"]
 ADDING_A_FEED_EDITIONS = ["local", "hosted"]
 DAILY_ISSUE_EDITIONS = ["hosted"]
 PRIVATE_ISSUES_EDITIONS = ["hosted"]
