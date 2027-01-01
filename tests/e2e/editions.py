@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 import tomllib
 from collections.abc import Callable, Iterator
@@ -24,17 +25,24 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 from zoneinfo import ZoneInfo
 
 import httpx
-from e2e import harness
+from e2e import door, harness
 from e2e.receipts import assert_no_unclaimed, assert_route_counts, by_route, json_body
+from playwright.sync_api import sync_playwright
 
 from cyris.bootstrap import embedding_defaults
 from cyris.config import REQUIRED_KEYS, SETTINGS_FIELDS, STARTING_VALUES
 from cyris.diagnostics.doctor import EMBEDDING_PROBE_TEXT
 from cyris.i18n import translator
+
+_SCRIPTS = str(harness.REPO / "scripts")
+if _SCRIPTS not in sys.path:
+    sys.path.insert(0, _SCRIPTS)
+
+from css_computed import find_browser  # noqa: E402
 
 # Stand-in for the system-level setting the journeys' limits will come from: the wizard's own
 # wait for the first issue, RUN_WAIT_MS in src/cyris/entrypoints/static/onboarding.js.
@@ -482,6 +490,32 @@ class Mail:
     html: str
 
 
+# The browser door's files, under the run directory: a second mitmdump beside the fakes'.
+DOOR_DIR = "door"
+CONNECTIONS = "connections.jsonl"
+
+
+@contextmanager
+def browser_door(door_dir: Path, front: str) -> Iterator[tuple[str, Path]]:
+    """The door in front of the Worker at `front`; yields (proxy URL, CA file)."""
+    door_dir.mkdir()
+    address = urlsplit(front)
+    script = door_dir / "script.json"
+    script.write_text(
+        json.dumps(
+            {
+                "ready": str(door_dir / "proxy.ready"),
+                "reader_host": READER_HOST,
+                "front": [address.hostname, address.port],
+                "connections": str(door_dir / CONNECTIONS),
+            }
+        ),
+        encoding="utf-8",
+    )
+    with harness._proxy(door_dir, script, addon=Path(door.__file__)) as proxy:
+        yield proxy
+
+
 class HostedEdition:
     """The hosted Worker, `cyris-hosted` (wrangler.hosted.toml), on wrangler's test harness:
     workerd with its Durable Objects, KV, R2 and mail as the local runtime has them. The reader
@@ -604,9 +638,12 @@ class HostedReader:
 
     def _signed_in(self) -> str:
         """The mail's link, opened and confirmed. Answers the session cookie."""
+        return sign_in(self._request, self._mailed_link(), self._log)
+
+    def _mailed_link(self) -> str:
         link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#\S+", self._mail.text)
         assert link, self._mail.text
-        return sign_in(self._request, link[0], self._log)
+        return link[0]
 
     def _closed_runs(self) -> str:
         """The operator turns the flag that closes a run's container on for the new reader's
@@ -882,6 +919,99 @@ class HostedReader:
         }
 
 
+class HostedBrowserEdition:
+    """The hosted edition as `HostedEdition` runs it, its reader in Chromium."""
+
+    @contextmanager
+    def new_reader(self, run_dir: Path, web: list[Feed | Page]) -> Iterator[HostedBrowserReader]:
+        with ExitStack() as stack:
+            yield HostedBrowserReader(run_dir, web, stack)
+
+
+# The wait on any one thing the page does. The first issue alone has a limit of its own.
+PAGE_SECONDS = 30
+# The reader URL of an issue (workers/app/src/hosted_pages.js `issueRoute`).
+ISSUE_URL = re.compile(rf"{re.escape(READER_ORIGIN)}/\d{{8}}-\d$")
+
+
+class HostedBrowserReader(HostedReader):
+    """A hosted reader who presses what the pages show, through the door (door.py), so the
+    wizard's own script makes each request `HostedReader` makes for it. The sign-in, the basics,
+    a feed of their own and the first issue are pressed; any other act is still over HTTP."""
+
+    def _signed_in(self) -> str:
+        proxy, _ = self._stack.enter_context(browser_door(self._dir / DOOR_DIR, self._base))
+        playwright = self._stack.enter_context(sync_playwright())
+        browser = playwright.chromium.launch(
+            executable_path=find_browser(None), proxy={"server": proxy}
+        )
+        self._stack.callback(browser.close)
+        self._page = browser.new_context(ignore_https_errors=True).new_page()
+        self._page.set_default_timeout(PAGE_SECONDS * 1000)
+        self._page_errors: list[str] = []
+        self._page.on("pageerror", lambda error: self._page_errors.append(str(error)))
+        self._page.goto(self._mailed_link())
+        # The sign-in pages are in English for everyone (ADR-0033).
+        self._page.get_by_role("button", name="Sign in", exact=True).click()
+        self._page.wait_for_url(f"{READER_ORIGIN}/onboarding")
+        [session] = [c for c in self._page.context.cookies() if c["name"] == SESSION_COOKIE]
+        return f"{SESSION_COOKIE}={session['value']}"
+
+    def _onboarding(self) -> str:
+        form = self._page.locator('meta[name="cyris-form-token"]').get_attribute("content")
+        assert form, self._page.content()
+        self._page.click("#o-skip-intro")
+        self._page.click("#o-show")
+        return form
+
+    def _answer_the_basics(self) -> None:
+        self._hours = HOURS[:1]
+        self._page.select_option("#o-output-language", LANGUAGE["digest.output_language"])
+        self._page.select_option("#o-timezone", LANGUAGE["general.timezone"])
+        self._page.fill("#o-morning", str(int(self._hours[0].partition(":")[0])))
+        self._page.click("#o-next")
+        self._page.wait_for_selector("#o-way-self")
+
+    def add_feed(self, feed: Feed) -> None:
+        """Pick them myself, no topic, the feed's address, then Next past the lanes."""
+        self._page.click("#o-way-self")
+        self._page.click("#o-next")
+        self._page.fill("#o-own-url", feed.url)
+        with self._page.expect_response("**/api/onboarding/feed-check") as checked:
+            self._page.click("#o-own-add")
+        self._checked.append(checked.value.json())
+        self._page.wait_for_selector("#o-own input[type=checkbox]:checked")
+        self._page.click("#o-next")
+        self._page.wait_for_url("**/onboarding#sources/confirm")
+        self._page.click("#o-next")
+        self._page.wait_for_selector("#o-start")
+        self._added.append(feed)
+
+    def start_first_issue(self) -> None:
+        with self._page.expect_request("**/run?*") as run:
+            self._page.click("#o-start")
+        self._issue = dict(parse_qsl(urlsplit(run.value.url).query))
+        self._started_at = time.monotonic()
+
+    def first_issue_within(self, limit: timedelta) -> Issue:
+        """The quiet page, until it opens the issue by itself or offers Try again."""
+        assert self._started_at is not None, "no first issue started"
+        deadline = self._started_at + limit.total_seconds()
+        while time.monotonic() < deadline:
+            if ISSUE_URL.match(self._page.url):
+                self._page.wait_for_load_state()
+                return Issue(True, self._page.inner_text("body"), self._log())
+            if self._page.is_visible("#o-wait-go"):
+                line = self._page.inner_text("#o-wait-line")
+                return Issue(False, "", f"the page says: {line}{self._log()}")
+            self._page.wait_for_timeout(POLL_SECONDS * 1000)
+        return Issue(False, "", f"the page opened no issue within {limit}{self._log()}")
+
+    def assert_what_the_fakes_received(self) -> None:
+        super().assert_what_the_fakes_received()
+        assert self._page_errors == [], "a page's script failed"
+
+
 # What the fake model scores every article: above the score threshold a new tenant starts with, so
 # no article is cut for its score.
 MODEL_SCORE = (STARTING_VALUES | _SEED["settings"])["routing.score_threshold"] + 10
@@ -905,4 +1035,5 @@ EDITIONS: dict[str, Edition] = {
     "local": LocalInstall(),
     "cloudflare": CloudflareEditionStub(),
     "hosted": HostedEdition(),
+    "hosted-browser": HostedBrowserEdition(),
 }

@@ -38,9 +38,6 @@ ACCESS_TOKEN_SECONDS = 24 * 3600
 # The invented feed the fakes serve, for the wizard's "add a feed by address".
 FEED_URL = "https://feeds.e2e.test/rss"
 ARTICLE_AGES_H = (1, 2, 3)
-# The door's files, under the run directory: a second mitmdump beside the fakes'.
-DOOR_DIR = "door"
-CONNECTIONS = "connections.jsonl"
 # grade A: the three starts' own limits together (harness.py).
 START_SECONDS = 2 * harness.PROXY_START_SECONDS + harness.WORKER_START_SECONDS
 # grade A: past the 15 and 10 seconds harness.py gives the Worker and each proxy to stop.
@@ -108,27 +105,6 @@ def run_directory(named: Path | None) -> Iterator[Path]:
 
 
 @contextmanager
-def browser_door(door_dir: Path, front: str) -> Iterator[tuple[str, Path]]:
-    """The door in front of the Worker at `front`; yields (proxy URL, CA file)."""
-    door_dir.mkdir()
-    address = urlsplit(front)
-    script = door_dir / "script.json"
-    script.write_text(
-        json.dumps(
-            {
-                "ready": str(door_dir / "proxy.ready"),
-                "reader_host": editions.READER_HOST,
-                "front": [address.hostname, address.port],
-                "connections": str(door_dir / CONNECTIONS),
-            }
-        ),
-        encoding="utf-8",
-    )
-    with harness._proxy(door_dir, script, addon=Path(door.__file__)) as proxy:
-        yield proxy
-
-
-@contextmanager
 def instance(run_dir: Path) -> Iterator[dict]:
     """The fakes, the hosted Worker and the door, with one test reader; yields the ready object."""
     feed = sample_feed(datetime.now(UTC))
@@ -151,7 +127,7 @@ def instance(run_dir: Path) -> Iterator[dict]:
             ca_file,
             flagship=True,
         ) as doors,
-        browser_door(run_dir / DOOR_DIR, doors["url"]) as (proxy, ca),
+        editions.browser_door(run_dir / editions.DOOR_DIR, doors["url"]) as (proxy, ca),
     ):
         reader = new_reader(doors["url"], run_dir)
         yield ready_object(proxy=proxy, reader=reader, feed=feed.url, run_dir=run_dir, ca=ca)
@@ -269,7 +245,7 @@ def check() -> int:
                 time.sleep(0.1)
             ready = json.loads(ready_file.read_text(encoding="utf-8"))
             doors = json.loads((run_dir / "worker.ready").read_text(encoding="utf-8"))
-            connections = run_dir / DOOR_DIR / CONNECTIONS
+            connections = run_dir / editions.DOOR_DIR / editions.CONNECTIONS
             trusted = ssl.create_default_context(cafile=ready["ca"])
             with httpx.Client(
                 base_url=ready["origin"],
@@ -316,7 +292,7 @@ def check() -> int:
             assert not up, f"still listening: {up}"
             assert not ready_file.exists(), "the ready file was left behind"
         except Exception as e:
-            logs = ("worker.log", "proxy.log", f"{DOOR_DIR}/proxy.log")
+            logs = ("worker.log", "proxy.log", f"{editions.DOOR_DIR}/proxy.log")
             for path in (log, *(run_dir / name for name in logs)):
                 if path.exists():
                     tail = path.read_text(encoding="utf-8", errors="replace")[-LOG_TAIL_CHARS:]

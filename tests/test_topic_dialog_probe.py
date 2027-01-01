@@ -6,12 +6,14 @@ a topic long enough to scroll with an excerpt on every member, every check carri
 sabotage whose text is still on that page, and the checks cover each acceptance criterion.
 """
 
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS))
 
 import topic_dialog_probe  # noqa: E402
 
@@ -59,4 +61,7 @@ def test_the_checks_are_named_once_and_cover_every_browser_criterion():
 
 
 def test_importing_the_probe_needs_no_browser():
-    assert "playwright" not in sys.modules
+    # A fresh interpreter: a browser journey in this one may have imported playwright already.
+    check = "import sys, topic_dialog_probe; sys.exit('playwright' in sys.modules)"
+    done = subprocess.run([sys.executable, "-c", check], cwd=SCRIPTS, capture_output=True)
+    assert done.returncode == 0, done.stderr
