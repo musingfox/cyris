@@ -10,6 +10,8 @@ decision-makers: "the owner"
 
 > Amended by [ADR-0091](0091-a-hosted-reader-disconnects-their-ai-tools-apart-from-signing-out.md) (2026-12-12): *Sign out of all devices* ends the sessions alone again; *Disconnect all AI tools*, in Settings > AI tools, ends the MCP token and every OAuth connection.
 
+> Amended by [ADR-0105](0105-a-hosted-reader-may-also-sign-in-with-claude.md) (2026-12-17): a linked Claude account is deleted when the deletion is confirmed, and a cancel does not bring it back.
+
 ## Context and Problem Statement
 
 The privacy policy said "There is no page for this yet": a reader who wanted a copy of their data or

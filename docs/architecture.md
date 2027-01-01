@@ -575,7 +575,7 @@ A self-hosted D1 or a local install does not do this: nothing there prunes conte
   gets it (tenant ids, everyone), held in the Flagship app the operator creates in
   the dashboard, bound as `FLAGS` when the deploy has the app's id, and in no export or backup of
   ours. The Worker sends it only a tenant id, so it
-  holds no reader's data and a tenant's deletion leaves nothing there. A flag is asked where its
+  holds no reader's data; a deleted tenant's id stays in a rule that names it until the operator takes it out. A flag is asked where its
   feature is used: `run-no-internet` as a run starts, `mcp-forwarding-setup` on `/mcp` and the consent
   page, and `issue-mail` when a done run's issue is to be mailed and when the wizard's first-issue answer
   says whether a mail will come. Only
