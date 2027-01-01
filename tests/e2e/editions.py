@@ -21,10 +21,11 @@ import tomllib
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import httpx
 from e2e import harness
@@ -38,8 +39,11 @@ from cyris.i18n import translator
 # Stand-in for the system-level setting the journeys' limits will come from: the wizard's own
 # wait for the first issue, RUN_WAIT_MS in src/cyris/entrypoints/static/onboarding.js.
 FIRST_ISSUE_LIMIT = timedelta(minutes=15)
+# How long after its hour an issue is still on time: ON_TIME_TOLERANCE_MINUTES in
+# workers/app/src/ops_overview.js, which the operator's on-time rate is counted by.
+ON_TIME_LIMIT = timedelta(minutes=30)
 # Each limit a .feature names in angle brackets, by that name.
-LIMITS = {"first issue limit": FIRST_ISSUE_LIMIT}
+LIMITS = {"first issue limit": FIRST_ISSUE_LIMIT, "on-time limit": ON_TIME_LIMIT}
 
 
 @dataclass(frozen=True)
@@ -61,7 +65,7 @@ class Page:
 
 
 @dataclass(frozen=True)
-class FirstIssue:
+class Issue:
     ready: bool
     # The issue's page as the reader opens it, empty when it is not ready.
     page: str
@@ -77,7 +81,12 @@ class Reader(Protocol):
     # The line the edition shows for an address whose page links no feed.
     def told_no_feed(self, url: str) -> str: ...
     def start_first_issue(self) -> None: ...
-    def first_issue_within(self, limit: timedelta) -> FirstIssue: ...
+    def first_issue_within(self, limit: timedelta) -> Issue: ...
+    # The daily issue, which the hosted edition's reader alone has so far: the hour the reader
+    # chooses, the hour coming, and today's issue as the archive lists it.
+    def choose_this_hour(self) -> None: ...
+    def hour_comes(self) -> None: ...
+    def todays_issue_within(self, limit: timedelta) -> Issue: ...
     def assert_what_the_fakes_received(self) -> None: ...
 
 
@@ -256,7 +265,7 @@ class LocalReader:
         self._started_at = time.monotonic()
         self._ok("POST", f"/run?period={issue['period']}&date={issue['date']}")
 
-    def first_issue_within(self, limit: timedelta) -> FirstIssue:
+    def first_issue_within(self, limit: timedelta) -> Issue:
         """The wizard's wait: the first-issue route until the run Start began has ended."""
         assert self._issue is not None and self._started_at is not None, "no first issue started"
         after = (self._issue["run"] or {}).get("id", 0)
@@ -265,16 +274,16 @@ class LocalReader:
             run = self._ok("GET", "/api/onboarding/first-issue")["run"]
             if run is not None and run["id"] > after:
                 if run["status"] != "ok":
-                    return FirstIssue(False, "", f"the run ended as {run['status']}{self._log()}")
+                    return Issue(False, "", f"the run ended as {run['status']}{self._log()}")
                 page = self._client.get(
                     f"{self._base}/{self._issue['date']}-{self._issue['period']}"
                 )
                 ready = page.status_code == 200 and page.headers["content-type"].startswith(
                     "text/html"
                 )
-                return FirstIssue(ready, page.text if ready else "", self._log())
+                return Issue(ready, page.text if ready else "", self._log())
             time.sleep(POLL_SECONDS)
-        return FirstIssue(False, "", f"no run ended within {limit}{self._log()}")
+        return Issue(False, "", f"no run ended within {limit}{self._log()}")
 
     def assert_what_the_fakes_received(self) -> None:
         """What the fakes and the store hold after what this reader did: the feeds they added,
@@ -398,6 +407,9 @@ RUN_NO_INTERNET = "run-no-internet"
 FIRST_ISSUE = "/api/onboarding/first-issue"
 # workers/app/src/tenant_db.js: the one registry object's name.
 REGISTRY_NAME = "cyris:registry"
+# workers/app/src/hosted_pages.js `ARCHIVE_PAGE`, and its link to each issue (index.html.j2).
+ARCHIVE = "/issues"
+ISSUE_LINK = re.compile(r'<a class="[^"]*\bdigest-link\b[^"]*" href="([^"]+)"')
 FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
 # What wrangler prints when the Worker's send_email binding is called: the local runtime sends no
 # mail, and writes each part to a file instead (miniflare's email plugin).
@@ -512,11 +524,16 @@ class HostedReader:
             )
         )
         self._base, self._store, self._flags = doors["url"], doors["store"], doors["flags"]
+        self._tick = doors["tick"]
         self._client = stack.enter_context(harness.local_client())
         self._added: list[Feed] = []
         self._checked: list[dict] = []
         self._issue: dict | None = None
         self._started_at: float | None = None
+        # The issue the tick makes, by its date and period.
+        self._scheduled: dict | None = None
+        self._today: date | None = None
+        self._ticked_at: float | None = None
         self._mail = self._invited()
         self._session = self._signed_in()
         self._tenant = self._closed_runs()
@@ -687,7 +704,7 @@ class HostedReader:
         )
         assert started.status_code == 202, (started.text, self._log())
 
-    def first_issue_within(self, limit: timedelta) -> FirstIssue:
+    def first_issue_within(self, limit: timedelta) -> Issue:
         """The quiet page's wait: the first-issue route until the site shows an issue made by a
         run newer than Start's, then the page the route names, as the wizard opens it."""
         assert self._issue is not None and self._started_at is not None, "no first issue started"
@@ -702,13 +719,52 @@ class HostedReader:
                 ready = page.status_code == 200 and page.headers["content-type"].startswith(
                     "text/html"
                 )
-                return FirstIssue(ready, page.text if ready else "", self._log())
+                return Issue(ready, page.text if ready else "", self._log())
             if run and not (data["queue"] or {}).get("live"):
-                return FirstIssue(False, "", f"the run ended as {run}{self._log()}")
+                return Issue(False, "", f"the run ended as {run}{self._log()}")
             if data["start"] and data["start"]["error"]:
-                return FirstIssue(False, "", f"no run started: {data['start']}{self._log()}")
+                return Issue(False, "", f"no run started: {data['start']}{self._log()}")
             time.sleep(POLL_SECONDS)
-        return FirstIssue(False, "", f"no run ended within {limit}{self._log()}")
+        return Issue(False, "", f"no run ended within {limit}{self._log()}")
+
+    def choose_this_hour(self) -> None:
+        """The schedule's own route, with the hour it now is in the reader's zone: the tick goes by
+        the real clock. Should the hour turn before the tick, the tick catches this one up
+        (schedule.js `planTick`), and the issue keeps this hour's date."""
+        now = datetime.now(ZoneInfo(LANGUAGE["general.timezone"]))
+        self._hours = [f"{now:%H}:00"]
+        self._today = now.date()
+        self._ok(self._write("/api/settings/schedule", {"times": self._hours}))
+
+    def hour_comes(self) -> None:
+        """The Cron Trigger's hourly tick, which has queued the run by the time it answers."""
+        self._ticked_at = time.monotonic()
+        answer = self._client.post(self._tick)
+        assert (answer.status_code, answer.json()["outcome"]) == (200, "ok"), (
+            answer.text,
+            self._log(),
+        )
+        self._scheduled = {"date": self._today.isoformat(), "period": "morning"}
+
+    def todays_issue_within(self, limit: timedelta) -> Issue:
+        """The archive, until it links an issue of today's, then that issue opened from it. It gives
+        up early once no run of the reader's is under way, as the wizard's own wait does."""
+        assert self._ticked_at is not None, "the hour has not come"
+        deadline = self._ticked_at + limit.total_seconds()
+        while time.monotonic() < deadline:
+            # The queue first: a run that ends between the two reads has its issue in the archive.
+            live = (self._get(FIRST_ISSUE)["queue"] or {}).get("live")
+            archive = self._request("GET", ARCHIVE, headers={"Cookie": self._session})
+            listed = ISSUE_LINK.findall(archive.text) if archive.status_code == 200 else []
+            todays = [path for path in listed if path.startswith(f"/{self._today:%Y%m%d}-")]
+            if todays:
+                page = self._request("GET", todays[0], headers={"Cookie": self._session})
+                ready = page.status_code == 200
+                return Issue(ready, page.text if ready else "", self._log())
+            if not live:
+                return Issue(False, "", f"no run is under way; listed: {listed}{self._log()}")
+            time.sleep(POLL_SECONDS)
+        return Issue(False, "", f"no issue of today's within {limit}{self._log()}")
 
     def _rows(self, binding: str, name: str, sql: str) -> list[dict]:
         answer = self._client.post(self._store, json={"binding": binding, "name": name, "sql": sql})
@@ -718,10 +774,10 @@ class HostedReader:
     def assert_what_the_fakes_received(self) -> None:
         """What the fakes, the mail and the tenant's own object hold after what this reader
         did: their invitation and sign-in, the basics, the feeds they added, the addresses
-        refused, and the first issue if they started it."""
-        started = [self._issue] if self._issue is not None else []
+        refused, and the issue made, whether they started their first or the tick made it."""
+        made = self._made()
         # Only a run reads the feeds' new articles' pages and asks the model.
-        new = [item for feed in self._added for item in feed.items] if started else []
+        new = [item for feed in self._added for item in feed.items] if made else []
         # The objects live as long as the runtime, so they are read before it stops.
         tenants = self._rows(
             "REGISTRY", REGISTRY_NAME, "SELECT id, digest_times, timezone FROM tenants"
@@ -732,7 +788,7 @@ class HostedReader:
         stored = self._rows("TENANT_DB", self._tenant, "SELECT key, value FROM settings")
         stored = {row["key"]: json.loads(row["value"]) for row in stored}
         # The first-issue step turns vote similarity on.
-        on = {"vote_similarity.enabled": True} if started else {}
+        on = {"vote_similarity.enabled": True} if self._issue is not None else {}
         assert stored == HOSTED_START | LANGUAGE | {"general.digest_schedule": self._hours} | on
         sources = self._rows("TENANT_DB", self._tenant, "SELECT name, url, type FROM sources")
         assert sources == [
@@ -742,9 +798,9 @@ class HostedReader:
         runs = self._rows(
             "TENANT_DB", self._tenant, "SELECT status, period, dry_run FROM digest_runs"
         )
-        assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in started]
+        assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made]
         issues = self._rows("TENANT_DB", self._tenant, "SELECT date, period FROM digests")
-        assert issues == [{"date": i["date"], "period": i["period"]} for i in started]
+        assert issues == [{"date": i["date"], "period": i["period"]} for i in made]
         # Every server stops next, so no request lands after the record is read.
         self._stack.close()
         records = harness.read_records(self._dir)
@@ -766,8 +822,8 @@ class HostedReader:
         assert [(c["name"], c["url"]) for c in self._checked] == [
             (urlsplit(feed.url).hostname, feed.url) for feed in self._added
         ]
-        # Each feed added is read by its check, by the save, and by the poll the start makes.
-        reads = 3 if started else 2
+        # Each feed added is read by its check, by the save, and by the start's or the tick's poll.
+        reads = 3 if made else 2
         assert sorted(_asked(by_route(records, "feed_xml"))) == sorted(
             ("GET", feed.url, []) for feed in self._added for _ in range(reads)
         )
@@ -807,13 +863,17 @@ class HostedReader:
         link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#\S+", mail.text)
         assert link and link[0] in mail.html, (mail.text, mail.html)
 
+    def _made(self) -> list[dict]:
+        """Each issue a run made for this reader, by its date and period."""
+        return [issue for issue in (self._issue, self._scheduled) if issue is not None]
+
     def _expected_routes(self) -> dict[str, int]:
-        started = self._issue is not None
-        new = sum(len(feed.items) for feed in self._added) if started else 0
+        made = bool(self._made())
+        new = sum(len(feed.items) for feed in self._added) if made else 0
         return HOSTED_ROUTES | {
             "access_certs": 1,
-            # Read by the feed check, by the save, and by the poll the start makes.
-            "feed_xml": len(self._added) * (3 if started else 2),
+            # Read by the feed check, by the save, and by the poll the start or tick makes.
+            "feed_xml": len(self._added) * (3 if made else 2),
             "article_page": new,
             # Scoring, then the filter.
             "aig_messages": 2 if new else 0,
