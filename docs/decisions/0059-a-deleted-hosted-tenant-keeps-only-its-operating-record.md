@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # A deleted hosted tenant keeps only its operating record
 
+> Amended by [ADR-0128](0128-the-operator-is-handed-a-test-readers-sign-in-link.md) (2027-01-01): a test account's address, which the Worker made under `.invalid`, stays in the registry's `test_accounts` after its tenant's deletion.
+
 > Amended by [ADR-0061](0061-a-hosted-reader-deletes-their-account-after-a-grace-period.md) (proposed, 2026-12-02): the hourly tick also deletes a tenant, this way, when its reader's own grace period ends.
 
 > Amended by [ADR-0067](0067-a-hosted-tenants-digest-is-read-over-mcp-with-a-bearer-per-tenant.md) (proposed, 2026-12-05): *What goes* also takes the tenant's MCP token's row of `mcp_tokens`, in the same turn as its members, so the token opens nothing after the deletion.

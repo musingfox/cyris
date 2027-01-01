@@ -29,7 +29,7 @@ import {
   isEmail,
   tokenHash,
 } from "../src/hosted_session.js";
-import { TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
+import { TEST_ACCOUNT_DOMAIN, TenantRegistry, tenantRegistry } from "../src/tenant_registry.js";
 import { FakeHTMLRewriter } from "./html_rewriter.js";
 import { HOSTED_SCHEMA_SQL, SCHEMA_SQL, namespace, registryNamespace } from "./sql_storage.js";
 
@@ -660,6 +660,106 @@ describe("an address the operator invites with no tenant", () => {
     expect(bound.MAIL.sent).toEqual([]);
     // The reader host serves none of them, and the operator host none without Access.
     expect((await call("/hosted/invite", { method: "POST", body: { email: "dee@example.com" } })).status).toBe(403);
+  });
+});
+
+describe("the operator's test reader", () => {
+  const SEEDED = ["alpha", "bravo", "charlie"];
+  const madeTenants = async () => (await tenantRegistry(env).tenants()).map((row) => row.id).filter((id) => !SEEDED.includes(id));
+  const make = (options = {}) => call("/hosted/test-account", { method: "POST", operator: true, ...options });
+  const tokenOf = (link) => new URL(link).hash.slice(1);
+  const columns = (table) =>
+    bound.REGISTRY.getByName("cyris:registry").ctx.storage.sql.exec(`PRAGMA table_info(${table})`).toArray().map((row) => row.name);
+  const TENANTS_COLUMNS = [
+    "created_at",
+    "daily_run_cap",
+    "deletion_reminded_at",
+    "deletion_requested_at",
+    "deletion_due_at",
+    "digest_times",
+    "erased_at",
+    "id",
+    "max_digest_times",
+    "monthly_ai_budget_usd",
+    "status",
+    "status_before_deletion",
+    "timezone",
+    "updated_at",
+  ].sort();
+  const MEMBERS_COLUMNS = ["created_at", "email", "issue_mail_off_at", "last_sign_in_on", "tenant_id"];
+  const written = () => JSON.stringify(["test_accounts", "pending_members", "invites"].map(rows));
+  const ADDRESS = new RegExp(`^e2e-[a-z2-7]{12}@${TEST_ACCOUNT_DOMAIN.replaceAll(".", "\\.")}$`);
+
+  it("answers an address of its own under .invalid and that address's link, mailing nothing and storing only the token's hash", async () => {
+    const answered = await make();
+    const first = await answered.json();
+    const second = await (await make()).json();
+
+    expect(answered.status).toBe(200);
+    expect(answered.headers.get("Cache-Control")).toBe("no-store");
+    expect(Object.keys(first)).toEqual(["email", "link", "expires_at"]);
+    expect(TEST_ACCOUNT_DOMAIN).toMatch(/\.invalid$/);
+    expect(first.email).toMatch(ADDRESS);
+    expect(second.email).not.toBe(first.email);
+    const token = tokenOf(first.link);
+    expect(first.link).toBe(`${ORIGIN}/login/confirm#${token}`);
+    expect(first.link).toBe(/https:\/\/\S+#\S+/.exec(signInMail({ to: first.email, domain: DOMAIN, token }).text)[0]);
+    expect(first.expires_at).toBe("2026-11-20T06:15:00+00:00");
+    expect(bound.MAIL.sent).toEqual([]);
+    expect(rows("invites").find((row) => row.email === first.email)).toMatchObject({
+      code: await tokenHash(token),
+      tenant_id: null,
+      self_sign_up: 0,
+      expires_at: first.expires_at,
+    });
+    expect(written()).not.toContain(token);
+    expect(rows("pending_members").map((row) => row.email).sort()).toEqual([first.email, second.email].sort());
+    expect(rows("sign_in_asks")).toEqual([]);
+    expect(rows("audit_log")).toEqual([]);
+    expect(await madeTenants()).toEqual([]);
+  });
+
+  it("signs in once at the link, making one tenant that test_accounts then names", async () => {
+    const { email, link } = await (await make()).json();
+    expect(rows("test_accounts")).toEqual([{ email, tenant_id: null, created_at: "2026-11-20T06:00:00+00:00" }]);
+
+    const opened = await call("/login/confirm", { method: "POST", form: { token: tokenOf(link) } });
+    const again = await call("/login/confirm", { method: "POST", form: { token: tokenOf(link) } });
+
+    expect(opened.status).toBe(303);
+    const [made, ...more] = await madeTenants();
+    expect(more).toEqual([]);
+    expect(rows("sessions").find((row) => row.token_hash && row.email === email).tenant_id).toBe(made);
+    expect(cookieOf(opened)).toBeTruthy();
+    expect(rows("test_accounts")).toEqual([{ email, tenant_id: made, created_at: "2026-11-20T06:00:00+00:00" }]);
+    expect(await tenantRegistry(env).tenant(made)).toMatchObject({ status: "active" });
+    expect(again.status).toBe(400);
+    expect(cookieOf(again)).toBeUndefined();
+    expect(rows("sessions").filter((row) => row.email === email)).toHaveLength(1);
+    // The mark is test_accounts alone (ADR-0128): neither table a reader's sign-in writes gained a column for it.
+    expect(columns("tenants").sort()).toEqual(TENANTS_COLUMNS);
+    expect(columns("members").sort()).toEqual(MEMBERS_COLUMNS);
+  });
+
+  it("takes a POST from this site or curl alone, and writes nothing for any other", async () => {
+    const got = await call("/hosted/test-account", { operator: true });
+    const forged = await make({ headers: { Origin: "https://evil.example" } });
+    const unsigned = await call("/hosted/test-account", { method: "POST" });
+
+    expect([got.status, forged.status, unsigned.status]).toEqual([405, 403, 403]);
+    expect(await got.json()).toEqual({ error: "test-account takes POST" });
+    expect(await forged.json()).toEqual({ error: "test-account is posted from this site or with curl, not from another site" });
+    expect([rows("test_accounts"), rows("pending_members"), rows("invites")]).toEqual([[], [], []]);
+  });
+
+  it("answers an error and writes nothing on a Worker with no reader host", async () => {
+    delete env.CYRIS_STORE_HOSTED_READER_HOST;
+
+    const answered = await make();
+
+    expect(answered.status).toBe(503);
+    expect((await answered.json()).error).toContain("CYRIS_STORE_HOSTED_READER_HOST");
+    expect([rows("test_accounts"), rows("pending_members"), rows("invites")]).toEqual([[], [], []]);
   });
 });
 

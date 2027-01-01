@@ -841,6 +841,15 @@ for row in json.load(open(sys.argv[1]))["tenants"]:
     call revoke-invite POST /hosted/invite/revoke "$out/revoke-invite.json" "$(email_body "$email")" ||
       finish revoke-invite
     ;;
+  test-account)
+    # test-account: a test reader at an address the Worker makes under .invalid, and its sign-in
+    # link, for an agent or an end-to-end test that reads no mailbox (ADR-0128). No mail is sent.
+    # The link works once and is a credential. The tenant its first sign-in makes is an ordinary
+    # one, which delete-tenant removes.
+    ask_access
+    make_out test-account
+    call test-account POST /hosted/test-account "$out/test-account.json" || finish test-account
+    ;;
   sign-up)
     # sign-up [CAP]: the sign-up cap, how many tenants count against it, and whether sign-up is open
     # and full; with CAP, sets it first. Below the cap, an address on no list that asks at /login is
@@ -1005,7 +1014,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|issue-mails|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
+    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|test-account|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|issue-mails|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac

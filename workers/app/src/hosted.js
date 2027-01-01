@@ -401,6 +401,7 @@ const hosted = {
       inactiveMembers: () => registry().inactiveMembers(),
       issueMailReport: () => registry().issueMailReport(),
       revokeInvite: (email) => registry().revokeInvite(email),
+      issueTestSignIn: (codeHash) => registry().issueTestSignIn(codeHash),
       signUp: () => registry().signUp(),
       setSignUpCap: (cap) => registry().setSignUpCap(cap),
       deniedSignUps: () => registry().deniedSignUps(),

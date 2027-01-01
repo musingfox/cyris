@@ -135,7 +135,9 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // bound to `email`, the address of the mailed link it was first used with (ADR-0103, ADR-0105): never
 // the address the provider names, which is not read. Its rows go with the member's row of that
 // address. A Claude row also goes when its tenant's reader confirms a deletion, and is left out of
-// the registry's backup export (ADR-0105).
+// the registry's backup export (ADR-0105). `test_accounts` marks each address the Worker made for a
+// test reader (`issueTestSignIn`, ADR-0128): `tenant_id` is null until its first sign-in makes its
+// tenant, and the row outlives that tenant's deletion.
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -189,6 +191,11 @@ CREATE TABLE IF NOT EXISTS members (
 CREATE INDEX IF NOT EXISTS idx_members_tenant ON members(tenant_id);
 CREATE TABLE IF NOT EXISTS pending_members (
   email TEXT PRIMARY KEY,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS test_accounts (
+  email TEXT PRIMARY KEY,
+  tenant_id TEXT,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sign_in_asks (
@@ -349,6 +356,11 @@ export const TENANT_ID_LENGTH = 12;
 // grade A: a bound on a loop that a real registry never repeats (ADR-0064).
 const TENANT_ID_TRIES = 8;
 
+// The domain of every test reader's address (`issueTestSignIn`, ADR-0128).
+// grade A: `.invalid` is reserved and never resolves (RFC 6761), so no mail reaches such an address
+// and none of them can be a person's.
+export const TEST_ACCOUNT_DOMAIN = "test.cyris.invalid";
+
 // A fresh tenant id, drawn from `random` alone, as crypto.getRandomValues fills a byte array (a
 // test passes its own): no address, name or time goes into it. Each byte's low five bits pick one
 // character, every character as likely as another since 256 is a multiple of 32. It matches TENANT
@@ -495,7 +507,9 @@ export class TenantRegistry extends DurableObject {
   // Deletes every row of `id` that holds a reader's address or lets a reader or a mail in, and its
   // spend report ids, and marks it deleted, for good: no session of it opens again, no address of
   // it takes mail, and the tick, the backup, the run routes and `register` pass it by. Its row, its
-  // runs, its `issue_mails`, its `spend_rollup` and its audit records are kept (ADR-0059). The
+  // runs, its `issue_mails`, its `spend_rollup` and its audit records are kept (ADR-0059). So is a
+  // test reader's `test_accounts` row, address and all: the Worker made the address and no person
+  // holds it (ADR-0128). The
   // statements run in one synchronous turn of the object, which commits them together. Answers `{tenant, deleted}`, its
   // row and how many rows went from each table; a deleted tenant is deleted again with nothing
   // left to go. `{refused, status}` for an id the registry does not hold, and for a tenant with a
@@ -895,6 +909,26 @@ export class TenantRegistry extends DurableObject {
     return { member: { email, tenant_id: null, created_at } };
   }
 
+  // The operator's test reader (ADR-0128), which takes no address: a fresh one under
+  // TEST_ACCOUNT_DOMAIN, marked in `test_accounts`, invited with no tenant as `inviteAddress` does,
+  // and issued the sign-in link keyed by `codeHash`, as short-lived as a reader's own. No cap on
+  // asking holds it, as none holds the operator's invitation. Answers `{email, expires_at}`.
+  issueTestSignIn(codeHash, { now = new Date() } = {}) {
+    const email = `e2e-${newTenantId()}@${TEST_ACCOUNT_DOMAIN}`;
+    const sql = this.ctx.storage.sql;
+    sql.exec("INSERT INTO test_accounts (email, created_at) VALUES (?, ?)", email, stamp(now));
+    this.inviteAddress(email, { now });
+    const expires = after(now, SIGN_IN_TTL_MS);
+    sql.exec(
+      "INSERT INTO invites (code, email, tenant_id, created_at, expires_at, self_sign_up) VALUES (?, ?, NULL, ?, ?, 0)",
+      codeHash,
+      email,
+      stamp(now),
+      expires,
+    );
+    return { email, expires_at: expires };
+  }
+
   // Sign-up (ADR-0111): whether an address on no list may ask at /login for a link whose first
   // sign-in makes its tenant. Answers `{cap, tenants, open, full}`: `cap` the operator's, 0 with no
   // row; `tenants` how many tenants are not deleted, whoever made them; `open` while `cap` is above
@@ -1031,8 +1065,8 @@ export class TenantRegistry extends DurableObject {
 
   // Binds `email`, invited with no tenant, to a tenant of its own, made now: a new id
   // (`newTenantId`, drawn by `newId`), registered active, the address its one member, and handed
-  // over to it (`#adoptInvited`), and given its newsletter address (ADR-0101), all in one
-  // transaction. Answers `{tenant, created: true}`;
+  // over to it (`#adoptInvited`), given its newsletter address (ADR-0101), and, for a test reader's
+  // address, named in its `test_accounts` row (ADR-0128), all in one transaction. Answers `{tenant, created: true}`;
   // `{tenant}`, the one it reads, for an address a first link, or the operator, has bound already,
   // whose row of an address invited alone is cleared too; null for an address no longer invited.
   // With `selfSignUp`, the link was a self sign-up's (ADR-0111): an address the operator has not
@@ -1057,6 +1091,7 @@ export class TenantRegistry extends DurableObject {
       this.#issueFirstAddress(tenant, at);
       sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES (?, ?, ?)", email, tenant, at);
       this.#adoptInvited(email, tenant);
+      sql.exec("UPDATE test_accounts SET tenant_id = ? WHERE email = ?", tenant, email);
       return { tenant, created: true };
     });
   }

@@ -539,13 +539,19 @@ const subjectOf = (client, code, flow, now) =>
 const nextQuery = (next) => (next === "/" ? "" : `?next=${encodeURIComponent(next)}`);
 const nextField = (next) => (next === "/" ? "" : `<input name="next" type="hidden" value="${escape(next)}">`);
 
+// A sign-in link: the confirm page on the reader host `domain` with `token` in its fragment. The
+// mail carries it, and the operator's test reader is handed it (hosted_router.js, ADR-0128).
+export function confirmUrl({ domain, token, next = "/", authorize = false }) {
+  return `https://${domain}/login/confirm${nextQuery(returnTo(next, `https://${domain}`, { authorize }))}#${token}`;
+}
+
 // The mail's link and its words (hosted_sign_in_mail.js): the token in the fragment, the page to
 // return to in the query (`returnTo`), the form to ask again, and the privacy policy and terms
 // (hosted_legal.js), each an absolute URL on the reader host, in a text part and an HTML part. An
 // invitation, the operator's alone, has its own subject and words. A reply goes to the operator's
 // support address, the one the legal pages name, never to the sender. `authorize` is `returnTo`'s.
 export function signInMail({ to, domain, token, next = "/", invitation = false, authorize = false }) {
-  const link = `https://${domain}/login/confirm${nextQuery(returnTo(next, `https://${domain}`, { authorize }))}#${token}`;
+  const link = confirmUrl({ domain, token, next, authorize });
   return { to, replyTo: LEGAL.contacts.support, ...signInMessage({ link, domain, invitation, tag: LANGUAGE }) };
 }
 

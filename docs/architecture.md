@@ -474,7 +474,10 @@ daily backup; no route changes a row, and `/query` reaches only a tenant's own o
 Workers Logs below is not that record. The registry's `sign_up` row is the operator's sign-up cap,
 and `sign_up_denied` each address the operator revoked, which may not sign itself up again until
 it is invited again or removed; a reader's own deletion adds none
-([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). Each issue's mail has a delivery row in the registry's
+([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). The
+registry's `test_accounts` marks each test reader the Worker made, with its tenant once one signs in,
+and outlives that tenant's deletion
+([ADR-0128](decisions/0128-the-operator-is-handed-a-test-readers-sign-in-link.md)). Each issue's mail has a delivery row in the registry's
 `issue_mails`, claimed before the first send, which holds no address and outlives the tenant's
 deletion
 ([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).

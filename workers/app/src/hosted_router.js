@@ -31,6 +31,8 @@
 //   POST /hosted/invite {"email": E}                        invite E with no tenant: its first sign-in makes one
 //   GET  /hosted/invites                                    the addresses invited so that have not signed in yet
 //   POST /hosted/invite/revoke {"email": E}                 take such an address off the list, with its links
+//   POST /hosted/test-account                               a test reader at an address the Worker makes, and its
+//                                                           sign-in link, answered and never mailed (ADR-0128)
 //   GET  /hosted/sign-up                                    the sign-up cap, how many tenants count against it,
 //                                                           and whether sign-up is open and full (ADR-0111)
 //   POST /hosted/sign-up?cap=N                              set the cap: N tenants, 0 to close sign-up
@@ -116,7 +118,7 @@ import { ACCOUNT_PATHS, CANCEL_PATH, handleAccountLink, handleCancel } from "./h
 import { dashboardPage } from "./hosted_dashboard.js";
 import { hostRole } from "./hosted_hosts.js";
 import { DOCUMENT_PATHS, handleLegal } from "./hosted_legal.js";
-import { AUTHORIZE_PATH, LOGIN_PATHS, handleLogin } from "./hosted_login.js";
+import { AUTHORIZE_PATH, LOGIN_PATHS, confirmUrl, handleLogin } from "./hosted_login.js";
 import { ONBOARDING_PAGE, isOnboardingApi } from "./hosted_onboarding.js";
 import { TOUR_PAGE, TOUR_SETTINGS_PAGE } from "./hosted_tour.js";
 import { statementShape } from "./hosted_audit.js";
@@ -129,7 +131,7 @@ import { handleRead } from "./hosted_read.js";
 import { handleVote } from "./hosted_vote.js";
 import { UNSUBSCRIBE_PATH, handleUnsubscribe } from "./hosted_unsubscribe.js";
 import { WAITLIST_PATH, handleWaitlist } from "./hosted_waitlist.js";
-import { clearedSessionCookie, crossSite, formToken, sessionToken, tokenHash } from "./hosted_session.js";
+import { clearedSessionCookie, crossSite, formToken, newToken, sessionToken, tokenHash } from "./hosted_session.js";
 import { MONTH } from "./ai_budget.js";
 import { READER_HOST } from "./hosted_hosts.js";
 import { HOSTED_GIT_SHA, RUN_PERIODS, accessRefusal, dayIn, refuseRunDate } from "./router.js";
@@ -434,7 +436,8 @@ async function recordAccess(request, url, identity, tenant, deps) {
 // `{refused, status}`, `members(tenant)`, and `signIn(email, {invitation})` (hosted_login.js's
 // createSignIn); `inviteAddress(email)`, which answers the registry's `{member}` with a null
 // `tenant_id` for an address invited with no tenant, or `{refused, status}`, `pendingInvites()` and
-// `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `signUp()` and
+// `revokeInvite(email)`, which answers `{revoked}` or `{refused, status}`; `issueTestSignIn(codeHash)`, the
+// registry's `{email, expires_at}` for a test reader; `signUp()` and
 // `setSignUpCap(cap)`, the registry's sign-up state and its setter, which answers it or `{refused}`,
 // `deniedSignUps()` and `allowSignUp(email)`, its deny list and the removal of one address from it,
 // which answers `{allowed}` or `{refused, status}`; `restore(tenant, {date, from})`, which answers what hosted_backup.js's
@@ -626,6 +629,22 @@ async function operatorRoute(request, url, env, deps) {
     if (answer.refused) return json({ error: answer.refused }, answer.status);
     const mail = await deps.signIn(answer.member.email, { invitation: true });
     return json({ ...answer.member, mail }, mail.error ? 502 : 200);
+  }
+
+  // A test reader, for an agent or an end-to-end test, neither of which reads a mailbox (ADR-0128).
+  // It takes no address, so it never hands out a link for a real reader's; the registry makes one.
+  // The link is a credential, kept by no cache and in no log. Like the invite, it reaches no
+  // tenant's data, so the audit log does not record it.
+  if (url.pathname === "/hosted/test-account") {
+    if (request.method !== "POST") return json({ error: "test-account takes POST" }, 405);
+    if (crossSite(request)) return json({ error: "test-account is posted from this site or with curl, not from another site" }, 403);
+    const domain = env[READER_HOST];
+    if (!domain) return json({ error: `the Worker has no ${READER_HOST}, so no sign-in link can be made` }, 503);
+    const token = newToken();
+    const { email, expires_at } = await deps.issueTestSignIn(await tokenHash(token));
+    const response = json({ email, link: confirmUrl({ domain, token }), expires_at });
+    response.headers.set("Cache-Control", "no-store");
+    return response;
   }
 
   // The sign-up cap (ADR-0111): operator state in the registry, never a reader's setting. Read with
