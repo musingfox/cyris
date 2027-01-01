@@ -913,3 +913,68 @@ describe("the operator's dashboard publishing row", () => {
     expect(html.replace(BUILT.theme_script.html, "")).not.toMatch(/<script|\sstyle=/);
   });
 });
+
+// Test readers' tenants and addresses, which no figure and no total holds (ADR-0129).
+describe("the operator's dashboard and test tenants", () => {
+  const spend = (tenant, month, usd) =>
+    sql().exec(
+      "INSERT INTO spend_rollup (tenant_id, month, cost_usd, llm_usd, runs, updated_at) VALUES (?, ?, ?, ?, 1, '2026-12-09T00:00:00+00:00')",
+      tenant, month, usd, usd,
+    );
+  // A test reader made and signed in to at `at`.
+  async function testTenant(at = new Date()) {
+    const registry = tenantRegistry(env);
+    const codeHash = crypto.randomUUID();
+    await registry.issueTestSignIn(codeHash, { now: at });
+    return (await registry.redeemSignIn(codeHash, crypto.randomUUID(), { now: at })).tenant;
+  }
+
+  it("answers the same figures and pending invitations with test accounts as without, and marks their tenants", async () => {
+    const registry = tenantRegistry(env);
+    await enrol("alpha");
+    await enrol("bravo", { status: "paused" });
+    madeAfter("alpha", "2026-12-09", 60);
+    spend("alpha", "2026-12", 1);
+    await registry.inviteAddress("invited@example.com", { now: new Date("2026-12-01T00:00:00Z") });
+    const figures = ({ users, daily, window, on_time, months, invites }) => ({ users, daily, window, on_time, months, invites });
+    const before = figures(await registryDo().overview({ now: NOW }));
+    expect([before.users.readers, before.window.runs, before.on_time.last_30.expected > 0]).toEqual([2, 1, true]);
+
+    // One active with runs and spend, one deleted with its runs and spend kept, one not signed in.
+    const made = new Date("2026-12-01T00:00:00Z");
+    const active = await testTenant(made);
+    const deleted = await testTenant(made);
+    for (const tenant of [active, deleted]) {
+      await registry.setSchedule(tenant, { times: ["08:00"], timeZone: "UTC", maxDigestTimes: 1 });
+      madeAfter(tenant, "2026-12-09", 3600);
+      madeAfter(tenant, "2026-12-08", 60, { state: "failed" });
+      spend(tenant, "2026-12", 5);
+    }
+    await registry.deleteTenant(deleted, { now: made });
+    await registry.issueTestSignIn("code-pending", { now: made });
+
+    const after = await registryDo().overview({ now: NOW });
+
+    expect(figures(after)).toEqual(before);
+    expect(after.tenants.filter((row) => row.test).map((row) => row.id).sort()).toEqual([active, deleted].sort());
+    expect(after.tenants.filter((row) => !row.test).map((row) => [row.id, "test" in row])).toEqual([["alpha", false], ["bravo", false]]);
+  });
+
+  it("leaves a test tenant out of this month's totals and marks it in every table that lists tenants", async () => {
+    const registry = tenantRegistry(env);
+    await registry.register("alpha");
+    await registry.addSpend("alpha", { report_id: "a".repeat(32), llm_usd: 1, input_tokens: 100 });
+    addRun("alpha", { state: "done", started: thisMonth("00:00:00"), ended: thisMonth("10:00:00") });
+    const before = totals(await (await ask()).text());
+
+    const tenant = await testTenant();
+    await registry.addSpend(tenant, { report_id: "b".repeat(32), llm_usd: 2, input_tokens: 500 });
+    addRun(tenant, { state: "done", started: thisMonth("00:00:00"), ended: thisMonth("09:00:00") });
+    const html = await (await ask()).text();
+
+    expect(totals(html)).toEqual(before);
+    for (const name of ["Tenants", "Usage by tenant"]) {
+      expect(cells(section(html, name)).map(([first]) => first).sort()).toEqual(["alpha", `${tenant} (test)`].sort());
+    }
+  });
+});

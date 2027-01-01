@@ -568,3 +568,16 @@ export async function finishErase(row, deps) {
   await deps.erase(row.id);
   return { tenant: row.id, erased: true };
 }
+
+// The tick's expiry of one test account past its day (ADR-0129), `row` of the registry's
+// `expiredTestAccounts` with `id`, its tenant's or, for one that never signed in, its address. The
+// registry decides and removes in one turn (`expireTest`), recording a tenant's deletion in the audit
+// log first, as a due deletion is, and holding one with a run for a later tick; then `erase` empties
+// the tenant's object, tried again by `finishErase` if it fails. Nothing is mailed. Answers what it
+// did. `deps`: `expireTest(email, access)` and `erase(tenant)`.
+export async function settleTestAccount(row, deps) {
+  const answer = await deps.expireTest(row.email, row.tenant_id ? tickAccess(row.tenant_id) : null);
+  if (answer.refused) return { tenant: row.id, held: answer.refused };
+  if (answer.tenant) await deps.erase(answer.tenant.id);
+  return { tenant: row.id, expired: true };
+}

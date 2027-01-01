@@ -10,8 +10,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - On a hosted deployment, `scripts/hosted.sh test-account` (`POST /hosted/test-account`) makes a test
   reader for an agent or an end-to-end test: the Worker draws an address under `.invalid` and answers
   its single-use sign-in link, and mails nothing (ADR-0128). The registry marks it in a new table,
-  `test_accounts`, which a deletion of its tenant keeps. Its tenant is an ordinary one until the
-  operator deletes it.
+  `test_accounts`, which a deletion of its tenant keeps.
+- On a hosted deployment, a test reader's tenant takes no place under the sign-up cap, is in none of
+  the dashboard's figures or totals (its tables mark it), is neither polled nor run by the hourly
+  tick, is mailed no issue, and is deleted by the tick once more than 24 hours old (ADR-0129).
+  `scripts/hosted.sh test-accounts` (`GET /hosted/test-accounts`) lists the test accounts with their
+  tenants, and `scripts/hosted.sh check` skips them.
 - On a hosted deployment, the setup wizard's sources step has a third way to start, `Import from another
   reader`, beside the AI tool's and the list's: it opens the file picker, and the OPML file your RSS
   reader exports joins your picks on the feeds screen.

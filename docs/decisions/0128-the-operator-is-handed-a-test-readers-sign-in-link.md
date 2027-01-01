@@ -6,6 +6,8 @@ decision-makers: "the owner"
 
 # The operator is handed a test reader's sign-in link
 
+> Superseded in part by [ADR-0129](0129-a-test-tenant-is-left-out-of-the-counts-and-the-schedule-and-expires.md) (2027-01-01): a test tenant is no longer an ordinary one.
+
 ## Context and Problem Statement
 
 A hosted reader signs in only with a mailed link

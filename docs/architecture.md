@@ -477,7 +477,10 @@ it is invited again or removed; a reader's own deletion adds none
 ([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). The
 registry's `test_accounts` marks each test reader the Worker made, with its tenant once one signs in,
 and outlives that tenant's deletion
-([ADR-0128](decisions/0128-the-operator-is-handed-a-test-readers-sign-in-link.md)). Each issue's mail has a delivery row in the registry's
+([ADR-0128](decisions/0128-the-operator-is-handed-a-test-readers-sign-in-link.md)). A tenant that table
+names takes no place under the cap, is in no dashboard figure, is not ticked or mailed its issues,
+and the tick deletes it after a day
+([ADR-0129](decisions/0129-a-test-tenant-is-left-out-of-the-counts-and-the-schedule-and-expires.md)). Each issue's mail has a delivery row in the registry's
 `issue_mails`, claimed before the first send, which holds no address and outlives the tenant's
 deletion
 ([ADR-0099](decisions/0099-a-hosted-issues-mail-is-claimed-once-in-the-registry-before-it-is-sent.md)).
@@ -951,8 +954,8 @@ from an address the operator invited with no tenant: a random id, its database s
 onboarding, and no run while it has no source
 ([ADR-0064](decisions/0064-a-hosted-readers-tenant-is-made-at-their-first-sign-in.md)). **Hosted
 sign-up is capped, not invite-only**: while the operator's sign-up cap, a row of the registry set by
-`POST /hosted/sign-up?cap=N` and never a §5 grade, is above the count of tenants not deleted, an
-address on no list that asks at `/login` is mailed a link marked a self sign-up, and its first
+`POST /hosted/sign-up?cap=N` and never a §5 grade, is above the count of tenants not deleted, test
+readers' aside (ADR-0129), an address on no list that asks at `/login` is mailed a link marked a self sign-up, and its first
 sign-in makes its tenant the same way, the cap checked again then; 0 or unset closes sign-up, and
 the operator's invitations ignore it
 ([ADR-0111](decisions/0111-anyone-may-sign-up-to-the-hosted-service-up-to-the-operators-cap.md)). The landing page's form is a second way to ask, answering the same whatever the address and falling back to the waitlist when there is no room

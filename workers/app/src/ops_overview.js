@@ -25,6 +25,13 @@ export const MISSES_SHOWN = 20;
 // grade A: the week and the month the product owner reads the rate over (2026-12-10).
 const ON_TIME_DAYS = { last_7: 7, last_30: 30 };
 
+// The operator's test readers (ADR-0128), by `test_accounts` alone, never by an address's domain: the
+// tenants their sign-ins made, deleted ones included, and their addresses. No figure here counts
+// either (ADR-0129). The first leaves out the rows with no tenant yet, since `NOT IN` a list that
+// holds a null matches nothing.
+export const TEST_TENANT_IDS = "SELECT tenant_id FROM test_accounts WHERE tenant_id IS NOT NULL";
+export const TEST_ADDRESSES = "SELECT email FROM test_accounts";
+
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 const TOLERANCE_MS = ON_TIME_TOLERANCE_MINUTES * 60_000;
@@ -56,12 +63,17 @@ function summary(runs) {
 
 // The last DAILY_DAYS UTC days ending with `now`'s, oldest first, one entry each with the runs that
 // started that day, and `window`, the same figures over all of them. A run never started is in
-// neither.
+// neither, and so is a test tenant's.
 export function runHealth(sql, now) {
   const today = Math.floor(now.getTime() / DAY_MS) * DAY_MS;
   const dates = Array.from({ length: DAILY_DAYS }, (_, i) => new Date(today - (DAILY_DAYS - 1 - i) * DAY_MS).toISOString().slice(0, 10));
   const byDate = new Map(dates.map((date) => [date, []]));
-  const rows = sql.exec("SELECT state, queued_at, started_at, ended_at FROM runs WHERE started_at >= ?", `${dates[0]}T00:00:00+00:00`).toArray();
+  const rows = sql
+    .exec(
+      `SELECT state, queued_at, started_at, ended_at FROM runs WHERE started_at >= ? AND tenant_id NOT IN (${TEST_TENANT_IDS})`,
+      `${dates[0]}T00:00:00+00:00`,
+    )
+    .toArray();
   for (const row of rows) byDate.get(row.started_at.slice(0, 10))?.push(row);
   return {
     daily: dates.map((date) => ({ date, ...summary(byDate.get(date)) })),
@@ -71,26 +83,30 @@ export function runHealth(sql, now) {
 
 // The reader counts: tenants by status, `members`, the distinct addresses holding a session that has
 // not expired at `now` (a session lasts 14 days and is deleted at its expiry sweep and at sign-out,
-// so this is who is signed in now, not who signed in lately), `pending_members` and the waitlist.
+// so this is who is signed in now, not who signed in lately), `pending_members` and the waitlist. No
+// test tenant or test address is in any of them.
 export function userCounts(sql, now) {
   const count = (query, ...bind) => sql.exec(query, ...bind).one().n;
   const nowStamp = stamp(now.getTime());
   return {
     tenants_by_status: Object.fromEntries(
       sql
-        .exec("SELECT status, count(*) AS n FROM tenants GROUP BY status ORDER BY status")
+        .exec(`SELECT status, count(*) AS n FROM tenants WHERE id NOT IN (${TEST_TENANT_IDS}) GROUP BY status ORDER BY status`)
         .toArray()
         .map((row) => [row.status, row.n]),
     ),
-    readers: count("SELECT count(*) AS n FROM members"),
-    live_sessions: count("SELECT count(DISTINCT email) AS n FROM sessions WHERE expires_at > ?", nowStamp),
-    pending_invites: count("SELECT count(*) AS n FROM pending_members"),
+    readers: count(`SELECT count(*) AS n FROM members WHERE tenant_id NOT IN (${TEST_TENANT_IDS}) AND email NOT IN (${TEST_ADDRESSES})`),
+    live_sessions: count(
+      `SELECT count(DISTINCT email) AS n FROM sessions WHERE expires_at > ? AND tenant_id NOT IN (${TEST_TENANT_IDS}) AND email NOT IN (${TEST_ADDRESSES})`,
+      nowStamp,
+    ),
+    pending_invites: count(`SELECT count(*) AS n FROM pending_members WHERE email NOT IN (${TEST_ADDRESSES})`),
     waitlist: count("SELECT count(*) AS n FROM waitlist"),
   };
 }
 
 // The last COST_MONTHS UTC months ending with `now`'s, oldest first, each with the AI cost summed
-// over every tenant, zero for a month with no row.
+// over every tenant but the test ones, zero for a month with no row.
 export function monthlyCost(sql, now) {
   const months = Array.from({ length: COST_MONTHS }, (_, i) =>
     new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (COST_MONTHS - 1 - i), 1)).toISOString().slice(0, 7),
@@ -99,7 +115,7 @@ export function monthlyCost(sql, now) {
     sql
       .exec(
         "SELECT month, sum(cost_usd) AS cost_usd, sum(llm_usd) AS llm_usd, sum(embedding_usd) AS embedding_usd, sum(clef_usd) AS clef_usd " +
-          "FROM spend_rollup WHERE month >= ? AND month <= ? GROUP BY month",
+          `FROM spend_rollup WHERE month >= ? AND month <= ? AND tenant_id NOT IN (${TEST_TENANT_IDS}) GROUP BY month`,
         months[0],
         months[months.length - 1],
       )
@@ -130,7 +146,7 @@ function dueIssues({ times, timeZone }, from, now) {
 }
 
 // How well the last 30 days' issues came out on time, from the registry alone. The issues expected
-// are every digest hour of every active tenant with a reader and a schedule the tick can honour,
+// are every digest hour of every active tenant, no test one, with a reader and a schedule the tick can honour,
 // by the tenant's current schedule on every day, from its registration on; an issue is made by its
 // earliest-ended `done` run of any origin, and is on time when that ended within
 // ON_TIME_TOLERANCE_MINUTES of the hour's start. `last_7` and `last_30` count the issues whose hour
@@ -154,7 +170,8 @@ export function onTime(sql, now) {
   const tenants = sql
     .exec(
       "SELECT id, digest_times, timezone, max_digest_times, created_at FROM tenants " +
-        "WHERE status = ? AND EXISTS (SELECT 1 FROM members WHERE members.tenant_id = tenants.id) ORDER BY id",
+        `WHERE status = ? AND id NOT IN (${TEST_TENANT_IDS}) ` +
+        "AND EXISTS (SELECT 1 FROM members WHERE members.tenant_id = tenants.id) ORDER BY id",
       ACTIVE,
     )
     .toArray();

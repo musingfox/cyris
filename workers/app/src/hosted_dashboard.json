@@ -4,6 +4,7 @@
   "intro": "Spend, tokens, runs and container time are of {month}, a UTC month; a run and its time count in the month it started, its spend and tokens in the month it reported them. Digest times are in each tenant's own zone; invitation and waitlist times are UTC.",
   "none": "None.",
   "failure_mark": "⚠",
+  "test_tenant": "{tenant} (test)",
   "totals": {
     "name": "This month",
     "labels": [

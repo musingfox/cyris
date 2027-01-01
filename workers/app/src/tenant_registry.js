@@ -67,7 +67,7 @@ import {
 } from "./run_queue.js";
 import { firstIssueKey, scheduleNow } from "./first_issue_key.js";
 import { issueMailReason } from "./issue_mail_record.js";
-import { monthlyCost, onTime, runHealth, userCounts } from "./ops_overview.js";
+import { TEST_ADDRESSES, TEST_TENANT_IDS, monthlyCost, onTime, runHealth, userCounts } from "./ops_overview.js";
 import { TENANT, tenantRows } from "./tenant_db.js";
 import { ACTIVE, DELETED, PENDING_DELETION, TENANT_STATUSES } from "./tenant_status.js";
 import {
@@ -137,7 +137,9 @@ export { REGISTRY_NAME, tenantRegistry } from "./tenant_db.js";
 // address. A Claude row also goes when its tenant's reader confirms a deletion, and is left out of
 // the registry's backup export (ADR-0105). `test_accounts` marks each address the Worker made for a
 // test reader (`issueTestSignIn`, ADR-0128): `tenant_id` is null until its first sign-in makes its
-// tenant, and the row outlives that tenant's deletion.
+// tenant, and the row outlives that tenant's deletion. That table alone says what a test tenant or
+// address is: neither counts against the sign-up cap or in the dashboard's figures, and the tick runs
+// no test tenant and deletes it TEST_ACCOUNT_TTL_MS after it was made (ADR-0129).
 export const REGISTRY_SCHEMA = `
 CREATE TABLE IF NOT EXISTS tenants (
   id TEXT PRIMARY KEY,
@@ -361,6 +363,11 @@ const TENANT_ID_TRIES = 8;
 // and none of them can be a person's.
 export const TEST_ACCOUNT_DOMAIN = "test.cyris.invalid";
 
+// How long after it was made a test account is kept; the first tick past that deletes it.
+// grade A: the owner's decision of 2027-01-01, a day: far past any test's run, and short enough that
+// test tenants do not pile up (ADR-0129).
+export const TEST_ACCOUNT_TTL_MS = 24 * 60 * 60 * 1000;
+
 // A fresh tenant id, drawn from `random` alone, as crypto.getRandomValues fills a byte array (a
 // test passes its own): no address, name or time goes into it. Each byte's low five bits pick one
 // character, every character as likely as another since 256 is a multiple of 32. It matches TENANT
@@ -449,16 +456,66 @@ export class TenantRegistry extends DurableObject {
   }
 
   // The registered tenants in id order, every one or only those with `status`; with `readers`, the
-  // tick's, each also says how many readers it has, its members (ADR-0060).
-  tenants({ status, readers = false } = {}) {
+  // tick's, each also says how many readers it has, its members (ADR-0060). With `testTenants` false,
+  // the tick's and its daily check's, no test tenant (ADR-0129).
+  tenants({ status, readers = false, testTenants = true } = {}) {
     const sql = this.ctx.storage.sql;
     const columns = readers
       ? `${TENANT_COLUMNS}, (SELECT count(*) FROM members m WHERE m.tenant_id = tenants.id) AS readers`
       : TENANT_COLUMNS;
-    const rows = status
-      ? sql.exec(`SELECT ${columns} FROM tenants WHERE status = ? ORDER BY id`, status)
-      : sql.exec(`SELECT ${columns} FROM tenants ORDER BY id`);
+    const where = [status && "status = ?", !testTenants && `id NOT IN (${TEST_TENANT_IDS})`].filter(Boolean);
+    const filter = where.length ? ` WHERE ${where.join(" AND ")}` : "";
+    const rows = sql.exec(`SELECT ${columns} FROM tenants${filter} ORDER BY id`, ...(status ? [status] : []));
     return rows.toArray().map((row) => ({ ...row }));
+  }
+
+  // How many tenants are not deleted, test tenants included: what `GET /hosted/build` answers.
+  tenantCount() {
+    return this.ctx.storage.sql.exec("SELECT count(*) AS n FROM tenants WHERE status != ?", DELETED).one().n;
+  }
+
+  // Whether `id` is a test reader's tenant (ADR-0129).
+  isTestTenant(id) {
+    return this.ctx.storage.sql.exec("SELECT 1 AS held FROM test_accounts WHERE tenant_id = ?", id).toArray().length > 0;
+  }
+
+  // The operator's test accounts, oldest first, `{email, tenant_id, created_at, status}`: the tenant's
+  // id and status are null before the first sign-in.
+  testAccounts() {
+    return this.ctx.storage.sql
+      .exec(
+        "SELECT a.email, a.tenant_id, a.created_at, t.status FROM test_accounts a " +
+          "LEFT JOIN tenants t ON t.id = a.tenant_id ORDER BY a.created_at, a.email",
+      )
+      .toArray()
+      .map((row) => ({ ...row }));
+  }
+
+  // The test accounts made more than TEST_ACCOUNT_TTL_MS before `now` that are still to be expired:
+  // one whose tenant is deleted is done, its row kept (ADR-0128).
+  expiredTestAccounts({ now = new Date() } = {}) {
+    const madeBefore = stamp(new Date(now.getTime() - TEST_ACCOUNT_TTL_MS));
+    return this.testAccounts().filter((account) => account.created_at < madeBefore && account.status !== DELETED);
+  }
+
+  // The tick's expiry of `email`'s test account, decided and done in one synchronous turn, as
+  // `deleteDueTenant` is. One with a tenant is deleted as `deleteTenant` does, once `access`, the
+  // tick's, is in the audit log (ADR-0056), and answers as it does. One that never signed in holds
+  // only an invitation: that, its links and its mark go, answering `{removed}`. `{refused}`, writing
+  // nothing, for an account not due and for an access the log refuses.
+  expireTestAccount(email, access, { now = new Date() } = {}) {
+    const account = this.expiredTestAccounts({ now }).find((one) => one.email === email);
+    if (!account) return { refused: `${email} is not a test account past its time` };
+    if (account.tenant_id === null) {
+      const sql = this.ctx.storage.sql;
+      sql.exec("DELETE FROM pending_members WHERE email = ?", email);
+      sql.exec("DELETE FROM invites WHERE email = ?", email);
+      sql.exec("DELETE FROM test_accounts WHERE email = ?", email);
+      return { removed: email };
+    }
+    const record = this.recordAccess(access, { now });
+    if (record.refused) return { refused: `the audit log did not record the deletion: ${record.refused}` };
+    return this.deleteTenant(account.tenant_id, { now });
   }
 
   // One tenant's row, or null when the id is not registered.
@@ -931,14 +988,14 @@ export class TenantRegistry extends DurableObject {
 
   // Sign-up (ADR-0111): whether an address on no list may ask at /login for a link whose first
   // sign-in makes its tenant. Answers `{cap, tenants, open, full}`: `cap` the operator's, 0 with no
-  // row; `tenants` how many tenants are not deleted, whoever made them; `open` while `cap` is above
+  // row; `tenants` how many tenants are not deleted and no test tenant, whoever made them; `open` while `cap` is above
   // 0; and `full` while it is open and `tenants` has reached `cap`. Closed, every sign-in is as it
   // was before sign-up existed. The operator's invitations are held by none of it.
   signUp() {
     const sql = this.ctx.storage.sql;
     const [row] = sql.exec("SELECT cap FROM sign_up WHERE id = 1").toArray();
     const cap = row ? row.cap : 0;
-    const tenants = sql.exec("SELECT count(*) AS n FROM tenants WHERE status != ?", DELETED).one().n;
+    const tenants = sql.exec(`SELECT count(*) AS n FROM tenants WHERE status != ? AND id NOT IN (${TEST_TENANT_IDS})`, DELETED).one().n;
     return { cap, tenants, open: cap > 0, full: cap > 0 && tenants >= cap };
   }
 
@@ -995,12 +1052,16 @@ export class TenantRegistry extends DurableObject {
   // its readers' addresses, this month's spend, runs and their seconds, and its newest run, the pending invitations and the
   // waitlist, and the series the charts draw (ops_overview.js): reader counts, the runs by UTC day
   // and over all those days, the AI cost by UTC month, and `on_time`, how many of the issues the schedules
-  // expected came out within the tolerance (ops_overview.js `onTime`).
+  // expected came out within the tolerance (ops_overview.js `onTime`). No figure holds a test tenant
+  // or address; `tenants` still lists each test tenant, with `test: true` (ADR-0129).
   overview({ now = new Date() } = {}) {
     const sql = this.ctx.storage.sql;
     const month = spendMonth(now);
+    const testTenants = new Set(sql.exec(TEST_TENANT_IDS).toArray().map((row) => row.tenant_id));
+    const testAddresses = new Set(sql.exec(TEST_ADDRESSES).toArray().map((row) => row.email));
     const tenants = this.tenants().map((row) => ({
       ...row,
+      ...(testTenants.has(row.id) ? { test: true } : {}),
       reader_emails: sql.exec("SELECT email FROM members WHERE tenant_id = ? ORDER BY email", row.id).toArray().map(({ email }) => email),
       spend: monthSpend(sql, row, month),
       month_runs: monthRuns(sql, row.id, month),
@@ -1010,7 +1071,7 @@ export class TenantRegistry extends DurableObject {
     return {
       month,
       tenants,
-      invites: this.pendingInvites(),
+      invites: this.pendingInvites().filter(({ email }) => !testAddresses.has(email)),
       waitlist: this.waitlistEntries().entries,
       users: userCounts(sql, now),
       daily,
