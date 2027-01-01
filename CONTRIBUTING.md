@@ -85,6 +85,34 @@ just test tests/test_config.py
 just test tests/test_config.py::TestLoadConfig::test_load_example_configs -v
 ```
 
+## The hosted Worker on your machine
+
+For a test reader to sign in as, without a deployment or a mailbox:
+
+```sh
+uv run python scripts/hosted_local.py serve --ready /tmp/hosted-local.json
+```
+
+It needs `uvx`, `node`, the installed dependencies and `scripts/check.sh build`, and no Docker.
+It runs the Worker against the end-to-end fakes, prints one JSON object, which `--ready` also
+writes, and stays up until Ctrl-C or SIGTERM. Nothing it does reaches the deployed service or
+sends mail.
+
+A browser reaches it through `proxy`, ignoring certificate errors or trusting `ca`; open
+`link` there and press Sign in. In Playwright that is `launch(proxy={"server": proxy})` and a
+context with `ignore_https_errors=True`. The proxy forwards `origin` alone, so nothing else a
+page asks for loads. `feed` is an invented feed to add by address in the wizard.
+
+Another reader on the same instance, and the script's own end-to-end check:
+
+```sh
+uv run python scripts/hosted_local.py account --ready /tmp/hosted-local.json
+uv run python scripts/hosted_local.py check
+```
+
+The first issue cannot be started on this instance: a run needs the run container and the
+`run-no-internet` flag, which the pytest reader journeys set up and this does not.
+
 ## Tests
 
 Every `tests/test_*.py` file carries one level, `unit`, `integration` or `e2e`, and any
