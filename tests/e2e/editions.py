@@ -1038,7 +1038,8 @@ class HostedBrowserReader(HostedReader):
         self._checked.append(checked.value.json())
         self._page.wait_for_selector("#o-own input[type=checkbox]:checked")
         self._page.click("#o-next")
-        self._page.wait_for_url("**/onboarding#sources/confirm")
+        # Next on this screen only reads the list again until the list is shown.
+        self._page.wait_for_selector("#o-lanes")
         self._page.click("#o-next")
         self._page.wait_for_selector("#o-start")
         self._added.append(feed)
