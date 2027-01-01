@@ -1764,7 +1764,7 @@ A self sign-up's ask comes by two paths (ADR-0112). One is `POST /login`, behind
 form's Turnstile check. The other is the landing page's form, `POST /waitlist`: while sign-up is
 open and not full, it answers `{"ok": true, "signed_up": true}` at once whatever the address, and
 after the answer asks the same mailer for a link, joining the waitlist instead if the registry
-answers "not invited". That path is behind the waitlist widget and the waitlist's caps,
+answers "not invited" or no link could be mailed. That path is behind the waitlist widget and the waitlist's caps,
 `WAITLIST_IP_HOURLY_CAP` (5 an hour for a client address) and `WAITLIST_DAILY_CAP` (500 a day for
 all), and every attempt counts against them, so a burst of sign-ups can use up the day's budget
 and make `/waitlist` answer `rate_limited` to the waitlist's own visitors. When sign-up is closed
@@ -2644,7 +2644,7 @@ registration is a KV write that lasts 180 days unless the client is used.
 
 The landing page (`website/index.html`, `#waitlist`) starts hosted sign-ups and posts cross-origin to the reader host, `https://app.readcyris.com/waitlist` (`POST /waitlist` on `cyris-hosted`). Only the reader host serves it: any other host, the apex `readcyris.com` and the operator host included, answers 404. Until a Turnstile widget is configured, the form stays disabled and shows an unavailable notice.
 
-The form takes one email address. While sign-up is open and not full (*Opening and closing sign-up*, step 10) the Worker answers `{"ok": true, "signed_up": true}`, mails the address a sign-in link after the answer, and joins the waitlist only if the registry refuses the address as not invited (the cap filled meanwhile, or it is denied). When sign-up is closed or full, or the registry cannot be read, the address joins the waitlist and the answer is `{"ok": true}` (ADR-0112). The answer never depends on the address, so it says nothing about who is a member, invited or denied.
+The form takes one email address. While sign-up is open and not full (*Opening and closing sign-up*, step 10) the Worker answers `{"ok": true, "signed_up": true}`, mails the address a sign-in link after the answer, and joins the waitlist only if the registry refuses the address as not invited (the cap filled meanwhile, or it is denied) or no link could be mailed. When sign-up is closed or full, or the registry cannot be read, the address joins the waitlist and the answer is `{"ok": true}` (ADR-0112). The answer never depends on the address, so it says nothing about who is a member, invited or denied.
 
 To enable the waitlist:
 

@@ -6,13 +6,16 @@ fakes received is checked after every journey, in the scenario's own test body, 
 docs/spec/e2e-asserts-what-the-fakes-received.md requires of every end-to-end test.
 """
 
+import html
 import time
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import pytest
 from e2e import editions
 from pytest_bdd import given, parsers, scenario, then, when
+
+from cyris.i18n import translator
 
 pytestmark = pytest.mark.e2e
 
@@ -32,6 +35,7 @@ STOPPING_A_NEWSLETTER_EDITIONS = ["hosted"]
 AI_TOOL_EDITIONS = ["hosted"]
 AI_TOOL_SOURCE_EDITIONS = ["hosted"]
 VOTING_EDITIONS = ["hosted"]
+SIGNING_IN_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -193,6 +197,24 @@ def test_voting_on_a_story(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", SIGNING_IN_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/signing_in.feature",
+    "A reader who signed out signs in again with a mailed link",
+)
+def test_signing_in_again(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", SIGNING_IN_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/signing_in.feature",
+    "Someone new asks for a link when every place is taken",
+)
+def test_no_place_to_sign_up(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -242,6 +264,11 @@ def _(reader, feed, limits) -> None:
     reader.start_first_issue()
     issue = reader.first_issue_within(limits["first issue limit"])
     assert issue.ready, issue.diagnostics
+
+
+@given("every place in the beta is taken")
+def _(reader) -> None:
+    reader.every_place_is_taken()
 
 
 @given("an AI tool they connected to their digest", target_fixture="tool")
@@ -321,6 +348,31 @@ def _(tool, other_feed) -> None:
 @when("they disconnect all AI tools")
 def _(reader) -> None:
     reader.disconnect_all_ai_tools()
+
+
+@when("they sign out", target_fixture="signed_out_of")
+def _(reader) -> str:
+    """The address of their issue, which was open to them until then."""
+    path = min(reader.issue_pages(), key=len)
+    reader.sign_out()
+    return path
+
+
+@when("they ask there for a sign-in link and open it", target_fixture="landed")
+def _(reader, signed_out_of) -> str:
+    reader.ask_for_a_link(reader.sent_to(signed_out_of))
+    return reader.open_the_mailed_link()
+
+
+@when("someone new opens the sign-in page", target_fixture="sign_in_page")
+def _(reader) -> str:
+    return reader.sign_in_page()
+
+
+@when("they and the reader each ask for a sign-in link", target_fixture="told_each")
+def _(reader) -> tuple[editions.Told, editions.Told]:
+    # The newcomer first: a mail to them would be out by the time the reader's is.
+    return reader.someone_new_asks_for_a_link(), reader.ask_for_a_link()
 
 
 @when("they vote a story down", target_fixture="voted_on")
@@ -455,6 +507,40 @@ def _(reader, answered, feed) -> None:
 @then("the tool can read nothing of theirs")
 def _(tool) -> None:
     assert tool.is_shut_out()
+
+
+@then("their issue asks them to sign in")
+def _(reader, signed_out_of) -> None:
+    assert reader.sent_to(signed_out_of) == f"/login?next={quote(signed_out_of, safe='')}"
+
+
+@then("it takes them back to their issue")
+def _(reader, signed_out_of, landed, feed) -> None:
+    assert landed == signed_out_of
+    page = reader.shown_at(landed)
+    assert all(item["title"] in page for item in feed.items), page
+
+
+@then("it says a new address cannot sign up, and links the waitlist")
+def _(sign_in_page) -> None:
+    t = translator(editions.UI_LANGUAGE)
+    assert t("sign_in.full_notice") in html.unescape(sign_in_page), sign_in_page
+    assert f'href="{editions.WAITLIST}"' in sign_in_page, sign_in_page
+
+
+@then("both are told the same, that a link comes if the address can sign in")
+def _(told_each) -> None:
+    newcomer, reader = told_each
+    assert newcomer == reader
+    sent = translator(editions.UI_LANGUAGE)("sign_in.sent", minutes=editions.LINK_MINUTES)
+    assert sent in html.unescape(newcomer.page), newcomer.page
+
+
+@then("only the reader is mailed a link, which still signs them in")
+def _(reader) -> None:
+    assert reader.mailed_a_link() == [editions.READER_EMAIL]
+    reader.open_the_mailed_link()
+    assert reader.sources() == []
 
 
 @then("it is as it was, with their vote on the story")

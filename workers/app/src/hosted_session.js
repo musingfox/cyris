@@ -59,6 +59,14 @@ export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 // grade A: choosing an account takes a minute, and a link's token in the cookie should not outlive
 // the detour by much (ADR-0103, ADR-0105).
 export const GOOGLE_FLOW_TTL_MS = 10 * 60 * 1000;
+
+// How long a signed-out reader's request to connect an AI tool waits in their browser
+// (hosted_oauth.js).
+// grade A: a sign-in link lives SIGN_IN_TTL_MS, and the asking comes before it (ADR-0084).
+export const RESUME_TTL_MS = 30 * 60 * 1000;
+// How long the consent page's own cookie lasts, for the privacy policy to say.
+// grade A: @cloudflare/workers-oauth-provider's fixed TRANSACTION_TTL_SECONDS, which it does not export.
+export const CONSENT_TTL_MS = 10 * 60 * 1000;
 // How long a page's vote token lasts from the page view that made it, within its session's own
 // lifetime (ADR-0039). The token sits in the page, where a script injected into it could read it
 // and send it away; this bounds how long a stolen token votes from somewhere else. Twelve hours

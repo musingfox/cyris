@@ -970,8 +970,8 @@ and every path on any other host, is a 404. The Worker has separate doors, each 
 credential, and none opens another: the operator's routes take the Access JWT of an identity
 `CYRIS_HOSTED_OPERATORS` names (ADR-0037); the reader site takes a mailed-link session, for the
 one reader a tenant has, and a settings write also the form token its page was served with
-(ADR-0033, ADR-0060), a session that Continue with Google opens too once a mailed link has bound the
-Google account to the reader's address (ADR-0103); the routes below marked "no cookie" or "no session" each take the one
+(ADR-0033, ADR-0060), a session that Continue with Google or Claude opens too once a mailed link has bound that
+account to the reader's address (ADR-0103, ADR-0105); the routes below marked "no cookie" or "no session" each take the one
 credential they name (ADR-0039, ADR-0061, ADR-0067, ADR-0068, ADR-0076, ADR-0084, ADR-0085); and the help page,
 the privacy policy, the terms and the waitlist signup take none. **The reader site is at the reader host's root, and no URL names a
 tenant**: the tenant is the one the session names (ADR-0029). A path of a page's shape is the

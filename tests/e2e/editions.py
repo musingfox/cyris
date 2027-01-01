@@ -150,6 +150,20 @@ class Reader(Protocol):
     # opening puts in it, and the votes it is served with, by story.
     def vote_down(self, path: str, item: dict) -> None: ...
     def opened(self, path: str) -> tuple[str, dict[str, str]]: ...
+    def sign_out(self) -> None: ...
+    # Signed out: what they are sent to at an address of theirs.
+    def sent_to(self, path: str) -> str: ...
+    # The sign-in page, and what it answers an address that asks for a link, this reader's own or
+    # one that is nobody's.
+    def sign_in_page(self, path: str = "/login") -> str: ...
+    def ask_for_a_link(self, path: str = "/login") -> Told: ...
+    def someone_new_asks_for_a_link(self) -> Told: ...
+    # Where the link takes them.
+    def open_the_mailed_link(self) -> str: ...
+    # Each address mailed a sign-in link since the invitations.
+    def mailed_a_link(self) -> list[str]: ...
+    # The operator lets in no more readers than there are.
+    def every_place_is_taken(self) -> None: ...
     def connect_an_ai_tool(self) -> AiTool: ...
     def disconnect_all_ai_tools(self) -> None: ...
     # Another reader on the same service, which the hosted edition alone has.
@@ -464,6 +478,9 @@ READER_ORIGIN = f"https://{READER_HOST}"
 # The reader the operator invites, and the sender of their sign-in mail.
 READER_EMAIL = "reader@e2e.test"
 OTHER_READER_EMAIL = "other-reader@e2e.test"
+NEWCOMER_EMAIL = "newcomer@e2e.test"
+# The landing page's waitlist form.
+WAITLIST = f"https://{_HOSTED_VARS['CYRIS_HOSTED_LANDING_HOST']}/#waitlist"
 MAIL_FROM = "signin@e2e.test"
 # The sender of every issue mail, as the runtime prints a name with its address.
 ISSUE_MAIL_FROM = '"{CYRIS_HOSTED_ISSUE_MAIL_FROM_NAME}" <{CYRIS_HOSTED_ISSUE_MAIL_FROM}>'.format(
@@ -510,6 +527,8 @@ SENT_MAIL = re.compile(
     r"Subject: (?P<subject>.*)\n\nText: (?P<text>\S+)\nHTML: (?P<html>\S+)\n"
 )
 MAIL_SECONDS = 10
+# How long a link a reader asks for works (workers/app/src/hosted_session.js `SIGN_IN_TTL_MS`).
+LINK_MINUTES = "15"
 # How long a run may take to end once its issue is out.
 RUN_END_SECONDS = 60
 # What a tenant its reader's first sign-in made starts with: every starting value with the
@@ -533,11 +552,19 @@ HOSTED_MODEL = json.loads(
 def sign_in(
     request: Callable[..., httpx.Response], link: str, log: Callable[[], str] = lambda: ""
 ) -> str:
+    """A sign-in link, opened and confirmed (`_confirmed`). Answers the session cookie."""
+    return _confirmed(request, link, log)[0]
+
+
+def _confirmed(
+    request: Callable[..., httpx.Response], link: str, log: Callable[[], str] = lambda: ""
+) -> tuple[str, str]:
     """A sign-in link, opened and confirmed as its page does: the page, its look-up of the
     address, then the press that spends the link. `request` asks the reader host, and `log` is
-    what a failure prints. Answers the session cookie."""
-    token = link.partition("#")[2]
-    assert request("GET", "/login/confirm").status_code == 200, log()
+    what a failure prints. Answers the session cookie and where the reader lands."""
+    address, _, token = link.removeprefix(READER_ORIGIN).partition("#")
+    page = request("GET", address)
+    assert page.status_code == 200, log()
     looked = request(
         "POST",
         "/login/confirm",
@@ -547,12 +574,28 @@ def sign_in(
     assert looked.status_code == 200, (looked.status_code, looked.text, log())
     looked.json()
     confirmed = request(
-        "POST", "/login/confirm", data={"token": token}, headers={"Origin": READER_ORIGIN}
+        "POST",
+        "/login/confirm",
+        data={"token": token} | _returns_to(page.text),
+        headers={"Origin": READER_ORIGIN},
     )
     assert confirmed.status_code == 303, (confirmed.status_code, confirmed.text, log())
     session = confirmed.cookies.get(SESSION_COOKIE)
     assert session, confirmed.headers
-    return f"{SESSION_COOKIE}={session}"
+    landed = confirmed.headers["location"].removeprefix(READER_ORIGIN)
+    return f"{SESSION_COOKIE}={session}", landed
+
+
+def _returns_to(page: str) -> dict[str, str]:
+    """The field of a sign-in form that holds the page to return to, when it has one."""
+    held = re.search(r'name="next" type="hidden" value="([^"]*)"', page)
+    return {"next": html.unescape(held[1])} if held else {}
+
+
+def _mailed_link(mail: Mail) -> str:
+    link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm(?:\?[^#\s]+)?#\S+", mail.text)
+    assert link, mail.text
+    return link[0]
 
 
 def open_onboarding(
@@ -565,6 +608,14 @@ def open_onboarding(
         path = page.headers["location"].removeprefix(READER_ORIGIN)
     assert (page.status_code, path) == (200, "/onboarding"), (path, page.text, log())
     return page.text
+
+
+@dataclass(frozen=True)
+class Told:
+    """What the sign-in page answers an ask for a link: its text, and the headers but the time."""
+
+    page: str
+    headers: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -840,6 +891,8 @@ class HostedReader:
         self._ticked_at: float | None = None
         self._by_mail = False
         self._verification: Verification | None = None
+        # The sign-in links they asked for themselves, after the invitation's.
+        self._links_asked = 0
         self._mail = self._invited()
         self._session = self._signed_in()
         self._tenant = self._closed_runs()
@@ -883,46 +936,105 @@ class HostedReader:
     def _invited(self) -> Mail:
         """The operator invites the reader from the operator host, signed in through Access
         (docs/hosted-tenants.md), and the Worker mails them their first link."""
-        token = (self._dir / "access.jwt").read_text(encoding="utf-8")
-        answer = self._ok(
-            self._request(
-                "POST",
-                "/hosted/invite",
-                host=OPERATOR_HOST,
-                json={"email": self._email},
-                headers={"Cf-Access-Jwt-Assertion": token},
-            )
-        )
+        answer = self._operator_posts("/hosted/invite", json={"email": self._email})
         assert answer["mail"]["sent"], answer
+        return self._sign_in_mail()
+
+    def _operator_posts(self, path: str, **kwargs) -> dict:
+        token = (self._dir / "access.jwt").read_text(encoding="utf-8")
+        headers = {"Cf-Access-Jwt-Assertion": token}
+        return self._ok(self._request("POST", path, host=OPERATOR_HOST, headers=headers, **kwargs))
+
+    def _sign_in_mail(self) -> Mail:
+        """The mail with the latest link this reader was due."""
         # The binding writes the mail's parts and prints where: they are read now, since the
         # runtime deletes them when it stops.
         deadline = time.monotonic() + MAIL_SECONDS
-        while not (sent := self._sent_mail(MAIL_FROM)):
+        while not (sent := self._sent_mail(MAIL_FROM, after=self._links_asked)):
             assert time.monotonic() < deadline, f"no sign-in mail was sent{self._log()}"
             time.sleep(0.1)
         return sent
 
-    def _sent_mail(self, sender: str) -> Mail | None:
+    def _sent_mail(self, sender: str, *, after: int = 0) -> Mail | None:
+        """The first mail from `sender` to this reader past the `after` earlier ones."""
         printed = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
-        for sent in printed:
-            if (sent["sender"], sent["to"]) == (sender, self._email):
-                return Mail(
-                    sender=sent["sender"],
-                    to=sent["to"],
-                    subject=sent["subject"],
-                    text=Path(sent["text"]).read_text(encoding="utf-8"),
-                    html=Path(sent["html"]).read_text(encoding="utf-8"),
-                )
-        return None
+        theirs = [s for s in printed if (s["sender"], s["to"]) == (sender, self._email)]
+        if len(theirs) <= after:
+            return None
+        sent = theirs[after]
+        return Mail(
+            sender=sent["sender"],
+            to=sent["to"],
+            subject=sent["subject"],
+            text=Path(sent["text"]).read_text(encoding="utf-8"),
+            html=Path(sent["html"]).read_text(encoding="utf-8"),
+        )
 
     def _signed_in(self) -> str:
         """The mail's link, opened and confirmed. Answers the session cookie."""
-        return sign_in(self._request, self._mailed_link(), self._log)
+        return sign_in(self._request, _mailed_link(self._mail), self._log)
 
-    def _mailed_link(self) -> str:
-        link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#\S+", self._mail.text)
-        assert link, self._mail.text
-        return link[0]
+    def sign_out(self) -> None:
+        """Sign out of the site bar, and the button of the page it opens (hosted_login.js). The
+        browser drops the cookie; it is kept here, to see that it opens nothing any more."""
+        archive = self._get_page(ARCHIVE)
+        assert 'class="label signout-link" href="/logout"' in archive, archive
+        assert '<form method="post" action="/logout">' in self._get_page("/logout")
+        headers = {"Cookie": self._session, "Origin": READER_ORIGIN}
+        answer = self._request("POST", "/logout", headers=headers)
+        assert (answer.status_code, answer.headers["location"]) == (303, "/login"), self._log()
+        assert f"{SESSION_COOKIE}=;" in answer.headers["set-cookie"], answer.headers
+
+    def _get_page(self, path: str) -> str:
+        page = self._request("GET", path, headers={"Cookie": self._session})
+        assert page.status_code == 200, (path, page.text, self._log())
+        return page.text
+
+    def sent_to(self, path: str) -> str:
+        answer = self._request("GET", path, headers={"Cookie": self._session})
+        assert answer.is_redirect, (path, answer.status_code, self._log())
+        return answer.headers["location"].removeprefix(READER_ORIGIN)
+
+    def sign_in_page(self, path: str = "/login") -> str:
+        page = self._request("GET", path)
+        assert page.status_code == 200, (page.text, self._log())
+        return page.text
+
+    def _asks_for_a_link(self, email: str, path: str) -> Told:
+        """The form of the sign-in page at `path`, sent."""
+        form = {"email": email} | _returns_to(self.sign_in_page(path))
+        headers = {"Origin": READER_ORIGIN}
+        answer = self._request("POST", "/login", data=form, headers=headers)
+        assert answer.status_code == 200, (answer.text, self._log())
+        set_by_the_page = {k: v for k, v in answer.headers.items() if k != "date"}
+        return Told(answer.text, set_by_the_page)
+
+    def ask_for_a_link(self, path: str = "/login") -> Told:
+        answer = self._asks_for_a_link(self._email, path)
+        self._links_asked += 1
+        asked = self._sign_in_mail()
+        t = translator(UI_LANGUAGE)
+        assert asked.subject == t("sign_in.mail_subject"), asked
+        assert _mailed_link(asked) in asked.html, asked
+        self._link_mail = asked
+        return answer
+
+    def someone_new_asks_for_a_link(self) -> Told:
+        return self._asks_for_a_link(NEWCOMER_EMAIL, "/login")
+
+    def open_the_mailed_link(self) -> str:
+        link = _mailed_link(self._link_mail)
+        self._session, landed = _confirmed(self._request, link, self._log)
+        return landed
+
+    def mailed_a_link(self) -> list[str]:
+        sent = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
+        return [mail["to"] for mail in sent if mail["sender"] == MAIL_FROM][len(self._readers) :]
+
+    def every_place_is_taken(self) -> None:
+        places = len(self._readers)
+        answer = self._operator_posts("/hosted/sign-up", params={"cap": places})
+        assert answer == {"cap": places, "tenants": places, "open": True, "full": True}
 
     def _closed_runs(self) -> str:
         """The operator turns the flag that closes a run's container on for the new reader's
@@ -1284,11 +1396,11 @@ class HostedReader:
         routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
         assert_no_unclaimed(records)
         assert_route_counts(records, routes, self._expected_routes())
-        # Each reader's invitation, and each issue made for one the flag `issue-mail` is on for
-        # (ADR-0126), once: the runtime printed every mail it was handed.
+        # Each reader's invitation, each link they asked for, and each issue made for one the flag
+        # `issue-mail` is on for (ADR-0126), once: the runtime printed every mail it was handed.
         sent = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
         assert sorted((mail["sender"], mail["to"]) for mail in sent) == sorted(
-            [(MAIL_FROM, r._email) for r in readers]
+            [(MAIL_FROM, r._email) for r in readers for _ in range(1 + r._links_asked)]
             + [(ISSUE_MAIL_FROM, r._email) for r in readers if r._by_mail for _ in r._made()]
         )
 
@@ -1401,7 +1513,7 @@ class HostedReader:
             self._email,
             t("sign_in.invite_subject"),
         )
-        assert self._mailed_link() in mail.html, (mail.text, mail.html)
+        assert _mailed_link(mail) in mail.html, (mail.text, mail.html)
 
     def _made(self) -> list[dict]:
         """Each issue a run made for this reader, by its date and period."""
@@ -1467,7 +1579,7 @@ class HostedBrowserReader(HostedReader):
         self._page.set_default_timeout(PAGE_SECONDS * 1000)
         self._page_errors: list[str] = []
         self._page.on("pageerror", lambda error: self._page_errors.append(str(error)))
-        self._page.goto(self._mailed_link())
+        self._page.goto(_mailed_link(self._mail))
         # The sign-in pages are in English for everyone (ADR-0033).
         self._page.get_by_role("button", name="Sign in", exact=True).click()
         self._page.wait_for_url(f"{READER_ORIGIN}/onboarding")
