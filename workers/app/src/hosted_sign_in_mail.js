@@ -39,6 +39,7 @@ const TOKENS = {
   "s-8": "32px",
   "s-12": "48px",
   "r-control": "6px",
+  "r-field": "12px",
   measure: "640px",
 };
 // `--font-sans` and `--font-mono` with mail-safe faces before the generic family: no web font is
