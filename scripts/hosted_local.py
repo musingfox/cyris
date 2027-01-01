@@ -182,7 +182,7 @@ def account(ready_file: Path) -> int:
         run_dir = Path(json.loads(ready_file.read_text(encoding="utf-8"))["run_dir"])
         front = json.loads((run_dir / "worker.ready").read_text(encoding="utf-8"))["url"]
         reader = new_reader(front, run_dir)
-    except (OSError, ValueError, KeyError, httpx.TransportError) as e:
+    except (OSError, ValueError, KeyError, TypeError, httpx.TransportError) as e:
         raise SystemExit(
             f"no hosted instance is running for {ready_file}: {type(e).__name__}: {e}"
         ) from None
@@ -330,14 +330,17 @@ def check() -> int:
 
 
 def _stop_on_signals() -> None:
-    """SIGINT and SIGTERM unwind the run once: a second one must not cut the stopping short."""
+    """SIGINT, SIGTERM and SIGHUP unwind the run once: a second one must not cut the stopping
+    short. SIGHUP is a closed terminal tab, which would otherwise end this process alone: the
+    Worker and both proxies run in sessions of their own (harness.py) and would stay up."""
+    signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
     def stop(*_: object) -> None:
-        for caught in (signal.SIGINT, signal.SIGTERM):
+        for caught in signals:
             signal.signal(caught, signal.SIG_IGN)
         raise KeyboardInterrupt
 
-    for caught in (signal.SIGINT, signal.SIGTERM):
+    for caught in signals:
         signal.signal(caught, stop)
 
 

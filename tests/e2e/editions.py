@@ -439,6 +439,7 @@ def sign_in(
         headers={"Origin": READER_ORIGIN},
     )
     assert looked.status_code == 200, (looked.status_code, looked.text, log())
+    looked.json()
     confirmed = request(
         "POST", "/login/confirm", data={"token": token}, headers={"Origin": READER_ORIGIN}
     )
