@@ -43,10 +43,10 @@ def _store_buffered(
     sources: dict[str, SourceConfig],
 ) -> None:
     """Store each of `urls` no run has stored that the tenant's RSS buffer holds, mapped with its
-    source's lane and tags as `TenantRssSource` maps a row, so the write rule finds it: an
-    onboarding card (ADR-0065). The buffer is read only when a voted URL is not stored, and in
-    chunks of `MAX_BOUND_PARAMS` URLs, the most a Durable Object binds in one statement, so no queue
-    is too long to sync."""
+    source's lane and tags as `TenantRssSource` maps a row, one of a removed feed included, so the
+    write rule finds it: an onboarding card (ADR-0065). The buffer is read only when a voted URL is
+    not stored, and in chunks of `MAX_BOUND_PARAMS` URLs, the most a Durable Object binds in one
+    statement, so no queue is too long to sync."""
     held = {article.url for article in store.get_by_urls(urls)}
     unstored = [url for url in dict.fromkeys(urls) if url not in held]
     rows = []

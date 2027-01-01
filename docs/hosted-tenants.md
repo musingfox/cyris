@@ -774,7 +774,7 @@ scripts/hosted.sh poll
 
 This runs `POST /hosted/tenants/<tenant>/poll` for each tenant. Each answer is that one poll:
 `feeds`, `fetches` (the feed requests it made), `entries`, `fresh` (the entries dated inside the
-8-day window), `written` (the new rows), `failures`, one line per feed that failed, and
+8-day window), `written` (the new rows, and those taken over from a removed feed), `failures`, one line per feed that failed, and
 `contentCleared`. That last one counts the archived articles whose text the poll emptied: those no
 reader triaged, first seen over `content_kept_days` (30) days ago, at most `content_clear_batch`
 (500) a poll. Both numbers are keys of `workers/app/src/hosted_legal.json` (ADR-0066). A tenant

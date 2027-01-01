@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fakes import FakeLLM, SqliteD1, make_config
+from fakes import FakeLLM, SqliteD1, keep_sources, make_config
 from test_run_digest import (
     FakeSource,
     _RecordingEmbedder,
@@ -155,6 +155,7 @@ async def test_a_stage_the_run_skipped_has_no_key(tmp_path: Path, clock: FakeClo
     db = SqliteD1()
     deps = _deps(tmp_path, db, FakeLLM(), SlowSource([], clock, 0))
     # A dry run saves nothing, so the article has to be in the store already.
+    keep_sources(deps.cfg, _article().source_name)
     deps.store.save([_article()])
 
     await run_digest(deps, RunOptions(dry_run=True))

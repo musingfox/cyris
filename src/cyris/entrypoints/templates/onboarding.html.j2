@@ -302,7 +302,7 @@
            server does not check them until Next saves them. #}
         <div class="field">
           <label class="label" for="o-own-url">{{ t("onboarding.own_feed") }}</label>
-          <p class="small">{{ t("onboarding.own_feed_help") }}</p>
+          <p class="small">{{ t("onboarding.own_feed_help_hosted") if agent_import else t("onboarding.own_feed_help") }}</p>
           <div class="add-feed">
             <input class="input" id="o-own-url" type="url" inputmode="url" placeholder="https://example.com/feed.xml" autocomplete="off">
             <button class="btn secondary" type="button" id="o-own-add">{{ t("onboarding.add") }}</button>

@@ -36,6 +36,7 @@ AI_TOOL_EDITIONS = ["hosted"]
 AI_TOOL_SOURCE_EDITIONS = ["hosted"]
 VOTING_EDITIONS = ["hosted"]
 SIGNING_IN_EDITIONS = ["hosted"]
+CHANGING_FEEDS_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -78,6 +79,11 @@ def other_feed() -> editions.Feed:
 
 
 @pytest.fixture
+def removed_feed() -> editions.Feed:
+    return _feed("removed-feeds.e2e.test", "Unwanted")
+
+
+@pytest.fixture
 def page() -> editions.Page:
     """A publisher's home page that links no feed."""
     return editions.Page(
@@ -101,8 +107,8 @@ def newsletters() -> tuple[editions.Newsletter, editions.Newsletter]:
 
 
 @pytest.fixture
-def reader(edition, feed, other_feed, page, newsletters, tmp_path):
-    web = [feed, other_feed, page, *newsletters]
+def reader(edition, feed, other_feed, removed_feed, page, newsletters, tmp_path):
+    web = [feed, other_feed, removed_feed, page, *newsletters]
     with edition.new_reader(tmp_path, web=web) as reader:
         yield reader
 
@@ -212,6 +218,15 @@ def test_signing_in_again(reader) -> None:
     "Someone new asks for a link when every place is taken",
 )
 def test_no_place_to_sign_up(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", CHANGING_FEEDS_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/changing_feeds.feature",
+    "The next issue is made from the feeds the reader kept",
+)
+def test_changing_feeds(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
@@ -390,13 +405,34 @@ def _(reader, voted_on) -> tuple[str, dict[str, str]]:
     return reader.opened(voted_on[0])
 
 
-@when("their next issue is made")
-def _(reader, other_feed, limits) -> None:
+@when("they add another feed with new articles")
+def _(reader, other_feed) -> None:
     reader.add_feed(other_feed)
+
+
+@when("they add two more feeds with new articles")
+def _(reader, other_feed, removed_feed) -> None:
+    reader.add_feed(other_feed)
+    reader.add_feed(removed_feed)
+
+
+@when("an hour passes before their issue is due")
+def _(reader) -> None:
+    reader.an_hour_passes()
+
+
+@when("they remove one of the two")
+def _(reader, removed_feed) -> None:
+    reader.remove_feed(removed_feed)
+
+
+@when("their next issue is made", target_fixture="next_issue")
+def _(reader, limits) -> editions.Issue:
     reader.choose_this_hour()
     reader.hour_comes()
     issue = reader.todays_issue_within(limits["on-time limit"])
     assert issue.ready, issue.diagnostics
+    return issue
 
 
 @when("the hour comes")
@@ -507,6 +543,17 @@ def _(reader, answered, feed) -> None:
 @then("the tool can read nothing of theirs")
 def _(tool) -> None:
     assert tool.is_shut_out()
+
+
+@then("it shows the articles of the feed they kept")
+def _(next_issue, other_feed) -> None:
+    assert all(item["title"] in next_issue.page for item in other_feed.items), next_issue.page
+
+
+@then("it shows none of the feed they removed")
+def _(next_issue, removed_feed) -> None:
+    shown = [item["title"] for item in removed_feed.items if item["title"] in next_issue.page]
+    assert shown == []
 
 
 @then("their issue asks them to sign in")

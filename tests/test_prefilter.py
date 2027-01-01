@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from fakes import RecordingD1, SqliteD1, insert_stored, make_config
+from fakes import RecordingD1, SqliteD1, insert_stored, keep_sources, make_config
 from test_filter_topics import ReplayModel, Source, _article, _deps, _url
 from test_ingest import FakeSource, write_config
 from typer.testing import CliRunner
@@ -64,6 +64,7 @@ def _wired(tmp_path: Path, model=None, *, fingerprint: str = "same", db: SqliteD
         log_usage=lambda content: append_usage_d1(content, db),
         record_run=record,
     )
+    keep_sources(deps.cfg, *(f"Source {lane.value}" for lane in Lane))
     return deps, source, summaries, db
 
 

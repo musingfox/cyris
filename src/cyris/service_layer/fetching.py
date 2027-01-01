@@ -3,10 +3,28 @@
 import logging
 from datetime import datetime
 
-from cyris.domain.models import NEWSLETTER_SOURCE_TYPE, Article, SourceConfig
+from cyris.domain.models import (
+    NEWSLETTER_SOURCE_TYPE,
+    SOURCE_REVIEW_DECLINED,
+    Article,
+    SourceConfig,
+    StoredArticle,
+)
 from cyris.service_layer.ports import FetchSource
 
 logger = logging.getLogger(__name__)
+
+
+def of_kept_sources(
+    rows: list[StoredArticle], fetched: list[Article], sources: dict[str, SourceConfig]
+) -> list[StoredArticle]:
+    """`rows` without those of a source the reader has removed or stopped since they were stored.
+
+    A row this run fetched stays, whatever its source: what fetched it knew the source.
+    """
+    urls = {article.url for article in fetched}
+    kept = {name for name, source in sources.items() if source.review != SOURCE_REVIEW_DECLINED}
+    return [row for row in rows if row.source_name in kept or row.url in urls]
 
 
 async def fetch_all_articles(

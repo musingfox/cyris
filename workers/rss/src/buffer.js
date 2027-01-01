@@ -1,5 +1,5 @@
 // The buffer's poll: fetch each feed, drop what its feed dates past the retention window,
-// INSERT OR IGNORE the rest stamped with the poll's start, prune by that stamp, then record
+// insert the rest once by URL, stamped with the poll's start, prune by that stamp, then record
 // each feed's outcome in `feed_health`. Kept apart from index.js so the hosted Worker polls
 // each tenant's own buffer by these very rules (workers/app/src/tenant_buffer.js), over a
 // D1-shaped handle on the tenant's Durable Object rather than the `DB` binding. No
@@ -194,13 +194,18 @@ export async function pollFeeds(db, feeds, { held } = {}) {
   const cutoff = new Date(Date.now() - RETENTION_DAYS * 86400_000).toISOString();
   const fresh = rows.filter((r) => r.published_at >= cutoff).flatMap(fitRow);
 
-  // INSERT OR IGNORE: re-seeing an entry every hour must not overwrite or error.
+  // Re-seeing an entry every hour must not overwrite or error. Only the name is taken over, and
+  // only from a feed that was removed: a run leaves that feed's rows out, so an entry this feed
+  // carries too, or the same feed added again under another name, would be lost.
   let written = 0;
   const insert = db.prepare(
-    `INSERT OR IGNORE INTO articles
+    `INSERT INTO articles
        (url, guid, title, content, author, published_at, source_name, fetched_at, image_url)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(url) DO UPDATE SET source_name = excluded.source_name
+       WHERE articles.source_name NOT IN (SELECT value FROM json_each(?))`
   );
+  const kept = JSON.stringify(feeds.map(({ name }) => name));
   for (let i = 0; i < fresh.length; i += 50) {
     const batch = fresh.slice(i, i + 50).map((r) =>
       insert.bind(
@@ -212,7 +217,8 @@ export async function pollFeeds(db, feeds, { held } = {}) {
         r.published_at,
         r.source_name,
         fetchedAt,
-        r.image_url
+        r.image_url,
+        kept
       )
     );
     const results = await db.batch(batch);

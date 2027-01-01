@@ -26,7 +26,7 @@ from cyris.domain.suppression import Suppression, suppression_until
 from cyris.domain.triage import RejectReason
 from cyris.service_layer.alerts import AlertKind, RunAlert
 from cyris.service_layer.digest_pipeline import DigestPipeline, filter_order
-from cyris.service_layer.fetching import fetch_all_articles
+from cyris.service_layer.fetching import fetch_all_articles, of_kept_sources
 from cyris.service_layer.ports import EmbeddingRejectedError
 from cyris.service_layer.schedule import PERIOD_ORDER, Period, is_latest_issue
 from cyris.service_layer.scoring import score_in_batches, select_scorable
@@ -901,8 +901,12 @@ async def _run_digest(
         stored_in_window = None
         if not articles:
             with stage("load"):
-                stored_in_window = store.load_by_time_range(
-                    start=window_start, end=datetime.now(UTC), state_filter=state_filter
+                stored_in_window = of_kept_sources(
+                    store.load_by_time_range(
+                        start=window_start, end=datetime.now(UTC), state_filter=state_filter
+                    ),
+                    articles,
+                    cfg.sources,
                 )
         if not articles and not stored_in_window:
             # Mail that yielded no article (a stopped source's, a system sender's) has nothing
@@ -931,10 +935,11 @@ async def _run_digest(
         load_end = datetime.now(UTC)
         # Score unscored PENDING non-news articles
         with stage("load"):
+            stored = store.load_by_time_range(
+                start=window_start, end=load_end, state_filter=state_filter
+            )
             pending_articles = newest_articles(
-                store.load_by_time_range(
-                    start=window_start, end=load_end, state_filter=state_filter
-                ),
+                of_kept_sources(stored, articles, cfg.sources),
                 cfg.app.digest.max_articles_per_digest,
             )
 
@@ -1373,9 +1378,10 @@ async def _run_digest(
         else:
             try:
                 with stage("load"):
+                    window = store.load_by_time_range(start=window_start, end=load_end)
                     collected = [
                         a
-                        for a in store.load_by_time_range(start=window_start, end=load_end)
+                        for a in of_kept_sources(window, articles, cfg.sources)
                         if a.url in url_to_state or a.state == ArticleState.PENDING
                     ]
             except Exception as e:

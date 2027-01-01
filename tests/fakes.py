@@ -121,6 +121,14 @@ def make_config(*, sources: dict | None = None, **table_overrides: Any):
     return Config(app=app, sources=sources or {}, settings_values=values)
 
 
+def keep_sources(cfg: Any, *names: str) -> None:
+    """Put RSS sources of these names in `cfg`, as a run leaves out a stored row of any other."""
+    from cyris.domain.models import SourceConfig
+
+    for name in names:
+        cfg.sources[name] = SourceConfig(name=name, url="https://feeds.test/feed")
+
+
 def seeded_sqlite(path: Any, *, omit: Iterable[str] = (), **overrides: Any) -> Any:
     """A local install's SQLite file with its tables and settings, as the wizard leaves it."""
     from cyris.adapters.store.d1 import apply_schema

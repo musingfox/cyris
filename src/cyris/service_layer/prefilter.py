@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from cyris.domain.models import Article, ArticleState, Lane, TopicSummary, UsageStats
 from cyris.domain.topics import TopicBook
 from cyris.service_layer.digest_pipeline import filter_order
-from cyris.service_layer.fetching import fetch_all_articles
+from cyris.service_layer.fetching import fetch_all_articles, of_kept_sources
 from cyris.service_layer.filtering import FilterVerdict, filter_articles
 from cyris.service_layer.run_digest import newest_articles, reading_pages
 from cyris.service_layer.schedule import Period
@@ -152,6 +152,7 @@ async def _arrived(deps: "Deps", now: datetime) -> list[Article]:
     )
     # A stored article that is not pending in the window is not this issue's, as in the run.
     known = {a.url for a in deps.store.get_by_urls([a.url for a in fetched])} if fetched else set()
+    pending = of_kept_sources(pending, fetched, cfg.sources)
     articles = [a.to_article() for a in pending] + [a for a in fetched if a.url not in known]
     if cfg.app.vote_similarity.enabled and deps.suppressions is not None:
         try:

@@ -344,7 +344,26 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
     expect(held()).toBe(true);
   });
 
-  it("keeps workers/rss's rules: the retention window, INSERT OR IGNORE and the prune", async () => {
+  it("gives a removed feed's row to the feed that carries the entry now, and a kept feed's to no other", async () => {
+    await register("alpha");
+    const db = seeded(bound.TENANT_DB, "alpha", ["north", "south"]);
+    const iso = (ms) => new Date(ms).toISOString();
+    const carried = ({ url }) => url.startsWith("https://north.test/");
+    const at = iso(DIGEST_HOUR.getTime() - HOUR);
+    const seed = "INSERT INTO articles (url, title, content, published_at, source_name, fetched_at) VALUES (?, '', '', ?, ?, ?)";
+    db.query(seed, ["https://north.test/was-removed", at, "a removed feed", at]);
+    db.query(seed, ["https://north.test/is-kept", at, "south news", at]);
+    serve({ north: [["was-removed", HOUR], ["is-kept", HOUR]] });
+
+    await tick(bound);
+
+    expect(rows(bound.TENANT_DB, "alpha").filter(carried)).toEqual([
+      { url: "https://north.test/is-kept", source_name: "south news", fetched_at: at },
+      { url: "https://north.test/was-removed", source_name: "north news", fetched_at: at },
+    ]);
+  });
+
+  it("keeps workers/rss's rules: the retention window, one row a URL and the prune", async () => {
     await register("alpha");
     const db = seeded(bound.TENANT_DB, "alpha", ["north"]);
     const iso = (ms) => new Date(ms).toISOString();
