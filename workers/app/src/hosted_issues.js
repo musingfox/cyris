@@ -3,7 +3,8 @@
 // the day before has passed its catch-up and holds no ok run of its period is told to the operator
 // through alertOperator, one alert per tenant naming each issue missing. Reads each tenant's own
 // `digest_runs`, as the tick's catch-up does (schedule.js `planTick`), so a run the queue failed
-// and one it never queued look the same. docs/decisions/0070-the-hosted-tick-alerts-the-operator-on-failure-and-checks-each-day-that-issues-came-out.md.
+// and one it never queued look the same. A test reader's tenant is not checked: the tick runs none
+// (ADR-0129). docs/decisions/0070-the-hosted-tick-alerts-the-operator-on-failure-and-checks-each-day-that-issues-came-out.md.
 
 import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
@@ -62,7 +63,7 @@ async function missingIssues(env, row, now) {
 export async function checkIssues(env, { now = new Date() } = {}) {
   if (!issueCheckDue(now)) return null;
   const told = [];
-  for (const row of await tenantRegistry(env).tenants({ status: ACTIVE, readers: true })) {
+  for (const row of await tenantRegistry(env).tenants({ status: ACTIVE, readers: true, testTenants: false })) {
     try {
       const missing = await missingIssues(env, row, now);
       if (!missing.length) continue;

@@ -18,7 +18,7 @@ import { returnTo } from "../src/hosted_login.js";
 import { ISSUE_MAIL_FLAG } from "../src/hosted_flags.js";
 import { flagBinding } from "./flag_binding.js";
 import { seedTenant } from "../src/hosted_seed.js";
-import { FORM_TOKEN_HEADER, SESSION_COOKIE, formToken } from "../src/hosted_session.js";
+import { FORM_TOKEN_HEADER, SESSION_COOKIE, SIGN_IN_GAP_MS, formToken } from "../src/hosted_session.js";
 import { REGISTRY_NAME, tenantRegistry } from "../src/tenant_registry.js";
 import { ATOM_FEED, answer, fakeTimers, feedServer, hang, htmlPage, pastDeadline } from "./feed_server.js";
 import { FakeHTMLRewriter, withoutFeedback } from "./html_rewriter.js";
@@ -380,6 +380,14 @@ describe("the wizard's first-issue step", () => {
 
     expect(told).toEqual([true, false, false, false, false]);
     expect(sent).toEqual(told);
+  });
+
+  it("promises a test reader no mail, with the flag on for their tenant (ADR-0129)", async () => {
+    const { email } = await tenantRegistry(env).issueTestSignIn("code-unused", { now: new Date(Date.now() - 2 * SIGN_IN_GAP_MS) });
+    const { session, tenant } = await newReader(email);
+    env.FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: [tenant] });
+
+    expect((await json(await call("/api/onboarding/first-issue", { session }))).body.mail).toBe(false);
   });
 
   it("answers `mail` false when the wizard is handed no function for it", async () => {

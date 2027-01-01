@@ -22,7 +22,8 @@
 // off (`claimed`). Only an issue whose every send failed is mailed by a later run; nothing retries
 // it by itself. An issue mailed before the record existed has none, so a rerun mails it once more.
 //
-// Whose issues are mailed is the Flagship flag `issue-mail` for the tenant's id (ADR-0126), so the
+// A test reader's tenant is mailed no issue, whatever the flag says: its address takes no mail
+// (ADR-0129). Else whose issues are mailed is the Flagship flag `issue-mail` for the tenant's id (ADR-0126), so the
 // operator changes it with no deploy; a flag that cannot be read, or a Worker with no binding, mails no
 // one, and nothing retries an issue it was unread for. Stand-ins that stay for the closed beta, each
 // named in ADR-0125 and ADR-0126: a reader cannot turn the mail back on by themselves: the operator
@@ -81,9 +82,18 @@ export function withUnsubscribeLine({ text, html }, label, url) {
 // Whether `tenant`'s issues are mailed: what sendIssueMail checks first, and what the wizard's
 // first-issue route tells its quiet page (hosted_onboarding.js), so the page promises a mail only
 // to a tenant that gets one. The answer of the flag `issue-mail` for the tenant's id, which is the
-// context's only content; false for no tenant, without asking. Like flagOn it fails closed and never
-// throws: an unread flag is not mailed (ADR-0126).
-export const receivesIssueMail = async (env, tenant) => Boolean(tenant) && (await flagOn(env, ISSUE_MAIL_FLAG, { tenantId: tenant }));
+// context's only content, and then no for a test tenant (ADR-0129); false for no tenant, without
+// asking. Like flagOn it fails closed and never throws: an unread flag is not mailed (ADR-0126), and
+// neither is a tenant the registry cannot say is a reader's.
+export async function receivesIssueMail(env, tenant) {
+  if (!tenant || !(await flagOn(env, ISSUE_MAIL_FLAG, { tenantId: tenant }))) return false;
+  try {
+    return !(await tenantRegistry(env).isTestTenant(tenant));
+  } catch (error) {
+    console.log("issue mail: the registry did not say whether it is a test tenant", { tenant, error: loggableCode(error?.code ?? error?.name) });
+    return false;
+  }
+}
 
 // Mails `tenant`'s issue `{ date, period }`, a run the registry recorded as done, to each of its
 // members, one message an address. Answers what it logs, `{ outcome, ... }`: `sent`, `skipped`

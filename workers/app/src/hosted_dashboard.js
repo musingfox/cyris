@@ -68,7 +68,11 @@ const RATES = TEXT.container_rates;
 const CONTAINER_USD_PER_SECOND =
   RATES.memory_gib * RATES.memory_usd_per_gib_second + RATES.disk_gb * RATES.disk_usd_per_gb_second;
 
-function totals(tenants) {
+// A test tenant is listed and marked, and is in no total, as it is in no figure (ADR-0129).
+const tenantName = ({ id, test }) => (test ? TEXT.test_tenant.replace("{tenant}", id) : id);
+
+function totals(listed) {
+  const tenants = listed.filter((tenant) => !tenant.test);
   const sum = (value) => tenants.reduce((total, tenant) => total + value(tenant), 0);
   const seconds = sum((tenant) => tenant.month_runs.seconds);
   // In the order of TEXT.totals.labels.
@@ -111,10 +115,10 @@ function result(run) {
   return run.state === FAILED ? { failure: text } : text;
 }
 
-function tenantRow({ id, status, run, reader_emails, ...row }) {
+function tenantRow({ id, test, status, run, reader_emails, ...row }) {
   const schedule = registrySchedule(row);
   return [
-    id,
+    tenantName({ id, test }),
     reader_emails.length ? reader_emails.join(", ") : "—",
     status,
     schedule ? schedule.times.join(", ") : "—",
@@ -125,9 +129,9 @@ function tenantRow({ id, status, run, reader_emails, ...row }) {
   ];
 }
 
-function usageRow({ id, spend, month_runs }) {
+function usageRow({ id, test, spend, month_runs }) {
   return [
-    id,
+    tenantName({ id, test }),
     `${usd(spend.cost_usd)} / $${spend.budget_usd.toFixed(2)}`,
     [spend.llm_usd, spend.embedding_usd, spend.clef_usd].map(usd).join(" / "),
     [spend.input_tokens, spend.output_tokens, spend.unpriced_tokens].map(count).join(" / "),

@@ -320,7 +320,7 @@ const hosted = {
       }),
       setBudget: (tenant, usd) => registry().setBudget(tenant, usd),
       spend: (month) => registry().spend({ month }),
-      tenantCount: async () => (await registry().signUp()).tenants,
+      tenantCount: () => registry().tenantCount(),
       query: (tenant, request) => answerQuery(tenantDb(env, tenant), request),
       queueRun: (tenant, issue) => tenantRegistry(env).queueRun(tenant, issue),
       poll: (tenant) => pollTenant(tenant),
@@ -573,7 +573,7 @@ const hosted = {
   // others' polls and ticks alone. A tenant whose deletion is pending is neither polled nor
   // ticked: the tick only reminds its reader as the end nears, and deletes it once it is due
   // (`settleDeletion`, ADR-0061). A deleted tenant whose object is not yet known emptied is
-  // erased again (`finishErase`).
+  // erased again (`finishErase`). A test reader's tenant is neither polled nor ticked (ADR-0129).
   async scheduled() {
     const tick = { started: Date.now(), calls: 0, polls: [], queued: 0 };
     const call = (what) => {
@@ -583,7 +583,7 @@ const hosted = {
     const registry = tenantRegistry(env);
     let rows;
     try {
-      rows = await call(registry.tenants({ status: ACTIVE, readers: true }));
+      rows = await call(registry.tenants({ status: ACTIVE, readers: true, testTenants: false }));
     } catch (error) {
       console.log("tenants not listed", { error: String(error?.message ?? error) });
       await alertOperator(env, WORDING.tick_every_tenant, failureAlert("tick_list_failed", "tick", error));

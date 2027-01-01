@@ -208,13 +208,55 @@ describe("a hosted issue's mail, sent by the hosted Worker once its run is done"
     });
   });
 
+  describe("a test reader's tenant", () => {
+    const markTest = (registry, tenant) =>
+      registry.ctx.storage.sql.exec("INSERT INTO test_accounts (email, tenant_id, created_at) VALUES ('e2e-x@test.cyris.invalid', ?, '2026-12-10T00:00:00+00:00')", tenant);
+
+    it("is mailed nothing with the flag on, claims nothing and alerts nobody, while a reader's tenant is mailed", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      const { env, mail, registry } = await hosted();
+      registry.register("bravo");
+      env.FLAGS.turnOn(ISSUE_MAIL_FLAG, "bravo");
+      markTest(registry, "bravo");
+      const bravo = env.TENANT_DB.getByName("bravo");
+      bravo.query(SCHEMA_SQL);
+      bravo.query(HOSTED_SCHEMA_SQL);
+      bravo.query("INSERT INTO digest_mails (date, period, subject, text, html) VALUES (?, ?, 'B', 't', '<p>h</p>')", [ISSUE.date, ISSUE.period]);
+      registry.ctx.storage.sql.exec("INSERT INTO members (email, tenant_id, created_at) VALUES ('e2e-x@test.cyris.invalid', 'bravo', '2026-12-10T00:00:00+00:00')");
+
+      expect(await sendIssueMail(env, "bravo", ISSUE)).toBeNull();
+
+      expect(mail.sent).toEqual([]);
+      expect(registry.ctx.storage.sql.exec("SELECT * FROM issue_mails").toArray()).toEqual([]);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toMatchObject({ outcome: "sent" });
+      expect(mail.sent.map(({ to }) => to)).toEqual([READER]);
+      vi.unstubAllGlobals();
+    });
+
+    it("is not mailed, nor is any, when the registry cannot say which tenants are test ones", async () => {
+      vi.spyOn(console, "log").mockImplementation(() => {});
+      const { env, mail, registry } = await hosted();
+      registry.isTestTenant = () => {
+        throw new Error("registry down");
+      };
+
+      expect(await sendIssueMail(env, "alpha", ISSUE)).toBeNull();
+
+      expect(mail.sent).toEqual([]);
+    });
+  });
+
   describe("receivesIssueMail", () => {
     it("asks the binding for the key `issue-mail` with a context of exactly the tenant id", async () => {
       const FLAGS = flagBinding({ [ISSUE_MAIL_FLAG]: ["alpha"] });
+      const REGISTRY = registryNamespace();
 
       expect(ISSUE_MAIL_FLAG).toBe("issue-mail");
-      expect(await receivesIssueMail({ FLAGS }, "alpha")).toBe(true);
-      expect(await receivesIssueMail({ FLAGS }, "bravo")).toBe(false);
+      expect(await receivesIssueMail({ FLAGS, REGISTRY }, "alpha")).toBe(true);
+      expect(await receivesIssueMail({ FLAGS, REGISTRY }, "bravo")).toBe(false);
 
       expect(FLAGS.asked).toEqual([
         { key: "issue-mail", fallback: false, context: { tenantId: "alpha" } },
