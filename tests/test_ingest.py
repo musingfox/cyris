@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from fakes import FakeLLM, SqliteD1, make_config, seeded_sqlite
+from fakes import FakeLLM, SqliteD1, keep_sources, make_config, seeded_sqlite
 from typer.testing import CliRunner
 
 from cyris.adapters.output.html_digest import HtmlDigestWriter
@@ -179,31 +179,58 @@ async def test_what_an_earlier_hour_stored_reaches_the_digest(
     tmp_path: Path, at_digest_time: list[Article]
 ) -> None:
     """The feed dropped story 1 before the digest hour; the digest still carries it."""
+    deps = await ingested(tmp_path, [article(1)], at_digest_time)
+    keep_sources(deps.cfg, "Blog")
+
+    report = await run_digest(deps, RunOptions(period="morning"))
+
+    assert report.status == "ok"
+    page = next((tmp_path / "html").glob("*-morning.html")).read_text()
+    assert "https://example.com/1" in page
+    assert all(a.url in page for a in at_digest_time)
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("gone", ["removed", "stopped"])
+async def test_what_was_stored_of_a_source_since_gone_stays_out_of_the_digest(
+    tmp_path: Path, gone: str, force: bool
+) -> None:
+    """Story 1 was stored before its source was removed or stopped; neither page shows it."""
+    removed = article(1).model_copy(update={"source_name": "Gone"})
+    deps = await ingested(tmp_path, [removed], [article(2)])
+    keep_sources(deps.cfg, "Blog")
+    if gone == "stopped":
+        deps.cfg.sources["Gone"] = SourceConfig(
+            name="Gone", type="newsletter", email_match="gone@example.com", review="declined"
+        )
+
+    report = await run_digest(deps, RunOptions(period="morning", force=force))
+
+    assert report.status == "ok"
+    pages = [page.read_text() for page in (tmp_path / "html").rglob("*morning*.html")]
+    assert len(pages) == 2
+    assert all(article(2).url in page and removed.url not in page for page in pages)
+
+
+async def ingested(tmp_path: Path, earlier: list[Article], at_digest_time: list[Article]) -> Deps:
+    """A run's deps once an earlier hour has stored `earlier`."""
     cfg = config(tmp_path)
     store = D1ArticleStore(SqliteD1())
-    await ingest(cfg, store, [FakeSource([article(1)])])
-
-    html_dir = tmp_path / "html"
+    await ingest(cfg, store, [FakeSource(earlier)])
 
     async def no_discord(*args, **kwargs):
         return {"status": "skipped"}
 
-    deps = Deps(
+    return Deps(
         cfg=cfg,
         store=store,
         llm=FakeLLM([]),
         fetch_sources=[FakeSource(at_digest_time)],
-        html_writer=HtmlDigestWriter(html_dir),
+        html_writer=HtmlDigestWriter(tmp_path / "html"),
         sync_promotions=None,
         log_usage=lambda content: None,
         send_discord=no_discord,
     )
-    report = await run_digest(deps, RunOptions(period="morning"))
-
-    assert report.status == "ok"
-    page = next(html_dir.glob("*-morning.html")).read_text()
-    assert "https://example.com/1" in page
-    assert all(a.url in page for a in at_digest_time)
 
 
 def write_config(tmp_path: Path, **settings) -> tuple[Path, Path]:

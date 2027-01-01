@@ -97,7 +97,11 @@ def articles_from_rows(rows: list[dict], sources: dict[str, SourceConfig]) -> li
 async def _articles_from_window(
     rows: list[dict], sources: dict[str, SourceConfig]
 ) -> list[Article]:
-    """A window's rows as Articles, warning when the read filled the row ceiling."""
+    """A window's rows as Articles, warning when the read filled the row ceiling.
+
+    A row of a feed not in `sources` is left out: the buffer keeps what it polled before the
+    reader removed the feed, and a removal takes effect from the next run.
+    """
     if len(rows) >= WORKER_ROW_CEILING:
         logger.warning(
             "RSS worker read hit its %d-row ceiling: the earliest-buffered rows in "
@@ -106,7 +110,10 @@ async def _articles_from_window(
         )
     # `plain_text` parses each entry and a read holds up to WORKER_ROW_CEILING
     # rows: build the whole batch off the event loop in one hop.
-    return await asyncio.to_thread(articles_from_rows, rows, sources)
+    kept = [row for row in rows if row.get("source_name") in sources]
+    if len(kept) < len(rows):
+        logger.info("Left out %d buffered entries of removed feeds", len(rows) - len(kept))
+    return await asyncio.to_thread(articles_from_rows, kept, sources)
 
 
 class CloudflareRssSource:

@@ -13,7 +13,7 @@ Part of the Cloudflare install; the whole order is in
 
 ```
 cron 0 * * * *
-  → scheduled(): fetch every feed, 4 at a time → parse → INSERT OR IGNORE → prune 8d after entry
+  → scheduled(): fetch every feed, 4 at a time → parse → insert once by URL → prune 8d after entry
   → cyris run → GET /articles?after=&before= (Bearer) → CloudflareRssSource
        → Articles → D1ArticleStore (dedups by URL again, harmlessly)
 ```

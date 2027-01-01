@@ -2,8 +2,8 @@
 
 The hosted Worker polls each tenant's feeds into that tenant's `articles` hourly
 (workers/app/src/tenant_buffer.js). A run reads its window from there, by buffer entry, and maps
-each row exactly as `CloudflareRssSource` maps the rss Worker's, so a feed the run does not know
-is skim with no tags either way, and a read that fails raises into `failed_sources`.
+each row exactly as `CloudflareRssSource` maps the rss Worker's, so a feed the reader removed is
+left out either way, and a read that fails raises into `failed_sources`.
 """
 
 from datetime import UTC, datetime
@@ -117,15 +117,15 @@ async def test_the_query_goes_only_to_this_runs_tenant() -> None:
 
 @respx.mock
 async def test_rows_map_onto_articles_exactly_as_the_rss_workers_do() -> None:
-    """A known feed takes its lane and tags; a feed the run does not know is skim, untagged."""
+    """A feed takes its lane and tags; one the reader removed since it was polled is left out."""
     rows = [
-        _row("https://known.test/1", "Known", "2026-11-18T02:00:00.000Z"),
         _row(
-            "https://stranger.test/1",
-            "Stranger",
-            "2026-11-18T01:00:00.000Z",
-            image_url="https://stranger.test/1.jpg",
+            "https://known.test/1",
+            "Known",
+            "2026-11-18T02:00:00.000Z",
+            image_url="https://known.test/1.jpg",
         ),
+        _row("https://removed.test/1", "Removed", "2026-11-18T01:00:00.000Z"),
     ]
     _, client = _tenant("alpha", rows)
     # What the rss Worker answers for the same rows: its SELECT list, which has no fetched_at.
@@ -137,12 +137,11 @@ async def test_rows_map_onto_articles_exactly_as_the_rss_workers_do() -> None:
 
     assert route.call_count == 1
     assert hosted == worker
-    known, stranger = hosted
+    (known,) = hosted
     assert (known.source_lane, known.source_tags) == (Lane.READ, ["science"])
-    assert (stranger.source_lane, stranger.source_tags) == (Lane.SKIM, [])
     assert known.title == "Café & more"
     assert known.content == "Body text"
-    assert stranger.image_url == "https://stranger.test/1.jpg"
+    assert known.image_url == "https://known.test/1.jpg"
 
 
 async def test_a_read_that_fails_lands_the_source_in_failed_sources(

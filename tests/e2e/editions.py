@@ -125,6 +125,9 @@ class Reader(Protocol):
     def add_address(self, url: str) -> str: ...
     # The line the edition shows for an address whose page links no feed.
     def told_no_feed(self, url: str) -> str: ...
+    # A feed taken out in the hosted reader's Settings, and an hour gone by that is not theirs.
+    def remove_feed(self, feed: Feed) -> None: ...
+    def an_hour_passes(self) -> None: ...
     def start_first_issue(self) -> None: ...
     def first_issue_within(self, limit: timedelta) -> Issue: ...
     # The daily issue, which the hosted edition's reader alone has so far: the hour the reader
@@ -872,6 +875,7 @@ class HostedReader:
         self._email = email
         self._refused: list[str] = []
         self._added: list[Feed] = []
+        self._removed: list[Feed] = []
         self._checked: list[dict] = []
         # What no run has read yet, each run's own share of it, and how often each feed was read.
         self._unread: list[dict] = []
@@ -905,10 +909,10 @@ class HostedReader:
         headers = {"Host": host, **kwargs.pop("headers", {})}
         return self._client.request(method, f"{self._base}{path}", headers=headers, **kwargs)
 
-    def _write(self, path: str, body: object) -> httpx.Response:
+    def _write(self, path: str, body: object, *, method: str = "POST") -> httpx.Response:
         """A write as the wizard's `post` sends it: same-origin, with the page's form token."""
         return self._request(
-            "POST",
+            method,
             path,
             json=body,
             headers={
@@ -1097,6 +1101,13 @@ class HostedReader:
         # Read by the save alone.
         self._is_added(feed, reads=1)
 
+    def remove_feed(self, feed: Feed) -> None:
+        """Settings' Retire on the feed, pressed twice (settings.js)."""
+        name = urlsplit(feed.url).hostname
+        self._ok(self._write(f"/api/sources/{name}", None, method="DELETE"))
+        self._removed.append(feed)
+        self._unread = [item for item in self._unread if item not in feed.items]
+
     def _is_added(self, feed: Feed, reads: int) -> None:
         self._added.append(feed)
         self._unread += feed.items
@@ -1175,8 +1186,8 @@ class HostedReader:
         return Issue(False, "", f"no run ended within {limit}{self._log()}")
 
     def _a_run_starts(self) -> None:
-        """Its poll reads each feed added so far, and its run what no run has read yet."""
-        self._feed_reads.update(feed.url for feed in self._added)
+        """Its poll reads each feed they have, and its run what no run has read yet."""
+        self._are_polled()
         self._runs.append(self._unread)
         self._unread = []
         self._applied_votes |= self._queued_votes
@@ -1185,6 +1196,17 @@ class HostedReader:
             read = [item for run in self._runs for item in run]
             voted = [item["title"] for item in read if item["url"] in self._applied_votes]
             self._embedded += [voted, [item["title"] for item in self._runs[-1]]]
+
+    def _are_polled(self) -> None:
+        self._feed_reads.update(feed.url for feed in self._added if feed not in self._removed)
+
+    def an_hour_passes(self) -> None:
+        """A tick at an hour that is not theirs, which polls their feeds and queues no run."""
+        # Their last issue is in the archive before its run has ended.
+        self._wait_for_its_run()
+        self._are_polled()
+        self._ticks()
+        assert not (self._get(FIRST_ISSUE)["queue"] or {}).get("live"), self._log()
 
     def choose_an_hour_to_come(self) -> None:
         """The day's last hour, which ZONE keeps from having begun: a first issue started before it
@@ -1205,12 +1227,15 @@ class HostedReader:
         """The Cron Trigger's hourly tick, which has queued the run by the time it answers."""
         self._ticked_at = time.monotonic()
         self._a_run_starts()
+        self._ticks()
+        self._scheduled = {"date": self._today.isoformat(), "period": "morning"}
+
+    def _ticks(self) -> None:
         answer = self._client.post(self._tick)
         assert (answer.status_code, answer.json()["outcome"]) == (200, "ok"), (
             answer.text,
             self._log(),
         )
-        self._scheduled = {"date": self._today.isoformat(), "period": "morning"}
 
     def todays_issue_within(self, limit: timedelta) -> Issue:
         """The archive, until it links an issue of today's, then that issue opened from it. It gives
@@ -1464,8 +1489,11 @@ class HostedReader:
         sources = self._rows(
             "TENANT_DB", self._tenant, "SELECT name, url FROM sources WHERE type = 'rss'"
         )
+        removed = {feed.url for feed in self._removed}
         assert sources == [
-            {"name": checked["name"], "url": checked["url"]} for checked in self._checked
+            {"name": checked["name"], "url": checked["url"]}
+            for checked in self._checked
+            if checked["url"] not in removed
         ]
         made_sources = self._rows(
             "TENANT_DB",

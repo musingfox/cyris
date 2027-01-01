@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 import respx
-from fakes import FakeLLM, SqliteD1, make_config
+from fakes import FakeLLM, SqliteD1, keep_sources, make_config
 from pydantic import ValidationError
 
 from cyris.adapters.clef import ClefClient, ClefError
@@ -201,6 +201,7 @@ async def test_a_run_processes_the_windows_newest_articles_across_sources(
             agent_vault=deps.cfg.app.agent_vault, digest={"max_articles_per_digest": 2}
         ),
     )
+    keep_sources(deps.cfg, "Alpha")
     deps.store.save([earlier_pending], now=datetime.now(UTC) - timedelta(hours=3))
 
     report = await run_digest(deps, RunOptions(period="morning"))
@@ -2684,6 +2685,7 @@ async def test_a_dead_rss_buffer_alerts_as_a_failed_fetch(tmp_path: Path) -> Non
 async def test_a_failed_fetch_alerts_even_when_stored_rows_make_an_issue(tmp_path: Path) -> None:
     discord_calls, mail_calls, discord, mail = _recording_alert_fakes()
     deps, _ = make_deps(tmp_path, FakeLLM(), FakeSource([]))
+    keep_sources(deps.cfg, "Blog")
     deps.store.save(
         [
             Article(

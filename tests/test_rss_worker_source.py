@@ -31,6 +31,7 @@ ROW = {
     "published_at": "2026-03-18T10:00:00.000Z",
     "source_name": "A",
 }
+SOURCES = {"A": SourceConfig(name="A", url="https://a.test/feed", lane=Lane.READ)}
 
 
 @respx.mock
@@ -42,7 +43,7 @@ async def test_rows_map_to_articles_with_lane_from_config():
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
         after=AFTER,
         before=BEFORE,
-        sources={"A": SourceConfig(name="A", url="https://a.test/feed", lane=Lane.READ)},
+        sources=SOURCES,
     )
 
     assert route.call_count == 1
@@ -59,7 +60,7 @@ async def test_a_buffered_rows_author_is_kept():
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[ROW]))
 
     (article,) = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -73,7 +74,7 @@ async def test_a_buffered_image_url_reaches_the_article():
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=rows))
 
     (article,) = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -112,7 +113,7 @@ async def test_window_bounds_go_out_as_utc_millis(name, bound, sent):
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[]))
     bounds = {"after": AFTER, "before": BEFORE} | {name: bound}
 
-    await CloudflareRssSource(WORKER, "tok").fetch_articles(sources={}, **bounds)
+    await CloudflareRssSource(WORKER, "tok").fetch_articles(sources=SOURCES, **bounds)
 
     assert route.call_count == 1
     request = route.calls.last.request
@@ -130,7 +131,9 @@ async def test_the_read_asks_for_the_workers_ceiling_not_the_run_cap():
     """
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[]))
 
-    await CloudflareRssSource(WORKER, "tok").fetch_articles(after=AFTER, before=BEFORE, sources={})
+    await CloudflareRssSource(WORKER, "tok").fetch_articles(
+        after=AFTER, before=BEFORE, sources=SOURCES
+    )
 
     assert route.call_count == 1
     assert route.calls.last.request.url.params["limit"] == _worker_row_ceiling()
@@ -138,16 +141,19 @@ async def test_the_read_asks_for_the_workers_ceiling_not_the_run_cap():
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_unknown_source_falls_back_to_skim_lane():
-    """A feed added to the Worker but not yet in sources.yaml must not crash the run."""
-    route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[ROW]))
+async def test_a_removed_feeds_buffered_rows_are_left_out():
+    """The buffer still holds what it polled before the reader removed the feed."""
+    removed = {**ROW, "url": "https://b.test/1", "source_name": "B"}
+    route = respx.get(f"{WORKER}/articles").mock(
+        return_value=httpx.Response(200, json=[removed, ROW])
+    )
 
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
-    assert articles[0].source_lane == Lane.SKIM
+    assert [a.url for a in articles] == [ROW["url"]]
 
 
 @respx.mock
@@ -159,7 +165,7 @@ async def test_a_failed_buffer_read_raises():
 
     with pytest.raises(httpx.HTTPStatusError):
         await CloudflareRssSource(WORKER, "tok").fetch_articles(
-            after=AFTER, before=BEFORE, sources={}
+            after=AFTER, before=BEFORE, sources=SOURCES
         )
 
     assert route.call_count == 1
@@ -173,7 +179,7 @@ async def test_malformed_row_is_skipped_not_fatal():
     )
 
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -190,7 +196,7 @@ async def test_a_buffered_row_whose_url_is_no_http_address_is_skipped():
     )
 
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -207,7 +213,7 @@ async def test_a_buffered_row_whose_url_does_not_parse_costs_only_that_row():
     )
 
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -226,7 +232,7 @@ async def test_a_read_that_fills_the_ceiling_is_logged(monkeypatch, caplog):
 
     with caplog.at_level("WARNING", logger="cyris.adapters.fetch.rss_worker_source"):
         await CloudflareRssSource(WORKER, "tok").fetch_articles(
-            after=AFTER, before=BEFORE, sources={}
+            after=AFTER, before=BEFORE, sources=SOURCES
         )
 
     assert route.call_count == 1
@@ -240,7 +246,7 @@ async def test_a_read_below_the_ceiling_logs_no_warning(caplog):
 
     with caplog.at_level("WARNING", logger="cyris.adapters.fetch.rss_worker_source"):
         await CloudflareRssSource(WORKER, "tok").fetch_articles(
-            after=AFTER, before=BEFORE, sources={}
+            after=AFTER, before=BEFORE, sources=SOURCES
         )
 
     assert route.call_count == 1
@@ -255,7 +261,7 @@ async def test_entities_left_in_a_buffered_title_are_decoded():
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[row]))
 
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -269,7 +275,7 @@ async def test_line_breaks_and_runs_of_space_in_a_buffered_title_become_one_spac
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=[row]))
 
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert articles[0].title == "Vid wrapped title end"
@@ -286,7 +292,7 @@ async def test_markup_ahead_of_the_body_does_not_reach_article_content():
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=rows))
 
     (article,) = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -302,7 +308,7 @@ async def test_content_trafilatura_finds_nothing_in_falls_back_to_stripped_text(
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=rows))
 
     (article,) = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1
@@ -332,7 +338,7 @@ async def test_a_batch_is_converted_off_the_event_loop_in_one_thread_call(monkey
     route = respx.get(f"{WORKER}/articles").mock(return_value=httpx.Response(200, json=rows))
 
     articles = await CloudflareRssSource(WORKER, "tok").fetch_articles(
-        after=AFTER, before=BEFORE, sources={}
+        after=AFTER, before=BEFORE, sources=SOURCES
     )
 
     assert route.call_count == 1

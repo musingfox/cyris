@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fakes import FakeLLM, SqliteD1
+from fakes import FakeLLM, SqliteD1, keep_sources
 from test_run_digest import (
     FakeSource,
     _notify_article,
@@ -75,6 +75,7 @@ def _llm() -> FakeLLM:
 async def test_the_run_after_a_cut_one_selects_its_articles(tmp_path: Path, stored: bool) -> None:
     article = _notify_article()
     deps, _ = make_deps(tmp_path, _llm(), FakeSource([article]))
+    keep_sources(deps.cfg, article.source_name)
     db = SqliteD1()
     deps = replace(
         deps,

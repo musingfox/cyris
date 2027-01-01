@@ -6,5 +6,6 @@ Feature: Voting on a story
     When they vote a story down
     And they open the issue again
     Then it is as it was, with their vote on the story
-    When their next issue is made
+    When they add another feed with new articles
+    And their next issue is made
     Then the earlier issue still shows their vote

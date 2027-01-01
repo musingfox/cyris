@@ -122,7 +122,7 @@ flowchart LR
         WRSS["Worker: cyris-rss<br/>hourly cron"]
         DB1[("D1 articles<br/>retention from buffer entry")]
         FEEDS -->|fetch| WRSS
-        WRSS -->|INSERT OR IGNORE| DB1
+        WRSS -->|insert once by URL| DB1
     end
 
     subgraph MAILPATH["Email · queue"]
@@ -149,11 +149,11 @@ flowchart LR
 ```
 
 **RSS — a buffer, read idempotently.** `workers/rss` polls every feed hourly into D1 `articles`
-with `INSERT OR IGNORE`, so re-seeing an entry is free, and drops an entry its feed dates past the
+once by URL, so re-seeing an entry is free, and drops an entry its feed dates past the
 retention *before* the write: blogs ship months of history, which would otherwise reach the next
 digest as new. `cyris` reads a window by when an entry *entered the buffer*
 (`GET /articles?after=&before=`), not by the date its feed gave it, so an entry a feed lists late
-still reaches the next run. **Each run's window must reach back past the previous run by more than
+still reaches the next run, and leaves out what it held of a feed the reader has since removed. **Each run's window must reach back past the previous run by more than
 one poll's duration**, because a poll stamps its rows when it starts and a row can land after a run
 has read past its stamp. **There is no ack**, so a crashed digest reads the window again
 ([ADR-0001](decisions/0001-rss-arrives-through-an-hourly-buffer.md)). The poll's rules are
