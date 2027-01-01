@@ -18,7 +18,7 @@ import json
 import re
 import time
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
@@ -424,6 +424,43 @@ HOSTED_MODEL = json.loads(
 )["model"]
 
 
+def sign_in(
+    request: Callable[..., httpx.Response], link: str, log: Callable[[], str] = lambda: ""
+) -> str:
+    """A sign-in link, opened and confirmed as its page does: the page, its look-up of the
+    address, then the press that spends the link. `request` asks the reader host, and `log` is
+    what a failure prints. Answers the session cookie."""
+    token = link.partition("#")[2]
+    assert request("GET", "/login/confirm").status_code == 200, log()
+    looked = request(
+        "POST",
+        "/login/confirm",
+        data={"token": token, "lookup": "1"},
+        headers={"Origin": READER_ORIGIN},
+    )
+    assert looked.status_code == 200, (looked.status_code, looked.text, log())
+    looked.json()
+    confirmed = request(
+        "POST", "/login/confirm", data={"token": token}, headers={"Origin": READER_ORIGIN}
+    )
+    assert confirmed.status_code == 303, (confirmed.status_code, confirmed.text, log())
+    session = confirmed.cookies.get(SESSION_COOKIE)
+    assert session, confirmed.headers
+    return f"{SESSION_COOKIE}={session}"
+
+
+def open_onboarding(
+    request: Callable[..., httpx.Response], session: str, log: Callable[[], str] = lambda: ""
+) -> str:
+    """Where a sign-in sends a new reader: the wizard, by the redirects the Worker answers.
+    Answers its page."""
+    path = "/"
+    while (page := request("GET", path, headers={"Cookie": session})).is_redirect:
+        path = page.headers["location"].removeprefix(READER_ORIGIN)
+    assert (page.status_code, path) == (200, "/onboarding"), (path, page.text, log())
+    return page.text
+
+
 @dataclass(frozen=True)
 class Mail:
     sender: str
@@ -549,27 +586,10 @@ class HostedReader:
         )
 
     def _signed_in(self) -> str:
-        """The mail's link, opened and confirmed as its page does: the page, its look-up of the
-        address, then the press that spends the link. Answers the session cookie."""
-        link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#(\S+)", self._mail.text)
+        """The mail's link, opened and confirmed. Answers the session cookie."""
+        link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#\S+", self._mail.text)
         assert link, self._mail.text
-        token = link[1]
-        assert self._request("GET", "/login/confirm").status_code == 200, self._log()
-        self._ok(
-            self._request(
-                "POST",
-                "/login/confirm",
-                data={"token": token, "lookup": "1"},
-                headers={"Origin": READER_ORIGIN},
-            )
-        )
-        confirmed = self._request(
-            "POST", "/login/confirm", data={"token": token}, headers={"Origin": READER_ORIGIN}
-        )
-        assert confirmed.status_code == 303, (confirmed.status_code, confirmed.text, self._log())
-        session = confirmed.cookies.get(SESSION_COOKIE)
-        assert session, confirmed.headers
-        return f"{SESSION_COOKIE}={session}"
+        return sign_in(self._request, link[0], self._log)
 
     def _closed_runs(self) -> str:
         """The operator turns the flag that closes a run's container on for the new reader's
@@ -582,14 +602,10 @@ class HostedReader:
         return tenant
 
     def _onboarding(self) -> str:
-        """Where the link sends a new reader: the wizard, by the redirects the Worker answers.
-        Answers the form token its page carries."""
-        path = "/"
-        while (page := self._request("GET", path, headers={"Cookie": self._session})).is_redirect:
-            path = page.headers["location"].removeprefix(READER_ORIGIN)
-        assert (page.status_code, path) == (200, "/onboarding"), (path, page.text, self._log())
-        form = FORM_TOKEN.search(page.text)
-        assert form, page.text
+        """The wizard the link sends a new reader to. Answers the form token its page carries."""
+        page = open_onboarding(self._request, self._session, self._log)
+        form = FORM_TOKEN.search(page)
+        assert form, page
         return form[1]
 
     def _answer_the_basics(self) -> None:

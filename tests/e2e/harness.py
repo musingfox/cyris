@@ -123,6 +123,8 @@ class Scenario:
     feeds: dict[str, list[dict]] = field(default_factory=dict)
     # Publishers' web pages that are not feeds: page URL -> its HTML.
     web_pages: dict[str, str] = field(default_factory=dict)
+    # How long the operator's Access token the fakes write is good for.
+    access_token_seconds: int = 3600
 
 
 @dataclass
@@ -244,8 +246,8 @@ def _free_port() -> int:
 
 
 @contextmanager
-def _proxy(run_dir: Path, script: Path, *, connection_strategy: str = "lazy"):
-    """mitmdump with the fakes loaded, isolated through uvx; yields (proxy URL, CA file)."""
+def _proxy(run_dir: Path, script: Path, *, connection_strategy: str = "lazy", addon: Path = FAKES):
+    """mitmdump with `addon` loaded, isolated through uvx; yields (proxy URL, CA file)."""
     uvx = shutil.which("uvx")
     assert uvx, "the end-to-end suite runs mitmproxy through uvx, which is not on PATH"
     port = _free_port()
@@ -255,7 +257,7 @@ def _proxy(run_dir: Path, script: Path, *, connection_strategy: str = "lazy"):
         proc = subprocess.Popen(
             [
                 uvx, "--from", MITMPROXY, "--constraints", str(MITMPROXY_CONSTRAINTS), "mitmdump",
-                "-s", str(FAKES),
+                "-s", str(addon),
                 "--listen-host", "127.0.0.1",
                 "--listen-port", str(port),
                 "--set", f"confdir={confdir}",
@@ -331,6 +333,7 @@ def _write_script(run_dir: Path, scenario: Scenario) -> Path:
                     "aud": ACCESS_AUD,
                     "email": OPERATOR,
                     "token_out": str(run_dir / "access.jwt"),
+                    "seconds": scenario.access_token_seconds,
                 },
             },
             ensure_ascii=False,
