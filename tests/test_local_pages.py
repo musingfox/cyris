@@ -30,6 +30,7 @@ from cyris.domain.models import (
     UsageStats,
 )
 from cyris.entrypoints.triage_server import NO_ISSUE_YET, TriageServer, type_scale_style
+from cyris.i18n import translator
 
 pytestmark = pytest.mark.integration
 
@@ -527,6 +528,67 @@ class TestTheHeadTheme:
             "theme": "light-2",
             "cached": None,
         }
+
+
+VOTES_DRIVER = """
+globalThis.localStorage = %(storage)s;
+const button = (vote) => ({
+  dataset: { vote }, classList: { toggle() {}, remove() {} }, pressed: 'false',
+  setAttribute(name, value) { if (name === 'aria-pressed') this.pressed = value; },
+});
+const groups = %(groups)s.map((urls) => {
+  const buttons = [button('up'), button('down')];
+  return {
+    dataset: { urls: JSON.stringify(urls) }, buttons, closest: () => null,
+    querySelector: (s) => buttons.find((b) => s.includes('"' + b.dataset.vote + '"')) ?? null,
+    querySelectorAll: () => buttons,
+  };
+});
+globalThis.document = {
+  querySelector: (s) => (s === 'meta[name="cyris-votes"]' ? %(meta)s : null),
+  querySelectorAll: () => groups,
+  addEventListener() {},
+};
+%(script)s
+console.log(JSON.stringify(
+  groups.map((g) => g.buttons.filter((b) => b.pressed === 'true').map((b) => b.dataset.vote))));
+"""
+
+
+def _votes_shown(tmp_path: Path, storage: str, served: dict[str, str] | None) -> list[list[str]]:
+    """The pressed buttons of two stories, one of them two articles, as the page opens."""
+    template = HtmlDigestWriter(tmp_path).env.get_template("_promote_script.html.j2")
+    script = template.render(date="2026-11-21", ui_lang="en", t=translator("en"))
+    driver = tmp_path / "votes.js"
+    driver.write_text(
+        VOTES_DRIVER
+        % {
+            "storage": storage,
+            "groups": json.dumps([["https://a.test/1", "https://a.test/2"], ["https://b.test/1"]]),
+            "meta": json.dumps(None if served is None else {"content": json.dumps(served)}),
+            "script": script.replace("<script>", "").replace("</script>", ""),
+        },
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [_runtime(), str(driver)], cwd=tmp_path, capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+class TestTheVotesAPageOpensWith:
+    """`_promote_script.html.j2`: this browser's own, and the ones a hosted page is served with."""
+
+    KEPT = """{ getItem: () => '{"https://b.test/1": "up"}', setItem() {} }"""
+
+    def test_a_sandboxed_page_shows_the_votes_it_is_served_with(self, tmp_path):
+        served = {"https://a.test/1": "down", "https://a.test/2": "down"}
+        assert _votes_shown(tmp_path, SANDBOXED_STORAGE, served) == [["down"], []]
+
+    def test_a_page_served_with_none_shows_what_this_browser_kept(self, tmp_path):
+        assert _votes_shown(tmp_path, self.KEPT, None) == [[], ["up"]]
+        assert _votes_shown(tmp_path, SANDBOXED_STORAGE, None) == [[], []]
 
 
 class TestTheProbeSplit:

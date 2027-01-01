@@ -5,7 +5,7 @@ import FEED_CATALOG from "../../../src/cyris/onboarding_feeds.json" with { type:
 import STARTING_VALUES from "../../../src/cyris/settings_starting_values.json" with { type: "json" };
 import SEED from "../src/hosted_seed.json" with { type: "json" };
 import worker from "../src/hosted.js";
-import { MAX_PAGE_VIEWS_PER_DAY, PAGE_CHANNEL, READ_PATH, SITE_POLICY, VIEW_META, VOTE_TOKEN_META, votePolicy } from "../src/hosted_pages.js";
+import { MAX_PAGE_VIEWS_PER_DAY, PAGE_CHANNEL, READ_PATH, SITE_POLICY, VIEW_META, VOTES_META, VOTE_TOKEN_META, votePolicy } from "../src/hosted_pages.js";
 import { MAX_CLICKS, MAX_VISIBLE_MS, handleRead } from "../src/hosted_read.js";
 import { seedTenant } from "../src/hosted_seed.js";
 import { SESSION_COOKIE, SESSION_TTL_MS, VOTE_TOKEN_TTL_MS } from "../src/hosted_session.js";
@@ -213,6 +213,61 @@ describe("a tenant page's vote token", () => {
     expect((await call("/", { session: token })).status).toBe(302);
     expect((await castVote(null, { url: ALPHA_URL, vote: "up" }, { session })).status).toBe(401);
     expect(await queued("alpha")).toEqual([]);
+  });
+});
+
+describe("the votes a page is served with", () => {
+  // A URL with a query, whose & the template's `tojson` writes as a JSON escape (\x5c is a backslash).
+  const QUERY_URL = "https://alpha.example/story?a=1&b=2";
+  const group = (...urls) => `<span class="vote-group" data-urls='${JSON.stringify(urls).replaceAll("&", "\x5cu0026")}'></span>`;
+  const shown = async (session) => {
+    const text = await (await call("/", { session })).text();
+    const meta = new RegExp(`<meta name="${VOTES_META}" content="([^"]*)">`).exec(text);
+    return meta && JSON.parse(meta[1].replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
+  };
+
+  beforeEach(async () => {
+    for (const tenant of ["alpha", "bravo"]) {
+      const db = bound.TENANT_DB.getByName(tenant);
+      await db.query("UPDATE hosted_pages SET body = ?", [page(tenant).replace("</body>", `${group(ALPHA_URL, QUERY_URL)}${group(BRAVO_URL)}</body>`)]);
+    }
+    await bound.TENANT_DB.getByName("alpha").query(
+      "INSERT INTO stored_articles (url, title, content, published_at, source_name, source_lane, first_seen_at) VALUES (?, 'B', 'text', '2026-11-21', 'Source', 'read', '2026-11-21')",
+      [QUERY_URL],
+    );
+  });
+
+  it("are the reader's own, the latest on each story, before a run applies them and after", async () => {
+    const ana = await signIn("ana@example.com");
+    const bea = await signIn("bea@example.com");
+    const { token } = await voteTokenOf(ana);
+    expect(await shown(ana)).toBeNull();
+
+    await castVote(token, { url: ALPHA_URL, vote: "up" });
+    await castVote(token, { url: ALPHA_URL, vote: "down" });
+    await castVote(token, { url: QUERY_URL, vote: "up" });
+
+    expect(await shown(ana)).toEqual({ [ALPHA_URL]: "down", [QUERY_URL]: "up" });
+    expect(await shown(bea)).toBeNull();
+
+    // What the run does (hosted_votes.py): the verdict and its stamp, and the queue emptied.
+    const db = bound.TENANT_DB.getByName("alpha");
+    await db.query("UPDATE stored_articles SET triaged_at = '2026-11-21', state = CASE url WHEN ? THEN 'rejected' ELSE 'accepted' END", [ALPHA_URL]);
+    await db.query("DELETE FROM hosted_votes", []);
+    expect(await shown(ana)).toEqual({ [ALPHA_URL]: "down", [QUERY_URL]: "up" });
+
+    await castVote(token, { url: ALPHA_URL, vote: "up" });
+    expect(await shown(ana)).toEqual({ [ALPHA_URL]: "up", [QUERY_URL]: "up" });
+  });
+
+  it("are not a run's own verdicts, nor in the operator's copy", async () => {
+    const ana = await signIn("ana@example.com");
+    await bound.TENANT_DB.getByName("alpha").query("UPDATE stored_articles SET state = 'rejected'", []);
+    expect(await shown(ana)).toBeNull();
+
+    const { token } = await voteTokenOf(ana);
+    await castVote(token, { url: ALPHA_URL, vote: "up" });
+    expect(await (await call("/hosted/tenants/alpha/page", { operator: true })).text()).not.toContain(VOTES_META);
   });
 });
 

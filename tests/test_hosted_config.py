@@ -759,6 +759,8 @@ def test_the_vote_buttons_and_the_vote_route_agree_on_path_token_and_header() ->
         in re.findall(r"^export const PROBE = (.+);", _js("hosted_vote.js"), re.M)[0]
     )
     assert f'meta[name="{meta}"]' in script
+    [votes] = re.findall(r'^export const VOTES_META = "([^"]+)";', _js("hosted_pages.js"), re.M)
+    assert f'meta[name="{votes}"]' in script
     assert f"'{header}'" in script
     assert f"body.code === '{ended}'" in script
     assert f"body.code === '{expired}'" in script

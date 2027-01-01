@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import html
 import json
 import re
 import secrets
@@ -145,6 +146,10 @@ class Reader(Protocol):
     def is_mailed(self, newsletter: Newsletter) -> None: ...
     def stop_sender(self, issue: Issue, sender: str) -> None: ...
     def choose_an_hour_to_come(self) -> None: ...
+    # A story of the issue at `path` voted down, and that issue opened: its page, less what each
+    # opening puts in it, and the votes it is served with, by story.
+    def vote_down(self, path: str, item: dict) -> None: ...
+    def opened(self, path: str) -> tuple[str, dict[str, str]]: ...
     def connect_an_ai_tool(self) -> AiTool: ...
     def disconnect_all_ai_tools(self) -> None: ...
     # Another reader on the same service, which the hosted edition alone has.
@@ -214,6 +219,7 @@ LOCAL_ROUTES = {
     "gemini_embed": 0,
     "aig_messages": 0,
     "workers_ai_clef": 0,
+    "workers_ai_embed": 0,
     "rss_articles": 0,
     "newsletter_list": 0,
     "newsletter_ack": 0,
@@ -494,6 +500,8 @@ ISSUE_LINK = re.compile(r'<a class="[^"]*\bdigest-link\b[^"]*" href="([^"]+)"')
 # An issue and its page of every article (workers/app/src/hosted_pages.js `storedPath`).
 ISSUE_PAGE_LINK = re.compile(r'href="(/\d{8}-[^"]+)"')
 VOTE_TOKEN = re.compile(r'<meta name="cyris-vote-token" content="([^"]+)"')
+VOTES = re.compile(r'<meta name="cyris-votes" content="([^"]*)">')
+VIEW = re.compile(r'<meta name="cyris-view" content="[^"]*">')
 FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
 # What wrangler prints when the Worker's send_email binding is called: the local runtime sends no
 # mail, and writes each part to a file instead (miniflare's email plugin).
@@ -819,6 +827,11 @@ class HostedReader:
         self._runs: list[list[dict]] = []
         self._feed_reads: Counter[str] = Counter()
         self._senders: dict[str, str] = {}
+        # The votes no run has applied yet, and those one has.
+        self._queued_votes: dict[str, str] = {}
+        self._applied_votes: dict[str, str] = {}
+        # What a run with votes to go by embeds: the stories voted on, then its own new ones.
+        self._embedded: list[list[str]] = []
         self._issue: dict | None = None
         self._started_at: float | None = None
         # The issue the tick makes, by its date and period.
@@ -1054,6 +1067,12 @@ class HostedReader:
         self._feed_reads.update(feed.url for feed in self._added)
         self._runs.append(self._unread)
         self._unread = []
+        self._applied_votes |= self._queued_votes
+        self._queued_votes = {}
+        if self._applied_votes:
+            read = [item for run in self._runs for item in run]
+            voted = [item["title"] for item in read if item["url"] in self._applied_votes]
+            self._embedded += [voted, [item["title"] for item in self._runs[-1]]]
 
     def choose_an_hour_to_come(self) -> None:
         """The day's last hour, which ZONE keeps from having begun: a first issue started before it
@@ -1162,18 +1181,29 @@ class HostedReader:
         """The source dialog's Stop, opened from the sender's mark on a story
         (_source_review_script.html.j2), sent as the sandboxed page sends it."""
         assert f'class="pill source-mark" data-source="{sender}" data-review="new"' in issue.page
-        token = VOTE_TOKEN.search(issue.page)
-        assert token, issue.page
-        stopped = self._ok(
-            self._request(
-                "POST",
-                "/api/vote",
-                json={"source": sender, "decision": "stop"},
-                headers={"Origin": "null", "X-Cyris-Vote": token[1]},
-            )
-        )
+        stopped = self._vote(issue.page, {"source": sender, "decision": "stop"})
         assert stopped["review"] == "declined", stopped
         self._senders[sender] = "declined"
+
+    def _vote(self, page: str, body: dict) -> dict:
+        token = VOTE_TOKEN.search(page)
+        assert token, page
+        headers = {"Origin": "null", "X-Cyris-Vote": token[1]}
+        return self._ok(self._request("POST", "/api/vote", json=body, headers=headers))
+
+    def vote_down(self, path: str, item: dict) -> None:
+        """The story's ↓ (_promote_script.html.j2)."""
+        page = self.shown_at(path)
+        assert f"data-urls='{json.dumps([item['url']])}'" in page, page
+        self._vote(page, {"url": item["url"], "vote": "down"})
+        self._queued_votes[item["url"]] = "down"
+
+    def opened(self, path: str) -> tuple[str, dict[str, str]]:
+        page = self.shown_at(path)
+        votes = VOTES.search(page)
+        for served in (VOTE_TOKEN, VOTES, VIEW):
+            page = served.sub("", page)
+        return page, json.loads(html.unescape(votes[1])) if votes else {}
 
     def connect_an_ai_tool(self) -> HostedAiTool:
         """The consent page the tool sends its reader to, and Allow pressed on it."""
@@ -1302,6 +1332,8 @@ class HostedReader:
             assert json_body(call)["model"] == HOSTED_MODEL
         asked = [(c["llm"]["kind"], sorted(t for _, _, t in c["llm"]["articles"])) for c in calls]
         assert sorted(asked) == sorted(call for r in readers for call in r._asked_of_the_model())
+        embedded = [sorted(call["embed"]) for call in by_route(records, "workers_ai_embed")]
+        assert sorted(embedded) == sorted(sorted(titles) for r in readers for titles in r._embedded)
 
     def _wait_for_its_run(self) -> None:
         deadline = time.monotonic() + RUN_END_SECONDS
@@ -1333,6 +1365,18 @@ class HostedReader:
         assert [(c["name"], c["url"]) for c in self._checked] == [
             (urlsplit(feed.url).hostname, feed.url) for feed in self._added
         ]
+        # Each vote waits for the next run, which applies it as the reader's own verdict.
+        queued = self._rows("TENANT_DB", self._tenant, "SELECT url, vote FROM hosted_votes")
+        assert {row["url"]: row["vote"] for row in queued} == self._queued_votes
+        if made:
+            voted = self._rows(
+                "TENANT_DB",
+                self._tenant,
+                "SELECT url, state FROM stored_articles WHERE triaged_at IS NOT NULL",
+            )
+            assert {row["url"]: row["state"] for row in voted} == {
+                url: {"down": "rejected"}[vote] for url, vote in self._applied_votes.items()
+            }
         runs = self._rows(
             "TENANT_DB", self._tenant, "SELECT status, period, dry_run FROM digest_runs"
         )
@@ -1384,6 +1428,7 @@ class HostedReader:
             "feed_xml": sum(r._feed_reads[feed.url] for r in readers for feed in r._added),
             "article_page": sum(len(r._pages_read()) for r in readers),
             "aig_messages": sum(len(r._asked_of_the_model()) for r in readers),
+            "workers_ai_embed": sum(len(r._embedded) for r in readers),
             # One read by the feed check that refused it.
             "web_page": sum(len(r._refused) for r in readers),
         }
