@@ -1658,6 +1658,26 @@ nothing. To check a trial tenant, open its latest issue as its reader, close the
 the report: `reading_views` lists one row. *Unverified in a browser:* that Chrome, Firefox and
 Safari each deliver the beacon from a sandboxed page, which needs a deployed hosted Worker.
 
+### A test reader, with no mailbox
+
+An agent or an end-to-end test reads no mailbox, so it makes a reader of its own
+([ADR-0128](decisions/0128-the-operator-is-handed-a-test-readers-sign-in-link.md)):
+
+```bash
+scripts/hosted.sh test-account
+```
+
+This runs `POST /hosted/test-account`, which takes no address and sends no mail. It answers
+`{"email": ..., "link": ..., "expires_at": ...}`: an address the Worker made,
+`e2e-<12 characters>@test.cyris.invalid`, and its sign-in link,
+`READER_URL/login/confirm#<token>`. Open the link and press Sign in, as a reader does. It works
+once, within 15 minutes, and until then whoever holds it can use it. The first sign-in makes the
+address's tenant, as above.
+
+That tenant is, for now, an ordinary tenant: it counts against the sign-up cap, is polled and
+scheduled, and is never deleted by itself. Delete it with `scripts/hosted.sh delete-tenant TENANT`;
+the dashboard names each tenant's id beside its reader's address.
+
 ### Opening and closing sign-up
 
 Sign-up lets an address on no list sign up at `READER_URL/login` on its own, up to a cap on
@@ -2842,10 +2862,10 @@ with them. Its export is the record of what to re-enter. Read it with `backup_to
 - `sign-up CAP`, if you set a sign-up cap;
 - `invite` each member again, and `invite EMAIL` for each address in `pending_members`, which mails
   each reader a new link; a tenant takes one, and a
-  second is refused (ADR-0060).
+  second is refused (ADR-0060). Skip an address held in `test_accounts`, which no mail can reach.
 
 What cannot be re-entered: sessions, sign-in links, MCP tokens, readers' Google links, the waitlist,
-the list of addresses denied sign-up, AI tools' connections, the vote key,
+the list of addresses denied sign-up, the marks of test readers (`test_accounts`), AI tools' connections, the vote key,
 spend, the audit log and the `issue_mails` rows, so an issue mailed before the loss may be mailed
 again by a rerun of it. Readers sign in again, connect their AI tools again, open pages get a new vote token, and a month's spend starts over. A tenant's newsletter
 address cannot be set either, only rotated to a new one, so each newsletter's sender must be

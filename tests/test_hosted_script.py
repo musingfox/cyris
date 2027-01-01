@@ -165,7 +165,7 @@ if url.endswith("/mcp-token"):
     sys.exit(0)
 answered = (
     "/invite", "/invites", "/inactive", "/revoke", "/members", "/audit", "/hosted/backup",
-    "/mcp-revoke",
+    "/mcp-revoke", "/hosted/test-account",
 )
 if url.endswith(answered) or "/restore?" in url or "/register" in url:
     with open(out, "w") as body:
@@ -1088,6 +1088,19 @@ def test_invites_lists_the_addresses_invited_with_no_tenant(repo: Path) -> None:
     assert "revoke-invite EMAIL" in missing[1].stderr
 
 
+def test_test_account_posts_for_a_sign_in_link_and_names_no_address(repo: Path) -> None:
+    (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
+
+    done, calls = _run(repo, ["test-account"], ["client-id.access", "client-SECRET"])
+
+    assert done.returncode == 0, done.stderr
+    [curl] = [c for c in calls if c["cmd"] == "curl"]
+    assert curl["args"][-1] == f"{URL}/hosted/test-account"
+    assert curl["args"][curl["args"].index("-X") + 1] == "POST"
+    assert "data =" not in curl["stdin"]
+    assert json.loads(done.stdout) == {"answered": True}
+
+
 def test_inactive_lists_the_readers_the_privacy_policys_months_reach_with_a_get(repo: Path) -> None:
     (repo / ".env.hosted").write_text(f"{OPERATOR_STATE}HOSTED_URL={STALE_URL}\n", encoding="utf-8")
 
@@ -1130,6 +1143,7 @@ def test_members_lists_one_tenant_and_every_subcommand_names_its_arguments(repo:
         ["invites"],
         ["inactive"],
         ["revoke-invite", "reader@example.com"],
+        ["test-account"],
         ["revoke", "alpha", "reader@example.com"],
         ["members", "alpha"],
         ["audit", "alpha"],
