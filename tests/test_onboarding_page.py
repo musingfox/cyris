@@ -18,6 +18,7 @@ the shapes of those bodies are held to the settings page's own, and the stored
 sources to the list's entries.
 """
 
+import html
 import json
 import re
 from pathlib import Path
@@ -37,6 +38,7 @@ from cyris.entrypoints.triage_server import (
     load_onboarding_topics,
     render_onboarding_page,
 )
+from cyris.i18n import translator
 
 pytestmark = pytest.mark.unit
 
@@ -267,6 +269,17 @@ class TestTheFrame:
         assert listed == [step for step in STEPS if step not in hidden]
         assert re.findall(r'<section class="step" data-step="([^"]+)" hidden>', page) == STEPS
         assert f'id="o-progress">{progress}<' in page
+
+    def test_the_own_feed_field_asks_for_what_each_edition_takes(self) -> None:
+        """The hosted check takes a feed's own address and names it by its host
+        (workers/app/src/hosted_onboarding.js); the local one follows a home page to its feed."""
+        t = translator("en")
+        hosted = html.unescape(render_onboarding_page(agent_import=True))
+        local = html.unescape(render_onboarding_page())
+
+        assert t("onboarding.own_feed_help_hosted") in hosted
+        assert t("onboarding.own_feed_help") not in hosted
+        assert t("onboarding.own_feed_help") in local
 
     def test_the_hosted_quiet_page_offers_the_tour_first_and_hidden_until_its_script_says(
         self,

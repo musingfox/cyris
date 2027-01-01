@@ -889,7 +889,8 @@ reload on a later step must keep the reader in the wizard. The same container se
     them, and a notice of its own below them (`role="status"`), beside the button it reports on. The reader
     pastes a feed's address or a site's home page; `Add`, or Enter in the input, asks the server
     (`POST /api/onboarding/feed-check`), which follows a home page to the first RSS or Atom feed it
-    links and names the feed by its own title. While it asks, `Add` is disabled and the notice,
+    links and names the feed by its own title. The hosted check takes only a feed's own address and
+    names it by its host, and the help line says so. While it asks, `Add` is disabled and the notice,
     marked `aria-busy`, says `Checking <address>…`. A feed that passes joins a checklist legended
     `Your feeds` right below the field, checked, and counts in `N feeds picked`; the input empties
     and the notice says `Next` adds it with the others. A refusal says why in `--warn`, in the

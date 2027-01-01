@@ -969,6 +969,10 @@
     "text": "貼上資訊來源的網址，或有連結資訊來源的網站首頁。名稱會採用資訊來源本身的標題。",
     "source": "A feed's address, or a site's home page that links one. It is named by the feed's own title."
   },
+  "onboarding.own_feed_help_hosted": {
+    "text": "貼上資訊來源本身的網址，不是網站首頁。名稱會採用這個網址的主機名稱。",
+    "source": "The feed's own address, not the site's home page. It is named by the host in that address."
+  },
   "onboarding.own_listed": {
     "text": "「{$name}」已在清單中，並已勾選。",
     "source": "{$name} is already listed, and is checked there."
@@ -979,8 +983,8 @@
   },
   "onboarding.page_title": {"text": "Cyris 設定精靈", "source": "Cyris Onboarding"},
   "onboarding.paste_first": {
-    "text": "請先貼上資訊來源的網址或網站首頁。",
-    "source": "Paste a feed's address, or a site's home page, first."
+    "text": "請先貼上資訊來源的網址。",
+    "source": "Paste a feed's address first."
   },
   "onboarding.pick_provider": {
     "text": "請選擇有金鑰的供應商，或選擇「不使用」。",
