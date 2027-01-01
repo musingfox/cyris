@@ -101,7 +101,6 @@ NEWSLETTER_VALUE_HEADERS = {
 
 # The id the Access fake names its one key by, in its certs and in each token's header.
 ACCESS_KID = "e2e-access"
-ACCESS_TOKEN_SECONDS = 3600
 
 # The JSON key each system prompt asks the model to answer under is what tells the
 # four prompt kinds apart (service_layer/prompts.py), not the prose around it.
@@ -505,7 +504,7 @@ class Fakes:
 
     def _access_token(self, access):
         """The RS256 JWT Access signs for the operator: the claims the Worker checks
-        (router.js `accessRefusal`), an hour long."""
+        (router.js `accessRefusal`), as long-lived as the scenario asks."""
         now = int(time.time())
         header = {"alg": "RS256", "kid": ACCESS_KID, "typ": "JWT"}
         claims = {
@@ -514,7 +513,7 @@ class Fakes:
             "email": access["email"],
             "sub": access["email"],
             "iat": now,
-            "exp": now + ACCESS_TOKEN_SECONDS,
+            "exp": now + access["seconds"],
         }
         signing = f"{_b64url(json.dumps(header).encode())}.{_b64url(json.dumps(claims).encode())}"
         signature = self.access_key.sign(signing.encode(), padding.PKCS1v15(), hashes.SHA256())
