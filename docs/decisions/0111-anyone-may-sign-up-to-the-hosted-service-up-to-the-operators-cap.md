@@ -8,6 +8,8 @@ decision-makers: "the owner"
 
 > Superseded in part by [ADR-0112](0112-the-landing-form-signs-a-visitor-up-while-there-is-room.md) (2026-12-18): the landing page's form is a second path to a self sign-up, behind the waitlist widget and its caps, not only `POST /login` behind the sign-in check.
 
+> Superseded in part by [ADR-0129](0129-a-test-tenant-is-left-out-of-the-counts-and-the-schedule-and-expires.md) (2027-01-01): a test reader's tenant does not count against the cap.
+
 ## Context and Problem Statement
 
 Until now only an address the operator invited could sign in to the hosted service

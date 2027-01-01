@@ -1015,6 +1015,8 @@ status, so it covers the tenants a reader's first sign-in made, of random ids (A
 only `alpha` and `bravo`. It takes no argument. Only an `active` tenant is judged. A tenant of any
 other status, such as the `paused` copy a restore drill made (step 11.3) or one in
 `pending_deletion` or `deleted`, is printed as `SKIP <tenant>: <status>` and cannot fail the check.
+So is a test reader's tenant (step 10, read from `GET /hosted/test-accounts`), printed as
+`SKIP <tenant>: test tenant`.
 It then reads `GET /hosted/tenants/<tenant>/report` for each active tenant, then fetches that
 tenant's latest page with the same service token, through `GET /hosted/tenants/<tenant>/page`. That route
 answers the page `/` serves the tenant's readers. The reader site itself takes a reader's
@@ -1135,7 +1137,8 @@ Open `https://<operator host>/hosted/dashboard` in a browser, signed in through 
 identity `CYRIS_HOSTED_OPERATORS` names. It is one read-only page of what the registry holds: this
 UTC month's totals, every tenant with its schedule, newest run (a failed one marked), AI
 spend, tokens, runs and container time, then the pending invitations and the waitlist
-(`workers/app/src/hosted_dashboard.js`). It opens with the on-time issue rate over 7 and 30 days
+(`workers/app/src/hosted_dashboard.js`). A test reader's tenant is listed, marked, and counted in no
+figure or total (step 10). It opens with the on-time issue rate over 7 and 30 days
 (an issue is on time when a run of it finished within 30 minutes of its digest hour, by each tenant's
 current schedule on every past day, counted from the registry alone) and a list of the late or
 missing issues, then the last 30 days' run health, the reader
@@ -1674,9 +1677,27 @@ This runs `POST /hosted/test-account`, which takes no address and sends no mail.
 once, within 15 minutes, and until then whoever holds it can use it. The first sign-in makes the
 address's tenant, as above.
 
-That tenant is, for now, an ordinary tenant: it counts against the sign-up cap, is polled and
-scheduled, and is never deleted by itself. Delete it with `scripts/hosted.sh delete-tenant TENANT`;
-the dashboard names each tenant's id beside its reader's address.
+That tenant is a test tenant
+([ADR-0129](decisions/0129-a-test-tenant-is-left-out-of-the-counts-and-the-schedule-and-expires.md)):
+
+- it takes no place under the sign-up cap, and is in none of the dashboard's figures or totals; the
+  dashboard's tables list it, marked `(test)`;
+- the hourly tick neither polls it nor queues a run, and the daily check expects no issue of it. It
+  runs what you start: the onboarding's first issue, or the operator's `run` route, with `poll`
+  before it to fill its buffer;
+- no issue mail is sent to it, whatever the `issue-mail` flag says;
+- more than 24 hours after the account was made, the next hourly tick deletes it, with an audit log
+  row under `system:hourly-tick`, once no run of it is starting or running. An address that never
+  signed in loses its invitation and links then.
+
+Its AI spend is in `spend`, and the daily backup takes it, as any tenant. List the test accounts,
+each with its tenant and that tenant's status (`null` before the first sign-in), oldest first:
+
+```bash
+scripts/hosted.sh test-accounts
+```
+
+To delete one sooner, `scripts/hosted.sh delete-tenant TENANT`.
 
 ### Opening and closing sign-up
 
@@ -1693,7 +1714,7 @@ scripts/hosted.sh sign-up
 
 This runs `GET /hosted/sign-up` and answers `{"cap": 0, "tenants": 3, "open": false, "full":
 false}`: `tenants` is every tenant that is not deleted, however it was made, paused and pending
-deletions included, `open` whether the cap is above 0, and `full` whether it is open and `tenants`
+deletions included, but no test reader's (above), `open` whether the cap is above 0, and `full` whether it is open and `tenants`
 has reached it. Open sign-up for 50 readers, raise it to 100 later, or close it:
 
 ```bash
