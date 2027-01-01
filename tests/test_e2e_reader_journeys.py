@@ -8,6 +8,7 @@ docs/spec/e2e-asserts-what-the-fakes-received.md requires of every end-to-end te
 
 import time
 from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
 
 import pytest
 from e2e import editions
@@ -29,6 +30,7 @@ ISSUE_MAIL_EDITIONS = ["hosted"]
 NEWSLETTER_INBOX_EDITIONS = ["hosted"]
 STOPPING_A_NEWSLETTER_EDITIONS = ["hosted"]
 AI_TOOL_EDITIONS = ["hosted"]
+AI_TOOL_SOURCE_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -172,6 +174,15 @@ def test_reading_from_an_ai_tool(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", AI_TOOL_SOURCE_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/adding_a_source_from_an_ai_tool.feature",
+    "A feed the AI tool adds is in the next issue",
+)
+def test_adding_a_source_from_an_ai_tool(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -216,6 +227,7 @@ def _(reader, other_feed, newsletters, limits) -> editions.Issue:
 
 @given("a reader with an issue")
 def _(reader, feed, limits) -> None:
+    reader.choose_an_hour_to_come()
     reader.add_feed(feed)
     reader.start_first_issue()
     issue = reader.first_issue_within(limits["first issue limit"])
@@ -289,6 +301,11 @@ def _(reader, newsletters) -> editions.Newsletter:
 @when("the tool asks for the latest issue", target_fixture="answered")
 def _(tool) -> tuple[str, str]:
     return tool.latest_issue()
+
+
+@when("the tool adds a feed with new articles")
+def _(tool, other_feed) -> None:
+    tool.add_feed(other_feed)
 
 
 @when("they disconnect all AI tools")
@@ -375,6 +392,21 @@ def _(reader, mailed, feed, limits) -> None:
         assert all(item["title"] in page for item in feed.items), path
         for mark in mailed.marks:
             assert mark not in page, path
+
+
+@then("the feed is among their sources")
+def _(reader, other_feed) -> None:
+    assert urlsplit(other_feed.url).hostname in reader.sources()
+
+
+@then("their next issue shows its articles")
+def _(reader, other_feed, limits) -> None:
+    reader.choose_this_hour()
+    reader.hour_comes()
+    issue = reader.todays_issue_within(limits["on-time limit"])
+    assert issue.ready, issue.diagnostics
+    for item in other_feed.items:
+        assert item["title"] in issue.page
 
 
 @then("it gets their latest issue and its link")

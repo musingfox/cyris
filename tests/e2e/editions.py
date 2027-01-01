@@ -114,6 +114,7 @@ class AiTool(Protocol):
     # What it gets for the reader's latest issue: the text, and the address of the issue in it.
     def latest_issue(self) -> tuple[str, str]: ...
     def is_shut_out(self) -> bool: ...
+    def add_feed(self, feed: Feed) -> None: ...
 
 
 class Reader(Protocol):
@@ -598,9 +599,15 @@ class HostedAiTool:
     """An AI tool as an MCP client: it learns where to ask from the endpoint's own refusal,
     registers itself, and holds the tokens the reader's consent gives it (RFC 9728, 8414, 7591)."""
 
-    def __init__(self, request: Callable[..., httpx.Response], log: Callable[[], str]) -> None:
+    def __init__(
+        self,
+        request: Callable[..., httpx.Response],
+        log: Callable[[], str],
+        added: Callable[[Feed], None],
+    ) -> None:
         self._request = request
         self._log = log
+        self._added = added
         self._access = self._refresh = ""
         refused = self._ask("tools/list")
         assert refused.status_code == 401, (refused.text, log())
@@ -685,13 +692,22 @@ class HostedAiTool:
             | ({"Authorization": f"Bearer {self._access}"} if self._access else {}),
         )
 
-    def latest_issue(self) -> tuple[str, str]:
-        result = self._json(self._ask("tools/call", name="get_digest", arguments={}))["result"]
+    def _call(self, name: str, **arguments: object) -> str:
+        asked = self._ask("tools/call", name=name, arguments=arguments)
+        result = self._json(asked)["result"]
         assert not result["isError"], (result, self._log())
         [content] = result["content"]
-        link = ISSUE_URL_LINE.search(content["text"])
-        assert link, content["text"]
-        return content["text"], link[1]
+        return content["text"]
+
+    def latest_issue(self) -> tuple[str, str]:
+        text = self._call("get_digest")
+        link = ISSUE_URL_LINE.search(text)
+        assert link, text
+        return text, link[1]
+
+    def add_feed(self, feed: Feed) -> None:
+        self._call("add_sources", feeds=[{"url": feed.url}])
+        self._added(feed)
 
     def is_shut_out(self) -> bool:
         """Whether both its tools that read the digest are refused, and so is a new token."""
@@ -1161,7 +1177,7 @@ class HostedReader:
 
     def connect_an_ai_tool(self) -> HostedAiTool:
         """The consent page the tool sends its reader to, and Allow pressed on it."""
-        tool = HostedAiTool(self._request, self._log)
+        tool = HostedAiTool(self._request, self._log, self._tool_added)
         page = self._request("GET", tool.consent_page(), headers={"Cookie": self._session})
         assert page.status_code == 200, (page.text, self._log())
         handle, form = CONSENT_HANDLE.search(page.text), CONSENT_FORM.search(page.text)
@@ -1176,6 +1192,11 @@ class HostedReader:
         assert allowed.status_code == 302, (allowed.text, self._log())
         tool.is_called_back(allowed.headers["location"])
         return tool
+
+    def _tool_added(self, feed: Feed) -> None:
+        self._checked.append({"name": urlsplit(feed.url).hostname, "url": feed.url})
+        # Read by the tool's call alone.
+        self._is_added(feed, reads=1)
 
     def disconnect_all_ai_tools(self) -> None:
         """Settings' Disconnect all AI tools, pressed twice (settings.js)."""
