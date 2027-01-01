@@ -81,6 +81,7 @@ EXPECTED_ROUTES = {
     "gemini_embed": 3,
     "aig_messages": 0,
     "workers_ai_clef": 0,
+    "workers_ai_embed": 0,
     "rss_articles": 0,
     "newsletter_list": 0,
     "newsletter_ack": 0,

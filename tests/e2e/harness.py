@@ -97,6 +97,7 @@ CREDENTIALS = {
     "gemini_generate": ("x-goog-api-key", GEMINI_KEY),
     "gemini_embed": ("x-goog-api-key", GEMINI_KEY),
     "aig_messages": ("cf-aig-authorization", f"Bearer {AIG_TOKEN}"),
+    "workers_ai_embed": ("authorization", f"Bearer {WORKERS_AI_TOKEN}"),
     "rss_articles": _WORKER_AUTH,
     "newsletter_list": _WORKER_AUTH,
     "newsletter_ack": _WORKER_AUTH,

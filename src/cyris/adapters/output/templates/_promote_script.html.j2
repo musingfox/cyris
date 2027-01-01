@@ -1,10 +1,13 @@
     <script>
     const DIGEST_DATE = {{ date | tojson }};
-    // The page is static with no read-back endpoint, so votes are echoed from localStorage.
+    // A static page has no read-back endpoint, so its votes are echoed from localStorage.
     const VOTES_KEY = 'cyris-votes';
     // Corrupt storage, or a browser blocking it, must not take the click handler down with it.
     let votes = {};
     try { votes = JSON.parse(localStorage.getItem(VOTES_KEY) || '{}'); } catch { votes = {}; }
+    // A hosted tenant's page has no storage, and is served with the votes cast on its stories instead
+    // (ADR-0130).
+    Object.assign(votes, JSON.parse(document.querySelector('meta[name="cyris-votes"]')?.content || '{}'));
     // A hosted tenant's page is served with the reader's vote token in this <meta>, and its votes
     // carry it in a header; a page on Pages or the local server has none, and sends none
     // (ADR-0039). Read at each vote, not once, so a page rewritten after load is still read.

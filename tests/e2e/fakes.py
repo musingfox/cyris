@@ -22,7 +22,8 @@ The APIs mirrored here, by route name:
 - `gemini_generate`: Gemini's generateContent. It answers by the prompt kind it
   finds in the system prompt, from rules the test scripts (see `_llm_answer`).
 - `gemini_embed`: Gemini's batchEmbedContents, one fixed vector per text (`_vector`),
-  so a title embeds the same on every call.
+  so a title embeds the same on every call. `workers_ai_embed` answers bge-m3 on Workers AI,
+  which embeds for a hosted tenant's run, with the same vectors.
 - `aig_messages`: Anthropic's Messages API behind a Cloudflare AI Gateway, which a hosted
   Worker calls for its runs. It answers as `gemini_generate` does, by the prompt kind.
 - `feed_xml`: a publisher's own RSS 2.0 feed, on the hosts of the scenario's feeds,
@@ -224,6 +225,13 @@ class Fakes:
                 CF,
                 CF_ACCOUNT + r"/ai/run/@cf/cloudflare/clef-flash",
                 self.clef,
+            ),
+            (
+                "workers_ai_embed",
+                "POST",
+                CF,
+                CF_ACCOUNT + r"/ai/run/@cf/baai/bge-m3",
+                self.workers_ai_embed,
             ),
             ("rss_articles", "GET", "rss_host", r"/articles", self.rss_articles),
             ("newsletter_list", "GET", "newsletter_host", r"/newsletters", self.newsletters),
@@ -538,6 +546,13 @@ class Fakes:
         texts = [r["content"]["parts"][0]["text"] for r in requests]
         entry["embed"] = texts
         return _json(200, {"embeddings": [{"values": _vector(t)} for t in texts]})
+
+    def workers_ai_embed(self, request, entry):
+        entry["embed"] = json.loads(request.get_text())["text"]
+        data = [_vector(text) for text in entry["embed"]]
+        meta = {"neurons": 0.1, "cost_metric_name_1": "input_tokens", "cost_metric_value_1": 10}
+        result = {"data": data, "shape": [len(data), len(data[0])], "meta": meta}
+        return _json(200, {"success": True, "errors": [], "messages": [], "result": result})
 
     def aig_messages(self, request, entry):
         """A Messages call: the system prompt names its kind, the one user turn its articles."""

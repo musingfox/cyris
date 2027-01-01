@@ -31,6 +31,7 @@ NEWSLETTER_INBOX_EDITIONS = ["hosted"]
 STOPPING_A_NEWSLETTER_EDITIONS = ["hosted"]
 AI_TOOL_EDITIONS = ["hosted"]
 AI_TOOL_SOURCE_EDITIONS = ["hosted"]
+VOTING_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -183,6 +184,15 @@ def test_adding_a_source_from_an_ai_tool(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", VOTING_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/voting_on_a_story.feature",
+    "A vote stays on its story and leaves the issue as it was",
+)
+def test_voting_on_a_story(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -313,6 +323,30 @@ def _(reader) -> None:
     reader.disconnect_all_ai_tools()
 
 
+@when("they vote a story down", target_fixture="voted_on")
+def _(reader, feed) -> tuple[str, str]:
+    """The issue's address, and its page before the vote."""
+    path = min(reader.issue_pages(), key=len)
+    before, votes = reader.opened(path)
+    assert votes == {}
+    reader.vote_down(path, feed.items[0])
+    return path, before
+
+
+@when("they open the issue again", target_fixture="opened")
+def _(reader, voted_on) -> tuple[str, dict[str, str]]:
+    return reader.opened(voted_on[0])
+
+
+@when("their next issue is made")
+def _(reader, other_feed, limits) -> None:
+    reader.add_feed(other_feed)
+    reader.choose_this_hour()
+    reader.hour_comes()
+    issue = reader.todays_issue_within(limits["on-time limit"])
+    assert issue.ready, issue.diagnostics
+
+
 @when("the hour comes")
 @when("their hour comes")
 def _(reader) -> None:
@@ -421,6 +455,17 @@ def _(reader, answered, feed) -> None:
 @then("the tool can read nothing of theirs")
 def _(tool) -> None:
     assert tool.is_shut_out()
+
+
+@then("it is as it was, with their vote on the story")
+def _(opened, voted_on, feed) -> None:
+    assert opened == (voted_on[1], {feed.items[0]["url"]: "down"})
+
+
+@then("the earlier issue still shows their vote")
+def _(reader, voted_on, feed) -> None:
+    _, votes = reader.opened(voted_on[0])
+    assert votes == {feed.items[0]["url"]: "down"}
 
 
 @then("they see nothing of the other's issue")

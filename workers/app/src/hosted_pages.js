@@ -183,6 +183,37 @@ const isHtml = (contentType) => String(contentType).split(";")[0].trim().toLower
 // The <meta> the page's vote buttons read their token from (_promote_script.html.j2).
 export const VOTE_TOKEN_META = "cyris-vote-token";
 
+// The <meta> the page's vote buttons read the votes cast on its stories from, {url: vote} as JSON
+// (_promote_script.html.j2): the page is sandboxed, so it keeps none of its own (ADR-0130).
+export const VOTES_META = "cyris-votes";
+
+// The URLs each vote group of a page names, as digest.html.j2 and raw.html.j2 write them: `tojson`
+// in a single-quoted attribute, which leaves no quote, & or < in it.
+const VOTE_GROUP_URLS = /data-urls='([^']*)'/g;
+
+// The votes on `?`, a JSON list of URLs: those a run has applied, then the ones still queued, oldest
+// first, so the last one on a URL is the reader's latest.
+const VOTES_SQL =
+  "SELECT url, CASE state WHEN 'rejected' THEN 'down' ELSE 'up' END AS vote, 0 AS n FROM stored_articles " +
+  "WHERE triaged_at IS NOT NULL AND url IN (SELECT value FROM json_each(?)) " +
+  "UNION ALL SELECT url, vote, id AS n FROM hosted_votes WHERE url IN (SELECT value FROM json_each(?)) ORDER BY n";
+
+// The <meta> of the votes the reader has cast on the stories of `html`, or "" for none. A read that
+// fails is a page that shows no vote, never a page that fails.
+async function votesMeta(db, html) {
+  try {
+    const urls = JSON.stringify([...html.matchAll(VOTE_GROUP_URLS)].flatMap(([, group]) => JSON.parse(group)));
+    if (urls === "[]") return "";
+    const { rows } = await db.query(VOTES_SQL, [urls, urls]);
+    if (!rows.length) return "";
+    const votes = JSON.stringify(Object.fromEntries(rows.map(({ url, vote }) => [url, vote])));
+    return `<meta name="${VOTES_META}" content="${votes.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;")}">`;
+  } catch (error) {
+    console.warn("votes not read for a page:", String(error?.message ?? error));
+    return "";
+  }
+}
+
 // The <meta> an issue page's reading script reads its view's id from (_reading_script.html.j2). A
 // page served without a row for its view carries none, and its script does nothing.
 export const VIEW_META = "cyris-view";
@@ -283,7 +314,8 @@ const json = (body, status = 200) =>
 // this tenant's own) and markTheme, which names it on the page a reader is served (ADR-0114): the
 // page is sandboxed, so it keeps no theme of its own. `voteToken`, from a reader's session, is a
 // function answering the token this page's votes carry (hosted_vote.js), or null; with it, an HTML page
-// is served with the token in a <meta> and a policy that lets it post its votes and its reading report. The operator's
+// is served with the token in a <meta>, the votes already cast on its stories in another, and a policy
+// that lets it post its votes and its reading report. The operator's
 // copy of a page is read with none. A signed-in reader's GET of an issue page, the latest or one by
 // its URL, also writes the row of that reading (`recordOpen`) and carries its id in a <meta>, unless
 // the tenant's day already holds MAX_PAGE_VIEWS_PER_DAY of them, when the page has none; the
@@ -330,5 +362,5 @@ export async function serveTenantPage(request, { tenant, rest, db, deps, voteTok
   if (!token) return sizedPage;
   const themed = deps.markTheme(sizedPage, await deps.theme.current());
   const viewMeta = view ? `<meta name="${VIEW_META}" content="${view}">` : "";
-  return deps.injectStyle(themed, `<meta name="${VOTE_TOKEN_META}" content="${token}">${viewMeta}`);
+  return deps.injectStyle(themed, `<meta name="${VOTE_TOKEN_META}" content="${token}">${await votesMeta(db, row.body)}${viewMeta}`);
 }

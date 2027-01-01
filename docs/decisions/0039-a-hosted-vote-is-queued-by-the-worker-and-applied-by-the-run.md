@@ -6,6 +6,8 @@ decision-makers: ""
 
 # A hosted vote is queued by the Worker from a page token, and applied by the tenant's run
 
+> Amended by [ADR-0130](0130-a-hosted-page-is-served-with-the-votes-cast-on-its-stories.md) (2027-01-02): a page shows its reader's votes after a reload, from the votes the Worker serves with it. The consequence below that it cannot no longer holds.
+
 > Amended by [ADR-0077](0077-a-hosted-tenant-keeps-a-record-of-how-its-reader-reads.md) (2026-12-08): a page with a token may reach two URLs, `/api/vote` and `/api/read`, not one, and the token also authenticates the page's reading report.
 
 > Superseded in part by [ADR-0065](0065-an-onboarding-vote-is-queued-on-a-buffered-article.md)
