@@ -25,6 +25,8 @@ You need:
   downloads mitmproxy, so that run needs network access.
 - Docker with a running engine. The hosted edition's reader journeys build the repo's image
   and run its container on it.
+- Chromium or Google Chrome, on `PATH`, in `/Applications`, or named by `CYRIS_CHROMIUM`. One
+  reader journey presses the hosted wizard in it.
 
 Install the dependencies and enable the git hooks:
 
