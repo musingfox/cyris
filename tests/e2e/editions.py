@@ -14,6 +14,7 @@ calls it.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import sys
@@ -95,6 +96,12 @@ class Reader(Protocol):
     def choose_this_hour(self) -> None: ...
     def hour_comes(self) -> None: ...
     def todays_issue_within(self, limit: timedelta) -> Issue: ...
+    # Another reader on the same service, which the hosted edition alone has.
+    def another_reader(self) -> Reader: ...
+    # Each page of this reader's issues, by its address in their archive.
+    def issue_pages(self) -> dict[str, str]: ...
+    # What this reader is shown at an address, empty when there is no such page for them.
+    def shown_at(self, path: str) -> str: ...
     def assert_what_the_fakes_received(self) -> None: ...
 
 
@@ -393,6 +400,7 @@ OPERATOR_HOST = _HOSTED_VARS["CYRIS_STORE_HOSTED_OPERATOR_HOST"]
 READER_ORIGIN = f"https://{READER_HOST}"
 # The reader the operator invites, and the sender of their sign-in mail.
 READER_EMAIL = "reader@e2e.test"
+OTHER_READER_EMAIL = "other-reader@e2e.test"
 MAIL_FROM = "signin@e2e.test"
 # The secrets the deploy sets (docs/hosted-tenants.md) that a sign-in and the wizard's Sources
 # step read; none names a real account.
@@ -418,6 +426,8 @@ REGISTRY_NAME = "cyris:registry"
 # workers/app/src/hosted_pages.js `ARCHIVE_PAGE`, and its link to each issue (index.html.j2).
 ARCHIVE = "/issues"
 ISSUE_LINK = re.compile(r'<a class="[^"]*\bdigest-link\b[^"]*" href="([^"]+)"')
+# An issue and its page of every article (workers/app/src/hosted_pages.js `storedPath`).
+ISSUE_PAGE_LINK = re.compile(r'href="(/\d{8}-[^"]+)"')
 FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
 # What wrangler prints when the Worker's send_email binding is called: the local runtime sends no
 # mail, and writes each part to a file instead (miniflare's email plugin).
@@ -535,7 +545,6 @@ class HostedReader:
     def __init__(self, run_dir: Path, web: list[Feed | Page], stack: ExitStack) -> None:
         self._dir = run_dir
         self._stack = stack
-        self._refused: list[str] = []
         scenario = harness.Scenario(
             settings={},
             sources=[],
@@ -560,6 +569,20 @@ class HostedReader:
         self._base, self._store, self._flags = doors["url"], doors["store"], doors["flags"]
         self._tick = doors["tick"]
         self._client = stack.enter_context(harness.local_client())
+        # Every reader on this service, in the order they joined.
+        self._readers: list[HostedReader] = []
+        self._join(READER_EMAIL)
+
+    def another_reader(self) -> HostedReader:
+        other = copy.copy(self)
+        other._join(OTHER_READER_EMAIL)
+        return other
+
+    def _join(self, email: str) -> None:
+        """Invited at `email`, signed in, and through the wizard's basics."""
+        self._readers.append(self)
+        self._email = email
+        self._refused: list[str] = []
         self._added: list[Feed] = []
         self._checked: list[dict] = []
         self._issue: dict | None = None
@@ -617,7 +640,7 @@ class HostedReader:
                 "POST",
                 "/hosted/invite",
                 host=OPERATOR_HOST,
-                json={"email": READER_EMAIL},
+                json={"email": self._email},
                 headers={"Cf-Access-Jwt-Assertion": token},
             )
         )
@@ -625,7 +648,7 @@ class HostedReader:
         # The binding writes the mail's parts and prints where: they are read now, since the
         # runtime deletes them when it stops.
         deadline = time.monotonic() + MAIL_SECONDS
-        while not (sent := SENT_MAIL.search((self._dir / "worker.log").read_text("utf-8"))):
+        while not (sent := self._sent_mail()):
             assert time.monotonic() < deadline, f"no sign-in mail was sent{self._log()}"
             time.sleep(0.1)
         return Mail(
@@ -635,6 +658,10 @@ class HostedReader:
             text=Path(sent["text"]).read_text(encoding="utf-8"),
             html=Path(sent["html"]).read_text(encoding="utf-8"),
         )
+
+    def _sent_mail(self) -> re.Match | None:
+        printed = SENT_MAIL.finditer((self._dir / "worker.log").read_text("utf-8"))
+        return next((mail for mail in printed if mail["to"] == self._email), None)
 
     def _signed_in(self) -> str:
         """The mail's link, opened and confirmed. Answers the session cookie."""
@@ -648,9 +675,8 @@ class HostedReader:
     def _closed_runs(self) -> str:
         """The operator turns the flag that closes a run's container on for the new reader's
         tenant (ADR-0118), as a dashboard rule naming the tenant does. Answers the tenant."""
-        tenants = self._rows("REGISTRY", REGISTRY_NAME, "SELECT id FROM tenants")
-        assert len(tenants) == 1, tenants
-        tenant = tenants[0]["id"]
+        members = self._rows("REGISTRY", REGISTRY_NAME, "SELECT email, tenant_id FROM members")
+        [tenant] = [row["tenant_id"] for row in members if row["email"] == self._email]
         answer = self._client.post(self._flags, json={"key": RUN_NO_INTERNET, "tenantId": tenant})
         assert answer.status_code == 200, (answer.text, self._log())
         return tenant
@@ -803,25 +829,94 @@ class HostedReader:
             time.sleep(POLL_SECONDS)
         return Issue(False, "", f"no issue of today's within {limit}{self._log()}")
 
+    def issue_pages(self) -> dict[str, str]:
+        archive = self._request("GET", ARCHIVE, headers={"Cookie": self._session})
+        assert archive.status_code == 200, (archive.text, self._log())
+        return {path: self.shown_at(path) for path in ISSUE_PAGE_LINK.findall(archive.text)}
+
+    def shown_at(self, path: str) -> str:
+        page = self._request("GET", path, headers={"Cookie": self._session})
+        # Any other answer would pass for a page that shows nothing.
+        assert page.status_code in (200, 404), (path, page.status_code, self._log())
+        return page.text if page.status_code == 200 else ""
+
     def _rows(self, binding: str, name: str, sql: str) -> list[dict]:
         answer = self._client.post(self._store, json={"binding": binding, "name": name, "sql": sql})
         assert answer.status_code == 200, (answer.text, self._log())
         return answer.json()
 
     def assert_what_the_fakes_received(self) -> None:
-        """What the fakes, the mail and the tenant's own object hold after what this reader
-        did: their invitation and sign-in, the basics, the feeds they added, the addresses
-        refused, and the issue made, whether they started their first or the tick made it."""
-        made = self._made()
-        # Only a run reads the feeds' new articles' pages and asks the model.
-        new = [item for feed in self._added for item in feed.items] if made else []
+        """What the fakes, the mail and each reader's own object hold after what the readers did:
+        their invitation and sign-in, the basics, the feeds they added, the addresses refused,
+        and the issue made, whether they started their first or the tick made it."""
+        readers = self._readers
         # The objects live as long as the runtime, so they are read before it stops.
         tenants = self._rows(
             "REGISTRY", REGISTRY_NAME, "SELECT id, digest_times, timezone FROM tenants"
         )
-        assert [(t["id"], t["digest_times"], t["timezone"]) for t in tenants] == [
-            (self._tenant, json.dumps(self._hours), LANGUAGE["general.timezone"])
-        ], tenants
+        assert sorted((t["id"], t["digest_times"], t["timezone"]) for t in tenants) == sorted(
+            (r._tenant, json.dumps(r._hours), LANGUAGE["general.timezone"]) for r in readers
+        ), tenants
+        for reader in readers:
+            reader._assert_what_its_object_holds()
+        # Every server stops next, so no request lands after the record is read.
+        self._stack.close()
+        records = harness.read_records(self._dir)
+        routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
+        assert_no_unclaimed(records)
+        assert_route_counts(records, routes, self._expected_routes())
+        # One mail a reader, the invitation: the runtime printed every one it was handed. No
+        # tenant's issue is mailed, since the flag `issue-mail` is on for none (ADR-0126).
+        sent = SENT_MAIL.findall((self._dir / "worker.log").read_text("utf-8"))
+        assert len(sent) == len(readers)
+
+        # The Access check of the operator's invites: the team's keys, once, since the Worker
+        # keeps the key set for the isolate (workers/app/src/access_keys.js).
+        assert _asked(by_route(records, "access_certs")) == [
+            ("GET", f"https://{harness.ACCESS_TEAM}/cdn-cgi/access/certs", [])
+        ]
+        refused = by_route(records, "web_page")
+        assert sorted(_asked(refused)) == sorted(
+            ("GET", url, []) for r in readers for url in r._refused
+        )
+        assert all("cyris" in r["headers"]["user-agent"] for r in refused)
+        assert sorted(_asked(by_route(records, "feed_xml"))) == sorted(
+            ("GET", feed.url, []) for r in readers for feed in r._added for _ in range(r._reads())
+        )
+        # Each new article's page, once, and from the Worker: only the Node process that holds the
+        # Worker is sent through the proxy. The run's container has no proxy, and with the flag on
+        # it starts with no internet (enableInternet false, ADR-0118), its pages asked of the
+        # Worker at pages.cyris; with the flag off it would read them itself, and none would be
+        # here. `cf-worker` is the header the runtime puts on a Worker's own fetch.
+        pages = by_route(records, "article_page")
+        assert sorted(_asked(pages)) == sorted(
+            ("GET", item["url"], []) for r in readers for item in r._new()
+        )
+        assert all("cf-worker" in r["headers"] for r in pages)
+        # Each run's model calls, which the Worker sends through the operator's AI Gateway with
+        # its token: one scoring every new article of its reader's, then one filter of them.
+        calls = by_route(records, "aig_messages")
+        for call in calls:
+            assert (call["method"], call["path"], call["query"]) == (
+                "POST",
+                f"/v1/{harness.ACCOUNT_ID}/{_HOSTED_VARS['CYRIS_HOSTED_AI_GATEWAY_ID']}"
+                "/anthropic/v1/messages",
+                [],
+            )
+            assert call["headers"]["cf-aig-authorization"] == f"Bearer {harness.AIG_TOKEN}"
+            assert json_body(call)["model"] == HOSTED_MODEL
+        asked = [(c["llm"]["kind"], sorted(t for _, _, t in c["llm"]["articles"])) for c in calls]
+        # The readers' runs follow one another, each started once the last one's issue is out.
+        assert asked == [
+            (kind, sorted(item["title"] for item in r._new()))
+            for r in readers
+            if r._new()
+            for kind in ("scoring", "filter")
+        ]
+
+    def _assert_what_its_object_holds(self) -> None:
+        """This reader's own tenant, and the invitation mailed to them."""
+        made = self._made()
         stored = self._rows("TENANT_DB", self._tenant, "SELECT key, value FROM settings")
         stored = {row["key"]: json.loads(row["value"]) for row in stored}
         # The first-issue step turns vote similarity on.
@@ -832,61 +927,15 @@ class HostedReader:
             {"name": checked["name"], "url": checked["url"], "type": "rss"}
             for checked in self._checked
         ]
+        assert [(c["name"], c["url"]) for c in self._checked] == [
+            (urlsplit(feed.url).hostname, feed.url) for feed in self._added
+        ]
         runs = self._rows(
             "TENANT_DB", self._tenant, "SELECT status, period, dry_run FROM digest_runs"
         )
         assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made]
         issues = self._rows("TENANT_DB", self._tenant, "SELECT date, period FROM digests")
         assert issues == [{"date": i["date"], "period": i["period"]} for i in made]
-        # Every server stops next, so no request lands after the record is read.
-        self._stack.close()
-        records = harness.read_records(self._dir)
-        routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
-        assert_no_unclaimed(records)
-        assert_route_counts(records, routes, self._expected_routes())
-        # One mail in all, the invitation: the runtime printed every one it was handed. No
-        # tenant's issue is mailed, since the flag `issue-mail` is on for none (ADR-0126).
-        assert len(SENT_MAIL.findall((self._dir / "worker.log").read_text("utf-8"))) == 1
-
-        # The Access check of the operator's invite: the team's keys, once, since the Worker
-        # keeps the key set for the isolate (workers/app/src/access_keys.js).
-        assert _asked(by_route(records, "access_certs")) == [
-            ("GET", f"https://{harness.ACCESS_TEAM}/cdn-cgi/access/certs", [])
-        ]
-        refused = by_route(records, "web_page")
-        assert sorted(_asked(refused)) == sorted(("GET", url, []) for url in self._refused)
-        assert all("cyris" in r["headers"]["user-agent"] for r in refused)
-        assert [(c["name"], c["url"]) for c in self._checked] == [
-            (urlsplit(feed.url).hostname, feed.url) for feed in self._added
-        ]
-        # Each feed added is read by its check, by the save, and by the start's or the tick's poll.
-        reads = 3 if made else 2
-        assert sorted(_asked(by_route(records, "feed_xml"))) == sorted(
-            ("GET", feed.url, []) for feed in self._added for _ in range(reads)
-        )
-        # Each new article's page, once, and from the Worker: only the Node process that holds the
-        # Worker is sent through the proxy. The run's container has no proxy, and with the flag on
-        # it starts with no internet (enableInternet false, ADR-0118), its pages asked of the
-        # Worker at pages.cyris; with the flag off it would read them itself, and none would be
-        # here. `cf-worker` is the header the runtime puts on a Worker's own fetch.
-        pages = by_route(records, "article_page")
-        assert sorted(_asked(pages)) == sorted(("GET", item["url"], []) for item in new)
-        assert all("cf-worker" in r["headers"] for r in pages)
-        # The run's model calls, which the Worker sends through the operator's AI Gateway with
-        # its token: one scoring every new article, then one filter of them.
-        calls = by_route(records, "aig_messages")
-        titles = sorted(item["title"] for item in new)
-        assert [c["llm"]["kind"] for c in calls] == (["scoring", "filter"] if new else [])
-        for call in calls:
-            assert (call["method"], call["path"], call["query"]) == (
-                "POST",
-                f"/v1/{harness.ACCOUNT_ID}/{_HOSTED_VARS['CYRIS_HOSTED_AI_GATEWAY_ID']}"
-                "/anthropic/v1/messages",
-                [],
-            )
-            assert call["headers"]["cf-aig-authorization"] == f"Bearer {harness.AIG_TOKEN}"
-            assert json_body(call)["model"] == HOSTED_MODEL
-            assert sorted(title for _, _, title in call["llm"]["articles"]) == titles
 
         # The sign-in mail is no request to a fake: the local runtime's send_email binding
         # writes it to files (see SENT_MAIL), and its receipt is read from them.
@@ -894,28 +943,35 @@ class HostedReader:
         t = translator(UI_LANGUAGE)
         assert (mail.sender, mail.to, mail.subject) == (
             MAIL_FROM,
-            READER_EMAIL,
+            self._email,
             t("sign_in.invite_subject"),
         )
-        link = re.search(rf"{re.escape(READER_ORIGIN)}/login/confirm#\S+", mail.text)
-        assert link and link[0] in mail.html, (mail.text, mail.html)
+        assert self._mailed_link() in mail.html, (mail.text, mail.html)
 
     def _made(self) -> list[dict]:
         """Each issue a run made for this reader, by its date and period."""
         return [issue for issue in (self._issue, self._scheduled) if issue is not None]
 
+    def _new(self) -> list[dict]:
+        """The articles a run read for this reader: only a run reads the feeds' new articles'
+        pages and asks the model."""
+        return [item for feed in self._added for item in feed.items] if self._made() else []
+
+    def _reads(self) -> int:
+        """How often each feed added is read: by its check, by the save, and by the start's or
+        the tick's poll."""
+        return 3 if self._made() else 2
+
     def _expected_routes(self) -> dict[str, int]:
-        made = bool(self._made())
-        new = sum(len(feed.items) for feed in self._added) if made else 0
+        readers = self._readers
         return HOSTED_ROUTES | {
             "access_certs": 1,
-            # Read by the feed check, by the save, and by the poll the start or tick makes.
-            "feed_xml": len(self._added) * (3 if made else 2),
-            "article_page": new,
+            "feed_xml": sum(len(r._added) * r._reads() for r in readers),
+            "article_page": sum(len(r._new()) for r in readers),
             # Scoring, then the filter.
-            "aig_messages": 2 if new else 0,
+            "aig_messages": sum(2 for r in readers if r._new()),
             # One read by the feed check that refused it.
-            "web_page": len(self._refused),
+            "web_page": sum(len(r._refused) for r in readers),
         }
 
 
