@@ -12,8 +12,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   its single-use sign-in link, and mails nothing (ADR-0128). The registry marks it in a new table,
   `test_accounts`, which a deletion of its tenant keeps.
 - On a hosted deployment, a test reader's tenant takes no place under the sign-up cap, is in none of
-  the dashboard's figures or totals (its tables mark it), is neither polled nor run by the hourly
-  tick, is mailed no issue, and is deleted by the tick once more than 24 hours old (ADR-0129).
+  the dashboard's figures or totals (its tables mark it, and their headings count none), is neither
+  polled nor run by the hourly tick, is mailed no issue, and is deleted by the tick once more than 24
+  hours old (ADR-0129).
   `scripts/hosted.sh test-accounts` (`GET /hosted/test-accounts`) lists the test accounts with their
   tenants, and `scripts/hosted.sh check` skips them.
 - On a hosted deployment, the setup wizard's sources step has a third way to start, `Import from another
