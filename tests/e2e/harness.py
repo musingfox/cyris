@@ -657,7 +657,7 @@ def worker_edition(
     Objects make goes through the proxy, and nothing it holds is the developer's. With
     `containers`, its container images are built and run on the developer's Docker; with
     `flagship`, it has its Flagship binding, on a local flag store that holds no flag until the
-    test sets one. Yields the harness's doors, `url`, `store` and `flags`. Its output is
+    test sets one. Yields the harness's doors, `url`, `store`, `flags` and `tick`. Its output is
     `worker.log`."""
     node = shutil.which("node")
     assert node, "a Worker edition runs under Node, which is not on PATH"

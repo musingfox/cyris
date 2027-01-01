@@ -22,6 +22,7 @@ NEW_ARTICLE_AGES = (1, 2, 3)
 # The editions each journey runs on (tests/e2e/editions.py).
 FIRST_ISSUE_EDITIONS = ["local", "hosted"]
 ADDING_A_FEED_EDITIONS = ["local", "hosted"]
+DAILY_ISSUE_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -87,6 +88,15 @@ def test_a_page_with_no_feed(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", DAILY_ISSUE_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/daily_issue.feature",
+    "The issue is in the archive soon after the reader's hour",
+)
+def test_daily_issue(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -107,6 +117,12 @@ def _(reader) -> None:
     assert reader.sources() == []
 
 
+@given("a reader whose issues come out at this hour")
+def _(reader) -> None:
+    reader.choose_this_hour()
+
+
+@given("a feed with new articles among their sources")
 @when("they add a feed with new articles")
 def _(reader, feed) -> None:
     reader.add_feed(feed)
@@ -122,20 +138,35 @@ def _(reader) -> None:
     reader.start_first_issue()
 
 
+@when("the hour comes")
+def _(reader) -> None:
+    reader.hour_comes()
+
+
+@then(
+    parsers.re(r"within <(?P<limit>[^>]+)> the archive lists today's issue"),
+    target_fixture="issue",
+)
+def _(reader, limits, limit) -> editions.Issue:
+    issue = reader.todays_issue_within(limits[limit])
+    assert issue.ready, issue.diagnostics
+    return issue
+
+
 @then(
     parsers.re(r"within <(?P<limit>[^>]+)> their first issue is ready"),
-    target_fixture="first_issue",
+    target_fixture="issue",
 )
-def _(reader, limits, limit) -> editions.FirstIssue:
+def _(reader, limits, limit) -> editions.Issue:
     issue = reader.first_issue_within(limits[limit])
     assert issue.ready, issue.diagnostics
     return issue
 
 
 @then("it shows the feed's new articles")
-def _(first_issue, feed) -> None:
+def _(issue, feed) -> None:
     for item in feed.items:
-        assert item["title"] in first_issue.page, first_issue.diagnostics
+        assert item["title"] in issue.page, issue.diagnostics
 
 
 @then("they are told the page links no feed")
