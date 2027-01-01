@@ -20,6 +20,7 @@ import re
 import sys
 import time
 import tomllib
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
@@ -83,6 +84,19 @@ class Page:
 
 
 @dataclass(frozen=True)
+class Newsletter:
+    """One issue a sender mails: its subject is the title an article made of it takes."""
+
+    sender: str
+    subject: str
+    text: str
+
+    @property
+    def marks(self) -> tuple[str, ...]:
+        return self.sender, self.subject
+
+
+@dataclass(frozen=True)
 class Issue:
     ready: bool
     # The issue's page as the reader opens it, empty when it is not ready.
@@ -105,6 +119,7 @@ class Reader(Protocol):
     def choose_this_hour(self) -> None: ...
     def hour_comes(self) -> None: ...
     def todays_issue_within(self, limit: timedelta) -> Issue: ...
+    def todays_pages(self) -> dict[str, str]: ...
     # The issue by mail, which the operator turns on for a hosted reader, and the address the
     # mail's own link opens.
     def get_issues_by_mail(self) -> None: ...
@@ -114,6 +129,10 @@ class Reader(Protocol):
     # mail waiting there as the page is told it.
     def gmail_asks_to_verify(self) -> Verification: ...
     def inbox(self) -> list[dict]: ...
+    # A newsletter mailed to that address, and its sender stopped from the issue that shows one.
+    def is_mailed(self, newsletter: Newsletter) -> None: ...
+    def stop_sender(self, issue: Issue, sender: str) -> None: ...
+    def choose_an_hour_to_come(self) -> None: ...
     # Another reader on the same service, which the hosted edition alone has.
     def another_reader(self) -> Reader: ...
     # Each page of this reader's issues, by its address in their archive.
@@ -125,13 +144,15 @@ class Reader(Protocol):
 
 class Edition(Protocol):
     def new_reader(
-        self, run_dir: Path, web: list[Feed | Page]
+        self, run_dir: Path, web: list[Feed | Page | Newsletter]
     ) -> AbstractContextManager[Reader]: ...
 
 
+# A zone where the day's last hour is more than an hour away, whenever the test runs.
+ZONE = next(zone for zone in ("Asia/Taipei", "Etc/UTC") if datetime.now(ZoneInfo(zone)).hour < 22)
 # The local install's wizard answers its basics step with, and its Model step with None and
 # the embedder whose key the install's .env holds.
-LANGUAGE = {"digest.output_language": "en", "general.timezone": "Asia/Taipei"}
+LANGUAGE = {"digest.output_language": "en", "general.timezone": ZONE}
 # What the local install words its pages and answers in once the basics are saved
 # (TriageServer._ui_language).
 UI_LANGUAGE = LANGUAGE["digest.output_language"]
@@ -196,13 +217,17 @@ class LocalInstall:
     unchanged, with no source. The reader is whoever opens its pages; there is no sign-in."""
 
     @contextmanager
-    def new_reader(self, run_dir: Path, web: list[Feed | Page]) -> Iterator[LocalReader]:
+    def new_reader(
+        self, run_dir: Path, web: list[Feed | Page | Newsletter]
+    ) -> Iterator[LocalReader]:
         with ExitStack() as stack:
             yield LocalReader(run_dir, web, stack)
 
 
 class LocalReader:
-    def __init__(self, run_dir: Path, web: list[Feed | Page], stack: ExitStack) -> None:
+    def __init__(
+        self, run_dir: Path, web: list[Feed | Page | Newsletter], stack: ExitStack
+    ) -> None:
         self._dir = run_dir
         self._stack = stack
         self._added: list[Feed] = []
@@ -454,6 +479,7 @@ ARCHIVE = "/issues"
 ISSUE_LINK = re.compile(r'<a class="[^"]*\bdigest-link\b[^"]*" href="([^"]+)"')
 # An issue and its page of every article (workers/app/src/hosted_pages.js `storedPath`).
 ISSUE_PAGE_LINK = re.compile(r'href="(/\d{8}-[^"]+)"')
+VOTE_TOKEN = re.compile(r'<meta name="cyris-vote-token" content="([^"]+)"')
 FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
 # What wrangler prints when the Worker's send_email binding is called: the local runtime sends no
 # mail, and writes each part to a file instead (miniflare's email plugin).
@@ -538,6 +564,11 @@ class Verification:
     code: str
     link: str
 
+    @property
+    def marks(self) -> tuple[str, ...]:
+        """What a page that shows this mail would hold."""
+        return self.sender, self.code, self.link
+
 
 # The browser door's files, under the run directory: a second mitmdump beside the fakes'.
 DOOR_DIR = "door"
@@ -575,13 +606,17 @@ class HostedEdition:
     environment, its image built whether or not the journey starts a run."""
 
     @contextmanager
-    def new_reader(self, run_dir: Path, web: list[Feed | Page]) -> Iterator[HostedReader]:
+    def new_reader(
+        self, run_dir: Path, web: list[Feed | Page | Newsletter]
+    ) -> Iterator[HostedReader]:
         with ExitStack() as stack:
             yield HostedReader(run_dir, web, stack)
 
 
 class HostedReader:
-    def __init__(self, run_dir: Path, web: list[Feed | Page], stack: ExitStack) -> None:
+    def __init__(
+        self, run_dir: Path, web: list[Feed | Page | Newsletter], stack: ExitStack
+    ) -> None:
         self._dir = run_dir
         self._stack = stack
         scenario = harness.Scenario(
@@ -589,7 +624,10 @@ class HostedReader:
             sources=[],
             rss_rows=[],
             newsletters=[],
-            llm=_model_answers([feed for feed in web if isinstance(feed, Feed)]),
+            llm=_model_answers(
+                [feed for feed in web if isinstance(feed, Feed)],
+                [mail for mail in web if isinstance(mail, Newsletter)],
+            ),
             feeds={feed.url: list(feed.items) for feed in web if isinstance(feed, Feed)},
             web_pages={page.url: page.html for page in web if isinstance(page, Page)},
         )
@@ -624,6 +662,11 @@ class HostedReader:
         self._refused: list[str] = []
         self._added: list[Feed] = []
         self._checked: list[dict] = []
+        # What no run has read yet, each run's own share of it, and how often each feed was read.
+        self._unread: list[dict] = []
+        self._runs: list[list[dict]] = []
+        self._feed_reads: Counter[str] = Counter()
+        self._senders: dict[str, str] = {}
         self._issue: dict | None = None
         self._started_at: float | None = None
         # The issue the tick makes, by its date and period.
@@ -751,7 +794,11 @@ class HostedReader:
 
     def add_feed(self, feed: Feed) -> None:
         """The Sources step's own feed: its address checked, then saved under the name and
-        address the check answered, as the wizard's `addOwnFeed` and `saveSources` send them."""
+        address the check answered, as the wizard's `addOwnFeed` and `saveSources` send them.
+        Once a run has been started the wizard is done, and a feed is added in Settings."""
+        if self._runs:
+            self._add_in_settings(feed)
+            return
         checked = self._ok(
             self._write("/api/onboarding/feed-check", {"url": feed.url, "taken": []})
         )
@@ -760,8 +807,23 @@ class HostedReader:
                 "/api/sources", {"name": checked["name"], "url": checked["url"], "tags": []}
             )
         )
-        self._added.append(feed)
         self._checked.append(checked)
+        # Read by its check and by the save.
+        self._is_added(feed, reads=2)
+
+    def _add_in_settings(self, feed: Feed) -> None:
+        """Settings' Add source, as settings.js `saveSource` sends it."""
+        named = {"name": urlsplit(feed.url).hostname, "url": feed.url}
+        typed = {"type": "rss", "lane": "skim", "email_match": None, "homepage": None, "tags": []}
+        self._ok(self._write("/api/sources", named | typed))
+        self._checked.append(named)
+        # Read by the save alone.
+        self._is_added(feed, reads=1)
+
+    def _is_added(self, feed: Feed, reads: int) -> None:
+        self._added.append(feed)
+        self._unread += feed.items
+        self._feed_reads[feed.url] += reads
 
     def add_address(self, url: str) -> str:
         """The Sources step's own feed before Next, with nothing listed yet: the feed check, and
@@ -800,6 +862,7 @@ class HostedReader:
             )
         self._issue = issue
         self._started_at = time.monotonic()
+        self._a_run_starts()
         started = self._request(
             "POST",
             f"/run?period={issue['period']}&date={issue['date']}",
@@ -834,6 +897,18 @@ class HostedReader:
             time.sleep(POLL_SECONDS)
         return Issue(False, "", f"no run ended within {limit}{self._log()}")
 
+    def _a_run_starts(self) -> None:
+        """Its poll reads each feed added so far, and its run what no run has read yet."""
+        self._feed_reads.update(feed.url for feed in self._added)
+        self._runs.append(self._unread)
+        self._unread = []
+
+    def choose_an_hour_to_come(self) -> None:
+        """The day's last hour, which ZONE keeps from having begun: a first issue started before it
+        takes yesterday's date (first_issue_key.js), so today's is still to come."""
+        self._hours = ["23:00"]
+        self._ok(self._write("/api/settings/schedule", {"times": self._hours}))
+
     def choose_this_hour(self) -> None:
         """The schedule's own route, with the hour it now is in the reader's zone: the tick goes by
         the real clock. Should the hour turn before the tick, the tick catches this one up
@@ -846,6 +921,7 @@ class HostedReader:
     def hour_comes(self) -> None:
         """The Cron Trigger's hourly tick, which has queued the run by the time it answers."""
         self._ticked_at = time.monotonic()
+        self._a_run_starts()
         answer = self._client.post(self._tick)
         assert (answer.status_code, answer.json()["outcome"]) == (200, "ok"), (
             answer.text,
@@ -903,21 +979,49 @@ class HostedReader:
             code=code,
             link="https://mail-settings.google.com/mail/vf-e2e-not-a-real-request",
         )
-        message = EmailMessage()
-        message["From"], message["To"] = f"Gmail Team <{asked.sender}>", address
-        message["Subject"], message["Date"] = asked.subject, format_datetime(datetime.now(UTC))
-        message["Message-ID"] = make_msgid(domain="google.com")
-        message.set_content(
+        self._post_mail(
+            asked.sender,
+            asked.subject,
             f"{self._email} asked to forward mail to {address}.\n\n"
-            f"Confirmation code: {asked.code}\n\nTo confirm, open this link:\n\n{asked.link}\n"
+            f"Confirmation code: {asked.code}\n\nTo confirm, open this link:\n\n{asked.link}\n",
         )
-        raw = message.as_bytes(policy=SMTP).decode("ascii")
-        answer = self._client.post(
-            self._post, json={"from": asked.sender, "to": address, "raw": raw}
-        )
-        assert answer.status_code == 200, (answer.text, self._log())
         self._verification = asked
         return asked
+
+    def _post_mail(self, sender: str, subject: str, text: str) -> None:
+        """A mail to the address the reader's Inbox shows, handed to the Worker as Email Routing
+        does."""
+        address = self._get(INBOX)["address"]
+        message = EmailMessage()
+        message["From"], message["To"], message["Subject"] = sender, address, subject
+        message["Date"] = format_datetime(datetime.now(UTC))
+        message["Message-ID"] = make_msgid(domain="e2e.test")
+        message.set_content(text)
+        raw = message.as_bytes(policy=SMTP).decode("ascii")
+        answer = self._client.post(self._post, json={"from": sender, "to": address, "raw": raw})
+        assert answer.status_code == 200, (answer.text, self._log())
+
+    def is_mailed(self, newsletter: Newsletter) -> None:
+        self._post_mail(newsletter.sender, newsletter.subject, newsletter.text)
+        if self._senders.setdefault(newsletter.sender, "new") == "new":
+            self._unread.append({"title": newsletter.subject, "url": None})
+
+    def stop_sender(self, issue: Issue, sender: str) -> None:
+        """The source dialog's Stop, opened from the sender's mark on a story
+        (_source_review_script.html.j2), sent as the sandboxed page sends it."""
+        assert f'class="pill source-mark" data-source="{sender}" data-review="new"' in issue.page
+        token = VOTE_TOKEN.search(issue.page)
+        assert token, issue.page
+        stopped = self._ok(
+            self._request(
+                "POST",
+                "/api/vote",
+                json={"source": sender, "decision": "stop"},
+                headers={"Origin": "null", "X-Cyris-Vote": token[1]},
+            )
+        )
+        assert stopped["review"] == "declined", stopped
+        self._senders[sender] = "declined"
 
     def inbox(self) -> list[dict]:
         return self._get(INBOX)["messages"]
@@ -932,6 +1036,10 @@ class HostedReader:
         archive = self._request("GET", ARCHIVE, headers={"Cookie": self._session})
         assert archive.status_code == 200, (archive.text, self._log())
         return {path: self.shown_at(path) for path in ISSUE_PAGE_LINK.findall(archive.text)}
+
+    def todays_pages(self) -> dict[str, str]:
+        today = f"/{self._today:%Y%m%d}-"
+        return {path: page for path, page in self.issue_pages().items() if path.startswith(today)}
 
     def shown_at(self, path: str) -> str:
         page = self._request("GET", path, headers={"Cookie": self._session})
@@ -986,7 +1094,10 @@ class HostedReader:
         )
         assert all("cyris" in r["headers"]["user-agent"] for r in refused)
         assert sorted(_asked(by_route(records, "feed_xml"))) == sorted(
-            ("GET", feed.url, []) for r in readers for feed in r._added for _ in range(r._reads())
+            ("GET", feed.url, [])
+            for r in readers
+            for feed in r._added
+            for _ in range(r._feed_reads[feed.url])
         )
         # Each new article's page, once, and from the Worker: only the Node process that holds the
         # Worker is sent through the proxy. The run's container has no proxy, and with the flag on
@@ -995,11 +1106,11 @@ class HostedReader:
         # here. `cf-worker` is the header the runtime puts on a Worker's own fetch.
         pages = by_route(records, "article_page")
         assert sorted(_asked(pages)) == sorted(
-            ("GET", item["url"], []) for r in readers for item in r._new()
+            ("GET", item["url"], []) for r in readers for item in r._pages_read()
         )
         assert all("cf-worker" in r["headers"] for r in pages)
         # Each run's model calls, which the Worker sends through the operator's AI Gateway with
-        # its token: one scoring every new article of its reader's, then one filter of them.
+        # its token.
         calls = by_route(records, "aig_messages")
         for call in calls:
             assert (call["method"], call["path"], call["query"]) == (
@@ -1011,13 +1122,7 @@ class HostedReader:
             assert call["headers"]["cf-aig-authorization"] == f"Bearer {harness.AIG_TOKEN}"
             assert json_body(call)["model"] == HOSTED_MODEL
         asked = [(c["llm"]["kind"], sorted(t for _, _, t in c["llm"]["articles"])) for c in calls]
-        # The readers' runs follow one another, each started once the last one's issue is out.
-        assert asked == [
-            (kind, sorted(item["title"] for item in r._new()))
-            for r in readers
-            if r._new()
-            for kind in ("scoring", "filter")
-        ]
+        assert sorted(asked) == sorted(call for r in readers for call in r._asked_of_the_model())
 
     def _wait_for_its_run(self) -> None:
         deadline = time.monotonic() + RUN_END_SECONDS
@@ -1033,11 +1138,19 @@ class HostedReader:
         # The first-issue step turns vote similarity on.
         on = {"vote_similarity.enabled": True} if self._issue is not None else {}
         assert stored == HOSTED_START | LANGUAGE | {"general.digest_schedule": self._hours} | on
-        sources = self._rows("TENANT_DB", self._tenant, "SELECT name, url, type FROM sources")
+        sources = self._rows(
+            "TENANT_DB", self._tenant, "SELECT name, url FROM sources WHERE type = 'rss'"
+        )
         assert sources == [
-            {"name": checked["name"], "url": checked["url"], "type": "rss"}
-            for checked in self._checked
+            {"name": checked["name"], "url": checked["url"]} for checked in self._checked
         ]
+        made_sources = self._rows(
+            "TENANT_DB",
+            self._tenant,
+            "SELECT name, json_extract(config, '$.review') AS review FROM sources "
+            "WHERE type = 'newsletter'",
+        )
+        assert {source["name"]: source["review"] for source in made_sources} == self._senders
         assert [(c["name"], c["url"]) for c in self._checked] == [
             (urlsplit(feed.url).hostname, feed.url) for feed in self._added
         ]
@@ -1071,24 +1184,27 @@ class HostedReader:
         """Each issue a run made for this reader, by its date and period."""
         return [issue for issue in (self._issue, self._scheduled) if issue is not None]
 
-    def _new(self) -> list[dict]:
-        """The articles a run read for this reader: only a run reads the feeds' new articles'
-        pages and asks the model."""
-        return [item for feed in self._added for item in feed.items] if self._made() else []
+    def _pages_read(self) -> list[dict]:
+        """The articles whose own pages the runs read: a feed's teasers, never a newsletter."""
+        return [item for run in self._runs for item in run if item["url"]]
 
-    def _reads(self) -> int:
-        """How often each feed added is read: by its check, by the save, and by the start's or
-        the tick's poll."""
-        return 3 if self._made() else 2
+    def _asked_of_the_model(self) -> list[tuple[str, list[str]]]:
+        """Each run's calls, each with the titles it holds: every new article scored and filtered,
+        and a newsletter summarized too."""
+        calls = []
+        for run in self._runs:
+            new = [item["title"] for item in run]
+            mailed = [item["title"] for item in run if not item["url"]]
+            calls += [("scoring", new), ("filter", new), ("summarize", mailed)]
+        return [(kind, sorted(titles)) for kind, titles in calls if titles]
 
     def _expected_routes(self) -> dict[str, int]:
         readers = self._readers
         return HOSTED_ROUTES | {
             "access_certs": 1,
-            "feed_xml": sum(len(r._added) * r._reads() for r in readers),
-            "article_page": sum(len(r._new()) for r in readers),
-            # Scoring, then the filter.
-            "aig_messages": sum(2 for r in readers if r._new()),
+            "feed_xml": sum(r._feed_reads[feed.url] for r in readers for feed in r._added),
+            "article_page": sum(len(r._pages_read()) for r in readers),
+            "aig_messages": sum(len(r._asked_of_the_model()) for r in readers),
             # One read by the feed check that refused it.
             "web_page": sum(len(r._refused) for r in readers),
         }
@@ -1098,7 +1214,9 @@ class HostedBrowserEdition:
     """The hosted edition as `HostedEdition` runs it, its reader in Chromium."""
 
     @contextmanager
-    def new_reader(self, run_dir: Path, web: list[Feed | Page]) -> Iterator[HostedBrowserReader]:
+    def new_reader(
+        self, run_dir: Path, web: list[Feed | Page | Newsletter]
+    ) -> Iterator[HostedBrowserReader]:
         with ExitStack() as stack:
             yield HostedBrowserReader(run_dir, web, stack)
 
@@ -1161,13 +1279,14 @@ class HostedBrowserReader(HostedReader):
         self._page.wait_for_selector("#o-lanes")
         self._page.click("#o-next")
         self._page.wait_for_selector("#o-start")
-        self._added.append(feed)
+        self._is_added(feed, reads=2)
 
     def start_first_issue(self) -> None:
         with self._page.expect_request("**/run?*") as run:
             self._page.click("#o-start")
         self._issue = dict(parse_qsl(urlsplit(run.value.url).query))
         self._started_at = time.monotonic()
+        self._a_run_starts()
 
     def first_issue_within(self, limit: timedelta) -> Issue:
         """The quiet page, until it opens the issue by itself or offers Try again."""
@@ -1193,16 +1312,20 @@ class HostedBrowserReader(HostedReader):
 MODEL_SCORE = (STARTING_VALUES | _SEED["settings"])["routing.score_threshold"] + 10
 
 
-def _model_answers(feeds: list[Feed]) -> dict:
+def _model_answers(feeds: list[Feed], newsletters: list[Newsletter] = ()) -> dict:
     """The fake model's answers for a run over `feeds`, in the fakes' rules (fakes.py
     `_llm_answer`): each article scored, and picked by the filter as a story of its own with a
     line of its own. What it writes is no part of the journey; that the run asked it is."""
     titles = [item["title"] for feed in feeds for item in feed.items]
+    titles += [newsletter.subject for newsletter in newsletters]
     return {
         "rewrite_id": "{}",
         "scores": dict.fromkeys(titles, MODEL_SCORE),
         "filter_select": titles,
         "filter_summaries": {title: f"{title}, in one line." for title in titles},
+        # A newsletter of no tag is summarized, in the group of that name (summarize.py).
+        "groups": {"general": {"heading": "Letters", "summary": "The letters, in one line."}},
+        "own_summaries": {mail.subject: f"{mail.subject}, in one line." for mail in newsletters},
         "topics": {title: {"topic_id": None, "topic_name": title, "tags": []} for title in titles},
     }
 

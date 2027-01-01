@@ -27,6 +27,7 @@ DAILY_ISSUE_EDITIONS = ["hosted"]
 PRIVATE_ISSUES_EDITIONS = ["hosted"]
 ISSUE_MAIL_EDITIONS = ["hosted"]
 NEWSLETTER_INBOX_EDITIONS = ["hosted"]
+STOPPING_A_NEWSLETTER_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -79,8 +80,22 @@ def page() -> editions.Page:
 
 
 @pytest.fixture
-def reader(edition, feed, other_feed, page, tmp_path):
-    with edition.new_reader(tmp_path, web=[feed, other_feed, page]) as reader:
+def newsletters() -> tuple[editions.Newsletter, editions.Newsletter]:
+    """Two issues of one newsletter."""
+    return tuple(
+        editions.Newsletter(
+            sender="editor@letters.e2e.test",
+            subject=f"The {which} letter",
+            text=f"This is the {which} letter of the week, with no web version of its own.",
+        )
+        for which in ("first", "second")
+    )
+
+
+@pytest.fixture
+def reader(edition, feed, other_feed, page, newsletters, tmp_path):
+    web = [feed, other_feed, page, *newsletters]
+    with edition.new_reader(tmp_path, web=web) as reader:
         yield reader
 
 
@@ -138,6 +153,15 @@ def test_newsletter_inbox(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", STOPPING_A_NEWSLETTER_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/stopping_a_newsletter.feature",
+    "A stopped sender's mail is in no later issue",
+)
+def test_stopping_a_newsletter(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -159,9 +183,25 @@ def _(reader) -> None:
 
 
 @given("a reader whose issues come out at this hour")
-@given("a reader who forwards their newsletters from Gmail")
 def _(reader) -> None:
     reader.choose_this_hour()
+
+
+@given("a reader who forwards their newsletters from Gmail")
+def _(reader) -> None:
+    assert reader.inbox() == []
+
+
+@given("a reader whose issue shows a newsletter from a new sender", target_fixture="issue")
+def _(reader, other_feed, newsletters, limits) -> editions.Issue:
+    reader.choose_an_hour_to_come()
+    reader.add_feed(other_feed)
+    reader.is_mailed(newsletters[0])
+    reader.start_first_issue()
+    issue = reader.first_issue_within(limits["first issue limit"])
+    assert issue.ready, issue.diagnostics
+    assert newsletters[0].subject in issue.page
+    return issue
 
 
 @given("a reader who gets their issues by mail")
@@ -207,9 +247,20 @@ def _(reader, other_reader, other_feed) -> dict[str, str]:
     return {path: reader.shown_at(path) for path in theirs}
 
 
-@when("Gmail sends its verification mail to their Cyris address", target_fixture="asked")
+@when("Gmail sends its verification mail to their Cyris address", target_fixture="mailed")
 def _(reader) -> editions.Verification:
     return reader.gmail_asks_to_verify()
+
+
+@when("they stop that sender from the issue")
+def _(reader, issue, newsletters) -> None:
+    reader.stop_sender(issue, newsletters[0].sender)
+
+
+@when("the sender mails another newsletter", target_fixture="mailed")
+def _(reader, newsletters) -> editions.Newsletter:
+    reader.is_mailed(newsletters[1])
+    return newsletters[1]
 
 
 @when("the hour comes")
@@ -269,27 +320,28 @@ def _(issue, feed) -> None:
 
 
 @then(parsers.re(r"within <(?P<limit>[^>]+)> it is in their inbox"))
-def _(reader, asked, limits, limit) -> None:
+def _(reader, mailed, limits, limit) -> None:
     deadline = time.monotonic() + limits[limit].total_seconds()
     while not (waiting := reader.inbox()) and time.monotonic() < deadline:
         time.sleep(editions.POLL_SECONDS)
     [mail] = waiting
-    assert (mail["sender"], mail["subject"]) == (asked.sender, asked.subject)
-    assert mail["codes"] == [asked.code]
-    assert mail["confirm"]["url"] == asked.link
+    assert (mail["sender"], mail["subject"]) == (mailed.sender, mailed.subject)
+    assert mail["codes"] == [mailed.code]
+    assert mail["confirm"]["url"] == mailed.link
 
 
 @then("their next issue does not show it")
-def _(reader, asked, feed, limits) -> None:
+def _(reader, mailed, feed, limits) -> None:
+    reader.choose_this_hour()
     reader.hour_comes()
     issue = reader.todays_issue_within(limits["on-time limit"])
     assert issue.ready, issue.diagnostics
-    pages = reader.issue_pages()
+    pages = reader.todays_pages()
     assert pages
     for path, page in pages.items():
         assert all(item["title"] in page for item in feed.items), path
-        for part in (asked.sender, asked.code, asked.link):
-            assert part not in page, path
+        for mark in mailed.marks:
+            assert mark not in page, path
 
 
 @then("they see nothing of the other's issue")
