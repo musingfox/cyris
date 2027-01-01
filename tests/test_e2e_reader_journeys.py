@@ -6,6 +6,7 @@ fakes received is checked after every journey, in the scenario's own test body, 
 docs/spec/e2e-asserts-what-the-fakes-received.md requires of every end-to-end test.
 """
 
+import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -25,6 +26,7 @@ ADDING_A_FEED_EDITIONS = ["local", "hosted"]
 DAILY_ISSUE_EDITIONS = ["hosted"]
 PRIVATE_ISSUES_EDITIONS = ["hosted"]
 ISSUE_MAIL_EDITIONS = ["hosted"]
+NEWSLETTER_INBOX_EDITIONS = ["hosted"]
 
 
 @pytest.fixture
@@ -127,6 +129,15 @@ def test_issue_mail(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", NEWSLETTER_INBOX_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/newsletter_inbox.feature",
+    "Gmail's verification mail is in the inbox and in no issue",
+)
+def test_newsletter_inbox(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", ["local"], indirect=True)
 def test_without_the_feeds_fake_the_feed_is_never_added(edition, feed, tmp_path) -> None:
     """Self-check: with no fake serving the feed, the feed check's request is left unclaimed,
@@ -148,6 +159,7 @@ def _(reader) -> None:
 
 
 @given("a reader whose issues come out at this hour")
+@given("a reader who forwards their newsletters from Gmail")
 def _(reader) -> None:
     reader.choose_this_hour()
 
@@ -193,6 +205,11 @@ def _(reader, other_reader, other_feed) -> dict[str, str]:
     for path, page in theirs.items():
         assert all(item["title"] in page for item in other_feed.items), path
     return {path: reader.shown_at(path) for path in theirs}
+
+
+@when("Gmail sends its verification mail to their Cyris address", target_fixture="asked")
+def _(reader) -> editions.Verification:
+    return reader.gmail_asks_to_verify()
 
 
 @when("the hour comes")
@@ -249,6 +266,30 @@ def _(reader, mail, feed) -> None:
 def _(issue, feed) -> None:
     for item in feed.items:
         assert item["title"] in issue.page, issue.diagnostics
+
+
+@then(parsers.re(r"within <(?P<limit>[^>]+)> it is in their inbox"))
+def _(reader, asked, limits, limit) -> None:
+    deadline = time.monotonic() + limits[limit].total_seconds()
+    while not (waiting := reader.inbox()) and time.monotonic() < deadline:
+        time.sleep(editions.POLL_SECONDS)
+    [mail] = waiting
+    assert (mail["sender"], mail["subject"]) == (asked.sender, asked.subject)
+    assert mail["codes"] == [asked.code]
+    assert mail["confirm"]["url"] == asked.link
+
+
+@then("their next issue does not show it")
+def _(reader, asked, feed, limits) -> None:
+    reader.hour_comes()
+    issue = reader.todays_issue_within(limits["on-time limit"])
+    assert issue.ready, issue.diagnostics
+    pages = reader.issue_pages()
+    assert pages
+    for path, page in pages.items():
+        assert all(item["title"] in page for item in feed.items), path
+        for part in (asked.sender, asked.code, asked.link):
+            assert part not in page, path
 
 
 @then("they see nothing of the other's issue")

@@ -23,7 +23,10 @@ import tomllib
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from email.message import EmailMessage
+from email.policy import SMTP
+from email.utils import format_datetime, make_msgid
 from pathlib import Path
 from typing import Protocol
 from urllib.parse import parse_qsl, urlsplit
@@ -51,8 +54,14 @@ FIRST_ISSUE_LIMIT = timedelta(minutes=15)
 # How long after its hour an issue is still on time: ON_TIME_TOLERANCE_MINUTES in
 # workers/app/src/ops_overview.js, which the operator's on-time rate is counted by.
 ON_TIME_LIMIT = timedelta(minutes=30)
+# The "few minutes" the Inbox says Gmail's verification takes to show (inbox.guide_verify).
+VERIFICATION_LIMIT = timedelta(minutes=3)
 # Each limit a .feature names in angle brackets, by that name.
-LIMITS = {"first issue limit": FIRST_ISSUE_LIMIT, "on-time limit": ON_TIME_LIMIT}
+LIMITS = {
+    "first issue limit": FIRST_ISSUE_LIMIT,
+    "on-time limit": ON_TIME_LIMIT,
+    "verification limit": VERIFICATION_LIMIT,
+}
 
 
 @dataclass(frozen=True)
@@ -101,6 +110,10 @@ class Reader(Protocol):
     def get_issues_by_mail(self) -> None: ...
     def mailed_issue_within(self, limit: timedelta) -> Mail: ...
     def issue_link(self, mail: Mail) -> str: ...
+    # The hosted reader's Inbox: Gmail's verification mail sent to the address it shows, and each
+    # mail waiting there as the page is told it.
+    def gmail_asks_to_verify(self) -> Verification: ...
+    def inbox(self) -> list[dict]: ...
     # Another reader on the same service, which the hosted edition alone has.
     def another_reader(self) -> Reader: ...
     # Each page of this reader's issues, by its address in their archive.
@@ -432,6 +445,8 @@ RUN_NO_INTERNET = "run-no-internet"
 ISSUE_MAIL = "issue-mail"
 # workers/app/src/hosted_onboarding.js
 FIRST_ISSUE = "/api/onboarding/first-issue"
+# workers/app/src/hosted_inbox.js
+INBOX = "/api/inbox"
 # workers/app/src/tenant_db.js: the one registry object's name.
 REGISTRY_NAME = "cyris:registry"
 # workers/app/src/hosted_pages.js `ARCHIVE_PAGE`, and its link to each issue (index.html.j2).
@@ -511,6 +526,17 @@ class Mail:
     html: str
 
 
+@dataclass(frozen=True)
+class Verification:
+    """Gmail's request to confirm a forwarding address, its words invented: the code and the link
+    a reader confirms with."""
+
+    sender: str
+    subject: str
+    code: str
+    link: str
+
+
 # The browser door's files, under the run directory: a second mitmdump beside the fakes'.
 DOOR_DIR = "door"
 CONNECTIONS = "connections.jsonl"
@@ -578,7 +604,7 @@ class HostedReader:
             )
         )
         self._base, self._store, self._flags = doors["url"], doors["store"], doors["flags"]
-        self._tick = doors["tick"]
+        self._tick, self._post = doors["tick"], doors["post"]
         self._client = stack.enter_context(harness.local_client())
         # Every reader on this service, in the order they joined.
         self._readers: list[HostedReader] = []
@@ -603,6 +629,7 @@ class HostedReader:
         self._today: date | None = None
         self._ticked_at: float | None = None
         self._by_mail = False
+        self._verification: Verification | None = None
         self._mail = self._invited()
         self._session = self._signed_in()
         self._tenant = self._closed_runs()
@@ -865,6 +892,34 @@ class HostedReader:
             time.sleep(POLL_SECONDS)
         raise AssertionError(f"no issue was mailed within {limit}{self._log()}")
 
+    def gmail_asks_to_verify(self) -> Verification:
+        address = self._get(INBOX)["address"]
+        code = "482915307"
+        asked = Verification(
+            sender="forwarding-noreply@google.com",
+            subject=f"(#{code}) Forwarding confirmation: receive mail from {self._email}",
+            code=code,
+            link="https://mail-settings.google.com/mail/vf-e2e-not-a-real-request",
+        )
+        message = EmailMessage()
+        message["From"], message["To"] = f"Gmail Team <{asked.sender}>", address
+        message["Subject"], message["Date"] = asked.subject, format_datetime(datetime.now(UTC))
+        message["Message-ID"] = make_msgid(domain="google.com")
+        message.set_content(
+            f"{self._email} asked to forward mail to {address}.\n\n"
+            f"Confirmation code: {asked.code}\n\nTo confirm, open this link:\n\n{asked.link}\n"
+        )
+        raw = message.as_bytes(policy=SMTP).decode("ascii")
+        answer = self._client.post(
+            self._post, json={"from": asked.sender, "to": address, "raw": raw}
+        )
+        assert answer.status_code == 200, (answer.text, self._log())
+        self._verification = asked
+        return asked
+
+    def inbox(self) -> list[dict]:
+        return self._get(INBOX)["messages"]
+
     def issue_link(self, mail: Mail) -> str:
         label = re.escape(translator(UI_LANGUAGE)("email.read_online"))
         [link] = set(re.findall(rf'href="([^"]+)">{label}</a>', mail.html))
@@ -981,6 +1036,14 @@ class HostedReader:
         assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made]
         issues = self._rows("TENANT_DB", self._tenant, "SELECT date, period FROM digests")
         assert issues == [{"date": i["date"], "period": i["period"]} for i in made]
+
+        # Gmail's verification is the one mail sent to a reader here. A run that reads it holds it
+        # (`held_at`), so it is not in the issue for having gone unread.
+        held = self._rows(
+            "TENANT_DB", self._tenant, "SELECT sender, held_at IS NOT NULL AS held FROM newsletters"
+        )
+        asked = self._verification
+        assert held == ([{"sender": asked.sender, "held": int(bool(made))}] if asked else [])
 
         # The sign-in mail is no request to a fake: the local runtime's send_email binding
         # writes it to files (see SENT_MAIL), and its receipt is read from them.
