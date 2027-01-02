@@ -217,9 +217,25 @@ class Edition(Protocol):
 # has begun, and their evening hour, the day's last two and midnight are still to come.
 ZONE = next(
     zone
-    for zone in ("Asia/Taipei", "Etc/UTC", "Pacific/Honolulu")
+    for zone in ("Asia/Taipei", "UTC", "Pacific/Honolulu")
     if 9 <= datetime.now(ZoneInfo(zone)).hour < 19
 )
+# What a tick may take to start the hour's run, polling every feed first.
+TICK_SECONDS = 120
+
+
+def _this_hour() -> datetime:
+    """Now in ZONE, with room for a tick to start its run before the hour turns. A tick that
+    crosses it catches the hour missed up, but not one an issue was already made in, and a
+    reader's first issue may have been made in this one."""
+    now = datetime.now(ZoneInfo(ZONE))
+    left = timedelta(hours=1) - timedelta(minutes=now.minute, seconds=now.second)
+    if left.total_seconds() > TICK_SECONDS:
+        return now
+    time.sleep(left.total_seconds())
+    return datetime.now(ZoneInfo(ZONE))
+
+
 # The local install's wizard answers its basics step with, and its Model step with None and
 # the embedder whose key the install's .env holds.
 LANGUAGE = {"digest.output_language": "en", "general.timezone": ZONE}
@@ -338,6 +354,8 @@ class LocalReader:
             web_pages={page.url: page.html for page in web if isinstance(page, Page)},
         )
         proxy_url, ca_file = stack.enter_context(harness.fakes(run_dir, scenario))
+        self._proxy = proxy_url
+        self._page_errors: list[str] = []
         self._env = harness.cyris_env(run_dir, proxy_url, ca_file)
         self._base = stack.enter_context(harness.triage_ui(run_dir, self._env))
         self._client = stack.enter_context(harness.local_client())
@@ -479,7 +497,7 @@ class LocalReader:
     def choose_this_hour(self) -> None:
         """One of the schedule's two hours is the hour it now is in the reader's zone: the tick
         goes by the real clock. The other is far off."""
-        now = datetime.now(ZoneInfo(LANGUAGE["general.timezone"]))
+        now = _this_hour()
         self._today = now.date()
         morning = now.hour < 12
         self._period = "morning" if morning else "evening"
@@ -492,9 +510,8 @@ class LocalReader:
         assert self._tick().wait(FIRST_ISSUE_LIMIT.total_seconds()) == 0, self._log()
 
     def hour_comes(self) -> None:
-        if f"{datetime.now(ZoneInfo(ZONE)):%H}:00" not in self._hours:
-            # The hour turned since it was chosen. A tick catches a missed hour up, but not one an
-            # issue was made in, and their first may have been.
+        if f"{_this_hour():%H}:00" not in self._hours:
+            # The hour turned since it was chosen.
             self.choose_this_hour()
         self._ticked_at = time.monotonic()
         # The hour's poll, then the run's own.
@@ -539,8 +556,7 @@ class LocalReader:
             # No issue has come out yet, so there is no archive.
             return {}
         assert archive.status_code == 200, (archive.text, self._log())
-        paths = [f"/{link.removeprefix('/')}" for link in ISSUE_LINK.findall(archive.text)]
-        return {path: self.shown_at(path) for path in paths}
+        return {f"/{name}": self.shown_at(f"/{name}") for name in LOCAL_PAGE.findall(archive.text)}
 
     def todays_pages(self) -> dict[str, str]:
         pages = self.issue_pages()
@@ -556,20 +572,28 @@ class LocalReader:
         (_promote_script.html.j2)."""
         if self._page is None:
             runtime = self._stack.enter_context(sync_playwright())
-            browser = runtime.chromium.launch(executable_path=find_browser(None))
+            # Whatever the page asks of another host is the fakes' to claim; the local server is
+            # asked directly.
+            browser = runtime.chromium.launch(
+                executable_path=find_browser(None),
+                proxy={"server": self._proxy, "bypass": "127.0.0.1"},
+            )
             self._stack.callback(browser.close)
-            self._page = browser.new_page()
+            self._page = browser.new_page(ignore_https_errors=True)
+            self._page.on("pageerror", lambda error: self._page_errors.append(str(error)))
             self._page.set_default_timeout(PAGE_SECONDS * 1000)
         self._page.goto(f"{self._base}{path}")
+        # Shown once the page's question to the server is answered (_probe_script.html.j2).
+        self._page.locator(".vote-group").first.wait_for()
         return self._page
 
     def vote_down(self, path: str, item: dict) -> None:
         """The story's ↓, pressed."""
         page = self._opened_in_the_browser(path)
         group = page.locator(f"""[data-urls='{json.dumps([item["url"]])}']""").first
-        with page.expect_response("**/api/vote") as answered:
-            group.locator('[data-vote="down"]').click()
-        assert answered.value.ok, self._log()
+        group.locator('[data-vote="down"]').click()
+        # Pressed once the server took the vote and the page kept it.
+        group.locator('[data-vote="down"][aria-pressed="true"]').wait_for()
         self._votes[item["url"]] = "down"
 
     def opened(self, path: str) -> tuple[str, dict[str, str]]:
@@ -585,6 +609,7 @@ class LocalReader:
         and removed, the addresses refused, each issue made and each vote."""
         # Every server stops first, so no request lands after the record is read.
         self._stack.close()
+        assert self._page_errors == [], "a page's script failed"
         records = harness.read_records(self._dir)
         routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
         assert_no_unclaimed(records)
@@ -722,7 +747,9 @@ REGISTRY_NAME = "cyris:registry"
 # workers/app/src/hosted_pages.js `ARCHIVE_PAGE`, and its link to each issue (index.html.j2).
 ARCHIVE = "/issues"
 ISSUE_LINK = re.compile(r'<a class="[^"]*\bdigest-link\b[^"]*" href="([^"]+)"')
-# An issue and its page of every article (workers/app/src/hosted_pages.js `storedPath`).
+# An issue and its page of every article, as a local archive links them, then as a hosted one does
+# (workers/app/src/hosted_pages.js `storedPath`).
+LOCAL_PAGE = re.compile(r'href="/?(\d{4}-\d{2}-\d{2}-[^"]+)"')
 ISSUE_PAGE_LINK = re.compile(r'href="(/\d{8}-[^"]+)"')
 VOTE_TOKEN = re.compile(r'<meta name="cyris-vote-token" content="([^"]+)"')
 VOTES = re.compile(r'<meta name="cyris-votes" content="([^"]*)">')
@@ -1382,6 +1409,8 @@ class HostedReader:
         assert pressed.status_code == 303, (pressed.text, self._log())
         assert pressed.headers["location"] == "/settings#cancelled", pressed.headers
         self._get_page("/settings")
+        # The address their senders know is theirs still.
+        assert self._get(INBOX)["address"] == self._address
         # Should the paused hour have started a run after all, its issue is in the archive by now.
         self._wait_for_its_run()
 
@@ -1567,16 +1596,15 @@ class HostedReader:
     def choose_this_hour(self) -> None:
         """The schedule's own route, with the hour it now is in the reader's zone: the tick goes by
         the real clock."""
-        now = datetime.now(ZoneInfo(LANGUAGE["general.timezone"]))
+        now = _this_hour()
         self._hours = [f"{now:%H}:00"]
         self._today = now.date()
         self._ok(self._write("/api/settings/schedule", {"times": self._hours}))
 
     def hour_comes(self) -> None:
         """The Cron Trigger's hourly tick, which has queued the run by the time it answers."""
-        if self._hours != [f"{datetime.now(ZoneInfo(ZONE)):%H}:00"]:
-            # The hour turned since it was chosen. The tick catches a missed hour up (schedule.js
-            # `planTick`), but not one a run ended in, and their first may have.
+        if self._hours != [f"{_this_hour():%H}:00"]:
+            # The hour turned since it was chosen.
             self.choose_this_hour()
         self._ticked_at = time.monotonic()
         self._a_run_starts()
@@ -1587,7 +1615,8 @@ class HostedReader:
             self._quiet.append("morning")
 
     def hour_is_over(self) -> None:
-        self._wait_for_its_run()
+        # The whole of a run, since it makes no issue to wait for first.
+        self._wait_for_its_run(FIRST_ISSUE_LIMIT.total_seconds())
 
     def _ticks(self) -> None:
         answer = self._client.post(self._tick)
@@ -1852,8 +1881,8 @@ class HostedReader:
         embedded = [sorted(call["embed"]) for call in by_route(records, "workers_ai_embed")]
         assert sorted(embedded) == sorted(sorted(titles) for r in readers for titles in r._embedded)
 
-    def _wait_for_its_run(self) -> None:
-        deadline = time.monotonic() + RUN_END_SECONDS
+    def _wait_for_its_run(self, seconds: float = RUN_END_SECONDS) -> None:
+        deadline = time.monotonic() + seconds
         while (self._get(FIRST_ISSUE)["queue"] or {}).get("live"):
             assert time.monotonic() < deadline, f"the run has not ended{self._log()}"
             time.sleep(POLL_SECONDS)

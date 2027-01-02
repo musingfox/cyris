@@ -594,11 +594,12 @@ def _(reader, mail, feed) -> None:
 
 
 @then("it says how to stop these mails")
-def _(mail) -> None:
+def _(reader, mail) -> None:
     label = translator(editions.UI_LANGUAGE)("issue_mail.unsubscribe")
     stops = re.search(rf"{re.escape(label)}: ({re.escape(editions.READER_ORIGIN)}/\S+)", mail.text)
     assert stops, mail.text
     assert f'href="{stops[1]}">{label}</a>' in html.unescape(mail.html), mail.html
+    assert reader.shown_at(stops[1].removeprefix(editions.READER_ORIGIN))
 
 
 @then("it shows the feed's new articles")
