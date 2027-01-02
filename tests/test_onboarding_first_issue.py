@@ -7,6 +7,7 @@ Which key is safe at each hour is `tests/test_first_issue_period.py`'s.
 """
 
 from datetime import UTC, datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -70,6 +71,7 @@ def _server(
     run_log=None,
     values: dict | None = None,
     partial: bool = False,
+    html_dir: Path | None = None,
 ) -> TriageServer:
     if partial:
         return TriageServer(values=VALUES, clock=lambda: at)
@@ -79,6 +81,7 @@ def _server(
         digest_store=FakeDigestStore(issues or []),
         run_log=run_log or FakeRunLog(RUN),
         clock=lambda: at,
+        html_dir=html_dir,
     )
 
 
@@ -152,6 +155,20 @@ async def test_the_newest_run_rides_along_for_the_page_to_wait_on() -> None:
     _, body = await _get(_server(at=_local(10)))
 
     assert body["run"] == RUN
+
+
+async def test_an_issue_this_server_alone_serves_is_read_from_it(tmp_path) -> None:
+    """A local install with no base_url: the run recorded no address, and the page is here."""
+    (tmp_path / "2026-10-19-evening.html").write_text("the issue", encoding="utf-8")
+    unpublished = FakeRunLog({**RUN, "digest_url": ""})
+    issues = [("2026-10-19", "evening")]
+
+    here = _server(at=_local(6), issues=issues, run_log=unpublished, html_dir=tmp_path)
+    nowhere = _server(at=_local(6), issues=issues, run_log=unpublished)
+
+    url = (await _get(here))[1]["run"]["digest_url"]
+    assert url.startswith("http://") and url.endswith("/2026-10-19-evening")
+    assert (await _get(nowhere))[1]["run"]["digest_url"] == ""
 
 
 async def test_no_run_yet_is_null() -> None:
