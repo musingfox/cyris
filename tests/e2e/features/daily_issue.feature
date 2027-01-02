@@ -7,3 +7,8 @@ Feature: Daily issue
     When the hour comes
     Then within <on-time limit> the archive lists today's issue
     And it shows the feed's new articles
+
+  Scenario: A day with nothing new makes no issue
+    Given a reader with an issue
+    When their next hour comes, with nothing new since
+    Then their archive lists the issue they had, and no other

@@ -6,4 +6,5 @@ Feature: Stopping a newsletter
     When they stop that sender from the issue
     And the sender mails another newsletter
     And they add a feed with new articles
-    Then their next issue does not show it
+    And their next issue is made
+    Then it shows the feed's articles, and not that mail

@@ -1970,8 +1970,9 @@ class TriageServer:
         `today` is the deployment's own date, for the page to say which it is.
         `published` says an issue already holds that key, which a new run would
         replace. `run` is the newest recorded run, so the page can tell the one
-        it starts by its id. The run itself is started by `POST /run?period=&date=`,
-        as any manual run is: the app Worker's, or this server's own on a local install.
+        it starts by its id; its `digest_url` is where its issue is read. The run
+        itself is started by `POST /run?period=&date=`, as any manual run is: the
+        app Worker's, or this server's own on a local install.
         """
         from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -1990,11 +1991,18 @@ class TriageServer:
             return _first_issue_refusal("schedule_unreadable", 409)
         try:
             sources = len(self._effective_sources())
-            published = (date, period) in self._digest_store.issues()
+            issues = self._digest_store.issues()
+            published = (date, period) in issues
             run = self._run_log.newest()
         except Exception:  # noqa: BLE001 - the reason belongs in the log
             logger.warning("Could not read the first issue's state", exc_info=True)
             return _first_issue_refusal("state_unreadable", 500)
+        # A local install with no `[html_output] base_url` records no address, and this server is
+        # where its reader opens the issue just saved.
+        if run and run["status"] == "ok" and not run["digest_url"] and issues:
+            page = "-".join(issues[0])
+            if issues[0][1] == run["period"] and self._page_path(page) is not None:
+                run = {**run, "digest_url": f"{request.url.origin()}/{page}"}
         return web.json_response(
             {
                 "ok": True,

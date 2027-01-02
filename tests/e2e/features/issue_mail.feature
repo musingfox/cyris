@@ -8,3 +8,4 @@ Feature: Issue mail
     Then within <on-time limit> they are mailed today's issue
     And the mail shows the feed's new articles
     And its link opens that issue
+    And it says how to stop these mails
