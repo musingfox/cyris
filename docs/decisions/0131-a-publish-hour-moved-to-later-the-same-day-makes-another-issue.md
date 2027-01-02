@@ -49,5 +49,8 @@ the hosted site they are issues 1 to 4 of their date
   kept failing can leave none for the moved hour. The cap bounds the operator's spend, and stays.
 * Bad, because an issue made by hand before an hour is an earlier issue too: the hour makes another
   where a local install used to make none.
+* Bad, because a run queued for one hour that starts only after the next began counts as the next
+  hour's, which then makes none; its articles go to the following issue. It takes a move to that very
+  hour and a run held up until it, so the queued hour is not stored to tell them apart.
 * Neutral, because an hour moved to one just past, up to two hours before the next tick and after the day's
   issue was started, is caught up as a missed one, so that tick makes another issue.
