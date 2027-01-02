@@ -11,6 +11,10 @@ decision-makers: ""
 > `plan-limit` while the tenant may have one. The hosted page ADR-0040 built keeps its one select
 > until M3 replaces it. The rest of this ADR still stands.
 
+> Amended by [ADR-0131](0131-a-publish-hour-moved-to-later-the-same-day-makes-another-issue.md)
+> (2027-01-03). A day whose publish hour moved to later the same day holds another issue, under the
+> next period.
+
 ## Context and Problem Statement
 
 Every Cyris schedule was two whole hours, a morning and an evening issue, on both editions

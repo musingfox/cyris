@@ -115,8 +115,12 @@ fetches nothing**, and what a feed dropped meanwhile is gone. A digest hour it s
 if it is running again within 3 hours of that hour: the first hourly `cyris run --if-due` after it
 finds no finished run of that period since the hour began and makes the issue, dated that hour, from
 the articles the store holds, so it can be thinner than a digest that was polled all along. Later than
-3 hours, that hour has no issue until you run `cyris run --period morning` (or `evening`). A run that
+3 hours, that hour has no issue until you run `cyris run --period` with the day's next period. A run that
 failed is tried again by the next two ticks in the same way, and an hour that has its issue is left alone.
+
+An hour never replaces an earlier hour's issue. Move an hour to later the same day, and another issue
+comes out then if there is anything new, stored as the day's next period: `morning`, `evening`, `third`,
+`fourth`. An issue you make by hand before an hour counts as an earlier one too.
 
 **With `uv`**, `uv run cyris triage-ui` runs the hour itself, by this machine's clock, and logs it where
 the server logs. Keep it running from the repo root, as a login item or a service. Stopping it does not
@@ -127,8 +131,8 @@ stop a run already under way. If an earlier version of this guide had you add a 
 the `ui` container runs the server with `--no-schedule`. The compose `TZ` only changes log timestamps;
 the schedule follows the timezone you saved.
 
-To make an issue now, run `cyris run --period morning`; `--period` is `morning` or `evening` and names
-the issue, and `--force` reprocesses a window already processed.
+To make an issue now, run `cyris run --period morning`; `--period` names
+the issue, and replaces the one of that name the day already has, and `--force` reprocesses a window already processed.
 
 One store runs one `cyris run` at a time, whether the hourly tick or you started it. A
 `cyris run --period morning` that starts while another is under way does nothing and says so in the

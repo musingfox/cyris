@@ -10,7 +10,7 @@ import { alertOperator, workerAlert } from "./hosted_alerts.js";
 import WORDING from "./hosted_alerts.json";
 import { COUNTED_SOURCES } from "./hosted_settings_rules.js";
 import { registrySchedule } from "./run_queue.js";
-import { HOSTED_TIMES, settledDigestHours } from "./schedule.js";
+import { HOSTED_TIMES, PERIODS, settledDigestHours } from "./schedule.js";
 import { tenantRows } from "./tenant_db.js";
 import { tenantRegistry } from "./tenant_registry.js";
 import { ACTIVE } from "./tenant_status.js";
@@ -41,15 +41,18 @@ async function missingIssues(env, row, now) {
     [due[due.length - 1].since],
     "digest_runs",
   );
+  // The hour's issue has its own period, or a later one when the hour was moved (schedule.js
+  // `issuePeriod`), which is told from the next hour's by when its run ended.
   const missing = due.filter(
-    ({ period, since, until }) =>
+    ({ period, since, next, until }) =>
       !runs?.some(
         (run) =>
-          run.period === period &&
           run.status === "ok" &&
           Number(run.dry_run) === 0 &&
           run.finished_at >= since &&
-          run.finished_at < until,
+          (run.period === period
+            ? run.finished_at < until
+            : PERIODS.indexOf(run.period) > PERIODS.indexOf(period) && run.finished_at < next),
       ),
   );
   const lines = missing.map(({ date, period }) => `${date} ${period}`);

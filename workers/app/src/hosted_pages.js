@@ -27,7 +27,7 @@ export const ISSUE_ROUTE = /^\/(\d{4})(\d{2})(\d{2})-(\d)(-raw)?$/;
 // Each issue number's run period, fixed: `ISSUE_NUMBERS` in src/cyris/adapters/output/hosted_pages.py
 // reversed; tests/test_hosted_config.py holds them.
 // grade A: the reader URL's shape, the owner's (2026-11-23, ADR-0029).
-export const ISSUE_PERIODS = { 1: "morning", 2: "evening" };
+export const ISSUE_PERIODS = { 1: "morning", 2: "evening", 3: "third", 4: "fourth" };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

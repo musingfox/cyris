@@ -66,8 +66,8 @@ describe("the hosted tick tells the operator what failed, and which issue did no
     if (source) db.query("INSERT INTO sources (name, url, type, config) VALUES (?, ?, 'rss', '{}')", [`${id} news`, `https://${id}.test/feed`]);
     return db;
   }
-  const published = (db, finishedAt, { status = "ok", dryRun = 0 } = {}) =>
-    db.query("INSERT INTO digest_runs (finished_at, status, period, dry_run) VALUES (?, ?, 'morning', ?)", [finishedAt, status, dryRun]);
+  const published = (db, finishedAt, { status = "ok", dryRun = 0, period = "morning" } = {}) =>
+    db.query("INSERT INTO digest_runs (finished_at, status, period, dry_run) VALUES (?, ?, ?, ?)", [finishedAt, status, period, dryRun]);
 
   async function tick(when) {
     vi.setSystemTime(when);
@@ -194,6 +194,36 @@ describe("the hosted tick tells the operator what failed, and which issue did no
       expect(content).toContain(WORDING.issue_missing);
       expect(content).toContain("2026-12-01 morning");
     }, 0);
+
+    it("takes the issue of an hour moved to later the same day for that hour's", async () => {
+      const alpha = await tenant("alpha");
+      published(alpha, "2026-12-01T04:20:00+00:00");
+      published(alpha, "2026-12-01T08:20:00+00:00", { period: "evening" });
+
+      for (let hour = 0; hour <= ISSUE_CHECK_HOUR_UTC; hour++) await tick(at(DAY, hour));
+
+      expect(told("alpha")).toEqual([]);
+    });
+
+    it("tells a moved hour's missing issue from the evening's, with two hours a day", async () => {
+      // 11:00 moved from 08:00: its issue is the evening's period, and 20:00's the third.
+      const moved = async (id) => {
+        const db = await tenant(id);
+        await tenantRegistry(env).setSchedule(id, { times: ["11:00", "20:00"], timeZone: "UTC", maxDigestTimes: 2 });
+        published(db, "2026-12-01T08:20:00+00:00");
+        published(db, "2026-12-01T20:20:00+00:00", { period: "third" });
+        return db;
+      };
+      published(await moved("alpha"), "2026-12-01T11:20:00+00:00", { period: "evening" });
+      await moved("bravo");
+
+      for (let hour = 0; hour <= ISSUE_CHECK_HOUR_UTC; hour++) await tick(at(DAY, hour));
+
+      expect(told("alpha")).toEqual([]);
+      expect(told("bravo")).toHaveLength(1);
+      expect(told("bravo")[0].content).toContain("2026-12-01 morning");
+      expect(told("bravo")[0].content).not.toContain("evening");
+    });
 
     it("tells again the next day, for the next day's issue", async () => {
       await tenant("alpha");

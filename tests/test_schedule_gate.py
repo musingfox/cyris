@@ -12,8 +12,10 @@ from cyris.service_layer.schedule import (
     PERIOD_ORDER,
     SELF_HOSTED_TIMES,
     catch_up,
+    digest_hour_at,
     due_period,
-    missed_slot,
+    issue_period,
+    missed_hour,
     schedule_counts,
     validate_schedule,
 )
@@ -39,7 +41,7 @@ def test_the_period_order_is_the_order_the_schedule_fires_them_in():
     """The archive sorts a day's issues by this; the earlier hour's label comes first."""
     fired = (due_period(_at(8), ["08:00", "20:00"]), due_period(_at(20), ["08:00", "20:00"]))
 
-    assert PERIOD_ORDER == fired == ("morning", "evening")
+    assert PERIOD_ORDER[:2] == fired == ("morning", "evening")
 
 
 def test_order_in_the_list_does_not_decide_which_is_which():
@@ -118,6 +120,11 @@ def test_a_time_outside_the_days_whole_hours_is_refused(bad):
         validate_schedule([bad, "20:00"])
 
 
+def _stored(case: dict):
+    """What `D1DigestStore.saved_on` answers: a case's issues are all of its own date."""
+    return lambda date: [(i["period"], i["saved_at"]) for i in case.get("issues", [])]
+
+
 def _digest_runs(case: dict):
     """What `D1RunLog.since` answers for a case's `digest_runs` table: the period's rows since."""
     if case["runs"] is None:
@@ -133,10 +140,22 @@ def test_catch_up_agrees_with_the_app_workers_plan_tick(case):
     now = datetime.fromisoformat(case["at"]).astimezone(ZoneInfo(case["timezone"]))
     counts = schedule_counts(hosted=case.get("edition") == "hosted")
 
-    slot = catch_up(now, case["schedule"], counts, _digest_runs(case))
+    issue = catch_up(now, case["schedule"], counts, _stored(case), _digest_runs(case))
 
     expected = case["catch_up"]
-    assert (None if slot is None else {"period": slot.period, "date": slot.date}) == expected
+    assert (None if issue is None else {"period": issue.period, "date": issue.date}) == expected
+
+
+@pytest.mark.parametrize("case", [c for c in ALL_CASES if "issue" in c], ids=lambda c: str(c))
+def test_a_digest_hours_issue_replaces_no_earlier_hours(case):
+    """workers/app/src/schedule.js `planTick` names the same issue (ADR-0131)."""
+    now = datetime.fromisoformat(case["at"]).astimezone(ZoneInfo(case["timezone"]))
+    counts = schedule_counts(hosted=case.get("edition") == "hosted")
+
+    hour = digest_hour_at(now, case["schedule"], counts)
+
+    assert hour is not None
+    assert issue_period(hour, _stored(case)(hour.date)) == case["issue"]
 
 
 def test_a_slot_whose_only_run_failed_to_publish_is_caught_up():
@@ -144,12 +163,12 @@ def test_a_slot_whose_only_run_failed_to_publish_is_caught_up():
     now = datetime(2026, 8, 27, 9, 30, tzinfo=TAIPEI)
     runs = [{"status": "publish_failed", "dry_run": 0}]
 
-    slot = catch_up(now, ["08:00", "20:00"], SELF_HOSTED_TIMES, lambda period, since: runs)
+    slot = catch_up(now, ["08:00", "20:00"], SELF_HOSTED_TIMES, lambda date: [], lambda *_: runs)
 
     assert slot is not None
     assert (slot.period, slot.date) == ("morning", "2026-08-27")
 
 
-def test_a_digest_hour_is_not_its_own_missed_slot():
-    # missed_slot looks only at hours begun before now's own hour.
-    assert missed_slot(datetime(2026, 8, 27, 8, 30, tzinfo=TAIPEI), ["08:00", "20:00"]) is None
+def test_a_digest_hour_is_not_its_own_missed_hour():
+    # missed_hour looks only at hours begun before now's own hour.
+    assert missed_hour(datetime(2026, 8, 27, 8, 30, tzinfo=TAIPEI), ["08:00", "20:00"]) is None

@@ -359,7 +359,12 @@ def run(
     output: Annotated[
         Path | None, typer.Option("--output", help="Dry run: write the preview page to PATH")
     ] = None,
-    period: Annotated[str, typer.Option(help="Digest period: morning or evening")] = "morning",
+    period: Annotated[
+        str,
+        typer.Option(
+            help="Digest period: morning or evening, or third or fourth for a day's further issue"
+        ),
+    ] = "morning",
     config_path: Annotated[Path, typer.Option("--config", help="Config file path")] = Path(
         "cyris.toml"
     ),
@@ -415,7 +420,7 @@ def run(
 
     from cyris.adapters.store.d1 import D1Error
     from cyris.bootstrap import load_effective_config
-    from cyris.service_layer.schedule import due_period, missed_slot, schedule_counts
+    from cyris.service_layer.schedule import digest_hour_at, missed_hour, schedule_counts
     from cyris.utils.timezone import now_in_timezone
 
     cfg = None
@@ -457,13 +462,13 @@ def run(
         # due is a normal outcome.
         now = now_in_timezone(cfg.app.general.timezone)
         counts = schedule_counts(hosted=cfg.app.store.is_hosted)
-        due = due_period(now, cfg.app.general.digest_schedule, counts)
+        due = digest_hour_at(now, cfg.app.general.digest_schedule, counts)
         # A local install's tick also catches up a digest hour it missed (below, once it holds
         # the lock, since a run that ends meanwhile may have made it). The app Worker does that
         # on Cloudflare, and a preview publishes nothing to catch up.
         may_catch_up = not (dry_run or cfg.app.store.is_cloudflare)
         if due is None and not (
-            may_catch_up and missed_slot(now, cfg.app.general.digest_schedule, counts)
+            may_catch_up and missed_hour(now, cfg.app.general.digest_schedule, counts)
         ):
             message = f"Not a digest hour ({', '.join(cfg.app.general.digest_schedule)})."
             if output is not None:
@@ -472,12 +477,13 @@ def run(
             typer.echo(message)
             return
         if due is not None:
-            period = due
             # A tick that waits for the lock makes the issue of the hour it started in,
             # even when it gets the lock after that hour, or that date, has ended.
-            date = now.strftime("%Y-%m-%d")
+            period, date = due.period, due.date
 
     if dry_run or cfg.app.store.is_cloudflare:
+        if if_due and not dry_run:
+            period = _issue_period(cfg, due)
         _run_pipeline(cfg, period, dry_run, force, date, output, if_due, catch_up)
         return
 
@@ -503,15 +509,17 @@ def run(
         return
     try:
         if if_due and due is None:
-            slot = _caught_up_slot(cfg, now, counts)
-            if slot is None:
+            missed = _caught_up_issue(cfg, now, counts)
+            if missed is None:
                 typer.echo(
                     f"Not a digest hour ({', '.join(cfg.app.general.digest_schedule)}); "
                     "the last one has its issue."
                 )
                 return
-            period, date = slot.period, slot.date
+            period, date = missed.period, missed.date
             typer.echo(f"Catching up the {date} {period} issue: no run of it finished ok.")
+        elif if_due:
+            period = _issue_period(cfg, due)
         if if_due and _issue_stored(cfg, date, period):
             typer.echo(
                 f"The {date} {period} issue already exists; this tick does nothing. "
@@ -537,27 +545,49 @@ def _take_run_lock(store_path: Path, wait: bool) -> int | None:
     return lock
 
 
-def _caught_up_slot(cfg, now, counts):
-    """The digest hour this tick runs in place of a missed one, or None; see `catch_up`.
+def _issue_period(cfg, hour) -> str:
+    """The period this digest hour's issue takes; see `issue_period`. Ends the tick when the date
+    holds every issue it may."""
+    from cyris.adapters.store.d1 import D1Error
+    from cyris.adapters.store.digests import D1DigestStore
+    from cyris.bootstrap import build_d1_client
+    from cyris.service_layer.schedule import issue_period
 
-    A `digest_runs` the store cannot answer is None, as the app Worker's catch-up: it loses
-    nothing the lost run had not already lost.
+    try:
+        period = issue_period(hour, D1DigestStore(build_d1_client(cfg)).saved_on(hour.date))
+    except D1Error as e:
+        _echo_d1_failure(e)
+        raise typer.Exit(1) from e
+    if period is None:
+        typer.echo(f"{hour.date} already holds every issue a day may; this tick does nothing.")
+        raise typer.Exit(0)
+    return period
+
+
+def _caught_up_issue(cfg, now, counts):
+    """The issue this tick makes in place of a missed hour's, or None; see `catch_up`.
+
+    A store that cannot answer is None, as the app Worker's catch-up: it loses nothing the lost
+    run had not already lost.
     """
     from cyris.adapters.store.d1 import D1Error
+    from cyris.adapters.store.digests import D1DigestStore
     from cyris.adapters.store.runs import D1RunLog
     from cyris.bootstrap import build_d1_client
     from cyris.service_layer.schedule import catch_up
 
-    log = D1RunLog(build_d1_client(cfg), "")
-
-    def read_runs(period: str, since: str):
-        try:
-            return log.since(period, since)
-        except D1Error as e:
-            logger.warning("digest_runs read failed: %s", e)
-            return None
-
-    return catch_up(now, cfg.app.general.digest_schedule, counts, read_runs)
+    client = build_d1_client(cfg)
+    try:
+        return catch_up(
+            now,
+            cfg.app.general.digest_schedule,
+            counts,
+            D1DigestStore(client).saved_on,
+            D1RunLog(client, "").since,
+        )
+    except D1Error as e:
+        logger.warning("digests or digest_runs read failed: %s", e)
+        return None
 
 
 def _issue_stored(cfg, date: str, period: str) -> bool:
@@ -627,7 +657,7 @@ def _run_pipeline(
 @app.command("regenerate")
 def regenerate(
     date: Annotated[str, typer.Argument(help="Issue date, YYYY-MM-DD")],
-    period: Annotated[str, typer.Argument(help="morning or evening")],
+    period: Annotated[str, typer.Argument(help="morning, evening, third or fourth")],
     mode: Annotated[
         str, typer.Option("--mode", help="rerender: the stored page; rerun: the recorded inputs")
     ],
@@ -759,7 +789,7 @@ def promote_sync(
 
 @app.command("prefilter")
 def prefilter_command(
-    period: Annotated[str, typer.Option(help="The coming issue's period: morning or evening")],
+    period: Annotated[str, typer.Option(help="The coming issue's period")],
     date: Annotated[str, typer.Option("--date", help="The coming issue's date, YYYY-MM-DD")],
     config_path: Annotated[Path, typer.Option("--config", help="Config file path")] = Path(
         "cyris.toml"

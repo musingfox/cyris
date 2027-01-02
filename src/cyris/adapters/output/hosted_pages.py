@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 # URL, so an issue keeps its URL whatever periods a tenant's schedule runs. `ISSUE_PERIODS` in
 # workers/app/src/hosted_pages.js reads them back; tests/test_hosted_config.py holds the two.
 # grade A: the reader URL's shape, the owner's (2026-11-23, ADR-0029).
-ISSUE_NUMBERS = {"morning": 1, "evening": 2}
+ISSUE_NUMBERS = {"morning": 1, "evening": 2, "third": 3, "fourth": 4}
 
 # The reader URL of the archive, stored as `/index.html`: the root serves the latest issue.
 # `ARCHIVE_PAGE` in workers/app/src/hosted_pages.js; tests/test_hosted_config.py holds them.

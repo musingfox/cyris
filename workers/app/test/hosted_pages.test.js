@@ -357,8 +357,9 @@ describe("a reader URL's stored page", () => {
     expect(storedPath("/favicon.svg")).toBe("/favicon.svg");
     expect(storedPath("/20261123-1")).toBe("/2026-11-23-morning.html");
     expect(storedPath("/20261123-2-raw")).toBe("/2026-11-23-evening-raw.html");
+    expect(storedPath("/20261123-3")).toBe("/2026-11-23-third.html");
     expect(storedPath("/interest")).toBe("/interest.html");
-    for (const path of ["", "/settings", "/20261123-3", "/20261123-toString", "/20261123-1/", "/x/20261123-1", "/index.html"]) {
+    for (const path of ["", "/settings", "/20261123-5", "/20261123-toString", "/20261123-1/", "/x/20261123-1", "/index.html"]) {
       expect(storedPath(path), path).toBe(undefined);
       expect(isSitePath(path), path).toBe(false);
     }

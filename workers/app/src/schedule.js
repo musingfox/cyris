@@ -14,15 +14,18 @@ const ACCOUNTS_API = "https://api.cloudflare.com/client/v4/accounts";
 const SCHEDULE_KEY = "general.digest_schedule";
 const TIMEZONE_KEY = "general.timezone";
 
-// The issues of a day, in the order their hours fall: `Period` in schedule.py.
-export const PERIODS = ["morning", "evening"];
+// The issues a date may hold, in the order they are made: `Period` in schedule.py. The schedule's
+// own hours make the first two; a publish hour moved to later the same day makes one more, which
+// takes the next (`issuePeriod`, ADR-0131).
+// grade A: the two hours a schedule may hold, each moved once the same day (ADR-0131).
+export const PERIODS = ["morning", "evening", "third", "fourth"];
 
 // How many digest times a schedule may hold, by edition, as `SELF_HOSTED_TIMES` and
 // `HOSTED_TIMES` in schedule.py. A self-hosted deployment publishes both periods every day; a
 // hosted tenant publishes one, or two when its registry row allows them (`max_digest_times`,
-// run_queue.js), and its single issue is the morning's. Never more times than PERIODS.
+// run_queue.js), and its single hour is the morning's.
 // grade A: the product owner's closed-beta rule: one digest a day for a hosted tenant unless
-// allowed two, never more than the two periods (ADR-0042).
+// allowed two (ADR-0042).
 export const SELF_HOSTED_TIMES = Object.freeze([2]);
 export const HOSTED_TIMES = Object.freeze([1, 2]);
 
@@ -168,6 +171,19 @@ export function digestHourAt(probe, times, timeZone, counts) {
   return { period, date, since: `${start.toISOString().slice(0, 19)}+00:00` };
 }
 
+// The period the issue of `hour` (`digestHourAt`'s) takes among `issues`, the ones stored for its
+// date: its own when one was saved since the hour began, else the schedule's, or the next after the
+// last one stored, so an hour never replaces an earlier hour's issue (ADR-0131). Null once the date
+// holds the last of PERIODS. `issue_period` in schedule.py answers the same cases.
+export function issuePeriod(hour, issues) {
+  const scheduled = PERIODS.indexOf(hour.period);
+  const since = issues.filter((issue) => issue.saved_at >= hour.since).map((issue) => issue.period);
+  const own = PERIODS.slice(scheduled).find((period) => since.includes(period));
+  if (own) return own;
+  const last = Math.max(-1, ...issues.map((issue) => PERIODS.indexOf(issue.period)));
+  return PERIODS[Math.max(scheduled, last + 1)] ?? null;
+}
+
 // The latest digest hour begun before `now`'s own hour and less than
 // CATCH_UP_HOURS before `now`, or null. Stepping back whole hours from `now` lands
 // once in every hour of that window, so the first step that lands in a digest
@@ -180,24 +196,27 @@ function missedDigestHour(now, times, timeZone, counts) {
   return null;
 }
 
-// When `hour`'s period next falls on a later local date, as `since` is written: 23 or 25 hours on
-// where the zone's clocks change in between, so a fixed day would reach into the next issue.
-function nextSince(hour, times, timeZone, counts) {
+// Where the digest hour after `hour` begins, as `next`, and where `hour`'s period next falls on a later
+// local date, as `until`, each as `since` is written: 23 or 25 hours on where the zone's clocks change
+// in between, so a fixed day would reach into the next issue.
+function hoursAfter(hour, times, timeZone, counts) {
+  let next;
   for (let forward = 1; ; forward++) {
-    const next = digestHourAt(new Date(Date.parse(hour.since) + forward * HOUR_MS), times, timeZone, counts);
-    if (next && next.period === hour.period && next.date !== hour.date) return next.since;
+    const later = digestHourAt(new Date(Date.parse(hour.since) + forward * HOUR_MS), times, timeZone, counts);
+    next ??= later?.since;
+    if (later && later.period === hour.period && later.date !== hour.date) return { next, until: later.since };
   }
 }
 
 // Every digest hour begun from CATCH_UP_HOURS to CATCH_UP_HOURS + 24 hours before `now`: the ones no
 // tick retries any more, a whole day's worth, so a check made at the same hour every day sees each
-// hour once. Latest first. `until` is where the next issue of its period begins. Throws RangeError
+// hour once. Latest first, each with its `hoursAfter`. Throws RangeError
 // on an unknown time zone, as `duePeriod` does.
 export function settledDigestHours(now, times, timeZone, counts = SELF_HOSTED_TIMES) {
   const hours = [];
   for (let back = CATCH_UP_HOURS; back < CATCH_UP_HOURS + 24; back++) {
     const hour = digestHourAt(new Date(now.getTime() - back * HOUR_MS), times, timeZone, counts);
-    if (hour) hours.push({ ...hour, until: nextSince(hour, times, timeZone, counts) });
+    if (hour) hours.push({ ...hour, ...hoursAfter(hour, times, timeZone, counts) });
   }
   return hours;
 }
@@ -208,15 +227,17 @@ export function settledDigestHours(now, times, timeZone, counts = SELF_HOSTED_TI
 //   a digest hour: a woken container costs one idle tick, a skipped digest hour
 //   costs an issue.
 // - `{ period, date }` to catch up the last digest hour, while it is less than
-//   CATCH_UP_HOURS old and `digest_runs` holds no ok, non-dry run of its period
+//   CATCH_UP_HOURS old and `digest_runs` holds no ok, non-dry run of its issue
 //   since it began. An error row is not done, so this retries it too. Its run is
 //   started as a catch-up, which finishes an issue a cut run saved (ADR-0089).
 // - `{ early: true, period, date }` an hour before a digest hour, only when `early` asks for
 //   it: that hour's issue, for `cyris prefilter` to judge what has arrived. A digest hour and a
 //   catch-up come first.
-// - null to leave the container asleep, which is also the answer when
+// - null to leave the container asleep, which is also the answer when `digests` or
 //   `digest_runs` cannot be read: a missed catch-up loses nothing the lost run
-//   had not already lost.
+//   had not already lost. And when the date holds every issue it may.
+// Each `period` named is the one `issuePeriod` answers. A digest hour to be named whose `digests`
+// cannot be read is null too: its run might replace an issue, and the next tick catches it up.
 // `unreadable` is the answer when the schedule cannot be read, `{}` unless given:
 // the hosted Worker passes null, since its container would read the same object.
 // The hosted Worker also hands in `schedule`, `{ times, timeZone }` from its registry,
@@ -239,25 +260,45 @@ export async function planTick({
   const at = now();
   const schedule = given ?? (await readSchedule({ read }));
   if (!schedule) return unreadable;
+  let due;
   let missed;
-  let ahead = null;
+  let next;
   try {
-    const due = duePeriod(at, schedule.times, schedule.timeZone, counts);
-    if (due !== null) return nameDue ? { period: due, date: wallClock(at, schedule.timeZone).date, origin: "tick" } : {};
+    const hourAt = (probe) => digestHourAt(probe, schedule.times, schedule.timeZone, counts);
+    due = hourAt(at);
     missed = missedDigestHour(at, schedule.times, schedule.timeZone, counts);
-    const next = early && digestHourAt(new Date(at.getTime() + HOUR_MS), schedule.times, schedule.timeZone, counts);
-    if (next) ahead = { early: true, period: next.period, date: next.date };
+    next = early ? hourAt(new Date(at.getTime() + HOUR_MS)) : null;
   } catch {
     console.warn("schedule read failed: unknown time zone");
     return unreadable;
   }
-  if (!missed) return ahead;
-  const runs = await read(
-    "SELECT status, dry_run FROM digest_runs WHERE period = ? AND finished_at >= ?",
-    [missed.period, missed.since],
-    "digest_runs",
-  );
-  if (!runs) return ahead;
-  const done = runs.some((row) => row.status === "ok" && Number(row.dry_run) === 0);
-  return done ? ahead : { period: missed.period, date: missed.date };
+  const storedOn = (date) => read("SELECT period, saved_at FROM digests WHERE date = ?", [date], "digests");
+  // The issue of a digest hour as a plan names it, or null.
+  const named = async (hour) => {
+    const issues = await storedOn(hour.date);
+    if (!issues) return null;
+    const period = issuePeriod(hour, issues);
+    if (!period) console.warn("no issue made: the date holds every issue it may", hour.date);
+    return period && { period, date: hour.date };
+  };
+  if (due) {
+    if (!nameDue) return {};
+    const issue = await named(due);
+    return issue && { ...issue, origin: "tick" };
+  }
+  if (missed) {
+    const issues = await storedOn(missed.date);
+    const period = issues && issuePeriod(missed, issues);
+    const runs =
+      period &&
+      (await read(
+        "SELECT status, dry_run FROM digest_runs WHERE period = ? AND finished_at >= ?",
+        [period, missed.since],
+        "digest_runs",
+      ));
+    const done = !runs || runs.some((row) => row.status === "ok" && Number(row.dry_run) === 0);
+    if (!done) return { period, date: missed.date };
+  }
+  const coming = next && (await named(next));
+  return coming ? { early: true, ...coming } : null;
 }

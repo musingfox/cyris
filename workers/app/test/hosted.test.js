@@ -1349,7 +1349,7 @@ describe("the hosted Worker's two hosts", () => {
       "/t/alpha/settings",
       "/index.html",
       "/2026-11-18-morning",
-      "/20261118-3",
+      "/20261118-5",
       "/issues/",
       "/settings/",
       "/interest",

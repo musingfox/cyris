@@ -12,21 +12,24 @@ Hour granularity is the contract, not a rounding: an hourly tick cannot honour
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast, get_args
 
-Period = Literal["morning", "evening"]
+# The issues a date may hold, in the order they are made, as `PERIODS` in
+# workers/app/src/schedule.js. The schedule's own hours make the first two; a publish hour moved to
+# later the same day makes one more, which takes the next (`issue_period`, ADR-0131).
+# grade A: the two hours a schedule may hold, each moved once the same day (ADR-0131).
+Period = Literal["morning", "evening", "third", "fourth"]
 
-# The order a day's issues are published in: `due_period` gives the first label to
-# the earlier hour. The archive sorts a day's issues by it.
+# The archive sorts a day's issues by it.
 PERIOD_ORDER: tuple[str, ...] = get_args(Period)
 
 # How many digest times a schedule may hold, by edition, as `SELF_HOSTED_TIMES` and
 # `HOSTED_TIMES` in workers/app/src/schedule.js. A self-hosted deployment publishes both
 # periods every day. A hosted tenant publishes one, its morning, or two when the hosted
 # Worker's registry allows them; the registry holds that maximum, so a run takes either
-# (ADR-0042). Never more times than periods.
+# (ADR-0042).
 # grade A: the product owner's closed-beta rule: one digest a day for a hosted tenant unless allowed
 # two (ADR-0042).
 SELF_HOSTED_TIMES: frozenset[int] = frozenset({2})
@@ -118,11 +121,11 @@ CATCH_UP_HOURS = 3
 
 
 @dataclass(frozen=True)
-class MissedSlot:
-    """A digest hour that began within `CATCH_UP_HOURS` of now.
+class DigestHour:
+    """One digest hour, or its issue.
 
     `date` is the hour's own local date, which past midnight is not today's. `since` is the hour's
-    start as `digest_runs` stores `finished_at`, UTC with a `+00:00` offset.
+    start as the store writes an instant, UTC with a `+00:00` offset.
     """
 
     period: Period
@@ -130,9 +133,37 @@ class MissedSlot:
     since: str
 
 
-def missed_slot(
+def digest_hour_at(
     now: datetime, times: list[str], counts: frozenset[int] = SELF_HOSTED_TIMES
-) -> MissedSlot | None:
+) -> DigestHour | None:
+    """The digest hour `now` falls in, or None. `now` must already be local."""
+    period = due_period(now, times, counts)
+    if period is None:
+        return None
+    into_hour = timedelta(minutes=now.minute, seconds=now.second, microseconds=now.microsecond)
+    start = now.astimezone(UTC) - into_hour
+    return DigestHour(period, now.date().isoformat(), start.isoformat(timespec="seconds"))
+
+
+def issue_period(hour: DigestHour, issues: Iterable[tuple[str, str]]) -> Period | None:
+    """The period the issue of `hour` takes among its date's stored ones, (period, saved_at) each.
+
+    Its own when one was saved since the hour began, else the schedule's, or the next after the
+    last one stored, so an hour never replaces an earlier hour's issue (ADR-0131). None once the
+    date holds the last of `PERIOD_ORDER`. Answers the same cases as `issuePeriod` in
+    workers/app/src/schedule.js.
+    """
+    scheduled = PERIOD_ORDER.index(hour.period)
+    stored = [(PERIOD_ORDER.index(period), saved_at) for period, saved_at in issues]
+    own = min((rank for rank, at in stored if rank >= scheduled and at >= hour.since), default=None)
+    if own is None:
+        own = max(scheduled, max((rank for rank, _ in stored), default=-1) + 1)
+    return cast(Period, PERIOD_ORDER[own]) if own < len(PERIOD_ORDER) else None
+
+
+def missed_hour(
+    now: datetime, times: list[str], counts: frozenset[int] = SELF_HOSTED_TIMES
+) -> DigestHour | None:
     """The latest digest hour begun before `now`'s own hour and under `CATCH_UP_HOURS` before it.
 
     Stepping back whole hours from `now` lands once in every hour of that window, so the first
@@ -141,14 +172,8 @@ def missed_slot(
     """
     for back in range(1, CATCH_UP_HOURS):
         probe = (now.astimezone(UTC) - timedelta(hours=back)).astimezone(now.tzinfo)
-        period = due_period(probe, times, counts)
-        if period is None:
-            continue
-        into_hour = timedelta(
-            minutes=probe.minute, seconds=probe.second, microseconds=probe.microsecond
-        )
-        start = (probe.astimezone(UTC) - into_hour).replace(tzinfo=UTC)
-        return MissedSlot(period, probe.date().isoformat(), start.isoformat(timespec="seconds"))
+        if (hour := digest_hour_at(probe, times, counts)) is not None:
+            return hour
     return None
 
 
@@ -156,26 +181,30 @@ def catch_up(
     now: datetime,
     times: list[str],
     counts: frozenset[int],
+    read_issues: Callable[[str], Iterable[tuple[str, str]]],
     read_runs: Callable[[str, str], Iterable[Mapping] | None],
-) -> MissedSlot | None:
-    """The digest hour a tick off the hour should run, or None.
+) -> DigestHour | None:
+    """The issue of a missed digest hour a tick off the hour should run, or None.
 
     Answers the same cases as `planTick` in workers/app/src/schedule.js, which the shared
     `schedule_cases.json` holds both to. A slot is caught up while it is under `CATCH_UP_HOURS` old
-    and `digest_runs` holds no ok, non-dry run of its period since it began; an error row is not
+    and `digest_runs` holds no ok, non-dry run of its issue since it began; an error row is not
     done, so a failed run is retried too. A tick on a digest hour catches up nothing: the regular
-    run is that hour's. `read_runs(period, since)` answers the `digest_runs` rows (`status`,
-    `dry_run`) of that period with a `finished_at` at or after `since`, or None when it cannot
-    be read, which is also a None here: a missed catch-up loses nothing the lost run had not
-    already lost.
+    run is that hour's. `read_issues(date)` answers the issues `issue_period` takes, and
+    `read_runs(period, since)` the `digest_runs` rows (`status`, `dry_run`) of that period with a
+    `finished_at` at or after `since`, or None when it cannot be read, which is also a None here: a
+    missed catch-up loses nothing the lost run had not already lost.
     """
     if due_period(now, times, counts) is not None:
         return None
-    slot = missed_slot(now, times, counts)
-    if slot is None:
+    missed = missed_hour(now, times, counts)
+    if missed is None:
         return None
-    runs = read_runs(slot.period, slot.since)
+    period = issue_period(missed, read_issues(missed.date))
+    if period is None:
+        return None
+    runs = read_runs(period, missed.since)
     if runs is None:
         return None
     done = any(row["status"] == "ok" and int(row["dry_run"]) == 0 for row in runs)
-    return None if done else slot
+    return None if done else replace(missed, period=period)

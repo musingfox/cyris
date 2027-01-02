@@ -342,7 +342,8 @@ def _store_path(root: Path) -> Path:
     return root / "state" / "cyris.sqlite3"
 
 
-def _stored(root: Path, date: str, period: str) -> None:
+def _stored(root: Path, date: str, period: str, saved_at: str | None = None) -> None:
+    """An issue saved at `saved_at`, or after every hour these tests' clock shows."""
     client = LocalD1Client(_store_path(root))
     D1DigestStore(client).save(
         DigestContent(
@@ -350,6 +351,8 @@ def _stored(root: Path, date: str, period: str) -> None:
         ),
         raw_page=False,
     )
+    if saved_at is not None:
+        client.query("UPDATE digests SET saved_at = ? WHERE period = ?", [saved_at, period])
     client.close()
 
 
@@ -704,7 +707,7 @@ def test_a_tick_whose_issue_exists_does_nothing_and_says_so(
 def test_another_issue_does_not_stop_a_tick(
     install, digests, tmp_path: Path, date: str, period: str
 ) -> None:
-    _stored(tmp_path, date, period)
+    _stored(tmp_path, date, period, "2026-09-18T23:00:00+00:00")
 
     result = runner.invoke(app, [*TICK, *install])
 
@@ -723,7 +726,7 @@ def test_a_run_naming_its_period_still_replaces_the_issue(install, digests, tmp_
 
 
 def test_the_cloud_paths_tick_keeps_its_meaning(tmp_path: Path, d1, digests, monkeypatch) -> None:
-    """On d1 `--if-due` asks only the schedule: no lock file, no read of the stored issues."""
+    """On d1 `--if-due` takes no lock file, and makes its hour's issue again."""
     apply_schema(d1)
     seed_d1_settings(d1)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
@@ -753,6 +756,50 @@ def test_the_cloud_paths_tick_keeps_its_meaning(tmp_path: Path, d1, digests, mon
     assert result.exit_code == 0, result.output
     assert digests == ["built"]
     assert list(tmp_path.rglob("*.run-lock")) == []
+
+
+# A publish hour moved to later the same day (ADR-0131). 08:00 in Taipei is 00:00 UTC.
+
+
+@pytest.mark.parametrize("hour", [20, 21], ids=["on-the-hour", "caught-up"])
+def test_an_hour_replaces_no_earlier_hours_issue(
+    install, digests, started, tmp_path: Path, monkeypatch, hour
+) -> None:
+    _stored(tmp_path, TODAY, "morning", "2026-09-19T00:05:00+00:00")
+    _stored(tmp_path, TODAY, "evening", "2026-09-19T04:05:00+00:00")
+    _clock(monkeypatch, hour=hour)
+
+    result = runner.invoke(app, [*TICK, *install])
+
+    assert result.exit_code == 0, result.output
+    assert [(o.date, o.period) for o in started] == [(TODAY, "third")]
+
+
+@pytest.mark.parametrize("hour", [20, 21], ids=["on-the-hour", "caught-up"])
+def test_a_day_that_holds_every_issue_it_may_gets_no_more(
+    install, digests, tmp_path: Path, monkeypatch, hour
+) -> None:
+    _stored(tmp_path, TODAY, "fourth", "2026-09-19T04:05:00+00:00")
+    _clock(monkeypatch, hour=hour)
+
+    result = runner.invoke(app, [*TICK, *install])
+
+    assert result.exit_code == 0, result.output
+    assert digests == []
+
+
+def test_a_tick_that_cannot_read_the_days_issues_fails(install, digests, monkeypatch) -> None:
+    from cyris.adapters.store.d1 import D1Error
+
+    def unreadable(self, date):
+        raise D1Error("database is locked")
+
+    monkeypatch.setattr(D1DigestStore, "saved_on", unreadable)
+
+    result = runner.invoke(app, [*TICK, *install])
+
+    assert result.exit_code == 1
+    assert digests == []
 
 
 # A digest hour the machine missed

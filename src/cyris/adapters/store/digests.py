@@ -47,6 +47,11 @@ class D1DigestStore:
             raw_page=bool(row["raw_page"]),
         )
 
+    def saved_on(self, date: str) -> list[tuple[str, str]]:
+        """Each issue stored for `date`, as (period, saved_at)."""
+        rows = self._db.query("SELECT period, saved_at FROM digests WHERE date = ?", [date]).rows
+        return [(row["period"], row["saved_at"]) for row in rows]
+
     def delete(self, date: str, period: str) -> None:
         self._db.query(
             "DELETE FROM digests WHERE date = ? AND period = ?",
