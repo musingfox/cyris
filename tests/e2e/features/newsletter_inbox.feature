@@ -6,4 +6,5 @@ Feature: Newsletter inbox
     And a feed with new articles among their sources
     When Gmail sends its verification mail to their Cyris address
     Then within <verification limit> it is in their inbox
-    And their next issue does not show it
+    When their next issue is made
+    Then it shows the feed's articles, and not that mail

@@ -21,14 +21,15 @@ Feature: Deleting an account
     And they cancel the deletion on the page they are shown
     Then the issue they had is open to them again, and no other was made
     When they add another feed with new articles
+    And another newsletter is sent to their address
     And their hour comes
     Then within <on-time limit> the archive lists today's issue
-    And it shows the added feed's articles, and not the newsletter
+    And it shows the added feed's articles and that newsletter, and not the first
 
   Scenario: A reader is reminded before their account is deleted
     Given a reader with an issue
     When they delete their account with the link they are mailed
-    And <deletion reminder> are left before the day it is deleted
+    And it is <deletion reminder> before the day it is deleted
     Then they are mailed that day, and how to cancel, once
     When they cancel the deletion on the page they are shown
     Then the issue they had is open to them again, and no other was made

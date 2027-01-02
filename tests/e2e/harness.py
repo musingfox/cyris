@@ -436,6 +436,24 @@ LOCAL_INSTALL_EXAMPLE = Path(__file__).resolve().parents[2] / "cyris.toml.exampl
 LOCAL_SQLITE_PATH = Path("state/cyris.sqlite3")
 
 
+def local_tick(run_dir: Path, env: dict[str, str]) -> subprocess.Popen:
+    """Start what docker/crontab runs each hour, its lines as they stand but for the install's
+    own directory, which is /app in the image. Its output is `tick.log`."""
+    jobs = [
+        line.split(maxsplit=5)[5]
+        for line in CRONTAB.read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    ]
+    with (run_dir / "tick.log").open("a") as log:
+        return subprocess.Popen(
+            ["sh", "-c", "; ".join(jobs).replace("/app/", f"{run_dir}/")],
+            cwd=run_dir,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+        )
+
+
 def write_local_install(run_dir: Path) -> Path:
     """A local install's cyris.toml and .env, with fake credentials only. Returns the config."""
     config = run_dir / "cyris.toml"
@@ -498,6 +516,7 @@ def triage_ui(run_dir: Path, env: dict[str, str]):
 
 
 REPO = Path(__file__).resolve().parents[2]
+CRONTAB = REPO / "docker/crontab"
 WORKER_EDITION = Path(__file__).with_name("worker_edition.mjs")
 # A cold start bundles the Worker and starts workerd; a warm one takes about a second.
 WORKER_START_SECONDS = 60

@@ -6,4 +6,5 @@ Feature: Adding a source from an AI tool
     And an AI tool they connected to their digest
     When the tool adds a feed with new articles
     Then the feed is among their sources
-    And their next issue shows its articles
+    When their next issue is made
+    Then it shows the articles of the feed the tool added

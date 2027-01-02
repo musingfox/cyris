@@ -7,6 +7,7 @@ docs/spec/e2e-asserts-what-the-fakes-received.md requires of every end-to-end te
 """
 
 import html
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote, urlsplit
@@ -27,16 +28,16 @@ NEW_ARTICLE_AGES = (1, 2, 3)
 # The editions each journey runs on (tests/e2e/editions.py).
 FIRST_ISSUE_EDITIONS = ["local", "hosted", "hosted-browser"]
 ADDING_A_FEED_EDITIONS = ["local", "hosted"]
-DAILY_ISSUE_EDITIONS = ["hosted"]
+DAILY_ISSUE_EDITIONS = ["local", "hosted"]
 PRIVATE_ISSUES_EDITIONS = ["hosted"]
 ISSUE_MAIL_EDITIONS = ["hosted"]
 NEWSLETTER_INBOX_EDITIONS = ["hosted"]
 STOPPING_A_NEWSLETTER_EDITIONS = ["hosted"]
 AI_TOOL_EDITIONS = ["hosted"]
 AI_TOOL_SOURCE_EDITIONS = ["hosted"]
-VOTING_EDITIONS = ["hosted"]
+VOTING_EDITIONS = ["local", "hosted"]
 SIGNING_IN_EDITIONS = ["hosted"]
-CHANGING_FEEDS_EDITIONS = ["hosted"]
+CHANGING_FEEDS_EDITIONS = ["local", "hosted"]
 DELETING_AN_ACCOUNT_EDITIONS = ["hosted"]
 
 
@@ -138,6 +139,15 @@ def test_a_page_with_no_feed(reader) -> None:
     "The issue is in the archive soon after the reader's hour",
 )
 def test_daily_issue(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", DAILY_ISSUE_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/daily_issue.feature",
+    "A day with nothing new makes no issue",
+)
+def test_a_day_with_nothing_new(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
@@ -432,6 +442,11 @@ def _(reader) -> str:
     return path
 
 
+@when("another newsletter is sent to their address")
+def _(reader, newsletters) -> None:
+    reader.is_mailed(newsletters[1])
+
+
 @when("their hour comes, and a newsletter to their address")
 def _(reader, newsletters) -> None:
     reader.hour_comes_while_paused(newsletters[0])
@@ -439,12 +454,13 @@ def _(reader, newsletters) -> None:
 
 @when("they cancel the deletion on the page they are shown")
 def _(reader, signed_out_of) -> None:
-    assert reader.paused_at(signed_out_of).offers_to_cancel
-    reader.cancel_deletion()
+    paused = reader.paused_at(signed_out_of)
+    assert paused.offers_to_cancel
+    reader.cancel_deletion(paused.page)
 
 
 @when(
-    parsers.re(r"<(?P<limit>[^>]+)> are left before the day it is deleted"),
+    parsers.re(r"it is <(?P<limit>[^>]+)> before the day it is deleted"),
     target_fixture="due_day",
 )
 def _(reader, limits, limit) -> str:
@@ -508,6 +524,22 @@ def _(reader, limits) -> editions.Issue:
     return issue
 
 
+@when("their next hour comes, with nothing new since", target_fixture="had")
+def _(reader) -> set[str]:
+    """The addresses in their archive before it."""
+    had = set(reader.issue_pages())
+    assert had
+    reader.choose_this_hour()
+    reader.hour_comes()
+    reader.hour_is_over()
+    return had
+
+
+@then("their archive lists the issue they had, and no other")
+def _(reader, had) -> None:
+    assert set(reader.issue_pages()) == had
+
+
 @when("the hour comes")
 @when("their hour comes")
 def _(reader) -> None:
@@ -556,6 +588,17 @@ def _(reader, mail, feed) -> None:
     assert path in reader.issue_pages()
     page = reader.shown_at(path)
     assert all(item["title"] in page for item in feed.items), path
+    subject = translator(editions.UI_LANGUAGE)("mail.subject", issue="\n")
+    named = mail.subject.removeprefix(subject.rstrip())
+    assert named != mail.subject and named.strip() in page, mail.subject
+
+
+@then("it says how to stop these mails")
+def _(mail) -> None:
+    label = translator(editions.UI_LANGUAGE)("issue_mail.unsubscribe")
+    stops = re.search(rf"{re.escape(label)}: ({re.escape(editions.READER_ORIGIN)}/\S+)", mail.text)
+    assert stops, mail.text
+    assert f'href="{stops[1]}">{label}</a>' in html.unescape(mail.html), mail.html
 
 
 @then("it shows the feed's new articles")
@@ -573,14 +616,12 @@ def _(reader, mailed, limits, limit) -> None:
     assert (mail["sender"], mail["subject"]) == (mailed.sender, mailed.subject)
     assert mail["codes"] == [mailed.code]
     assert mail["confirm"]["url"] == mailed.link
+    # The page shows the one it confirms with only in a mail with no code, and its links always.
+    assert mailed.link in [link["url"] for link in mail["links"]]
 
 
-@then("their next issue does not show it")
-def _(reader, mailed, feed, limits) -> None:
-    reader.choose_this_hour()
-    reader.hour_comes()
-    issue = reader.todays_issue_within(limits["on-time limit"])
-    assert issue.ready, issue.diagnostics
+@then("it shows the feed's articles, and not that mail")
+def _(reader, mailed, feed) -> None:
     pages = reader.todays_pages()
     assert pages
     for path, page in pages.items():
@@ -594,14 +635,10 @@ def _(reader, other_feed) -> None:
     assert urlsplit(other_feed.url).hostname in reader.sources()
 
 
-@then("their next issue shows its articles")
-def _(reader, other_feed, limits) -> None:
-    reader.choose_this_hour()
-    reader.hour_comes()
-    issue = reader.todays_issue_within(limits["on-time limit"])
-    assert issue.ready, issue.diagnostics
+@then("it shows the articles of the feed the tool added")
+def _(next_issue, other_feed) -> None:
     for item in other_feed.items:
-        assert item["title"] in issue.page
+        assert item["title"] in next_issue.page
 
 
 @then("it gets their latest issue and its link")
@@ -624,9 +661,11 @@ def _(next_issue, other_feed) -> None:
 
 
 @then("it shows none of the feed they removed")
-def _(next_issue, removed_feed) -> None:
-    shown = [item["title"] for item in removed_feed.items if item["title"] in next_issue.page]
-    assert shown == []
+def _(reader, removed_feed) -> None:
+    pages = reader.todays_pages()
+    assert pages
+    for path, page in pages.items():
+        assert not any(item["title"] in page for item in removed_feed.items), path
 
 
 @then("their issue asks them to sign in")
@@ -638,9 +677,9 @@ def _(reader, signed_out_of) -> None:
     "each of their pages says when it will be deleted, and offers to cancel", target_fixture="day"
 )
 def _(reader, signed_out_of, feed) -> str:
-    """Their issue, their archive and their settings."""
+    """Their issue, its raw page, their archive and their settings."""
     days = set()
-    for path in (signed_out_of, "/issues", "/settings"):
+    for path in (signed_out_of, f"{signed_out_of}-raw", "/issues", "/settings"):
         paused = reader.paused_at(path)
         assert paused.offers_to_cancel, path
         assert not any(item["title"] in paused.page for item in feed.items), path
@@ -675,14 +714,14 @@ def _(reader, signed_out_of, feed) -> None:
     assert all(item["title"] in pages[signed_out_of] for item in feed.items)
 
 
-@then("it shows the added feed's articles, and not the newsletter")
+@then("it shows the added feed's articles and that newsletter, and not the first")
 def _(reader, other_feed, newsletters) -> None:
     pages = reader.todays_pages()
     assert pages
     for path, page in pages.items():
         assert all(item["title"] in page for item in other_feed.items), path
-        for mark in newsletters[0].marks:
-            assert mark not in page, path
+        assert newsletters[1].subject in page, path
+        assert newsletters[0].subject not in page, path
 
 
 @then("only the other reader is mailed one")
@@ -746,7 +785,7 @@ def _(shown, other_feed) -> None:
             assert item["url"] not in page, path
 
 
-@then("they are told the page links no feed")
+@then("they are told there is no feed there")
 def _(reader, told, page) -> None:
     assert told == reader.told_no_feed(page.url)
 

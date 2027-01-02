@@ -20,6 +20,7 @@ import html
 import json
 import re
 import secrets
+import subprocess
 import sys
 import time
 import tomllib
@@ -40,6 +41,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from e2e import door, harness
 from e2e.receipts import assert_no_unclaimed, assert_route_counts, by_route, json_body
+from playwright.sync_api import Page as BrowserPage
 from playwright.sync_api import sync_playwright
 
 from cyris.bootstrap import embedding_defaults
@@ -61,8 +63,8 @@ FIRST_ISSUE_LIMIT = timedelta(minutes=15)
 ON_TIME_LIMIT = timedelta(minutes=30)
 # The "few minutes" the Inbox says Gmail's verification takes to show (inbox.guide_verify).
 VERIFICATION_LIMIT = timedelta(minutes=3)
-# How long before the day an account is deleted its reader is reminded, which the privacy texts and
-# the reminder both take from workers/app/src/hosted_legal.json.
+# How long before the day an account is deleted its reader is reminded: the owner's number, which
+# the Worker's tick reads from the same file.
 DELETION_REMINDER = timedelta(
     days=json.loads(
         (harness.REPO / "workers/app/src/hosted_legal.json").read_text(encoding="utf-8")
@@ -133,15 +135,17 @@ class Reader(Protocol):
     def add_address(self, url: str) -> str: ...
     # The line the edition shows for an address whose page links no feed.
     def told_no_feed(self, url: str) -> str: ...
-    # A feed taken out in the hosted reader's Settings, and an hour gone by that is not theirs.
+    # A feed taken out in the reader's Settings, and an hour gone by that is not theirs.
     def remove_feed(self, feed: Feed) -> None: ...
     def an_hour_passes(self) -> None: ...
     def start_first_issue(self) -> None: ...
     def first_issue_within(self, limit: timedelta) -> Issue: ...
-    # The daily issue, which the hosted edition's reader alone has so far: the hour the reader
-    # chooses, the hour coming, and today's issue as the archive lists it.
+    # The daily issue: the hour the reader chooses, the hour coming, and today's issue as the
+    # archive lists it.
     def choose_this_hour(self) -> None: ...
     def hour_comes(self) -> None: ...
+    # What the hour started, over.
+    def hour_is_over(self) -> None: ...
     def todays_issue_within(self, limit: timedelta) -> Issue: ...
     def todays_pages(self) -> dict[str, str]: ...
     # The issue by mail, which the operator turns on for a hosted reader, and the address the
@@ -187,7 +191,7 @@ class Reader(Protocol):
     # Their hour and a newsletter to their address, while the deletion waits.
     def hour_comes_while_paused(self, newsletter: Newsletter) -> None: ...
     # The Cancel deletion of the page each of their addresses shows.
-    def cancel_deletion(self) -> None: ...
+    def cancel_deletion(self, page: str) -> None: ...
     # Asked at an address that is no reader's any more, so no mail is waited for.
     def ask_for_a_link_in_vain(self) -> Told: ...
     # The operator lets in no more readers than there are.
@@ -209,8 +213,13 @@ class Edition(Protocol):
     ) -> AbstractContextManager[Reader]: ...
 
 
-# A zone where the day's last hour is more than an hour away, whenever the test runs.
-ZONE = next(zone for zone in ("Asia/Taipei", "Etc/UTC") if datetime.now(ZoneInfo(zone)).hour < 22)
+# A zone where it is 9:00 to 18:59 as the suite starts, whenever that is: the basics' morning hour
+# has begun, and their evening hour, the day's last two and midnight are still to come.
+ZONE = next(
+    zone
+    for zone in ("Asia/Taipei", "Etc/UTC", "Pacific/Honolulu")
+    if 9 <= datetime.now(ZoneInfo(zone)).hour < 19
+)
 # The local install's wizard answers its basics step with, and its Model step with None and
 # the embedder whose key the install's .env holds.
 LANGUAGE = {"digest.output_language": "en", "general.timezone": ZONE}
@@ -293,12 +302,31 @@ class LocalReader:
         self._dir = run_dir
         self._stack = stack
         self._added: list[Feed] = []
-        # What the feed check answered for each feed added, in order.
-        self._checked: list[dict] = []
+        self._removed: list[Feed] = []
+        # The feeds added in the wizard, which checks each, and each feed's name as it was saved.
+        self._checked: list[Feed] = []
+        self._names: dict[str, str] = {}
         # Each address the feed check refused, each a page the fakes serve.
         self._refused: list[str] = []
+        # How often each feed was polled, what those polls stored, by its feed, and each run's new
+        # articles.
+        self._polls: Counter[str] = Counter()
+        self._stored: dict[str, tuple[Feed, dict]] = {}
+        self._runs: list[list[dict]] = []
+        self._votes: dict[str, str] = {}
+        # What a run with votes to go by embeds: the stories voted on, then its own new ones.
+        self._embedded: list[list[str]] = []
+        self._page: BrowserPage | None = None
+        self._hours = HOURS
         self._issue: dict | None = None
         self._started_at: float | None = None
+        # The issue the tick makes, by its date and period.
+        self._scheduled: dict | None = None
+        self._today: date | None = None
+        # The period of each hour that made no issue, for having nothing new.
+        self._quiet: list[str] = []
+        self._ticks: list[subprocess.Popen] = []
+        self._ticked_at: float | None = None
         harness.write_local_install(run_dir)
         scenario = harness.Scenario(
             settings={},
@@ -310,8 +338,8 @@ class LocalReader:
             web_pages={page.url: page.html for page in web if isinstance(page, Page)},
         )
         proxy_url, ca_file = stack.enter_context(harness.fakes(run_dir, scenario))
-        env = harness.cyris_env(run_dir, proxy_url, ca_file)
-        self._base = stack.enter_context(harness.triage_ui(run_dir, env))
+        self._env = harness.cyris_env(run_dir, proxy_url, ca_file)
+        self._base = stack.enter_context(harness.triage_ui(run_dir, self._env))
         self._client = stack.enter_context(harness.local_client())
         self._answer_the_basics()
 
@@ -344,6 +372,8 @@ class LocalReader:
 
     def _log(self) -> str:
         tail = (self._dir / "triage-ui.log").read_text(encoding="utf-8", errors="replace")
+        if (ticked := self._dir / "tick.log").exists():
+            tail += f"\n--- tick ---\n{ticked.read_text(encoding='utf-8', errors='replace')}"
         proxy = (self._dir / "proxy.log").read_text(encoding="utf-8", errors="replace")
         return f"\n--- triage-ui (tail) ---\n{tail[-6000:]}\n--- proxy (tail) ---\n{proxy[-3000:]}"
 
@@ -352,13 +382,26 @@ class LocalReader:
 
     def add_feed(self, feed: Feed) -> None:
         """The Sources step's own feed: its address checked, then saved under the name and
-        address the check answered, as the wizard's `addOwnFeed` and `saveSources` send them."""
-        checked = self._ok("POST", "/api/onboarding/feed-check", {"url": feed.url, "taken": []})
-        self._ok(
-            "POST", "/api/sources", {"name": checked["name"], "url": checked["url"], "tags": []}
-        )
+        address the check answered, as the wizard's `addOwnFeed` and `saveSources` send them.
+        Once a run has been started the wizard is done, and a feed is added in Settings, as
+        settings.js `saveSource` sends it, which no check reads."""
+        if self._runs:
+            name = urlsplit(feed.url).hostname
+            typed = {"type": "rss", "lane": "skim", "email_match": None, "homepage": None}
+            self._ok("POST", "/api/sources", {"name": name, "url": feed.url, "tags": []} | typed)
+        else:
+            checked = self._ok("POST", "/api/onboarding/feed-check", {"url": feed.url, "taken": []})
+            assert (checked["name"], checked["url"]) == (feed.name, feed.url)
+            self._ok("POST", "/api/sources", {"name": feed.name, "url": feed.url, "tags": []})
+            name = feed.name
+            self._checked.append(feed)
         self._added.append(feed)
-        self._checked.append(checked)
+        self._names[feed.url] = name
+
+    def remove_feed(self, feed: Feed) -> None:
+        """Settings' Retire on the feed, pressed twice (settings.js)."""
+        self._ok("DELETE", f"/api/sources/{self._names[feed.url]}")
+        self._removed.append(feed)
 
     def add_address(self, url: str) -> str:
         """The Sources step's own feed before Next, with nothing listed yet: the feed check, and
@@ -383,6 +426,8 @@ class LocalReader:
         self._issue = self._ok("GET", "/api/onboarding/first-issue")
         issue = self._issue
         self._started_at = time.monotonic()
+        self._are_polled()
+        self._a_run_starts()
         self._ok("POST", f"/run?period={issue['period']}&date={issue['date']}")
 
     def first_issue_within(self, limit: timedelta) -> Issue:
@@ -395,9 +440,9 @@ class LocalReader:
             if run is not None and run["id"] > after:
                 if run["status"] != "ok":
                     return Issue(False, "", f"the run ended as {run['status']}{self._log()}")
-                page = self._client.get(
-                    f"{self._base}/{self._issue['date']}-{self._issue['period']}"
-                )
+                # The wizard's Read it (onboarding.js `endIssue`).
+                assert run["digest_url"], (run, self._log())
+                page = self._client.get(run["digest_url"])
                 ready = page.status_code == 200 and page.headers["content-type"].startswith(
                     "text/html"
                 )
@@ -405,77 +450,212 @@ class LocalReader:
             time.sleep(POLL_SECONDS)
         return Issue(False, "", f"no run ended within {limit}{self._log()}")
 
+    def _are_polled(self) -> None:
+        for feed in self._added:
+            if feed not in self._removed:
+                self._polls[feed.url] += 1
+                for item in feed.items:
+                    self._stored.setdefault(item["url"], (feed, item))
+
+    def _a_run_starts(self) -> None:
+        """It reads what no run has read yet of the feeds they have."""
+        read = [item for run in self._runs for item in run]
+        kept = [item for feed, item in self._stored.values() if feed not in self._removed]
+        self._runs.append([item for item in kept if item not in read])
+        if self._votes and self._runs[-1]:
+            voted = [item["title"] for item in read if item["url"] in self._votes]
+            self._embedded += [voted, [item["title"] for item in self._runs[-1]]]
+
+    def choose_an_hour_to_come(self) -> None:
+        """Both hours at the day's end, which ZONE keeps from having begun: a first issue started
+        before them takes yesterday's date (service_layer/schedule.py `first_issue_key`), so
+        today's are still to come."""
+        self._choose(["22:00", "23:00"])
+
+    def _choose(self, hours: list[str]) -> None:
+        self._hours = hours
+        self._ok("POST", "/api/settings/schedule", {"times": hours})
+
+    def choose_this_hour(self) -> None:
+        """One of the schedule's two hours is the hour it now is in the reader's zone: the tick
+        goes by the real clock. The other is far off."""
+        now = datetime.now(ZoneInfo(LANGUAGE["general.timezone"]))
+        self._today = now.date()
+        morning = now.hour < 12
+        self._period = "morning" if morning else "evening"
+        this_hour = f"{now:%H}:00"
+        self._choose([this_hour, "23:00"] if morning else ["00:00", this_hour])
+
+    def an_hour_passes(self) -> None:
+        """A tick at an hour that is not theirs, which polls their feeds and makes no issue."""
+        self._are_polled()
+        assert self._tick().wait(FIRST_ISSUE_LIMIT.total_seconds()) == 0, self._log()
+
+    def hour_comes(self) -> None:
+        if f"{datetime.now(ZoneInfo(ZONE)):%H}:00" not in self._hours:
+            # The hour turned since it was chosen. A tick catches a missed hour up, but not one an
+            # issue was made in, and their first may have been.
+            self.choose_this_hour()
+        self._ticked_at = time.monotonic()
+        # The hour's poll, then the run's own.
+        self._are_polled()
+        self._are_polled()
+        self._a_run_starts()
+        if self._runs[-1]:
+            self._scheduled = {"date": self._today.isoformat(), "period": self._period}
+        else:
+            self._quiet.append(self._period)
+        self._tick()
+
+    def hour_is_over(self) -> None:
+        assert self._ticks[-1].wait(FIRST_ISSUE_LIMIT.total_seconds()) == 0, self._log()
+
+    def _tick(self) -> subprocess.Popen:
+        """What the hour starts on a local install (docker/crontab, and `cyris triage-ui`'s own
+        tick the same), on the server's own config."""
+        tick = harness.local_tick(self._dir, self._env)
+        self._ticks.append(tick)
+        # Before the server stops, so a run's requests all reach the record.
+        self._stack.callback(tick.wait, FIRST_ISSUE_LIMIT.total_seconds())
+        return tick
+
+    def todays_issue_within(self, limit: timedelta) -> Issue:
+        """The archive, until it links an issue of today's, then that issue opened from it. It gives
+        up early once the hour's own work has ended."""
+        assert self._ticked_at is not None, "the hour has not come"
+        deadline = self._ticked_at + limit.total_seconds()
+        while time.monotonic() < deadline:
+            ended = self._ticks[-1].poll() is not None
+            if todays := self.todays_pages():
+                return Issue(True, next(iter(todays.values())), self._log())
+            if ended:
+                return Issue(False, "", f"the hour made no issue{self._log()}")
+            time.sleep(POLL_SECONDS)
+        return Issue(False, "", f"no issue of today's within {limit}{self._log()}")
+
+    def issue_pages(self) -> dict[str, str]:
+        archive = self._client.get(f"{self._base}/")
+        if archive.status_code == 404 and self._issue is None:
+            # No issue has come out yet, so there is no archive.
+            return {}
+        assert archive.status_code == 200, (archive.text, self._log())
+        paths = [f"/{link.removeprefix('/')}" for link in ISSUE_LINK.findall(archive.text)]
+        return {path: self.shown_at(path) for path in paths}
+
+    def todays_pages(self) -> dict[str, str]:
+        pages = self.issue_pages()
+        return {path: page for path, page in pages.items() if path.startswith(f"/{self._today}-")}
+
+    def shown_at(self, path: str) -> str:
+        page = self._client.get(f"{self._base}{path}")
+        assert page.status_code == 200, (path, page.status_code, self._log())
+        return page.text
+
+    def _opened_in_the_browser(self, path: str) -> BrowserPage:
+        """The issue in one browser throughout, since a local page's votes are kept in its storage
+        (_promote_script.html.j2)."""
+        if self._page is None:
+            runtime = self._stack.enter_context(sync_playwright())
+            browser = runtime.chromium.launch(executable_path=find_browser(None))
+            self._stack.callback(browser.close)
+            self._page = browser.new_page()
+            self._page.set_default_timeout(PAGE_SECONDS * 1000)
+        self._page.goto(f"{self._base}{path}")
+        return self._page
+
+    def vote_down(self, path: str, item: dict) -> None:
+        """The story's ↓, pressed."""
+        page = self._opened_in_the_browser(path)
+        group = page.locator(f"""[data-urls='{json.dumps([item["url"]])}']""").first
+        with page.expect_response("**/api/vote") as answered:
+            group.locator('[data-vote="down"]').click()
+        assert answered.value.ok, self._log()
+        self._votes[item["url"]] = "down"
+
+    def opened(self, path: str) -> tuple[str, dict[str, str]]:
+        pressed = self._opened_in_the_browser(path).eval_on_selector_all(
+            '.vote-group [data-vote][aria-pressed="true"]',
+            "pressed => pressed.map(b => [JSON.parse(b.closest('.vote-group').dataset.urls)[0], "
+            "b.dataset.vote])",
+        )
+        return self.shown_at(path), dict(pressed)
+
     def assert_what_the_fakes_received(self) -> None:
-        """What the fakes and the store hold after what this reader did: the feeds they added,
-        the addresses refused, and the first issue if they started it."""
+        """What the fakes and the store hold after what this reader did: the feeds they added
+        and removed, the addresses refused, each issue made and each vote."""
         # Every server stops first, so no request lands after the record is read.
         self._stack.close()
         records = harness.read_records(self._dir)
         routes = json.loads((self._dir / "routes.json").read_text(encoding="utf-8"))
         assert_no_unclaimed(records)
         assert_route_counts(records, routes, self._expected_routes())
-        issue = self._issue
-        started = [issue] if issue is not None else []
-        # Only a run polls the feeds added and reads their new articles' pages.
-        polled = self._added if started else []
-        new = [item for feed in polled for item in feed.items]
+        made = [issue for issue in (self._issue, self._scheduled) if issue is not None]
+        new = [item for run in self._runs for item in run]
 
         # The check asks for its answer uncompressed (feed_check.GuardedHttp); the run does not.
         reads = by_route(records, "feed_xml")
         checks = [r for r in reads if r["headers"].get("accept-encoding") == "identity"]
         polls = [r for r in reads if r not in checks]
-        for asked, feeds in ((checks, self._added), (polls, polled)):
-            assert sorted(_asked(asked)) == sorted(("GET", feed.url, []) for feed in feeds)
+        assert sorted(_asked(checks)) == sorted(("GET", feed.url, []) for feed in self._checked)
+        assert sorted(_asked(polls)) == sorted(("GET", url, []) for url in self._polls.elements())
         assert all(check["seq"] < poll["seq"] for check in checks for poll in polls)
-        assert [(c["name"], c["url"]) for c in self._checked] == [
-            (feed.name, feed.url) for feed in self._added
-        ]
         refused = by_route(records, "web_page")
         assert sorted(_asked(refused)) == sorted(("GET", url, []) for url in self._refused)
         assert all(r["headers"].get("accept-encoding") == "identity" for r in refused)
         pages = by_route(records, "article_page")
         assert sorted(_asked(pages)) == sorted(("GET", item["url"], []) for item in new)
         assert all("cyris" in r["headers"]["user-agent"] for r in pages)
-        for probe in by_route(records, "gemini_embed"):
-            assert (probe["method"], probe["path"], probe["query"]) == (
+        embeds = by_route(records, "gemini_embed")
+        # The embedder's probe as the first-issue step turns vote similarity on, then each run's.
+        probe = [[EMBEDDING_PROBE_TEXT]] if self._issue is not None else []
+        assert [sorted(call["embed"]) for call in embeds] == [
+            sorted(titles) for titles in probe + self._embedded
+        ]
+        for call in embeds:
+            assert (call["method"], call["path"], call["query"]) == (
                 "POST",
                 f"/v1beta/models/{EMBED_MODEL}:batchEmbedContents",
                 [],
             )
-            assert probe["headers"]["x-goog-api-key"] == harness.GEMINI_KEY
-            assert probe["embed"] == [EMBEDDING_PROBE_TEXT]
-            assert [q["model"] for q in json_body(probe)["requests"]] == [f"models/{EMBED_MODEL}"]
+            assert call["headers"]["x-goog-api-key"] == harness.GEMINI_KEY
+            models = {q["model"] for q in json_body(call)["requests"]}
+            assert models == {f"models/{EMBED_MODEL}"}
 
         stored = {r["key"]: json.loads(r["value"]) for r in self._rows("SELECT * FROM settings")}
         # Until the first-issue step turns it on, vote similarity is as the Model step left it.
-        saved = SETTINGS | (
-            {}
-            if started
-            else {"vote_similarity.enabled": self._starting["vote_similarity.enabled"]}
-        )
+        saved = SETTINGS | {"general.digest_schedule": self._hours}
+        if self._issue is None:
+            saved["vote_similarity.enabled"] = self._starting["vote_similarity.enabled"]
         assert stored == {key: saved[key] for key in REQUIRED_KEYS}
         sources = self._rows("SELECT name, url, type, config FROM sources")
         assert [(s["name"], s["url"], s["type"]) for s in sources] == [
-            (checked["name"], checked["url"], "rss") for checked in self._checked
+            (self._names[feed.url], feed.url, "rss")
+            for feed in self._added
+            if feed not in self._removed
         ]
         assert all(json.loads(s["config"])["lane"] == "skim" for s in sources)
         runs = self._rows("SELECT status, period, dry_run FROM digest_runs")
-        assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in started]
+        # A run that found nothing new ends with no issue.
+        quiet = [{"status": "no_pending", "period": p, "dry_run": 0} for p in self._quiet]
+        assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made] + quiet
         issues = self._rows("SELECT date, period FROM digests")
-        assert issues == [{"date": i["date"], "period": i["period"]} for i in started]
-        articles = self._rows("SELECT url, source_name, triaged_at FROM stored_articles")
-        assert sorted((a["url"], a["source_name"], a["triaged_at"]) for a in articles) == sorted(
-            (item["url"], feed.name, None) for feed in polled for item in feed.items
+        assert issues == [{"date": i["date"], "period": i["period"]} for i in made]
+        articles = self._rows("SELECT url, source_name FROM stored_articles")
+        assert sorted((a["url"], a["source_name"]) for a in articles) == sorted(
+            (url, self._names[feed.url]) for url, (feed, _) in self._stored.items()
         )
+        # A vote is the reader's own verdict, at once; no run stamps one.
+        voted = self._rows("SELECT url, state FROM stored_articles WHERE triaged_at IS NOT NULL")
+        assert {row["url"]: row["state"] for row in voted} == {
+            url: {"down": "rejected"}[vote] for url, vote in self._votes.items()
+        }
 
     def _expected_routes(self) -> dict[str, int]:
-        started = self._issue is not None
-        polled = self._added if started else []
         return LOCAL_ROUTES | {
-            "gemini_embed": int(started),
-            # One read by the feed check, one by the run.
-            "feed_xml": len(self._added) + len(polled),
-            "article_page": sum(len(feed.items) for feed in polled),
+            "gemini_embed": int(self._issue is not None) + len(self._embedded),
+            # Each feed checked in the wizard, then each poll.
+            "feed_xml": len(self._checked) + self._polls.total(),
+            "article_page": sum(len(run) for run in self._runs),
             # One read by the feed check that refused it.
             "web_page": len(self._refused),
         }
@@ -547,6 +727,8 @@ ISSUE_PAGE_LINK = re.compile(r'href="(/\d{8}-[^"]+)"')
 VOTE_TOKEN = re.compile(r'<meta name="cyris-vote-token" content="([^"]+)"')
 VOTES = re.compile(r'<meta name="cyris-votes" content="([^"]*)">')
 VIEW = re.compile(r'<meta name="cyris-view" content="[^"]*">')
+# Its mail names the minute the page was served (workers/app/src/hosted_feedback.js).
+FEEDBACK = re.compile(r'<a class="label feedback-link" href="[^"]*">')
 FORM_TOKEN = re.compile(r'<meta name="cyris-form-token" content="([^"]+)">')
 # What wrangler prints when the Worker's send_email binding is called: the local runtime sends no
 # mail, and writes each part to a file instead (miniflare's email plugin).
@@ -808,13 +990,14 @@ class HostedAiTool:
         self._added(feed)
 
     def is_shut_out(self) -> bool:
-        """Whether both its tools that read the digest are refused, and so is a new token."""
+        """Whether the tools that read the digest and its sources are refused, and a new token."""
         reads = [
             self._ask("tools/call", name="get_digest", arguments={}),
             self._ask("tools/call", name="search_articles", arguments={"query": "article"}),
+            self._ask("tools/call", name="list_sources", arguments={}),
         ]
         renewed = self._token(grant_type="refresh_token", refresh_token=self._refresh)
-        return [r.status_code for r in reads] == [401, 401] and (
+        return [r.status_code for r in reads] == [401, 401, 401] and (
             renewed.status_code,
             renewed.json().get("error"),
         ) == (400, "invalid_grant")
@@ -927,6 +1110,8 @@ class HostedReader:
         self._started_at: float | None = None
         # The issue the tick makes, by its date and period.
         self._scheduled: dict | None = None
+        # The period of each hour that made no issue, for having nothing new.
+        self._quiet: list[str] = []
         self._today: date | None = None
         self._ticked_at: float | None = None
         self._by_mail = False
@@ -1021,6 +1206,7 @@ class HostedReader:
         browser drops the cookie; it is kept here, to see that it opens nothing any more."""
         archive = self._get_page(ARCHIVE)
         assert 'class="label signout-link" href="/logout"' in archive, archive
+        self._opens_its_controls(archive)
         assert '<form method="post" action="/logout">' in self._get_page("/logout")
         headers = {"Cookie": self._session, "Origin": READER_ORIGIN}
         answer = self._request("POST", "/logout", headers=headers)
@@ -1096,9 +1282,20 @@ class HostedReader:
         assert link, mail.text
         assert self.sent_to(link[1]) == "/settings"
         assert 'id="delete-link-panel"' in self._get_page("/settings")
-        pressed = self._ok(self._write("/account/delete", {"token": link[2]}))
+        # As settings.js `spend` sends it, with no form token.
+        pressed = self._ok(
+            self._request(
+                "POST",
+                "/account/delete",
+                params={"lang": UI_LANGUAGE},
+                json={"token": link[2]},
+                headers={"Cookie": self._session, "Origin": READER_ORIGIN},
+            )
+        )
         assert pressed["reload"], pressed
+        # Sent after the answer, so waited for: the next mail is then the one after it.
         self._mails_due += 1
+        self._paused_mail = self._sign_in_mail()
 
     def paused_at(self, path: str) -> Paused:
         """The one page every address of theirs shows while the deletion waits
@@ -1114,7 +1311,7 @@ class HostedReader:
         return Paused(page, due, cancel is not None and cancel[1] == t("account.cancel"))
 
     def mailed_that_it_is_paused(self) -> Mail:
-        return self._sign_in_mail()
+        return self._paused_mail
 
     def days_a_deletion_asked_for_now_is_due(self) -> set[str]:
         """In the reader's zone; two, should its day have turned since the press."""
@@ -1166,9 +1363,10 @@ class HostedReader:
         # No feed is read, and no run starts.
         self._ticks()
 
-    def cancel_deletion(self) -> None:
-        """The pending page's Cancel deletion, which opens Settings with its notice."""
-        page = self._get_page("/issues")
+    def cancel_deletion(self, page: str) -> None:
+        """Cancel deletion on `page`, which opens Settings with its notice."""
+        # Without it the browser names no origin, and the press is refused.
+        assert '<meta name="referrer" content="same-origin">' in page, page
         form = re.search(
             r'<form method="post" action="(/account/cancel)">'
             r'<input type="hidden" name="form_token" value="([^"]+)">',
@@ -1368,8 +1566,7 @@ class HostedReader:
 
     def choose_this_hour(self) -> None:
         """The schedule's own route, with the hour it now is in the reader's zone: the tick goes by
-        the real clock. Should the hour turn before the tick, the tick catches this one up
-        (schedule.js `planTick`), and the issue keeps this hour's date."""
+        the real clock."""
         now = datetime.now(ZoneInfo(LANGUAGE["general.timezone"]))
         self._hours = [f"{now:%H}:00"]
         self._today = now.date()
@@ -1377,10 +1574,20 @@ class HostedReader:
 
     def hour_comes(self) -> None:
         """The Cron Trigger's hourly tick, which has queued the run by the time it answers."""
+        if self._hours != [f"{datetime.now(ZoneInfo(ZONE)):%H}:00"]:
+            # The hour turned since it was chosen. The tick catches a missed hour up (schedule.js
+            # `planTick`), but not one a run ended in, and their first may have.
+            self.choose_this_hour()
         self._ticked_at = time.monotonic()
         self._a_run_starts()
         self._ticks()
-        self._scheduled = {"date": self._today.isoformat(), "period": "morning"}
+        if self._runs[-1]:
+            self._scheduled = {"date": self._today.isoformat(), "period": "morning"}
+        else:
+            self._quiet.append("morning")
+
+    def hour_is_over(self) -> None:
+        self._wait_for_its_run()
 
     def _ticks(self) -> None:
         answer = self._client.post(self._tick)
@@ -1477,10 +1684,19 @@ class HostedReader:
         self._senders[sender] = "declined"
 
     def _vote(self, page: str, body: dict) -> dict:
+        headers = {"Origin": "null", "X-Cyris-Vote": self._opens_its_controls(page)}
+        return self._ok(self._request("POST", "/api/vote", json=body, headers=headers))
+
+    def _opens_its_controls(self, page: str) -> str:
+        """The question a page asks as it opens, whose answer shows its vote buttons, its source
+        marks' dialog and Sign out (_probe_script.html.j2). Answers the page's vote token."""
         token = VOTE_TOKEN.search(page)
         assert token, page
         headers = {"Origin": "null", "X-Cyris-Vote": token[1]}
-        return self._ok(self._request("POST", "/api/vote", json=body, headers=headers))
+        answer = self._ok(self._request("GET", "/api/vote", headers=headers))
+        opened = (answer["authorized"], answer["settings_link"], answer.get("votes", True))
+        assert opened == (True, True, True), answer
+        return token[1]
 
     def vote_down(self, path: str, item: dict) -> None:
         """The story's ↓ (_promote_script.html.j2)."""
@@ -1492,7 +1708,7 @@ class HostedReader:
     def opened(self, path: str) -> tuple[str, dict[str, str]]:
         page = self.shown_at(path)
         votes = VOTES.search(page)
-        for served in (VOTE_TOKEN, VOTES, VIEW):
+        for served in (VOTE_TOKEN, VOTES, VIEW, FEEDBACK):
             page = served.sub("", page)
         return page, json.loads(html.unescape(votes[1])) if votes else {}
 
@@ -1530,6 +1746,7 @@ class HostedReader:
         label = re.escape(translator(UI_LANGUAGE)("email.read_online"))
         [link] = set(re.findall(rf'href="([^"]+)">{label}</a>', mail.html))
         assert link.startswith(f"{READER_ORIGIN}/"), link
+        assert translator(UI_LANGUAGE)("mail.read_online_at", url=link) in mail.text, mail.text
         return link.removeprefix(READER_ORIGIN)
 
     def issue_pages(self) -> dict[str, str]:
@@ -1692,7 +1909,9 @@ class HostedReader:
         runs = self._rows(
             "TENANT_DB", self._tenant, "SELECT status, period, dry_run FROM digest_runs"
         )
-        assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made]
+        # A run that found nothing new ends with no issue.
+        quiet = [{"status": "no_pending", "period": p, "dry_run": 0} for p in self._quiet]
+        assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made] + quiet
         issues = self._rows("TENANT_DB", self._tenant, "SELECT date, period FROM digests")
         assert issues == [{"date": i["date"], "period": i["period"]} for i in made]
 
@@ -1775,10 +1994,17 @@ class HostedBrowserReader(HostedReader):
             executable_path=find_browser(None), proxy={"server": proxy}
         )
         self._stack.callback(browser.close)
-        self._page = browser.new_context(ignore_https_errors=True).new_page()
+        # The wizard proposes the browser's own language.
+        context = browser.new_context(ignore_https_errors=True, locale=UI_LANGUAGE)
+        self._page = context.new_page()
         self._page.set_default_timeout(PAGE_SECONDS * 1000)
         self._page_errors: list[str] = []
         self._page.on("pageerror", lambda error: self._page_errors.append(str(error)))
+        # The door refuses what a page asks of any other host.
+        self._page.on(
+            "response",
+            lambda answer: answer.status == 403 and self._page_errors.append(answer.url),
+        )
         self._page.goto(_mailed_link(self._mail))
         # The sign-in pages are in English for everyone (ADR-0033).
         self._page.get_by_role("button", name="Sign in", exact=True).click()
@@ -1791,6 +2017,8 @@ class HostedBrowserReader(HostedReader):
         assert form, self._page.content()
         self._page.click("#o-skip-intro")
         self._page.click("#o-show")
+        # Until the topics are read, Next on the Sources step takes the step as answered.
+        self._page.wait_for_selector("#o-feeds-loading", state="detached")
         return form
 
     def _answer_the_basics(self) -> None:
@@ -1840,7 +2068,7 @@ class HostedBrowserReader(HostedReader):
 
     def assert_what_the_fakes_received(self) -> None:
         super().assert_what_the_fakes_received()
-        assert self._page_errors == [], "a page's script failed"
+        assert self._page_errors == [], "a page's script failed, or a page was refused something"
 
 
 # What the fake model scores every article: above the score threshold a new tenant starts with, so
