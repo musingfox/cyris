@@ -11,8 +11,8 @@ function localNow(timeZone, now) {
   return { date: dayIn(timeZone, now), hour: Number(hour) };
 }
 
-// The first issue's key: the issue a run started at `local` ({date, hour}) can take without a tick
-// later that day storing over it, as ADR-0020 dates the wizard's first issue (`first_issue_key` in
+// The first issue's key: the issue a run started at `local` ({date, hour}) can take and leave each
+// hour later that day its own, as ADR-0020 dates the wizard's first issue (`first_issue_key` in
 // src/cyris/service_layer/schedule.py), for the one or two hours a hosted tenant holds: the period
 // of the latest of today's hours that has begun, or, before the first of them, yesterday's last
 // period. With one hour that is today's morning once the hour has begun, else yesterday's, so each

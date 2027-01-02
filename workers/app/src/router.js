@@ -11,6 +11,7 @@
 
 import { jwtVerify } from "jose";
 import { crossSite } from "./cross_site.js";
+import { PERIODS } from "./schedule.js";
 import { answerDecision, isDecisionBody } from "./source_review.js";
 import { typeScaleStyle } from "./type_scale.js";
 
@@ -88,7 +89,7 @@ const privateArchive = (env) => String(env.CYRIS_PRIVATE_ARCHIVE) === "true";
 const VOTE_ONLY = (path) => path === "/api/vote";
 
 // `cyris run --period` takes these; anything else would reach the container and fail there.
-export const RUN_PERIODS = ["morning", "evening"];
+export const RUN_PERIODS = PERIODS;
 
 // The deployment's own calendar day, YYYY-MM-DD, at `now`.
 export const dayIn = (timeZone, now) =>

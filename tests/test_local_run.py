@@ -76,8 +76,12 @@ async def test_a_run_starts_and_answers_as_the_worker_does(query, started) -> No
     ("query", "status", "error"),
     [
         ("date=2026-11-07", 400, "date needs a period"),
-        ("period=noon", 400, "period must be one of morning, evening"),
-        ("period=noon&date=2026-11-07", 400, "period must be one of morning, evening"),
+        ("period=noon", 400, "period must be one of morning, evening, third, fourth"),
+        (
+            "period=noon&date=2026-11-07",
+            400,
+            "period must be one of morning, evening, third, fourth",
+        ),
         ("period=morning&date=2026-11-31", 400, "date must be a real YYYY-MM-DD date"),
         ("period=morning&date=20261107", 400, "date must be a real YYYY-MM-DD date"),
         ("period=morning&date=", 400, "date must be a real YYYY-MM-DD date"),

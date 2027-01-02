@@ -151,6 +151,24 @@ def test_a_day_with_nothing_new(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", DAILY_ISSUE_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/daily_issue.feature",
+    "A reader who moves their hour to later the same day gets another issue",
+)
+def test_moving_the_hour(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", DAILY_ISSUE_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/daily_issue.feature",
+    "The hour a reader moved away from makes no issue",
+)
+def test_the_old_hour(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", PRIVATE_ISSUES_EDITIONS, indirect=True)
 @scenario(
     f"{FEATURES}/private_issues.feature",
@@ -166,6 +184,15 @@ def test_private_issues(reader) -> None:
     "A reader who gets issues by mail is mailed the day's issue",
 )
 def test_issue_mail(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", ISSUE_MAIL_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/issue_mail.feature",
+    "A reader who moves their hour to later the same day is mailed that issue too",
+)
+def test_issue_mail_after_moving_the_hour(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
@@ -317,6 +344,44 @@ def _(reader, feed, limits) -> None:
     reader.start_first_issue()
     issue = reader.first_issue_within(limits["first issue limit"])
     assert issue.ready, issue.diagnostics
+
+
+def _todays_issue_an_hour_ago(reader, feed, limits) -> None:
+    """The first issue, which takes today's date once the hour the basics chose has begun."""
+    reader.add_feed(feed)
+    reader.start_first_issue()
+    issue = reader.first_issue_within(limits["first issue limit"])
+    assert issue.ready, issue.diagnostics
+    reader.an_hour_since_their_issue()
+
+
+@given("a reader whose issue of today came out an hour ago")
+def _(reader, feed, limits) -> None:
+    _todays_issue_an_hour_ago(reader, feed, limits)
+
+
+@given("a reader who was mailed today's issue an hour ago")
+def _(reader, feed, limits) -> None:
+    reader.get_issues_by_mail()
+    _todays_issue_an_hour_ago(reader, feed, limits)
+
+
+@when("they move their hour to later today", target_fixture="had")
+def _(reader) -> set[str]:
+    """The addresses in their archive before it."""
+    had = set(reader.issue_pages())
+    reader.choose_this_hour()
+    assert had == set(reader.todays_pages()) != set()
+    return had
+
+
+@when("they move their hour to one still to come", target_fixture="had")
+def _(reader) -> set[str]:
+    """The addresses in their archive before it."""
+    had = set(reader.issue_pages())
+    assert had
+    reader.choose_an_hour_to_come()
+    return had
 
 
 @given("every place in the beta is taken")
@@ -505,6 +570,7 @@ def _(reader, other_feed, removed_feed) -> None:
     reader.add_feed(removed_feed)
 
 
+@when("the old hour comes")
 @when("an hour passes before their issue is due")
 def _(reader) -> None:
     reader.an_hour_passes()
@@ -554,6 +620,49 @@ def _(reader, limits, limit) -> editions.Issue:
     issue = reader.todays_issue_within(limits[limit])
     assert issue.ready, issue.diagnostics
     return issue
+
+
+@then(
+    parsers.re(r"within <(?P<limit>[^>]+)> the archive lists another issue of today's"),
+    target_fixture="issue",
+)
+def _(reader, had, limits, limit) -> editions.Issue:
+    issue = reader.todays_issue_within(limits[limit], besides=had)
+    assert issue.ready, issue.diagnostics
+    return issue
+
+
+@then("it shows the added feed's articles, and not the earlier issue's")
+def _(issue, feed, other_feed) -> None:
+    shown = [issue.text, issue.html] if isinstance(issue, editions.Mail) else [issue.page]
+    for each in shown:
+        assert all(item["title"] in each for item in other_feed.items), each
+        assert not any(item["title"] in each for item in feed.items), each
+
+
+@then(
+    parsers.re(r"within <(?P<limit>[^>]+)> they are mailed another issue"),
+    target_fixture="issue",
+)
+def _(reader, limits, limit) -> editions.Mail:
+    return reader.mailed_issue_within(limits[limit])
+
+
+@then("its link opens an issue they did not have")
+def _(reader, had, issue, other_feed) -> None:
+    path = reader.issue_link(issue)
+    page = reader.issue_pages()[path]
+    assert path not in had
+    assert all(item["title"] in page for item in other_feed.items), path
+
+
+@then("the issue they had is open to them as before")
+def _(reader, had, feed, other_feed) -> None:
+    pages = reader.issue_pages()
+    assert had < pages.keys()
+    for path in had:
+        assert all(item["title"] in pages[path] for item in feed.items), path
+        assert not any(item["title"] in pages[path] for item in other_feed.items), path
 
 
 @then(

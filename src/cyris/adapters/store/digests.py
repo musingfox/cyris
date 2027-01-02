@@ -47,6 +47,17 @@ class D1DigestStore:
             raw_page=bool(row["raw_page"]),
         )
 
+    def starts_on(self, date: str) -> list[tuple[str, str]]:
+        """Each issue stored for `date`, as (period, when its run started, in UTC); when it was
+        saved for one stored before an issue kept its start."""
+        rows = self._db.query(
+            "SELECT period, strftime('%Y-%m-%dT%H:%M:%S+00:00', "
+            "coalesce(json_extract(content, '$.started_at'), saved_at)) AS started_at "
+            "FROM digests WHERE date = ?",
+            [date],
+        ).rows
+        return [(row["period"], row["started_at"]) for row in rows]
+
     def delete(self, date: str, period: str) -> None:
         self._db.query(
             "DELETE FROM digests WHERE date = ? AND period = ?",

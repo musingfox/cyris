@@ -1307,7 +1307,7 @@ def test_every_cards_subcommand_is_in_one_script_and_check_judges_the_full_repor
         "register [TENANT [STATUS]]",
         "schedule TENANT TIMES TIMEZONE [CAP [MOST]]",
         "seed",
-        "run [morning|evening]",
+        "run [morning|evening|third|fourth]",
         "poll",
         "address [show|rotate|revoke]",
         "newsletter-source TENANT NAME FROM [HOMEPAGE]",

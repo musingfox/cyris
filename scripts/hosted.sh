@@ -683,7 +683,7 @@ case "${1:-}" in
     ;;
   run)
     period=${2:-morning}
-    [[ "$period" == morning || "$period" == evening ]] || { echo "period is morning or evening" >&2; exit 2; }
+    [[ "$period" =~ ^(morning|evening|third|fourth)$ ]] || { echo "period is morning, evening, third or fourth" >&2; exit 2; }
     ask_access
     make_out run
     failed=()
@@ -1024,7 +1024,7 @@ else:
     run_wrangler delete
     ;;
   *)
-    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|test-account|test-accounts|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|issue-mails|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
+    echo "usage: $0 secrets|waitlist-secrets|waitlist [remove EMAIL]|containers|register [TENANT [STATUS]]|schedule TENANT TIMES TIMEZONE [CAP [MOST]]|seed|run [morning|evening|third|fourth]|poll|address [show|rotate|revoke]|newsletter-source TENANT NAME FROM [HOMEPAGE]|check|invite TENANT EMAIL|invite EMAIL|invites|inactive|revoke-invite EMAIL|test-account|test-accounts|sign-up [CAP]|sign-up-denied [remove EMAIL]|revoke TENANT EMAIL|members TENANT|audit TENANT|spend [YYYY-MM]|issue-mails|budget TENANT USD|backup|restore DATE TENANT NEW_TENANT|delete-tenant TENANT|mcp-token TENANT|mcp-revoke TENANT|tail|delete" >&2
     exit 2
     ;;
 esac

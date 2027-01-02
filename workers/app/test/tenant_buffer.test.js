@@ -482,9 +482,9 @@ describe("the hosted tick polls each tenant's feeds into its own buffer", () => 
         feed_fetches: 4,
         max_tenant_fetches: 3,
         written: 3,
-        // The registry, then per tenant its poll and its queued run; the schedule is the registry
-        // row's, and a digest hour reads no digest_runs.
-        object_calls: 1 + 2 * 2,
+        // The registry, then per tenant its poll, the date's issues and its queued run; the schedule
+        // is the registry row's, and a digest hour reads no digest_runs.
+        object_calls: 1 + 2 * 3,
         wall_ms: expect.any(Number),
       },
     ]);

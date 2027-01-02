@@ -449,7 +449,7 @@ the step or receipt, and the last browser console errors.
   replaced the `run` container's Durable Object mid-run and the container was killed (3 of 14
   production issues in the week to 2026-10-22) — is retried by the next ticks for 3 hours
   after the digest hour began (`CATCH_UP_HOURS` in `workers/app/src/schedule.js`). A tick
-  retries while `digest_runs` has no `ok`, non-dry row of that period since the hour began, so
+  retries while `digest_runs` has no `ok`, non-dry row of that issue's period since the hour began, so
   an `error` row is retried too, and Workers Logs shows `catching up a digest hour with no ok
   run` with the period and the issue's date. The issue costs that hour's delay, not the issue.
   When the killed run had already saved its issue, the catch-up finishes that issue instead of

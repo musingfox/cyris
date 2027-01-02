@@ -281,7 +281,7 @@
   "help.votes_heading": {"text": "投票", "source": "Vote on stories"},
   "help.votes": {"text": "在報導旁按 ↑ 表示想多看這類，按 ↓ 表示想少看。投票從下一期開始套用，你正在讀的這一期不會改變。", "source": "Press ↑ beside a story for more like it, or ↓ for less. Votes apply from your next issue; the issue you are reading does not change."},
   "help.schedule_heading": {"text": "出刊時間", "source": "When issues come out"},
-  "help.schedule": {"text": "你的精選會在發布時間製作一期，發布時間在「設定」的「精選」，依你的時區計算：一天一期，方案包含第二個發布時間則一天兩期。整點後可能要幾分鐘才會出現，過往精選會列出每一期。", "source": "Your digest makes an issue at its publish hour, set under Settings, Digest, in its time zone: one a day, or two if your plan includes a second. An issue can take some minutes after the hour to appear, and the archive lists every one."},
+  "help.schedule": {"text": "你的精選會在發布時間製作一期，發布時間在「設定」的「精選」，依你的時區計算：一天一期，方案包含第二個發布時間則一天兩期。把時間改到當天稍晚，到時若有新內容會再出一期。整點後可能要幾分鐘才會出現，過往精選會列出每一期。", "source": "Your digest makes an issue at its publish hour, set under Settings, Digest, in its time zone: one a day, or two if your plan includes a second. Move the hour to later the same day, and another issue comes out then if there is anything new. An issue can take some minutes after the hour to appear, and the archive lists every one."},
   "help.ai_heading": {"text": "連接 AI 工具", "source": "Connect an AI tool"},
   "help.ai_intro": {"text": "你可以把精選連接到能用伺服器網址加入連接器的 AI 工具，例如 Claude，再向它詢問你的各期內容。請先有一個可用的 Cyris 帳號：連接時，工具會請你登入 Cyris。", "source": "You can connect your digest to an AI tool that adds connectors by a server URL, such as Claude, and ask it about your issues. You need an active Cyris account first: the tool asks you to sign in to Cyris when you connect."},
   "help.ai_add": {"text": "在工具的連接器設定中新增自訂連接器，輸入這個伺服器網址：{$url}。工具詢問時，登入 Cyris 並按允許。", "source": "In the tool's connector settings, add a custom connector and enter this server URL: {$url}. When the tool asks, sign in to Cyris and allow it."},
@@ -1014,8 +1014,8 @@
     "source": "It takes a few minutes, and no later issue today replaces it."
   },
   "onboarding.plan_yesterday": {
-    "text": "今天的發布時間 {$hours}（{$timezone}）還沒到，到時產生的精選會取代今天日期的那一期，所以按「產生第一期」會立即開始，日期記為昨天。需要幾分鐘。",
-    "source": "Start builds the first issue now, dated yesterday, because today's publish hours ({$hours} {$timezone}) are still ahead and would replace an issue dated today. It takes a few minutes."
+    "text": "今天的發布時間 {$hours}（{$timezone}）還沒到，到時各會產生今天的一期，所以按「產生第一期」會立即開始，日期記為昨天。需要幾分鐘。",
+    "source": "Start builds the first issue now, dated yesterday, because today's publish hours ({$hours} {$timezone}) are still ahead and each makes an issue of today's. It takes a few minutes."
   },
   "onboarding.progress": {"text": "第 {$step} 步，共 {$steps} 步", "source": "Step {$step} of {$steps}"},
   "onboarding.recorded": {"text": "已記錄 · {$vote}", "source": "Recorded · {$vote}"},

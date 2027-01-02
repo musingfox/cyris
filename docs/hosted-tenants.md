@@ -907,9 +907,9 @@ rule, or turn the flag off to stop every mail. A change can take up to about 30 
 everywhere (Cloudflare's Flagship docs), and it does not stop a send already under way. With no `FLAGS` binding, no such flag, or an answer that
 fails or takes longer than half a second, no tenant is mailed, and nothing retries: an issue whose flag
 could not be read is not mailed and makes no `issue_mails` claim (ADR-0099 prefers a missed mail to a
-double one). A later run of that issue mails it once the flag answers true: one you start, or a second
-run of it that the reader's moving their digest hour later the same day causes. Nothing retries it by
-itself. The owner decided on 2026-12-29 that the mail may go to the closed beta's current readers, eight
+double one). A later run of that issue, which you start, mails it once the flag answers true. Nothing
+retries it by itself. A reader who moves their digest hour to later the same day gets another issue,
+with a mail of its own (ADR-0131). The owner decided on 2026-12-29 that the mail may go to the closed beta's current readers, eight
 tenants beside the owner's own, before Cloudflare answers in writing. The eight were added to the rule on
 2026-12-30, before the privacy policy said each issue is mailed, by the owner's later decision of that
 day; the policy says so in the text dated 2026-12-31. Mailing every reader still waits for Cloudflare's
@@ -1227,7 +1227,7 @@ scripts/hosted.sh issue-mails
 Each registered tenant has one entry, `tenant` and `status`, and the record of its latest issue:
 `date`, `period`, `state` (`claimed`, `sent` or `failed`), `reason`, `attempts`, `claimed_at` and
 `ended_at`, all null for a tenant that was never mailed. "Latest" is the issue's date and then its
-place in the day (morning before evening), not the time of its claim. It holds no address and is
+place in the day (morning, evening, third, fourth), not the time of its claim. It holds no address and is
 recorded in the audit log like `spend`. An issue not mailed for want of a sender, a mail body or a
 reader (`no_sender`, `no_reader_host`, `no_mail_body`, `no_reader`, `reader_off`, `deletion_pending`) leaves no record, so the entry may not be the
 latest issue published. Why the record exists:
@@ -1560,7 +1560,7 @@ Then check each of these, and keep the result:
    Click every link of alpha's pages that stays on the site, and check that each opens alpha's own
    page with no `/t/` and no tenant in its address:
    - on the latest issue at `/`: the issue bar's Digest (`/<YYYYMMDD>-<n>`, where `n` is 1 for a
-     morning issue and 2 for an evening one) and All articles (`/<YYYYMMDD>-<n>-raw`), the brand
+     morning issue, 2 for an evening one, and 3 or 4 for a further one) and All articles (`/<YYYYMMDD>-<n>-raw`), the brand
      and Archive (`/issues`), Settings (`/settings`), Feedback (a `mailto:` link, below), Sign out (`/logout`), and the tab's icon
      (`/favicon.svg`);
    - on the raw page: Digest back to its issue, and the same site bar;

@@ -38,6 +38,14 @@ def _run(tmp_path: Path, *extra: str):
     return runner.invoke(app, [*args, *extra])
 
 
+def test_a_period_no_issue_can_have_is_refused(tmp_path: Path, started: list) -> None:
+    result = _run(tmp_path, "--period", "evenning")
+
+    assert result.exit_code == 2
+    assert "--period must be one of morning, evening, third, fourth" in result.output
+    assert started == []
+
+
 def test_a_named_date_reaches_the_run(tmp_path: Path, started: list) -> None:
     result = _run(tmp_path, "--period", "evening", "--date", "2026-10-19")
 

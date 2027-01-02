@@ -825,6 +825,13 @@ hour, because a missed catch-up loses nothing the lost run had not already lost 
 install's unconditional tick makes the same catch-up in `cyris run --if-due` itself, and cannot
 recover a feed's entries that dropped while the machine slept (`docs/install-local.md`).
 
+**A digest hour never replaces an earlier hour's issue** (`issuePeriod`, `issue_period`). Its issue
+takes the schedule's period, or the one after the last that date holds, whichever is later, so a reader who
+moves their hour to later the same day gets another issue beside the first
+([ADR-0131](decisions/0131-a-publish-hour-moved-to-later-the-same-day-makes-another-issue.md)). The
+Worker names the period of a hosted run, a catch-up and an early pass; `cyris run --if-due` names
+it on a Cloudflare digest hour and on a local install.
+
 **A catch-up whose issue is already saved finishes it, and makes it again only when none is**
 ([ADR-0089](decisions/0089-a-catch-up-finishes-an-issue-a-cut-run-saved.md)). A run cut after its
 save has no `ok` row, but its articles may already be accepted. Made again, the issue would hold
@@ -836,7 +843,7 @@ issue's listed URLs accepted and leaves every other input as it is. It publishes
 raw page rebuilt from `digest_inputs`, notifies again, and records `ok`, with no LLM call
 (`run_digest._finish_saved_issue`). It skips the republish and the vote sync, which the next run
 does. Every other run, `POST /run` and a manual `cyris run` included, makes its issue again. A
-local install's `--if-due` tick never passes the flag: it skips a slot whose issue is stored. The
+local install's `--if-due` tick never passes the flag: it skips an hour whose issue is stored. The
 app Worker retries no run that died; only its catch-up starts one again.
 
 Votes therefore sync at the digest runs and their catch-ups only, not hourly. **Hour granularity is
@@ -981,7 +988,7 @@ site's, and every other path is one of the Worker's routes or the 404:
 /                          the session's tenant's latest issue; with none yet, 302 to /onboarding;
                            with no session, 302 to /login
 /issues                    its archive (stored as /index.html)
-/<YYYYMMDD>-<n>            one issue: n is the period's fixed number, morning 1, evening 2
+/<YYYYMMDD>-<n>            one issue: n is the period's fixed number, 1 to 4 (ADR-0131)
 /<YYYYMMDD>-<n>-raw        its raw page; rows stay /<YYYY-MM-DD>-<period>[-raw].html
 /favicon.svg               the site's icon
 /settings · /api/settings* · /api/sources* · /api/topics · /api/account/* · /api/inbox · /static/*

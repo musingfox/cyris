@@ -20,14 +20,15 @@ import html
 import json
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import time
 import tomllib
 from base64 import urlsafe_b64encode
 from collections import Counter
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, ExitStack, contextmanager
+from collections.abc import Callable, Collection, Iterator
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from email.message import EmailMessage
@@ -48,6 +49,7 @@ from cyris.bootstrap import embedding_defaults
 from cyris.config import REQUIRED_KEYS, SETTINGS_FIELDS, STARTING_VALUES
 from cyris.diagnostics.doctor import EMBEDDING_PROBE_TEXT
 from cyris.i18n import translator
+from cyris.service_layer.schedule import PERIOD_ORDER
 
 _SCRIPTS = str(harness.REPO / "scripts")
 if _SCRIPTS not in sys.path:
@@ -143,10 +145,13 @@ class Reader(Protocol):
     # The daily issue: the hour the reader chooses, the hour coming, and today's issue as the
     # archive lists it.
     def choose_this_hour(self) -> None: ...
+    # The issue they have, made an hour earlier than it was.
+    def an_hour_since_their_issue(self) -> None: ...
     def hour_comes(self) -> None: ...
     # What the hour started, over.
     def hour_is_over(self) -> None: ...
-    def todays_issue_within(self, limit: timedelta) -> Issue: ...
+    # `besides` are the addresses of the issues they had before it.
+    def todays_issue_within(self, limit: timedelta, besides: Collection[str] = ()) -> Issue: ...
     def todays_pages(self) -> dict[str, str]: ...
     # The issue by mail, which the operator turns on for a hosted reader, and the address the
     # mail's own link opens.
@@ -234,6 +239,25 @@ def _this_hour() -> datetime:
         return now
     time.sleep(left.total_seconds())
     return datetime.now(ZoneInfo(ZONE))
+
+
+# The store's record of the issue a reader has, an hour earlier: the tick goes by the real clock, so
+# an hour goes by since an issue by moving the issue.
+_EARLIER = "strftime('%Y-%m-%dT%H:%M:%S+00:00', {}, '-1 hour')"
+_STARTED = _EARLIER.format("json_extract(content, '$.started_at')")
+AN_HOUR_EARLIER = (
+    f"UPDATE digests SET saved_at = {_EARLIER.format('saved_at')}, "
+    f"content = json_set(content, '$.started_at', {_STARTED})",
+    f"UPDATE digest_runs SET finished_at = {_EARLIER.format('finished_at')}",
+)
+
+
+def _next_period(first: dict | None, today: date) -> str:
+    """The period today's scheduled issue takes: the one after the first issue's, when that is
+    today's too (ADR-0131)."""
+    if first is None or first["date"] != today.isoformat():
+        return PERIOD_ORDER[0]
+    return PERIOD_ORDER[PERIOD_ORDER.index(first["period"]) + 1]
 
 
 # The local install's wizard answers its basics step with, and its Model step with None and
@@ -495,14 +519,19 @@ class LocalReader:
         self._ok("POST", "/api/settings/schedule", {"times": hours})
 
     def choose_this_hour(self) -> None:
-        """One of the schedule's two hours is the hour it now is in the reader's zone: the tick
-        goes by the real clock. The other is far off."""
+        """The schedule's first hour is the hour it now is in the reader's zone: the tick goes by
+        the real clock. The other is still to come."""
         now = _this_hour()
         self._today = now.date()
-        morning = now.hour < 12
-        self._period = "morning" if morning else "evening"
-        this_hour = f"{now:%H}:00"
-        self._choose([this_hour, "23:00"] if morning else ["00:00", this_hour])
+        self._period = _next_period(self._issue, self._today)
+        self._choose([f"{now:%H}:00", "23:00"])
+
+    def an_hour_since_their_issue(self) -> None:
+        # The server holds the file too, which SQLite's own lock keeps in order.
+        with closing(sqlite3.connect(self._dir / harness.LOCAL_SQLITE_PATH, timeout=30)) as store:
+            for sql in AN_HOUR_EARLIER:
+                store.execute(sql)
+            store.commit()
 
     def an_hour_passes(self) -> None:
         """A tick at an hour that is not theirs, which polls their feeds and makes no issue."""
@@ -536,15 +565,16 @@ class LocalReader:
         self._stack.callback(tick.wait, FIRST_ISSUE_LIMIT.total_seconds())
         return tick
 
-    def todays_issue_within(self, limit: timedelta) -> Issue:
+    def todays_issue_within(self, limit: timedelta, besides: Collection[str] = ()) -> Issue:
         """The archive, until it links an issue of today's, then that issue opened from it. It gives
         up early once the hour's own work has ended."""
         assert self._ticked_at is not None, "the hour has not come"
         deadline = self._ticked_at + limit.total_seconds()
         while time.monotonic() < deadline:
             ended = self._ticks[-1].poll() is not None
-            if todays := self.todays_pages():
-                return Issue(True, next(iter(todays.values())), self._log())
+            todays = [page for path, page in self.todays_pages().items() if path not in besides]
+            if todays:
+                return Issue(True, todays[0], self._log())
             if ended:
                 return Issue(False, "", f"the hour made no issue{self._log()}")
             time.sleep(POLL_SECONDS)
@@ -663,7 +693,7 @@ class LocalReader:
         # A run that found nothing new ends with no issue.
         quiet = [{"status": "no_pending", "period": p, "dry_run": 0} for p in self._quiet]
         assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made] + quiet
-        issues = self._rows("SELECT date, period FROM digests")
+        issues = self._rows("SELECT date, period FROM digests ORDER BY rowid")
         assert issues == [{"date": i["date"], "period": i["period"]} for i in made]
         articles = self._rows("SELECT url, source_name FROM stored_articles")
         assert sorted((a["url"], a["source_name"]) for a in articles) == sorted(
@@ -1601,6 +1631,12 @@ class HostedReader:
         self._today = now.date()
         self._ok(self._write("/api/settings/schedule", {"times": self._hours}))
 
+    def an_hour_since_their_issue(self) -> None:
+        # Their issue is in the archive before its run has ended.
+        self._wait_for_its_run()
+        for sql in AN_HOUR_EARLIER:
+            self._rows("TENANT_DB", self._tenant, sql)
+
     def hour_comes(self) -> None:
         """The Cron Trigger's hourly tick, which has queued the run by the time it answers."""
         if self._hours != [f"{_this_hour():%H}:00"]:
@@ -1609,10 +1645,11 @@ class HostedReader:
         self._ticked_at = time.monotonic()
         self._a_run_starts()
         self._ticks()
+        period = _next_period(self._issue, self._today)
         if self._runs[-1]:
-            self._scheduled = {"date": self._today.isoformat(), "period": "morning"}
+            self._scheduled = {"date": self._today.isoformat(), "period": period}
         else:
-            self._quiet.append("morning")
+            self._quiet.append(period)
 
     def hour_is_over(self) -> None:
         # The whole of a run, since it makes no issue to wait for first.
@@ -1625,7 +1662,7 @@ class HostedReader:
             self._log(),
         )
 
-    def todays_issue_within(self, limit: timedelta) -> Issue:
+    def todays_issue_within(self, limit: timedelta, besides: Collection[str] = ()) -> Issue:
         """The archive, until it links an issue of today's, then that issue opened from it. It gives
         up early once no run of the reader's is under way, as the wizard's own wait does."""
         assert self._ticked_at is not None, "the hour has not come"
@@ -1635,11 +1672,13 @@ class HostedReader:
             live = (self._get(FIRST_ISSUE)["queue"] or {}).get("live")
             archive = self._request("GET", ARCHIVE, headers={"Cookie": self._session})
             listed = ISSUE_LINK.findall(archive.text) if archive.status_code == 200 else []
-            todays = [path for path in listed if path.startswith(f"/{self._today:%Y%m%d}-")]
+            today = f"/{self._today:%Y%m%d}-"
+            todays = [path for path in listed if path.startswith(today) and path not in besides]
             if todays:
                 page = self._request("GET", todays[0], headers={"Cookie": self._session})
-                ready = page.status_code == 200
-                return Issue(ready, page.text if ready else "", self._log())
+                # A run publishes the archive first, so an issue it links may not be there yet.
+                if page.status_code == 200:
+                    return Issue(True, page.text, self._log())
             if not live:
                 return Issue(False, "", f"no run is under way; listed: {listed}{self._log()}")
             time.sleep(POLL_SECONDS)
@@ -1652,13 +1691,13 @@ class HostedReader:
         self._by_mail = True
 
     def mailed_issue_within(self, limit: timedelta) -> Mail:
-        """The reader's inbox, until an issue is in it. It gives up early once no run of the
-        reader's has been under way for as long as a mail takes."""
+        """The reader's inbox, until the last issue made is in it. It gives up early once no run of
+        the reader's has been under way for as long as a mail takes."""
         assert self._ticked_at is not None, "the hour has not come"
         deadline = self._ticked_at + limit.total_seconds()
         live_at = time.monotonic()
         while (now := time.monotonic()) < deadline:
-            if mail := self._sent_mail(ISSUE_MAIL_FROM):
+            if mail := self._sent_mail(ISSUE_MAIL_FROM, after=len(self._made()) - 1):
                 return mail
             if (self._get(FIRST_ISSUE)["queue"] or {}).get("live"):
                 live_at = now
@@ -1941,7 +1980,9 @@ class HostedReader:
         # A run that found nothing new ends with no issue.
         quiet = [{"status": "no_pending", "period": p, "dry_run": 0} for p in self._quiet]
         assert runs == [{"status": "ok", "period": i["period"], "dry_run": 0} for i in made] + quiet
-        issues = self._rows("TENANT_DB", self._tenant, "SELECT date, period FROM digests")
+        issues = self._rows(
+            "TENANT_DB", self._tenant, "SELECT date, period FROM digests ORDER BY rowid"
+        )
         assert issues == [{"date": i["date"], "period": i["period"]} for i in made]
 
         # Gmail's verification is the one mail sent to a reader here. A run that reads it holds it

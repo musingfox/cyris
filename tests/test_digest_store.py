@@ -72,6 +72,21 @@ def test_the_row_is_keyed_by_date_and_period_and_stamped() -> None:
     datetime.fromisoformat(saved_at)
 
 
+def test_an_issue_is_known_by_when_its_run_started_else_when_it_was_saved() -> None:
+    db = SqliteD1()
+    store = D1DigestStore(db)
+    started = datetime.fromisoformat("2026-09-24T19:58:30.5+08:00")
+    store.save(_content().model_copy(update={"started_at": started}), raw_page=False)
+    store.save(_content("evening"), raw_page=False)
+    db.query("UPDATE digests SET saved_at = ?", ["2026-09-24T12:03:00+00:00"])
+
+    assert sorted(store.starts_on("2026-09-24")) == [
+        ("evening", "2026-09-24T12:03:00+00:00"),
+        ("morning", "2026-09-24T11:58:30+00:00"),
+    ]
+    assert store.starts_on("2026-09-25") == []
+
+
 def test_each_period_keeps_its_own_row() -> None:
     db = SqliteD1()
     store = D1DigestStore(db)
