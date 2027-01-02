@@ -61,8 +61,16 @@ FIRST_ISSUE_LIMIT = timedelta(minutes=15)
 ON_TIME_LIMIT = timedelta(minutes=30)
 # The "few minutes" the Inbox says Gmail's verification takes to show (inbox.guide_verify).
 VERIFICATION_LIMIT = timedelta(minutes=3)
+# How long before the day an account is deleted its reader is reminded, which the privacy texts and
+# the reminder both take from workers/app/src/hosted_legal.json.
+DELETION_REMINDER = timedelta(
+    days=json.loads(
+        (harness.REPO / "workers/app/src/hosted_legal.json").read_text(encoding="utf-8")
+    )["deletion_reminder_days"]
+)
 # Each limit a .feature names in angle brackets, by that name.
 LIMITS = {
+    "deletion reminder": DELETION_REMINDER,
     "first issue limit": FIRST_ISSUE_LIMIT,
     "on-time limit": ON_TIME_LIMIT,
     "verification limit": VERIFICATION_LIMIT,
@@ -172,6 +180,14 @@ class Reader(Protocol):
     def mailed_that_it_is_paused(self) -> Mail: ...
     def days_a_deletion_asked_for_now_is_due(self) -> set[str]: ...
     def deletion_day_comes(self) -> None: ...
+    # Time passing until the deletion is `left` away. Answers the day it is due.
+    def deletion_is_near(self, left: timedelta) -> str: ...
+    # The mail of that, and nothing more at the hour after.
+    def reminded_once(self) -> Mail: ...
+    # Their hour and a newsletter to their address, while the deletion waits.
+    def hour_comes_while_paused(self, newsletter: Newsletter) -> None: ...
+    # The Cancel deletion of the page each of their addresses shows.
+    def cancel_deletion(self) -> None: ...
     # Asked at an address that is no reader's any more, so no mail is waited for.
     def ask_for_a_link_in_vain(self) -> Told: ...
     # The operator lets in no more readers than there are.
@@ -1068,6 +1084,8 @@ class HostedReader:
         is still signed in, so the link opens on the settings page (ADR-0061), where the press
         posts its token (settings.js)."""
         self._wait_for_its_run()
+        # Their own senders know it, whatever the pages show meanwhile.
+        self._address = self._get(INBOX)["address"]
         self._ok(self._write("/api/account/link", {"purpose": "delete"}))
         self._mails_due += 1
         mail = self._sign_in_mail()
@@ -1107,12 +1125,7 @@ class HostedReader:
         """The tick goes by the real clock, so the day is brought to it: the registry's own row is
         made due, in its own shape, which it compares as text, and the tick then deletes the
         account as it does on the day."""
-        due = (datetime.now(UTC) - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
-        self._rows(
-            "REGISTRY",
-            REGISTRY_NAME,
-            f"UPDATE tenants SET deletion_due_at = '{due}' WHERE id = '{self._tenant}'",
-        )
+        self._deletion_is_due(datetime.now(UTC) - timedelta(minutes=1))
         self._deleted = True
         for other in self._readers:
             if not other._deleted:
@@ -1121,6 +1134,58 @@ class HostedReader:
                 other.choose_an_hour_to_come()
                 other._are_polled()
         self._ticks()
+
+    def _deletion_is_due(self, at: datetime) -> None:
+        due = at.strftime("%Y-%m-%dT%H:%M:%S+00:00")
+        self._rows(
+            "REGISTRY",
+            REGISTRY_NAME,
+            f"UPDATE tenants SET deletion_due_at = '{due}' WHERE id = '{self._tenant}'",
+        )
+
+    def deletion_is_near(self, left: timedelta) -> str:
+        """As `deletion_day_comes`, the registry's own row brought near, and the tick after it. The
+        tick before, with a day more to go, mails nothing."""
+        self._deletion_is_due(datetime.now(UTC) + left + timedelta(days=1))
+        self._ticks()
+        due = datetime.now(UTC) + left - timedelta(minutes=1)
+        self._deletion_is_due(due)
+        self._ticks()
+        return f"{due.astimezone(ZoneInfo(LANGUAGE['general.timezone'])):%Y-%m-%d}"
+
+    def reminded_once(self) -> Mail:
+        # The next mail after the one that said it was paused.
+        self._mails_due += 1
+        reminder = self._sign_in_mail()
+        # A second would be one too many for `assert_what_the_fakes_received`.
+        self._ticks()
+        return reminder
+
+    def hour_comes_while_paused(self, newsletter: Newsletter) -> None:
+        self._deliver(self._address, newsletter.sender, newsletter.subject, newsletter.text)
+        # No feed is read, and no run starts.
+        self._ticks()
+
+    def cancel_deletion(self) -> None:
+        """The pending page's Cancel deletion, which opens Settings with its notice."""
+        page = self._get_page("/issues")
+        form = re.search(
+            r'<form method="post" action="(/account/cancel)">'
+            r'<input type="hidden" name="form_token" value="([^"]+)">',
+            page,
+        )
+        assert form, page
+        pressed = self._request(
+            "POST",
+            form[1],
+            data={"form_token": form[2]},
+            headers={"Cookie": self._session, "Origin": READER_ORIGIN},
+        )
+        assert pressed.status_code == 303, (pressed.text, self._log())
+        assert pressed.headers["location"] == "/settings#cancelled", pressed.headers
+        self._get_page("/settings")
+        # Should the paused hour have started a run after all, its issue is in the archive by now.
+        self._wait_for_its_run()
 
     def every_place_is_taken(self) -> None:
         places = len(self._readers)
@@ -1386,7 +1451,9 @@ class HostedReader:
     def _post_mail(self, sender: str, subject: str, text: str) -> None:
         """A mail to the address the reader's Inbox shows, handed to the Worker as Email Routing
         does."""
-        address = self._get(INBOX)["address"]
+        self._deliver(self._get(INBOX)["address"], sender, subject, text)
+
+    def _deliver(self, address: str, sender: str, subject: str, text: str) -> None:
         message = EmailMessage()
         message["From"], message["To"], message["Subject"] = sender, address, subject
         message["Date"] = format_datetime(datetime.now(UTC))

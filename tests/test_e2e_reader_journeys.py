@@ -213,6 +213,24 @@ def test_deleting_an_account(reader) -> None:
     reader.assert_what_the_fakes_received()
 
 
+@pytest.mark.parametrize("edition", DELETING_AN_ACCOUNT_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/deleting_an_account.feature",
+    "A reader who cancels the deletion reads on",
+)
+def test_cancelling_a_deletion(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
+@pytest.mark.parametrize("edition", DELETING_AN_ACCOUNT_EDITIONS, indirect=True)
+@scenario(
+    f"{FEATURES}/deleting_an_account.feature",
+    "A reader is reminded before their account is deleted",
+)
+def test_reminded_of_a_deletion(reader) -> None:
+    reader.assert_what_the_fakes_received()
+
+
 @pytest.mark.parametrize("edition", SIGNING_IN_EDITIONS, indirect=True)
 @scenario(
     f"{FEATURES}/signing_in.feature",
@@ -400,12 +418,37 @@ def _(reader) -> tuple[editions.Told, editions.Told]:
     return reader.someone_new_asks_for_a_link(), reader.ask_for_a_link()
 
 
+@given("their next issue is due this hour")
+def _(reader) -> None:
+    reader.choose_this_hour()
+
+
 @when("one deletes their account with the link they are mailed", target_fixture="signed_out_of")
+@when("they delete their account with the link they are mailed", target_fixture="signed_out_of")
 def _(reader) -> str:
     """The address of their issue, which was open to them until then."""
     path = min(reader.issue_pages(), key=len)
     reader.delete_account()
     return path
+
+
+@when("their hour comes, and a newsletter to their address")
+def _(reader, newsletters) -> None:
+    reader.hour_comes_while_paused(newsletters[0])
+
+
+@when("they cancel the deletion on the page they are shown")
+def _(reader, signed_out_of) -> None:
+    assert reader.paused_at(signed_out_of).offers_to_cancel
+    reader.cancel_deletion()
+
+
+@when(
+    parsers.re(r"<(?P<limit>[^>]+)> are left before the day it is deleted"),
+    target_fixture="due_day",
+)
+def _(reader, limits, limit) -> str:
+    return reader.deletion_is_near(limits[limit])
 
 
 @when("that day comes")
@@ -613,6 +656,33 @@ def _(reader, day) -> None:
     mail = reader.mailed_that_it_is_paused()
     assert mail.subject == t("account_mail.pending_subject", date=day)
     assert t("account_mail.pending_body", date=day) in mail.text
+
+
+@then("they are mailed that day, and how to cancel, once")
+def _(reader, due_day) -> None:
+    t = translator(editions.UI_LANGUAGE)
+    mail = reader.reminded_once()
+    assert mail.subject == t("account_mail.reminder_subject", date=due_day)
+    assert t("account_mail.reminder_body", date=due_day) in mail.text
+    sign_in = f"{editions.READER_ORIGIN}/login"
+    assert t("account_mail.cancel_how", login=sign_in) in mail.text
+
+
+@then("the issue they had is open to them again, and no other was made")
+def _(reader, signed_out_of, feed) -> None:
+    pages = reader.issue_pages()
+    assert all(path.startswith(signed_out_of) for path in pages), pages.keys()
+    assert all(item["title"] in pages[signed_out_of] for item in feed.items)
+
+
+@then("it shows the added feed's articles, and not the newsletter")
+def _(reader, other_feed, newsletters) -> None:
+    pages = reader.todays_pages()
+    assert pages
+    for path, page in pages.items():
+        assert all(item["title"] in page for item in other_feed.items), path
+        for mark in newsletters[0].marks:
+            assert mark not in page, path
 
 
 @then("only the other reader is mailed one")
