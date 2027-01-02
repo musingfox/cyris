@@ -121,8 +121,8 @@ def test_a_time_outside_the_days_whole_hours_is_refused(bad):
 
 
 def _stored(case: dict):
-    """What `D1DigestStore.saved_on` answers: a case's issues are all of its own date."""
-    return lambda date: [(i["period"], i["saved_at"]) for i in case.get("issues", [])]
+    """What `D1DigestStore.starts_on` answers: a case's issues are all of its own date."""
+    return lambda date: [(i["period"], i["started_at"]) for i in case.get("issues", [])]
 
 
 def _digest_runs(case: dict):

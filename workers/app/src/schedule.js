@@ -130,6 +130,12 @@ export async function readTimeZone({
   return schedule ? schedule.timeZone : null;
 }
 
+// Each issue of a date, by when its run started, as `since` is written; by when it was saved for one
+// stored before an issue kept its start. `D1DigestStore.starts_on` asks the same.
+const ISSUES_SQL =
+  "SELECT period, strftime('%Y-%m-%dT%H:%M:%S+00:00', coalesce(json_extract(content, '$.started_at'), saved_at)) AS started_at " +
+  "FROM digests WHERE date = ?";
+
 // How long after a digest hour begins the tick still runs that hour's issue when
 // D1 holds no ok run of it. Cloudflare can replace the `run` container's Durable
 // Object mid-run, which kills the run and loses the issue; the ticks after it
@@ -172,12 +178,12 @@ export function digestHourAt(probe, times, timeZone, counts) {
 }
 
 // The period the issue of `hour` (`digestHourAt`'s) takes among `issues`, the ones stored for its
-// date: its own when one was saved since the hour began, else the schedule's, or the next after the
+// date: its own when its run started since the hour began, else the schedule's, or the next after the
 // last one stored, so an hour never replaces an earlier hour's issue (ADR-0131). Null once the date
 // holds the last of PERIODS. `issue_period` in schedule.py answers the same cases.
 export function issuePeriod(hour, issues) {
   const scheduled = PERIODS.indexOf(hour.period);
-  const since = issues.filter((issue) => issue.saved_at >= hour.since).map((issue) => issue.period);
+  const since = issues.filter((issue) => issue.started_at >= hour.since).map((issue) => issue.period);
   const own = PERIODS.slice(scheduled).find((period) => since.includes(period));
   if (own) return own;
   const last = Math.max(-1, ...issues.map((issue) => PERIODS.indexOf(issue.period)));
@@ -203,8 +209,10 @@ function hoursAfter(hour, times, timeZone, counts) {
   let next;
   for (let forward = 1; ; forward++) {
     const later = digestHourAt(new Date(Date.parse(hour.since) + forward * HOUR_MS), times, timeZone, counts);
-    next ??= later?.since;
-    if (later && later.period === hour.period && later.date !== hour.date) return { next, until: later.since };
+    // An hour the clocks repeat is the same one.
+    if (!later || (later.period === hour.period && later.date === hour.date)) continue;
+    next ??= later.since;
+    if (later.period === hour.period) return { next, until: later.since };
   }
 }
 
@@ -272,7 +280,7 @@ export async function planTick({
     console.warn("schedule read failed: unknown time zone");
     return unreadable;
   }
-  const storedOn = (date) => read("SELECT period, saved_at FROM digests WHERE date = ?", [date], "digests");
+  const storedOn = (date) => read(ISSUES_SQL, [date], "digests");
   // The issue of a digest hour as a plan names it, or null.
   const named = async (hour) => {
     const issues = await storedOn(hour.date);

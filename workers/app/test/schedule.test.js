@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import cases from "./schedule_cases.json" with { type: "json" };
 import { CATCH_UP_HOURS, HOSTED_TIMES, SELF_HOSTED_TIMES, duePeriod, planTick, readTimeZone } from "../src/schedule.js";
@@ -114,11 +115,26 @@ describe("planTick names the issue service_layer/schedule.py's issue_period does
     });
   }
 
+  it("knows an issue by when its run started, so one saved past the next hour is not that hour's", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE digests (date TEXT, period TEXT, content TEXT, saved_at TEXT)");
+    const save = db.prepare("INSERT INTO digests VALUES ('2026-08-27', ?, ?, '2026-08-27T12:03:00+00:00')");
+    save.run("morning", JSON.stringify({ started_at: "2026-08-27T19:00:10.5+08:00" }));
+    const issues = (init) => {
+      const { sql, params } = JSON.parse(init.body);
+      return storedIssues(db.prepare(sql).all(...params))();
+    };
+    const c = { at: "2026-08-27T12:04:00Z", timezone: "Asia/Taipei", schedule: ["20:00"], edition: "hosted" };
+    expect(await plan(c, issues)).toMatchObject({ period: "evening" });
+    db.exec("UPDATE digests SET content = '{}'");
+    expect(await plan(c, issues)).toMatchObject({ period: "morning" });
+  });
+
   it("names none when the stored issues cannot be read, and the next tick catches the hour up", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const c = { at: "2026-08-27T12:00:00Z", timezone: "Asia/Taipei", schedule: ["20:00"], edition: "hosted" };
     expect(await plan(c, () => new Response("no", { status: 500 }))).toBeNull();
-    const stored = storedIssues([{ period: "morning", saved_at: "2026-08-27T00:05:00+00:00" }]);
+    const stored = storedIssues([{ period: "morning", started_at: "2026-08-27T00:05:00+00:00" }]);
     expect(await plan({ ...c, at: "2026-08-27T13:00:00Z" }, stored)).toEqual({ period: "evening", date: "2026-08-27" });
   });
 });
@@ -239,7 +255,7 @@ describe("planTick", () => {
     });
 
     it("names the next issue when an earlier hour made the schedule's", async () => {
-      const issues = storedIssues([{ period: "morning", saved_at: "2026-08-26T17:00:00+00:00" }]);
+      const issues = storedIssues([{ period: "morning", started_at: "2026-08-26T17:00:00+00:00" }]);
       expect(await early(TAIPEI_7AM, { issues })).toEqual({ early: true, period: "evening", date: "2026-08-27" });
     });
 

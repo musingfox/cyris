@@ -26,8 +26,8 @@ that it stands beside the first. Under which key?
 ## Decision Outcome
 
 Chosen option: "The date's next free period". A digest hour's issue takes the schedule's period, or the
-one after the last period the date already holds, whichever is later. An issue saved since
-the hour began is the hour's own, so a retry finishes it. The rule is `issuePeriod` in
+one after the last period the date already holds, whichever is later. An issue whose run
+started since the hour began is the hour's own, so a retry finishes it. The rule is `issuePeriod` in
 `workers/app/src/schedule.js` and `issue_period` in `service_layer/schedule.py`, held together by
 `schedule_cases.json`.
 
@@ -49,5 +49,5 @@ the hosted site they are issues 1 to 4 of their date
   kept failing can leave none for the moved hour. The cap bounds the operator's spend, and stays.
 * Bad, because an issue made by hand before an hour is an earlier issue too: the hour makes another
   where a local install used to make none.
-* Neutral, because an hour moved to one just past, up to two hours ago and after the day's issue was
-  saved, is caught up as a missed one, so the next tick makes another issue.
+* Neutral, because an hour moved to one just past, up to two hours before the next tick and after the day's
+  issue was started, is caught up as a missed one, so that tick makes another issue.

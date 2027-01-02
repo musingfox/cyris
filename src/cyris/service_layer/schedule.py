@@ -79,14 +79,14 @@ def due_period(
 
 
 def first_issue_key(now: datetime, times: list[str]) -> tuple[str, Period]:
-    """The (date, period) a run started at `now` can take without a later tick replacing it.
+    """The (date, period) a run started at `now` can take and leave each later hour its own.
 
-    An issue is keyed by (date, period), and the run `due_period` starts at a
-    publish hour stores its issue over any other with that key. So the first
+    An issue is keyed by (date, period), and a publish hour whose period the date
+    already holds takes the next one (`issue_period`). So the first
     issue takes today's latest publish hour that has already begun: every tick
     left today falls on a later hour, and none of them gives that period again
     before the date changes. While both of today's hours are still to come,
-    any key dated today is one a tick will take, so it is yesterday's evening.
+    a key dated today would push theirs back, so it is yesterday's evening.
     The run is started with this date, so a run that ends after midnight keeps
     it. `now` must already be local. Raises ValueError on a schedule
     `validate_schedule` refuses.
@@ -146,15 +146,16 @@ def digest_hour_at(
 
 
 def issue_period(hour: DigestHour, issues: Iterable[tuple[str, str]]) -> Period | None:
-    """The period the issue of `hour` takes among its date's stored ones, (period, saved_at) each.
+    """The period the issue of `hour` takes among its date's stored ones, each a
+    period and when its run started.
 
-    Its own when one was saved since the hour began, else the schedule's, or the next after the
+    Its own when one started since the hour began, else the schedule's, or the next after the
     last one stored, so an hour never replaces an earlier hour's issue (ADR-0131). None once the
     date holds the last of `PERIOD_ORDER`. Answers the same cases as `issuePeriod` in
     workers/app/src/schedule.js.
     """
     scheduled = PERIOD_ORDER.index(hour.period)
-    stored = [(PERIOD_ORDER.index(period), saved_at) for period, saved_at in issues]
+    stored = [(PERIOD_ORDER.index(period), started_at) for period, started_at in issues]
     own = min((rank for rank, at in stored if rank >= scheduled and at >= hour.since), default=None)
     if own is None:
         own = max(scheduled, max((rank for rank, _ in stored), default=-1) + 1)

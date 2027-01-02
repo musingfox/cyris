@@ -1842,8 +1842,8 @@ function planIssue(data, retry) {
     return false;
   }
   if (data.date !== data.today) {
-    // Today's two hours are both still to come, and each would replace an
-    // issue dated today, so the first one is dated yesterday.
+    // Today's two hours are both still to come, and each makes an
+    // issue of today's, so the first one is dated yesterday.
     plan(t("onboarding.plan_yesterday", {hours: listOf(data.hours), timezone: data.timezone}));
     return true;
   }

@@ -1014,8 +1014,8 @@
     "source": "It takes a few minutes, and no later issue today replaces it."
   },
   "onboarding.plan_yesterday": {
-    "text": "今天的發布時間 {$hours}（{$timezone}）還沒到，到時產生的精選會取代今天日期的那一期，所以按「產生第一期」會立即開始，日期記為昨天。需要幾分鐘。",
-    "source": "Start builds the first issue now, dated yesterday, because today's publish hours ({$hours} {$timezone}) are still ahead and would replace an issue dated today. It takes a few minutes."
+    "text": "今天的發布時間 {$hours}（{$timezone}）還沒到，到時各會產生今天的一期，所以按「產生第一期」會立即開始，日期記為昨天。需要幾分鐘。",
+    "source": "Start builds the first issue now, dated yesterday, because today's publish hours ({$hours} {$timezone}) are still ahead and each makes an issue of today's. It takes a few minutes."
   },
   "onboarding.progress": {"text": "第 {$step} 步，共 {$steps} 步", "source": "Step {$step} of {$steps}"},
   "onboarding.recorded": {"text": "已記錄 · {$vote}", "source": "Recorded · {$vote}"},

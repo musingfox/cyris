@@ -105,7 +105,7 @@ says that afterwards, the command is looking in another directory.
 
 There is nothing to set up. Both ways run hourly, on the hour: `cyris ingest` stores what the feeds
 hold, then `cyris run --if-due` does nothing except on the hours you chose and picks `--period` from
-which hour it is, then `cyris promote-sync` runs. A feed keeps only a few hours of entries, so without
+which hour it is and the issues the day already has, then `cyris promote-sync` runs. A feed keeps only a few hours of entries, so without
 the hourly `ingest` a digest misses what a busy feed dropped since the last one. Each `ingest` also
 records whether each feed answered, so `cyris doctor` and `/settings` name a feed that has failed three
 polls in a row or stored no article in 30 days.
@@ -138,7 +138,7 @@ One store runs one `cyris run` at a time, whether the hourly tick or you started
 `cyris run --period morning` that starts while another is under way does nothing and says so in the
 log. The hourly run waits instead: when a run you started by hand is still going at a digest hour, it
 tries again every few seconds for up to 30 minutes, then makes that hour's issue unless it already
-exists. The issue may come out late, after its hour has ended, and it keeps the date and period of the
+exists. The issue may come out late, after its hour has ended, and it keeps the date of the
 hour the run started in, even when the wait crossed midnight. If the other run is still going after 30 minutes, the log says the hourly run waited and gave
 up, and that hour has no issue; its articles wait for the next one. An hourly run whose issue already
 exists does nothing, and `cyris run --period morning` is how to make that issue again.

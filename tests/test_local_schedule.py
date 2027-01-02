@@ -794,7 +794,7 @@ def test_a_tick_that_cannot_read_the_days_issues_fails(install, digests, monkeyp
     def unreadable(self, date):
         raise D1Error("database is locked")
 
-    monkeypatch.setattr(D1DigestStore, "saved_on", unreadable)
+    monkeypatch.setattr(D1DigestStore, "starts_on", unreadable)
 
     result = runner.invoke(app, [*TICK, *install])
 

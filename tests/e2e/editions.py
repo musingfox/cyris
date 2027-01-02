@@ -243,9 +243,12 @@ def _this_hour() -> datetime:
 
 # The store's record of the issue a reader has, an hour earlier: the tick goes by the real clock, so
 # an hour goes by since an issue by moving the issue.
-AN_HOUR_EARLIER = tuple(
-    f"UPDATE {table} SET {at} = strftime('%Y-%m-%dT%H:%M:%S+00:00', {at}, '-1 hour')"
-    for table, at in (("digests", "saved_at"), ("digest_runs", "finished_at"))
+_EARLIER = "strftime('%Y-%m-%dT%H:%M:%S+00:00', {}, '-1 hour')"
+_STARTED = _EARLIER.format("json_extract(content, '$.started_at')")
+AN_HOUR_EARLIER = (
+    f"UPDATE digests SET saved_at = {_EARLIER.format('saved_at')}, "
+    f"content = json_set(content, '$.started_at', {_STARTED})",
+    f"UPDATE digest_runs SET finished_at = {_EARLIER.format('finished_at')}",
 )
 
 
@@ -1673,8 +1676,9 @@ class HostedReader:
             todays = [path for path in listed if path.startswith(today) and path not in besides]
             if todays:
                 page = self._request("GET", todays[0], headers={"Cookie": self._session})
-                ready = page.status_code == 200
-                return Issue(ready, page.text if ready else "", self._log())
+                # A run publishes the archive first, so an issue it links may not be there yet.
+                if page.status_code == 200:
+                    return Issue(True, page.text, self._log())
             if not live:
                 return Issue(False, "", f"no run is under way; listed: {listed}{self._log()}")
             time.sleep(POLL_SECONDS)

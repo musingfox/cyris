@@ -420,8 +420,16 @@ def run(
 
     from cyris.adapters.store.d1 import D1Error
     from cyris.bootstrap import load_effective_config
-    from cyris.service_layer.schedule import digest_hour_at, missed_hour, schedule_counts
+    from cyris.service_layer.schedule import (
+        PERIOD_ORDER,
+        digest_hour_at,
+        missed_hour,
+        schedule_counts,
+    )
     from cyris.utils.timezone import now_in_timezone
+
+    if period not in PERIOD_ORDER:
+        _usage_error(f"--period must be one of {', '.join(PERIOD_ORDER)}, not {period!r}")
 
     cfg = None
     try:
@@ -554,7 +562,7 @@ def _issue_period(cfg, hour) -> str:
     from cyris.service_layer.schedule import issue_period
 
     try:
-        period = issue_period(hour, D1DigestStore(build_d1_client(cfg)).saved_on(hour.date))
+        period = issue_period(hour, D1DigestStore(build_d1_client(cfg)).starts_on(hour.date))
     except D1Error as e:
         _echo_d1_failure(e)
         raise typer.Exit(1) from e
@@ -582,7 +590,7 @@ def _caught_up_issue(cfg, now, counts):
             now,
             cfg.app.general.digest_schedule,
             counts,
-            D1DigestStore(client).saved_on,
+            D1DigestStore(client).starts_on,
             D1RunLog(client, "").since,
         )
     except D1Error as e:
@@ -1208,7 +1216,7 @@ def llm_compare(
         typer.Option("--arm", help="provider:model to compare against; repeat for a three-way"),
     ] = None,
     hours: Annotated[int, typer.Option("--hours", help="Window to digest")] = 24,
-    period: Annotated[str, typer.Option("--period", help="morning or evening")] = "morning",
+    period: Annotated[str, typer.Option("--period", help="The issue's period")] = "morning",
     config_path: Annotated[Path, typer.Option("--config", help="Config file path")] = Path(
         "cyris.toml"
     ),
